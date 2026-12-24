@@ -122,11 +122,7 @@ class SqliteDatabase(Database):
         key = self._key()
         with driver.translated(any_error=True):
             _made(self._path)
-            reading = driver.connect(self._path, key, reading=True)
-            try:
-                empty = schema.is_empty(reading)
-            finally:
-                reading.close()
+            empty = driver.looked_at(self._path, key, schema.is_empty)
             connection = driver.connect(self._path, key)
             try:
                 _configure(connection)

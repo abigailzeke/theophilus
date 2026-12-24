@@ -226,6 +226,91 @@ def test_a_file_that_another_process_holds_is_told_from_one_that_fails(
     database.close()
 
 
+@pytest.fixture
+def changing(tmp_path):
+    """A file, a look at it in two steps, and what each look has read. In
+    the first of them another connection opens the file between the steps,
+    as another process would, changes most of it and closes it again."""
+    path, looks = tmp_path / "memory.db", []
+
+    def writing(*statements):
+        connection = driver.connect(path, MEMORY_KEY)
+        connection.execute("PRAGMA journal_mode = WAL").fetchall()
+        for statement in statements:
+            connection.execute(statement)
+        connection.close()
+
+    fill = ("WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n "
+            "WHERE i < 200) INSERT INTO t (a) "
+            "SELECT hex(randomblob(500)) FROM n")
+    writing("CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT)", fill)
+
+    def look(connection):
+        rows = connection.execute("SELECT a FROM t")
+        first = rows.fetchmany(5)
+        looks.append(len(first))
+        if len(looks) == 1:
+            writing("DELETE FROM t WHERE id > 1", "VACUUM")
+        return len(first) + len(rows.fetchall())
+
+    return path, look, looks
+
+
+def test_a_look_that_another_process_changed_the_file_in_is_made_again(
+        changing):
+    """With no log beside it the file is read with no lock, and what was
+    read may be half of a change."""
+    path, look, looks = changing
+    assert driver.looked_at(path, MEMORY_KEY, look) == 1
+    assert len(looks) == 2
+    assert [each.name for each in path.parent.iterdir()] == ["memory.db"]
+
+
+def test_and_half_of_a_change_is_what_it_would_have_met(changing):
+    path, look, _ = changing
+    connection = driver.connect(path, MEMORY_KEY, reading=True)
+    with pytest.raises(driver.Error, match="malformed"):
+        look(connection)
+    connection.close()
+
+
+def test_a_look_at_a_file_that_nobody_changes_is_made_once(tmp_path):
+    """Whether it finds something or fails, and beside a service that
+    writes, whose log says that it is there."""
+    _made(tmp_path, "The harbour")
+    path, looks = tmp_path / "memory.db", []
+
+    def look(connection):
+        looks.append(connection)
+        if len(looks) > 1:
+            raise StorageUnavailable("failed", "it fails")
+        return "found"
+
+    assert driver.looked_at(path, MEMORY_KEY, look) == "found"
+    with pytest.raises(StorageUnavailable, match="it fails"):
+        driver.looked_at(path, MEMORY_KEY, look)
+    assert len(looks) == 2
+    del looks[:]
+    database = _database(tmp_path)
+    database.open()
+
+    def beside(connection):
+        looks.append(connection)
+        record(Memory(database, lambda: 4), f"A boat, {len(looks)}")
+        return len(looks)
+
+    assert driver.looked_at(path, MEMORY_KEY, beside) == 1
+    database.close()
+
+
+def test_a_look_is_not_made_again_for_ever(changing, monkeypatch):
+    path, look, looks = changing
+    monkeypatch.setattr(driver, "BUSY_TIMEOUT", 0)
+    with pytest.raises(StorageUnavailable):
+        driver.looked_at(path, MEMORY_KEY, look)
+    assert len(looks) == 1
+
+
 def test_every_reason_is_one_of_a_fixed_set():
     given = {why for why, _ in driver._WHY.values()} | {
         "opening", "stopping", "key_missing", "key_refused",

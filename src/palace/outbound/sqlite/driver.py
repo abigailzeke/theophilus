@@ -1,12 +1,13 @@
 """The database driver, sqlcipher3, and the only module that imports it. It
 carries SQLCipher 4, with FTS5, built into its wheel."""
 
+import os
 import re
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from sqlcipher3 import dbapi2 as _sqlcipher
 
@@ -23,6 +24,8 @@ from palace.ports.db import (
 
 Connection = _sqlcipher.Connection
 Error = _sqlcipher.Error
+
+_Found = TypeVar("_Found")
 
 # How long a statement waits for another process's lock before it fails, in
 # seconds.
@@ -66,12 +69,13 @@ def connect(path: Path, key: str, *, reading: bool = False) -> Connection:
 
     A connection that is reading cannot write the file or its log, and does
     not copy the log into the file as it closes. With no log beside it the
-    file is read as it lies, and nothing is made beside it."""
+    file is read as it lies, with no lock, and nothing is made beside it:
+    looked_at sees to it that nobody changes it meanwhile."""
     if not re.fullmatch("[0-9a-fA-F]{64}", key):
         raise ValueError("a key is 64 hexadecimal digits")
     database, uri = str(path), False
     if reading:
-        log = path.with_name(f"{path.name}-wal").exists()
+        log = _log(path).exists()
         database = (f"{path.absolute().as_uri()}?mode=ro"
                     f"{'' if log else '&immutable=1'}")
         uri = True
@@ -93,6 +97,30 @@ def connect(path: Path, key: str, *, reading: bool = False) -> Connection:
             connection.close()
             raise
     return connection
+
+
+def looked_at(path: Path, key: str,
+              look: Callable[[Connection], _Found]) -> _Found:
+    """What look finds in the file at path, by a connection that is reading,
+    so that the file is left as it was whatever is found.
+
+    Another process may open the file meanwhile, or close it, and the look
+    may then have met half of a change, or the file without the log it had.
+    What it found, or how it failed, is therefore taken only when the file
+    was still the same after it, and else it is looked at again."""
+    until = time.monotonic() + BUSY_TIMEOUT
+    while True:
+        before = _state(path)
+        try:
+            with translated(), closing(connect(path, key,
+                                               reading=True)) as connection:
+                found = look(connection)
+        except StorageUnavailable:
+            if _state(path) == before or time.monotonic() >= until:
+                raise
+        else:
+            if _state(path) == before or time.monotonic() >= until:
+                return found
 
 
 def scratch() -> Connection:
@@ -147,6 +175,24 @@ def ended_after(connection: Connection, seconds: float,
         yield
     finally:
         connection.set_progress_handler(None, 0)
+
+
+def _log(path: Path) -> Path:
+    return path.with_name(f"{path.name}-wal")
+
+
+def _state(path: Path) -> Any:
+    """What tells whether the file at path is still as it was: its log,
+    through which connections see each other's changes, or where it has none
+    what every change of the file moves."""
+    for each, told in ((_log(path), ("st_ino",)),
+                       (path, ("st_ino", "st_size", "st_mtime_ns"))):
+        try:
+            found = os.stat(each)
+        except FileNotFoundError:
+            continue
+        return each, [getattr(found, name) for name in told]
+    return None
 
 
 def _primary(error: Any) -> int | None:
