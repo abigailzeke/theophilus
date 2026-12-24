@@ -285,8 +285,10 @@ LETTER = f"\u0646\u0627\u0645\u0647{APART}\u0627\u06cc"
 
 @pytest.mark.parametrize("word", [
     WANT, LETTER,
-    # A vowel's mark on the letter before it, in Arabic, and Syriac.
+    # A vowel's mark on the letter before it, in Arabic, and Syriac; and two
+    # marks in another order than the composed form has.
     f"\u0628\u064e{APART}\u0628", f"\u0712{APART}\u0710",
+    f"\u0628\u0651\u064e{APART}\u0628",
     # Conjuncts that are kept apart: Hindi, Tamil, Kannada, and an eyewitness
     # in Malayalam.
     f"\u0915\u094d{APART}\u0937", f"\u0b95\u0bcd{APART}\u0bb7",
@@ -318,8 +320,10 @@ def test_a_word_that_is_spelled_with_a_joiner_is_kept(memory, word):
     # In a script that has none, and between two that have.
     f"wo{APART}rd", f"wo{JOINED}rd", f"\u6771{JOINED}\u4eac",
     f"\u0e44{APART}\u0e17", f"\u0628{APART}\u0712", f"\u0628{APART}a",
-    # After a letter that joins none after it, and before one with a mark.
-    f"\u06a9\u0627\u0631{APART}\u0647\u0627", f"\u0628{APART}\u064e\u0628",
+    # After a letter that joins none after it, before one that joins none, as
+    # a hamza does by itself, and before one with a mark.
+    f"\u06a9\u0627\u0631{APART}\u0647\u0627", f"\u0628{APART}\u0621",
+    f"\u0628{APART}\u064e\u0628",
     # A joiner between two letters that join without it.
     f"\u0628{JOINED}\u0628", f"\u0915{JOINED}\u0937",
     # After a virama with no letter before it, or one of another script.

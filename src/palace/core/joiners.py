@@ -16,7 +16,13 @@ CONTEXTJ.
       the end of the word, where Malayalam has its last consonants
 
 A letter stands before each virama, and all of a context is of one script.
-Python has no word for a character's script, but its name begins with it."""
+Python has no word for a character's script, but its name begins with it.
+
+In one thing this is looser than both. The Standard asks that a context be in
+Unicode's composed form, NFC, and IDNA2008 that a whole name be, since they
+serve names that are compared. A text is neither brought to that form here nor
+refused for being in another, so that one of the two is also kept in a word
+that is typed in another form."""
 
 import re
 import unicodedata
