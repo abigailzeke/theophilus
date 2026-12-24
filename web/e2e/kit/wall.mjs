@@ -30,6 +30,10 @@ const EDGE = 72
 const ASIDE = 2.5
 // How long a finger rests to lift, while the wall is read.
 const LONG = 500
+// How a picture is taken of a box in the hand: within the window. For one that
+// may go past it Chrome lays the page out again, and for that moment the
+// finger is over another part of the view, whose edge moves the page.
+const HELD = { captureBeyondViewport: false }
 
 export default async function wall(kit) {
   const { page, mode, check, state, press, settle, shoot, section } = kit
@@ -137,7 +141,7 @@ export default async function wall(kit) {
   await lift(from.x + 40, from.y + 40)
   await settle()
   const lifted = await look(12)
-  await shoot(`${root(12)} > div`, 'kit-wall-12-lifted')
+  await shoot(`${root(12)} > div`, 'kit-wall-12-lifted', HELD)
   check('lifted, a box grows a little and stands over the others, in the theme\'s shadow, with its place marked under it, and the others are where they were', lifted.held === '3' && least(lifted.part.width, from.width * 1.03) && lifted.look.shadow && lifted.look.dashes === 'dashed' && lifted.look.over === 3 && least(lifted.place.x, from.x) && least(lifted.place.y, from.y) && lifted.drawn === first.drawn, JSON.stringify({ held: lifted.held, part: lifted.part, look: lifted.look, place: lifted.place, from, drawn: lifted.drawn }))
   await page.$eval(root(12), watchFrames)
   // Over one box and another, and never past the wall's own edge.
@@ -148,7 +152,7 @@ export default async function wall(kit) {
   const { frames, furthest } = await page.evaluate(() => window.wallFrames.stop())
   await settle()
   const moved = await look(12)
-  await shoot(`${root(12)} > div`, 'kit-wall-12-moving')
+  await shoot(`${root(12)} > div`, 'kit-wall-12-moving', HELD)
   check('carried, it is under the finger in every frame, whatever place it takes', frames > 20 && furthest < 1.5 && moved.drawn !== first.drawn, JSON.stringify({ frames, furthest, drawn: moved.drawn }))
   check('on a page that is still, and it says each order it would make', /^carried /.test(moved.said) && isStill(moved, scrolled), JSON.stringify({ said: moved.said, top: [scrolled, moved.top], end: moved.end }))
   await hand.up()
@@ -267,7 +271,7 @@ export default async function wall(kit) {
   const up = (await look(40)).top
   await hand.to(inside.x + 40, frame.bottom - 6, 16)
   const foot = await stopped(40)
-  await shoot(`${root(40)} > div`, 'kit-wall-40-at-the-foot')
+  await shoot(`${root(40)} > div`, 'kit-wall-40-at-the-foot', HELD)
   check('the page is still until the finger is near an edge, which begins just below the top, and at the foot moves to its end and never past it', near === START && up < START && foot.top > START && foot.top <= foot.end + 0.5 && foot.top > foot.end - 1.5, JSON.stringify({ near, up, foot: foot.top, end: foot.end }))
   check('carried to the end of the wall, it takes a place with nothing under it', foot.place.above + foot.place.height > foot.height - row - gap - 1, JSON.stringify([foot.place, foot.height, foot.drawn]))
   await hand.to(inside.x + 40, frame.top + TOP + 4, 16)

@@ -197,7 +197,7 @@ function helpers(page, mode, section, check) {
     press: (selector) => pressOn(page, selector, touch),
     tabTo: (selector) => tabTo(page, selector),
     settle: () => page.evaluate(() => window.kit.settle()),
-    shoot: (selector, state) => picture(page, selector, `${state}-${mode.shot}`),
+    shoot: (selector, state, more) => picture(page, selector, `${state}-${mode.shot}`, more),
     shootAround: (selectors, state) => pictureAround(page, selectors, `${state}-${mode.shot}`),
   }
 }
@@ -235,10 +235,10 @@ async function tabTo(page, selector) {
   if (!there) throw new Error(`one Tab from the start of its state did not reach ${selector}`)
 }
 
-// A picture of what the selector finds.
-async function picture(page, selector, file) {
+// A picture of what the selector finds, taken as `more` says besides.
+async function picture(page, selector, file, more) {
   const element = await page.$(selector)
-  await element.screenshot({ path: path.join(SHOTS, `${file}.png`) })
+  await element.screenshot({ path: path.join(SHOTS, `${file}.png`), ...more })
 }
 
 // A picture of the window round what the selectors find, a part that sits
