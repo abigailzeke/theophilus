@@ -12,10 +12,9 @@ import PanelTile from '@/components/PanelTile.vue'
 import { Wall, type Thing } from '@/components/ui/wall'
 import type { HeldPanel, PanelSize } from '@/lib/dashboard'
 import { glanceOf } from '@/lib/glance'
-import { heightOf } from '@/lib/panel-glance'
+import { acrossOf, heightOf } from '@/lib/panel-glance'
 import { AGENT, KINDS, NOW, ROWS, STATES, TOOLS, shareAlone } from '../panels'
 
-const ACROSS: Record<PanelSize, number> = { small: 1, wide: 2, tall: 1 }
 const sized = (size: PanelSize, panel: HeldPanel): HeldPanel => ({ ...panel, size })
 
 // A dozen of every size, and then one in each state there is.
@@ -25,7 +24,7 @@ const BOARD = [
   sized('small', STATES.wanting), sized('small', TOOLS.account), sized('small', STATES.off), sized('wide', ROWS.agenda),
 ]
 const PANELS = new Map([...BOARD, ...Object.values(STATES)].map((panel, at) => [String(at + 1), panel]))
-const THINGS = new Map([...PANELS].map(([id, panel]): [string, Thing] => [id, { id, across: ACROSS[panel.size], down: heightOf(glanceOf(panel, NOW), panel.size) }]))
+const THINGS = new Map([...PANELS].map(([id, panel]): [string, Thing] => [id, { id, across: acrossOf(panel.size), down: heightOf(glanceOf(panel, NOW), panel.size) }]))
 const walls = reactive([3, 12, 40].map((count) => ({ count, things: [...THINGS.values()].slice(0, count), pressed: [] as string[] })))
 
 function take(wall: (typeof walls)[number], order: readonly string[]) {

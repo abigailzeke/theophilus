@@ -1,7 +1,9 @@
 // What a small surface, as a tile, takes of a panel as the dashboard holds it
 // (lib/dashboard.ts), so that every one says one thing of it: its glance
-// (lib/glance.ts), how high it stands, and what a screen reader hears.
+// (lib/glance.ts), how many columns it spans, how high it stands, and what a
+// screen reader hears.
 //
+// How many columns a tile spans is acrossOf()'s to say, by its size alone.
 // How high a tile stands is heightOf()'s to say, to the tile and to whoever
 // stands it among others: in rows of a grid, two of which are a small tile,
 // or as high as what it holds.
@@ -22,6 +24,9 @@ import { computed, ref, watch } from 'vue'
 import type { HeldPanel, PanelSize } from './dashboard'
 import { glanceOf, type Glance } from './glance'
 import { W, isolated } from './words'
+
+// Two columns for a wide one, and one for any other.
+export const acrossOf = (size: PanelSize): number => (size === 'wide' ? 2 : 1)
 
 // One row for a panel with no more to say than that it is there, two for any
 // other, and twice as many where it is tall; and, where it is wide and shows

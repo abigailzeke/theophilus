@@ -67,7 +67,7 @@ export interface Carrying {
   byMouse: () => boolean
   lift: (id: string) => void
   // How high the one lifted is by itself, and not as its place stretched it.
-  heightOf: (id: string) => number
+  ownHeight: (id: string) => number
   // How far the thing in the hand has come on the wall from where it was
   // lifted: nowhere, while the finger is where it came down.
   carry: (by: Point) => void
@@ -116,7 +116,7 @@ function pushAt(scroller: HTMLElement, y: number) {
 }
 
 // Returns what puts back the thing in the hand, if there is one.
-export function useDrag({ wall, thingAt, rest, byMouse, lift, heightOf, carry, drop, putBack }: Carrying) {
+export function useDrag({ wall, thingAt, rest, byMouse, lift, ownHeight, carry, drop, putBack }: Carrying) {
   let near: Near | null = null
   let hand: Hand | null = null
   // The pointer that has lifted a thing, until it is let go.
@@ -152,7 +152,7 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, heightOf, carry, d
     if (!thing.place.isConnected) return
     const box = thing.place.getBoundingClientRect()
     lift(thing.id)
-    const size = { width: box.width, height: heightOf(thing.id) }
+    const size = { width: box.width, height: ownHeight(thing.id) }
     const grip = { x: from.x - box.left, y: from.y - box.top }
     const scale = within(LEAST, LIFTED, (window.innerHeight * SHARE) / size.height)
     const drawn = drawnFor(from, { grip, size, scale })

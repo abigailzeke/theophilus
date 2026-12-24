@@ -106,7 +106,7 @@ describe('how high a thing is', () => {
     // a. And c holds more than its one row.
     heights = { c: 100 }
     const { wall } = await wallOf([thing('a', 1, 4), thing('b', 1, 1), thing('c', 2, 1)], PHONE)
-    expect([downOf(wall, 'b'), wall.heightOf('b'), wall.heightOf('a'), wall.heightOf('c')]).toEqual([4, 60, 276, 100])
+    expect([downOf(wall, 'b'), wall.ownHeight('b'), wall.ownHeight('a'), wall.ownHeight('c')]).toEqual([4, 60, 276, 100])
   })
 
   it('is one row where the browser says nothing of the grid, as where nothing is laid out', async () => {

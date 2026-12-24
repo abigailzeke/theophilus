@@ -119,7 +119,7 @@ export function useWall(things: () => readonly Thing[], list: Ref<HTMLElement | 
 
   // How high a thing is by itself, stretched by none beside it: its rows, or
   // what it holds where that is more.
-  function heightOf(id: string): number {
+  function ownHeight(id: string): number {
     const { row, gap } = grid.value
     return Math.max(heights.value.get(id) ?? 0, (given.value.find((thing) => thing.id === id)?.down ?? 0) * (row + gap) - gap)
   }
@@ -151,7 +151,7 @@ export function useWall(things: () => readonly Thing[], list: Ref<HTMLElement | 
     placed,
     held,
     order,
-    heightOf,
+    ownHeight,
     lift,
     carry,
     letGo,

@@ -8,9 +8,9 @@
 import { reactive } from 'vue'
 import PanelTile from '@/components/PanelTile.vue'
 import type { HeldPanel, PanelSize } from '@/lib/dashboard'
+import { acrossOf } from '@/lib/panel-glance'
 import { AGENT, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, tenAsked, threeAsked } from '../panels'
 
-const SPANS: Record<PanelSize, string> = { small: '', wide: 'col-span-2', tall: 'row-span-2' }
 const shown = (name: string, panel: HeldPanel, size: PanelSize = 'small', more: { takesReplies?: boolean; quoted?: number[]; told?: boolean } = {}) => ({ name, panel: { ...panel, size }, more })
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
 
@@ -41,7 +41,7 @@ const read = reactive({ panel: READ.kept })
   <div class="mx-auto flex max-w-column flex-col gap-3 px-3 py-8 max-[22rem]:px-2.5">
     <h2 class="text-xl font-semibold">panel, tile</h2>
     <div v-for="(group, index) in GROUPS" :key="index" class="grid grid-flow-dense grid-cols-2 gap-panel md:grid-cols-4">
-      <div v-for="{ name, panel, more } in group" :key="name" :data-testid="`kit-tile-${name}`" :class="['grid min-w-0', SPANS[panel.size]]"><PanelTile :panel="panel" :now="NOW" :agent="AGENT" v-bind="more" /></div>
+      <div v-for="{ name, panel, more } in group" :key="name" :data-testid="`kit-tile-${name}`" :class="['grid min-w-0', panel.size === 'tall' && 'row-span-2']" :style="{ gridColumn: `span ${acrossOf(panel.size)}` }"><PanelTile :panel="panel" :now="NOW" :agent="AGENT" v-bind="more" /></div>
     </div>
     <div data-testid="kit-tile-pressed" class="grid" :data-pressed="pressed.join(' ')"><PanelTile :panel="tenAsked" :now="NOW" :agent="AGENT" takes-replies @press="pressed.push('press')" @reply="(number) => pressed.push(`reply-${number}`)" /></div>
     <div data-testid="kit-tile-read" class="grid" @kit-read="read.panel = READ[($event as CustomEvent<string>).detail]"><PanelTile :panel="read.panel" :now="NOW" :agent="AGENT" /></div>

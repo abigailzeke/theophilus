@@ -59,7 +59,7 @@ function keep(id: string, item: HTMLElement | null) {
   else items.delete(id)
 }
 
-const { columns, placed, held, order, heightOf, lift, carry, letGo, drawn, first, stepped } = useWall(() => props.things, list, items)
+const { columns, placed, held, order, ownHeight, lift, carry, letGo, drawn, first, stepped } = useWall(() => props.things, list, items)
 defineExpose({ held, drawn, first, stepped })
 
 function thingAt(target: Node) {
@@ -71,7 +71,7 @@ const { putBack } = useDrag({
   thingAt,
   rest: () => props.rest,
   byMouse: () => props.byMouse,
-  heightOf,
+  ownHeight,
   lift(id) {
     lift(id)
     emit('lift', id)

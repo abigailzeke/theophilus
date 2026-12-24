@@ -10,9 +10,9 @@
 import { h, nextTick, shallowRef } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
 import PanelTile from '../../src/components/PanelTile.vue'
-import type { HeldPanel, PanelSize } from '../../src/lib/dashboard'
+import { PANEL_SIZES, type HeldPanel, type PanelSize } from '../../src/lib/dashboard'
 import { glanceOf } from '../../src/lib/glance'
-import { heightOf } from '../../src/lib/panel-glance'
+import { acrossOf, heightOf } from '../../src/lib/panel-glance'
 import { isolated } from '../../src/lib/words'
 import { drawnRuns, heldPanel } from './held-panel'
 import { mount } from './kit-mount'
@@ -106,6 +106,12 @@ describe('how high a tile stands', () => {
       const { classList, dataset } = part('panel-tile')!
       expect([[...classList].filter((name) => name.startsWith('min-h-')), dataset.brief === '', part('tile-rows') !== null]).toEqual([[LEAST[height]], height === 1, height === 'content'])
     }
+  })
+})
+
+describe('how many columns a tile spans', () => {
+  it('is two where it is wide, and one where it is not', () => {
+    expect(PANEL_SIZES.map((size) => [size, acrossOf(size)])).toEqual([['small', 1], ['wide', 2], ['tall', 1]])
   })
 })
 
