@@ -23,13 +23,17 @@ The program has the keeper's process group, its environment, and its input,
 output and standard error, which the keeper lets go of once the program has
 started. It has neither pipe, nor the lock.
 
-A program that ends by itself has nothing ended after it. A run is ended so:
-SIGTERM to the group, and GRACE seconds at most for the program to exit;
-then SIGKILL to what is left of the group, the keeper with it. A program
-that has not exited is suspended first, and the group of each of its
-descendants killed, since a signal to its own group reaches none that is in
-another. A process that has detached itself from the program's tree is out
-of reach.
+The keeper stays until the run has ended. SIGTERM, SIGINT and SIGHUP do not
+end it, whether they come to it alone or to the whole group, and where it
+fails itself, it ends the run first. A program that ends by itself has
+nothing ended after it.
+
+A run is ended so: SIGTERM to the group, and GRACE seconds at most for the
+program to exit; then SIGKILL to what is left of the group, the keeper with
+it. A program that has not exited is suspended first, and the group of each
+of its descendants killed, since a signal to its own group reaches none that
+is in another. A process that has detached itself from the program's tree is
+out of reach.
 
 It is a program of the standard library alone, and does nothing when it is
 imported. It is never run by hand outside a session of its own."""
@@ -52,7 +56,10 @@ def main(arguments: list[str]) -> None:
     """Keep the run that arguments describe, as the module's docstring
     gives them."""
     lifeline, report, grace, server, lock, folder, *command = arguments
-    woken = _caught(signal.SIGTERM, signal.SIGCHLD)
+    lifeline, report, server = int(lifeline), int(report), int(server)
+    grace = float(grace)
+    woken = _caught(signal.SIGTERM, signal.SIGINT, signal.SIGHUP,
+                    signal.SIGCHLD)
     try:
         if lock:
             # Never closed: the lock is held until the keeper has ended.
@@ -60,14 +67,17 @@ def main(arguments: list[str]) -> None:
                         fcntl.LOCK_SH)
         program = subprocess.Popen(command, cwd=folder)
     except OSError as error:
-        _tell(int(report), error.errno)
+        _tell(report, error.errno)
         return
-    _tell(int(report), 0)
-    _let_go()
-    if _ends_by_itself(program, int(lifeline), woken):
-        _tell(int(report), _exit_code(program.returncode))
-    else:
-        _end(program, float(grace), int(server), int(report))
+    by_itself = False
+    try:
+        _tell(report, 0)
+        _let_go()
+        by_itself = _ends_by_itself(program, lifeline, woken)
+    finally:
+        if not by_itself:
+            _end(program, grace, server, report)
+    _tell(report, _exit_code(program.returncode))
 
 
 def _caught(*numbers: int) -> int:

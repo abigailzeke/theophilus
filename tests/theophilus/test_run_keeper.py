@@ -15,7 +15,7 @@ from log_support import eventually
 from run_support import at_work, folder, gone, stand_in
 from test_api_server_notices_high_descriptor import FLOOR, high
 from test_composition import SOURCE
-from theophilus.adapters.outbound import run_keeper
+from theophilus.adapters.outbound import child_process, run_keeper
 from theophilus.adapters.outbound.child_process import ChildProcessRunner
 
 
@@ -84,6 +84,44 @@ def test_a_program_dies_of_sigterm_and_has_no_descriptor_of_its_keepers(
     run.stop()
     assert list(lines) == []
     assert run.wait() == 128 + signal.SIGTERM
+
+
+@pytest.mark.parametrize("number", [
+    signal.SIGTERM, signal.SIGINT, signal.SIGHUP], ids=lambda each: each.name)
+def test_a_signal_to_the_keeper_alone_leaves_it_at_its_post(folder, number):
+    run = started(folder, "stays")
+    lines = run.output()
+    assert next(lines) == "here"
+    os.kill(run._keeper.pid, number)
+    time.sleep(0.3)
+    assert len(at_work(folder)) == 2
+    run.stop()
+    assert list(lines) == []
+    assert run.wait() == 128 + signal.SIGTERM
+    assert gone(folder)
+
+
+# A keeper of which one step fails, once the program has started.
+FAILING = """
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("run_keeper", {keeper!r})
+keeper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(keeper)
+def fails(*_):
+    raise RuntimeError
+keeper.{step} = fails
+keeper.main(sys.argv[1:])
+"""
+
+
+@pytest.mark.parametrize("step", ["_let_go", "_ends_by_itself"])
+def test_a_keeper_that_fails_ends_its_run_first(folder, monkeypatch, step):
+    failing = folder / "failing_keeper.py"
+    failing.write_text(FAILING.format(keeper=run_keeper.__file__, step=step))
+    monkeypatch.setattr(child_process, "KEEPER", failing)
+    run = started(folder, "with_a_deaf_child")
+    assert run.wait() == 128 + signal.SIGTERM
+    assert gone(folder)
 
 
 def test_a_second_stop_closes_nothing_that_is_somebody_elses(folder):
