@@ -33,7 +33,7 @@
 // the App's own words in its outlined notes, centred and sealed.
 import { CircleAlertIcon } from '@lucide/vue'
 import { useDocumentVisibility, useTimeoutFn } from '@vueuse/core'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 import { TypingDots } from '@/components/ui/typing-dots'
@@ -42,6 +42,7 @@ import { useNow } from '../lib/clock'
 import { buildEntries, earlierRuns, entryTime, type CardStanding, type Entry, type EarlierRun, type OpenedFrom } from '../lib/conversation'
 import type { AttachedFile } from '../lib/files'
 import { RING, toneClasses, toneOf } from '../lib/tiles'
+import { useFollowing } from '../lib/following'
 import { useLatest } from '../lib/latest'
 import type { About } from '../lib/log'
 import { replyTiles } from '../lib/markdown'
@@ -65,6 +66,7 @@ const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
 const entries = computed(() => buildEntries(state.server, state.pending, state.notes, state.firstWords, state.answering))
 const scroller = ref<HTMLElement | null>(null)
+const column = ref<HTMLElement | null>(null)
 type Reply = Extract<Entry, { type: 'agent' }>
 // How much of a reply arriving is sure, whatever the hold would keep back:
 // all of it while a permission request waits, so that what the agent said
@@ -196,7 +198,7 @@ async function readEarlier() {
   }
   await store.readEarlier(placing)
   await nextTick()
-  if (element && anchor && was !== undefined && anchor.isConnected) element.scrollTop += anchor.getBoundingClientRect().top - was
+  if (anchor && was !== undefined && anchor.isConnected) moveBy(anchor.getBoundingClientRect().top - was)
   // When no older page remains, the control is removed: move the focus to
   // the earlier messages.
   if (!more.value && document.activeElement === document.body) earlierSection.value?.focus({ preventScroll: true })
@@ -353,21 +355,15 @@ function actionLabel(action: string | null): string {
   return ''
 }
 
-// Keeps the newest message in view as content arrives, unless the user has
-// scrolled up to read; and offers the way back to it while the user is far
-// from it (lib/latest.ts), which, once taken, ends as a scroll of the
-// user's own would.
-let following = true
+// Keeps the newest message in view as content arrives and as the view
+// resizes, as when MessageComposer grows or the phone is rotated, unless the
+// user has scrolled up to read (lib/following.ts); and offers the way back to
+// it while the user is far from it (lib/latest.ts), whose travel there is no
+// scroll of the user's own.
 const { shown: latestShown, see: seeLatest, travel: toLatest, travelling } = useLatest(scroller)
+const { scrolled, changed, placed, toEnd, moveBy } = useFollowing(scroller, column, seeLatest)
 function onScroll() {
-  const element = scroller.value
-  if (!element || travelling()) return
-  following = element.scrollHeight - element.scrollTop - element.clientHeight < 96
-  seeLatest(following)
-}
-function toEnd() {
-  const element = scroller.value
-  if (element) element.scrollTop = element.scrollHeight
+  if (!travelling()) scrolled()
 }
 // The control of the message a log was opened from: by the message it
 // names, and by its id only where no such message is drawn, since a key
@@ -409,10 +405,8 @@ function bringBack(find: () => { control: HTMLElement; place: HTMLElement } | nu
       void nextTick(() => element.focus({ preventScroll: true }))
       return
     }
-    element.scrollTop += found.place.getBoundingClientRect().top - at(element)
+    moveBy(found.place.getBoundingClientRect().top - at(element))
     found.control.focus({ preventScroll: true })
-    onScroll()
-    kept = sizeOf(element)
   })
 }
 function backTo(control: string, { message, edge }: { message?: Omit<OpenedFrom, 'control'>; edge?: () => number } = {}) {
@@ -456,48 +450,19 @@ const last = computed(() => {
   return `${entries.value.length}:${state.unsaved.length}:${JSON.stringify(state.unsavedSentence)}:${earlierSaid}:${said}`
 })
 watch(last, async () => {
-  const follow = following
   await nextTick()
-  if (follow) toEnd()
-  else seeLatest(following)
+  changed()
 })
 // Sending a message scrolls to the end.
 watch(
   () => state.pending.length,
   async (now, before) => {
     if (now <= before) return
-    following = true
     await nextTick()
     toEnd()
   },
 )
-// When the view resizes, as when MessageComposer grows or the phone is
-// rotated, keep the end in view if it was, and otherwise see whether the
-// way back is offered. A notice of the size the view had when it mounted,
-// or when a way back placed it, as the one an observer gives as it begins,
-// is no resize, and moves nothing, so that the place a way back gave the
-// view is not undone.
-let resized: ResizeObserver | null = null
-const sizeOf = (element: HTMLElement) => `${element.clientWidth} ${element.clientHeight}`
-let kept = ''
-onMounted(() => {
-  void nextTick(toEnd)
-  const element = scroller.value
-  if (element) {
-    kept = sizeOf(element)
-    resized = new ResizeObserver(() => {
-      const size = sizeOf(element)
-      if (size === kept) return
-      kept = size
-      if (following) toEnd()
-      else seeLatest(following)
-    })
-    resized.observe(element)
-  }
-})
-onBeforeUnmount(() => {
-  resized?.disconnect()
-})
+onMounted(() => void nextTick(toEnd))
 </script>
 
 <template>
@@ -520,6 +485,7 @@ onBeforeUnmount(() => {
          control's target: what the conversation begins with stands where it
          stood. No token is that 8. -->
     <div
+      ref="column"
       class="mx-auto mt-auto flex w-full max-w-column flex-col gap-1 pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-2 pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pt-4 md:pointer-fine:pt-6"
     >
       <div v-if="opening" data-testid="opening" class="mt-6 mb-2 flex flex-col items-center gap-3 text-center">
@@ -704,6 +670,6 @@ onBeforeUnmount(() => {
     </div>
     <!-- On the page, empty, before it is given words (STOOD). -->
     <p data-testid="conversation-status" class="sr-only" role="status">{{ status }}</p>
-    <JumpToLatest :shown="latestShown" @jump="toLatest(onScroll)" />
+    <JumpToLatest :shown="latestShown" @jump="toLatest(placed)" />
   </main>
 </template>

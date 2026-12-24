@@ -1,8 +1,12 @@
 // The conversation and its way back to the latest message, as jsdom sees
-// them, over a scroller whose heights the test sets: scrolled far up, the
-// way back is shown, and a reply arriving moves nothing; a press carries
+// them, over a scroller whose heights the test sets, and a ResizeObserver
+// that hears of the messages' height on the frame after it changed, as a
+// browser's does: scrolled far up,
+// the way back is shown, and a reply arriving moves nothing; a press carries
 // the conversation to its end on the frames that fake timers hold, the way
-// back goes, and the conversation follows the reply arriving again.
+// back goes, and the conversation follows the reply arriving again. Scrolled
+// up by a little, or with the scroll not yet told, a reply moves nothing
+// either. What grows with no word of it is followed too.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,10 +20,29 @@ vi.mock('../../src/app', async () => {
   return { store: held.fake.store, api: held.fake.api }
 })
 
+let observers: Array<{ notice: () => void; watched: Element[] }> = []
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] })
+  observers = []
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      own: { notice: () => void; watched: Element[] }
+      constructor(notice: () => void) {
+        this.own = { notice, watched: [] }
+        observers.push(this.own)
+      }
+      observe(element: Element) {
+        this.own.watched.push(element)
+      }
+      disconnect() {
+        this.own.watched = []
+      }
+    },
+  )
 })
 afterEach(() => {
+  vi.unstubAllGlobals()
   vi.useRealTimers()
   document.body.innerHTML = ''
 })
@@ -57,22 +80,34 @@ async function conversation(content: number) {
     scrollHeight: { get: () => tall },
     scrollTop: { get: () => place, set: (value: number) => (place = Math.max(0, Math.min(tall - 600, value))) },
   })
-  // Each waits for the frame on which the way back reads the scroller.
+  // A frame's notices of the messages' height, where it has changed, and the
+  // next frame, on which the way back reads the scroller.
+  const column = root.querySelector('[data-place]')!.parentElement!
+  let drawn = 0
+  const frame = async () => {
+    if (tall !== drawn) for (const { notice, watched } of observers) if (watched.includes(column)) notice()
+    drawn = tall
+    vi.advanceTimersToNextFrame()
+    await nextTick()
+  }
+  await frame()
   const scrollTo = async (top: number) => {
     scroller.scrollTop = top
     scroller.dispatchEvent(new Event('scroll'))
-    vi.advanceTimersToNextFrame()
-    await nextTick()
+    await frame()
   }
   const arriving = async (reply: string, grows: number) => {
     tall += grows
     fake.store.state.pending = [pending(reply)]
     await nextTick()
     await nextTick()
-    vi.advanceTimersToNextFrame()
-    await nextTick()
+    await frame()
   }
-  return { fake, root, app, scroller, scrollTo, arriving, button: () => root.querySelector<HTMLButtonElement>('[data-testid=jump-to-latest-button]') }
+  const growing = async (grows: number) => {
+    tall += grows
+    await frame()
+  }
+  return { fake, root, app, scroller, scrollTo, arriving, growing, button: () => root.querySelector<HTMLButtonElement>('[data-testid=jump-to-latest-button]') }
 }
 
 describe('the conversation\'s way back to the latest message', () => {
@@ -98,6 +133,30 @@ describe('the conversation\'s way back to the latest message', () => {
       pressed: { shown: false, below: 0 },
       following: { below: 0 },
     })
+  })
+
+  it('leaves the conversation where the user has scrolled it, by a little and with the scroll not yet told, as a reply arrives', async () => {
+    const { fake, app, scroller, scrollTo, arriving } = await conversation(5000)
+    await scrollTo(4400)
+    scroller.scrollTop = 4360
+    await arriving('The morning.\n\nThe afternoon.\n\n', 100)
+    const untold = scroller.scrollTop
+    await scrollTo(4360)
+    await arriving('The morning.\n\nThe afternoon.\n\nThe evening.\n\n', 100)
+    const told = scroller.scrollTop
+    app.unmount()
+    fake.store.state.pending = []
+    expect({ untold, told }).toEqual({ untold: 4360, told: 4360 })
+  })
+
+  it('is not needed for what grows with no word of it: at its end the conversation follows it', async () => {
+    const { fake, app, scroller, scrollTo, growing } = await conversation(5000)
+    await scrollTo(4400)
+    await growing(44)
+    const top = scroller.scrollTop
+    app.unmount()
+    fake.store.state.pending = []
+    expect(top).toBe(4444)
   })
 
   it('is not shown within one screen of the end, nor at it', async () => {
