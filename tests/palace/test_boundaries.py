@@ -6,8 +6,9 @@
   core                     the standard library, the core and the ports
   inbound                  the standard library, itself, the core and the
                            names
-  outbound                 the standard library, itself, the ports, and
-                           whole_file, for the copy of a memory
+  outbound                 the standard library, itself and the ports; and
+                           the database's adapter alone, in the module that
+                           is its face, whole_file, for the copy of a memory
   the smaller parts        the standard library, and of the package only
                            whole_file, for keys and the service's log
   composition              imported by the entry point alone, and the one
@@ -77,13 +78,15 @@ MAY = {
     "palace.ports": ("palace.ports",),
     "palace.core": ("palace.core", "palace.ports"),
     "palace.inbound": ("palace.inbound", "palace.core", "palace.names"),
-    "palace.outbound": ("palace.outbound", "palace.ports",
-                        "palace.whole_file"),
+    "palace.outbound": ("palace.outbound", "palace.ports"),
     "palace.names": (), "palace.whole_file": (), "palace.folder": (),
     "palace.settings": (), "palace.keys": ("palace.whole_file",),
     "palace.service_log": ("palace.whole_file",),
     "palace.__main__": ("palace.composition",),
 }
+
+# What one module may import beside, and none under it.
+ALONE = {"palace.outbound.sqlite": ("palace.whole_file",)}
 
 
 def broken(name, source):
@@ -96,7 +99,8 @@ def broken(name, source):
         elif module.split(".")[0] == "palace":
             if name != "palace.composition" and not any(
                     _under(name, part) and _under(module, *may)
-                    for part, may in MAY.items()):
+                    for part, may in MAY.items()) and not _under(
+                        module, *ALONE.get(name, ())):
                 found.append(where)
         elif module.split(".")[0] == "sqlcipher3":
             if name != DRIVER:
@@ -183,6 +187,8 @@ def test_the_products_name_comes_from_one_constant():
     ("palace.core.memory", "from palace.whole_file import write_whole"),
     ("palace.outbound.sqlite", "from palace.core.words import words"),
     ("palace.outbound.sqlite", "from palace.keys import read_key"),
+    ("palace.outbound.sqlite.driver", "import palace.whole_file"),
+    ("palace.outbound.provider", "from palace.whole_file import write_whole"),
     ("palace.ports.words", "from palace.core import words"),
     ("palace.service_log", "from palace.ports.log import Log"),
     ("palace.core.memory", "import sqlcipher3"),
