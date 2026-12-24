@@ -88,8 +88,8 @@ export interface Glance {
   // the questions that wait after it; or, where the first block is neither,
   // what the second holds, where that is a list or pairs.
   after: Following[]
-  // How many more there are of what the first item or question that leads is
-  // one of, or 0.
+  // How many more there are after the item or the question that leads, or 0
+  // where neither does.
   more: number
   // How many rows of its first block a wide tile shows, or null where it
   // shows its lead: the panel asks for none, that block has none, or the
@@ -118,8 +118,8 @@ export interface Glance {
   // Whether the panel was ever read.
   wasRead: boolean
   // Whether what leads is of a read before the last, which failed, so that
-  // what is so now is not known. The state of a tool is as new as the
-  // server's answer, whatever became of its panel.
+  // what is so now is not known. The state of a tool comes with the server's
+  // answer, whatever became of its panel, and is old only where none came.
   old: boolean
   sentence: string
   // The sentence without the panel's own words, for a surface where those
