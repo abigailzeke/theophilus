@@ -47,7 +47,13 @@ from theophilus.ports.memory import (
     Task,
     TaskNotRunning,
 )
-from theophilus.ports.provider import Answer, ModelChoice, Reply, Submission
+from theophilus.ports.provider import (
+    Answer,
+    ModelChoice,
+    Reply,
+    Submission,
+    Usage,
+)
 from theophilus.ports.secret_store import MemoryKey
 
 # A refused answer or a failed call counts an attempt, and the second
@@ -674,7 +680,9 @@ class FakeProvider:
     word with the spaces kept, so that the pieces joined are its text.
     Kept for a test to read: every submission, and every prompt with its
     schema. models gives the choices it is given, "Default" first unless
-    a test gives others."""
+    a test gives others. It reports no usage."""
+
+    reports_usage = False
 
     def __init__(self, replies: Iterable[Reply | Exception] = (),
                  answers: Iterable[Answer | Exception] = (),
@@ -716,6 +724,29 @@ class FakeSecretStore:
     def read_memory_key(self) -> MemoryKey:
         self.reads += 1
         return self.key
+
+
+class FakeUsageStore:
+    """The Usage store port, in memory: it keeps usage, the last saved,
+    and counts its reads. With failing set, an exception such as
+    UsageUnavailable, each read and save raises it."""
+
+    def __init__(self, usage: Usage | None = None,
+                 failing: Exception | None = None) -> None:
+        self.usage = usage
+        self.failing = failing
+        self.reads = 0
+
+    def read(self) -> Usage | None:
+        self.reads += 1
+        if self.failing is not None:
+            raise self.failing
+        return self.usage
+
+    def save(self, usage: Usage) -> None:
+        if self.failing is not None:
+            raise self.failing
+        self.usage = usage
 
 
 class FakeLog:

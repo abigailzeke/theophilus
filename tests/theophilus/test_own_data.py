@@ -18,6 +18,7 @@ from theophilus.conversation import memory_update, next_update_at
 from theophilus.outputs import Outputs
 from theophilus.own_data import (
     FILES_SHOWN,
+    NO_READING,
     PANEL_PICTURE_BYTES,
     PANEL_PICTURE_SIDE,
     UPDATE_RESETS,
@@ -37,6 +38,9 @@ from theophilus.tool_registry import (
     Tool,
 )
 from theophilus.work_queue import Asked, QueueUnread, WorkQueue
+
+# The App's words.
+WORDS = Path(__file__).resolve().parents[2] / "web/src/lib/words.ts"
 
 # The App's words.
 WORDS = Path(__file__).resolve().parents[2] / "web/src/lib/words.ts"
@@ -407,9 +411,18 @@ def test_the_next_update_is_told_with_no_message_read(memory):
 # The usage.
 
 
-def test_before_any_run_has_reported_the_usage_a_line_says_so(own):
+def test_with_no_reading_of_the_usage_a_line_says_so(own):
     assert read(own, "usage") == [
-        {"kind": "text", "text": "No usage reported yet."}]
+        {"kind": "text", "text": "No reading yet."}]
+
+
+def test_the_app_says_the_same_where_it_has_no_reading():
+    # The App's words are a module of its own, in TypeScript, and the
+    # server's are here: nothing holds the two alike but this. The ring's
+    # have no stop.
+    words = WORDS.read_text(encoding="utf-8")
+    [said] = re.findall(r"^ *usageNone: '([^']*)',$", words, re.M)
+    assert f"{said}." == NO_READING
 
 
 def test_the_weeks_usage_is_a_meter(own):

@@ -19,8 +19,9 @@ export interface MeterShare {
 }
 
 // Called in a component's setup: the id its label takes, its fill, the
-// attributes of its meter, and whether a screen reader skips the drawn
-// label, as it does while a meter says the name the label is short for.
+// attributes of its meter, and what a name the drawn label is short for
+// changes: a screen reader skips the label, and hears the name from the
+// meter or, with no value and so no meter, as words in the label's place.
 export function useMeter(props: MeterShare) {
   const labelId = useId()
   const fill = computed(() => props.filled ?? props.value ?? 0)
@@ -36,6 +37,7 @@ export function useMeter(props: MeterShare) {
           'aria-valuetext': props.says,
         },
   )
-  const labelUnheard = computed(() => Boolean(props.name) && props.value !== null)
-  return { labelId, fill, meter, labelUnheard }
+  const labelUnheard = computed(() => Boolean(props.name))
+  const nameInWords = computed(() => Boolean(props.name) && props.value === null)
+  return { labelId, fill, meter, labelUnheard, nameInWords }
 }

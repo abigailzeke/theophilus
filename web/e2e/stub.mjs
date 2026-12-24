@@ -6,13 +6,14 @@
 // The stream is framed as the real server frames it
 // (src/theophilus/adapters/inbound/api_server.py, _Events): HTTP/1.0,
 // written on the socket itself, its headers at the first write and not
-// before, so that the first byte waits for the first event or for a
-// keep-alive comment after keepAlive quiet milliseconds; and the
-// connection closed at its end. "Always allow" settles every other request
-// waiting that the grants it saved cover, by "grant". A refusal of a name
-// taken carries its field and Naming's sentence. Switches in state give a
-// 421 on every route of the API, a 503 on the routes of the memory, and
-// settings_unreadable on the routes of the grants.
+// before, so that the first byte waits for `recorded`, the event that says
+// that the message is, for another event before it, or for a keep-alive
+// comment after keepAlive quiet milliseconds; and the connection closed at
+// its end. "Always allow" settles every other request waiting that the
+// grants it saved cover, by "grant". A refusal of a name taken carries its
+// field and Naming's sentence. Switches in state give a 421 on every route
+// of the API, a 503 on the routes of the memory, and settings_unreadable on
+// the routes of the grants.
 //
 // The log's two routes are the server's: the entries are kept oldest
 // first, each with its ID, and read newest first by level, part, before
@@ -45,9 +46,11 @@
 // holds, none of the user's own servers and no run by default, so that
 // Settings shows its Connections group as on a fresh install.
 //
-// The account's usage: GET /api/usage answers state.usage, which a test
-// sets as the server gives it, {window, used, resets_at}; none by default,
-// as before any run.
+// The account's usage: GET /api/usage answers state.reportsUsage, whether
+// the provider reports one, true by default, as with Claude Code, and left
+// out of the answer while undefined, as by a server from before it said so;
+// and state.usage, which a test sets as the server gives it, {window, used,
+// resets_at}; none by default, as before any run.
 //
 // A file a test serves itself: fixtures.files maps a path, its query
 // aside, to the file's type and where it is on disk, {type, path}, and a
@@ -159,6 +162,11 @@ const TYPES = {
 // since the server speaks HTTP/1.0 and closes each connection once it has
 // answered. The stub's routes of files answer so.
 const ANSWERED = { Server: 'Theophilus', 'X-Content-Type-Options': 'nosniff', Connection: 'close' }
+
+// The head of a stream of a reply or of the first words.
+const STREAM_HEAD = [
+  'HTTP/1.0 200 OK', 'Server: Theophilus', 'Content-Type: text/event-stream; charset=utf-8', 'Cache-Control: no-store', 'X-Accel-Buffering: no', '', '',
+].join('\r\n')
 
 // Each route, with the methods it takes, and the headers every answer it
 // gives carries, where it has any.
@@ -428,7 +436,9 @@ export function createStub({ root, fixtures }) {
     // The connections, and the servers of the latest run.
     connections: { servers: [], connectors: { on: true, chosen: null, deployment: true }, found: null },
     mcpServers: { servers: [], seen_at: null, connectors: null },
-    // The account's usage, or null for none.
+    // Whether the provider reports the account's usage, and that usage, or
+    // null for none.
+    reportsUsage: true,
     usage: null,
     // The files under outputs/, each {path, at, changed}.
     outputs: [],
@@ -530,7 +540,7 @@ export function createStub({ root, fixtures }) {
       last = Date.now()
       if (!started) {
         started = true
-        socket.write('HTTP/1.0 200 OK\r\nServer: Theophilus\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\n\r\n')
+        socket.write(STREAM_HEAD)
       }
       socket.write(chunk)
     }
@@ -546,9 +556,10 @@ export function createStub({ root, fixtures }) {
       text: body.text,
       files: body.files ?? [],
       // Her message, its words of white space alone, sent with files,
-      // recorded as empty; or refused, as the memory refuses it, before
-      // the stream as a 400 and after its first byte as an error event,
-      // the turn then ended. Returns whether it was recorded.
+      // recorded as empty, which the stream then says by `recorded`; or
+      // refused, as the memory refuses it, before the stream as a 400 and
+      // after its first byte as an error event, the turn then ended.
+      // Returns whether it was recorded.
       record: () => {
         if (ended) return false
         const kind = !body.text.trim() && !body.files ? 'message_refused' : (body.files ?? []).some((file, position) => !nameable(file, body.id, position)) ? 'unknown_file' : null
@@ -568,6 +579,7 @@ export function createStub({ root, fixtures }) {
           return false
         }
         record('user', words, body.id, (body.files ?? []).map((id) => held.get(id).object))
+        turn.event('recorded', {})
         return true
       },
       event(name, data) {
@@ -722,7 +734,7 @@ export function createStub({ root, fixtures }) {
   function watchFirstWords(req, res) {
     const writing = state.writing
     const socket = req.socket
-    socket.write('HTTP/1.0 200 OK\r\nServer: Theophilus\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\n\r\n')
+    socket.write(STREAM_HEAD)
     const send = (name, data) => {
       if (!socket.destroyed) socket.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`)
     }
@@ -1203,7 +1215,7 @@ export function createStub({ root, fixtures }) {
       case `GET ${ROUTES[14][0].source}`:
         return json(res, 200, state.mcpServers)
       case `GET ${ROUTES[15][0].source}`:
-        return json(res, 200, { usage: state.usage })
+        return json(res, 200, { reports_usage: state.reportsUsage, usage: state.usage })
       case `POST ${ROUTES[16][0].source}`:
         return uploadFile(req, res)
       case `GET ${ROUTES[17][0].source}`:

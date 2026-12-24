@@ -2,18 +2,19 @@
 // built App, against the stub, in headless Chrome. Where a thumb lands
 // round Send and Update now, and what a tap on the card outside its text
 // does; a click and a drag in the text, which stay the text's; the focus
-// on the card in each theme and with forced colours; a model's name of
+// on the card in each theme and with forced colours, and the edge the top's
+// glasses have then, and where more contrast is asked for; a model's name of
 // forty characters with no space, at 320 points with the text raised by
 // half; what the App counts as covered at its foot while the page is
 // pinch-zoomed with no keyboard; and the foot's room for the home
 // indicator, less what is covered. Each check is named, and a check that
 // fails says what it found. Then the card's padding under the row, at the
 // phone sizes where the row is one line; the box, its card and its row of
-// the model and the rings as A draws them, with the week's usage and
-// without; the model's menu above the card, and closed by a press outside
-// one frame after it opens; and a model chosen and not saved. Run after
-// `npm run build`: node e2e/top-and-box-edges.mjs. APP may name another
-// build to drive.
+// the model and the rings as A draws them, with the week's usage, before it
+// is reported and where it never is; the model's menu above the card, and
+// closed by a press outside one frame after it opens; and a model chosen
+// and not saved. Run after `npm run build`: node e2e/top-and-box-edges.mjs.
+// APP may name another build to drive.
 
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -53,7 +54,7 @@ function record(name, ok, detail) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // A conversation with something to update, a model and the context known.
-async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, raised = false, usage = null } = {}) {
+async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, contrast = false, raised = false, reportsUsage = true, usage = null } = {}) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent, user: 'Ines' }
   if (model) stub.state.models.chosen = { conversation: model }
@@ -67,7 +68,7 @@ async function open(viewport, theme, { model = 'opus', context = { tokens: 30000
     time: new Date(t - (10 - i) * 60000).toISOString(),
   }))
   if (context) stub.state.context = context
-  stub.state.usage = usage
+  Object.assign(stub.state, { reportsUsage, usage })
   const url = await stub.start()
   const ctx = await browser.createBrowserContext()
   const page = await ctx.newPage()
@@ -76,6 +77,7 @@ async function open(viewport, theme, { model = 'opus', context = { tokens: 30000
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   const features = [{ name: 'prefers-color-scheme', value: theme }]
   if (forced) features.push({ name: 'forced-colors', value: 'active' })
+  if (contrast) features.push({ name: 'prefers-contrast', value: 'more' })
   await page.emulateMediaFeatures(features)
   await page.emulateTimezone('Asia/Singapore')
   await page.goto(url, { waitUntil: 'networkidle0' })
@@ -83,6 +85,22 @@ async function open(viewport, theme, { model = 'opus', context = { tokens: 30000
   if (raised) await page.evaluate(() => (document.documentElement.style.fontSize = '150%'))
   await sleep(400)
   return { page, stub, close: async () => { await ctx.close(); await stub.stop() } }
+}
+
+// The top's glasses, over the conversation and then over Settings: what each
+// holds, the line round it, the text's colour and its shadow; and whether
+// they are the agent, the controls and the way back, each inside a line of
+// that colour.
+async function glassEdges(page) {
+  const edges = () => page.$$eval('[data-testid=top] [data-slot=glass]', (glasses) => glasses.map((glass) => {
+    const drawn = getComputedStyle(glass)
+    return { holds: glass.querySelector('button').id, edge: `${drawn.outlineWidth} ${drawn.outlineStyle} ${drawn.outlineColor}`, text: getComputedStyle(document.body).color, shadow: drawn.boxShadow }
+  }))
+  const glasses = await edges()
+  await page.click('#open-settings')
+  await page.waitForSelector('#back-to-conversation')
+  glasses.push(...(await edges()))
+  return { glasses, lined: glasses.map((glass) => glass.holds).join() === 'open-agent,update-now,back-to-conversation' && glasses.every((glass) => glass.edge === `1px solid ${glass.text}`) }
 }
 
 const rect = (page, where) => page.$eval(where, (element) => {
@@ -281,6 +299,26 @@ try {
       const shots = process.env.E2E_SHOTS
       if (shots) await page.screenshot({ path: path.join(shots, 'edges-forced-colours-focused.png') })
       record('with forced colours, the card shows that the box has the focus', forced && resting !== focused, `forced colours ${forced ? 'on' : 'not applied'}; resting: ${resting}; focused: ${focused}`)
+      // The glasses of the top, over the conversation and over Settings,
+      // whose edge is otherwise a shadow, which these colours do not draw.
+      await blur(page)
+      const { glasses, lined } = await glassEdges(page)
+      record('with forced colours, the agent, the controls and the way back each stand inside an edge, a line in the text\'s colour',
+        lined && glasses.every((glass) => glass.shadow === 'none'), JSON.stringify(glasses))
+    } finally {
+      await close()
+    }
+  }
+
+  // The same edge where more contrast is asked for, in each theme, since the
+  // glass has the colour of the page's ground there.
+  for (const theme of ['light', 'dark']) {
+    const { page, close } = await open(PHONE, theme, { contrast: true })
+    try {
+      const asked = await page.evaluate(() => matchMedia('(prefers-contrast: more)').matches)
+      if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, `edges-more-contrast-${theme}.png`) })
+      const { glasses, lined } = await glassEdges(page)
+      record(`${theme}: with more contrast asked for, the agent, the controls and the way back each stand inside an edge, a line in the text's colour`, asked && lined, JSON.stringify(glasses))
     } finally {
       await close()
     }
@@ -302,10 +340,14 @@ try {
         const model = document.querySelector('[data-testid=model-menu-trigger] bdi')
         // What is drawn past the window's side, less what a parent clips.
         const past = window.e2e.pastTheSide(document.querySelectorAll('[data-testid=top] *, [data-testid=foot] *'))
-        return { width, sendRight: send.right, sendLeft: send.left, cardRight: card.right, model: model ? { shown: model.textContent.trim(), cut: model.scrollWidth > model.clientWidth } : null, past, pageWidth: document.documentElement.scrollWidth }
+        // The agent's name and the memory's line, inside their glass.
+        const words = document.querySelector('[data-testid=who-text]').getBoundingClientRect()
+        const glass = document.querySelector('[data-testid=who-text]').closest('[data-slot=glass]').getBoundingClientRect()
+        const inside = words.top >= glass.top - 0.5 && words.bottom <= glass.bottom + 0.5 && words.right <= glass.right
+        return { width, sendRight: send.right, sendLeft: send.left, cardRight: card.right, model: model ? { shown: model.textContent.trim(), cut: model.scrollWidth > model.clientWidth } : null, past, inside, glass: [glass.top, glass.bottom], pageWidth: document.documentElement.scrollWidth }
       })
-      record(`320 points, text raised by half, ${what}: Send in the card and nothing past the window`,
-        found.sendRight <= found.cardRight + 0.5 && found.sendRight <= found.width && found.past.length === 0 && found.pageWidth <= found.width,
+      record(`320 points, text raised by half, ${what}: Send in the card, the name and the memory's line inside their glass, and nothing past the window`,
+        found.inside && found.sendRight <= found.cardRight + 0.5 && found.sendRight <= found.width && found.past.length === 0 && found.pageWidth <= found.width,
         JSON.stringify(found))
     } finally {
       await close()
@@ -391,29 +433,33 @@ try {
     }
   }
 
-  // 7. The box as A draws it, in each theme, with the week's usage and
-  // without: the card's edge, corner and elevation, the room under its row,
-  // Send's face, and the row of the model and the rings, each ring's words
-  // 4 from it, the rings 8 apart, the model's pill holding its own room
-  // before them; with no usage, no ring of it and nothing in its place.
+  // 7. The box as A draws it, in each theme, with the week's usage, before
+  // it is reported and with a provider that does not report it: the card's
+  // edge, corner and elevation, the room under its row, Send's face, and
+  // the row of the model and the rings, each ring's words 4 from it, the
+  // rings 8 apart, the model's pill holding its own room before them; the
+  // week's ring filled to its share, or its track alone with "Week" beside
+  // it and no number, or no ring of it and nothing in its place.
   for (const theme of ['light', 'dark']) {
-    for (const usage of [WEEK, null]) {
-      const { page, close } = await open(PHONE, theme, { usage })
+    for (const [state, usage, reportsUsage] of [['with the week\'s usage', WEEK, true], ['before the usage is reported', null, true], ['with a provider that reports no usage', null, false]]) {
+      const { page, close } = await open(PHONE, theme, { usage, reportsUsage })
       try {
         await blur(page)
         await sleep(300)
-        const held = await page.evaluate(boxLook)
+        const held = await page.evaluate(boxLook, { rings: reportsUsage ? ['context-ring', 'usage-ring'] : ['context-ring'], week: usage && 37 })
         await typeInto(page, 'Ready to send')
         await blur(page)
         await sleep(300)
         const ready = await page.evaluate(sendFace)
         const problems = [...held, ...ready]
-        record(`${theme}, ${usage ? 'with the week\'s usage' : 'with no usage'}: the card's edge, corner and elevation, the room under its row, its words at a field's size, Send's face held and ready, and the row of the model and the ${usage ? 'two rings' : 'context\'s ring alone'} as A draws them`,
+        record(`${theme}, ${state}: the card's edge, corner and elevation, the room under its row, its words at a field's size, Send's face held and ready, and the row of the model and the ${reportsUsage ? 'two rings' : 'context\'s ring alone'} as A draws them`,
           problems.length === 0, problems.join(' | '))
-        if (usage) {
+        if (reportsUsage) {
           // The week's ring, as Chrome gives it to a screen reader: one
           // meter, named in full, at its value, and the drawn "Week" and
-          // "37%" not heard again beside it.
+          // "37%" not heard again beside it; or no meter, its name in full
+          // and that there is no reading.
+          const meant = usage ? 'meter "Weekly usage" 37' : 'text "Weekly usage", text "No reading yet"'
           const heard = []
           const walk = (node) => {
             if (node.role === 'meter') heard.push(`meter "${node.name}" ${node.value}`)
@@ -421,7 +467,7 @@ try {
             for (const child of node.children ?? []) walk(child)
           }
           walk(await page.accessibility.snapshot({ root: await page.$('[data-testid=usage-ring]'), interestingOnly: false }))
-          record(`${theme}: the week's ring is heard as one meter, "Weekly usage", while "Week" is drawn`, heard.join(', ') === 'meter "Weekly usage" 37', heard.join(', '))
+          record(`${theme}, ${state}: the week's ring is heard as ${meant}, while "Week" is drawn`, heard.join(', ') === meant, heard.join(', '))
         }
       } finally {
         await close()
@@ -518,8 +564,9 @@ try {
 
 // Runs in the page: what is not drawn as A draws the box at rest, its
 // text empty: the card's edge, corner and elevation; the room under its
-// row; Send's face held; and the row of the model and the rings.
-function boxLook() {
+// row; Send's face held; and the row of the model and the rings, those
+// `meant.rings` names, the week's filled to `meant.week` percent, or empty.
+function boxLook(meant) {
   const { colour, themed: read } = window.e2e
   const spacing = (steps) => steps * parseFloat(read('width', '--spacing'))
   const problems = []
@@ -543,6 +590,8 @@ function boxLook() {
   const facts = document.querySelector('[data-testid=conversation-facts]')
   const trigger = facts.querySelector('[data-testid=model-menu-trigger]').getBoundingClientRect()
   const rings = [...facts.querySelectorAll('[data-testid$=-ring]')]
+  want('the rings', rings.map((ring) => ring.dataset.testid).join(), meant.rings.join())
+  want('what follows the last ring', facts.lastElementChild === rings.at(-1), true)
   for (const ring of rings) {
     const svg = ring.querySelector('svg').getBoundingClientRect()
     const words = ring.querySelector('[data-testid=meter-ring-label]').getBoundingClientRect()
@@ -552,11 +601,12 @@ function boxLook() {
   const usage = facts.querySelector('[data-testid=usage-ring]')
   if (usage) {
     want('the week\'s ring after the context\'s', Math.round((usage.getBoundingClientRect().left - rings[0].getBoundingClientRect().right) * 10) / 10, spacing(2))
-    want('the week\'s ring', ['label', 'says'].map((part) => usage.querySelector(`[data-testid=meter-ring-${part}]`).textContent.trim()).join(' '), 'Week 37%')
+    const drawn = [...usage.querySelectorAll('[data-testid^=meter-ring-]')].filter((part) => !window.e2e.unseen(part)).map((part) => part.textContent.trim()).join(' ')
+    want('the week\'s words drawn', drawn, meant.week === null ? 'Week' : `Week ${meant.week}%`)
+    const [track, arc] = [...usage.querySelectorAll('circle')].map((circle) => getComputedStyle(circle))
+    want('the week\'s track', track.stroke, colour('meter-track'))
+    want('the week\'s arc', arc ? `${parseFloat(arc.strokeDasharray)} ${arc.stroke}` : null, meant.week === null ? null : `${meant.week} ${colour('meter')}`)
     want('the rings on the model\'s line', Math.abs(usage.getBoundingClientRect().top - rings[0].getBoundingClientRect().top) < 1, true)
-  } else {
-    want('the rings', rings.map((ring) => ring.dataset.testid).join(), 'context-ring')
-    want('what follows the context\'s ring', facts.lastElementChild === rings[0], true)
   }
   return problems
 }

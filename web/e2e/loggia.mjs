@@ -156,18 +156,18 @@ async function run(theme) {
     await page.type('#name-user', 'Ines')
 
     // The first words, as they are written: their paragraph, not yet
-    // whole, is not drawn, and the typing indicator stands for it.
+    // whole, is not drawn, and the three dots stand for it.
     await page.click('[data-testid=names-form] button[type=submit]')
     await page.waitForSelector('#composer-text')
-    await page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
+    await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
     assert.equal(await page.$('[data-testid=agent-message] [data-testid=reply-tile]'), null, 'nothing of a paragraph not yet whole is drawn')
     assert.equal(await page.$eval('#composer-text', (box) => box.placeholder), 'Message Rowan')
     assert.equal(await page.$eval('#open-settings', (button) => button.getAttribute('aria-label')), 'Settings')
     assert.equal(await page.$eval('[data-testid=top] [data-testid=who-name]', (name) => name.textContent.trim()), 'Rowan')
     // With no message of the user's yet to update the memory from, the
-    // top's controls are the folder, which opens the Files view, and the
-    // gear.
-    assert.deepEqual(await page.$$eval('[data-testid=top] button', (buttons) => buttons.map((button) => button.id)), ['open-files', 'open-settings'])
+    // top's controls are the agent, one button that opens its dialog, the
+    // folder, which opens the Files view, and the gear.
+    assert.deepEqual(await page.$$eval('[data-testid=top] button', (buttons) => buttons.map((button) => button.id)), ['open-agent', 'open-files', 'open-settings'])
     // Before any reply the context's ring, in the box to type in, has no
     // numbers: nothing of it filled, and no measure that could say a
     // percentage, only the sentence.
@@ -177,7 +177,7 @@ async function run(theme) {
     await screen('02-first-words-writing', 'the first words being written')
     release()
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'How would you like me to be?')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
+    await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'))
     // The value of the context's ring, in the box to type in: 2,000 of
     // 200,000 tokens is 1%.
     await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '1')

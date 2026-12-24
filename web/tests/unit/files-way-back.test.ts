@@ -15,6 +15,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { W } from '../../src/lib/words'
+import { desktop, media } from './media'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -75,7 +76,7 @@ async function app() {
   made.world.messages = { session: 's1', messages: [{ id: 'm1', sender: 'user', text: 'Write the week up.', time: '2026-12-21T09:00:00+08:00' }], first_words: false }
   made.world.outputs[''] = { files: [listed('plan.md', 'text/markdown'), listed('hill.png', 'image/png')], before: null }
   made.world.outputsAsked.length = 0
-  window.matchMedia = ((query: string) => ({ matches: query.includes('hover') || query.includes('fine'), media: query })) as unknown as typeof window.matchMedia
+  media(desktop)
   const { default: App } = await import('../../src/App.vue')
   const root = document.createElement('div')
   document.body.append(root)
@@ -93,7 +94,8 @@ describe('the Files view in the App', () => {
   it('opens from the folder control, named Files, beside Settings, and goes back by its way back and by Escape, the focus on the control', async () => {
     const { root, mounted, made } = await app()
     const folder = root.querySelector('#open-files') as HTMLButtonElement
-    const control = { name: folder.getAttribute('aria-label'), next: folder.nextElementSibling?.id }
+    const controls = [...root.querySelectorAll('[data-testid=conversation-top] button')]
+    const control = { name: folder.getAttribute('aria-label'), next: controls[controls.indexOf(folder) + 1]?.id }
     const ways: Array<[string | null, string | null, string | null, boolean]> = []
     for (const how of ['control', 'escape'] as const) {
       ;(root.querySelector('#open-files') as HTMLButtonElement).click()

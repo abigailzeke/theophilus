@@ -417,6 +417,7 @@ def put_data(home: Path, workspace: Path | None = None) -> list[Path]:
     workspace = workspace or paths.default_workspace
     files = {
         paths.settings / "settings.json": b'{"version": 1, "names": null}',
+        paths.settings / "usage.json": b'{"version": 1, "window": 604800}',
         paths.memory / "palace.db": bytes(range(256)) * 8,
         paths.memory / "theophilus.lock": b"",
         paths.key_file: b"ab" * 32 + b"\n",

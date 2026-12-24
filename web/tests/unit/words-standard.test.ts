@@ -1,7 +1,8 @@
 // The App's words, to one standard: concise, objective,
-// professional, and the industry's own terms. The typing indicator in the
-// agent's place while a reply is on its way (its dots held still under
-// reduced motion are checked in a browser, by e2e/words.mjs); the context
+// professional, and the industry's own terms. The three dots in the
+// agent's place while a reply is on its way, and what a screen reader hears
+// of them (the dots held still under reduced motion are checked in a
+// browser, by e2e/kit/typing-dots.mjs and e2e/words.mjs); the context
 // usage as a label, a bar and the percentage; and no word of the design
 // that a user never chose on the screen.
 
@@ -48,22 +49,22 @@ const pending = (id: string, text: string, status: Pending['status'], reply = ''
 })
 
 describe('a reply on its way', () => {
-  it('is the typing indicator in the agent’s place, named by the agent, before any text and under it', async () => {
+  it('is three dots in a tile of the agent’s, before any text and under it, unheard, and one status beside them that names the agent', async () => {
     const fake = await theFake()
     fake.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
     fake.store.state.pending = [pending('p1', 'When does the Uffizi open?', 'streaming')]
     const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
     const { root, app } = mounted(ConversationView)
-    await nextTick()
+    // The status is given its words once it has stood on the page, empty.
+    await vi.waitFor(() => expect(root.querySelector('[role=status]')?.textContent).not.toBe(''))
     const seen = () => {
-      const indicator = root.querySelector('[data-testid=agent-message] [data-testid=message-text] [data-testid=replying]')
+      const typing = root.querySelector('[data-testid=agent-message] [data-testid=message-text] [data-testid=typing]')
+      const said = [...root.querySelectorAll('[role=status]')]
       return {
-        role: indicator?.getAttribute('role'),
-        name: indicator?.getAttribute('aria-label'),
-        said: indicator?.querySelector('[data-testid=replying-says]')?.textContent,
-        dots: indicator?.querySelectorAll('[data-testid=typing] [data-testid=typing-dot]').length,
-        hidden: indicator?.querySelector('[data-testid=typing]')?.getAttribute('aria-hidden'),
-        text: indicator?.textContent?.trim(),
+        dots: typing?.querySelectorAll('[data-slot=typing-dot]').length,
+        hidden: typing?.getAttribute('aria-hidden'),
+        said: said.map((each) => each.textContent),
+        busy: said.map((each) => each.closest('[aria-busy]') !== null),
       }
     }
     const before = seen()
@@ -73,14 +74,14 @@ describe('a reply on its way', () => {
     const reply = root.querySelector('[data-testid=agent-message] [data-testid=reply-text]')?.textContent
     fake.store.state.pending = [pending('p1', 'When does the Uffizi open?', 'answered', 'From 8:15.')]
     await nextTick()
-    const after = root.querySelector('[data-testid=replying]')
+    const after = { typing: root.querySelector('[data-testid=typing]'), said: seen().said }
     app.unmount()
     fake.store.state.pending = []
-    const indicator = { role: 'status', name: 'Rowan is typing', said: 'Rowan is typing', dots: 3, hidden: 'true', text: 'Rowan is typing' }
+    const indicator = { dots: 3, hidden: 'true', said: ['Rowan is replying'], busy: [false] }
     expect(before).toEqual(indicator)
     expect(under).toEqual(indicator)
     expect(reply).toContain('From 8:15.')
-    expect(after).toBeNull()
+    expect(after).toEqual({ typing: null, said: [''] })
     expect(root.textContent).not.toContain('The reply is being written.')
   })
 })

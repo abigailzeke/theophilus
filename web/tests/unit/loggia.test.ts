@@ -16,7 +16,9 @@ import type { ServerMessage } from '../../src/lib/api'
 import type { Pending, Shown } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
 import { request } from './fake'
+import { heard } from './forms'
 import { pastTheMountingMillisecond } from './kit-mount'
+import { desktop, media } from './media'
 
 // The store the conversation and Update now are drawn from: the fake
 // API's, held here so that each test can set what the server holds.
@@ -314,8 +316,7 @@ describe('"Update now", at the top, in New session’s place', () => {
     fake.store.state.streaming = false
     const newSession = vi.spyOn(fake.api, 'newSession')
     newSession.mockClear()
-    // jsdom has no matchMedia: a device with a keyboard and a pointer.
-    window.matchMedia = ((query: string) => ({ matches: query.includes('hover') || query.includes('fine'), media: query })) as unknown as typeof window.matchMedia
+    media(desktop)
     const { default: App } = await import('../../src/App.vue')
     const { root, app } = mounted(App)
     await flush()
@@ -333,7 +334,11 @@ describe('"Update now", at the top, in New session’s place', () => {
     const agent = fake.store.state.names?.agent ?? ''
     const [before, after] = W.update.says(agent)
     expect(agent).not.toBe('')
-    expect(question?.querySelector('#update-question-says')?.textContent?.trim()).toBe(`${before}${agent}${after}`)
+    // Its words, and then when the next automatic update is, from the
+    // memory's read.
+    const next = question?.querySelector('[data-testid=update-next]')?.textContent ?? ''
+    expect(next).toMatch(/^The next automatic update is in \d+ (minute|hour|day)s?\.$/)
+    expect(question?.querySelector('#update-question-says')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(`${before}${agent}${after} ${next}`)
     expect(question?.getAttribute('role')).toBe('dialog')
     expect(buttons.map((button) => button.textContent?.trim())).toEqual([W.update.cancel, W.update.go])
     // Updating loses nothing, so its answer is the primary one, where New
@@ -363,12 +368,12 @@ describe('"Update now", at the top, in New session’s place', () => {
     fake.world.messages = { session: null, messages: [] }
     ;(root.querySelector('#update-go') as HTMLButtonElement).click()
     await nextTick()
-    const working = root.querySelector('[data-testid=memory-last]')?.textContent?.trim()
+    const working = heard(root.querySelector('[data-testid=memory-last]'))
     await flush()
     const box = (root.querySelector('[data-testid=composer]') as HTMLElement | null)?.style.display
     const question = root.querySelector('#update-question')
     app.unmount()
-    expect(working).toBe(W.top.updating)
+    expect(working).toBe(W.top.running)
     expect(newSession).toHaveBeenCalledTimes(1)
     expect(question).toBeNull()
     expect(box).not.toBe('none')

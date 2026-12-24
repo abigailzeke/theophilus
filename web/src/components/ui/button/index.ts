@@ -10,6 +10,11 @@ const ROUND = 'relative size-target border-0 p-0 before:absolute before:rounded-
 // The outline face of a round button, at rest and held.
 const ROUND_OUTLINE = 'bg-transparent hover:bg-transparent before:border-border before:bg-card before:shadow-control hover:before:bg-muted disabled:before:border-dashed disabled:before:border-input disabled:before:bg-transparent disabled:before:shadow-none aria-disabled:before:border-dashed aria-disabled:before:border-input aria-disabled:before:bg-transparent aria-disabled:before:shadow-none'
 
+// The face of a round button on a Glass: what the glass variant draws on a
+// button's whole box, drawn on the face. Held, it lights under no pointer
+// and no press, and only the keyboard's focus fills it.
+const ROUND_GLASS = 'bg-transparent hover:bg-transparent active:bg-transparent focus-visible:bg-transparent before:border-transparent hover:before:bg-glass-hover active:before:bg-glass-hover focus-visible:before:bg-background focus-visible:before:outline-offset-0 disabled:before:bg-transparent aria-disabled:before:bg-transparent aria-disabled:focus-visible:before:bg-background'
+
 export const buttonVariants = cva(
   'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-control border border-input bg-clip-padding text-control font-medium aria-invalid:ring-3 active:not-aria-[haspopup]:not-aria-disabled:translate-y-px [&_svg:not([class*=size-])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all motion-reduce:transition-none select-none disabled:pointer-events-none disabled:bg-transparent disabled:text-muted-foreground aria-disabled:bg-transparent aria-disabled:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0',
   {
@@ -18,6 +23,12 @@ export const buttonVariants = cva(
         default: 'border-primary-edge bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed',
         outline: 'bg-card hover:bg-muted hover:text-foreground',
         ghost: 'border-transparent hover:bg-accent hover:text-accent-foreground',
+        // A control on a Glass, which is its ground: nothing of its own at
+        // rest. Its hover adds light to the glass, and its focus fills it
+        // with the page's ground, on which the ring round it is seen
+        // whatever passes. Held, its mark is the ink let through, which
+        // holds 3 to 1 there where the muted ink would not.
+        glass: 'border-0 hover:bg-glass-hover active:bg-glass-hover focus-visible:bg-background focus-visible:outline-offset-0 disabled:text-foreground/70 aria-disabled:text-foreground/70',
       },
       size: {
         // A pill of 44 points at the least, its edge dashed when held.
@@ -34,6 +45,11 @@ export const buttonVariants = cva(
       },
     },
     compoundVariants: [
+      {
+        variant: 'glass',
+        size: 'round',
+        class: ROUND_GLASS,
+      },
       {
         variant: 'default',
         size: 'round',

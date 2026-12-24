@@ -20,7 +20,7 @@
 // phone on its side keeps the column, and its height.
 import { nextTick, ref } from 'vue'
 import { Button } from '@/components/ui/button'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { store } from '../app'
 import { W } from '../lib/words'
@@ -77,7 +77,9 @@ function typed(field: 'agent' | 'user') {
     >
       <div data-testid="names-figure" class="flex flex-col items-center gap-3">
         <AgentPortrait :name="agent" size="names" />
-        <PhotoControl :agent="agent.trim()" place="names" :photo="state.names?.photo ?? null" />
+        <PhotoControl :photo="state.names?.photo ?? null">
+          <FieldDescription data-testid="names-hint" class="text-center text-xs">{{ W.photo.hint(agent.trim()) }}</FieldDescription>
+        </PhotoControl>
       </div>
       <div class="flex flex-col gap-2 text-center">
         <h1 data-testid="names-title" class="font-heading text-2xl font-semibold">{{ W.names.title }}</h1>

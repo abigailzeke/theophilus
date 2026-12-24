@@ -21,7 +21,7 @@ import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { store } from '@/app'
 
-const SIZES = ['top', 'settings', 'opening', 'names', 'request'] as const
+const SIZES = ['top', 'settings', 'opening', 'names', 'dialog', 'request'] as const
 // A photo's version, as the names carry one.
 const PHOTO = 'a'.repeat(32)
 // A photo's version that failed to load, as a portrait notes it in the
@@ -303,6 +303,9 @@ const LONG = 'word '.repeat(801)
         </span>
         <span data-testid="kit-meter-ring-warn" class="inline-flex"><MeterRing label="Share" :value="50" says="50%" warn /></span>
         <span data-testid="kit-meter-ring-none" class="inline-flex"><MeterRing label="Share" :value="null" says="Nothing yet" /></span>
+        <!-- Named, where the label is short for the name. -->
+        <span data-testid="kit-meter-ring-named" class="inline-flex"><MeterRing label="Share" name="A share by name" :value="50" says="50%" /></span>
+        <span data-testid="kit-meter-ring-named-none" class="inline-flex"><MeterRing label="Share" name="A share by name" :value="null" says="Nothing yet" /></span>
       </div>
     </section>
 

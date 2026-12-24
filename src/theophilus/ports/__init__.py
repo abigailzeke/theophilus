@@ -8,4 +8,5 @@ behind them, each replaceable.
   files         the Files port: the bytes of the files messages carry
   notices       the Notices port: every open App, told that something it
                 reads has changed
+  usage_store   the Usage store port: the account's latest usage
 """

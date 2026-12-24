@@ -9,6 +9,7 @@ file's MCP servers.
   key_file             the Secret store port: the Memory key's file
   sqlite_log           the Log port: the log database
   workspace_files      the Files port: the Workspace
+  usage_file           the Usage store port: the usage's file
   claude_code_servers  the servers a Claude Code configuration file
                        offers to Connections
 """

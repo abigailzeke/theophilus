@@ -44,6 +44,7 @@ const SCENES = {
   'message-menu': { before: ines, reach: messageMenu },
   'composer-grown': { before: ines, reach: composerGrown },
   'no-usage': { before: withoutUsage, reach: conversation },
+  'usage-not-yet': { before: usageNotYet, reach: conversation },
   'model-menu': { before: ines, reach: modelMenu },
   'model-not-saved': { before: ines, reach: modelNotSaved },
   'reply-in-progress': { before: replyWritten, reach: replyInProgress },
@@ -85,11 +86,15 @@ const SCENES = {
   note: { before: (context) => askedUntilSettled(context, TEST_REQUEST, LINT_REQUEST), reach: alwaysAllowed },
   'note-refused': { before: (context) => askedUntilSettled(context, INSTALL_REQUEST), reach: timedOut },
 
+  // The agent's dialog.
+  agent: { before: inesWithPhoto, reach: agentShown },
+
   // Settings.
   settings: { before: ines, reach: settings },
   'settings-photo': { before: inesWithPhoto, reach: settingsPhotoShown },
   'settings-session': { before: ines, reach: (context) => settingsAt(context, '#settings-section-session') },
   'settings-no-usage': { before: withoutUsage, reach: (context) => settingsAt(context, '#settings-section-session') },
+  'settings-usage-not-yet': { before: usageNotYet, reach: (context) => settingsAt(context, '#settings-section-session') },
   'settings-you': { before: ines, reach: (context) => settingsAt(context, '#settings-section-you') },
   'settings-shell-on': { before: ines, reach: shellSwitchedOn },
   'settings-save-failed': { before: shellRefused, reach: shellSaveFailed },
@@ -304,9 +309,13 @@ function ines({ stub }) {
   stub.state.models.used = { conversation: 'claude-opus-5-5', memory: 'claude-haiku-5-5' }
 }
 
-// The conversation where the server has no usage to give, as before any
-// run since it started, or with another provider.
+// The conversation with a provider that reports no usage; and with one
+// that does, before any run has reported it.
 function withoutUsage(context) {
+  usageNotYet(context)
+  context.stub.state.reportsUsage = false
+}
+function usageNotYet(context) {
   ines(context)
   context.stub.state.usage = null
 }
@@ -638,7 +647,7 @@ async function photoUnreadable({ page, app }) {
 
 async function firstWordsShown({ page }) {
   await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Hello Ines')
-  await page.waitForSelector('[data-testid=replying]')
+  await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
 }
 
 async function suggestionsShown({ page }) {
@@ -708,7 +717,7 @@ async function replyInProgress(context) {
   await conversation(context)
   await send(context.page, 'Could you check the train fare to Siena?')
   await waitText(context.page, '[data-testid=agent-message] [data-testid=message-text]', 'The 9:10 from Santa Maria')
-  await context.page.waitForSelector('[data-testid=replying]')
+  await context.page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
 }
 
 async function markdownShown({ page }) {
@@ -838,6 +847,14 @@ async function requestOverLog(context) {
   await armed(context.page)
 }
 
+async function agentShown({ page, quiet }) {
+  await page.waitForSelector('[data-testid=agent-message] [data-testid=message-text]')
+  await page.click('#open-agent')
+  await page.waitForFunction(() => document.activeElement?.dataset.testid === 'agent-name')
+  await page.waitForFunction(() => document.querySelector('[data-testid=agent-dialog] [data-testid=portrait-photo]')?.naturalWidth > 0)
+  await quiet()
+}
+
 async function settings({ page, quiet }) {
   await page.waitForSelector('[data-testid=agent-message] [data-testid=message-text]')
   await page.click('#open-settings')
@@ -845,8 +862,7 @@ async function settings({ page, quiet }) {
   await quiet()
 }
 
-// Settings at the agent, its photo loaded in the portrait beside the
-// photo's controls.
+// Settings at the agent, its photo loaded in the portrait beside the name.
 async function settingsPhotoShown(context) {
   await settings(context)
   await context.page.waitForFunction(() => document.querySelector('[data-testid=profile] [data-testid=portrait-photo]')?.naturalWidth > 0)

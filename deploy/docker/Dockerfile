@@ -78,7 +78,7 @@ RUN apt-get update \
     && test -x /usr/bin/pdftoppm
 
 # The version of Claude Code the Claude Code adapter has been run with.
-ARG CLAUDE_CODE_VERSION=2.1.341
+ARG CLAUDE_CODE_VERSION=2.1.357
 
 # Claude Code from the provider's signed apt repository, unmodified, at
 # /usr/bin/claude. Only that repository's index is read: the package needs

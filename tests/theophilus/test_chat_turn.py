@@ -118,6 +118,40 @@ def test_it_requests_the_context_records_submits_and_records_the_reply(
         said("new-1", REPLY.text, "agent", time=AT + timedelta(minutes=1))]
 
 
+def test_recorded_is_told_once_the_message_is_recorded_before_it_is_submitted(
+        memory):
+    log = []
+    provider = FakeProvider([REPLY])
+    turn(Logged(memory, "memory", log), Logged(provider, "provider", log))(
+        "Book the train to Florence.", "m-1",
+        recorded=lambda: log.append("recorded"))
+    assert log.count("recorded") == 1
+    assert log.index("memory.record_message") < log.index("recorded") \
+        < log.index("provider.submit")
+
+
+def test_recorded_is_told_of_a_message_sent_again_that_is_submitted_again(
+        memory):
+    told = []
+    answer = turn(memory, FakeProvider([CallFailed("exit code 1"), REPLY]))
+    with pytest.raises(CallFailed):
+        answer("Good morning.", "m-1", recorded=lambda: told.append(1))
+    answer("Good morning.", "m-1", recorded=lambda: told.append(2))
+    assert told == [1, 2]
+
+
+def test_recorded_is_not_told_of_a_message_refused_or_answered_already(
+        memory):
+    told = []
+    answer = turn(memory, FakeProvider([REPLY]))
+    with pytest.raises(MessageRefused):
+        answer(" ", "m-1", recorded=lambda: told.append("refused"))
+    answer("Good morning.", "m-1")
+    with pytest.raises(AlreadySent):
+        answer("Good morning.", "m-1", recorded=lambda: told.append("sent"))
+    assert told == []
+
+
 def test_the_message_is_submitted_with_its_session_and_the_context_as_one(
         memory):
     provider = FakeProvider([REPLY])

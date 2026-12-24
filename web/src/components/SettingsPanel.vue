@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // SettingsPanel: the Settings screen, in four sections, each with a
 // heading and a line describing it:
-// - Agent: the agent's portrait, name and photo, then ModelsGroup and
+// - Agent: the agent's portrait and name, then ModelsGroup and
 //   ConnectionsGroup;
 // - Session: the open session's context usage;
 // - You: the user's name, this device's appearance, and the permissions.
@@ -17,9 +17,10 @@
 //
 // As A draws it: a page padded within the column, its sides clear of the
 // safe areas; each section a heading and its line over a card of
-// groups, split by hairlines; the context, and the week's usage while the
-// server reports one, as bars; Appearance as segments; and the shell
-// switch as a row, its warning a red band under it.
+// groups, split by hairlines; the context and, where the provider reports
+// it, the week's usage, empty while there is no reading, as bars;
+// Appearance as segments; and the shell switch as a row, its warning a red
+// band under it.
 import { TriangleAlertIcon } from '@lucide/vue'
 import { unrefElement } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch, type ComponentPublicInstance } from 'vue'
@@ -36,13 +37,13 @@ import { APPEARANCES, appearanceKept, appliedAppearance, chooseAppearance, follo
 import { useNow } from '../lib/clock'
 import { contextHalf, contextReading, type ContextNumbers } from '../lib/context'
 import { grantWords } from '../lib/grants'
+import { usageReading } from '../lib/usage'
 import { underTop } from '../lib/viewport'
 import { W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
 import ConnectionsGroup from './ConnectionsGroup.vue'
 import MeterBar from './MeterBar.vue'
 import ModelsGroup from './ModelsGroup.vue'
-import PhotoControl from './PhotoControl.vue'
 import SettingsIndex from './SettingsIndex.vue'
 import WordsText from './WordsText'
 
@@ -127,13 +128,13 @@ function choose(choice: Appearance) {
   unkept.value = !chooseAppearance(choice)
 }
 
-// The context, as its bar draws it, amber from half; and the week's
-// usage, in percent, while the server reports one before its reset, read
-// by the clock every reader shares.
+// The context, as its bar draws it, amber from half; and the week's usage,
+// read by the clock every reader shares, so that its bar empties once its
+// reset passes.
 const context = computed(() => contextReading(props.context ?? null))
 const half = computed(() => contextHalf(props.context ?? null))
 const now = useNow()
-const usage = computed(() => store.drawnPercent(now.value))
+const usage = computed(() => usageReading(store.drawnPercent(now.value)))
 let stopFollowing: () => void = () => {}
 
 // The four sections in order, with their index labels. Each is the element
@@ -298,17 +299,12 @@ const agent = computed(() => props.names?.agent ?? '')
           <p data-testid="settings-section-says" class="mt-1 text-sm text-muted-foreground">{{ W.settings.agentSays }}</p>
         </div>
         <Card>
-          <!-- The name's column beside the portrait, as wide as the room
-               allows, and under it only where its narrowest cannot fit. -->
-          <CardContent data-testid="profile" class="flex-row flex-wrap items-center">
+          <CardContent data-testid="profile" class="flex-row items-center">
             <AgentPortrait :name="agent" size="settings" :photo="names?.photo ?? null" />
-            <div class="flex w-min grow flex-col gap-2">
-              <dl>
-                <dt data-testid="profile-label" class="text-sm text-muted-foreground">{{ W.settings.agent }}</dt>
-                <dd data-testid="profile-name" class="text-xl font-semibold tracking-normal wrap-anywhere"><bdi>{{ agent }}</bdi></dd>
-              </dl>
-              <PhotoControl :agent="agent" place="settings" :photo="names?.photo ?? null" />
-            </div>
+            <dl class="min-w-0 flex-1">
+              <dt data-testid="profile-label" class="text-sm text-muted-foreground">{{ W.settings.agent }}</dt>
+              <dd data-testid="profile-name" class="text-xl font-semibold tracking-normal wrap-anywhere"><bdi>{{ agent }}</bdi></dd>
+            </dl>
           </CardContent>
           <ModelsGroup :noticed="props.noticed" />
           <!-- Connections draws its own groups of the card. -->
@@ -325,7 +321,7 @@ const agent = computed(() => props.names?.agent ?? '')
           <CardContent data-testid="settings-context">
             <MeterBar data-testid="context-bar" :label="W.context.label" v-bind="context" :warn="half" />
             <p data-testid="settings-says" class="text-sm text-muted-foreground">{{ W.settings.contextResets }}</p>
-            <MeterBar v-if="usage !== null" data-testid="usage-bar" :label="W.settings.usage" :value="usage" :says="W.context.share(usage)" />
+            <MeterBar v-if="store.state.reportsUsage" data-testid="usage-bar" :label="W.settings.usage" v-bind="usage" />
           </CardContent>
         </Card>
       </section>

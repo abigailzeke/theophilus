@@ -12,7 +12,7 @@
 //    a fourth view of the frame, with the way back in the top and, once
 //    the file's bytes are read, the share control at the row's end. On the
 //    stub alone, its bytes held, the reader says that they are arriving.
-//    It draws them when they come, read once. The Markdown is drawn whole by the replies' renderer, its
+//    It draws them when they come, read once. The Markdown is drawn whole by the documents' own renderer, its
 //    headings, list, table, code and quotation in the theme's look; a
 //    relative link is its words, a link to a heading takes the reader to
 //    it, a relative picture is its alternative text, and a remote picture,
@@ -482,18 +482,20 @@ function textLook() {
 }
 
 // Runs in the page: the share control in the top, as it is drawn: a target
-// of 44 whose face is the round outline's, at the top's row's end, its right
-// edge at the top's own room from the window's.
+// of 44 on a glass of its own, which topLook reads, with nothing of its own
+// drawn on its face of 36, at the top's row's end, its right edge at the
+// top's own room from the window's.
 function topShareLook() {
-  const { colour } = window.e2e
   const share = document.querySelector('[data-testid=reader-share]')
   const top = document.querySelector('[data-testid=top]')
   const box = share.getBoundingClientRect()
   const face = getComputedStyle(share, '::before')
   const problems = []
   if (Math.abs(box.width - 44) > 0.5 || Math.abs(box.height - 44) > 0.5) problems.push(`its target ${box.width} by ${box.height}`)
-  if (Math.abs(parseFloat(face.width) - 36) > 0.5 || face.backgroundColor !== colour('card') || face.borderTopColor !== colour('border')) problems.push(`its face ${face.width} of ${face.backgroundColor} under ${face.borderTopColor}`)
-  const room = parseFloat(getComputedStyle(top).paddingRight)
+  if (share.parentElement.dataset.slot !== 'glass') problems.push('on no glass')
+  const clear = 'rgba(0, 0, 0, 0)'
+  if (Math.abs(parseFloat(face.width) - 36) > 0.5 || face.backgroundColor !== clear || face.borderTopColor !== clear) problems.push(`its face ${face.width} of ${face.backgroundColor} under ${face.borderTopColor}`)
+  const room = parseFloat(getComputedStyle(document.querySelector('[data-testid=top-row]').parentElement).paddingRight)
   if (Math.abs(top.getBoundingClientRect().right - room - box.right) > 1) problems.push(`its right edge ${box.right}, where the top's room ends at ${top.getBoundingClientRect().right - room}`)
   const back = document.querySelector('#back-to-conversation').getBoundingClientRect()
   if (Math.abs(back.top + back.height / 2 - (box.top + box.height / 2)) > 1) problems.push('not level with the way back')
@@ -583,7 +585,7 @@ async function walk(server, mode, samples) {
     const look = await page.evaluate(markdownLook)
     record(`${where}: the Markdown is drawn in the theme's look: the name and its facts, the words in the ink, the headings at 2xl and xl in the heading's weight, the list's marks in grey, the table in a box that scrolls across, the code in a muted well in the code face, its lines together, and the quotation edged and in grey`, look.length === 0, look.join(' | '))
     const shareLook = await page.evaluate(topShareLook)
-    record(`${where}: the share control is a target of 44 whose face is the round outline's, level with the way back, at the end of the top's room`, shareLook.length === 0, shareLook.join(' | '))
+    record(`${where}: the share control is a target of 44 on a glass of its own, level with the way back, at the end of the top's room`, shareLook.length === 0, shareLook.join(' | '))
     await audited(app, mode, 'the reader with a Markdown file')
     await shoot(app, mode, 'reader-markdown', { desktop: true })
 
@@ -610,7 +612,7 @@ async function walk(server, mode, samples) {
     const start = await page.evaluate(atStart, READER)
     record(`${where}: at the reader's start its first content stands wholly below the top, and its scroller reaches up beneath the top`, start.gap >= 0 && start.reach <= 0.5, JSON.stringify(start))
     const top = await topLook(page, READER)
-    record(`${where}: over the reader the top draws no ground of its own; its ground, read from pixels, is the page's at full strength in the theme-color at its upper edge, falls without a step, and is at most 0.08 at its foot`, top.length === 0, top.join(' | '))
+    record(`${where}: over the reader the top draws no ground of its own; its ground, read from pixels, is the page's at full strength in the theme-color at its upper edge, falls without a step to the theme's strength 40% of the way down, and is at most 0.08 at its foot; it is as tall as over the conversation; and its words and its controls stand each on a glass, and hold their contrast over a view all black and all white`, top.length === 0, top.join(' | '))
     const crossing = await page.evaluate(underTheTop, READER, '[data-testid=document-table]')
     record(`${where}: scrolled, the table crosses the top's lower edge and is stacked beneath the top there`, crossing.crosses && crossing.stacked, JSON.stringify(crossing))
     await sleep(SETTLED)

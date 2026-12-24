@@ -104,7 +104,10 @@ STANDINGS = {None: (WAITING, "Not updated yet"),
 # of a block of questions.
 ASKS = {ANSWER: TO_ANSWER, REVIEW: TO_REVIEW, COMMENT: TO_COMMENT}
 
-# The other words a user reads.
+# The other words a user reads. NO_READING is said of the context and of the
+# usage alike, and the App's ring says the same of the usage, with no stop
+# (web/src/lib/words.ts, usageNone): it is true before the first report and
+# after a reset.
 NO_ITEMS = "Nothing waiting."
 LAST_UPDATE = "Last update"
 NEXT_UPDATE = "Next update"
@@ -116,7 +119,6 @@ UPDATE_RESETS = "Updating memory resets the context."
 NO_READING = "No reading yet."
 WEEK = "Week"
 OTHER_WINDOW = "Current period"
-NO_USAGE = "No usage reported yet."
 NO_FILES = "No files yet."
 ONE_TOOL = "1 tool"
 TOOLS = "{:,} tools"
@@ -225,7 +227,7 @@ class OwnData:
     def _used(self) -> Blocks:
         usage = self._usage()
         if usage is None:
-            return [{"kind": TEXT, "text": NO_USAGE}]
+            return [{"kind": TEXT, "text": NO_READING}]
         return [{"kind": METER,
                  "label": WEEK if usage.window == WEEK_SECONDS
                  else OTHER_WINDOW,

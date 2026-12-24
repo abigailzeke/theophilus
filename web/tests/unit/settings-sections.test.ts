@@ -1,8 +1,8 @@
 // Settings in four sections, Agent, Session, You and Log, each
 // with its heading and its line; the index that moves to each; "New
-// session" nowhere in Settings, and the account's usage only while the
-// server reports one; the choice of appearance in You; and Models' two
-// roles, word for word.
+// session" nowhere in Settings, and the account's usage wherever the
+// provider reports one, empty while there is no reading; the choice of
+// appearance in You; and Models' two roles, word for word.
 
 import { createApp, h, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -90,7 +90,7 @@ describe('Settings, in four sections', () => {
     ])
   })
 
-  it('puts the photo, the agent name and Models in Agent; the context in Session; your name, Appearance and the permissions in You; the log in Log', async () => {
+  it('puts the portrait, the agent name and Models in Agent, and nothing that changes the photo; the context in Session; your name, Appearance and the permissions in You; the log in Log', async () => {
     const { root, app, opened } = await settings()
     const of = (key: string) => root.querySelector(`#settings-section-${key}`)!
     const agent = of('agent')
@@ -102,7 +102,7 @@ describe('Settings, in four sections', () => {
         portrait: agent.querySelector('[data-testid=agent-portrait]') !== null,
         name: text(agent.querySelector('[data-testid=profile-name]')),
         label: text(agent.querySelector('[data-testid=profile-label]')),
-        photo: [...agent.querySelectorAll('[data-testid=photo-buttons] button, [data-testid=photo-control] button, button')].some((button) => /photo/i.test(button.textContent ?? '')),
+        photo: root.querySelector('[data-testid=photo-control], input[type=file]') !== null || [...root.querySelectorAll('button')].some((button) => /photo/i.test(button.textContent ?? '')),
         models: text(agent.querySelector('#settings-models')),
         roles: [...agent.querySelectorAll('[data-testid=model-row] label')].map(text),
       },
@@ -124,7 +124,7 @@ describe('Settings, in four sections', () => {
     ;(log.querySelector('#open-log') as HTMLButtonElement).click()
     app.unmount()
     expect(seen).toEqual({
-      agent: { portrait: true, name: 'Rowan', label: 'Agent name', photo: true, models: 'Models', roles: ['Conversation', 'Memory updates'] },
+      agent: { portrait: true, name: 'Rowan', label: 'Agent name', photo: false, models: 'Models', roles: ['Conversation', 'Memory updates'] },
       session: { label: 'Context usage', percent: '18%', under: 'Updating memory resets the context.' },
       you: {
         user: ['Your name', 'Ines'],
@@ -146,7 +146,7 @@ describe('Settings, in four sections', () => {
     expect(says).toBe('Everything the agent and Theophilus did, kept for 30 days.')
   })
 
-  it('holds no New session and no question before it, and the account’s usage only while the server reports one, as the week’s bar in Session', async () => {
+  it('holds no New session and no question before it, and the account’s usage wherever the provider reports one, as the week’s bar in Session, empty while there is no reading', async () => {
     // Settings takes nothing given in its place, as New session once was;
     // nor does it hold "Update now", which took New session's place at the
     // top of the conversation, or the question it asks.
@@ -168,21 +168,25 @@ describe('Settings, in four sections', () => {
         // An account usage: its heading, its bars and when each resets.
         // The shell warning's "your account" is no usage.
         usage: all.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g),
-        week: week && [text(week.querySelector('[data-testid=meter-bar-label]')), text(week.querySelector('[data-testid=meter-bar-says]')), week.querySelector('[role=meter]')?.getAttribute('aria-valuenow')],
+        week: week && [text(week.querySelector('[data-testid=meter-bar-label]')), text(week.querySelector('[data-testid=meter-bar-says]')), week.querySelector('[role=meter]')?.getAttribute('aria-valuenow'), week.querySelector('[data-testid=meter-bar-fill]')?.getAttribute('width')],
       }
       app.unmount()
       return found
     }
-    held.fake!.store.state.usage = null
+    const { state } = held.fake!.store
+    Object.assign(state, { reportsUsage: false, usage: null })
     const none = await shown()
-    held.fake!.store.state.usage = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() }
+    state.reportsUsage = true
+    const notYet = await shown()
+    state.usage = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() }
     const reported = await shown()
-    held.fake!.store.state.usage = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() - 1000).toISOString() }
+    state.usage = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() - 1000).toISOString() }
     const past = await shown()
-    held.fake!.store.state.usage = null
+    Object.assign(state, { reportsUsage: false, usage: null })
     expect(none).toEqual({ control: null, words: [], usage: null, week: null })
-    expect(reported).toEqual({ control: null, words: [], usage: ['Weekly'], week: ['Weekly usage', '24%', '24'] })
-    expect(past).toEqual(none)
+    expect(notYet).toEqual({ control: null, words: [], usage: ['Weekly'], week: ['Weekly usage', 'No reading yet', undefined, undefined] })
+    expect(reported).toEqual({ control: null, words: [], usage: ['Weekly'], week: ['Weekly usage', '24%', '24', '24'] })
+    expect(past).toEqual(notYet)
   })
 
   it('draws the context bar empty, with no percentage, before any reply', async () => {

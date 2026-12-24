@@ -54,6 +54,7 @@ const LISTED: Array<[string, string]> = [
   ['api_server', 'request_failed'],
   ['api_server', 'file_received'],
   ['api_server', 'output_deleted'],
+  ['api_server', 'files.remove_output'],
   ['api_server', 'user_settings.read'],
   ['api_server', 'memory.open_session'],
   ['api_server', 'memory.read_messages'],
@@ -145,6 +146,8 @@ const LISTED: Array<[string, string]> = [
   ['agent', 'tool_called'],
   ['agent', 'tool_returned'],
   ['memory', 'secret_store.read_memory_key'],
+  ['theophilus', 'usage_store.read'],
+  ['theophilus', 'usage_store.save'],
   ['log', 'opened'],
   ['log', 'pruned'],
   ['log', 'dropped'],
@@ -403,6 +406,12 @@ describe('a sentence for every entry of the design', () => {
   it('says a file deleted from Files by its path in the Workspace, and nothing of it where the entry has none', () => {
     expect(says('api_server', 'output_deleted', { path: 'outputs/week/plan.md' })).toBe('Deleted a file from Files at your request: outputs/week/plan.md.')
     expect(says('api_server', 'output_deleted')).toBe('Deleted a file from Files at your request.')
+  })
+
+  it('says the call that deletes a file in the outputs folder by what came of it, and never by the file', () => {
+    const done = (name: string, fields: Record<string, LogValue> = {}) => says('api_server', name, fields, 'ok')
+    expect([done('files.remove_output', { result: 'removed' }), done('files.remove_output', { result: 'gone' })]).toEqual(['Deleted a file in the outputs folder.', 'Could not delete a file in the outputs folder: it is no longer there.'])
+    expect(says('api_server', 'files.remove_output', {}, 'PermissionError')).toBe('Deleting a file in the outputs folder failed: PermissionError.')
   })
 
   it('says a file the agent presented by its path in the Workspace, and the call that presented it by the path it was given', () => {

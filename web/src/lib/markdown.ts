@@ -12,12 +12,12 @@
 // With HTML off, markdown-it sets a style only for a table column's
 // alignment, which is turned into a class here, and never sets a handler.
 //
-// A document is one file, with nothing beside it, so the reader adds rules
-// of its own for what a document points at within itself and beside
-// itself (documentHtml()), and changes nothing of the rules above:
+// A document is one file, with nothing beside it, so it has rules of its
+// own for what it points at within itself and beside itself
+// (documentHtml()), which change nothing of the rules above:
 // - a relative link is drawn as its words, and is no link;
 // - a link to a heading of the same document is a link within the page,
-//   which the reader follows to the heading, and one to a heading the
+//   which DocumentText follows to the heading, and one to a heading the
 //   document lacks is drawn as its words;
 // - a relative picture is drawn as a reply draws a picture it does not
 //   load, "Image: " and its alternative text, and is no link.
@@ -141,6 +141,21 @@ const ALIGN: Record<string, string> = { left: 'text-left', center: 'text-center'
 // https or mailto one.
 const md = withRules((url) => LINK.test(url.trim()), 'reply-table')
 
+// A reply is drawn with a messenger's formatting, which has no heading and
+// no rule: a heading of any level is a paragraph in bold, and a rule is
+// nothing. In a list written with no blank line between its items,
+// markdown-it hides an item's paragraphs and draws their words bare: here
+// they stand in a box, so that every block of a reply is an element, two
+// that a rule stood between never run together, and the room between any
+// two is the same with a rule as without, for whoever draws them to give
+// (ReplyText.vue). A document keeps its headings, its rules and its bare
+// words.
+md.renderer.rules.paragraph_open = (tokens, index) => (tokens[index].hidden ? '<div>' : '<p>')
+md.renderer.rules.paragraph_close = (tokens, index) => (tokens[index].hidden ? '</div>\n' : '</p>\n')
+md.renderer.rules.heading_open = () => '<p><strong>'
+md.renderer.rules.heading_close = () => '</strong></p>\n'
+md.renderer.rules.hr = () => ''
+
 // A reply cut into the tiles it is drawn in, as an instant messenger draws
 // a run of messages, each tile as its HTML. The cut is at the reply's
 // top-level blocks:
@@ -155,12 +170,15 @@ const md = withRules((url) => LINK.test(url.trim()), 'reply-table')
 // - a rule cuts, and is not drawn: the gap between two tiles is the break;
 // - any other block, a list, a code block, a table or a quotation, stays
 //   whole in the tile before it, and begins a tile where nothing stands
-//   before it, as at the reply's start or after a rule.
+//   before it, as at the reply's start or after a rule;
+// - a link's definition, such as [1]: https://example.com, draws nothing
+//   and is no block, but for a whole reply that holds nothing else to draw,
+//   which is one tile of its lines as they were written.
 // While the reply is arriving, and not yet `whole`, only what sureSoFar()
 // keeps of it is cut, its first `sure` characters at the least, so that no
 // tile drawn is ever taken away.
 export function replyTiles(text: string, whole = false, sure = 0): string[] {
-  const env = {}
+  const env: Env = {}
   const tokens = md.parse(whole ? text : sureSoFar(text, sure), env)
   const tiles: Token[][] = []
   // Whether the last tile takes the block that comes next, whether it
@@ -185,6 +203,7 @@ export function replyTiles(text: string, whole = false, sure = 0): string[] {
     open = true
     headed = heading
   }
+  if (whole && !tiles.length && env.references) return [text.trim().split(/\n\s*/).map((line) => `<p>${md.renderInline(line)}</p>\n`).join('')]
   if (whole && headed && !ruled && tiles.length > 1) tiles[tiles.length - 2].push(...tiles.pop()!)
   return tiles.map((tile) => md.renderer.render(tile, md.options, env))
 }
@@ -311,12 +330,12 @@ doc.renderer.rules.link_close = (tokens, index, options, env, self) => {
 // A picture, relative or remote, is drawn by the reply's own rule: a link
 // for a remote one, and the words of one it does not load for any other.
 
-// A whole document's HTML, for the reader: each heading given an id from
-// its name, the first of a name as it is and each after it with -1, -2 and
-// on, as GitHub numbers them, and the focus it takes when a link brings
-// the reader to it. The number a name takes next is kept, so that a name
-// repeated costs no more than one said once: each count goes on from the
-// last its name took, past any id a heading of its own has taken.
+// A whole document's HTML: each heading given an id from its name, the
+// first of a name as it is and each after it with -1, -2 and on, as GitHub
+// numbers them, and the focus it takes when a link brings the user to it.
+// The number a name takes next is kept, so that a name repeated costs no
+// more than one said once: each count goes on from the last its name took,
+// past any id a heading of its own has taken.
 export function documentHtml(text: string): string {
   const headings = new Map<string, string>()
   const next = new Map<string, number>()

@@ -13,6 +13,8 @@ import type { EarlierMessage, ServerMessage } from '../../src/lib/api'
 import { clockTime, sessionWhen } from '../../src/lib/when'
 import { W } from '../../src/lib/words'
 import { request } from './fake'
+import { eye } from './forms'
+import { desktop, media } from './media'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -44,8 +46,7 @@ async function app(set: (made: NonNullable<typeof held.fake>) => void) {
   made.store.state.notes = []
   made.world.unsaved = []
   set(made)
-  // jsdom has no matchMedia: a device with a keyboard and a pointer.
-  window.matchMedia = ((query: string) => ({ matches: query.includes('hover') || query.includes('fine'), media: query })) as unknown as typeof window.matchMedia
+  media(desktop)
   const { default: App } = await import('../../src/App.vue')
   const root = document.createElement('div')
   document.body.append(root)
@@ -226,8 +227,7 @@ describe('"Update now", in the App', () => {
     ;(root.querySelector('#update-go') as HTMLButtonElement).click()
     await flush()
     const top = () => ({
-      line: root.querySelector('[data-testid=memory-last]')?.textContent?.replace(/\s+/g, ' ').trim(),
-      next: root.querySelector('[data-testid=memory-next]')?.textContent?.trim(),
+      line: eye(root.querySelector('[data-testid=memory-line]')),
       control: root.querySelector('#update-now'),
     })
     const working = { calls: made.calls.newSession - before, ...top() }
@@ -241,9 +241,9 @@ describe('"Update now", in the App', () => {
     const doneNow = top()
     made.store.state.server = []
     mounted.unmount()
-    expect(working).toEqual({ calls: 1, line: 'Updating memory…', next: 'Next update at 04:00', control: null })
+    expect(working).toEqual({ calls: 1, line: 'Updating memory…', control: null })
     expect(stillWorking.control).toBeNull()
-    expect(doneNow.line).toBe('Memory updated just now')
+    expect(doneNow.line).toBe('Updated just now')
     expect(doneNow.control).not.toBeNull()
   })
 

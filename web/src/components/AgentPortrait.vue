@@ -13,11 +13,12 @@ import { computed } from 'vue'
 import { store } from '../app'
 import { photoPath } from '../lib/photo'
 
-type Size = 'top' | 'settings' | 'opening' | 'names' | 'request'
+type Size = 'top' | 'settings' | 'opening' | 'names' | 'dialog' | 'request'
 
 // Each size's width, as A draws the portrait there: Settings and the
-// opening take the opening's, and the request the one A drew beside a
-// message, which only the request wears now. The initial is 0.42 of the
+// opening take the opening's, the first start and the agent's dialog the
+// first start's, and the request the one A drew beside a message, which
+// only the request wears now. The initial is 0.42 of the
 // portrait's own width at every size (42cqw), and a hairline of ink at 8%
 // lies over the photo's edge, in light and in dark alike, as A draws it:
 // no colour token is the ink in dark.
@@ -26,14 +27,16 @@ const WIDTH: Record<Size, string> = {
   settings: 'w-portrait-opening',
   opening: 'w-portrait-opening',
   names: 'w-portrait-names',
+  dialog: 'w-portrait-names',
   request: 'w-portrait-message',
 }
 
 const props = defineProps<{
   name: string
-  // One of five sizes: ConversationTop, Settings, the conversation's
-  // opening, the first start (NamesForm), and beside the agent's
-  // description in a permission request.
+  // One of six sizes: ConversationTop, Settings, the conversation's
+  // opening, the first start (NamesForm), the agent's dialog
+  // (AgentDialog), and beside the agent's description in a permission
+  // request.
   size: Size
   // The photo version, or null for no photo. When omitted, the version
   // the names carry.
@@ -42,8 +45,11 @@ const props = defineProps<{
 
 const version = computed(() => (props.photo !== undefined ? props.photo : (store.state.names?.photo ?? null)))
 const photoSrc = computed(() => (version.value && version.value !== store.photoFailure.version ? photoPath(version.value) : null))
-function loadFailed() {
-  if (version.value) store.photoFailed(version.value)
+// Notes the version the photo asked for, since its failure may come once
+// another has been set, or none.
+function loadFailed(event: Event) {
+  const { version: asked } = (event.currentTarget as HTMLElement).dataset
+  if (asked) store.photoFailed(asked)
 }
 
 // The name's first letter or digit, capitalised.
@@ -66,9 +72,9 @@ const initial = computed(() => {
     :class="WIDTH[size]"
     aria-hidden="true"
   >
-    <span data-testid="portrait-fallback" class="absolute inset-0 grid place-items-center bg-linear-to-b from-niche-top to-niche-bottom font-heading text-[42cqw] leading-none font-medium text-niche-foreground"
+    <span data-testid="portrait-fallback" class="absolute inset-0 grid place-items-center bg-niche-bottom bg-linear-to-b from-niche-top to-niche-bottom font-heading text-[42cqw] leading-none font-medium text-niche-foreground"
       ><span data-testid="portrait-initial">{{ initial }}</span></span
     >
-    <img v-if="photoSrc" :key="photoSrc" data-testid="portrait-photo" class="absolute inset-0 size-full object-cover" :src="photoSrc" alt="" decoding="async" @error="loadFailed" />
+    <img v-if="photoSrc" :key="photoSrc" data-testid="portrait-photo" class="absolute inset-0 size-full object-cover" :src="photoSrc" :data-version="version" alt="" decoding="async" @error="loadFailed" />
   </span>
 </template>

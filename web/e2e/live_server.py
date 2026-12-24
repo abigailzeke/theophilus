@@ -9,7 +9,8 @@ tests/theophilus/api_server_support.py that holds nothing. No model and no
 Claude Code is started.
 
 The provider stands in for Claude Code, as in e2e/real_server.py. It
-streams its reply to on_text a word at a time. For a message that names
+streams its reply to on_text a word at a time, and reports the account's
+week a hundredth further spent with each reply. For a message that names
 the tests, it first sends the request through Guardrails and waits for the
 answer. A message that says "slowly" waits, once begun, for a line "go" on
 standard input, so that a second App can be seen while the reply is on
@@ -29,7 +30,7 @@ import sys
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 
@@ -40,7 +41,7 @@ from theophilus.adapters.inbound.scheduler import next_start
 from theophilus.guardrails import Guardrails
 from theophilus.notices import NoticeBoard
 from theophilus.ports.notices import MEMORY
-from theophilus.ports.provider import Reply
+from theophilus.ports.provider import Reply, Usage
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import first_words
 from theophilus.use_cases.naming import naming
@@ -94,6 +95,7 @@ class Provider:
         self.guardrails = guardrails
         self.go = go
         self.replies = 0
+        self.usage = None
 
     def submit(self, submission, on_text=None):
         text = submission.text
@@ -118,6 +120,8 @@ class Provider:
                 on_text(piece + " ")
             time.sleep(0.02)
         self.replies += 1
+        self.usage = Usage(604800, self.replies / 100,
+                           datetime.now().astimezone() + timedelta(days=3))
         return Reply(reply, context_tokens=182000 + 1000 * self.replies,
                      context_window=1000000)
 
@@ -177,7 +181,7 @@ def main():
             # offered from Claude Code, and no run of a message yet.
             connections=Connections(settings),
             mcp_servers=lambda: None,
-            usage=lambda: None,
+            usage=lambda: provider.usage,
             new_session=new_session, permissions=guardrails, turn=turn,
             failed_consolidations=memory.failed_consolidations,
             retry_consolidation=memory.retry_consolidation,

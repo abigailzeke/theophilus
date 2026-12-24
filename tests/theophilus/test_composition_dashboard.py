@@ -3,11 +3,12 @@ directory, a real memory, and the provider's adapter replaying a recording
 of Claude Code through the fake runner of test_claude_code.py, its events
 given the servers, the tools and the week's usage a run with the
 connectors on names. What GET /api/dashboard gives on a server just
-started, after a run, and after a restart; that reading it starts no run
-and records nothing in the memory; that the context's panel holds the
-numbers GET /api/messages gives, at every moment of a session; and that no
-word of a panel and no key of a server reaches an answer or the log. Every
-name is made up."""
+started, after a run, and after a restart, which keeps what was chosen and
+the week's usage and forgets the servers' states; that reading it starts
+no run and records nothing in the memory; that the context's panel holds
+the numbers GET /api/messages gives, at every moment of a session; and that
+no word of a panel and no key of a server reaches an answer or the log.
+Every name is made up."""
 
 import json
 import os
@@ -143,7 +144,7 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
           "time": (FRIDAY.replace(hour=4) + timedelta(days=1)
                    ).isoformat(timespec="seconds")}],
         [{"kind": "text", "text": "No reading yet."}],
-        [{"kind": "text", "text": "No usage reported yet."}],
+        [{"kind": "text", "text": "No reading yet."}],
         [{"kind": "text", "text": "No files yet."}]]
     assert all(panel["failure"] is None for panel in given.values())
     assert [id for id, panel in given.items() if panel["shown"]] == [
@@ -198,7 +199,7 @@ def test_a_tools_panel_shown_says_how_many_tools_it_offers(
     assert theophilus.notices.number() == before + 1
 
 
-def test_a_restart_keeps_what_was_chosen_and_forgets_what_a_run_said(
+def test_a_restart_keeps_what_was_chosen_and_the_usage_and_no_servers_state(
         tmp_path, started):
     theophilus, _ = begun(tmp_path, started, a_run())
     added(theophilus, "fares")
@@ -219,8 +220,10 @@ def test_a_restart_keeps_what_was_chosen_and_forgets_what_a_run_said(
         ("fares", "not seen", True, [])]
     assert (given["memory"]["shown"], given["memory"]["blocks"]) == \
         (False, [])
-    assert given["usage"]["blocks"] == [
-        {"kind": "text", "text": "No usage reported yet."}]
+    assert given["usage"]["blocks"] == [{
+        "kind": "meter", "label": "Week", "share": 0.37,
+        "resets_at": datetime.fromtimestamp(
+            RESETS, timezone.utc).isoformat()}]
 
 
 def arrange(theophilus, *order):

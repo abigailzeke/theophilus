@@ -7,24 +7,23 @@
 // In Settings it checks the four sections, Agent, Session, You and Log, in
 // order, each with its heading and its line, and what each holds; that
 // "New session" is nowhere in it, and the account's usage is the week's,
-// under the context, only while the server reports one; Models' two roles;
-// Settings' looks against the theme, at rest and each control focused by
-// the keyboard; on a laptop, that the index beside the sections moves to each, by
-// the pointer and by the keyboard, and marks the one in view as the user
-// scrolls; on a phone, that there is no index. It chooses Dark on a light
-// system and Light on a dark one, and measures Settings in each. It reloads
-// the App under each choice, with the system in light and in dark, and
-// checks that the choice was applied before the first paint: on the root
-// and the page's color-scheme when the body began, and in the background
-// of the first frame; that System follows the system while the page is
-// open; that the choice holds on the first start and in the Log; and, in
-// a browser that refuses the page its storage, that a line under
+// under the context, an empty track while there is no reading; Models' two
+// roles; Settings' looks against the theme, at rest and each control
+// focused by the keyboard; on a laptop, that the index beside the sections
+// moves to each, by the pointer and by the keyboard, and marks the one in
+// view as the user scrolls; on a phone, that there is no index. It chooses
+// Dark on a light system and Light on a dark one, and measures Settings in
+// each. It reloads the App under each choice, with the system in light and
+// in dark, and checks that the choice was applied before the first paint:
+// on the root and the page's color-scheme when the body began, and in the
+// background of the first frame; that System follows the system while the
+// page is open; that the choice holds on the first start and in the Log;
+// and, in a browser that refuses the page its storage, that a line under
 // Appearance says the choice lasts until the page is closed, and Settings
 // shows the look the page has. Back from the Log, Settings is at its Log
-// section, with the focus on "View log". It
-// searches the built App's own text, and the Log's sentences of the
-// memory's calls as drawn, for save, saved or saving beside memory or
-// session.
+// section, with the focus on "View log". It searches the built App's own
+// text, and the Log's sentences of the memory's calls as drawn, for save,
+// saved or saving beside memory or session.
 //
 // At each screen it measures the contrast of every piece of text against
 // what is behind it, and fails below 4.5 to 1, the size of every control,
@@ -388,10 +387,10 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     assert.deepEqual(await page.$eval('[data-testid=every-shell-command]', switchLook, 'off'), [], `${label}: the switch off`)
     if (name === 'laptop') assert.deepEqual(await page.$eval('[data-testid=settings-index]', indexLook, 'settings-index-agent'), [], `${label}: the index, Agent current`)
     // Each control focused by the keyboard, ringed by the theme's ring.
-    await page.focus('[data-testid=photo-choose]')
+    await page.focus('#settings-agent')
     await page.keyboard.press('Tab')
     await sleep(300)
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'model-conversation', 'Tab goes from the photo to the first model')
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'model-conversation', 'Tab goes from the agent\'s heading, past the portrait and the name, to the first model')
     assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'focused'), [], `${label}: the model's select, focused`)
     for (const control of [...(name === 'laptop' ? ['#settings-index-agent'] : []), '[data-testid=grant-remove]', '#open-log']) {
       await focusByKeyboard(page, control)
@@ -662,13 +661,15 @@ async function elsewhere(chosen) {
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await page.waitForSelector('#open-log')
-    // With no usage from the server, there is none in Settings.
+    // With no reading of the account's usage yet, the week's bar is an
+    // empty track; its sentence, and the context's with no numbers yet, are
+    // for a screen reader alone.
+    assert.deepEqual(await page.$eval('#settings-section-session [data-testid=usage-bar]', barLook, { value: null, filled: 0 }), [], 'with no reading, the week’s bar is an empty track')
     assert.deepEqual(
-      await page.$eval('[data-testid=settings-panel]', (settings) => [settings.textContent.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g), settings.querySelector('[data-testid=usage-bar]')]),
-      [null, null],
-      'no account usage while the server reports none',
+      await page.$eval('#settings-section-session [data-testid=usage-bar]', (bar) => [...bar.querySelectorAll('span')].map((words) => [words.textContent, window.e2e.unseen(words)])),
+      [['Weekly usage', false], ['No reading yet', true]],
+      'with no reading, the week’s sentence is kept from the eye',
     )
-    // With no numbers yet, the context's sentence is for a screen reader alone.
     assert.equal(await page.$eval('#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-says]', (says) => window.e2e.unseen(says)), true, 'with no numbers, the context’s sentence is kept from the eye')
     await page.$eval('[data-testid=settings-page]', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
     await page.click('#open-log')

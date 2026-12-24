@@ -1,16 +1,22 @@
 <script setup lang="ts">
 // ConversationTop: the top of the conversation, in one row:
-// - the agent's round portrait;
-// - its name, cut with an ellipsis when too long, and the memory line
-//   under it. The line says when the memory was last updated and when it
-//   next is, counted on this device and kept current while the page is
-//   open; on a wide screen the two stand on one line;
+// - the agent, a button that opens the agent's dialog: its round portrait,
+//   its name, cut with an ellipsis when too long, and the memory line under
+//   it. The line says when the memory was last updated and when it next is,
+//   counted on this device and kept current while the page is open, each
+//   short for the eye and long for a screen reader. The first of the two
+//   stands alone where there is no room for both. To a screen reader the
+//   button's name is what it opens and the agent's name, "Agent profile:
+//   Rowan", and the line is its description;
 // - "Update now", a round button with a circular arrow, named by its text;
 // - the folder button, named Files, which opens the Files view;
 // - the gear button, named Settings.
-// A sentence saying an update could not be made is a band below the row.
-// The model and context are shown in MessageComposer, by
-// ConversationFacts.
+// The row is two capsules of Glass over the conversation passing beneath the
+// top: the first is one button, the portrait with the name and the line, and
+// the second holds the buttons after it side by side. The row is as wide as
+// the App's top has room, whose sides are the App's. A sentence saying an
+// update could not be made is a band below the row. The model and context
+// are shown in MessageComposer, by ConversationFacts.
 //
 // The memory line shows the latest update's state: done (counted from the
 // latest successful update), running, with a spinner before its words, or
@@ -21,37 +27,54 @@
 // the open session, which holds every message since the last update. It
 // asks for confirmation first, in UpdateQuestion, which takes
 // MessageComposer's place. It is held, and says so, while a reply is being
-// written on any device. From half the context, "Update now" is amber like
-// the context's ring. The memory line then asks for an update in place of
-// when the next is due, except while an update is running.
+// written on any device. From half the context, "Update now" is filled with
+// amber, as the context's ring is drawn in it, and the memory line says that
+// an update is due and when the last was, but while an update is running or
+// the latest one failed.
 import { CircleAlertIcon, FolderIcon, RotateCwIcon, SettingsIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Glass } from '@/components/ui/glass'
 import { Spinner } from '@/components/ui/spinner'
 import { store } from '../app'
 import { useNow } from '../lib/clock'
 import { contextHalf } from '../lib/context'
-import { memoryLine, updateHeld, updating, type MemoryLine } from '../lib/top'
+import { UPDATING, memoryLine, updateHeld, updating, type MemoryLine } from '../lib/top'
 import { W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
+import TwoForms from './TwoForms'
 
-const emit = defineEmits<{ openSettings: []; openFiles: []; update: [] }>()
+const emit = defineEmits<{ openAgent: []; openSettings: []; openFiles: []; update: [] }>()
 
 const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
 
-// Read every 30 seconds, so "6 h ago" and the next update stay current.
+// Read every 30 seconds, so "6h ago" and "in 3h" stay current.
 const now = useNow()
 
 // An update running, per the server or on this device.
 const working = computed(() => updating(state.memory, state.wrapping))
-// Half the context, as its ring reads it: "Update now" turns amber, and
-// the memory line asks for an update.
+// Half the context, as its ring reads it: "Update now" is filled with
+// amber, and the memory line says that an update is due.
 const half = computed(() => contextHalf(state.context))
 const line = computed<MemoryLine | null>(() => {
   if (state.memory) return memoryLine(state.memory, now.value, { working: working.value, half: half.value })
-  return working.value ? { lead: W.top.updating, ago: null, next: '', asks: false } : null
+  return working.value ? UPDATING : null
+})
+// A first half that names the memory is drawn by its long form where the
+// agent's place has the room the theme says it needs, and the second half
+// after the first where that place has the room for the two: the most where
+// the first names the memory, less where a time in either is a wide one, in
+// minutes or months, "44m", or an hour of the day, and the least where both
+// count in hours or days. The long form keeps to one line, so that in
+// letters wider than the theme reckons with it is cut with an ellipsis, and
+// loses no word below the line, unseen.
+const NAMED = { short: '@named/agent:hidden', long: '@named/agent:not-sr-only @named/agent:whitespace-nowrap @named/agent:select-auto' }
+const both = computed(() => {
+  if (line.value?.named) return '@both-named/agent:not-sr-only'
+  const drawn = `${line.value?.first.short} ${line.value?.second?.short}`
+  return /\dm|\d:/.test(drawn) ? '@both-wide/agent:not-sr-only' : '@both-times/agent:not-sr-only'
 })
 
 // Something to update: a user message since the memory was last updated,
@@ -66,34 +89,34 @@ function update() {
 </script>
 
 <template>
-  <div data-testid="conversation-top" :data-state="half ? 'half' : undefined" class="flex flex-wrap items-center gap-x-3">
-    <AgentPortrait :name="agent" size="top" />
-    <div data-testid="who-text" class="min-w-0 flex-1">
-      <span data-testid="who-name" class="block truncate text-base/5 font-semibold"><bdi>{{ agent }}</bdi></span>
-      <p v-if="line" class="text-xs text-foreground wrap-anywhere">
-        <span data-testid="memory-last" class="block md:inline"
-          ><Spinner v-if="working" class="mr-1 inline align-text-bottom" />{{ line.lead
-          }}<template v-if="line.ago">{{ ' ' }}<b class="font-medium text-foreground">{{ line.ago }}</b></template></span
-        >
-        <!-- A space between the two, which a screen reader and a copy keep,
-             and a dot after it on a wide screen, where they share a line. -->
-        <template v-if="line.next">{{ ' ' }}</template>
-        <span
-          v-if="line.next"
-          data-testid="memory-next"
-          :data-state="line.asks ? 'half' : undefined"
-          class="block md:inline md:before:mr-1.5 md:before:ml-0.5 md:before:content-['·']"
-          >{{ line.next }}</span
-        >
-      </p>
+  <div data-testid="conversation-top" :data-state="half ? 'half' : undefined" class="flex flex-wrap items-center gap-x-1">
+    <div class="@container/agent min-w-0 flex-1">
+      <Glass>
+        <Button id="open-agent" class="min-w-0 shrink justify-start gap-1.25 pr-2 pl-1 text-left font-normal" aria-haspopup="dialog" aria-labelledby="open-agent-says open-agent-name" :aria-describedby="line ? 'open-agent-line' : undefined" @click="emit('openAgent')">
+          <AgentPortrait :name="agent" size="top" />
+          <span data-testid="who-text" class="min-w-0">
+            <span id="open-agent-says" class="sr-only">{{ W.header.openAgent }}: </span>
+            <span id="open-agent-name" data-testid="who-name" class="block truncate text-base/5 font-semibold"><bdi>{{ agent }}</bdi></span>
+            <!-- One line, of two halves, and 4 more of the capsule's room
+                 after them. What has no room beside what is before it falls
+                 below the line, whole, and is not seen: those 4 first, and
+                 then the second half, which leaves by itself where the
+                 agent's place is too narrow for both. The first is cut with
+                 an ellipsis only where large text leaves it no room. -->
+            <span v-if="line" id="open-agent-line" data-testid="memory-line" class="flex h-4 flex-wrap overflow-hidden text-xs tracking-tight after:w-1 after:content-['']">
+              <span data-testid="memory-last" class="max-w-full truncate"><Spinner v-if="working" class="mr-1 inline align-text-bottom" /><TwoForms v-bind="line.first" :whole="line.named && NAMED" /></span>
+              <span v-if="line.second" data-testid="memory-next" class="sr-only before:mx-0.75 before:content-['·']" :class="both"><TwoForms v-bind="line.second" /></span>
+            </span>
+          </span>
+        </Button>
+      </Glass>
     </div>
-    <div class="flex items-center">
+    <Glass class="flex-none">
       <Button
         v-if="something && !working"
         id="update-now"
-        variant="outline"
         size="round"
-        :class="half && !held && 'text-warning before:border-warning hover:text-warning'"
+        :class="half && !held && 'text-warning-fill-foreground before:bg-warning-fill hover:text-warning-fill-foreground hover:before:bg-warning-fill focus-visible:text-warning active:text-warning-fill-foreground active:before:bg-warning-fill'"
         :title="W.top.updateNow"
         :aria-disabled="held ? 'true' : undefined"
         aria-controls="update-question"
@@ -102,16 +125,16 @@ function update() {
         <RotateCwIcon />
         <span class="sr-only">{{ W.top.updateNow }}</span>
       </Button>
-      <Button id="open-files" variant="outline" size="round" :aria-label="W.header.openFiles" @click="emit('openFiles')">
+      <Button id="open-files" size="round" :aria-label="W.header.openFiles" @click="emit('openFiles')">
         <FolderIcon />
       </Button>
-      <Button id="open-settings" variant="outline" size="round" :aria-label="W.header.openSettings" @click="emit('openSettings')">
+      <Button id="open-settings" size="round" :aria-label="W.header.openSettings" @click="emit('openSettings')">
         <SettingsIcon />
       </Button>
-    </div>
-    <p class="sr-only" role="status">{{ working ? W.top.updating : '' }}</p>
+    </Glass>
+    <p class="sr-only" role="status">{{ working ? W.top.running : '' }}</p>
     <div v-if="state.newSessionSentence" class="basis-full">
-      <Alert data-testid="memory-sentence" variant="destructive" role="alert" class="mt-2 mr-2 w-auto md:mx-auto md:w-full md:max-w-column">
+      <Alert data-testid="memory-sentence" variant="destructive" role="alert" class="mt-2 md:mx-auto md:w-full md:max-w-column">
         <CircleAlertIcon />
         <AlertDescription>{{ state.newSessionSentence }}</AlertDescription>
       </Alert>

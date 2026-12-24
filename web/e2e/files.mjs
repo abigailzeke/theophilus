@@ -7,7 +7,7 @@
 // runs against every server that can make it happen; one that needs the
 // stub's script runs on the stub alone, and JOURNEYS says why.
 //
-// 1. From the picker to the bubble and the viewer. The box's control,
+// 1. From the picker to the message and the viewer. The box's control,
 //    named and of the kit's round outline, opens the browser's picker,
 //    which is given a picture and a PDF. The tray above the box holds them:
 //    the picture's preview, prepared and arriving under a slowed upload,
@@ -449,7 +449,7 @@ async function send(app, words) {
     await app.page.keyboard.type(words)
   }
   await app.press('[data-testid=composer-send]')
-  await app.page.waitForFunction(() => !document.querySelector('[data-testid=replying]') && !document.querySelector('[data-testid=message-status]'), { timeout: 15000 })
+  await app.page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]') && !document.querySelector('[data-testid=message-status]'), { timeout: 15000 })
   await sleep(SETTLED)
 }
 
@@ -468,7 +468,7 @@ async function sentAgain(app, selector) {
   for (const started = Date.now(); app.heard.sent().length === before; await sleep(25)) {
     if (Date.now() - started >= 15000) throw new NotSentAgain('the App did not send the message again within 15000 ms')
   }
-  await app.page.waitForFunction(() => !document.querySelector('[data-testid=message-failure]') && !document.querySelector('[data-testid=replying]'), { timeout: 15000 })
+  await app.page.waitForFunction(() => !document.querySelector('[data-testid=message-failure]') && !document.querySelector('[data-testid=agent-message] [aria-busy=true]'), { timeout: 15000 })
 }
 
 // Runs in the page: the look of the box's control, from computed style
@@ -669,7 +669,7 @@ async function twice(page, touch, { x, y }) {
   if (!touch) await page.mouse.move(0, 0)
 }
 
-// 1. From the picker to the bubble and the viewer.
+// 1. From the picker to the message and the viewer.
 async function pickerToViewer(server, mode, samples) {
   const where = whereOf(server, mode)
   const app = await open(server, mode)

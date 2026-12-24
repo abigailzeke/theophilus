@@ -10,34 +10,45 @@
 // and his, a log entry and a card of Settings each cross the top's lower
 // edge and are stacked beneath it: at a point of each under the top, the
 // browser hits the top first. Over each view, the top draws no ground and
-// no edge of its own: its ground is a layer of its own beneath its words,
-// blurred and brightened in neither theme, and no mask lies on the words.
-// Read from pixels over a view made black in light and white in dark, that
+// no edge of its own, and is as tall as over every other: its ground is a
+// layer of its own beneath its words, no mask lies on the words, and every
+// word and every control of the top stands on a glass of the kit's. Read
+// from pixels over a view made black in light and white in dark, that
 // ground is the page's own at full strength at the top's upper edge, the
-// theme-color, falls without a step, and at its foot, where no line is
-// drawn, is at most 0.08. With the words hidden, the name and each memory
-// line hold 4.5 to 1 against the least favourable pixel of their boxes
-// while his text, her tile, and a photo black in light and white in dark
-// pass behind them; the memory line is in the ink. Tab backwards from the foot to
-// the start of the conversation, and from the end of the log and of
-// Settings to theirs, leaves every focused control wholly below the top,
-// and so does Shift+Tab onto a link that lies across the top's edge, which
-// the browser brings just below it; and on every stop it is the browser
-// that placed the control, from the scroll padding, with no view moved by
-// the App. The earlier messages, loaded from the start, keep the reading
-// place to the pixel, and their control stands clear of the top. The
-// conversation keeps its end in every frame while the top grows by the
-// banner, read as each frame is about to be painted. The log's pill stands
-// clear below the top. On a desktop Settings' index sticks below the top,
-// and a move by it brings its section's heading to the top's edge, less
-// the section's margin, with the focus on it. Back from the log opened
-// from a message far up the conversation, that message stands in view
-// again, its start at the top's lower edge, with the focus on its control;
-// and in a conversation shown whole, a reply that grows past the screen
-// after the way back from a message's log is followed to its end. No
-// ResizeObserver's notice is left for a later frame on the way. Each check is named, and a check
-// that fails says what it found. Run after `npm run build`:
-// node e2e/under-the-top.mjs.
+// theme-color, falls without a step to the theme's strength 40% of the way
+// down, is no stronger below it, and at its foot, where no line is drawn,
+// is at most 0.08. Over a view all black and all white each word of the top
+// holds 4.5 to 1, and each mark and the circle of the agent's initial 3 to
+// 1. The words and marks hold it too, taken off, against the least
+// favourable pixel of their boxes while his text, her tile, and a picture of
+// his and one of hers, black in light and white in dark, pass behind them;
+// the memory line is in the ink. No letter of his text or of her tile can be
+// read between the glasses as it passes beneath them. Where nothing is
+// blurred, in a browser without the property or while the user asks for less
+// transparency or for more contrast, nothing of one is seen there, nor
+// through a glass, the arrow's to the latest message among them, and every
+// word and mark holds its contrast still. And each control of
+// the top, reached by the keyboard, draws the kit's ring, on whose inner
+// side is the page's ground, over a view all black and all white. Tab
+// backwards from the foot to the start of the conversation, and from the
+// end of the log and of Settings to theirs, leaves every focused control
+// wholly below the top, and so does Shift+Tab onto a link that lies across
+// the top's edge, which the browser brings just below it; and on every
+// stop it is the browser that placed the control, from the scroll padding,
+// with no view moved by the App. The earlier messages, loaded from the
+// start, keep the reading place to the pixel, and their control stands
+// clear of the top. The conversation keeps its end in every frame while
+// the top grows by the banner, read as each frame is about to be painted.
+// The log's pill stands clear below the top. On a desktop Settings' index
+// sticks below the top, and a move by it brings its section's heading to
+// the top's edge, less the section's margin, with the focus on it. Back
+// from the log opened from a message far up the conversation, that message
+// stands in view again, its start at the top's lower edge, with the focus
+// on its control; and in a conversation shown whole, a reply that grows
+// past the screen after the way back from a message's log is followed to
+// its end. No ResizeObserver's notice is left for a later frame on the
+// way. Each check is named, and a check that fails says what it found. Run
+// after `npm run build`: node e2e/under-the-top.mjs.
 
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -46,8 +57,10 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { logEntries } from './log-entries.mjs'
+import { inksBack, inksOff, leastUnder, overColour, pictureOf, ringSeen } from './pixels.mjs'
+import { fileObject } from './servers.mjs'
 import { createStub } from './stub.mjs'
-import { atStart, frames, scrolled, tabBack, topLook, underTheTop } from './top-look.mjs'
+import { atStart, frames, heldOver, lettersBetween, lettersThrough, scrolled, tabBack, topLook, underTheTop, unread } from './top-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -64,18 +77,17 @@ const MODES = [
 const CONVERSATION = 'main[data-testid=conversation-view]'
 const LOG = '[data-testid=log-screen]'
 const SETTINGS = '[data-testid=settings-page]'
+const TOP = '[data-testid=top]'
 // Past the kit's transitions, the longest of which is the theme's base.
 const SETTLED = 350
 
 const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-under-the-top-'))
-// The agent's photo the least favourable to the top's words in each theme,
-// one colour edge to edge: black under the ink of light, white under the
-// ink of dark.
-const photos = await mkdtemp(path.join(tmpdir(), 'theophilus-under-the-top-photos-'))
-const PHOTO = { light: path.join(photos, 'black.svg'), dark: path.join(photos, 'white.svg') }
-for (const [theme, fill] of [['light', '#000'], ['dark', '#fff']]) {
-  await writeFile(PHOTO[theme], `<svg xmlns="http://www.w3.org/2000/svg" width="768" height="768"><rect width="768" height="768" fill="${fill}"/></svg>`)
-}
+// A picture the least favourable to the top's words in each theme, one
+// colour edge to edge: black under the ink of light, white under the ink of
+// dark.
+const pictures = await mkdtemp(path.join(tmpdir(), 'theophilus-under-the-top-pictures-'))
+const PICTURE = { light: path.join(pictures, 'black.png'), dark: path.join(pictures, 'white.png') }
+const SIDES = [768, 576]
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
@@ -84,6 +96,8 @@ const browser = await puppeteer.launch({
   args: ['--headless=new', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions'],
 })
+
+for (const [theme, colour] of [['light', 'black'], ['dark', 'white']]) await writeFile(PICTURE[theme], await pictureOf(browser, colour, ...SIDES))
 
 const results = []
 function record(name, ok, detail) {
@@ -119,11 +133,18 @@ function earlier() {
 }
 
 // The App over a conversation, of 60 messages unless others are given,
-// with the earlier sessions above it, or none, and the agent's photo from
-// the file `photo`, where one is given.
-async function open({ viewport, theme }, { messages = conversation(60), withEarlier = true, photo = null } = {}) {
-  const stub = createStub({ root: APP, fixtures: photo ? { ...fixtures, files: { '/api/agent-photo': { type: 'image/svg+xml', path: photo } } } : fixtures })
-  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', ...(photo ? { photo: 'least-favourable' } : {}) }
+// with the earlier sessions above it, or none, and the bytes of every
+// message's file from the file `picture`, where one is given; with other
+// settings of the system's than its theme, as `features`; and, `unblurred`,
+// in a browser that has no backdrop-filter, by either of its names, as one
+// has none whose stylesheet names a property it does not know.
+async function open({ viewport, theme }, { messages = conversation(60), withEarlier = true, picture = null, features = [], unblurred = false } = {}) {
+  const files = Object.fromEntries(messages.flatMap((message) => message.files ?? []).map(({ id, name, direction }) => [`/api/files/${id}`, { type: 'image/png', path: picture, name, direction }]))
+  const stub = createStub({ root: APP, fixtures: { ...fixtures, files: { ...fixtures.files, ...files } } })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  // Updated, so that the memory line stands with both its times.
+  const from = (hours) => new Date(Date.now() + hours * 3600000).toISOString()
+  stub.state.memory = { latest: 'done', updated_at: from(-6.5), day_start_hour: 4, next_update_at: from(3.5) }
   stub.state.messages = messages
   if (withEarlier) {
     stub.state.earlier = earlier()
@@ -136,7 +157,15 @@ async function open({ viewport, theme }, { messages = conversation(60), withEarl
   await listen(page)
   await measure(page)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
-  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }, ...features])
+  if (unblurred) {
+    await page.setRequestInterception(true)
+    page.on('request', async (request) => {
+      if (request.resourceType() !== 'stylesheet') return request.continue()
+      const given = await (await fetch(request.url())).text()
+      await request.respond({ status: 200, contentType: 'text/css', body: given.replaceAll('backdrop-filter', 'no-such-filter') })
+    })
+  }
   // A ResizeObserver whose notices a change of the top's height would
   // leave for the next frame says so by an error event, which reaches no
   // console: each is counted.
@@ -167,69 +196,26 @@ async function open({ viewport, theme }, { messages = conversation(60), withEarl
   await page.goto(url, { waitUntil: 'networkidle0' })
   await page.waitForSelector('#composer-text')
   await page.waitForFunction((count) => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length >= count, {}, messages.length)
-  if (photo) await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=portrait-photo]')].some((img) => img.closest('[data-testid=opening]') && img.complete && img.naturalWidth > 0))
+  if (picture) {
+    // Each picture loads as it nears the view.
+    await page.$$eval('[data-testid=file-picture] img', (images) => images.forEach((image) => (image.loading = 'eager')))
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=file-picture] img')].every((image) => image.complete && image.naturalWidth > 0))
+  }
   await sleep(SETTLED)
   return { page, stub, close: async () => { await context.close(); await stub.stop() } }
 }
 
-// Runs in the page: the least contrast each of `lines` has in a picture of
-// the top given as a PNG in base64 over `clip`: every pixel of the line's
-// box against the line's own ink, as WCAG counts it.
-async function leastIn(picture, clip, lines) {
-  const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
-  const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
-  const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
-  canvas.drawImage(image, 0, 0)
-  const { data } = canvas.getImageData(0, 0, image.width, image.height)
-  const scale = image.width / clip.width
-  const linear = (value) => {
-    value /= 255
-    return value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
-  }
-  const luminance = ([r, g, b]) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
-  return lines.map((line) => {
-    const ink = luminance(line.ink.match(/[\d.]+/g).slice(0, 3).map(Number))
-    let least = Infinity
-    for (let y = Math.ceil((line.y - clip.y) * scale); y < Math.floor((line.y + line.height - clip.y) * scale); y += 1) {
-      for (let x = Math.ceil((line.x - clip.x) * scale); x < Math.floor((line.x + line.width - clip.x) * scale); x += 1) {
-        const at = (y * image.width + x) * 4
-        const found = luminance([data[at], data[at + 1], data[at + 2]])
-        least = Math.min(least, (Math.max(found, ink) + 0.05) / (Math.min(found, ink) + 0.05))
-      }
-    }
-    return least
-  })
-}
-
-// The top's words against what passes behind them. The words hidden, each
-// of `contents`, as [what, items, at], the `at`th of the items in
+// The top's words and marks against what passes behind them. Taken off the
+// page, each of `contents`, as [what, items, at], the `at`th of the items in
 // `scroller`, is moved behind them 4 points at a time, from wholly above
-// them to wholly below, and at each step a picture of the top is read: the
-// least contrast the box of the name and of each memory line gives the
-// line's own ink, and what it was over. The words are then shown again.
+// them to wholly below, and at each step the least contrast of each is read
+// from pixels: the least of all, and what it was over. They are then put
+// back.
 async function wordsHeld(page, scroller, contents) {
-  const lines = await page.evaluate(() => {
-    const who = document.querySelector('[data-testid=top] [data-testid=who-text]')
-    const paragraph = who.querySelector('p')
-    const found = []
-    for (const [name, selector] of [['the name', '[data-testid=who-name]'], ['the memory line', '[data-testid=memory-last]'], ['the next update', '[data-testid=memory-next]']]) {
-      const element = who.querySelector(selector)
-      if (!element) continue
-      const box = element.getBoundingClientRect()
-      // A line set inline, beside the other on a wide screen, is as tall as
-      // its paragraph's line.
-      const line = getComputedStyle(element).display === 'inline' ? paragraph.getBoundingClientRect() : box
-      found.push({ name, x: box.left, y: line.top, width: box.width, height: line.height, ink: getComputedStyle(element).color })
-    }
-    for (const element of [who, ...who.querySelectorAll('*')]) element.style.color = 'transparent'
-    return found
-  })
-  const from = Math.min(...lines.map((line) => line.y))
-  const to = Math.max(...lines.map((line) => line.y + line.height))
-  const clip = { x: Math.floor(Math.min(...lines.map((line) => line.x))), y: Math.floor(from) }
-  clip.width = Math.ceil(Math.max(...lines.map((line) => line.x + line.width))) - clip.x
-  clip.height = Math.ceil(to) - clip.y
-  const least = lines.map((line) => ({ line: line.name, ratio: Infinity, over: null }))
+  const inks = await inksOff(page, TOP)
+  const from = Math.min(...inks.map((each) => each.y))
+  const to = Math.max(...inks.map((each) => each.y + each.height))
+  const least = inks.map((each) => ({ ...each, ratio: Infinity, over: null }))
   for (const [what, items, at] of contents) {
     const height = await page.$eval(scroller, (view, items, at) => [...view.querySelectorAll(items)].at(at).getBoundingClientRect().height, items, at)
     for (let start = from - height; start <= to; start += 4) {
@@ -237,20 +223,43 @@ async function wordsHeld(page, scroller, contents) {
         view.scrollTop += [...view.querySelectorAll(items)].at(at).getBoundingClientRect().top - start
       }, items, at, start)
       await frames(page)
-      const found = await page.evaluate(leastIn, await page.screenshot({ clip, encoding: 'base64' }), clip, lines)
-      found.forEach((ratio, index) => {
+      const found = await leastUnder(page, inks)
+      found.forEach(({ ratio }, index) => {
         if (ratio < least[index].ratio) least[index] = { ...least[index], ratio, over: what }
       })
     }
   }
-  await page.evaluate(() => {
-    const who = document.querySelector('[data-testid=top] [data-testid=who-text]')
-    for (const element of [who, ...who.querySelectorAll('*')]) element.style.removeProperty('color')
-  })
+  await inksBack(page, TOP)
   return least.map((each) => ({ ...each, ratio: Math.round(each.ratio * 100) / 100 }))
 }
-const heldWhole = (least) => least.length === 3 && least.every((each) => each.ratio >= 4.5)
-const heldWords = (least) => least.map((each) => `${each.line} ${each.ratio} to 1 over ${each.over}`).join(', ')
+// The initial, the name, the memory line in its two halves, and the marks of
+// Update now, the folder and the gear, each held.
+const heldWhole = (least) => least.length === 7 && least.every((each) => each.ratio >= each.held)
+const heldWords = (least) => least.map((each) => `${each.name} ${each.ratio} to 1 over ${each.over}`).join(', ')
+
+// The ring of each control of the top over the conversation, all black and
+// all white, reached by the keyboard from the first of them on.
+async function ringsSeen(page) {
+  const seen = []
+  for (const over of ['black', 'white']) {
+    await overColour(page, CONVERSATION, over, async () => {
+      await page.$eval('#open-agent', (first) => first.focus({ preventScroll: true }))
+      // Focused from here by the keyboard, which is what draws a ring.
+      await page.keyboard.press('Tab')
+      await page.keyboard.down('Shift')
+      await page.keyboard.press('Tab')
+      await page.keyboard.up('Shift')
+      for (const wanted of ['open-agent', 'update-now', 'open-files', 'open-settings']) {
+        await sleep(SETTLED)
+        const on = await page.evaluate(() => document.activeElement?.id)
+        seen.push({ on, over, ok: on === wanted, ...(await ringSeen(page)) })
+        await page.keyboard.press('Tab')
+      }
+    })
+  }
+  await page.evaluate(() => document.activeElement?.blur())
+  return seen
+}
 
 // Shift+Tab onto a link of a reply that lies across the top's lower edge,
 // half under it, from its message's own control, which follows it: whether
@@ -336,7 +345,7 @@ async function followsAfterTheWayBack({ size, viewport, theme }) {
     await page.click('#composer-text')
     await page.type('#composer-text', 'Plan the week.')
     await page.click('[data-testid=composer-send]')
-    await page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
+    await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
     await sleep(SETTLED)
     const shownWhole = await page.$eval(CONVERSATION, (scroller) => scroller.scrollHeight <= scroller.clientHeight + 1)
     await page.click('[data-testid=user-message]:has([data-testid=message-more]) [data-testid=message-text]')
@@ -348,7 +357,7 @@ async function followsAfterTheWayBack({ size, viewport, theme }) {
     await page.waitForSelector(CONVERSATION)
     await sleep(SETTLED)
     release()
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'), { timeout: 15000 })
+    await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'), { timeout: 15000 })
     await sleep(SETTLED)
     const end = await page.$eval(CONVERSATION, (scroller) => ({ below: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight), past: Math.round(scroller.scrollHeight - scroller.clientHeight) }))
     record(`${mode}: in a conversation shown whole, a reply that grows past the screen after the way back from her message's log is followed to its end`,
@@ -362,20 +371,65 @@ async function followsAfterTheWayBack({ size, viewport, theme }) {
 
 const endsWatched = (page) => page.evaluate(() => (window.__unwatch(), window.__ends.splice(0)))
 
-// 6. The agent's photo at the conversation's start, the least favourable
-// to the top's words in the theme, passing behind them.
-async function wordsOverAPhoto({ size, viewport, theme }) {
+// 6. A picture the agent presented and one the user sent, each the least
+// favourable to the top's words in the theme, passing behind them.
+async function wordsOverAPicture({ size, viewport, theme }) {
   const mode = `${size}, ${theme}`
-  const { page, close } = await open({ viewport, theme }, { messages: conversation(20), withEarlier: false, photo: PHOTO[theme] })
+  const colour = theme === 'light' ? 'black' : 'white'
+  const messages = conversation(20)
+  messages[8].files = [fileObject('0123456789abcdef', 'his.png', 'image/png', 1000, SIDES, 'presented')]
+  messages[11].files = [fileObject('fedcba9876543210', 'hers.png', 'image/png', 1000, SIDES, 'sent')]
+  const { page, close } = await open({ viewport, theme }, { messages, withEarlier: false, picture: PICTURE[theme] })
   try {
-    const least = await wordsHeld(page, CONVERSATION, [[`a ${theme === 'light' ? 'black' : 'white'} photo`, '[data-testid=opening] [data-testid=agent-portrait]', 0]])
-    console.log(`  ${mode}: over the photo, ${heldWords(least)}`)
-    record(`${mode}: with the words hidden, the name and each memory line hold 4.5 to 1 against the least favourable pixel of their boxes while the agent's photo, ${theme === 'light' ? 'black' : 'white'} edge to edge, passes behind them`,
+    const least = await wordsHeld(page, CONVERSATION, [[`his picture, ${colour}`, '[data-testid=file-picture]', 0], [`her picture, ${colour}`, '[data-testid=file-picture]', 1]])
+    console.log(`  ${mode}: over the pictures, ${heldWords(least)}`)
+    record(`${mode}: the top's words hold 4.5 to 1, and its marks 3 to 1, against the least favourable pixel of their boxes while a picture of his and one of hers, ${colour} edge to edge, pass behind them`,
       heldWhole(least), heldWords(least))
   } catch (error) {
-    record(`${mode}: the photo behind the top's words, the walk`, false, error.message.split('\n')[0])
+    record(`${mode}: the pictures behind the top's words, the walk`, false, error.message.split('\n')[0])
   } finally {
     await close()
+  }
+}
+
+// 7. Where nothing is blurred beneath the top: the browser cannot, or the
+// user asks for less transparency or more contrast. For the last two the
+// blur is taken off here, so that what is read is the strength alone.
+const SOLID = [
+  { why: 'in a browser that blurs nothing', unblurred: true },
+  { why: 'with less transparency asked for', features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] },
+  { why: 'with more contrast asked for', features: [{ name: 'prefers-contrast', value: 'more' }] },
+]
+async function whereNothingIsBlurred({ size, viewport, theme }) {
+  for (const { why, ...setting } of SOLID) {
+    const mode = `${size}, ${theme}, ${why}`
+    const { page, close } = await open({ viewport, theme }, { withEarlier: false, ...setting })
+    try {
+      await page.evaluate(() => {
+        const none = new CSSStyleSheet()
+        none.replaceSync('* { backdrop-filter: none !important }')
+        document.adoptedStyleSheets = [none]
+      })
+      const letters = []
+      for (const [items, at] of [['[data-testid=agent-message] [data-testid=message-text]', -9], ['[data-testid=user-message] [data-testid=message-text]', -6]]) {
+        const { between, below } = await lettersBetween(page, CONVERSATION, items, at)
+        const through = []
+        for (const glass of [`${TOP} [data-slot=glass]:has(#open-agent)`, `${TOP} [data-slot=glass]:has(#open-settings)`, '[data-testid=jump-to-latest]']) through.push(await lettersThrough(page, CONVERSATION, items, at, glass))
+        letters.push({ below, between, through })
+      }
+      console.log(`  ${mode}: his letters and then hers, ${letters.map(({ below, between, through }) => `${between} as sharp between the glasses and ${through.join(', ')} through the agent's, the controls' and the arrow's, where they are ${below} below the top`).join('; ')}`)
+      record(`${mode}: as his text and her tile pass beneath the top and the arrow to the latest message, nothing of a letter of either is seen between the glasses or through one, each less than a fiftieth as sharp there as below the top`,
+        letters.every(({ below, between, through }) => below > 60 && [between, ...through].every((most) => most * 50 <= below)), JSON.stringify(letters))
+      const held = []
+      for (const over of ['black', 'white']) held.push(...(await heldOver(page, CONVERSATION, over)))
+      const least = held.toSorted((one, other) => one.ratio / one.held - other.ratio / other.held)[0]
+      console.log(`  ${mode}: the least of the top's words and marks, ${least.name} ${least.ratio.toFixed(2)} to 1 over ${least.over}`)
+      record(`${mode}: over a view all black and all white, every word of the top holds 4.5 to 1, and every mark and the circle of the initial 3 to 1`, held.length === 16 && held.every(({ ratio, held }) => ratio >= held), held.filter(({ ratio, held }) => !(ratio >= held)).map((each) => `${each.name} ${each.ratio.toFixed(2)} over ${each.over}`).join(', ') || `${held.length} read`)
+    } catch (error) {
+      record(`${mode}: the walk`, false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
   }
 }
 
@@ -389,7 +443,7 @@ try {
       record(`${mode}: at the conversation's start, its first content stands wholly below the top, and its scroller reaches up beneath the top`,
         start.gap >= 0 && start.reach <= 0.5, JSON.stringify(start))
       const control = await page.$eval('#earlier-messages', (button) => Math.round((button.getBoundingClientRect().top - window.e2e.topEdge()) * 10) / 10)
-      record(`${mode}: at the start, Show earlier messages stands clear of the top`, control >= 0, `${control} below it`)
+      record(`${mode}: at the start, Show earlier messages stands 32 below the top, 93 below the window's upper edge`, Math.abs(control - 32) <= 0.5, `${control} below it`)
 
       const back = await tabBack(page, CONVERSATION, '#composer-text')
       const atEdge = await tabOntoEdge(page)
@@ -420,11 +474,17 @@ try {
       const hisLook = await topLook(page, CONVERSATION)
       record(`${mode}: scrolled, her tile crosses the top's lower edge and is stacked beneath the top there`, hers.crosses && hers.stacked, JSON.stringify(hers))
       record(`${mode}: scrolled, his tile crosses the top's lower edge and is stacked beneath the top there`, his.crosses && his.stacked, JSON.stringify(his))
-      record(`${mode}: over them, the top draws no ground or edge of its own, and its ground, a layer beneath its words, blurred and brightened in neither theme, is the page's at full strength at its upper edge, the theme-color, falls without a step, and is at most 0.08 at its foot, with no line; its memory line is in the ink`,
+      record(`${mode}: over them, the top draws no ground or edge of its own, and its ground, a layer beneath its words, is the page's at full strength at its upper edge, the theme-color, falls without a step to the theme's strength 40% of the way down, and is at most 0.08 at its foot, with no line; every word and control stands on a glass, and holds its contrast over a view all black and all white, the circle of the initial with them; its memory line is in the ink`,
         herLook.length === 0 && hisLook.length === 0, [...herLook, ...hisLook].join('; '))
+      const passing = [await lettersBetween(page, CONVERSATION, '[data-testid=agent-message] [data-testid=message-text]', -9), await lettersBetween(page, CONVERSATION, '[data-testid=user-message] [data-testid=message-text]', -6)]
+      console.log(`  ${mode}: between the glasses, his letters and then hers, ${passing.map((each) => `${each.between} as sharp where they are ${each.below} below the top, in ${each.room} across`).join('; ')}`)
+      record(`${mode}: as his text and her tile pass beneath the top, no letter of either can be read between its glasses, each less than a tenth as sharp there as below the top`, passing.every(unread), JSON.stringify(passing))
+      const rings = await ringsSeen(page)
+      record(`${mode}: each control of the top, reached by the keyboard, draws the kit's ring, on whose inner side is the page's ground, against which it holds 3 to 1, over a view all black and all white`,
+        rings.length === 8 && rings.every((ring) => ring.ok && ring.drawn === 'the theme\'s' && ring.onGround && ring.ratio >= 3), JSON.stringify(rings.filter((ring) => !ring.ok || ring.drawn !== 'the theme\'s' || !ring.onGround || ring.ratio < 3)))
       const held = await wordsHeld(page, CONVERSATION, [['his text', '[data-testid=agent-message] [data-testid=message-text]', -9], ['her tile', '[data-testid=user-message] [data-testid=message-text]', -6]])
       console.log(`  ${mode}: over his text and her tile, ${heldWords(held)}`)
-      record(`${mode}: with the words hidden, the name and each memory line hold 4.5 to 1 against the least favourable pixel of their boxes while his text and her tile pass behind them`, heldWhole(held), heldWords(held))
+      record(`${mode}: the top's words hold 4.5 to 1, and its marks 3 to 1, against the least favourable pixel of their boxes while his text and her tile pass behind them`, heldWhole(held), heldWords(held))
 
       // The top grows by the banner while the conversation follows its end.
       await page.$eval('#composer-text', (box) => box.focus())
@@ -456,7 +516,7 @@ try {
       const card = await page.evaluate(underTheTop, SETTINGS, '#settings-section-session [data-slot=card]', 0)
       const cardLook = await topLook(page, SETTINGS)
       record(`${mode}: scrolled, a card of Settings crosses the top's lower edge and is stacked beneath the top there`, card.crosses && card.stacked, JSON.stringify(card))
-      record(`${mode}: over Settings, the top's ground is as over the conversation`, cardLook.length === 0, cardLook.join('; '))
+      record(`${mode}: over Settings, the top's height, its ground and its glasses are as over the conversation`, cardLook.length === 0, cardLook.join('; '))
       if (size === 'desktop') {
         await page.$eval(SETTINGS, (scroller) => (scroller.scrollTop = 900))
         await sleep(100)
@@ -491,7 +551,7 @@ try {
       const entry = await page.evaluate(underTheTop, LOG, '[data-testid=log-entry-row]', 8)
       const entryLook = await topLook(page, LOG)
       record(`${mode}: scrolled, a log entry crosses the top's lower edge and is stacked beneath the top there`, entry.crosses && entry.stacked, JSON.stringify(entry))
-      record(`${mode}: over the log, the top's ground is as over the conversation`, entryLook.length === 0, entryLook.join('; '))
+      record(`${mode}: over the log, the top's height, its ground and its glasses are as over the conversation`, entryLook.length === 0, entryLook.join('; '))
       const logBack = await tabBack(page, LOG, '[data-testid=log-older]')
       console.log(`  ${mode}: the log, ${logBack.stops} stops by Shift+Tab, the nearest ${logBack.least} below the top, the last ${logBack.last}`)
       record(`${mode}: Tab backwards from the log's end to its start leaves every focused control wholly below the top`,
@@ -552,7 +612,8 @@ try {
       await close()
     }
     await followsAfterTheWayBack({ size, viewport, theme })
-    await wordsOverAPhoto({ size, viewport, theme })
+    await wordsOverAPicture({ size, viewport, theme })
+    if (size === 'phone') await whereNothingIsBlurred({ size, viewport, theme })
   }
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
@@ -561,7 +622,7 @@ try {
 } finally {
   await browser.close()
   await rm(profile, { recursive: true, force: true })
-  await rm(photos, { recursive: true, force: true })
+  await rm(pictures, { recursive: true, force: true })
 }
 const failedCount = results.filter((result) => !result.ok).length
 console.log(`${results.length - failedCount} passed, ${failedCount} failed`)

@@ -17,6 +17,8 @@
 //   whatever view is shown; no view knows of it.
 // - A picture of the conversation opens full screen in PictureViewer,
 //   over the App, until it is closed.
+// - The agent at the top opens AgentDialog, the agent's photo and what
+//   changes it, over the conversation, until it is closed.
 // - The reader opens from a document's card, and its top holds the way
 //   back and, where the reading says (lib/reader.ts), the share control
 //   (ReaderShare). The way back, and Escape, return to the conversation
@@ -34,17 +36,25 @@
 // - Files dropped anywhere outside the conversation and the box are
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
-// - Each view's scroller passes under the top (UNDER_TOP), whose ground is
-//   the page's own at its upper edge, one surface with the phone's status
-//   area, and thins toward its foot, blurring what passes; it fades out
-//   below the words with no line, so that what passes is seen there as it
-//   is. It stays strong enough behind the words that they hold 4.5 to 1
-//   over any content, a photo black or white among it.
+// - Each view's scroller passes under the top (UNDER_TOP) and is seen
+//   passing, blurred: the top's ground is the kit's ScrollEdge, the page's
+//   own ground at its upper edge, one surface with the phone's status area,
+//   and nothing at its foot, with no line there. Every word and every
+//   control of the top stands on a ground of its own over it, in the kit's
+//   Glass or in an Alert.
+// - The top's sides are the views' own side margin, so that on a phone the
+//   outer edge of whatever stands in it, a capsule, the way back or a band,
+//   is in line with the messages' and with what the other views hold. A
+//   phone of 320 points keeps less, since the memory's line needs the room;
+//   and on a wide screen each view stands in a column that the top does not
+//   follow.
 import { ChevronLeftIcon, CircleAlertIcon } from '@lucide/vue'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Glass } from '@/components/ui/glass'
+import { ScrollEdge } from '@/components/ui/scroll-edge'
 import { api, store } from './app'
 import type { Answer } from './lib/api'
 import type { CardStanding, OpenedFrom } from './lib/conversation'
@@ -57,6 +67,7 @@ import { useTabClearOfTop } from './lib/clear-of-top'
 import { refuseStrayDrops } from './lib/drop'
 import { createReader, shareStands } from './lib/reader'
 import { createOutputs, type RowStanding } from './lib/outputs'
+import AgentDialog from './components/AgentDialog.vue'
 import ConversationFacts from './components/ConversationFacts.vue'
 import ConversationTop from './components/ConversationTop.vue'
 import ConversationView from './components/ConversationView.vue'
@@ -269,6 +280,14 @@ watch(
 // The picture open in the viewer, or null.
 const viewing = ref<AttachedFile | null>(null)
 
+// Whether the agent's dialog is open. Once it closes, the focus is on the
+// agent at the top that opened it, in a browser too where a tap focuses
+// nothing for it to be given back to.
+const agentShown = ref(false)
+watch(agentShown, (open) => {
+  if (!open) focusOn('open-agent')
+})
+
 // Puts a suggested answer in MessageComposer.
 function answerWith(words: string) {
   composer.value?.fill(words)
@@ -418,41 +437,34 @@ onBeforeUnmount(() => {
       <header
         ref="header"
         data-testid="top"
-        class="relative z-top flex max-h-2/5 flex-none flex-col overflow-y-auto pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(2),env(safe-area-inset-right))] pb-top-fade md:pr-[max(--spacing(4),env(safe-area-inset-right))]"
-        :class="
-          view === 'conversation'
-            ? 'pl-[max(--spacing(4),env(safe-area-inset-left))] md:pl-[max(--spacing(6),env(safe-area-inset-left))]'
-            : 'pl-[max(--spacing(2),env(safe-area-inset-left))] md:pl-[max(--spacing(4),env(safe-area-inset-left))]'
-        "
+        class="relative z-top flex max-h-2/5 flex-none flex-col"
       >
-        <!-- The top's ground, a layer of its own beneath what the top holds,
-             so that its fade masks no word: the page's ground at full
-             strength at its upper edge, falling to 60% toward its foot, and
-             blurring what passes under it; below what the top holds, in its
-             last 9 points, the ground and the blurring fade out together,
-             with no line. -->
-        <div data-testid="top-ground" class="absolute inset-0 -z-1 bg-linear-to-b from-background to-background/60 mask-b-from-[calc(100%-var(--spacing-top-fade))] backdrop-blur-lg backdrop-saturate-140" />
-        <template v-if="view === 'conversation'">
-          <ConversationTop @open-settings="openSettings" @open-files="openFiles" @update="askUpdate" />
-          <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 mr-2 w-auto md:mx-auto md:w-full md:max-w-column">
-            <CircleAlertIcon />
-            <AlertDescription>{{ state.banner }}</AlertDescription>
-            <AlertAction><Button variant="outline" @click="store.refresh()">{{ W.tryAgain }}</Button></AlertAction>
-          </Alert>
-        </template>
-        <!-- The way back, and in the reader its share control at the row's
-             end. -->
-        <div v-else data-testid="top-row" class="flex items-center justify-between gap-2">
-          <Button
-            id="back-to-conversation"
-            variant="ghost"
-            class="gap-1 pr-4 pl-2 text-base font-semibold"
-            :aria-label="backNamed"
-            @click="back"
-          >
-            <ChevronLeftIcon class="size-icon" />{{ backWords }}
-          </Button>
-          <ReaderShare v-if="view === 'reader' && topShares" data-testid="reader-share" :reader="reader" />
+        <ScrollEdge data-testid="top-ground" />
+        <!-- What the top holds, which scrolls where it is taller than its
+             room. It reaches 4 past the top's foot, where it takes no
+             press, so that the shadow of a glass runs out there by itself
+             and is not cut in a line at the foot. -->
+        <div class="pointer-events-none -mb-1 flex min-h-0 flex-col overflow-y-auto pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(4),env(safe-area-inset-right))] pb-[calc(var(--spacing-top-foot)+--spacing(1))] pl-[max(--spacing(4),env(safe-area-inset-left))] max-[22rem]:pr-[max(--spacing(2.5),env(safe-area-inset-right))] max-[22rem]:pl-[max(--spacing(2.5),env(safe-area-inset-left))] *:pointer-events-auto">
+          <template v-if="view === 'conversation'">
+            <ConversationTop @open-agent="agentShown = true" @open-settings="openSettings" @open-files="openFiles" @update="askUpdate" />
+            <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 md:mx-auto md:w-full md:max-w-column">
+              <CircleAlertIcon />
+              <AlertDescription>{{ state.banner }}</AlertDescription>
+              <AlertAction><Button variant="outline" @click="store.refresh()">{{ W.tryAgain }}</Button></AlertAction>
+            </Alert>
+          </template>
+          <!-- The way back, and in the reader its share control at the row's
+               end. -->
+          <div v-else data-testid="top-row" class="flex items-center justify-between gap-2">
+            <Glass>
+              <Button id="back-to-conversation" class="gap-1 pr-4 pl-2 text-base font-semibold" :aria-label="backNamed" @click="back">
+                <ChevronLeftIcon class="size-icon" />{{ backWords }}
+              </Button>
+            </Glass>
+            <Glass v-if="view === 'reader' && topShares">
+              <ReaderShare data-testid="reader-share" :reader="reader" />
+            </Glass>
+          </div>
         </div>
       </header>
 
@@ -505,6 +517,7 @@ onBeforeUnmount(() => {
 
       <PermissionDialog :shown="shown" :more="state.requests.length - 1" :agent="agent" :now="now" @answer="answer" />
       <PictureViewer :file="viewing" @close="viewing = null" />
+      <AgentDialog v-model:open="agentShown" />
     </template>
   </div>
 </template>

@@ -10,10 +10,16 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from fakes import FakeMemory, FakeProvider, FakeSecretStore
+from fakes import (
+    FakeMemory,
+    FakeProvider,
+    FakeSecretStore,
+    FakeUsageStore,
+)
 from theophilus.adapters.outbound.claude_code import ClaudeCodeProvider
 from theophilus.adapters.outbound.key_file import KeyFileSecretStore
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
+from theophilus.adapters.outbound.usage_file import UsageFile
 from theophilus.ports.memory import (
     ContextPart,
     Memory,
@@ -32,14 +38,16 @@ from theophilus.ports.provider import (
     Reply,
     Submission,
     Unavailable,
+    Usage,
 )
 from theophilus.ports.secret_store import SecretStore
+from theophilus.ports.usage_store import UsageStore, UsageUnavailable
 
 FAKES = [(Memory, FakeMemory), (Provider, FakeProvider),
-         (SecretStore, FakeSecretStore)]
+         (SecretStore, FakeSecretStore), (UsageStore, FakeUsageStore)]
 
 ADAPTERS = [(Memory, MindPalaceMemory), (Provider, ClaudeCodeProvider),
-            (SecretStore, KeyFileSecretStore)]
+            (SecretStore, KeyFileSecretStore), (UsageStore, UsageFile)]
 
 AT = datetime(2026, 12, 10, 9, 30, tzinfo=timezone(timedelta(hours=8)))
 
@@ -103,6 +111,24 @@ def test_a_class_without_every_operation_is_not_a_port():
         def submit(self, submission: Submission) -> Reply: ...
 
     assert not isinstance(Partial(), Provider)
+
+
+def test_a_provider_that_does_not_say_whether_it_reports_usage_is_none():
+    class Unsaid:
+        def submit(self, submission: Submission, on_text=None) -> Reply: ...
+
+        def background(self, prompt: str, schema: dict) -> Answer: ...
+
+        def models(self) -> tuple: ...
+
+    assert not isinstance(Unsaid(), Provider)
+    Unsaid.reports_usage = False
+    assert isinstance(Unsaid(), Provider)
+
+
+def test_claude_code_says_it_reports_usage_and_the_fake_that_it_does_not():
+    assert ClaudeCodeProvider.reports_usage is True
+    assert FakeProvider().reports_usage is False
 
 
 def test_the_fake_memory_keeps_what_it_is_given():
@@ -225,3 +251,17 @@ def test_the_fake_secret_store_gives_its_key_and_never_shows_it():
     assert store.reads == 2
     assert len(key.value) == 64
     assert key.value not in repr(key)
+
+
+def test_the_fake_usage_store_keeps_the_last_saved_and_fails_when_told_to():
+    first, later = (Usage(604800, used, AT) for used in (0.1, 0.2))
+    store = FakeUsageStore()
+    assert store.read() is None
+    store.save(first)
+    store.save(later)
+    assert (store.read(), store.reads) == (later, 2)
+    store.failing = UsageUnavailable("a usage's file", reason="unreadable")
+    for call in (store.read, lambda: store.save(first)):
+        with pytest.raises(UsageUnavailable):
+            call()
+    assert store.usage == later

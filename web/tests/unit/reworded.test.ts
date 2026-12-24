@@ -6,6 +6,7 @@ import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { W } from '../../src/lib/words'
 import { fake, request, settle } from './fake'
+import { eye } from './forms'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -111,8 +112,8 @@ describe('the names form', () => {
 })
 
 describe('the memory’s line', () => {
-  it('is amber from half of the context alone, though the line before the first update reads as the one that asks', async () => {
-    reword(W.top, 'first', () => W.top.halfFull)
+  it('leaves the top out of amber under half of the context, though the line before the first update reads as the one of an update due', async () => {
+    reword(W.top, 'notYet', W.top.due)
     await import('../../src/app')
     const made = held.fake!
     made.store.state.phase = 'ready'
@@ -126,8 +127,12 @@ describe('the memory’s line', () => {
     const app = createApp(ConversationTop)
     app.mount(root)
     await flush()
-    const seen = { next: root.querySelector('[data-testid=memory-next]')?.textContent, amber: root.querySelector('[data-testid=memory-next][data-state=half]') !== null }
+    const seen = {
+      line: eye(root.querySelector('[data-testid=memory-last]')),
+      half: root.querySelector('[data-testid=conversation-top][data-state=half]') !== null,
+      amber: root.querySelector('#update-now')?.classList.contains('before:bg-warning-fill'),
+    }
     app.unmount()
-    expect(seen).toEqual({ next: W.top.halfFull, amber: false })
+    expect(seen).toEqual({ line: W.top.due.short, half: false, amber: false })
   })
 })

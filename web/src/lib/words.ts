@@ -974,6 +974,8 @@ const CALLS: Record<string, Call> = {
     doing: () => [t('Deleting a file in the outputs folder')],
   },
   'secret_store.read_memory_key': plainCall('Read the memory key', 'Reading the memory key'),
+  'usage_store.read': plainCall('Read the latest weekly usage', 'Reading the latest weekly usage'),
+  'usage_store.save': plainCall('Saved the latest weekly usage', 'Saving the latest weekly usage'),
   'user_settings.read': plainCall('Read the settings', 'Reading the settings'),
   'user_settings.save_names': plainCall('Saved the names to the settings', 'Saving the names to the settings'),
   'user_settings.save_mcp_servers': {
@@ -1160,7 +1162,8 @@ export const W = {
     userMissing: 'Enter your name.',
   },
 
-  // The agent's photo controls, shared by the first start and Settings.
+  // The agent's photo controls, at the first start and in the agent's
+  // dialog.
   photo: {
     choose: 'Add photo',
     change: 'Change photo',
@@ -1176,7 +1179,16 @@ export const W = {
     failed: 'Could not change the photo.',
   },
 
+  // The agent's dialog, which the agent at the top opens: the control that
+  // closes it.
+  agent: {
+    close: 'Close',
+  },
+
   header: {
+    // What the agent at the top of the conversation is heard to be, before
+    // its name and the memory's line: a button that opens its dialog.
+    openAgent: 'Agent profile',
     // Accessible name of the gear button at the top of the conversation.
     // It does not include the agent's name.
     openSettings: 'Settings',
@@ -1211,9 +1223,9 @@ export const W = {
     you: 'You',
     sending: 'Sending…',
     emptyReply: 'The reply was empty.',
-    // Accessible name of the typing indicator, shown in the agent's place
-    // while a reply is on its way.
-    typing: (agent: string) => (agent ? `${agent} is typing` : 'The agent is typing'),
+    // Said once to screen readers, politely, while a reply is on its way,
+    // beside the three dots, which they pass over.
+    replying: (agent: string) => (agent ? `${agent} is replying` : 'The agent is replying'),
     // Name of the round button with a down arrow that takes the
     // conversation back to its latest message.
     latest: 'Jump to latest',
@@ -1632,8 +1644,8 @@ export const W = {
     sessionHeading: 'Session',
     sessionSays: 'How full this session’s context is.',
     contextResets: 'Updating memory resets the context.',
-    // The week's usage, under the context, only while the server reports
-    // one: under the box, its ring says "Week".
+    // The week's usage, under the context, where the provider reports it:
+    // under the box, its ring says "Week".
     usage: 'Weekly usage',
     youHeading: 'You',
     youSays: 'Your name, how the App looks, and what the agent may do without asking.',
@@ -1894,29 +1906,51 @@ export const W = {
     usage: 'Week',
     // The week's ring as a screen reader names it: "Week" is drawn.
     usageName: 'Weekly usage',
-    updated: 'Memory updated',
-    notYet: 'Memory not updated yet',
-    next: (time: string) => `Next update at ${time}`,
-    first: (time: string) => `First update at ${time}`,
-    updating: 'Updating memory…',
-    failed: 'Memory update failed',
+    // Heard in place of its share, and of the share of the week's bar in
+    // Settings, while there is no reading to show.
+    usageNone: 'No reading yet',
+    // The line under the agent's name, in two halves, each as it is drawn
+    // and as a screen reader hears it: "Updated 6h ago · next in 3h".
+    updated: { short: 'Updated', long: 'Memory updated' },
+    updatedWhen: { short: (when: string) => `Updated ${when}`, long: (when: string) => `Memory updated ${when}` },
+    notYet: { short: 'Not updated yet', long: 'Memory not updated yet' },
+    // While an update runs, alone, and as it is announced.
+    running: 'Updating memory…',
+    // The two that report a fault or ask for something name the memory to
+    // the eye as well: the long form is drawn wherever it has room, and the
+    // short one in the narrowest window alone.
+    failed: { short: 'Update failed', long: 'Memory update failed' },
+    // From half the context, in place of the first half.
+    due: { short: 'Update due', long: 'Memory update due' },
+    // The second half: when the next update is due, or the first, "in 3h",
+    // or "at 04:00" where the server gives the hour alone; or, once an
+    // update is due, when the last was.
+    next: { short: (when: string) => `next ${when}`, long: (when: string) => `next update ${when}` },
+    first: { short: (when: string) => `first ${when}`, long: (when: string) => `first update ${when}` },
+    last: { short: (when: string) => `last ${when}`, long: (when: string) => `last updated ${when}` },
+    atHour: (time: string) => `at ${time}`,
     updateNow: 'Update now',
-    // Shown in place of the next update once the context is half full.
-    halfFull: 'Update memory to keep replies accurate.',
-    // How long ago, by the device's clock: minutes under an hour, hours
-    // under two days, then the day.
+  },
+
+  // A time by its distance from now (lib/relative.ts), as it is drawn:
+  // "6h ago" behind it and "in 3h" ahead of it. A month is "mo", since "m"
+  // is the minute. A screen reader hears the browser's own long form.
+  relative: {
     justNow: 'just now',
-    minutesAgo: (minutes: number) => `${minutes} min ago`,
-    hoursAgo: (hours: number) => `${hours} h ago`,
-    onDay: (day: string) => `on ${day}`,
+    behind: (time: string) => `${time} ago`,
+    ahead: (time: string) => `in ${time}`,
+    units: { minute: 'm', hour: 'h', day: 'd', week: 'w', month: 'mo', year: 'y' },
   },
 
   // The confirmation "Update now" shows first: heading, description (split
-  // around the agent's name) and its two buttons.
+  // around the agent's name), when the next automatic update is, not the one
+  // asked about, where that is known, "in 3 hours" or "at 04:00", and its two
+  // buttons.
   update: {
     heading: 'Update memory now?',
     says: (agent: string): [string, string] =>
       agent ? ['Everything so far goes into ', '’s memory, and context usage resets.'] : ['Everything so far goes into the memory, and context usage resets.', ''],
+    next: (when: string) => `The next automatic update is ${when}.`,
     go: 'Update now',
     cancel: 'Cancel',
   },

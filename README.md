@@ -14,6 +14,7 @@ Theophilus currently works with Claude Code, on the user's existing Claude subsc
 - **One continuous conversation.** There are no separate chats to start, name or find again. The user and the agent share a single ongoing conversation that picks up where it left off, across days and devices.
 - **The user sends it files.** Pictures, PDFs and text files in UTF-8, such as Markdown and CSV, go with a message from the App, at most ten to a message and each at most 20 MiB. Any other type is refused. The App sends each picture as a JPEG of at most 2,576 pixels on its long edge, and refuses one the browser cannot open. The agent reads each file before it answers.
 - **It hands over what it makes.** The agent writes files for the user under `outputs/` in the Workspace, its folder, and presents them in the conversation, at most ten to a reply. In the App, a picture opens full screen, Markdown and text of up to 64 KiB open in a reader, and a PDF or a longer document opens in a new tab, or in the share sheet on a phone. The App's Files view lists the files under `outputs/`, newest first, opens those of a supported type in the same way, and deletes a file permanently after confirmation.
+- **The agent has a photo.** The user adds, changes or removes it at the first start, or later by selecting the agent at the top of the conversation.
 - **The memory belongs to the user.** It is stored on the user's machine in an encrypted SQLite database. When the user corrects the agent, the memory replaces the earlier record with the correction.
 - **The user controls what the agent does.** Every action that needs permission is checked against the grants the user has saved, or shown in the App for approval. A grant can be given once or always, and revoked at any time. Reading a file in the Workspace needs no permission, by Claude Code's own rule, and neither does a Write or an Edit that names, by its absolute path, a file whose real path lies under `outputs/` in the Workspace.
 - **It works with the tools the user already has.** The agent uses Claude Code's built-in tools, any MCP server the user adds, and the connectors of the user's Claude account. It can start subagents for parts of a task, under the same permissions, and a reply waits for all of them. The agent reads web pages itself, and Claude Code's page-reading subagent is turned off.
@@ -59,7 +60,7 @@ Both options require a Claude subscription that includes Claude Code.
    cd theophilus
    ```
 
-2. Build the image and start the container. The first build takes a few minutes.
+2. Build the image and start the container. The first build takes a few minutes. To change the port, the time zone or the accepted addresses, set them first, as [Configuration](#configuration) describes.
 
    ```sh
    docker compose -f deploy/docker/compose.yaml up -d --build
@@ -71,13 +72,15 @@ Both options require a Claude subscription that includes Claude Code.
    docker compose -f deploy/docker/compose.yaml exec theophilus claude auth login
    ```
 
-4. Open http://127.0.0.1:8642 and enter the user's name and the agent's name. The names cannot be changed later.
+4. Open http://127.0.0.1:8642, or the same address with the port set in `THEOPHILUS_PORT`, and enter the user's name and the agent's name. The names cannot be changed later.
 
-To check the sign-in, run the command of step 3 with `claude auth status` in place of `claude auth login`. Before sign-in, a message returns the error "The provider could not take the message, and nothing reached the Model." To view the server's output:
+To check the sign-in, run the command of step 3 with `claude auth status` in place of `claude auth login`. It prints `"loggedIn": true` once Claude Code is signed in. Before sign-in, a message returns the error "The provider could not take the message, and nothing reached the Model." To view the server's output:
 
 ```sh
 docker compose -f deploy/docker/compose.yaml logs theophilus
 ```
+
+The address it prints, `http://0.0.0.0:8642`, is the one the server listens on inside the container, and the server rejects a request made to it. Open the App at the address in step 4.
 
 ### Configuration
 
@@ -87,13 +90,15 @@ Set a variable in the shell before `up`, or as a line such as `THEOPHILUS_PORT=8
 |---|---|---|
 | `THEOPHILUS_PORT` | `8642` | The port the App is served on. |
 | `TZ` | `Etc/UTC` | The time zone of the memory's days, for example `Europe/London`. |
-| `THEOPHILUS_HOSTS` | none | Additional addresses the server accepts, each a host or a host:port, separated by commas. Required for access from another device. |
+| `THEOPHILUS_HOSTS` | none | Additional addresses the server accepts, separated by commas. Each must be exactly what the browser shows after `https://`: the host with its port, or the host alone on port 443, which the browser does not show. Required for access from another device. |
 
 If another program is using port 8642, the container fails to start with `address already in use`. Set `THEOPHILUS_PORT` and run step 2 again.
 
+Every clone of the repository uses the Compose project name `theophilus`, so a command run from a second clone on the same machine acts on the first one's container and volumes. To keep two copies apart, set another `THEOPHILUS_PORT` for the second, and add `-p` and another project name to each of its `docker compose` commands, as in `docker compose -p theophilus-2 -f deploy/docker/compose.yaml up -d --build`.
+
 ### Access from a phone
 
-The App can be opened from another device over a private network that terminates on the host. With Tailscale installed and signed in on both devices:
+The App can be opened from another device over a private network that terminates on the host. If `THEOPHILUS_PORT` is set, use its port in place of 8642 in the commands and the address below. With Tailscale installed and signed in on both devices:
 
 1. On the host, serve the App's port within the tailnet over HTTPS. Tailscale prompts to enable HTTPS for the tailnet if it is disabled.
 
@@ -103,7 +108,7 @@ The App can be opened from another device over a private network that terminates
 
    `tailscale serve status` shows the address, for example `https://computer.example.ts.net:8642`.
 
-2. Add the address, without `https://`, to `deploy/docker/.env`, and restart the container. The server rejects requests for any address it has not been given.
+2. Add the address, without `https://`, to `deploy/docker/.env`, and restart the container. The server rejects requests for any address it has not been given. If the file already has a `THEOPHILUS_HOSTS` line, add the address to that line after a comma, in place of the first command: only the last such line is read.
 
    ```sh
    echo 'THEOPHILUS_HOSTS=computer.example.ts.net:8642' >> deploy/docker/.env
@@ -116,11 +121,11 @@ To stop serving the port, run `tailscale serve --https=8642 off`.
 
 ### Data
 
-Data is kept in three named volumes:
+Data is kept in three named volumes. Docker lists each with the project name before it, as in `theophilus_theophilus-data`.
 
 | Volume | Contents |
 |---|---|
-| `theophilus-data` | Settings, grants, the agent's photo, the work queue, the memory, its key and the log. |
+| `theophilus-data` | Settings, grants, the agent's photo, the work queue, the latest weekly usage, the memory, its key and the log. |
 | `theophilus-sign-in` | Claude Code's own files: its sign-in and the records of its runs. Theophilus stores no credentials itself. |
 | `theophilus-workspace` | The Workspace, the agent's files. The files the user sends are kept in it under `uploads/`, and those the agent makes where it writes them. |
 
@@ -134,7 +139,7 @@ Stop the container and keep the volumes:
 docker compose -f deploy/docker/compose.yaml down
 ```
 
-To start it again, run the same command with `up -d` in place of `down`. While the container is not stopped, Docker restarts it whenever Docker starts. To update, run `git pull`, then step 2. An update keeps the volumes. From an earlier version, it upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `theophilus-data`: `memory/palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. To uninstall, sign out and remove the container, the image and all three volumes:
+To start it again, run the same command with `up -d` in place of `down`. While the container is not stopped, Docker restarts it whenever Docker starts. To update, run `git pull`, then step 2. An update keeps the volumes. From an earlier version, it upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `theophilus-data`: `memory/palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. It also does not start while `settings/settings.json`, in `theophilus-data`, holds `features`, so remove that key before going back. To uninstall, sign out and remove the container, the image and all three volumes:
 
 ```sh
 docker compose -f deploy/docker/compose.yaml exec theophilus claude auth logout
@@ -192,7 +197,7 @@ launchctl bootout gui/$(id -u)/local.theophilus
 launchctl bootout gui/$(id -u)/local.theophilus.awake
 ```
 
-To start Theophilus again, or to update it from a newer copy of the repository, run the installer again. It keeps the memory, the settings and the sign-in. It leaves the Workspace and its files as they are. From an earlier version, the update upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `Memory`: `palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. After an update of the Python that runs Theophilus, run the installer with `--consents`. To uninstall:
+To start Theophilus again, or to update it from a newer copy of the repository, run the installer again. It keeps the memory, the settings and the sign-in. It leaves the Workspace and its files as they are. From an earlier version, the update upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `Memory`: `palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. It also does not start while `settings.json`, in `Settings`, holds `features`, so remove that key before going back. After an update of the Python that runs Theophilus, run the installer with `--consents`. To uninstall:
 
 ```sh
 python3 deploy/mac/remove.py

@@ -20,11 +20,13 @@ provider starts inside a conversation run. The provider lists the models
 that may be chosen, each with a name to pass and a label to show,
 "Default" first, whose name is None: the provider's own.
 
-A provider may also report the account's Usage, and the Subagents a
-message's run starts, each through a callback its adapter takes, outside
-the port. One that reports none does nothing. The subagents are handed over
-as a list, whole, each time anything of it changes, so that a change missed
-is made good by the next."""
+A provider declares, by reports_usage, whether its runs report the
+account's Usage. One whose runs do hands each reading to a callback its
+adapter takes, outside the port. A provider may also report the Subagents a
+message's run starts, through another such callback; one that reports none
+does nothing. The subagents are handed over as a list, whole, each time
+anything of it changes, so that a change missed is made good by the
+next."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -214,7 +216,12 @@ class TimedOut(CallFailed):
 
 @runtime_checkable
 class Provider(Protocol):
-    """The Provider port."""
+    """The Provider port.
+
+    reports_usage is whether the provider's runs report the account's
+    Usage, and is known before any has."""
+
+    reports_usage: bool
 
     def submit(self, submission: Submission,
                on_text: Callable[[str], None] | None = None) -> Reply:
