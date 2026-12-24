@@ -80,6 +80,35 @@ describe('how high a thing is', () => {
     expect([free, held, downOf(wall, 'list')]).toEqual([2, 2, 6])
   })
 
+  it('is read again as the wall is made wider or narrower, though it keeps its columns', async () => {
+    const heard: Array<() => void> = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(changed: () => void) {
+        heard.push(changed)
+      }
+      observe() {}
+      disconnect() {}
+    })
+    heights = { list: 130 }
+    const { wall } = await wallOf([thing('list', 2, 'content'), thing('a', 1, 1), thing('b', 1, 1)], LAPTOP)
+    const before = [wall.columns.value, downOf(wall, 'list')]
+    // Six columns still, in which its words take more lines.
+    width = 1150
+    heights.list = 210
+    heard.forEach((changed) => changed())
+    const after = [wall.columns.value, downOf(wall, 'list')]
+    vi.unstubAllGlobals()
+    expect([before, after]).toEqual([[6, 2], [6, 4]])
+  })
+
+  it('is by itself its own rows or what it holds, and not as far as its place was stretched', async () => {
+    // Nothing that follows fits beside a, or below b: b grows to the foot of
+    // a. And c holds more than its one row.
+    heights = { c: 100 }
+    const { wall } = await wallOf([thing('a', 1, 4), thing('b', 1, 1), thing('c', 2, 1)], PHONE)
+    expect([downOf(wall, 'b'), wall.heightOf('b'), wall.heightOf('a'), wall.heightOf('c')]).toEqual([4, 60, 276, 100])
+  })
+
   it('is one row where the browser says nothing of the grid, as where nothing is laid out', async () => {
     grid = { gridAutoRows: '', rowGap: '', columnGap: '' }
     const { wall } = await wallOf([thing('list', 2, 'content'), thing('a')], LAPTOP)
