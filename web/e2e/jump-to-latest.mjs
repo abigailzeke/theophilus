@@ -15,7 +15,11 @@
 // moves nothing, however little they scrolled, by a finger, a wheel or a
 // key, whether it arrives in pieces or its messages are paced, and also as
 // they scroll in the moment its words are drawn; back at the end, they are
-// taken along again. A press travels, through more than one place, to the
+// taken along again. So it is as the end moves by each other way, on a phone:
+// the box grows and is emptied, the keyboard rises and falls, the top grows by
+// the banner, and the phone is turned; and the App opens at its end where
+// the view is made shorter in its first frame, as a phone's safe areas make
+// it. A press travels, through more than one place, to the
 // end, while a reply goes on arriving, and the conversation follows it
 // again; the button goes, and the focus is left on the latest message's
 // own control, never the body or the box. A scroll of the user's own
@@ -30,7 +34,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, listen, measure, quiet } from './drive.mjs'
+import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { glassLook } from './kit/glass.mjs'
 import { inksBack, inksOff, leastUnder, overColour, ringSeen } from './pixels.mjs'
 import { createStub } from './stub.mjs'
@@ -85,8 +89,10 @@ function conversation(count) {
 }
 
 // The App on a conversation of `count` messages, at its end, with a note
-// in the page of whether the button was ever there since it opened.
-async function open({ viewport, theme, reduced = false, count = 60, paced = false }) {
+// in the page of whether the button was ever there since it opened; its view
+// made `shorter` in the frame it first goes to its end in, before its scroll
+// is told.
+async function open({ viewport, theme, reduced = false, count = 60, paced = false, shorter = 0 }) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
   stub.state.messages = conversation(count)
@@ -107,11 +113,34 @@ async function open({ viewport, theme, reduced = false, count = 60, paced = fals
       if (document.querySelector(selector)) window.__everShown = true
     }).observe(document, { childList: true, subtree: true })
   }, BUTTON)
+  if (shorter) await page.evaluateOnNewDocument(shortenAtOnce, SCROLLER, shorter)
   await page.goto(url, { waitUntil: 'networkidle0' })
   await page.waitForSelector('#composer-text')
   await page.waitForFunction((wanted) => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length === wanted, {}, count)
   await sleep(500)
   return { page, stub, close: async () => { await context.close(); await stub.stop() } }
+}
+
+// Runs in the page as it opens: takes `shorter` from the App's frame once
+// the view has first gone to an end below its start.
+function shortenAtOnce(selector, shorter) {
+  const place = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+  new MutationObserver((_, observer) => {
+    const scroller = document.querySelector(selector)
+    if (!scroller) return
+    observer.disconnect()
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get: () => place.get.call(scroller),
+      set(value) {
+        place.set.call(scroller, value)
+        if (!place.get.call(scroller)) return
+        delete scroller.scrollTop
+        const frame = document.documentElement.style
+        queueMicrotask(() => frame.setProperty('--app-height', `${parseFloat(frame.getPropertyValue('--app-height')) - shorter}px`))
+      },
+    })
+  }).observe(document, { childList: true, subtree: true })
 }
 
 // How far the conversation is from its end, and the height of a screen of
@@ -242,9 +271,9 @@ const placeOverBox = (page) =>
   }, BUTTON)
 
 // A reply arriving piece by piece, a paragraph every `every`
-// milliseconds, until it is told to end. A paragraph is drawn once it is
-// whole.
-function slowReply(stub, { pieces = 60, every = 120 } = {}) {
+// milliseconds, until it is told to end, the second not before `goesOn`. A
+// paragraph is drawn once it is whole.
+function slowReply(stub, { pieces = 60, every = 120, goesOn = null } = {}) {
   const control = { ended: false }
   stub.script(async (turn) => {
     turn.record()
@@ -254,6 +283,7 @@ function slowReply(stub, { pieces = 60, every = 120 } = {}) {
       text += words
       turn.piece(words)
       await turn.wait(every)
+      await goesOn
     }
     turn.reply(text)
   })
@@ -315,6 +345,46 @@ const WAYS = {
   'a wheel': { up: (page) => wheel(page, 40), back: (page) => wheel(page, -2000) },
   'a key': { up: (page) => key(page, 'ArrowUp'), back: (page) => key(page, 'End') },
 }
+// Each other way the end moves on a phone, there and back: five more lines
+// typed in the box, and deleted; the keyboard, risen and fallen, as the
+// window it leaves; the banner, as the server falls silent and answers again;
+// and the phone, turned on its side and back.
+async function windowOf(page, size) {
+  await page.setViewport({ ...PHONE, ...size })
+  await sleep(SETTLED)
+}
+const silent = (request) => (new URL(request.url()).pathname === '/api/messages' ? request.abort() : request.continue())
+const MOVES = {
+  'the box grows by five lines': async (page) => {
+    await page.click('#composer-text')
+    for (let line = 0; line < 5; line += 1) {
+      await page.keyboard.type(`Line ${line}`)
+      await page.keyboard.press('Enter')
+    }
+  },
+  'the box is emptied': async (page) => {
+    await page.$eval('#composer-text', (box) => box.select())
+    await page.keyboard.press('Backspace')
+  },
+  'the keyboard rises': (page) => windowOf(page, { height: PHONE.height - 300 }),
+  'the keyboard falls': (page) => windowOf(page, {}),
+  'the top grows by the banner': async (page) => {
+    await page.setRequestInterception(true)
+    page.on('request', silent)
+    refuse('net::ERR_FAILED', '/api/messages')
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await page.waitForSelector('[data-testid=banner]')
+  },
+  'the banner goes': async (page) => {
+    page.off('request', silent)
+    await page.setRequestInterception(false)
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await page.waitForFunction(() => !document.querySelector('[data-testid=banner]'))
+  },
+  'the phone is turned on its side': (page) => windowOf(page, { width: PHONE.height, height: PHONE.width }),
+  'the phone is turned back': (page) => windowOf(page, {}),
+}
+
 // Waits until `more` tiles of the reply arriving have been drawn from now.
 async function drawn(page, more) {
   const now = await page.$$eval(TILE, (tiles) => tiles.length)
@@ -662,6 +732,72 @@ try {
       reply.ended = true
     } catch (error) {
       record(`${size}: scrolled up in the moment a reply's words are drawn, the walk`, false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+
+  // 9. The end moved by each other way while a reply arrives, on a phone: at
+  // the end, the conversation stays there; scrolled up a little, it stays
+  // where it was left, or, on a phone turned, which wraps its messages anew,
+  // where the turn put it. With the keyboard up and the user up a little, a
+  // keyboard that falls leaves the end in view, and it is followed from
+  // there. And the view made shorter in its first frame opens at its end.
+  for (const up of [false, true]) {
+    const who = up ? 'scrolled up a little' : 'at the end'
+    const { page, stub, close } = await open({ viewport: PHONE, theme: 'light' })
+    try {
+      const reply = slowReply(stub, { pieces: 400, every: 250 })
+      await send(page, 'Could you write out the whole day?')
+      await drawn(page, 1)
+      if (up) await WAYS['a finger'].up(page)
+      let stood = await view(page)
+      for (const [move, made] of Object.entries(MOVES)) {
+        await made(page)
+        await sleep(SETTLED)
+        const moved = await view(page)
+        await drawn(page, 1)
+        const later = await view(page)
+        const kept = move.startsWith('the phone is turned') || moved.top === stood.top
+        record(`phone, ${who} while a reply arrives, and ${move}: the conversation stays ${up ? 'where it was left' : 'at its end'}`,
+          up ? moved.below > 1 && kept && later.top === moved.top && later.below > moved.below : moved.below < 1 && later.below < 1, JSON.stringify({ stood, moved, later }))
+        stood = later
+      }
+      reply.ended = true
+    } catch (error) {
+      record(`phone, ${who} as the end moves by each other way, the walk`, false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+  {
+    const { page, stub, close } = await open({ viewport: PHONE, theme: 'light' })
+    try {
+      let release
+      const reply = slowReply(stub, { goesOn: new Promise((resolve) => (release = resolve)) })
+      await send(page, 'Could you write out the whole day?')
+      await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
+      await MOVES['the keyboard rises'](page)
+      await WAYS['a finger'].up(page)
+      const up = await view(page)
+      await MOVES['the keyboard falls'](page)
+      const fell = await view(page)
+      release()
+      await drawn(page, 2)
+      const later = await view(page)
+      record('phone, scrolled up a little over the keyboard, which falls: the end is in view, and is followed from there', up.below > 1 && fell.below < 1 && later.below < 1, JSON.stringify({ up, fell, later }))
+      reply.ended = true
+    } catch (error) {
+      record('phone, scrolled up a little over the keyboard, which falls, the walk', false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+  {
+    const { page, close } = await open({ viewport: PHONE, theme: 'light', shorter: 96 })
+    try {
+      const opened = { ...(await view(page)), everShown: await everShown(page) }
+      record('phone, its view made shorter in its first frame: the conversation opens at its end with no way back drawn', opened.below < 1 && !opened.everShown, JSON.stringify(opened))
     } finally {
       await close()
     }
