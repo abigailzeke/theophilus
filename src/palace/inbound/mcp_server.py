@@ -607,7 +607,7 @@ class _Request:
         first line itself."""
         line = self._line()
         if line in _EMPTY:
-            self._lines = 0
+            self._lines, self._left = 0, HEAD
             line = self._line() or line
         return line
 

@@ -184,14 +184,16 @@ def _ended(server, *sent, piece=b" "):
 # everything else is given, so that a busy machine has time enough.
 
 @pytest.mark.parametrize("piece", [b"", b"a"])
-@pytest.mark.parametrize("arrived", [3, 40])
-def test_a_head_not_whole_in_its_time_is_ended(memory, serve, arrived,
+@pytest.mark.parametrize("empty, arrived", [(b"", 3), (b"", 40), (b"\r\n", 0),
+                                            (b"\n", 3)])
+def test_a_head_not_whole_in_its_time_is_ended(memory, serve, empty, arrived,
                                                piece):
-    """One that stops in its first line or among its headers, and one that
-    trickles on: each is closed as soon as it has been told."""
+    """One that stops in its first line or among its headers, or after the
+    empty line that may be before them, and one that trickles on: each is
+    closed as soon as it has been told."""
     server = serve(memory, head_deadline=0.5, deadline=30, linger=30)
-    said, seconds = _ended(server, (HEAD % server.port).encode()[:arrived],
-                           piece=piece)
+    head = empty + (HEAD % server.port).encode()[:arrived]
+    said, seconds = _ended(server, head, piece=piece)
     assert said.startswith(b"HTTP/1.1 408 Request Timeout\r\n")
     assert 0.5 <= seconds < 10
 
@@ -434,6 +436,31 @@ def test_one_empty_line_before_a_request_is_passed_over(server, capsys,
                  empty + b" " + empty + whole):
         assert _told(server, sent) == (400, -32600), sent[:4]
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("empty", [b"\r\n", b"\n"])
+def test_a_request_may_come_a_while_after_its_empty_line(memory, serve,
+                                                         empty):
+    """As long as its head has time, which is more here, for a machine that
+    is busy."""
+    server = serve(memory, head_deadline=30)
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=5) as caller:
+        caller.sendall(empty)
+        assert _open(caller)
+        caller.sendall(_discover(server))
+        assert caller.recv(65536).startswith(b"HTTP/1.1 200 ")
+
+
+def test_an_empty_line_before_a_head_is_no_part_of_its_size(server):
+    """The largest head there may be, and one that is a byte over it."""
+    whole = _discover(server)
+    left = mcp_server.HEAD - whole.index(b"\r\n\r\n") - 4
+    for over, told in ((0, (200, None)), (1, (431, -32600))):
+        more = b"X-More: ".ljust(left + over - 2, b"a") + b"\r\n"
+        sent = whole.replace(b"Mcp-Method", more + b"Mcp-Method")
+        for empty in (b"", b"\r\n", b"\n"):
+            assert _told(server, empty + sent) == told, (over, empty)
 
 
 @pytest.mark.parametrize("version", ["0.9", "1.0", "1.1", "1.9"])
