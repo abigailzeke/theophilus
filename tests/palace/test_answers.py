@@ -11,6 +11,7 @@ import select
 import socket
 import threading
 import time
+import unicodedata
 from email.feedparser import FeedParser
 
 import pytest
@@ -77,11 +78,12 @@ def test_a_host_the_settings_name_is_answered(memory, serve):
     (b"http://example.com/mcp", (403, -32600)),
     (b"http://localhost:1/mcp", (403, -32600)),
     (b"http://me@localhost:%d/mcp", (403, -32600)),
-    # An address with no host in it, and one that Python would find in what
-    # begins with a character that shows nothing.
-    (b"http:///mcp", (403, -32600)), (b"http:/mcp", (403, -32600)),
-    (b"\1//example.com/mcp", (403, -32600)),
-    # A path alone, by the standard library's own reckoning.
+    (b"http:///mcp", (403, -32600)),
+    # What is no address of HTTP's is a path alone, and another one: with
+    # another protocol, with no host, and after a character that Python passes
+    # over in an address. The standard library makes one stroke of two.
+    (b"https://localhost:%d/mcp", (404, -32600)),
+    (b"http:/mcp", (404, -32600)), (b"\1/mcp", (404, -32600)),
     (b"//example.com/mcp", (404, -32600))])
 def test_a_target_that_is_a_whole_address_is_held_to_its_host(server, target,
                                                               told):
@@ -434,6 +436,18 @@ def test_a_head_that_its_caller_ends_is_not_taken_for_a_whole_one(server,
     head = (HEAD % server.port).replace("Bearer", "Basic")
     assert _told(server, head[:head.rindex(before)].encode()) == (
         400, -32600)
+
+
+def test_a_target_is_never_given_to_a_parser_of_any_address(server,
+                                                            monkeypatch):
+    """Python's own looks for the plain form of a host's characters, which
+    in the largest head costs more than all the rest of reading it."""
+    plain = []
+    monkeypatch.setattr(unicodedata, "normalize",
+                        lambda form, text: plain.append(text) or text)
+    assert _told(server, b"POST http://\xa8/mcp HTTP/1.1\r\n\r\n") == (
+        403, -32600)
+    assert plain == []
 
 
 def test_a_head_is_never_given_to_a_parser_of_emails(server, monkeypatch):

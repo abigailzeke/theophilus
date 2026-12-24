@@ -54,7 +54,6 @@ from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler
 from pathlib import PurePath
 from typing import Any
-from urllib.parse import urlsplit
 
 from palace.core.json_text import written
 from palace.core.memory import Memory
@@ -105,6 +104,10 @@ _JSON = "application/json"
 
 # An empty line of a head, whose lines may end without a carriage return.
 _EMPTY = (b"\r\n", b"\n")
+
+# What a request asks for: a path, with the host before it in a whole address,
+# and with what may follow it, which is nothing to this server.
+_TARGET = re.compile(r"(?:http://([^/?#]*))?([^?#]*)", re.IGNORECASE)
 
 # The name of a header, a token of RFC 9110, and the blanks that may stand
 # round what it holds and between its parts. Python knows more of them.
@@ -683,15 +686,12 @@ class _Request:
         return self._arriving.read(count)
 
 
-def _target(target: str) -> tuple[str | None, list[str]]:
-    """The path of a request's target, None where it cannot be taken apart,
-    and the hosts it names: none where it is a path alone, and else, as a
-    whole address, one, be it an empty one."""
-    try:
-        parts = urlsplit(target)
-    except ValueError:
-        return None, []
-    return parts.path, [] if target.startswith("/") else [parts.netloc]
+def _target(target: str) -> tuple[str, list[str]]:
+    """The path of a request's target, and the hosts it names: one where it
+    is a whole address, be it an empty one, and none where it is a path
+    alone, as whatever is no address of HTTP's is taken to be."""
+    host, path = _TARGET.match(target).groups()
+    return path, [] if host is None else [host]
 
 
 def tell(error: Exception) -> None:
