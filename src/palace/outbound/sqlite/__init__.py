@@ -264,9 +264,10 @@ class SqliteUnit(Unit):
             raise StorageUnavailable(
                 OTHER_VERSION,
                 "its index was made with Unicode {1} (rules {0}), and this "
-                "Python has Unicode {3} (rules {2}). Run this with the "
-                "service's Python, once the service has started with it"
-                .format(*made, *own))
+                "Python has Unicode {3} (rules {2}). The service makes its "
+                "index anew as it starts: start it again if it or its Python "
+                "was updated since, and run this with the service's Python "
+                "once that is done".format(*made, *own))
 
     def moments(self) -> list[Moment]:
         return self._moments(f"SELECT {_CURRENT_MOMENT} FROM moments "

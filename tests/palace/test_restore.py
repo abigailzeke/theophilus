@@ -346,36 +346,39 @@ def _made_by(path, key, rules):
     connection.close()
 
 
-@pytest.mark.parametrize("ended", [signal.SIGTERM, signal.SIGKILL])
+@pytest.mark.parametrize("ended", [signal.SIGTERM, signal.SIGKILL, None])
 @pytest.mark.parametrize("form, unicode", [
     (characters.RULES[0], "9.0.0"), (characters.RULES[0] - 1,
                                      characters.RULES[1])])
 def test_a_moment_is_restored_by_the_rules_of_its_index_alone(
         service, form, unicode, ended):
     """Whichever of the two is another. It is told what to do, which is true
-    of another Python than the service's and of one that the service has not
-    started with yet; and the instructions, which no index holds, are
-    restored whatever made it. Refused, it leaves even the log of a service
-    that was killed."""
+    of another Python than the service's, and of a service that was updated
+    and has not started since, whether the old one still runs or not; and the
+    instructions, which no index holds, are restored whatever made it.
+    Refused, it leaves even the log of a service that was killed."""
     _two_versions(service)
     _made_by(service.folder / "memory.db",
              (service.folder / "keys" / "memory.key").read_text(),
              (form, unicode))
-    service.end(ended)
+    if ended is not None:
+        service.end(ended)
     before = _files(service)
-    assert ("memory.db-wal" in before) == (ended == signal.SIGKILL)
+    assert ("memory.db-wal" in before) == (ended != signal.SIGTERM)
     refused = service.run("restore", "moment:1", "1")
     assert (refused.returncode, refused.stdout) == (1, "")
     assert refused.stderr == (
         f"The memory is unavailable: its index was made with Unicode "
         f"{unicode} (rules {form}), and this Python has Unicode "
-        f"{characters.RULES[1]} (rules {characters.RULES[0]}). Run this with "
-        f"the service's Python, once the service has started with it. "
-        f"Nothing was restored.\n")
+        f"{characters.RULES[1]} (rules {characters.RULES[0]}). The service "
+        f"makes its index anew as it starts: start it again if it or its "
+        f"Python was updated since, and run this with the service's Python "
+        f"once that is done. Nothing was restored.\n")
     assert _files(service) == before
     restored = service.run("restore", "instructions", "1")
     assert (restored.returncode, restored.stderr) == (0, "")
     # What it was told to do is what helps.
+    service.end()
     service.start()
     assert service.agent.call("read_instructions").held["instructions"] == {
         "version": 3, "text": "Secret 1"}
