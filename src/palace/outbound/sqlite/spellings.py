@@ -13,12 +13,13 @@ lists. In Bengali, Assamese and Odia the two are two sounds, and stay as they
 are.
 
 The dot below a letter is none: in Devanagari by Lucene, in Gujarati and
-Kannada by the lists, and in Punjabi by the counts, where writers leave it out
-as often as they write it, and it parts two words in one pair of sixteen, as in
-Hindi in one of nineteen. So generous is also friend there. But Punjabi's s
-with the dot is sh, and half of its pairs are two words, as a shawl and a year
-are: it keeps its dot, which some write after the vowel. In Bengali and
-Assamese a letter with a dot below is another letter, and stays as it is.
+Kannada by the lists, and in Punjabi and Odia by the counts. In Odia it parts
+few words, as a dumpling and a body. In Punjabi writers leave it out as often
+as they write it, and it parts two words in one pair of sixteen, as in Hindi in
+one of nineteen, so that generous is also friend there. But Punjabi's s with
+the dot is sh, and half of its pairs are two words, as a shawl and a year are:
+it keeps its dot, which some write after the vowel. In Bengali and Assamese a
+letter with a dot below is another letter, and stays as it is.
 
 A nasal consonant that has lost its vowel. Before a consonant of its own row
 it is written as the letter or as the sign of a nasal alike, in Devanagari,
@@ -44,6 +45,7 @@ SIGNS = str.maketrans({
     "\u09ce": "\u09a4\u09cd",                 # Bengali
     "\u0a70": "\u0a02",                       # Gurmukhi, Punjabi's
     "\u0a81": "\u0a82", "\u0abc": "",         # Gujarati
+    "\u0b3c": "",                             # Odia
     "\u0c00": "\u0c02", "\u0c01": "\u0c02",   # Telugu
     "\u0cbc": "",                             # Kannada
     "\u0f83": "\u0f7e"})                      # Tibetan

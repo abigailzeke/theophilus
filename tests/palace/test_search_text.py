@@ -405,6 +405,12 @@ def test_a_word_is_found_inside_a_sentence_without_spaces(memory, text,
     ("\u0a85\u0a82\u0a97\u0acd\u0ab0\u0ac7\u0a9c\u0abc\u0ac0",
      "\u0a85\u0a82\u0a97\u0acd\u0ab0\u0ac7\u0a9c\u0ac0"),
     ("\u0c86\u0cab\u0cbc\u0ccd", "\u0c86\u0cab\u0ccd"),
+    # In Odia, the language itself, by the letter in one character too, and to
+    # read; and a dumpling and a body, which are two words.
+    ("\u0b13\u0b21\u0b3c\u0b3f\u0b06", "\u0b13\u0b21\u0b3f\u0b06"),
+    ("\u0b13\u0b5c\u0b3f\u0b06", "\u0b13\u0b21\u0b3f\u0b06"),
+    ("\u0b2a\u0b5d\u0b3f\u0b2c\u0b3e", "\u0b2a\u0b22\u0b3f\u0b2c\u0b3e"),
+    ("\u0b2c\u0b21\u0b3c\u0b3f", "\u0b2c\u0b21\u0b3f"),
     # And in Punjabi: a film, by the letter in one character too; quick and
     # splendour, one who is generous and a friend, which are two words each;
     # and Shiva, with the dot of the sh before its vowel and after it.
@@ -689,15 +695,15 @@ def test_characters_that_do_not_stand_side_by_side_are_not_found(
     ("\u09a6\u09bf\u09a8", ["\u09a6\u09be\u09a8"]),
     # The two signs of a nasal in Bengali, a ring and a bundle, and the dot
     # below there: a body and a pill, Canada and a raga. In Assamese, good and
-    # molasses; in Odia, a body and a dumpling. In Punjabi the dot that makes
-    # an s a sh: a breath and a king, and a year and a shawl, with the dot
-    # after its vowel too.
+    # molasses. In Odia the two signs of a nasal: yes, and the Hong of Hong
+    # Kong. In Punjabi the dot that makes an s a sh: a breath and a king, and
+    # a year and a shawl, with the dot after its vowel too.
     ("\u0986\u0982\u099f\u09bf", ["\u0986\u0981\u099f\u09bf"]),
     ("\u09ac\u09a1\u09bf", ["\u09ac\u09a1\u09bc\u09bf"]),
     ("\u0995\u09be\u09a8\u09be\u09a1\u09be",
      ["\u0995\u09be\u09a8\u09be\u09a1\u09bc\u09be"]),
     ("\u0997\u09c1\u09a1", ["\u0997\u09c1\u09a1\u09bc"]),
-    ("\u0b2c\u0b21\u0b3f", ["\u0b2c\u0b21\u0b3c\u0b3f"]),
+    ("\u0b39\u0b01", ["\u0b39\u0b02"]),
     ("\u0a38\u0a3e\u0a39", ["\u0a38\u0a3c\u0a3e\u0a39"]),
     ("\u0a38\u0a3e\u0a32", ["\u0a38\u0a3c\u0a3e\u0a32",
                             "\u0a38\u0a3e\u0a3c\u0a32"]),
@@ -731,7 +737,7 @@ def test_no_other_sign_of_these_scripts_is_taken_for_another():
                  "TELUGU SIGN ANUSVARA",
              "TIBETAN SIGN SNA LDAN": "TIBETAN SIGN RJES SU NGA RO"}
     none = {"DEVANAGARI SIGN NUKTA", "GURMUKHI SIGN NUKTA",
-            "GUJARATI SIGN NUKTA", "KANNADA SIGN NUKTA"}
+            "GUJARATI SIGN NUKTA", "ORIYA SIGN NUKTA", "KANNADA SIGN NUKTA"}
     met = set()
     for code in (code for start, end, _ in characters.MARKED
                  for code in range(start, end + 1)):
