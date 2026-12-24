@@ -120,7 +120,9 @@ run that set it aside, how often it was tried, and the provider and the model
 of the last time.
 
 day_start holds, in its one row, the hour a day starts and what gave it, as it
-was with the first episode, which is refused without it.
+was with the first episode, which is refused without it. Until that row is
+there the hour is that of the settings, and from then on this one, whatever
+they say.
 
 episodes has an episode's run, its kind, whether it is lasting, who said it
 and its text; first_message, the first of its messages in the log, by which

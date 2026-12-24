@@ -10,7 +10,8 @@ is separated by commas.
   port               the port it listens on
   hosts              further values of Host it answers to, each a host or a
                      host:port
-  day_start_hour     the hour a day starts, from 0 to 23
+  day_start_hour     the hour a day starts, from 0 to 23, until the memory
+                     keeps one of its own, with its first episode
   provider           the provider of the memory's model
   model              the model of that provider, by the name it goes by
                      there, or null for the provider's own
