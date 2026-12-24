@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import threading
+import types
 from dataclasses import replace
 
 import pytest
@@ -330,7 +331,7 @@ def test_a_file_another_process_holds_is_in_use(kept, monkeypatch):
 
 
 def test_a_write_waits_for_another_process_to_be_done_with_the_file(kept):
-    assert adapter.BUSY_TIMEOUT == 5
+    assert adapter.BUSY_TIMEOUT == 2
     holding = raw(kept)
     holding.execute("BEGIN IMMEDIATE")
     raised = []
@@ -348,6 +349,95 @@ def test_a_write_waits_for_another_process_to_be_done_with_the_file(kept):
     writing.join(60)
     assert raised == []
     assert kept.record.attachment(file(8).id) is not None
+
+
+def by_a_clock_of_its_own(monkeypatch, sleep=lambda: None):
+    """Give the adapter a clock that its own waits alone move on, and return
+    it. sleep is called in each."""
+    clock = types.SimpleNamespace(now=100.0)
+
+    def slept(seconds):
+        sleep()
+        clock.now += seconds
+        assert clock.now < 200, "it waits on for ever"
+
+    monkeypatch.setattr(adapter, "time", types.SimpleNamespace(
+        monotonic=lambda: clock.now, sleep=slept))
+    return clock
+
+
+@pytest.mark.parametrize("call", [
+    lambda record: record.read_messages(1), lambda record: record.filled(),
+    lambda record: record.add_waiting(file(8))],
+    ids=["read", "filled", "write"])
+def test_a_wait_for_a_file_that_is_held_ends_for_every_call_alike(
+        kept, monkeypatch, call):
+    opened = kept.record.openings
+    clock = by_a_clock_of_its_own(monkeypatch)
+    holding = raw(kept)
+    holding.execute("BEGIN EXCLUSIVE")
+    with pytest.raises(ConversationUnavailable) as raised:
+        call(kept.record)
+    assert raised.value.reason == "in_use"
+    assert adapter.BUSY_TIMEOUT <= clock.now - 100 < \
+        adapter.BUSY_TIMEOUT + 2 * adapter.BUSY_PAUSE
+    holding.execute("ROLLBACK")
+    # It was held, and no other file: what was known of it still is.
+    call(kept.record)
+    assert kept.record.openings == opened
+
+
+def test_callers_wait_for_a_file_that_is_held_at_once_and_not_in_a_row(
+        kept, monkeypatch):
+    """Each of six is in its wait as the others are, or the barrier breaks."""
+    together = threading.Barrier(6)
+    by_a_clock_of_its_own(monkeypatch, lambda: together.wait(20))
+    holding = raw(kept)
+    holding.execute("BEGIN EXCLUSIVE")
+    told = []
+
+    def read():
+        try:
+            kept.record.read_messages(1)
+        except ConversationUnavailable as error:
+            told.append(error.reason)
+            # The others' next wait is for those that still wait.
+            together.abort()
+        except threading.BrokenBarrierError:
+            told.append("in_use")
+
+    reading = [threading.Thread(target=read, daemon=True) for _ in range(6)]
+    for each in reading:
+        each.start()
+    for each in reading:
+        each.join(30)
+    holding.execute("ROLLBACK")
+    assert told == ["in_use"] * 6
+
+
+@pytest.mark.parametrize("held", ["writing", "reading"])
+def test_a_read_goes_on_while_a_write_waits_for_the_file(kept, monkeypatch,
+                                                         held):
+    """Whatever the other process does with it. A write that finds the file
+    read by another waits as it begins, and not as it ends."""
+    read = []
+
+    def meanwhile():
+        reading = threading.Thread(target=lambda: read.append(
+            kept.record.read_messages(1)), daemon=True)
+        reading.start()
+        reading.join(20)
+        assert not reading.is_alive()
+
+    by_a_clock_of_its_own(monkeypatch, meanwhile)
+    holding = raw(kept)
+    holding.execute("BEGIN IMMEDIATE" if held == "writing" else "BEGIN")
+    holding.execute("SELECT * FROM sessions").fetchone()
+    with pytest.raises(ConversationUnavailable) as raised:
+        kept.record.add_waiting(file(8))
+    assert raised.value.reason == "in_use"
+    assert len(read) >= adapter.BUSY_TIMEOUT / adapter.BUSY_PAUSE - 1
+    holding.execute("ROLLBACK")
 
 
 def test_a_file_that_can_only_be_read_takes_no_write_and_says_why(kept):

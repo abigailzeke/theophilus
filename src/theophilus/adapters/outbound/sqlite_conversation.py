@@ -41,7 +41,9 @@ last written by the write it takes back: a journal holds the mark of the
 write before its own, and the file holds that mark or the one after it. Any
 other is set aside, under SET_ASIDE.
 
-One connection serves every thread, one at a time."""
+One connection serves every thread, one at a time. For a file that another
+process holds, a read and a write alike wait BUSY_TIMEOUT at most, and no
+caller waits while another does."""
 
 import errno
 import fcntl
@@ -50,8 +52,9 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import AbstractContextManager, contextmanager, suppress
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -78,8 +81,11 @@ SET_ASIDE = f"{FILE_NAME}-journal.set-aside"
 # The mark that the file is this record's: "TcoR" in ASCII.
 APPLICATION_ID = 0x54636F52
 
-# How long a statement waits for another process's lock, in seconds.
-BUSY_TIMEOUT = 5.0
+# The longest a read or a write waits for a file that another process holds,
+# and how long it leaves the file to other callers between two tries, in
+# seconds.
+BUSY_TIMEOUT = 2.0
+BUSY_PAUSE = 0.05
 
 # The byte of the file by whose lock SQLite says that a write is under way.
 _RESERVED = 0x40000001
@@ -98,6 +104,7 @@ _REASONS = {3: "no_access", 5: "in_use", 6: "in_use", 8: "no_access",
 _FULL = (errno.ENOSPC, errno.EDQUOT)
 
 _CLOSED = object()
+_HELD = object()
 
 _ATTACHMENT = ("id, direction, path, name, media_type, bytes, time, "
                "utc_offset, turn, width, height")
@@ -220,8 +227,7 @@ class SqliteConversation:
         return self._openings
 
     def filled(self) -> bool:
-        with self._using():
-            db = self._opened()
+        with self._transaction() as db:
             return db is not None and db.execute(
                 "SELECT 1 FROM filled").fetchone() is not None
 
@@ -369,51 +375,82 @@ class SqliteConversation:
             self._drop()
             self._connection = _CLOSED
 
-    def _reading(self) -> AbstractContextManager[Any]:
+    @contextmanager
+    def _reading(self) -> Iterator[Any]:
         """Give the open connection for one read of several statements."""
-        return self._transaction("BEGIN")
+        with self._transaction() as db:
+            if db is None:
+                raise ConversationUnavailable("there is no record")
+            yield db
 
     @contextmanager
     def _writing(self, making: bool = False) -> Iterator[Any]:
         """Give the open connection for one write: all of it is kept, or,
         when anything is raised, none. With making, the file is made where
         there is none."""
-        with self._using():
-            with self._transaction("BEGIN IMMEDIATE", making) as db:
-                db.execute(_MARKED)
+        with self._transaction(writing=True, making=making) as db:
+            if db is None:
+                raise ConversationUnavailable("there is no record")
+            db.execute(_MARKED)
+            yield db
+
+    @contextmanager
+    def _transaction(self, writing: bool = False,
+                     making: bool = False) -> Iterator[Any]:
+        """Give the open connection, in a transaction of its own, or None
+        where there is no record and none is to be made."""
+        until = time.monotonic() + BUSY_TIMEOUT
+        while (db := self._begun(writing, making, until)) is _HELD:
+            time.sleep(BUSY_PAUSE)
+        try:
+            with self._told(), _undone_if_raised(db):
                 yield db
-            there = _place(self.path)
+                if db is not None:
+                    db.execute("COMMIT")
+            there = _place(self.path) if writing else None
             if there is not None:
                 # Another file in its place is still told by where it lies.
                 self._file = self._file[0], there[1]
+        finally:
+            self._lock.release()
+
+    def _begun(self, writing: bool, making: bool, until: float) -> Any:
+        """Take the lock, begin a transaction and return the connection it is
+        on, or None where there is no record. While another process holds the
+        file, let the lock go and return _HELD, until the time until, when
+        that is raised."""
+        self._lock.acquire()
+        try:
+            with self._told():
+                db = self._opened(making)
+                if db is not None:
+                    # All that a write waits for, so that its end waits for
+                    # nothing; and a read waits as it first reads.
+                    db.execute("BEGIN EXCLUSIVE" if writing else "BEGIN")
+                    with _undone_if_raised(db):
+                        db.execute("SELECT 1 FROM sqlite_master").fetchone()
+            return db
+        except BaseException as error:
+            self._lock.release()
+            if getattr(error, "reason", None) != "in_use" or \
+                    time.monotonic() >= until:
+                raise
+            return _HELD
 
     @contextmanager
-    def _transaction(self, begin: str, making: bool = False) -> Iterator[Any]:
-        with self._using():
-            db = self._opened(making)
-            if db is None:
-                raise ConversationUnavailable("there is no record")
-            db.execute(begin)
-            try:
-                yield db
-                db.execute("COMMIT")
-            finally:
-                if db.in_transaction:
-                    db.execute("ROLLBACK")
-
-    @contextmanager
-    def _using(self) -> Iterator[None]:
-        """Hold the file for one use. What the driver raises is raised as
-        ConversationUnavailable, and the file let go."""
-        with self._lock:
-            try:
-                yield
-            except sqlcipher.Error as error:
+    def _told(self) -> Iterator[None]:
+        """Raise what the driver raises as ConversationUnavailable, and let
+        the file go, unless another process only holds it."""
+        try:
+            yield
+        except sqlcipher.Error as error:
+            code = getattr(error, "sqlite_errorcode", None) or 0
+            reason = _REASONS.get(code & 0xFF, "failed")
+            if reason != "in_use":
                 self._drop()
-                code = getattr(error, "sqlite_errorcode", None) or 0
-                raise ConversationUnavailable(
-                    f"{self.path}: the record cannot be used: {error}",
-                    reason=_REASONS.get(code & 0xFF, "failed")) from error
+            raise ConversationUnavailable(
+                f"{self.path}: the record cannot be used: {error}",
+                reason=reason) from error
 
     def _opened(self, making: bool = False) -> Any:
         """Return the connection, opened anew where the file it is to is not
@@ -585,8 +622,8 @@ def _as_it_lies(path: Path) -> str:
 def _connect(uri: str, key: str, *settings: str) -> Any:
     """Open the database at uri with key, and settings made before anything
     of it is read, and prove the key by a read."""
-    db = sqlcipher.connect(uri, uri=True, timeout=BUSY_TIMEOUT,
-                           isolation_level=None, check_same_thread=False)
+    db = sqlcipher.connect(uri, uri=True, timeout=0, isolation_level=None,
+                           check_same_thread=False)
     try:
         # A raw key: SQLCipher takes its 32 bytes as they are. It is 64
         # hexadecimal digits, as the Secret store gives one, so it cannot
@@ -600,6 +637,18 @@ def _connect(uri: str, key: str, *settings: str) -> Any:
         db.close()
         raise
     return db
+
+
+@contextmanager
+def _undone_if_raised(db: Any) -> Iterator[None]:
+    """Undo the transaction under way on db, if any, when anything is
+    raised."""
+    try:
+        yield
+    except BaseException:
+        if db is not None and db.in_transaction:
+            db.execute("ROLLBACK")
+        raise
 
 
 def _version(db: Any) -> int:
