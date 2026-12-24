@@ -69,12 +69,14 @@ FROM ${NODE_IMAGE} AS node
 
 FROM ${PYTHON_IMAGE}
 
-# poppler's pdftoppm, from Debian's own repository, which Claude Code's
-# Read renders a PDF's pages with: without it, a Read of a PDF by page
-# fails, whatever its length.
+# From Debian's own repository: poppler's pdftoppm, which Claude Code's
+# Read renders a PDF's pages with, since without it a Read of a PDF by page
+# fails, whatever its length; and procps's ps, by which the keeper of a run
+# finds what a hung Claude Code had started, to end it too.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends poppler-utils \
+    && apt-get install -y --no-install-recommends poppler-utils procps \
     && rm -rf /var/lib/apt/lists/* \
+    && test -x /bin/ps \
     && test -x /usr/bin/pdftoppm
 
 # The version of Claude Code the Claude Code adapter has been run with.
