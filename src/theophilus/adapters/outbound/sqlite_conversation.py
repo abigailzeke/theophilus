@@ -27,14 +27,17 @@ to delete one, and to change or delete an attachment a message carries. It
 is made by STEPS, each of which takes a file from one version to the next,
 so that a later one adds to what is there. Each write is one transaction, on
 disk when it returns. It is made over a rollback journal, which is gone as
-the write ends, so that the file alone is the record: nothing lies beside it
-that a copy would lack, or that would be read into a copy put back.
+the write ends, so that the file alone is the record, and a copy lacks
+nothing. The journal that a stop in the middle of a write leaves takes back
+that write, and is never read into another file put in the place of its own.
 
 One connection serves every thread, one at a time."""
 
 import errno
 import json
 import os
+import shutil
+import tempfile
 import threading
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, suppress
@@ -422,7 +425,10 @@ def _open(path: Path, key: str, making: bool) -> Any:
             pass
         except OSError as error:
             raise _refused(path, error) from error
-    version = _proved(path, key)
+    try:
+        version = _settled(path, key)
+    except OSError as error:
+        raise _refused(path, error) from error
     if version == 0 and not making:
         return None
     db = _connect(path.absolute().as_uri(), key)
@@ -442,11 +448,44 @@ def _open(path: Path, key: str, making: bool) -> Any:
     return db
 
 
-def _proved(path: Path, key: str) -> int:
-    """Return the version of the file at path, once it is proved that key
-    opens it and that it can be read whole: every page, every index as its
-    table is, and every reference to what is there. It is read as it lies,
-    and nothing is made beside it."""
+def _settled(path: Path, key: str) -> int:
+    """Return the version of the file at path, proved whole, once it is
+    settled whose the journal beside it is, where one is.
+
+    By the journal that a stop in the middle of a write left, SQLite takes
+    that write back as it next opens the file. It knows the journal by its
+    name alone, and would play it into a copy put in the file's place since.
+    So it is played into a copy of the two first. It is the file's own where
+    that leaves the file whole with no message more, since a write taken
+    back adds none, and is otherwise removed. A file that is whole neither
+    way is refused, and both are left as they were."""
+    journal = Path(f"{path}-journal")
+    if not journal.exists():
+        return _proved(path, key)[0]
+    taken_back = None
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(shutil.copy(path, folder))
+        shutil.copy(journal, folder)
+        with suppress(sqlcipher.Error, ConversationUnavailable):
+            _connect(copy.as_uri(), key).close()
+            taken_back = _proved(copy, key)
+    try:
+        version, messages = _proved(path, key)
+    except (sqlcipher.Error, ConversationUnavailable):
+        if taken_back is None:
+            raise
+        return taken_back[0]
+    if taken_back is not None and taken_back[1] <= messages:
+        return taken_back[0]
+    journal.unlink()
+    return version
+
+
+def _proved(path: Path, key: str) -> tuple[int, int]:
+    """Return the version of the file at path and how many messages it
+    holds, once it is proved that key opens it and that it can be read
+    whole: every page, every index as its table is, and every reference to
+    what is there. It is read as it lies, and nothing is made beside it."""
     db = _connect(f"{path.absolute().as_uri()}?mode=ro&immutable=1", key)
     try:
         version = _version(db)
@@ -454,9 +493,10 @@ def _proved(path: Path, key: str) -> int:
                 or db.execute("PRAGMA foreign_key_check").fetchone():
             raise ConversationUnavailable("the record's file is damaged",
                                           reason="key_or_file")
+        return version, 0 if version == 0 else db.execute(
+            "SELECT count(*) FROM messages").fetchone()[0]
     finally:
         db.close()
-    return version
 
 
 def _connect(uri: str, key: str) -> Any:

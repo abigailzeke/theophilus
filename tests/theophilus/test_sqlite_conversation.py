@@ -8,6 +8,7 @@ import shutil
 import stat
 import subprocess
 import sys
+from dataclasses import replace
 
 import pytest
 from sqlcipher3 import dbapi2 as sqlcipher
@@ -456,10 +457,78 @@ def each_added(kept):
         kept.record.add_messages((message,))
 
 
-def messages(count):
-    """As many messages to the open session, after all it holds."""
-    return [recorded("s-open", 1000 + number, "Bergamot. " * 40,
-                     id=f"n-{number}") for number in range(count)]
+@pytest.mark.parametrize("count", [3, 30, 300])
+def test_a_write_cut_off_in_the_middle_is_taken_back_whole(kept, count):
+    before = kept.record.read_messages(1000)
+    kept.close()
+    killed(kept, f"cut_off(kept, {count})")
+    assert lying(kept) == ["conversation.db", "conversation.db-journal"]
+    again = Kept(kept.root)
+    assert again.record.read_messages(1000) == before
+    assert lying(kept) == ["conversation.db"]
+    again.close()
+
+
+@pytest.mark.parametrize("behind", [1, 2, 4, 40])
+def test_the_journal_of_a_write_cut_off_is_never_read_into_an_older_copy(
+        kept, tmp_path, behind):
+    """The copy lacks as many messages, each with a file, as were written
+    after it was taken and before the write that was cut off."""
+    copy = tmp_path / "copy.db"
+    shutil.copy(kept.file, copy)
+    held = copy.read_bytes()
+    before = kept.record.read_messages(1000)
+    for number, message in enumerate(messages(behind)):
+        kept.record.add_messages((replace(
+            message, attachments=(file(100 + number),)),))
+    kept.close()
+    killed(kept, "cut_off(kept, 3)")
+    shutil.copy(copy, kept.file)
+    assert lying(kept) == ["conversation.db", "conversation.db-journal"]
+    again = Kept(kept.root)
+    assert again.record.read_messages(1000) == before
+    assert lying(kept) == ["conversation.db"]
+    assert kept.file.read_bytes() == held
+    again.close()
+
+
+@pytest.mark.parametrize("cause", [one_page_damaged, cut_short, key_of_another],
+                         ids=lambda cause: cause.__name__)
+def test_a_file_refused_with_a_journal_beside_it_is_left_as_it_was(kept,
+                                                                   cause):
+    each_added(kept)
+    older = kept.file.read_bytes()
+    kept.record.add_messages(messages(200, since=2000))
+    kept.close()
+    killed(kept, "cut_off(kept, 3)")
+    kept.file.write_bytes(older)
+    cause(kept)
+    held = {name: (kept.root / name).read_bytes() for name in lying(kept)}
+    assert len(held) == 2
+    assert refusal(reopened(kept)).reason == "key_or_file"
+    assert {name: (kept.root / name).read_bytes()
+            for name in lying(kept)} == held
+
+
+def messages(count, since=1000, **more):
+    """As many messages to the open session, a minute apart, the first since
+    minutes after AT."""
+    return [recorded("s-open", since + number, "Bergamot. " * 40,
+                     id=f"n-{since + number}", **more)
+            for number in range(count)]
+
+
+def cut_off(kept, count):
+    """Kill the process in the middle of a write of as many messages, with
+    each page the write has changed in the file already."""
+    kept.record.filled()
+    kept.record._connection.execute("PRAGMA cache_size = 1")
+
+    def until():
+        yield from messages(count, since=3000)
+        os.kill(os.getpid(), 9)
+
+    kept.record.add_messages(until())
 
 
 def killed(kept, statement):
@@ -470,7 +539,7 @@ import os, sys
 sys.path[:0] = {[str(path) for path in sys.path]!r}
 from pathlib import Path
 from conversation_support import Kept
-from test_sqlite_conversation import each_added
+from test_sqlite_conversation import cut_off, each_added
 kept = Kept(Path({str(kept.root)!r}))
 {statement}
 os.kill(os.getpid(), 9)
