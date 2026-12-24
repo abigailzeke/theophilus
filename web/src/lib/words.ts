@@ -563,6 +563,15 @@ interface Call {
   failed?: Say
 }
 
+// What came of a call on a file in the outputs folder, where the entry says
+// so: never the file's name or its path.
+const OUTPUT_REFUSED: Record<string, string> = { gone: 'it is no longer there', not_a_file: 'it is not a regular file', not_read: 'it cannot be read' }
+const outputSaid = (f: Facts, well: string, done: string, not: string): Said => {
+  const result = f.text('result')
+  if (result === null || result === well) return [t(done)]
+  return [t(`${not}: `), Object.hasOwn(OUTPUT_REFUSED, result) ? t(OUTPUT_REFUSED[result]) : s(result)]
+}
+
 const plainCall = (done: string, doing: string): Call => ({ done: () => [t(done)], doing: () => [t(doing)] })
 
 // The agent's photo as an entry logs it: type, width and height, and size,
@@ -742,6 +751,10 @@ const CALLS: Record<string, Call> = {
     done: () => [t('Sent a memory task’s prompt to the agent')],
     doing: () => [t('Sending a memory task’s prompt to the agent')],
     failed: providerFailed('Sending a memory task’s prompt to the agent failed'),
+  },
+  'files.remove_output': {
+    done: (f) => outputSaid(f, 'removed', 'Deleted a file in the outputs folder', 'Could not delete a file in the outputs folder'),
+    doing: () => [t('Deleting a file in the outputs folder')],
   },
   'secret_store.read_memory_key': plainCall('Read the memory key', 'Reading the memory key'),
   'usage_store.read': plainCall('Read the latest weekly usage', 'Reading the latest weekly usage'),
