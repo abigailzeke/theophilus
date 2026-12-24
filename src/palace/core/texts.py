@@ -7,7 +7,7 @@ result's.
 
 The instructions, which the user is asked to approve and a moment is not,
 hold beside that no character that shows nothing by itself, or of which nobody
-can say what it shows, but in an emoji that is made with one.
+can say what it shows, but in an emoji or a word that is spelled with one.
 Unicode's properties say which those are:
 
   Default_Ignorable_Code_Point   what is shown by nothing of its own
@@ -25,6 +25,7 @@ import unicodedata
 
 from palace.core.emoji import SEQUENCES
 from palace.core.failures import invalid
+from palace.core.joiners import in_a_word
 from palace.ports.words import UNSEEN
 
 _TAKEN = "\n\t"
@@ -66,13 +67,19 @@ def seen_text(text: str, name: str) -> str:
                       f"itself, as a zero-width space does, or that may show "
                       f"as anything, as one for private use does, and the "
                       f"user would approve what they cannot see. Give the "
-                      f"same words without it: only an emoji may hold one.")
+                      f"same words without it. Where it is a part of an "
+                      f"emoji, or a joiner that a word is spelled with, give "
+                      f"the whole of that emoji or word.")
     return text
 
 
 def hides(text: str) -> bool:
-    """Whether a character of the text shows nothing, and is in no emoji."""
-    return any(map(_shows_nothing, SEQUENCES.sub("", text)))
+    """Whether a character of the text shows nothing, and is in no emoji and
+    no word that is spelled with it."""
+    # A space for each emoji, so that nothing stands beside what it did not.
+    text = SEQUENCES.sub(" ", text)
+    return any(_shows_nothing(character) and not in_a_word(text, place)
+               for place, character in enumerate(text))
 
 
 def _shows_nothing(character: str) -> bool:

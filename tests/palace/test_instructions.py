@@ -248,6 +248,71 @@ def test_what_shows_nothing_is_decided_by_unicode():
         "KHITAN SMALL SCRIPT FILLER", "MUSICAL SYMBOL NULL NOTEHEAD"}
 
 
+# The two joiners.
+APART, JOINED = "\u200c", "\u200d"
+
+# I want, in Persian, and a letter.
+WANT = f"\u0645\u06cc{APART}\u062e\u0648\u0627\u0647\u0645"
+LETTER = f"\u0646\u0627\u0645\u0647{APART}\u0627\u06cc"
+
+
+@pytest.mark.parametrize("word", [
+    WANT, LETTER,
+    # A vowel's mark on the letter before it, in Arabic, and Syriac.
+    f"\u0628\u064e{APART}\u0628", f"\u0712{APART}\u0710",
+    # Conjuncts that are kept apart: Hindi, Tamil, Kannada, and an eyewitness
+    # in Malayalam.
+    f"\u0915\u094d{APART}\u0937", f"\u0b95\u0bcd{APART}\u0bb7",
+    f"\u0cab\u0ccd{APART}\u0cb0\u0cbf",
+    f"\u0d26\u0d43\u0d15\u0d4d{APART}\u0d38\u0d3e\u0d15\u0d4d\u0d37\u0d3f",
+    # Conjuncts that are joined: Sri Lanka in Sinhala, and Marathi's r, by a
+    # letter with a dot below too.
+    f"\u0dc1\u0dca{JOINED}\u0dbb\u0dd3 \u0dbd\u0d82\u0d9a\u0dcf",
+    f"\u0926\u0930\u094d{JOINED}\u092f\u093e",
+    f"\u091c\u093c\u094d{JOINED}\u092f\u093e",
+    # The last consonants of Malayalam and Bengali, at a word's end, and
+    # inside a word of the first.
+    f"\u0d05\u0d35\u0d28\u0d4d{JOINED}", f"\u09b8\u09a4\u09cd{JOINED}",
+    f"\u0d05\u0d35\u0d28\u0d4d{JOINED}\u0d31\u0d46"])
+def test_a_word_that_is_spelled_with_a_joiner_is_kept(memory, word):
+    """In a text, and by itself."""
+    assert not hides(word)
+    memory.edit_instructions(0, added(f"Say {word}, and {word}."))
+    assert _text(memory) == f"Say {word}, and {word}."
+    memory.edit_instructions(1, [_edit(f"Say {word}", "Say it")])
+    assert _text(memory) == f"Say it, and {word}."
+
+
+@pytest.mark.parametrize("word", [
+    # Before a word, after it, twice, and alone.
+    f"{APART}\u0645\u06cc", f"\u0645\u06cc{APART}",
+    f"\u0645\u06cc{APART} \u062e", f"\u0645\u06cc{APART}{APART}\u062e",
+    APART, JOINED, f"a {JOINED} b",
+    # In a script that has none, and between two that have.
+    f"wo{APART}rd", f"wo{JOINED}rd", f"\u6771{JOINED}\u4eac",
+    f"\u0e44{APART}\u0e17", f"\u0628{APART}\u0712", f"\u0628{APART}a",
+    # After a letter that joins none after it, and before one with a mark.
+    f"\u06a9\u0627\u0631{APART}\u0647\u0627", f"\u0628{APART}\u064e\u0628",
+    # A joiner between two letters that join without it.
+    f"\u0628{JOINED}\u0628", f"\u0915{JOINED}\u0937",
+    # After a virama with no letter before it, or one of another script.
+    f"\u094d{JOINED}", f"a\u094d{JOINED}", f"\u0995\u094d{JOINED}\u0937",
+    f"\u0915\u09bc\u094d{JOINED}\u0937", f"\u0967\u094d{JOINED}\u0937",
+    # After one and before the sign of a vowel, a digit, another script, or
+    # nothing.
+    f"\u0915\u094d{JOINED}\u093f", f"\u0e01\u0e3a{JOINED}\u0e30",
+    f"\u0915\u094d{APART}", f"\u0915\u094d{APART}\u0967",
+    f"\u0915\u094d{APART}a", f"\u0915\u094d{JOINED}{JOINED}",
+    # Beside an emoji, with what shows nothing between, and that alone.
+    f"\u0915\u094d\U0001f600{JOINED}", f"\u0628\U0001f600{APART}\u0628",
+    f"\u0628\u2060{APART}\u0628", f"\u0628\U000e0061{APART}\u0628",
+    "\u0628\u2060\u0628", "\u0915\u094d\u2060\u0937"])
+def test_a_joiner_that_no_word_is_spelled_with_is_refused(memory, word):
+    kind, told = _refused(memory, 0, _edit("", f"Say {word}."))
+    assert kind == "invalid_argument"
+    assert "give the whole of that emoji or word" in told
+
+
 @pytest.mark.parametrize("edits", [
     [_edit("\u2764", "")], [_edit("\u2764", "love")],
     [_edit("\u2764", "x"), _edit("x", "")]])
@@ -256,10 +321,18 @@ def test_an_edit_leaves_no_part_of_an_emoji_that_shows_nothing(memory,
     _written(memory, "I \u2764\ufe0f tea.")
     kind, told = _refused(memory, 1, *edits)
     assert kind == "invalid_argument"
-    assert "Find the whole of the emoji. None of the edits" in told
+    assert "Find the whole of it. None of the edits" in told
     # Unless a later edit puts it together again.
     memory.edit_instructions(1, [_edit("\u2764", "x"), _edit("x", "\u2600")])
     assert _text(memory) == "I \u2600\ufe0f tea."
+
+
+@pytest.mark.parametrize("find, replace", [
+    ("\u062e\u0648\u0627\u0647\u0645", ""), ("\u0645\u06cc", "\u0631")])
+def test_nor_a_joiner_of_a_word_that_it_took_apart(memory, find, replace):
+    _written(memory, f"Say {WANT}.")
+    kind, told = _refused(memory, 1, _edit(find, replace))
+    assert kind == "invalid_argument" and "or a word apart" in told
 
 
 # The limit.
