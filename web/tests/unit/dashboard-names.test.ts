@@ -70,8 +70,16 @@ const isOfTypes = ({ isTypeOnly, importClause }) => {
 const hasKey = (node) => ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node) || ts.isMethodDeclaration(node) || ts.isAccessor(node) || ts.isEnumMember(node)
 
 // What a file imports, as it writes it, and which of it it runs; and its
-// names, those of them that are keys, and its literals.
+// names, those of them that are keys, and its literals. Each is read once
+// for all the tests here, by its name and the whole of its source, since a
+// test changes a file or two and is given every other as it stands.
+const READ = new Map()
 function readOf(file, source) {
+  const given = `${file}\n${source}`
+  if (!READ.has(given)) READ.set(given, readAnew(file, source))
+  return READ.get(given)
+}
+function readAnew(file, source) {
   const found = { imports: [], run: [], names: [], keys: [], literals: [] }
   const visit = (node) => {
     const isPath = ts.isStringLiteralLike(node) && (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent) || (ts.isCallExpression(node.parent) && node.parent.expression.kind === ts.SyntaxKind.ImportKeyword))

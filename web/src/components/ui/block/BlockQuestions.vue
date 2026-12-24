@@ -1,58 +1,110 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import type { BlockQuestion } from '.'
-import { Item, ItemContent, ItemDescription, ItemGroup, ItemLink, ItemTitle } from '@/components/ui/item'
+import { CheckIcon, ClockIcon, FileTextIcon, ReplyIcon } from '@lucide/vue'
+import { useId } from 'vue'
+import { Item } from '@/components/ui/item'
 import { Picture } from '@/components/ui/picture'
-import { BLOCK_ASKS } from '.'
+import BlockRows from './BlockRows.vue'
 
-// Questions, in the order they were asked, each a row the card's width,
-// split by the hairlines of the kit's list: at its start the mark of what
-// it asks for, which a screen reader hears in words; the question, whole
-// however long it is; under it whose suggestion follows, that suggestion
-// in the text's colour, and why; or, with a reason and no suggestion,
-// whose that is, and the reason; and on a line of its own the name of the
-// file it is about. The file's picture stands small at the row's end. The
-// rows are to be read, and nothing in one can be pressed: after all it
-// holds, a row keeps the room of a small icon, for the mark of one that
-// can. Each is placed, so that the words for a screen reader, which are
-// laid out apart, lengthen no page that a list of them scrolls in.
+// Questions, each a row the card's width, split by hairlines and known by
+// its number: the question, whole however long it is; what it asks for,
+// which a screen reader hears in words; under it whose suggestion follows,
+// that suggestion in the text's colour, and why; or, with a reason and no
+// suggestion, whose that is, and the reason; and the file it is about, its
+// name on one line beside its picture, or a file's icon.
+//
+// - One that is given `reply`, the words it is heard by as a control, can be
+//   pressed: the question is then its row's one control, and covers the
+//   whole of it, over whatever covers the card, and a circle with a reply's
+//   arrow stands at the row's end. A press is said by `reply`, with the
+//   question's number. Without those words a question is there to be read.
+// - One that is quoted has that circle whole and ticked; and one that is
+//   answered is in grey, with no circle and no control. `stands`, the line
+//   that says so, takes the place of all that is under the question.
+// - `short` is for a place that shows a few at a glance: under the question
+//   one line alone, of what is suggested or of the file it is about.
+// - A long block may be shown in part, by `most` and `rest` (BlockRows.vue).
 const props = defineProps<{
   items: readonly BlockQuestion[]
+  most?: number
+  rest?: string
+  short?: boolean
   class?: HTMLAttributes['class']
 }>()
+const emit = defineEmits<{ reply: [number: number], more: [] }>()
+// Two blocks on one page may hold questions of the same number.
+const id = useId()
+const canReply = ({ reply, state }: BlockQuestion) => Boolean(reply) && state !== 'answered'
 </script>
 
 <template>
-  <ItemGroup
+  <BlockRows
+    v-slot="{ item }"
     as="ol"
     data-slot="block-questions"
+    :items="items"
+    :key-of="({ number }) => number"
+    :most="most"
+    :rest="rest"
     :class="props.class"
+    @more="emit('more')"
   >
-    <Item
-      v-for="item in items"
-      :key="item.number"
-      class="relative py-0"
-    >
-      <ItemLink as="div" class="items-start px-4 py-3">
-        <component :is="BLOCK_ASKS[item.asks]" data-slot="block-asks" aria-hidden="true" class="size-icon shrink-0 text-muted-foreground" />
-        <ItemContent class="gap-0.5">
-          <span class="sr-only">{{ item.says }}</span>
-          <ItemTitle class="text-control">
-            <bdi>{{ item.question }}</bdi>
-          </ItemTitle>
-          <ItemDescription v-if="item.suggestion" class="text-pretty">
-            {{ item.suggestion.by }} <bdi class="text-foreground">{{ item.suggestion.words }}</bdi>{{ item.suggestion.stop }} <bdi v-if="item.suggestion.why">{{ item.suggestion.why }}</bdi>
-          </ItemDescription>
-          <ItemDescription v-else-if="item.reason" class="text-pretty">
-            {{ item.reason.by }} <bdi>{{ item.reason.words }}</bdi>
-          </ItemDescription>
-          <ItemDescription v-if="item.file">
-            <bdi>{{ item.file }}</bdi>
-          </ItemDescription>
-        </ItemContent>
-        <Picture v-if="item.picture" :src="item.picture" :of="items" class="size-10 shrink-0 rounded-sm" />
-        <span data-slot="block-room" aria-hidden="true" class="size-icon-sm shrink-0" />
-      </ItemLink>
+    <Item data-slot="block-question" :data-state="item.state ?? 'asked'" class="relative py-0">
+      <div class="grid flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 self-stretch" :class="short ? 'py-3' : 'py-3.5'">
+        <div class="min-w-0">
+          <!-- A question that is a control has a target's height round its
+               words, and its ::after the whole row. -->
+          <h3 class="flex text-control wrap-anywhere" :class="item.state === 'answered' ? 'font-medium text-muted-foreground' : 'font-heading font-semibold'">
+            <button
+              v-if="canReply(item)"
+              type="button"
+              :aria-label="item.reply ?? undefined"
+              :aria-describedby="`${id}-${item.number}`"
+              class="-my-3 min-w-0 flex-1 py-3 text-left after:absolute after:inset-y-0.5 after:-inset-x-2.5 after:z-2 after:rounded-xl after:transition-colors hover:after:bg-accent focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-ring active:after:bg-pressed motion-reduce:after:transition-none"
+              @click="emit('reply', item.number)"
+            >
+              <bdi>{{ item.question }}</bdi>
+            </button>
+            <bdi v-else>{{ item.question }}</bdi>
+          </h3>
+          <div :id="`${id}-${item.number}`" class="text-sm text-muted-foreground">
+            <p v-if="item.stands" data-slot="block-stands" class="mt-1 flex items-center gap-1.5" :class="item.state === 'quoted' && 'font-medium text-primary-text'">
+              <ClockIcon v-if="item.state === 'answered'" class="size-icon-sm shrink-0" aria-hidden="true" />{{ item.stands }}
+            </p>
+            <template v-else>
+              <span class="sr-only">{{ item.says }}</span>
+              <p v-if="short && (item.suggestion || item.file)" data-slot="block-line" class="mt-0.5 truncate">
+                <template v-if="item.suggestion">{{ item.suggestion.by }} <bdi class="text-foreground">{{ item.suggestion.words }}</bdi></template>
+                <bdi v-else>{{ item.file }}</bdi>
+              </p>
+              <template v-else-if="!short">
+                <p v-if="item.suggestion" data-slot="block-suggestion" class="mt-1 text-pretty wrap-anywhere">
+                  {{ item.suggestion.by }} <bdi class="text-foreground">{{ item.suggestion.words }}</bdi>{{ item.suggestion.stop }} <bdi v-if="item.suggestion.why">{{ item.suggestion.why }}</bdi>
+                </p>
+                <p v-else-if="item.reason" data-slot="block-reason" class="mt-1 text-pretty wrap-anywhere">
+                  {{ item.reason.by }} <bdi>{{ item.reason.words }}</bdi>
+                </p>
+                <p v-if="item.file || item.picture" data-slot="block-file" class="mt-2 flex items-center gap-2">
+                  <Picture v-if="item.picture" :src="item.picture" :of="items" marks-lost class="size-10 shrink-0 rounded-sm" />
+                  <FileTextIcon v-else class="size-icon-sm shrink-0" aria-hidden="true" />
+                  <bdi v-if="item.file" class="truncate">{{ item.file }}</bdi>
+                </p>
+              </template>
+            </template>
+          </div>
+        </div>
+        <span
+          v-if="canReply(item)"
+          data-slot="block-reply"
+          aria-hidden="true"
+          class="grid size-face place-items-center rounded-full dark:inset-ring dark:inset-ring-primary-edge"
+          :class="item.state === 'quoted' ? 'bg-primary text-primary-foreground' : 'bg-primary-subtle text-primary-text'"
+        >
+          <CheckIcon v-if="item.state === 'quoted'" class="size-icon" />
+          <ReplyIcon v-else class="size-icon" />
+        </span>
+      </div>
     </Item>
-  </ItemGroup>
+  </BlockRows>
 </template>

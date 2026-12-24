@@ -37,10 +37,13 @@ export async function atWidths({ page, mode, settle }, look) {
 // faint behind the words, counts as it is drawn. With `isShaded` something is
 // laid over the words too, as the pointer's shade is, and each one's ink is
 // read from a second picture, in which its box is filled with it; without,
-// it is the ink the page computes.
+// it is the ink the page computes. For a picture that goes past the window
+// Chrome lays the page out again, and the pointer is on nothing until it has
+// told the page where it is once more: so under the pointer a picture keeps
+// to the window, where pointedAt() has put the whole of what is read.
 async function fromPixels(page, selector, isShaded) {
   const { items, clip } = await page.$eval(selector, hide)
-  const picture = () => page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: true })
+  const picture = () => page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: !isShaded })
   const behind = await picture()
   if (isShaded) await page.$eval(selector, fill)
   const filled = isShaded ? await picture() : null
@@ -72,9 +75,16 @@ export async function lowestOf(page, selectors, { at = null } = {}) {
   return found
 }
 
-// Puts the mouse on the control that `control` finds in what a selector
-// finds, and gives what says whether it is there still.
+// Puts what a selector finds whole in the window, and the mouse on the
+// control that `control` finds in it, and gives what says whether it is
+// there still.
 export const pointedAt = ({ page, settle }, control) => async (selector) => {
+  const isWhole = await page.$eval(selector, (root) => {
+    root.scrollIntoView({ block: 'center' })
+    const { top, bottom } = root.getBoundingClientRect()
+    return top >= 0 && bottom <= window.innerHeight
+  })
+  if (!isWhole) throw new Error(`${selector} is not whole in the window`)
   await page.hover(`${selector} ${control}`)
   await settle()
   return () => page.$eval(`${selector} ${control}`, (element) => element.matches(':hover'))

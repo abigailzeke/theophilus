@@ -6,10 +6,12 @@
 //
 // No panel is known here by its name. What tells one from another is what
 // it is given with: a word for what it is about, its mark; which field of a
-// list is drawn large, its lead; the tool it shows, or none for the
-// server's own data; that tool's state; and its blocks, by their kind. A
-// server that sends no mark or no lead is of a version before them, and its
-// panels are drawn all the same.
+// list is drawn large, its lead; how large its tile is, and how many rows
+// of its first block that tile shows; the tool it shows, or none for the
+// server's own data, with where that tool comes from, its kind, and its
+// state; how many things in it wait for the user; and its blocks, by their
+// kind. A server that sends less is of an earlier version, and its panels
+// are drawn all the same.
 //
 // createDashboard() holds the panels for every view of them at once,
 // through three functions given it, one that reads the dashboard, one that
@@ -25,11 +27,10 @@
 //   next one opens in its place loses nothing; nothing is asked for while
 //   nothing is held;
 // - refresh() reads it again, as a notice asks, with the panels kept as
-//   they are shown until the answer comes; one that fails changes nothing.
-//   Given a panel's ID, as its own control asks, that panel is `refreshing`
-//   until the answer, and a read that fails is then its `failure`, as one
-//   it had before is until then. The server gives every panel in one
-//   answer, so each is as fresh as the one asked for;
+//   they are shown until the answer comes. Given a panel's ID, as its own
+//   control asks, that panel is `refreshing` until the answer. The server
+//   gives every panel in one answer, so each is as fresh as the one asked
+//   for, and one that does not come is every panel's `failure`;
 // - choose() shows or hides a panel. While the server answers, the panel
 //   is `saving`, and a choice it did not keep says why (`notSaved`);
 // - arrange() puts the panels in the order of the IDs given. Until the
@@ -46,8 +47,11 @@
 // last alone, since each is the whole order.
 //
 // Each panel says when what it shows was read (`at`), or that it never was.
-// Where a later answer says that a panel could not be filled, what it
-// showed stays, be it nothing, with its time and the kind of failure.
+// Where a later answer says that a panel could not be filled, or none
+// comes, what it showed stays, be it nothing, with how many things in it
+// waited, the time it is of and the kind of failure. The state of its tool
+// is that of the last answer: as new as the failure that came with it, and
+// as old as the rest where none came (`unanswered`).
 //
 // The dashboard is read once at a time. A read asked for while one is out,
 // or before whose answer a choice or an order was answered, is made once
@@ -57,8 +61,9 @@
 import { reactive } from 'vue'
 import type { Result } from './api'
 import { momentOf, type Moment } from './moments'
-import { markOf, type Mark } from './panel-mark'
+import { kindOf, markOf, type Kind, type Mark } from './panel-mark'
 import { pathOf } from './paths'
+import { timeOf } from './when'
 import { W } from './words'
 
 // How something stands: well; on its way, or not known yet; wanting
@@ -71,14 +76,16 @@ export type Tone = 'good' | 'waiting' | 'wanting' | 'wrong'
 const LEADS = ['title', 'time', 'who', 'picture'] as const
 export type ListLead = (typeof LEADS)[number]
 
-// An item of a list, its picture by the address of its bytes. A block's
-// item may also hold when it ends, which nothing here draws.
+// An item of a list, its picture by the address of its bytes, and how the
+// item itself stands, where it has a state of its own. A block's item may
+// also hold when it ends, which nothing here draws.
 export interface ListedItem {
   title: string
   note: string | null
   detail: string | null
   time: Moment | null
   picture: string | null
+  tone: Tone | null
 }
 
 // What a question asks of the user: an answer, to review a file, or to
@@ -90,8 +97,9 @@ export type Asks = (typeof ASKS)[number]
 // number, by which it is told from the others; what it asks for, and what it
 // asks; the answer the agent suggests, and why; the file it is about, by its
 // path under outputs/, and that file's name, which stands without the path
-// where the server gives none; its picture, by the address of its bytes; and
-// when it was asked, which nothing here draws.
+// where the server gives none; its picture, by the address of its bytes;
+// when it was asked, which nothing here draws; and whether the user has
+// answered it, though the agent has not settled it yet.
 export interface Question {
   number: number
   asks: Asks
@@ -102,6 +110,7 @@ export interface Question {
   fileName: string | null
   picture: string | null
   time: Moment | null
+  answered: boolean
 }
 
 // How something stands, with a second line, where it has one: what is
@@ -122,25 +131,41 @@ export type Block =
   | { kind: 'meter'; label: string; share: number; resetsAt: Moment | null }
   | StatusBlock
 
+// How large a panel's tile is.
+export const PANEL_SIZES = ['small', 'wide', 'tall'] as const
+export type PanelSize = (typeof PANEL_SIZES)[number]
+
 // A panel as the server gives one: its ID and title; its mark, and the lead
-// of its list; the ID of the tool it shows and that tool's state, or null
-// for each; whether it is shown; its blocks; and why it could not be
-// filled, or null.
+// of its list; its tile's size, and how many rows of its first block that
+// tile shows where it is wide, or null for one that shows its lead; the ID
+// of the tool it shows, its kind and its state, or null for each; whether it
+// is shown; its blocks; how many things in it wait for the user, as its
+// source counts them, or null for none; the time that what it shows is of,
+// where that is not when it was read; and why it could not be filled, or
+// null.
 export interface Panel {
   id: string
   title: string
   mark: Mark
   lead: ListLead
+  size: PanelSize
+  rows: number | null
   tool: string | null
+  kind: Kind | null
   state: string | null
   shown: boolean
   blocks: Block[]
+  count: number | null
+  asOf: Date | null
   failure: string | null
 }
 
-// A panel with when what it shows was read, or null where it never was.
+// A panel with when what it shows was read, or null where it never was; and
+// whether it could not be read again since the dashboard could not, and not
+// since the server said so of it.
 export interface ReadPanel extends Panel {
   at: Date | null
+  unanswered: boolean
 }
 
 export interface HeldPanel extends ReadPanel {
@@ -158,7 +183,8 @@ const present = <T>(one: T | null): one is T => one !== null
 // Those of a list's objects that are of their shape, in order.
 const shapedOf = <T>(given: unknown, shape: (one: Shaped) => T | null): T[] => (Array.isArray(given) ? given.map(object).filter(present).map(shape).filter(present) : [])
 
-const TONES: ReadonlySet<unknown> = new Set<Tone>(['good', 'waiting', 'wrong'])
+const TONES = ['good', 'waiting', 'wrong'] as const
+const toneOf = (given: unknown): Tone | null => TONES.find((tone) => tone === given) ?? null
 
 // A path under outputs/, such as "trips/map.png": names joined by "/", none
 // of them hidden or a step up, as the server's own rule has it.
@@ -181,13 +207,13 @@ function pictureOf(given: unknown, changed: unknown): string | null {
 const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
   text: ({ text }) => (isText(text) ? { kind: 'text', text } : null),
   list: (given) => {
-    const items = shapedOf(given.items, ({ title, note, detail, time, picture }) => (isText(title) ? { title, note: orNull(note), detail: orNull(detail), time: momentOf(time), picture: pictureOf(picture, time) } : null))
+    const items = shapedOf(given.items, ({ title, note, detail, time, picture, tone }) => (isText(title) ? { title, note: orNull(note), detail: orNull(detail), time: momentOf(time), picture: pictureOf(picture, time), tone: toneOf(tone) } : null))
     return items.length ? { kind: 'list', items } : null
   },
   questions: (given) => {
-    const items = shapedOf(given.items, ({ number, asks, question, suggestion, why, file, file_name: fileName, picture, changed, time }) =>
+    const items = shapedOf(given.items, ({ number, asks, question, suggestion, why, file, file_name: fileName, picture, changed, time, answered }) =>
       isNumber(number) && isText(question)
-        ? { number, asks: ASKS.find((each) => each === asks) ?? 'answer', question, suggestion: orNull(suggestion), why: orNull(why), file: outputPathOf(file), fileName: orNull(fileName), picture: pictureOf(picture, changed), time: momentOf(time) }
+        ? { number, asks: ASKS.find((each) => each === asks) ?? 'answer', question, suggestion: orNull(suggestion), why: orNull(why), file: outputPathOf(file), fileName: orNull(fileName), picture: pictureOf(picture, changed), time: momentOf(time), answered: answered === true }
         : null,
     )
     // One number is one question's alone.
@@ -203,14 +229,21 @@ const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
     return pairs.length ? { kind: 'pairs', pairs } : null
   },
   meter: ({ label, share, resets_at: resets }) => (isText(label) && typeof share === 'number' && share >= 0 && share <= 1 ? { kind: 'meter', label, share, resetsAt: momentOf(resets) } : null),
-  status: ({ tone, text, note, time }) => (TONES.has(tone) && isText(text) ? { kind: 'status', tone: tone as Tone, text, note: orNull(note), time: momentOf(time) } : null),
+  status: ({ tone: given, text, note, time }) => {
+    const tone = toneOf(given)
+    return tone && isText(text) ? { kind: 'status', tone, text, note: orNull(note), time: momentOf(time) } : null
+  },
 }
 
 const blockOf = (given: Shaped): Block | null => (typeof given.kind === 'string' && Object.hasOwn(BLOCKS, given.kind) ? BLOCKS[given.kind as Block['kind']](given) : null)
 
-function panelOf({ id, title, mark, lead, tool, state, shown, blocks, failure }: Shaped): Panel | null {
+function panelOf({ id, title, mark, lead, size, rows, tool, kind, state, shown, blocks, count, as_of: asOf, failure }: Shaped): Panel | null {
   if (!isText(id) || !isText(title) || typeof shown !== 'boolean') return null
-  return { id, title, mark: markOf(mark), lead: LEADS.find((each) => each === lead) ?? 'title', tool: orNull(tool), state: orNull(state), shown, blocks: shapedOf(blocks, blockOf), failure: orNull(failure) }
+  return {
+    id, title, mark: markOf(mark), lead: LEADS.find((each) => each === lead) ?? 'title', size: PANEL_SIZES.find((each) => each === size) ?? 'small', rows: isNumber(rows) ? rows : null,
+    tool: orNull(tool), kind: kindOf(kind), state: orNull(state), shown,
+    blocks: shapedOf(blocks, blockOf), count: isNumber(count) ? count : null, asOf: timeOf(orNull(asOf)), failure: orNull(failure),
+  }
 }
 
 // Shapes the answer of each route: its panels, once each by their ID, in
@@ -236,6 +269,26 @@ const STATES: Record<string, { tone: Tone; text: string }> = {
   'disabled': { tone: 'waiting', text: W.connections.disabled },
   'not seen': { tone: 'waiting', text: W.dashboard.notSeen },
 }
+
+// The states in which a tool is not there to be asked, so that each is itself
+// why its panel could not be filled. Connected is none of them, nor is one
+// that says only that the tool's state is not known.
+const NOT_READY: ReadonlySet<string> = new Set(['needs sign-in', 'failed', 'pending', 'disabled'])
+
+// Whether how a panel's tool stands is why the panel could not be filled,
+// which its state then says by itself. It never is why the whole dashboard
+// could not be read.
+export const failsByState = ({ tool, state, failure, unanswered }: ReadPanel): boolean => failure !== null && !unanswered && tool !== null && state !== null && NOT_READY.has(state)
+
+// Questions as they are shown: those that wait for the user, and then those
+// answered, each in the order it was asked.
+export const inTurn = (items: readonly Question[]): Question[] => [...items.filter((item) => !item.answered), ...items.filter((item) => item.answered)]
+
+// How many more there are after the first `shown` of the things a block
+// holds, `held` of them, or 0 after the last: of those, or, where the panel's
+// source counts more, of all it counts, since a list holds only the first of
+// them.
+export const moreAfter = (shown: number, held: number, count: number | null): number => (held > shown ? Math.max(held, count ?? 0) - shown : 0)
 
 // The line of a panel that holds one line of text and nothing else, or
 // null.
@@ -281,6 +334,9 @@ export type ReadDashboard = () => Promise<Result<unknown>>
 export type ShowPanel = (id: string, shown: boolean) => Promise<Result<unknown>>
 export type ArrangePanels = (order: readonly string[]) => Promise<Result<unknown>>
 
+// What is held of a panel that was never read.
+const NEVER_READ: Pick<ReadPanel, 'blocks' | 'count' | 'asOf' | 'at'> = { blocks: [], count: null, asOf: null, at: null }
+
 const nothingHeld = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null, panels: [] as HeldPanel[], arranging: false, notArranged: null as string | null })
 
 export function createDashboard(read: ReadDashboard, show: ShowPanel, order: ArrangePanels, now: () => Date = () => new Date()) {
@@ -315,11 +371,11 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     const at = now()
     held.panels = panels.map((panel) => {
       const before = panelOfId(panel.id)
-      const kept = { refreshing: before?.refreshing ?? false, saving: before?.saving ?? false, notSaved: before?.notSaved ?? null }
+      const kept = { unanswered: false, refreshing: before?.refreshing ?? false, saving: before?.saving ?? false, notSaved: before?.notSaved ?? null }
       if (panel.failure === null) return { ...panel, ...kept, at }
       // One that was hidden was not read, whatever its time.
-      const stays = panel.shown && before?.shown
-      return { ...panel, ...kept, blocks: stays ? before.blocks : [], at: stays ? before.at : null }
+      const { blocks, count, asOf, at: since } = panel.shown && before?.shown ? before : NEVER_READ
+      return { ...panel, ...kept, blocks, count, asOf, at: since }
     })
     held.phase = 'shown'
     held.failure = null
@@ -338,7 +394,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     if (isDue) return void readNow()
     if ('kind' in answer && held.phase !== 'shown') Object.assign(held, { phase: 'failed', failure: answer.kind })
     for (const panel of held.panels) {
-      if (panel.refreshing && 'kind' in answer) panel.failure = answer.kind
+      if ('kind' in answer) Object.assign(panel, { failure: answer.kind, unanswered: true })
       panel.refreshing = false
     }
   }
