@@ -46,7 +46,8 @@ SEARCH = message("tools/call", {"name": "search_text",
 
 # HTTP, before a body is read.
 
-@pytest.mark.parametrize("path", ["/", "/mcp/", "/mcps", "/MCP",
+@pytest.mark.parametrize("path", ["/", "/mcp/", "/mcps", "/MCP", "//mcp",
+                                  "///mcp", "//mcp?a", "/./mcp", "/%6dcp",
                                   "/.well-known/oauth-protected-resource"])
 def test_another_path_is_not_found(agent, path):
     assert agent.send(DISCOVER, path=path).status == 404
@@ -79,12 +80,14 @@ def test_a_host_the_settings_name_is_answered(memory, serve):
     (b"http://localhost:1/mcp", (403, -32600)),
     (b"http://me@localhost:%d/mcp", (403, -32600)),
     (b"http:///mcp", (403, -32600)),
+    (b"http://localhost:%d//mcp", (404, -32600)),
     # What is no address of HTTP's is a path alone, and another one: with
-    # another protocol, with no host, and after a character that Python passes
-    # over in an address. The standard library makes one stroke of two.
+    # another protocol, and with no host.
     (b"https://localhost:%d/mcp", (404, -32600)),
-    (b"http:/mcp", (404, -32600)), (b"\1/mcp", (404, -32600)),
-    (b"//example.com/mcp", (404, -32600))])
+    (b"http:/mcp", (404, -32600)), (b"//example.com/mcp", (404, -32600)),
+    # And after a character that Python passes over in an address, it is no
+    # word of a first line.
+    (b"\1/mcp", (400, -32600))])
 def test_a_target_that_is_a_whole_address_is_held_to_its_host(server, target,
                                                               told):
     """As Host is, which is held to it still: a request names this server
@@ -341,7 +344,7 @@ def _told(server, sent):
     # With no version at all, which HTTP/0.9 answers with no status, and for
     # which some Pythons read no headers.
     (b"POST /mcp", 400), (b"GET /", 404), (b"GET /mcp", 403),
-    (b"GET //mcp?a", 403), (b"\x1c GET\xa0/mcp", 403),
+    (b"GET //mcp?a", 404), (b"\x1c GET\xa0/mcp", 400),
     # And with that very version.
     (b"GET /mcp HTTP/0.9", 403),
     # Of blanks alone, by the standard library's own reckoning, and empty
@@ -353,6 +356,27 @@ def _told(server, sent):
 def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
         server, capsys, line, status):
     assert _told(server, line + b"\r\n\r\n") == (status, -32600)
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("line", [
+    # Python parts words at each of these, and HTTP at one space alone.
+    b"POST\xa0/mcp\x85HTTP/1.1", b"POST\t/mcp HTTP/1.1",
+    b"POST /mcp\x1cHTTP/1.1", b"POST  /mcp HTTP/1.1", b"POST /mcp  HTTP/1.1",
+    b" POST /mcp HTTP/1.1", b"POST /mcp HTTP/1.1 ", b"POST /mcp HTTP/1.1\r",
+    # Characters that show nothing, and one that is not ASCII.
+    b"POST /mcp?\0 HTTP/1.1", b"POST /mcp?\x7f HTTP/1.1",
+    b"POST /mcp?\xe9 HTTP/1.1",
+    b"POST /mcp a HTTP/1.1", b"POST",
+    # A version is a digit, a dot and a digit.
+    b"POST /mcp HTTP/01.1", b"POST /mcp HTTP/1.10", b"POST /mcp HTTP/1.\xb2",
+    b"POST /mcp http/1.1", b"POST /mcp HTTP/1"])
+def test_a_first_line_is_two_or_three_words_with_one_space_between_them(
+        server, capsys, line):
+    """And words are of visible ASCII: whatever else it is, a whole request
+    behind it is refused, where another reader may take it for another."""
+    sent = _discover(server).replace(b"POST /mcp HTTP/1.1", line)
+    assert _told(server, sent) == (400, -32600)
     assert capsys.readouterr().err == ""
 
 
@@ -438,15 +462,16 @@ def test_a_head_that_its_caller_ends_is_not_taken_for_a_whole_one(server,
         400, -32600)
 
 
-def test_a_target_is_never_given_to_a_parser_of_any_address(server,
-                                                            monkeypatch):
-    """Python's own looks for the plain form of a host's characters, which
-    in the largest head costs more than all the rest of reading it."""
+def test_a_target_beyond_ascii_is_given_to_no_parser_of_addresses(
+        server, monkeypatch):
+    """It is refused as the line is read. Python's own parser looks for the
+    plain form of a host's characters, which in the largest head costs more
+    than all the rest of reading it."""
     plain = []
     monkeypatch.setattr(unicodedata, "normalize",
                         lambda form, text: plain.append(text) or text)
     assert _told(server, b"POST http://\xa8/mcp HTTP/1.1\r\n\r\n") == (
-        403, -32600)
+        400, -32600)
     assert plain == []
 
 
