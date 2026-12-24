@@ -1,10 +1,15 @@
-"""Full-text search in FTS5: the words of a search as an expression, and
-where they stand in one text."""
+"""Full-text search in FTS5, over the two indexes that each kind of record
+has: the words of a search as an expression for each, one ranking of what
+the two find, and where the words stand in one text.
 
-from collections.abc import Iterator, Sequence
+The first index holds a text as it is. The second holds the form that
+characters.py gives it, which is empty for a text in a script that is
+written with spaces."""
+
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing
 
-from palace.outbound.sqlite import driver, schema
+from palace.outbound.sqlite import characters, driver, schema
 from palace.ports.db import Gone
 
 # How far back a part's edge looks for white space, in characters, so that a
@@ -16,39 +21,101 @@ _BACK = 100
 _OPEN, _CLOSE = "\x01", "\x02"
 _SPACED = str.maketrans("\x00\x01\x02", "   ")
 
+# The two indexes of the parts of a text, made as those of the records are.
+_WHOLE, _BY_CHARACTER = "part_text", "part_characters"
 
-def expression(words: Sequence[str]) -> str:
-    """The FTS5 expression that matches any of the words. Each is quoted, so
-    that FTS5 reads nothing in it as its own syntax, and takes a word with
-    punctuation in it as its parts, side by side."""
+
+def expressions(words: Sequence[str]) -> tuple[str, str]:
+    """The FTS5 expressions that match any of the words, in the first index
+    and in the second."""
+    return _any_of(words), _any_of(map(characters.looked_for, words))
+
+
+def _any_of(words: Iterable[str]) -> str:
+    """Each word is quoted, so that FTS5 reads nothing in it as its own
+    syntax, and takes a word with punctuation or spaces in it as its parts,
+    side by side."""
     return " OR ".join('"' + word.replace("\x00", " ").replace('"', '""')
                        + '"' for word in words)
 
 
+def merged(first: Sequence[int], second: Sequence[int]) -> list[int]:
+    """One ranking of the records that the two indexes found, each index's
+    own the best first and each record in it once. The scores of two indexes
+    are not on one scale, so a record stands at the better of its two
+    places, and among equal places the first index goes first."""
+    places: dict[int, tuple[int, int]] = {}
+    for index, found in enumerate((first, second)):
+        for place, number in enumerate(found):
+            places[number] = min((place, index),
+                                 places.get(number, (place, index)))
+    return sorted(places, key=lambda number: places[number])
+
+
 def places(texts: Sequence[str], words: Sequence[str], most: int,
            seconds: float, gone: Gone) -> list[list[tuple[int, int]]]:
-    """Where the words stand in each text, by the index's own tokenizer.
+    """Where the words stand in each text, by the indexes' own tokenizers.
 
     A text is cut into parts that overlap by half, and the parts are
     searched as records are, in a database in this process's memory alone,
     which is made for the one call and emptied after each text."""
+    whole, by_character = expressions(words)
     found = []
     with closing(driver.scratch()) as connection, driver.translated(), \
             driver.ended_after(connection, seconds, gone):
-        connection.execute(f"CREATE VIRTUAL TABLE part USING fts5 (text, "
-                           f"{schema.TOKENIZE})")
+        for index, tokenize in ((_WHOLE, schema.TOKENIZE),
+                                (_BY_CHARACTER, characters.TOKENIZE)):
+            connection.execute(f"CREATE VIRTUAL TABLE {index} USING fts5 ("
+                               f"text, {tokenize})")
         for text in texts:
+            text = text.translate(_SPACED)
+            searched = {_WHOLE: whole}
             connection.execute("BEGIN")
             connection.executemany(
-                "INSERT INTO part (rowid, text) VALUES (?, ?)",
-                _parts(text.translate(_SPACED), most))
-            best = connection.execute(
-                "SELECT rowid - 1, highlight(part, 0, ?, ?) FROM part "
-                "WHERE part MATCH ? ORDER BY rank, rowid LIMIT 1",
-                (_OPEN, _CLOSE, expression(words))).fetchone()
+                f"INSERT INTO {_WHOLE} (rowid, text) VALUES (?, ?)",
+                _parts(text, most))
+            if characters.written_without_spaces(text):
+                searched[_BY_CHARACTER] = by_character
+                connection.executemany(
+                    f"INSERT INTO {_BY_CHARACTER} (rowid, text) "
+                    f"VALUES (?, ?)",
+                    ((start, characters.indexed(part))
+                     for start, part in _parts(text, most)))
+            found.append(_in_the_best_part(connection, searched))
             connection.execute("ROLLBACK")
-            found.append([] if best is None else _marked(*best))
     return found
+
+
+def _in_the_best_part(connection: driver.Connection,
+                      searched: dict[str, str]) -> list[tuple[int, int]]:
+    """Where the words stand in the part that is ranked first, by the first
+    of the indexes searched, each with its expression, that finds one. None
+    when no part holds a word."""
+    best = [start for index, expression in searched.items()
+            for start, in connection.execute(
+                f"SELECT rowid FROM {index} WHERE {index} MATCH ? "
+                f"ORDER BY rank, rowid LIMIT 1", (expression,))]
+    if not best:
+        return []
+    start = best[0]
+    marked: set[tuple[int, int]] = set()
+    for index, expression in searched.items():
+        for highlighted, in connection.execute(
+                f"SELECT highlight({index}, 0, ?, ?) FROM {index} "
+                f"WHERE {index} MATCH ? AND rowid = ?",
+                (_OPEN, _CLOSE, expression, start)):
+            if index == _WHOLE:
+                marked.update(_marked(highlighted, lambda character: True))
+                continue
+            [part] = connection.execute(f"SELECT text FROM {_WHOLE} "
+                                        f"WHERE rowid = ?", (start,)
+                                        ).fetchone()
+            spans = list(characters.spans(part))
+            marked.update(
+                (spans[first][0], spans[last][1]) for first, last in
+                _marked(highlighted, lambda character: character == " "))
+    return sorted((start - 1 + begin, start - 1 + end)
+                  for begin, end in marked)
 
 
 def _parts(text: str, most: int) -> Iterator[tuple[int, str]]:
@@ -75,15 +142,15 @@ def _edge(text: str, place: int, least: int) -> int:
     return place
 
 
-def _marked(start: int, highlighted: str) -> list[tuple[int, int]]:
-    """Where the marked words of a part stand in the text the part is from,
-    whose first character is at start."""
-    places, place, opened = [], start, start
+def _marked(highlighted: str, counts: Callable[[str], bool]
+            ) -> Iterator[tuple[int, int]]:
+    """How many of the characters that count stand before the opening of each
+    mark, and before its closing."""
+    count = opened = 0
     for character in highlighted:
         if character == _OPEN:
-            opened = place
+            opened = count
         elif character == _CLOSE:
-            places.append((opened, place))
-        else:
-            place += 1
-    return places
+            yield opened, count
+        elif counts(character):
+            count += 1

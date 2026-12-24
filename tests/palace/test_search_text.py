@@ -1,5 +1,5 @@
-"""search_text: what it finds, the part of a text it gives, the days it
-looks in, and its pages."""
+"""search_text: what it finds, in scripts written with spaces and without,
+the part of a text it gives, the days it looks in, and its pages."""
 
 import base64
 import json
@@ -13,7 +13,8 @@ from palace.core import cursors, limits
 from palace.core.cursors import LONGEST
 from palace.core.failures import Failure
 from palace.core.memory import Memory
-from palace.outbound.sqlite import driver
+from palace.outbound.sqlite import characters, driver, search
+from palace.ports.words import is_mark
 from support import LONG_TEXT, SLOW_WORDS, begun, record, said
 
 
@@ -46,7 +47,7 @@ def test_a_word_is_found_whatever_its_form(memory, words):
 
 
 @pytest.mark.parametrize("words", [
-    "harb", "known-well", "won't", "5.3", "example.org", "\u4eac",
+    "harb", "known-well", "won't", "5.3", "example.org",
     "\u0928\u093f\u0939"])
 def test_what_is_not_there_is_not_found(memory, words):
     """Nor are the parts of a word in another order, or by themselves."""
@@ -229,6 +230,214 @@ def test_the_first_day_there_is_and_the_last_can_be_looked_in(memory):
 
 # The pages.
 
+# Scripts written without spaces.
+
+# "We met yesterday at Tokyo station", and the names of two towns.
+TOKYO = "\u6771\u4eac"
+MET_AT_TOKYO = f"\u6628\u65e5\u306f{TOKYO}\u99c5\u3067\u4f1a\u3063\u305f"
+KYOTO = "\u4eac\u90fd"
+
+# "In Tokyo, in 2026, I bought an iPhone. J-POP is 3.5 kilometres."
+IN_2026_BOUGHT = (TOKYO + "2026\u5e74\u306biPhone\u3092\u8cb7\u3063\u305f"
+                  "\u3002J-POP\u304c3.5\u30ad\u30ed")
+
+# "Bring me water at the pier": water has a tone mark that lead has not.
+WATER = "\u0e19\u0e49\u0e33"
+LEAD = "\u0e19\u0e33"
+BRING_WATER = ("\u0e40\u0e2d\u0e32" + WATER +
+               "\u0e21\u0e32\u0e17\u0e35\u0e48\u0e17\u0e48\u0e32")
+
+
+@pytest.mark.parametrize("text, words", [
+    # Chinese: "we met yesterday at the train station".
+    ("\u6211\u4eec\u6628\u5929\u5728\u706b\u8f66\u7ad9\u89c1\u9762\u4e86"
+     "\u3002",
+     ["\u706b\u8f66\u7ad9", "\u6628\u5929", "\u6211", "\u4e86",
+      "\u706b\u8f66 \u4eca\u5929"]),
+    (MET_AT_TOKYO, [TOKYO, "\u4eac", "\u6771\u4eac\u99c5", MET_AT_TOKYO,
+                    "\u4f1a\u3063\u305f", "\u306f"]),
+    (BRING_WATER, [WATER, "\u0e17\u0e48\u0e32", BRING_WATER]),
+    # Lao, Khmer and Myanmar: a word of each inside a longer run.
+    ("\u0e82\u0ead\u0e99\u0ec9\u0eb3\u0ec1\u0e94\u0ec8",
+     ["\u0e99\u0ec9\u0eb3"]),
+    ("\u1781\u17d2\u1789\u17bb\u17c6\u1791\u17c5"
+     "\u1795\u17d2\u179f\u17b6\u179a",
+     ["\u1795\u17d2\u179f\u17b6\u179a"]),
+    ("\u1000\u103b\u103d\u1014\u103a\u1010\u1031\u102c\u103a\u101e\u103d\u102c"
+     "\u1038\u1019\u101a\u103a", ["\u101e\u103d\u102c\u1038"]),
+    # Two scripts in one run, and punctuation inside a word of the other.
+    (IN_2026_BOUGHT, [
+        "2026", "iphone", "IPHONES", "2026\u5e74", TOKYO, "j-pop",
+        "3.5\u30ad\u30ed", "3.5", "J-POP\u304c", TOKYO + "2026",
+        "\u306biPhone\u3092"]),
+    (TOKYO + "-\u5927\u962a\u9593", [TOKYO, "\u5927\u962a",
+                                   TOKYO + "-\u5927\u962a"]),
+    ("T-\u30b7\u30e3\u30c4\u3092\u8cb7\u3046", ["T-\u30b7\u30e3\u30c4"]),
+    # A name with a character drawn in a chosen way, and the bar of a long
+    # vowel, which no script claims for its own.
+    ("\u845b\U000e0100\u57ce\u3055\u3093", ["\u845b\u57ce",
+                                           "\u845b\U000e0100\u57ce"]),
+    ("\u30e9\u30fc\u30e1\u30f3\u3092\u98df\u3079\u305f",
+     ["\u30e9\u30fc\u30e1\u30f3"]),
+    # Kana with its voicing mark typed by itself, and composed.
+    ("\u304b\u3099\u3063\u3053\u3046\u3078", ["\u304c\u3063\u3053\u3046"]),
+    ("\u304c\u3063\u3053\u3046\u3078", ["\u304b\u3099\u3063\u3053\u3046"])])
+def test_a_word_is_found_inside_a_sentence_without_spaces(memory, text,
+                                                          words):
+    record(memory, text, "\u5225\u306e\u8a71", "Something else said")
+    for each in words:
+        rows = memory.search_text(each)["rows"]
+        assert text in [row["text"] for row in rows], each
+
+
+@pytest.mark.parametrize("text, words", [
+    # In another order, with something between, and across what divides.
+    (MET_AT_TOKYO, ["\u4eac\u6771", KYOTO, "\u6628\u6771"]),
+    ("\u6771\u306e\u4eac", [TOKYO]), ("\u6771 \u4eac", [TOKYO]),
+    ("\u6771\u3002\u4eac", [TOKYO]), ("\u6771 boat \u4eac", [TOKYO]),
+    ("\u6771\n\u4eac", [TOKYO]), ("\u6771-\u4eac", [TOKYO]),
+    ("\u6771.\u4eac", [TOKYO]), (TOKYO + "-\u5927\u962a", ["\u4eac\u5927"]),
+    # The marks of Thai are part of its words.
+    (WATER, [LEAD]), (LEAD, [WATER]),
+    # The parts of a word of another script are no characters.
+    (IN_2026_BOUGHT, ["202", "phone", "po", "2026\u6708", "j-pop\u3092"]),
+    # Korean is written with spaces: a word there is found whole.
+    ("\uc11c\uc6b8\uc5d0\uc11c \ub9cc\ub0ac\ub2e4", ["\uc11c\uc6b8"])])
+def test_characters_that_do_not_stand_side_by_side_are_not_found(
+        memory, text, words):
+    record(memory, text)
+    for each in words:
+        assert memory.search_text(each)["rows"] == [], each
+
+
+def test_a_row_stands_at_the_better_of_its_two_places_and_once(memory):
+    """The first index finds the word by itself, the second inside a
+    sentence. The two rankings are taken in turn, the first index first."""
+    alone = [TOKYO, TOKYO + " a", TOKYO + " a b"]
+    inside = [TOKYO + "\u99c5" + "\u3067" * more for more in range(3)]
+    ids = dict(zip(alone + inside, record(memory, *alone, *inside),
+                   strict=True))
+    found = [row["id"] for row in memory.search_text(TOKYO)["rows"]]
+    assert sorted(found) == sorted(ids.values())
+    # Those of the first index are at its places 1 to 3. The second finds
+    # all six, the shortest first, and each keeps its better place.
+    assert found[0] == ids[TOKYO]
+    assert found.index(ids[alone[1]]) < found.index(ids[inside[2]])
+    assert [each for each in found if each in map(ids.get, inside)] == [
+        ids[each] for each in inside]
+
+
+@pytest.mark.parametrize("first, second, ranking", [
+    ([], [], []), ([3, 1, 2], [], [3, 1, 2]), ([], [3, 1, 2], [3, 1, 2]),
+    ([1, 2, 3], [4, 5, 6], [1, 4, 2, 5, 3, 6]),
+    ([1, 2, 3], [3, 2, 1], [1, 3, 2]), ([1, 2], [1, 2, 3], [1, 2, 3]),
+    ([5, 6, 7, 8], [8], [5, 8, 6, 7]), ([1], [9, 8, 7, 1], [1, 9, 8, 7])])
+def test_two_rankings_make_one(first, second, ranking):
+    assert search.merged(first, second) == ranking
+
+
+def test_every_row_of_two_indexes_is_given_once_over_the_pages(memory):
+    ids = record(memory, *[TOKYO + " a" * (place % 7) if place % 2 else
+                           "\u3067" * (place % 5) + TOKYO + "\u99c5"
+                           for place in range(70)])
+    rows = [row["id"] for page in _pages(memory, TOKYO)
+            for row in page["rows"]]
+    assert len(rows) == 70 and set(rows) == set(ids)
+
+
+def test_an_english_search_is_ranked_as_the_first_index_ranks_it(memory,
+                                                                 database):
+    """What the second index holds of the memory moves nothing."""
+    record(memory, "harbour and a boat, a long way down the coast",
+           MET_AT_TOKYO, "a harbour", "harbour harbour boat", BRING_WATER,
+           "a harbour", "the boat", "nothing")
+    ranked = [f"message:{number}" for number, in database._connection.execute(
+        "SELECT rowid FROM messages_text WHERE messages_text MATCH "
+        "'harbour OR boat' ORDER BY rank, rowid DESC")]
+    assert [row["id"] for row in memory.search_text("harbour boat")["rows"]
+            ] == ranked and len(ranked) == 5
+
+
+@pytest.mark.parametrize("before, after", [
+    (0, 3_000), (3_000, 0), (3_000, 3_000), (200_000, 10_000)])
+def test_a_long_text_without_one_space_is_given_round_its_word(
+        memory, before, after):
+    text = "\u3042" * before + TOKYO + "\u3044" * after
+    record(memory, text)
+    [row] = memory.search_text(TOKYO)["rows"]
+    part = row["text"]
+    assert row["cut"] is True and len(part) == 800
+    assert part in text and TOKYO in part
+    if before == after:
+        left, right = part.split(TOKYO)
+        assert abs(len(left) - len(right)) <= 1
+
+
+def test_the_part_is_round_the_words_of_both_forms(memory):
+    """A word of the first index and one inside a run, near each other: the
+    part holds both, though each stands by itself elsewhere."""
+    filler = "\u3042" * 1_500
+    between = "\u3044" * 300
+    text = f"{filler} boat {between}{TOKYO}\u99c5 {filler}"
+    record(memory, text)
+    [row] = memory.search_text(f"boat {TOKYO}")["rows"]
+    assert "boat" in row["text"] and TOKYO in row["text"]
+
+
+def test_where_a_word_stands_is_counted_in_the_text_as_it_is(database):
+    """And not in its composed form, which is shorter."""
+    marks = "\u304b\u3099" * 100
+    text = f"{marks}{TOKYO}\u99c5\u306f\u3099{marks}"
+    [[place]] = database.places([text], [TOKYO], 800, 60, lambda: False)
+    assert place == (200, 202)
+    [[place]] = database.places([text], ["\u3070"], 800, 60, lambda: False)
+    assert text[slice(*place)] == "\u306f\u3099"
+
+
+def test_every_character_of_these_scripts_is_a_token_of_its_own(database):
+    """Each letter, digit and mark, by the tokenizer of the second index:
+    none is dropped, and none is taken for another."""
+    held = [chr(code) for first, last, _ in characters.SCRIPTS
+            for code in range(first, last + 1)
+            if chr(code).isalnum() or is_mark(chr(code))]
+    assert len(held) > 90_000
+    for sample in (held[:3_000], held[3_000::97]):
+        with database.writing() as unit:
+            unit.connection.execute(
+                f"CREATE VIRTUAL TABLE temp.each USING fts5 (text, "
+                f"{characters.TOKENIZE})")
+            unit.connection.execute("CREATE VIRTUAL TABLE temp.terms USING "
+                                    "fts5vocab (temp, each, instance)")
+            unit.connection.executemany(
+                "INSERT INTO temp.each (rowid, text) VALUES (?, ?)",
+                enumerate(sample))
+            terms = unit.connection.execute(
+                "SELECT doc, term FROM temp.terms ORDER BY doc").fetchall()
+            unit.connection.execute("DROP TABLE temp.terms")
+            unit.connection.execute("DROP TABLE temp.each")
+        assert terms == list(enumerate(sample))
+
+
+@pytest.mark.parametrize("character", [
+    "\u4e00", "\u3007", "\u3005", "\u3042", "\u30a2", "\u30fc", "\uff71",
+    "\u3105", "\ua000", "\u0e01", "\u0e81", "\u1000", "\uaa60", "\u1780",
+    "\u1950", "\u1980", "\u1a20", "\uaa80", "\U00011700", "\U00020000",
+    "\U00030000", "\U0001b001"])
+def test_each_script_written_without_spaces_is_one_of_the_table(character):
+    assert characters.written_without_spaces(character)
+    assert characters.indexed(f"a{character}{character}b").split(" ")[:4] == \
+        ["a", character, character, "b"]
+
+
+@pytest.mark.parametrize("text", [
+    "The harbour, 2026", "\uc11c\uc6b8\uc5d0\uc11c", "\u0939\u093f\u0928\u094d"
+    "\u0926\u0940", "\u05e9\u05dc\u05d5\u05dd", "\u0645\u06cc\u200c\u062e",
+    "\u041f\u0440\u0438\u0432\u0435\u0442", "\uff29\uff30", "\u3001\u3002",
+    ""])
+def test_the_second_index_holds_nothing_of_the_other_scripts(text):
+    assert characters.indexed(text) == ""
+
+
 def _pages(memory, words, **asked):
     pages = [memory.search_text(words, **asked)]
     while pages[-1]["next"]:
@@ -302,18 +511,24 @@ def test_a_damaged_cursor_is_an_invalid_argument(memory):
         assert failure.value.kind == "invalid_argument"
 
 
+def _forged(held, kinds):
+    """A cursor that holds this, for a search for harbour in these kinds."""
+    written = json.dumps(held, separators=(",", ":"))
+    digest = cursors._digest(["harbour", kinds, None, None], written)
+    return base64.urlsafe_b64encode(digest + written.encode()).decode()
+
+
 @pytest.mark.parametrize("held", [
     [["episode", 1, 1]], [], [["message", 1, 1], ["episode", 1, 1]],
     [["message", -1, 0]], [["message", 1, 2 ** 63]], [["message", 1]],
-    [[["message"], 1, 1]], {"message": [1, 1]}, 5])
+    [[["message"], 1, 1]], {"message": [1, 1]}, 5, [["moment", 1, 1]],
+    [["message", 1, 1], ["moment", 1, 1]]])
 def test_a_forged_cursor_is_an_invalid_argument(memory, held):
     """Its digest is no secret, so what it holds is checked as well."""
     record(memory, "harbour")
-    written = json.dumps(held, separators=(",", ":"))
-    digest = cursors._digest(["harbour", ["message"], None, None], written)
-    forged = base64.urlsafe_b64encode(digest + written.encode()).decode()
     with pytest.raises(Failure) as failure:
-        memory.search_text("harbour", cursor=forged)
+        memory.search_text("harbour", ["message"],
+                           cursor=_forged(held, ["message"]))
     assert failure.value.kind == "invalid_argument"
 
 

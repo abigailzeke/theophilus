@@ -106,8 +106,8 @@ def looked_at(path: Path, key: str,
 
     Another process may open the file meanwhile, or close it, and the look
     may then have met half of a change, or the file without the log it had.
-    What it found, or how it failed, is therefore taken only when the file
-    was still the same after it, and else it is looked at again."""
+    What it found, or how it failed, is therefore taken only when the
+    file was still the same after it, and else it is looked at again."""
     until = time.monotonic() + BUSY_TIMEOUT
     while True:
         before = _state(path)

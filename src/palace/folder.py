@@ -1,6 +1,8 @@
 """The folder that PALACE_DIR names, where the service keeps everything:
 
   memory.db       the memory
+  memory.before-upgrade.db
+                  the memory as it was before its schema was last upgraded
   log.jsonl       the service's log
   lock            the file that serve locks
   settings.json   the settings

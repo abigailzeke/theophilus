@@ -1,0 +1,122 @@
+"""The second form of a text, for the scripts that are written without
+spaces between words.
+
+The first index takes a run of letters for one word, so that in such a
+script it finds a sentence and none of its words. The second index holds
+each word of a text, as ports.words has it, in which there is a character of
+these scripts, and gives each such character as a token of its own and every
+other stretch of the word as one. A search word is looked for as its own
+tokens, side by side. A divider, which is a token that is in no text, stands
+after each word and for the punctuation between two such characters, so that
+nothing is found across either.
+
+Both forms are in Unicode's composed form, so that kana typed with a voicing
+mark of its own is found by the kana that has it. A joiner and a variation
+selector, which say only how a character is drawn, are left out."""
+
+import re
+import unicodedata
+from collections.abc import Iterator
+
+from palace.ports.words import INSIDE, JOINERS, is_mark, words_in
+
+# Han, Hiragana, Katakana, Bopomofo and Yi, and the scripts of Unicode's
+# line-breaking class SA, by the blocks they are in: the first and the last
+# code point of each. What is neither a letter, a digit nor a mark there is
+# in no word. Korean is written with spaces, and is not among them.
+SCRIPTS = (
+    (0x0E00, 0x0E7F, "Thai"),
+    (0x0E80, 0x0EFF, "Lao"),
+    (0x1000, 0x109F, "Myanmar"),
+    (0x1780, 0x17FF, "Khmer"),
+    (0x1950, 0x197F, "Tai Le"),
+    (0x1980, 0x19DF, "New Tai Lue"),
+    (0x1A20, 0x1AAF, "Tai Tham"),
+    (0x3005, 0x303C, "Han, its iteration mark, its zero and its numerals"),
+    (0x3040, 0x309F, "Hiragana"),
+    (0x30A0, 0x30FF, "Katakana"),
+    (0x3100, 0x312F, "Bopomofo"),
+    (0x31A0, 0x31BF, "Bopomofo, extended"),
+    (0x31F0, 0x31FF, "Katakana, phonetic extensions"),
+    (0x3400, 0x4DBF, "Han, extension A"),
+    (0x4E00, 0x9FFF, "Han"),
+    (0xA000, 0xA4CF, "Yi"),
+    (0xA9E0, 0xA9FF, "Myanmar, extended B"),
+    (0xAA60, 0xAA7F, "Myanmar, extended A"),
+    (0xAA80, 0xAADF, "Tai Viet"),
+    (0xF900, 0xFAFF, "Han, compatibility ideographs"),
+    (0xFF66, 0xFF9F, "Katakana, halfwidth"),
+    (0x116D0, 0x116FF, "Myanmar, extended C"),
+    (0x11700, 0x1174F, "Ahom"),
+    (0x1AFF0, 0x1B16F, "Kana, extended and supplement"),
+    (0x20000, 0x3FFFF, "Han, the supplementary planes"),
+)
+
+# Marks are tokens here, as letters and digits are, since in Thai and its
+# like they are vowels and tones. SQLite's own choice drops them.
+TOKENIZE = ("tokenize = \"porter unicode61 remove_diacritics 2 "
+            "categories 'L* N* Co M*'\"")
+
+# A character for private use, which is a token and is in no word.
+_DIVIDER = "\ue000"
+
+_OWN = "".join(f"{chr(first)}-{chr(last)}" for first, last, _ in SCRIPTS)
+_UNSEEN = f"{JOINERS}\ufe00-\ufe0f\U000e0100-\U000e01ef"
+
+_SPACELESS = re.compile(f"[{_OWN}]")
+_TOKEN = re.compile(f"[{_OWN}]|[^{_OWN}{_UNSEEN}]+")
+
+
+def written_without_spaces(text: str) -> bool:
+    """Whether a character of these scripts is in the text."""
+    return _SPACELESS.search(text) is not None
+
+
+def indexed(text: str) -> str:
+    """What the second index holds of a text: its tokens, with a space after
+    each but the last."""
+    return " ".join(f"{looked_for(word)} {_DIVIDER}"
+                    for _, word in _held(text))
+
+
+def looked_for(word: str) -> str:
+    """The tokens of a word, in whatever script it is written, with a space
+    between them."""
+    return " ".join(each.strip(INSIDE) or _DIVIDER
+                    for each in _TOKEN.findall(_composed(word)))
+
+
+def spans(text: str) -> Iterator[tuple[int, int]]:
+    """Where what each token of indexed stands for begins and ends in the
+    text."""
+    for start, word in _held(text):
+        places = _places(word)
+        for found in _TOKEN.finditer(_composed(word)):
+            yield (start + places[found.start()][0],
+                   start + places[found.end() - 1][1])
+        yield start + len(word), start + len(word)
+
+
+def _held(text: str) -> Iterator[tuple[int, str]]:
+    """The words of a text that the second index holds, each with where it
+    begins."""
+    if written_without_spaces(text):
+        for start, word in words_in(text):
+            if written_without_spaces(word):
+                yield start, word
+
+
+def _composed(word: str) -> str:
+    return unicodedata.normalize("NFC", word)
+
+
+def _places(word: str) -> list[tuple[int, int]]:
+    """For each character of the composed form of a word, where the one it
+    is made of begins in the word, and where the marks after that end, with
+    which alone it is composed."""
+    places, start = [], 0
+    for end in range(1, len(word) + 1):
+        if end == len(word) or not is_mark(word[end]):
+            places += [(start, end)] * len(_composed(word[start:end]))
+            start = end
+    return places

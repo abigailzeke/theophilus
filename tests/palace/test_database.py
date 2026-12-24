@@ -519,6 +519,34 @@ def test_the_index_is_written_in_the_transaction_of_its_row(memory,
         "VALUES ('integrity-check', 1)")
 
 
+TOKYO = "\u6771\u4eac"
+
+
+def _indexed(connection):
+    """The rows that each index holds, by its own count of them."""
+    return {name: [number for number, in connection.execute(
+        f"SELECT id FROM {name}_docsize ORDER BY id")] for name in (
+        "messages_text", "messages_characters", "moments_text",
+        "moments_characters")}
+
+
+def test_no_row_is_written_that_only_one_index_would_hold(tmp_path):
+    """The second form is made by a function of the adapter's. Whoever
+    opens the file without it can write neither a message nor a moment."""
+    _made(tmp_path, "The harbour")
+    connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
+    for write in (lambda: connection.execute(ROW.format(
+            ", ".join(GOOD.values()))),
+            lambda: _version(connection, "moment_versions")):
+        with pytest.raises(driver.Error, match="by_character"):
+            write()
+    assert _indexed(connection) == {
+        "messages_text": [1], "messages_characters": [1],
+        "moments_text": [], "moments_characters": []}
+    assert _numbers(connection, "moment_versions") == []
+    connection.close()
+
+
 def test_a_copy_put_back_opens_with_its_key(tmp_path):
     """What the user does with an older memory: the file alone is enough."""
     _made(tmp_path, "The harbour")

@@ -16,7 +16,7 @@ from palace.core.memory import Memory
 from palace.outbound import sqlite
 from palace.outbound.sqlite import SqliteDatabase, driver, schema
 from palace.ports.db import StorageUnavailable
-from support import MEMORY_KEY, record, said
+from support import MEMORY_KEY, said
 
 # Version 1's statements, as they stood in the release that made them. They
 # are copied here, and not read from the code, so that nothing the code
@@ -107,7 +107,9 @@ def _keeps_every_message(folder):
         read = memory.read_message(f"message:{number}")["message"]
         assert (read["text"], read["time"]) == (
             text, "2026-12-07T18:15:00.000+08:00")
-    for words, number in (("HARBOURS", 1), ("walk cafe", 2)):
+    # As before, and by character.
+    for words, number in (("HARBOURS", 1), ("walk cafe", 2),
+                          ("\u6771\u4eac", 3), ("\u99c5", 3)):
         [row] = memory.search_text(words)["rows"]
         assert row["id"] == f"message:{number}"
     assert memory.record_message(**said("k1", TEXTS[0]))["created"] is False

@@ -163,12 +163,26 @@ class Unit(Protocol):
                         before: datetime | None = None) -> list[Message]:
         """The messages that hold any of the words, the best match by BM25
         first and the newest first among equals, of those numbered up to
-        newest. Skips the first skip of them, and gives at most `most`.
+        newest. Skips the first skip of them, and gives at most `most`. What
+        a word is, ports.words says, and in a script written without spaces
+        one is found inside another.
 
         since and before bound each message's own local time, and are given
         without an offset: a message is at or after the one, and before the
         other. A word may hold punctuation, and its parts are then found
         side by side."""
+        ...
+
+    def newest_moment(self) -> int:
+        """The number of the newest moment, or 0 when there is none."""
+        ...
+
+    def search_moments(self, words: Sequence[str], *, newest: int,
+                       skip: int, most: int,
+                       since: datetime | None = None,
+                       before: datetime | None = None) -> list[Moment]:
+        """The moments whose current version holds any of the words, as
+        search_messages has it, each by the time it was kept."""
         ...
 
     def add_moment(self, number: int, version: int, moment: NewMoment,
@@ -183,8 +197,10 @@ class Unit(Protocol):
         numbers. The core lets there be only so many."""
         ...
 
-    def moment(self, number: int, version: int) -> Moment | None:
-        """That version of a moment."""
+    def moment(self, number: int,
+               version: int | None = None) -> Moment | None:
+        """That version of a moment, or its current one. None when there is
+        none."""
         ...
 
     def moment_versions(self, number: int, *, newest: int, skip: int,

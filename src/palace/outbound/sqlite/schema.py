@@ -1,5 +1,5 @@
 """The schema of memory.db: its tables, the rules the schema itself holds,
-and its full-text index, from each version to the next.
+and its full-text indexes, from each version to the next.
 
 The file is marked as this service's by its application_id, and its
 user_version is the schema's version. STEPS has for each version the
@@ -42,10 +42,21 @@ A moment's version has what and note, the agent's words; kept_at and
 kept_offset, when they were kept; and last_message, the newest message then.
 A version of the instructions has text, the whole of them, and edits, the
 JSON list of {"find", "replace"} that made it, empty for one that was
-restored."""
+restored. moments is a view of the current version of each moment.
+
+Every kind of record that is searched, messages and moments, is a table or a
+view with id, time and utc_offset, and has two full-text indexes, each named
+for it and each without a copy of the text: _text holds the text as it is,
+and _characters the form characters.py gives it, for the scripts written
+without spaces. A trigger writes both in the transaction of the row. The
+second form is made by by_character, a function that the adapter gives each
+of its connections: without it no row is written at all, so that none is in
+one index and not in the other. Of a moment, what and note are its text, on
+two lines, and its new version takes the place of the one before in both."""
 
 from collections.abc import Callable
 
+from palace.outbound.sqlite import characters
 from palace.outbound.sqlite.driver import Connection
 from palace.ports.db import (
     OTHER_PROGRAM,
@@ -59,6 +70,10 @@ APPLICATION_ID = 0x50414C43
 # English stemming over words in Unicode, with accents dropped. An index and
 # whatever is compared with it are made with the same one.
 TOKENIZE = "tokenize = 'porter unicode61 remove_diacritics 2'"
+
+# An index that keeps no text and lets a row be replaced. A row is taken out
+# by its number alone, whatever its text would be made into by then.
+_ALONE = "content = '', contentless_delete = 1"
 
 _VERSION_1 = (
     """CREATE TABLE messages (
@@ -122,6 +137,22 @@ _VERSION_2 = (
         SELECT coalesce(max(version), 0) + 1 FROM moment_versions
         WHERE moment = NEW.moment)
     BEGIN SELECT RAISE(ABORT, 'a version is one more than the last'); END""",
+    """CREATE VIEW moments AS
+    SELECT moment AS id, version, what, note, kept_at AS time,
+        kept_offset AS utc_offset, last_message
+    FROM moment_versions
+    WHERE version = (SELECT max(version) FROM moment_versions AS every
+        WHERE every.moment = moment_versions.moment)""",
+    f"""CREATE VIRTUAL TABLE moments_text USING fts5 (
+        text, {_ALONE}, {TOKENIZE})""",
+    f"""CREATE VIRTUAL TABLE moments_characters USING fts5 (
+        text, {_ALONE}, {characters.TOKENIZE})""",
+    """CREATE TRIGGER moments_indexed AFTER INSERT ON moment_versions BEGIN
+        REPLACE INTO moments_text (rowid, text)
+            VALUES (NEW.moment, NEW.what || char(10) || NEW.note);
+        REPLACE INTO moments_characters (rowid, text) VALUES (NEW.moment,
+            by_character(NEW.what || char(10) || NEW.note));
+    END""",
     """CREATE TABLE instructions_versions (
         version INTEGER PRIMARY KEY,
         made_at TEXT NOT NULL CHECK (
@@ -147,6 +178,13 @@ _VERSION_2 = (
     WHEN NEW.version IS NOT (
         SELECT coalesce(max(version), 0) + 1 FROM instructions_versions)
     BEGIN SELECT RAISE(ABORT, 'a version is one more than the last'); END""",
+    f"""CREATE VIRTUAL TABLE messages_characters USING fts5 (
+        text, {_ALONE}, {characters.TOKENIZE})""",
+    """INSERT INTO messages_characters (rowid, text)
+        SELECT id, by_character(text) FROM messages""",
+    """CREATE TRIGGER messages_indexed_by_character AFTER INSERT ON messages
+    BEGIN INSERT INTO messages_characters (rowid, text)
+        VALUES (NEW.id, by_character(NEW.text)); END""",
 )
 
 STEPS = (_VERSION_1, _VERSION_2)

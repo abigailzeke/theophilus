@@ -12,6 +12,7 @@ same key. One copy is kept, until the next upgrade replaces it."""
 import errno
 import json
 import os
+import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
@@ -19,13 +20,12 @@ from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from palace.outbound.sqlite import driver, schema, search
+from palace.outbound.sqlite import characters, driver, schema, search
 from palace.outbound.sqlite.turns import Turns
 from palace.ports.db import (
     DISK_FULL,
     NO_ACCESS,
     OPENING,
-    OTHER_VERSION,
     STOPPING,
     Attachment,
     Database,
@@ -50,15 +50,11 @@ _COLUMNS = ("messages.id, messages.key, messages.time, messages.utc_offset, "
             "messages.sender, messages.name, messages.text, "
             "messages.attachments")
 
-_MOMENT = ("moment, version, what, note, kept_at, kept_offset, last_message")
+_MOMENT = "what, note, kept_at, kept_offset, last_message, moment, version"
+_CURRENT_MOMENT = "what, note, time, utc_offset, last_message, id, version"
 
-# The versions that are their moments' current ones.
-_CURRENT = ("version = (SELECT max(version) FROM moment_versions AS every "
-            "WHERE every.moment = moment_versions.moment)")
-
-# What a message's own clock showed, in the form _local gives.
-_LOCAL = ("strftime('%Y-%m-%dT%H:%M:%f', messages.time, "
-          "messages.utc_offset || ' minutes')")
+# What a record's own clock showed, in the form _local gives.
+_LOCAL = "strftime('%Y-%m-%dT%H:%M:%f', time, utc_offset || ' minutes')"
 
 
 class SqliteDatabase(Database):
@@ -79,12 +75,6 @@ class SqliteDatabase(Database):
         every unit then does too, with the file left as it was. It can then
         be opened again."""
         self._open(self._brought_up)
-
-    def open_as_it_is(self) -> None:
-        """Open the file as open does, but only one that is there and is of
-        this release's version, so that nothing is made and nothing
-        upgraded."""
-        self._open(self._as_it_is)
 
     def _open(self, opened: Callable[[], driver.Connection]) -> None:
         try:
@@ -154,20 +144,6 @@ class SqliteDatabase(Database):
         return self._connected(key, lambda connection: schema.upgrade(
             connection, lambda: self._keep_copy(key)))
 
-    def _as_it_is(self) -> driver.Connection:
-        if not self._path.exists():
-            raise StorageUnavailable(NO_ACCESS, "its file is not there")
-        key = self._key()
-
-        def of_this_version(connection: driver.Connection) -> None:
-            if schema.version_of(connection) != schema.VERSION:
-                raise StorageUnavailable(
-                    OTHER_VERSION, "its file is of an earlier version, which "
-                                   "the service upgrades as it starts")
-
-        driver.looked_at(self._path, key, of_this_version)
-        return self._connected(key, of_this_version)
-
     def _connected(self, key: str, ready: Callable[[driver.Connection], None]
                    ) -> driver.Connection:
         """A connection to the file, once ready has been given it."""
@@ -226,23 +202,19 @@ class SqliteUnit(Unit):
                         skip: int, most: int,
                         since: datetime | None = None,
                         before: datetime | None = None) -> list[Message]:
-        # The rows are ranked by their numbers alone, and only those given
-        # are read whole.
-        rows = self._execute(
-            f"""SELECT {_COLUMNS} FROM (
-                SELECT messages.id AS found, bm25(messages_text) AS score
-                FROM messages_text
-                JOIN messages ON messages.id = messages_text.rowid
-                WHERE messages_text MATCH :words AND messages.id <= :newest
-                    AND (:since IS NULL OR {_LOCAL} >= :since)
-                    AND (:before IS NULL OR {_LOCAL} < :before)
-                ORDER BY score, found DESC LIMIT :most OFFSET :skip)
-            JOIN messages ON messages.id = found
-            ORDER BY score, found DESC""",
-            {"words": search.expression(words), "newest": newest,
-             "skip": skip, "most": most, "since": _local(since),
-             "before": _local(before)}).fetchall()
-        return [_read(row) for row in rows]
+        return [self._message("id = ?", number) for number in self._found(
+            "messages", words, newest, skip, most, since, before)]
+
+    def newest_moment(self) -> int:
+        return self._execute(
+            "SELECT coalesce(max(id), 0) FROM moments").fetchone()[0]
+
+    def search_moments(self, words: Sequence[str], *, newest: int,
+                       skip: int, most: int,
+                       since: datetime | None = None,
+                       before: datetime | None = None) -> list[Moment]:
+        return [self.moment(number) for number in self._found(
+            "moments", words, newest, skip, most, since, before)]
 
     def add_moment(self, number: int, version: int, moment: NewMoment,
                    making: Making) -> None:
@@ -256,17 +228,24 @@ class SqliteUnit(Unit):
              moment.last_message))
 
     def moments(self) -> list[Moment]:
-        return self._moments(f"{_CURRENT} ORDER BY moment")
+        return self._moments(f"SELECT {_CURRENT_MOMENT} FROM moments "
+                             f"ORDER BY id")
 
-    def moment(self, number: int, version: int) -> Moment | None:
-        found = self._moments("moment = ? AND version = ?", number, version)
+    def moment(self, number: int,
+               version: int | None = None) -> Moment | None:
+        found = self._moments(
+            f"SELECT {_CURRENT_MOMENT} FROM moments WHERE id = ?", number
+        ) if version is None else self._moments(
+            f"SELECT {_MOMENT} FROM moment_versions "
+            f"WHERE moment = ? AND version = ?", number, version)
         return found[0] if found else None
 
     def moment_versions(self, number: int, *, newest: int, skip: int,
                         most: int) -> list[Moment]:
         return self._moments(
-            "moment = ? AND version <= ? ORDER BY version DESC "
-            "LIMIT ? OFFSET ?", number, newest, most, skip)
+            f"SELECT {_MOMENT} FROM moment_versions WHERE moment = ? AND "
+            f"version <= ? ORDER BY version DESC LIMIT ? OFFSET ?", number,
+            newest, most, skip)
 
     def add_instructions(self, version: int, text: str,
                          edits: Sequence[Edit], making: Making) -> None:
@@ -290,13 +269,30 @@ class SqliteUnit(Unit):
         return Instructions(number, text, tuple(
             Edit(**each) for each in json.loads(edits)), source)
 
-    def _moments(self, where: str, *values: int) -> list[Moment]:
-        rows = self._execute(f"SELECT {_MOMENT} FROM moment_versions "
-                             f"WHERE {where}", values).fetchall()
-        return [Moment(what, note, _time(kept_at, offset), last, number,
-                       version)
-                for number, version, what, note, kept_at, offset, last
-                in rows]
+    def _found(self, table: str, words: Sequence[str], newest: int,
+               skip: int, most: int, since: datetime | None,
+               before: datetime | None) -> list[int]:
+        """The numbers of the records of a table that a search finds, by
+        both of its indexes. What stands after the last place asked for in
+        an index stands after it in the ranking of the two."""
+        ranked = [[number for number, in self._execute(
+            f"""SELECT id FROM {index} JOIN {table} ON id = {index}.rowid
+            WHERE {index} MATCH :words AND id <= :newest
+                AND (:since IS NULL OR {_LOCAL} >= :since)
+                AND (:before IS NULL OR {_LOCAL} < :before)
+            ORDER BY bm25({index}), id DESC LIMIT :last""",
+            {"words": expression, "newest": newest,
+             "last": min(skip + most, sys.maxsize), "since": _local(since),
+             "before": _local(before)})]
+            for index, expression in zip(
+                (f"{table}_text", f"{table}_characters"),
+                search.expressions(words), strict=True)]
+        return search.merged(*ranked)[skip:skip + most]
+
+    def _moments(self, statement: str, *values: int) -> list[Moment]:
+        return [Moment(what, note, _time(time, offset), last, number, version)
+                for what, note, time, offset, last, number, version
+                in self._execute(statement, values)]
 
     def _message(self, where: str, value: str | int) -> Message | None:
         row = self._execute(f"SELECT {_COLUMNS} FROM messages WHERE {where}",
@@ -363,5 +359,8 @@ def _configure(connection: driver.Connection) -> None:
     connection.execute("PRAGMA checkpoint_fullfsync = ON")
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA recursive_triggers = ON")
+    # The schema's triggers call it, in the transaction of each row.
+    connection.create_function("by_character", 1, characters.indexed,
+                               deterministic=True)
     # Nothing is sorted in a plain file on disk.
     connection.execute("PRAGMA temp_store = MEMORY")
