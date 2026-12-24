@@ -332,6 +332,15 @@ def test_a_word_is_found_inside_a_sentence_without_spaces(memory, text,
     ("\u095b\u093f\u0901\u0926\u0917\u0940",
      "\u091c\u093f\u0902\u0926\u0917\u0940"),
     ("\u0929\u0940", "\u0928\u0940"), ("\u0928\u093c\u0940", "\u0928\u0940"),
+    # The sign for a nasal of each row: Hindi, long, a number, five, a bell,
+    # and Hindi with the choice of how it is drawn.
+    ("\u0939\u093f\u0928\u094d\u0926\u0940", "\u0939\u093f\u0902\u0926\u0940"),
+    ("\u0932\u092e\u094d\u092c\u093e", "\u0932\u0902\u092c\u093e"),
+    ("\u0905\u0919\u094d\u0915", "\u0905\u0902\u0915"),
+    ("\u092a\u091e\u094d\u091a", "\u092a\u0902\u091a"),
+    ("\u0918\u0923\u094d\u091f\u093e", "\u0918\u0902\u091f\u093e"),
+    ("\u0939\u093f\u0928\u094d\u200c\u0926\u0940",
+     "\u0939\u093f\u0902\u0926\u0940"),
     # So in Bengali, in Punjabi and in Gujarati.
     ("\u09ac\u09a1\u09bc", "\u09ac\u09a1"), ("\u09ac\u09dc", "\u09ac\u09a1"),
     ("\u0a38\u0a3f\u0a70\u0a18", "\u0a38\u0a3f\u0a02\u0a18"),
@@ -391,6 +400,10 @@ def test_what_is_left_as_it_is_is_what_unicode_says():
     ("\uff76\uff9e\uff6f\uff7a\uff73", "\u30ac\u30c3\u30b3\u30a6"),
     ("\uff12\uff10\uff12\uff16", "2026"),
     ("\u304b\u3099\u3063\u3053\u3046", "\u304c\u3063\u3053\u3046"),
+    ("\u0939\u093f\u0928\u094d\u0926\u0940",
+     "\u0939\u093f\u0902\u0926\u0940"),
+    ("\u0939\u093f\u0928\u094d\u200c\u0926\u0940",
+     "\u0939\u093f\u0902\u0926\u0940"),
     ("\u091c\u093c\u0940", "\u091c\u0940"),
     ("\u091c\u0940\u0901", "\u095b\u0940\u0902")])
 def test_the_part_given_is_of_the_text_as_it_was_recorded(memory, database,
@@ -600,6 +613,21 @@ def test_so_it_is_in_each_script_that_has_marks(memory, script):
     record(memory, one, other)
     for word in (one, other):
         assert _texts(memory.search_text(word)) == [word]
+
+
+@pytest.mark.parametrize("word, other", [
+    # A birth, and food: before one of another row, and before a nasal.
+    ("\u091c\u0928\u094d\u092e", "\u091c\u0902\u092e"),
+    ("\u0905\u0928\u094d\u0928", "\u0905\u0902\u0928"),
+    # Good sense and consent, and a nasal that has its vowel.
+    ("\u0938\u0928\u094d\u092e\u0924\u093f",
+     "\u0938\u092e\u094d\u092e\u0924\u093f"),
+    ("\u0938\u0928\u0926", "\u0938\u0902\u0926")])
+def test_the_sign_of_a_nasal_stands_for_one_of_the_same_row_alone(
+        memory, word, other):
+    record(memory, word, other)
+    for each in (word, other):
+        assert _texts(memory.search_text(each)) == [each]
 
 
 def test_a_word_with_marks_for_vowels_is_found_whole(memory, database):

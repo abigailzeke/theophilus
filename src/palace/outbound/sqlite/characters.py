@@ -16,7 +16,9 @@ It does so with the scripts of India and their like, which are written with
 spaces. The second index holds a word of those too, whole, as one token. But
 the dot below a letter is often left out, and either of two signs is written
 for a nasal, in one and the same word. Neither tells two words apart, as no
-accent does in the first index.
+accent does in the first index. In Devanagari, Hindi's script, the sign also
+stands for a nasal consonant that has lost its vowel, before a consonant of
+its own row, and the two are one spelling.
 
 One word may be written in several forms: its letters and digits of full
 width or of half, a letter with its mark typed apart or in one, and with
@@ -100,6 +102,15 @@ _ACCENTS = str.maketrans(
      for code in range(first, last + 1)
      if unicodedata.combining(chr(code)) == _NUKTA})
 
+# Devanagari's consonants stand in rows of five, of which the last is the
+# nasal: each such nasal, with the mark that takes its vowel, before one of
+# the four others of its row.
+_NASAL_OF_ROW = re.compile("|".join(
+    f"{nasal}\u094d(?=[{row}])" for nasal, row in (
+        ("\u0919", "\u0915-\u0918"), ("\u091e", "\u091a-\u091d"),
+        ("\u0923", "\u091f-\u0922"), ("\u0928", "\u0924-\u0927"),
+        ("\u092e", "\u092a-\u092d"))))
+
 # Marks are tokens here, as letters and digits are, since in Thai and its
 # like they are vowels and tones. SQLite's own choice drops them.
 TOKENIZE = ("tokenize = \"porter unicode61 remove_diacritics 2 "
@@ -148,8 +159,10 @@ def served(text: str) -> bool:
 
 def plain(word: str) -> str:
     """The plain form of a word: Unicode's NFKC of what it shows, but for a
-    fraction and a superscript, and without the accents of these scripts."""
-    return unicodedata.normalize("NFC", word.translate(_FORMS))
+    fraction and a superscript, without the accents of these scripts, and
+    with the one sign for a nasal of either spelling."""
+    return _NASAL_OF_ROW.sub(_NASALS[0][0], unicodedata.normalize(
+        "NFC", word.translate(_FORMS)))
 
 
 def indexed(text: str) -> str:
@@ -202,16 +215,17 @@ def _places(word: str) -> list[tuple[int, int]]:
     alone it is composed."""
     places, start = [], 0
     for end in range(1, len(word) + 1):
-        if end == len(word) or not _goes_on(word[end]):
+        if end == len(word) or not _goes_on(word[start:end], word[end]):
             places += [(start, end)] * len(plain(word[start:end]))
             start = end
     return places
 
 
-def _goes_on(character: str) -> bool:
-    """Whether a character may be composed with the one before it, or shows
+def _goes_on(before: str, character: str) -> bool:
+    """Whether a character may be composed with those before it, or shows
     nothing: a mark, one that stands for a mark, as the voicing marks of
-    half width do, or the vowel or the last consonant of a Korean
-    syllable."""
-    first = plain(character)[:1] or character
-    return is_mark(first) or "\u1160" <= first <= "\u11ff"
+    half width do, or one that has another form after them than by itself,
+    as the vowel of a Korean syllable has."""
+    form = plain(character)
+    return is_mark(form[:1] or character) or \
+        plain(before + character) != plain(before) + form

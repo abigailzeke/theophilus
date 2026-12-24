@@ -244,7 +244,9 @@ def test_the_statements_of_a_version_are_never_edited():
     ("\u1781\u17d2\u200b\u1798", "\u1781 \u17d2 \u1798 |"),
     ("har\xadbour", "harbour |"), ("a \u0926\u093f\u0928",
                                    "\u0926\u093f\u0928 |"),
-    ("\u092e\u093e\u0901 \u095b\u0940", "\u092e\u093e\u0902 | \u091c\u0940 |")])
+    ("\u092e\u093e\u0901 \u095b\u0940", "\u092e\u093e\u0902 | \u091c\u0940 |"),
+    ("\u0939\u093f\u0928\u094d\u0926\u0940",
+     "\u0939\u093f\u0902\u0926\u0940 |")])
 def test_nor_is_what_by_character_makes_of_a_text(first, text, form):
     """The index of every message that is there was filled with it, so that
     a change of it is a step that fills the index again."""
