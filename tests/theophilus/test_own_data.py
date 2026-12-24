@@ -27,6 +27,7 @@ from theophilus.own_data import (
 )
 from theophilus.panel_blocks import Fitted, NotFilled, fitted
 from theophilus.panel_definitions import OWN, shipped
+from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.memory import MemoryUnavailable, Parties
 from theophilus.ports.provider import Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
@@ -322,15 +323,18 @@ def test_with_no_next_update_known_the_memory_has_no_second_line(own):
         {"kind": "status", "tone": "waiting", "text": "Not updated yet"}]
 
 
-@pytest.mark.parametrize("error", [MemoryUnavailable, MemoryKeyUnavailable])
-def test_a_memory_that_is_unavailable_is_said_by_a_word(error):
+@pytest.mark.parametrize("error, word", [
+    (MemoryUnavailable, "memory_unavailable"),
+    (MemoryKeyUnavailable, "memory_unavailable"),
+    (ConversationUnavailable, "conversation_unavailable")])
+def test_a_memory_or_a_record_that_is_unavailable_is_said_by_a_word(
+        error, word):
     def broken():
         raise error("palace.db at /a/secret/place")
     own = alone(update=broken)
     with pytest.raises(NotFilled) as raised:
         own.read("memory")
-    assert (raised.value.reason, str(raised.value)) == \
-        ("memory_unavailable", "memory_unavailable")
+    assert (raised.value.reason, str(raised.value)) == (word, word)
     assert own.read("queue") and own.read("usage") and own.read("files")
 
 

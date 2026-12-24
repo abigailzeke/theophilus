@@ -11,7 +11,7 @@ import importlib
 import inspect
 import pkgutil
 import types
-from typing import Protocol, runtime_checkable
+from typing import Generic, Protocol, runtime_checkable
 
 import pytest
 
@@ -25,25 +25,36 @@ from theophilus.user_settings import UserSettings
 def interfaces(modules=None):
     """Every Protocol defined in a module of theophilus.ports, whether it
     is runtime-checkable or not, the Log port aside, by its module's name;
-    or in the modules given."""
+    or in the modules given. One that another of its module extends is
+    found with that other, which has its members; and a second that none
+    extends is found by the module's name and its own."""
     if modules is None:
         modules = [importlib.import_module(f"theophilus.ports.{module.name}")
                    for module in pkgutil.iter_modules(
                        theophilus.ports.__path__)]
     found = {}
     for loaded in modules:
-        for _, value in vars(loaded).items():
-            if inspect.isclass(value) and value.__module__ == \
-                    loaded.__name__ and getattr(value, "_is_protocol", False) \
-                    and value is not Log:
-                found[loaded.__name__.rpartition(".")[2]] = value
+        declared = [value for value in vars(loaded).values()
+                    if inspect.isclass(value) and
+                    value.__module__ == loaded.__name__ and
+                    getattr(value, "_is_protocol", False) and
+                    value is not Log]
+        for value in declared:
+            if any(value in other.__mro__[1:] for other in declared):
+                continue
+            name = loaded.__name__.rpartition(".")[2]
+            found[f"{name}.{value.__name__}" if name in found
+                  else name] = value
     return found
 
 
 def members(interface):
-    """The public members of an interface or a class."""
-    return sorted(name for name, value in vars(interface).items()
-                  if callable(value) and not name.startswith("_"))
+    """The public members of an interface or a class, with those it takes
+    from what it extends."""
+    return sorted({name for base in interface.__mro__
+                   if base not in (object, Protocol, Generic)
+                   for name, value in vars(base).items()
+                   if callable(value) and not name.startswith("_")})
 
 
 def unrecorded(given, tables):
@@ -82,6 +93,25 @@ def test_a_port_declared_without_runtime_checkable_is_found_too():
     found = interfaces([notifier])
     assert found == {"notifier": Notifier}
     assert unrecorded(found, TABLES) == ["notifier: no table of describers"]
+
+
+def test_a_port_that_extends_another_is_found_with_all_its_members():
+    grown = types.ModuleType("theophilus.ports.grown")
+
+    class Reads(Protocol):
+        def read(self): ...
+
+    class Grown(Reads, Protocol):
+        def write(self): ...
+
+    class Other(Protocol):
+        def look(self): ...
+
+    for declared in (Reads, Grown, Other):
+        declared.__module__ = grown.__name__
+        setattr(grown, declared.__name__, declared)
+    assert interfaces([grown]) == {"grown": Grown, "grown.Other": Other}
+    assert members(Grown) == ["read", "write"]
 
 
 def test_every_port_and_every_member_has_its_describers():
@@ -132,15 +162,28 @@ def component(part, caller):
 CASES = [(part, member) for part, interface in sorted(ALL.items())
          for member in members(interface)]
 
+# What is recorded only when it fails: each goes with a call of the
+# memory's, or with a read of the App's, that has an entry of its own.
+SILENT = {f"conversation.{member}" for member in (
+    "add_messages", "add_waiting", "close", "count", "count_at", "filled",
+    "forget_attachment", "holds", "save_update", "unfinished", "waiting")}
+
+
+def test_what_is_silent_is_a_member_of_its_port():
+    assert SILENT <= {f"{part}.{member}" for part, member in CASES}
+
 
 @pytest.mark.parametrize("part, member", CASES,
                          ids=[f"{part}.{member}" for part, member in CASES])
-def test_a_call_through_a_proxy_records_exactly_one_entry(fake_log, part,
-                                                          member):
+def test_a_call_through_a_proxy_records_exactly_one_entry_or_none_if_silent(
+        fake_log, part, member):
     spy = Spy()
     proxy = Recorded(spy, "chat_turn", Recorder(fake_log), TABLES[part])
     getattr(proxy, member)("one", 2)
     assert spy.calls == [member]
+    if f"{part}.{member}" in SILENT:
+        assert fake_log.entries == []
+        return
     assert [(entry.component, entry.name, entry.outcome)
             for entry in fake_log.entries] == \
         [(component(part, "chat_turn"), f"{part}.{member}", "ok")]
@@ -150,6 +193,19 @@ def test_a_call_through_a_proxy_records_exactly_one_entry(fake_log, part,
 
 class Refused(Exception):
     pass
+
+
+def test_a_proxy_of_failures_alone_records_no_call_that_succeeds(fake_log):
+    given = dict(caller="memory", part="memory", failures_alone=True)
+    recorder = Recorder(fake_log)
+    recorder.proxy(Spy(), **given).consolidation_state("s-1")
+    assert fake_log.entries == []
+    with pytest.raises(Refused):
+        recorder.proxy(Spy(raising=Refused()),
+                       **given).consolidation_state("s-1")
+    [entry] = fake_log.entries
+    assert (entry.component, entry.name, entry.outcome) == \
+        ("memory", "memory.consolidation_state", "Refused")
 
 
 @pytest.mark.parametrize("part, member", CASES,

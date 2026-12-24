@@ -54,6 +54,10 @@ export interface Messages {
   // Whether the agent's first words are being written. If so, the App
   // streams them.
   first_words: boolean
+  // Whether the conversation as it is given lacks something that was
+  // recorded, which the server adds as soon as it can. Left out by a server
+  // from before it said so.
+  behind?: boolean
   // The first page of messages before the open session, or null when there
   // is none.
   earlier: EarlierPage | null
@@ -166,7 +170,7 @@ export type NewConnection = { name: string; command: string; args: string[]; env
 
 // A refusal: HTTP status, error code and message. A refusal of the names
 // that is about one name also has `field`, "user" or "agent".
-export type Refusal = { ok: false; kind: 'refused'; status: number; error: string; message: string; field?: string }
+export type Refusal = { ok: false; kind: 'refused'; status: number; error: string; message: string; field?: string; reason?: string }
 export type Unreachable = { ok: false; kind: 'unreachable' }
 // `notice`, on reads that carry one, is the number of the last notice the
 // server had announced when the read began. The data reflects every change
@@ -175,11 +179,12 @@ export type Result<T> = { ok: true; data: T; notice?: number } | Refusal | Unrea
 
 export type Answer = 'allow' | 'always' | 'deny'
 
-// How a sent message ended.
+// How a sent message ended. One that failed or was refused for the
+// conversation also has `reason`, why in the server's word.
 export type Outcome =
   | { kind: 'reply'; text: string; contextTokens: number | null; contextWindow: number | null }
-  | { kind: 'error'; error: string; message: string }
-  | { kind: 'refused'; status: number; error: string; message: string }
+  | { kind: 'error'; error: string; message: string; reason?: string }
+  | { kind: 'refused'; status: number; error: string; message: string; reason?: string }
   | { kind: 'unreachable' }
   | { kind: 'broken' }
 
@@ -384,7 +389,13 @@ function refusal(status: number, body: unknown): Refusal {
     error: typeof shaped.error === 'string' ? shaped.error : 'unreadable',
     message: typeof shaped.message === 'string' ? shaped.message : '',
     ...(typeof shaped.field === 'string' ? { field: shaped.field } : {}),
+    ...reasonOf(shaped),
   }
+}
+
+// The reason an answer carries, where it carries one.
+function reasonOf(shaped: { reason?: unknown }): { reason?: string } {
+  return typeof shaped.reason === 'string' ? { reason: shaped.reason } : {}
 }
 
 // Sends a message and reads the reply stream: `recorded`, `text` pieces and
@@ -509,7 +520,7 @@ async function streamed(fetcher: Fetch, path: string, init: RequestInit, handler
     const result = await read<unknown>(response)
     if (result.ok) return { kind: 'refused', status: response.status, error: 'unreadable', message: '' }
     if (result.kind === 'unreachable') return { kind: 'unreachable' }
-    return { kind: 'refused', status: result.status, error: result.error, message: result.message }
+    return { kind: 'refused', status: result.status, error: result.error, message: result.message, ...reasonOf(result) }
   }
   handlers.heard?.()
   const turn = noticeOf(response)
@@ -557,6 +568,7 @@ async function streamed(fetcher: Fetch, path: string, init: RequestInit, handler
           kind: 'error',
           error: typeof shaped.error === 'string' ? shaped.error : 'failed',
           message: typeof shaped.message === 'string' ? shaped.message : '',
+          ...reasonOf(shaped),
         }
         return true
       case 'none':

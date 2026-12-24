@@ -172,6 +172,8 @@ RUN groupadd --gid 10002 theo \
 ENV THEOPHILUS_SETTINGS_DIR=/var/lib/theophilus/settings \
     THEOPHILUS_MEMORY_DIR=/var/lib/theophilus/memory \
     THEOPHILUS_MEMORY_KEY_FILE=/var/lib/theophilus/key/memory.key \
+    THEOPHILUS_CONVERSATION_DIR=/var/lib/theophilus/conversation \
+    THEOPHILUS_CONVERSATION_KEY_FILE=/var/lib/theophilus/key/conversation.key \
     THEOPHILUS_LOG_DIR=/var/lib/theophilus/log \
     THEOPHILUS_RUN_DIR=/var/lib/theophilus/runs \
     THEOPHILUS_WORKSPACE=/workspace \

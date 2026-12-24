@@ -125,11 +125,11 @@ Data is kept in three named volumes. Docker lists each with the project name bef
 
 | Volume | Contents |
 |---|---|
-| `theophilus-data` | Settings, grants, the agent's photo, the work queue, the latest weekly usage, the memory, its key and the log. |
+| `theophilus-data` | Settings, grants, the agent's photo, the work queue, the latest weekly usage, the memory and the conversation, each with its key, and the log. |
 | `theophilus-sign-in` | Claude Code's own files: its sign-in and the records of its runs. Theophilus stores no credentials itself. |
 | `theophilus-workspace` | The Workspace, the agent's files. The files the user sends are kept in it under `uploads/`, and those the agent makes where it writes them. |
 
-A memory deleted together with its key cannot be recovered. The memory is encrypted. The files in the Workspace are not, and neither is the work queue, which holds what the agent asks the user and what came of it.
+A memory deleted together with its key cannot be recovered. The memory and the conversation are encrypted, each under its own key. The files in the Workspace are not, and neither is the work queue, which holds what the agent asks the user and what came of it.
 
 ### Stop, update and uninstall
 
@@ -139,7 +139,7 @@ Stop the container and keep the volumes:
 docker compose -f deploy/docker/compose.yaml down
 ```
 
-To start it again, run the same command with `up -d` in place of `down`. While the container is not stopped, Docker restarts it whenever Docker starts. To update, run `git pull`, then step 2. An update keeps the volumes. From an earlier version, it upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `theophilus-data`: `memory/palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. It also does not start while `settings/settings.json`, in `theophilus-data`, holds `features`, so remove that key before going back. To uninstall, sign out and remove the container, the image and all three volumes:
+To start it again, run the same command with `up -d` in place of `down`. While the container is not stopped, Docker restarts it whenever Docker starts. To update, run `git pull`, then step 2. An update keeps the volumes. From a version that kept the conversation in the memory alone, the first start copies it into a file of its own in `theophilus-data`, `conversation/conversation.db`, and leaves the memory as it was. From an earlier version, it upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `theophilus-data`: `memory/palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. It also does not start while `settings/settings.json`, in `theophilus-data`, holds `features`, so remove that key before going back. To uninstall, sign out and remove the container, the image and all three volumes:
 
 ```sh
 docker compose -f deploy/docker/compose.yaml exec theophilus claude auth logout
@@ -148,10 +148,10 @@ docker compose -f deploy/docker/compose.yaml down --volumes --rmi local
 
 ### Limitations
 
-- The server and the agent run as the same account, `theo`. The memory database, its key, the settings and the log are within the agent's reach.
+- The server and the agent run as the same account, `theo`. The memory database, the conversation, their keys, the settings and the log are within the agent's reach.
 - The App has no authentication. The port is published on the host's loopback address only, where any local program can reach it.
-- The volumes are not backed up. Removing them deletes the memory.
-- At each start, Theophilus removes any file under `uploads/` in the Workspace that is more than 24 hours old and that no message carries.
+- The volumes are not backed up. Removing them deletes the memory and the conversation.
+- Theophilus removes a file that was uploaded and never sent once it is more than 24 hours old, at a start or as a day starts. It removes no other file under `uploads/` in the Workspace: the files that were sent stay, and are yours to remove.
 - A file is opened by its path in the Workspace. Once moved or removed, it stays in the conversation by its name and can no longer be opened.
 - Background shell commands are turned off for the agent, and a command that reaches its timeout is stopped.
 - The log is not encrypted, and keeps the path of each file the agent reads, writes or edits with Claude Code's file tools, of each file it presents, and of each file deleted from the Files view.
@@ -181,12 +181,12 @@ The agent runs as the user's own account and has that account's access to the Ma
 
 ### Data
 
-- `~/Library/Application Support/Theophilus`: `Settings`, with the work queue, `Memory`, `Key`, `Log`, `Provider` (Claude Code's own files, including its sign-in), `Program` and `Runs`.
+- `~/Library/Application Support/Theophilus`: `Settings`, with the work queue, `Memory`, `Conversation`, `Key` (the memory's key and the conversation's), `Log`, `Provider` (Claude Code's own files, including its sign-in), `Program` and `Runs`.
 - `~/Library/Logs/Theophilus/theophilus.log`: the server's output.
 - `~/Library/LaunchAgents`: `local.theophilus.plist` and `local.theophilus.awake.plist`.
 - `~/Theophilus`, or the folder chosen at install: the Workspace. The files the user sends are kept in it under `uploads/`, and those the agent makes where it writes them.
 
-A memory deleted together with its key cannot be recovered. The memory is encrypted. The files in the Workspace are not, and neither is the work queue, which holds what the agent asks the user and what came of it.
+A memory deleted together with its key cannot be recovered. The memory and the conversation are encrypted, each under its own key. The files in the Workspace are not, and neither is the work queue, which holds what the agent asks the user and what came of it.
 
 ### Stop, update and uninstall
 
@@ -197,17 +197,17 @@ launchctl bootout gui/$(id -u)/local.theophilus
 launchctl bootout gui/$(id -u)/local.theophilus.awake
 ```
 
-To start Theophilus again, or to update it from a newer copy of the repository, run the installer again. It keeps the memory, the settings and the sign-in. It leaves the Workspace and its files as they are. From an earlier version, the update upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `Memory`: `palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. It also does not start while `settings.json`, in `Settings`, holds `features`, so remove that key before going back. After an update of the Python that runs Theophilus, run the installer with `--consents`. To uninstall:
+To start Theophilus again, or to update it from a newer copy of the repository, run the installer again. It keeps the memory, the conversation, the settings and the sign-in. It leaves the Workspace and its files as they are. From a version that kept the conversation in the memory alone, the first start copies it into a file of its own, `conversation.db` in `Conversation`, and leaves the memory as it was. From an earlier version, the update upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `Memory`: `palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. It also does not start while `settings.json`, in `Settings`, holds `features`, so remove that key before going back. After an update of the Python that runs Theophilus, run the installer with `--consents`. To uninstall:
 
 ```sh
 python3 deploy/mac/remove.py
 ```
 
-It removes the program, the launch agents and `Runs`, and asks for confirmation before removing the data or signing out of Claude Code. The Workspace is never removed.
+It removes the program, the launch agents and `Runs`, and asks for confirmation before removing the data, the memory and the conversation among it, or signing out of Claude Code. The Workspace is never removed.
 
 ### Limitations
 
-- At each start, Theophilus removes any file under `uploads/` in the Workspace that is more than 24 hours old and that no message carries.
+- Theophilus removes a file that was uploaded and never sent once it is more than 24 hours old, at a start or as a day starts. It removes no other file under `uploads/` in the Workspace: the files that were sent stay, and are yours to remove.
 - A file is opened by its path in the Workspace. Once moved or removed, or when the Workspace is changed at an update, it stays in the conversation by its name and can no longer be opened.
 - Background shell commands are turned off for the agent, and a command that reaches its timeout is stopped.
 - The log is not encrypted, and keeps the path of each file the agent reads, writes or edits with Claude Code's file tools, of each file it presents, and of each file deleted from the Files view.

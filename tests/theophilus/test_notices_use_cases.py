@@ -15,7 +15,7 @@ import importlib
 import inspect
 import pkgutil
 import types
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -110,9 +110,9 @@ class Arranged:
         return memory_task(memory=self.memory, provider=self.provider,
                            notices=self.notices)
 
-    def forget(self, sweep=False):
+    def forget(self):
         return forgetting(memory=self.memory, files=self.files,
-                          clock=lambda: AT + timedelta(days=2), sweep=sweep,
+                          clock=lambda: AT + timedelta(days=2),
                           notices=self.notices)
 
 
@@ -224,10 +224,11 @@ def forgetting_scenarios():
     # An attachment no message names is in no read of the App's, so its
     # forgetting changes nothing a read returns, and announces nothing.
     old = Arranged()
-    path = old.files.put("uploads/2026-12-12/0123456789abcdef.txt", b"Hi.")
+    path = old.files.store([b"Hi."], "0123456789abcdef", "txt",
+                           date(2026, 12, 12))
     old.raw.record_attachment(Attachment("0123456789abcdef", "sent", path,
                                          "notes.txt", "text/plain", 3, AT))
-    assert old.forget(sweep=True) == 1 and old.files.removed == [path]
+    assert old.forget() == 1 and old.files.removed == [path]
     yield "an attachment forgotten, and its file removed", old.said, []
 
     none = Arranged()

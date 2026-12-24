@@ -18,12 +18,15 @@ import threading
 import pytest
 
 from theophilus.adapters.outbound.key_file import (
+    ConversationKeyFileRefused,
     KeyExists,
     KeyFileRefused,
     KeyFileSecretStore,
+    create_conversation_key,
     create_memory_key,
 )
 from theophilus.ports.secret_store import (
+    ConversationKeyUnavailable,
     MemoryKey,
     MemoryKeyUnavailable,
     SecretStore,
@@ -367,4 +370,64 @@ def test_a_new_key_opens_a_memory_and_no_second_is_made_for_it(tmp_path):
     path.unlink()
     with pytest.raises(KeyExists):
         create_memory_key(path, database=directory / DATABASE)
+    assert not path.exists()
+
+
+# The Conversation key, the second key, made, kept and refused by the
+# first one's rules.
+
+
+def conversation_refused(path):
+    try:
+        KeyFileSecretStore(path.with_name("memory.key"),
+                           path).read_conversation_key()
+    except ConversationKeyFileRefused as error:
+        assert isinstance(error, ConversationKeyUnavailable)
+        return error
+    raise AssertionError("the key was read")
+
+
+def test_the_two_keys_are_read_each_from_its_own_file(tmp_path):
+    store = KeyFileSecretStore(written(tmp_path / "memory.key", b"ab" * 32),
+                               written(tmp_path / "other.key", b"cd" * 32))
+    assert store.read_memory_key().value == "ab" * 32
+    assert store.read_conversation_key().value == "cd" * 32
+    assert "cd" * 32 not in repr(store.read_conversation_key())
+
+
+def test_a_conversation_key_that_is_missing_says_so(tmp_path):
+    assert conversation_refused(tmp_path / "conversation.key").reason == \
+        "key_missing"
+    with pytest.raises(ConversationKeyUnavailable) as raised:
+        KeyFileSecretStore(tmp_path / "memory.key").read_conversation_key()
+    assert raised.value.reason == "key_missing"
+
+
+@pytest.mark.parametrize("content", CONTENTS.values(), ids=CONTENTS.keys())
+def test_a_file_that_holds_no_conversation_key_is_refused(tmp_path, content):
+    key = secrets.token_hex(32)
+    path = written(tmp_path / "conversation.key", content(key))
+    error = conversation_refused(path)
+    assert error.reason == "key_refused" and key not in str(error)
+    assert "Conversation key" in str(error) and str(path) in str(error)
+
+
+def test_a_conversation_key_open_to_others_is_refused(tmp_path):
+    path = written(tmp_path / "conversation.key", KEY.encode(), 0o640)
+    error = conversation_refused(path)
+    assert error.reason == "key_refused" and KEY not in str(error)
+
+
+def test_a_new_conversation_key_is_its_owners_and_made_once(tmp_path):
+    path, database = tmp_path / "conversation.key", tmp_path / "record.db"
+    create_conversation_key(path, database=database)
+    assert mode(path) == 0o600
+    held = path.read_text()
+    assert re.fullmatch("[0-9a-f]{64}", held)
+    with pytest.raises(KeyExists):
+        create_conversation_key(path, database=database)
+    path.unlink()
+    database.write_bytes(b"")
+    with pytest.raises(KeyExists, match="conversation record"):
+        create_conversation_key(path, database=database)
     assert not path.exists()

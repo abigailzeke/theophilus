@@ -26,7 +26,7 @@ from theophilus.composition import Theophilus
 from theophilus.recording import recorded
 
 
-def test_the_api_server_reads_the_state_through_the_memorys_proxy(tmp_path):
+def test_the_api_server_reads_the_state_through_the_records_proxy(tmp_path):
     theophilus = Theophilus(placed(tmp_path))
     theophilus.start()
     try:
@@ -36,7 +36,7 @@ def test_the_api_server_reads_the_state_through_the_memorys_proxy(tmp_path):
         assert eventually(lambda: [
             kept for kept in theophilus.log.read(
                 level="debug", components=frozenset({"api_server"})).entries
-            if kept.entry.name == "memory.consolidation_state" and
+            if kept.entry.name == "conversation.consolidation_state" and
             kept.entry.fields == {"wrapped": False}])
     finally:
         theophilus.stop()
@@ -116,7 +116,7 @@ def test_a_page_before_is_read_by_its_cursor_through_the_proxy(tmp_path):
         assert eventually(lambda: [
             kept for kept in theophilus.log.read(
                 level="debug", components=frozenset({"api_server"})).entries
-            if kept.entry.name == "memory.read_messages" and
+            if kept.entry.name == "conversation.read_messages" and
             kept.entry.fields.get("next_page") is True])
     finally:
         theophilus.stop()

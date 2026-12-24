@@ -19,12 +19,12 @@ FIRST_WORDS_PAUSE = 60
 
 class Parts(Protocol):
     """What the runner reads, at each use: First words, the confirmed
-    names, the newest messages, the lock a message's turn holds, and a
-    monotonic clock."""
+    names, the newest messages as the memory holds them, the lock a
+    message's turn holds, and a monotonic clock."""
 
     first_words: Callable[..., Reply | None]
     names: Callable[[], Parties | None]
-    read_messages: Callable[..., tuple[Message, ...]]
+    remembered: Callable[[int], tuple[Message, ...]]
     turn: threading.Lock
     seconds: Callable[[], float]
 
@@ -40,7 +40,7 @@ class FirstWordsRunner:
 
     parts is the API server. The runner reads each of its Parts from it
     at the moment of use, never earlier, so a part replaced on the server
-    reaches the runner as it reaches every route. names and read_messages
+    reaches the runner as it reaches every route. names and remembered
     decide whether First words is due. hold keeps a reply's two context
     numbers by the conversation ID of the message it answered, and
     announce announces a notice. told returns the data of the "error"
@@ -83,7 +83,7 @@ class FirstWordsRunner:
                     parts.seconds() - self._failed_at < FIRST_WORDS_PAUSE:
                 return False
             try:
-                if parts.names() is None or parts.read_messages(1):
+                if parts.names() is None or parts.remembered(1):
                     return False
             except Exception:
                 return False

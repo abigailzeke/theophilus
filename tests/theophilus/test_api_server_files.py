@@ -88,13 +88,18 @@ class Files(World):
         return response.status, response.headers, data
 
     def stored(self):
-        """Every file under the Workspace, by its path, with its mode."""
+        """Every file under the Workspace, by its path, with its mode: once,
+        though it has a second name while it waits for its message."""
         found = {}
         for folder, _, names in os.walk(self.workspace):
+            own = {os.lstat(os.path.join(folder, name)).st_ino
+                   for name in names if not name.startswith(".")}
             for name in names:
                 path = os.path.join(folder, name)
-                found[os.path.relpath(path, self.workspace)] = \
-                    stat.S_IMODE(os.lstat(path).st_mode)
+                held = os.lstat(path)
+                if not (name.startswith(".") and held.st_ino in own):
+                    found[os.path.relpath(path, self.workspace)] = \
+                        stat.S_IMODE(held.st_mode)
         return found
 
 

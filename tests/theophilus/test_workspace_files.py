@@ -26,7 +26,6 @@ from theophilus.ports.files import (
     Files,
     Opened,
     Output,
-    Stored,
     is_id,
     is_output,
     new_id,
@@ -59,7 +58,7 @@ def test_the_adapter_and_the_fake_are_the_port():
     for made in (WorkspaceFiles("/nowhere"), FakeFiles()):
         assert isinstance(made, Files)
         for name in ("store", "resolve", "open", "sent", "remove",
-                     "uploads", "outputs", "open_output",
+                     "keep", "outputs", "open_output",
                      "remove_output", "clear_unfinished"):
             assert inspect.signature(getattr(type(made), name)) == \
                 inspect.signature(getattr(Files, name)), name
@@ -85,8 +84,13 @@ def test_a_file_is_stored_whole_under_its_day_by_its_id(files, workspace):
     assert mode(stored) == 0o600
     assert mode(workspace / UPLOADS) == 0o700
     assert mode(workspace / UPLOADS / "2026-12-12") == 0o700
-    # Nothing else is left beside it.
+    # Beside it is its temporary name alone, until a message carries it.
+    [temporary] = set(os.listdir(stored.parent)) - {stored.name}
+    assert temporary.startswith(f".{ID}.")
+    assert (stored.parent / temporary).samefile(stored)
+    assert files.keep(path) is True
     assert os.listdir(stored.parent) == [stored.name]
+    assert stored.read_bytes() == b"Walk to the end."
 
 
 def test_a_store_whose_bytes_fail_stores_nothing(files, workspace):
@@ -97,7 +101,6 @@ def test_a_store_whose_bytes_fail_stores_nothing(files, workspace):
     with pytest.raises(ValueError, match="as they came"):
         files.store(failing(), ID, "txt", DAY)
     assert os.listdir(workspace / UPLOADS / "2026-12-12") == []
-    assert files.uploads() == ()
 
 
 def test_a_store_writes_each_piece_as_it_comes(files, workspace):
@@ -118,6 +121,7 @@ def test_a_store_writes_each_piece_as_it_comes(files, workspace):
 def test_a_stored_file_never_replaces_one_that_holds_its_name(files,
                                                               workspace):
     path = files.store(iter([b"first"]), ID, "txt", DAY)
+    assert files.keep(path)
     with pytest.raises(FileExistsError):
         files.store(iter([b"second"]), ID, "txt", DAY)
     assert (workspace / path).read_bytes() == b"first"
@@ -165,7 +169,7 @@ def test_uploads_that_is_not_a_folder_of_the_workspaces_own_takes_none(
     for folder in (elsewhere, workspace / "outputs"):
         (folder / f"{ID}.txt").write_text("the agent's own")
         (folder / f".{ID}.k3j2.part").write_text("the agent's own")
-    assert files.uploads() == () and files.clear_unfinished() == 0
+    assert files.clear_unfinished() == 0
     assert files.remove(f"{UPLOADS}/{ID}.txt") is False
     assert len(os.listdir(elsewhere)) == 2 and \
         len(os.listdir(workspace / "outputs")) == 2
@@ -396,45 +400,70 @@ def test_a_link_under_uploads_is_never_removed_nor_what_it_names(
     link.symlink_to(workspace / "outputs" / "plan.md")
     assert files.remove(f"{UPLOADS}/2026-12-12/plan.md") is False
     assert link.is_symlink() and (workspace / "outputs" / "plan.md").exists()
-    assert [stored.path for stored in files.uploads()] == [path]
+    assert (workspace / path).exists()
 
 
-# Listing, and what a store cut off left.
+# A file that waits for its message, and one that waits for none.
 
 
-def test_the_files_under_uploads_are_listed_with_when_each_changed(
-        files, workspace):
-    second = files.store(iter([b"b"]), "1123456789abcdef", "png",
-                         date(2026, 12, 13))
-    first = files.store(iter([b"a"]), ID, "txt", DAY)
-    (workspace / UPLOADS / "loose.txt").write_text("put by hand")
-    (workspace / UPLOADS / "2026-12-13" / "inner").mkdir()
-    os.utime(workspace / first, (1_765_500_000, 1_765_500_000))
-    listed = files.uploads()
-    assert [stored.path for stored in listed] == [
-        first, second, f"{UPLOADS}/loose.txt"]
-    assert listed[0] == Stored(first, datetime.fromtimestamp(
-        1_765_500_000, timezone.utc))
-    assert all(stored.changed.utcoffset() is not None for stored in listed)
+def test_only_a_file_that_waits_for_its_message_is_removed(files, workspace):
+    waits = files.store(iter([b"waits"]), ID, "txt", DAY)
+    carried = files.store(iter([b"carried"]), "1123456789abcdef", "txt", DAY)
+    assert files.keep(carried) is True and files.keep(carried) is False
+    assert files.remove(carried) is False
+    assert (workspace / carried).read_bytes() == b"carried"
+    assert files.remove(waits) is True and files.remove(waits) is False
+    assert os.listdir(workspace / UPLOADS / "2026-12-12") == \
+        ["1123456789abcdef.txt"]
 
 
-def test_a_folder_linked_under_uploads_is_never_walked(files, workspace,
-                                                       tmp_path):
-    (tmp_path / "elsewhere").mkdir()
-    (tmp_path / "elsewhere" / "secret.md").write_text("the key")
-    (workspace / UPLOADS).mkdir()
-    (workspace / UPLOADS / "2026-12-14").symlink_to(tmp_path / "elsewhere")
-    assert files.uploads() == ()
+def test_the_fake_removes_no_other_either():
+    fake = FakeFiles()
+    waits = fake.store(iter([b"waits"]), ID, "txt", DAY)
+    carried = fake.store(iter([b"carried"]), "1123456789abcdef", "txt", DAY)
+    assert fake.keep(carried) is True and fake.keep(carried) is False
+    assert fake.remove(carried) is False and carried in fake.files
+    assert fake.remove(waits) is True and fake.remove(waits) is False
 
 
-def test_none_are_listed_with_no_uploads_yet(files):
-    assert files.uploads() == () and files.clear_unfinished() == 0
+def test_a_file_put_in_the_place_of_one_that_waits_is_not_removed(files,
+                                                                  workspace):
+    """By the user's own hand, or by a backup put back, whose copies of the
+    file and of its other name are two files."""
+    path = files.store(iter([b"stored"]), ID, "txt", DAY)
+    (workspace / "copy").write_bytes(b"hers")
+    os.replace(workspace / "copy", workspace / path)
+    assert files.keep(path) is False
+    assert files.remove(path) is False
+    # What is left of the one that was there is cleared, and not hers.
+    assert files.clear_unfinished() == 1
+    assert (workspace / path).read_bytes() == b"hers"
+
+
+@pytest.mark.parametrize("given", [
+    "missing.txt", "outputs/plan.md", f"{UPLOADS}/notes.txt"])
+def test_a_file_that_was_never_stored_here_waits_for_nothing(
+        files, workspace, given):
+    for folder in ("outputs", UPLOADS):
+        (workspace / folder).mkdir()
+    (workspace / "outputs" / "plan.md").write_text("# Plan")
+    (workspace / UPLOADS / "notes.txt").write_text("put by hand")
+    assert files.keep(given) is False and files.remove(given) is False
+    assert (workspace / "outputs" / "plan.md").exists()
+    assert (workspace / UPLOADS / "notes.txt").exists()
+
+
+# What a store cut off left.
+
+
+def test_none_is_cleared_with_no_uploads_yet(files):
+    assert files.clear_unfinished() == 0
 
 
 def test_a_folder_swapped_for_a_link_once_listed_costs_nothing_outside(
         files, workspace, tmp_path, monkeypatch):
-    # What is cleared is removed by remove's own rule, by its real path:
-    # never by the path as it was listed.
+    # What is cleared is found again by its real path: never by the path as
+    # it was listed.
     files.store(iter([b"x"]), ID, "txt", DAY)
     folder = workspace / UPLOADS / "2026-12-12"
     (folder / f".{ID}.k3j2.part").write_bytes(b"half")
@@ -456,13 +485,20 @@ def test_a_folder_swapped_for_a_link_once_listed_costs_nothing_outside(
 def test_what_a_store_cut_off_left_is_cleared_and_nothing_else(files,
                                                                workspace):
     kept = files.store(iter([b"kept"]), ID, "txt", DAY)
+    waits = files.store(iter([b"waits"]), "2123456789abcdef", "txt", DAY)
     folder = workspace / UPLOADS / "2026-12-12"
+    assert files.keep(kept)
+    before = sorted(os.listdir(folder))
     (folder / f".{ID}.k3j2.part").write_bytes(b"half")
     (folder / ".1123456789abcdef.x.part").write_bytes(b"half")
-    (folder / "notes.part").write_bytes(b"a file of its own")
+    # Not named as a store names one, so not known to be one's.
+    for name in ("notes.part", ".notes.part", ".1123.k3j2.part"):
+        (folder / name).write_bytes(b"a file of its own")
+        before.append(name)
     assert files.clear_unfinished() == 2
-    assert sorted(os.listdir(folder)) == [f"{ID}.txt", "notes.part"]
+    assert sorted(os.listdir(folder)) == sorted(before)
     assert (workspace / kept).read_bytes() == b"kept"
+    assert files.remove(waits) is True
 
 
 # The files under outputs/.

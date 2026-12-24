@@ -31,8 +31,8 @@ never given: its file is listed without a picture, and a question about it
 has its name alone. No model is called. Data that cannot be read
 raises NotFilled for a memory that is unavailable and for a queue that is
 unread, and whatever else was raised as it is. An unavailable memory fails
-the context's panel as it does its own, since which session is open is the
-memory's to say."""
+the context's panel as it does its own, where there is a reading, since when
+it is next updated is the memory's to say."""
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import PurePosixPath
@@ -56,6 +56,7 @@ from theophilus.panel_blocks import (
     is_path,
 )
 from theophilus.plain_text import one_line
+from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.files import OUTPUTS, Output
 from theophilus.ports.memory import MemoryUnavailable
 from theophilus.ports.provider import Usage
@@ -123,9 +124,10 @@ NO_FILES = "No files yet."
 ONE_TOOL = "1 tool"
 TOOLS = "{:,} tools"
 
-# Why a panel could not be filled, for a memory that is unavailable and for
-# a work queue that cannot be read.
+# Why a panel could not be filled, for a memory that is unavailable, for a
+# conversation record that is, and for a work queue that cannot be read.
 MEMORY_UNAVAILABLE = "memory_unavailable"
+CONVERSATION_UNAVAILABLE = "conversation_unavailable"
 QUEUE_UNREAD = "queue_unread"
 
 # What fills a panel: its blocks, each a JSON object.
@@ -197,6 +199,8 @@ class OwnData:
             update = self._update()
         except (MemoryUnavailable, MemoryKeyUnavailable) as error:
             raise NotFilled(MEMORY_UNAVAILABLE) from error
+        except ConversationUnavailable as error:
+            raise NotFilled(CONVERSATION_UNAVAILABLE) from error
         tone, text = STANDINGS[update["latest"]]
         last, upcoming = update["updated_at"], update["next_update_at"]
         blocks: Blocks = [{"kind": STATUS, "tone": tone, "text": text}]

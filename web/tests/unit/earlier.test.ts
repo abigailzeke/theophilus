@@ -603,9 +603,23 @@ describe('the conversation, with its earlier messages', () => {
     made.store.state.renewing = false
     await nextTick()
     const answered = root.querySelector('[data-testid=conversation-none]')?.textContent
+    // Nor of one that cannot be read, whatever the reason, or with none.
+    const shut = []
+    for (const reason of ['key_missing', '']) {
+      made.store.state.shut = reason
+      await nextTick()
+      shut.push(root.querySelector('[data-testid=conversation-none]'))
+    }
+    made.store.state.shut = null
+    // Nor of one that lacks something that was recorded.
+    made.store.state.behind = true
+    await nextTick()
+    const behind = root.querySelector('[data-testid=conversation-none]')
     app.unmount()
     expect(waiting).toBeNull()
     expect(answered).toBe(W.conversation.none)
+    expect(shut).toEqual([null, null])
+    expect(behind).toBeNull()
   })
 
   it('draws a user’s very first conversation as it did, with nothing earlier', async () => {

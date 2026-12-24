@@ -32,8 +32,9 @@ MAY_KNOW = {
     "theophilus.tool_sources": {REGISTRY, "theophilus.claude_code_tools"},
     "theophilus.own_data": {
         BLOCKS, PLAIN_TEXT, REGISTRY, "theophilus.outputs",
-        "theophilus.ports.files", "theophilus.ports.memory",
-        "theophilus.ports.provider", "theophilus.ports.secret_store", QUEUE},
+        "theophilus.ports.conversation", "theophilus.ports.files",
+        "theophilus.ports.memory", "theophilus.ports.provider",
+        "theophilus.ports.secret_store", QUEUE},
     QUEUE: {BLOCKS, PLAIN_TEXT, "theophilus.file_types",
             "theophilus.ports.files", "theophilus.whole_file"},
     TOOLS: {PLAIN_TEXT, QUEUE, "theophilus.outputs",

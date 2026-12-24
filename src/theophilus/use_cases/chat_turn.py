@@ -32,10 +32,12 @@ message is recorded with its attachments, which the memory attaches in
 the same write, and submitted with them: their paths, names, media types
 and sizes. A file the memory holds no attachment for, one whose ID is not
 of a file's ID's form, or one it will not attach to this message, raises
-the memory's AttachmentRefused before anything is submitted. A turn
-begins by forgetting the presented attachments of its own conversation
-ID that no reply holds, left by a turn of the same message that failed,
-so a turn sent again starts clean.
+the memory's AttachmentRefused before anything is submitted. Each file is
+kept, by keep, before the message is recorded, so that from then on nothing
+removes it, whatever becomes of the record. A turn begins by forgetting the
+presented attachments of its own conversation ID that no reply holds, left
+by a turn of the same message that failed, so a turn sent again starts
+clean.
 Once the reply is written, written is told the message's conversation
 ID, before the presented attachments of its turn are read: what is
 presented from then on reaches the App through the record alone. The
@@ -160,6 +162,7 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
               new_session: Callable[[], str],
               clock: Callable[[], datetime],
               notices: Notices = UNHEARD,
+              keep: Callable[[str], object] = lambda path: None,
               recorded: Callable[[], None] = lambda: None,
               written: Callable[[str], None] = lambda turn: None,
               opening: Callable[[], str] = lambda: "") -> Reply:
@@ -170,8 +173,9 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     the attachments it carries, in order. names returns the confirmed
     names, or None; new_session returns a new session's ID; clock returns
     the time, an aware datetime; notices is the Notices port, which hears
-    each change; recorded is told once the message is recorded, before it
-    is submitted; written is told the conversation ID once the reply is
+    each change; keep is told the path of each file the message is about to
+    carry; recorded is told once the message is recorded, before it is
+    submitted; written is told the conversation ID once the reply is
     written, before the files presented in its turn are read; opening
     returns what the agent is told as the provider's conversation begins,
     or the empty text."""
@@ -189,6 +193,8 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     context = memory.build_context(session)
     message = Message(session, clock(), "user", text, conversation_id,
                       attachments=attachments)
+    for attachment in attachments:
+        keep(attachment.path)
     try:
         held = memory.record_message(message)
     except SessionClosed:

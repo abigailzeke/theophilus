@@ -53,6 +53,20 @@ def test_the_runner_runs_the_first_words_the_server_holds():
         server.stop()
 
 
+def test_whether_there_is_no_message_yet_is_asked_of_the_memory():
+    """The App may be shown none of what the memory holds, as while the
+    conversation's record lacks it: the first words were said all the
+    same."""
+    server = built(names=lambda: LARK_AND_ANA,
+                   remembered=lambda limit: (object(),))
+    try:
+        assert server.read_messages(1) == ()
+        assert server.first.start() is False
+        assert server.first.writing() is None
+    finally:
+        server.stop()
+
+
 def test_the_runner_and_the_read_model_read_the_same_messages():
     # The read model reads server.read_messages at call time; the runner
     # must not see an empty memory where the read model sees a message.

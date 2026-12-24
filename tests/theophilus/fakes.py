@@ -22,7 +22,6 @@ from theophilus.ports.files import (
     UPLOADS,
     Opened,
     Output,
-    Stored,
 )
 from theophilus.ports.files import is_id as is_file_id
 from theophilus.ports.files import is_output
@@ -54,7 +53,7 @@ from theophilus.ports.provider import (
     Submission,
     Usage,
 )
-from theophilus.ports.secret_store import MemoryKey
+from theophilus.ports.secret_store import ConversationKey, MemoryKey
 
 # A refused answer or a failed call counts an attempt, and the second
 # fails the task, as the memory's task queue does.
@@ -142,6 +141,7 @@ SEARCH_TOOL = SearchTool(
             "additionalProperties": False})
 
 KEY = MemoryKey("0123456789abcdef" * 4)
+CONVERSATION_KEY = ConversationKey("fedcba9876543210" * 4)
 
 _ID = re.compile(r"([a-z]+):([0-9]+)", re.ASCII)
 _DATE = re.compile(r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?", re.ASCII)
@@ -715,15 +715,24 @@ class FakeProvider:
 
 class FakeSecretStore:
     """The Secret store port, in memory: it gives key, and counts its
-    reads."""
+    reads; and it gives conversation_key, or raises it when it is an
+    error."""
 
-    def __init__(self, key: MemoryKey = KEY) -> None:
+    def __init__(self, key: MemoryKey = KEY,
+                 conversation_key: ConversationKey | Exception =
+                 CONVERSATION_KEY) -> None:
         self.key = key
+        self.conversation_key = conversation_key
         self.reads = 0
 
     def read_memory_key(self) -> MemoryKey:
         self.reads += 1
         return self.key
+
+    def read_conversation_key(self) -> ConversationKey:
+        if isinstance(self.conversation_key, Exception):
+            raise self.conversation_key
+        return self.conversation_key
 
 
 class FakeUsageStore:
@@ -1077,7 +1086,9 @@ class FakeFiles:
     nothing when reading its pieces raises or a file holds its name; put
     keeps any other file a test arranges, under uploads/ or not. A path
     names a file the fake holds, as it was given; resolve gives it back,
-    and open gives its bytes. remove removes one under uploads/ alone;
+    and open gives its bytes. waiting holds the paths of the files that wait
+    for their messages, as each that store keeps does until keep; remove
+    removes one of those alone;
     outputs lists each under outputs/, by the same spelling, or the newest
     of them, with those of the last one's instant, open_output
     opens one there, but those of unreadable, and remove_output removes one,
@@ -1088,10 +1099,11 @@ class FakeFiles:
     ones it gave.
     unfinished holds the temporary files a test says a store cut off
     left, which clear_unfinished removes. Kept for a test to read: the
-    files, and each path removed, in order."""
+    files, those that wait, and each path removed, in order."""
 
     def __init__(self) -> None:
         self.files: dict[str, tuple[bytes, datetime]] = {}
+        self.waiting: set[str] = set()
         self.unfinished: list[str] = []
         self.removed: list[str] = []
         self.unreadable: set[str] = set()
@@ -1115,6 +1127,7 @@ class FakeFiles:
         path = f"{UPLOADS}/{day.isoformat()}/{id}.{extension}"
         if path in self.files:
             raise FileExistsError("a file holds that name")
+        self.waiting.add(path)
         return self.put(path, data)
 
     def resolve(self, path: str) -> str | None:
@@ -1129,17 +1142,17 @@ class FakeFiles:
     def sent(self, path: str) -> bool:
         return path in self.files and path.startswith(f"{UPLOADS}/")
 
+    def keep(self, path: str) -> bool:
+        waited = path in self.waiting
+        self.waiting.discard(path)
+        return waited
+
     def remove(self, path: str) -> bool:
-        if path not in self.files or not self.sent(path):
+        if not self.sent(path) or not self.keep(path):
             return False
         del self.files[path]
         self.removed.append(path)
         return True
-
-    def uploads(self) -> tuple[Stored, ...]:
-        return tuple(Stored(path, changed)
-                     for path, (_, changed) in sorted(self.files.items())
-                     if self.sent(path))
 
     def outputs(self, newest: int | None = None) -> tuple[Output, ...]:
         listed = tuple(Output(path, len(data), _nanoseconds(changed))

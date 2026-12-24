@@ -21,10 +21,13 @@
 // under its question, and then updating the memory; the lines
 // where the memory was updated, by whom, with their times under them, the
 // failed one and the one after a retry; an update the server refuses, its
-// sentence on a row of its own under the top's; and the banner of a server
-// that does not answer. At each screen it measures the contrast of every
-// piece of text against what is behind it, 4.5 to 1, the amber bar against
-// its track, 3 to 1, and the size of every control, 44 by 44 points; it
+// sentence on a row of its own under the top's; and the banner, of a server
+// that does not answer, of a conversation that cannot be opened, of a memory
+// that is down and of a conversation that lacks something, each until its
+// cause ends. At each screen it
+// measures the contrast of every piece of text against what is behind it,
+// 4.5 to 1, the amber bar against its track, 3 to 1, and the size of every
+// control, 44 by 44 points; it
 // fails if anything runs past the window's side, and on any message in the
 // browser's console. It writes a picture of each screen to E2E_SHOTS, or
 // to e2e/shots, each named top-….
@@ -436,6 +439,63 @@ async function walk(theme, viewport, name) {
     await bandRow(tab, '[data-testid=banner]')
     await looks(tab, 'band', '[data-testid=banner]')
     await screen('11-banner', 'the banner of a server that does not answer')
+
+    // 9. The conversation's record that cannot be opened, and a memory that
+    // is down: the banner says each, the graver first, and goes with its
+    // cause. A message is refused for either, by its own sentence. While
+    // the conversation cannot be opened none of it is shown, and it is not
+    // called empty.
+    const banner = '[data-testid=top] [data-testid=banner]'
+    const SHUT = 'The conversation cannot be opened. Its key does not match it, or its file is damaged.'
+    const DOWN = 'The memory is unavailable. You can read the conversation, but not send a message.'
+    const again = () => tab.evaluate(() => document.querySelector('[data-testid=top] [data-testid=banner] button').click())
+    const said = () => tab.$$eval('[data-testid=message-text]', (texts) => texts.map((text) => text.textContent))
+    const shown = await said()
+    stub.state.memoryDown = true
+    stub.state.conversationShut = 'key_or_file'
+    refuse(503, '/api/messages')
+    refuse(503, '/api/memory')
+    refuse(503, '/api/unsaved-sessions')
+    await again()
+    await waitText(tab, banner, SHUT)
+    await sleep(200)
+    assert.deepEqual(quiet(), [], 'nothing heard, and the refusals of the record were logged')
+    assert.deepEqual([await said(), (await tab.$('[data-testid=conversation-none]')) !== null], [[], false], 'none of a conversation that cannot be opened is shown, nor is it called empty')
+    await bandRow(tab, '[data-testid=banner]')
+    await looks(tab, 'band', '[data-testid=banner]')
+    await screen('12-banner-conversation', 'the banner of a conversation that cannot be opened')
+    // The App reads it again, to say what a message was refused for.
+    refuse(503, '/api/messages')
+    await send(tab, 'And is it busy at Christmas?')
+    await waitText(tab, '[data-testid=message-failure]', 'The conversation cannot be opened, so this message was not sent.')
+    await sleep(200)
+    assert.deepEqual(await said(), ['You: And is it busy at Christmas?'], 'the message that was not sent stays')
+    stub.state.conversationShut = null
+    refuse(503, '/api/memory')
+    refuse(503, '/api/unsaved-sessions')
+    await again()
+    await waitText(tab, banner, DOWN)
+    await sleep(200)
+    assert.deepEqual(quiet(), [], 'nothing heard, and the refusals of the memory were logged')
+    assert.deepEqual((await said()).slice(0, shown.length), shown, 'the conversation is shown while the memory is down')
+    await bandRow(tab, '[data-testid=banner]')
+    await looks(tab, 'band', '[data-testid=banner]')
+    await screen('13-banner-memory', 'the banner of a memory that is down')
+
+    // 10. A conversation that lacks something that was recorded: the banner
+    // says so, over all that it has, and goes once it lacks nothing.
+    stub.state.memoryDown = false
+    stub.state.conversationBehind = true
+    await again()
+    await waitText(tab, banner, 'Some of the conversation is not shown yet. It is saved and will appear here.')
+    await sleep(200)
+    assert.deepEqual((await said()).slice(0, shown.length), shown, 'what it has is shown')
+    await bandRow(tab, '[data-testid=banner]')
+    await looks(tab, 'band', '[data-testid=banner]')
+    await screen('14-banner-behind', 'the banner of a conversation that lacks something')
+    stub.state.conversationBehind = false
+    await again()
+    await tab.waitForFunction(() => !document.querySelector('[data-testid=top] [data-testid=banner]'))
     return `${name}: the first start, the first message and its suggestions, the top, Update now, the lines of the memory; lowest contrast ${lowest.contrast.toFixed(2)} (${lowest.where})`
   } finally {
     await close()

@@ -54,8 +54,8 @@ done, and each step that is already done said so and not done twice:
      and says where the App is; when pdftoppm is not on the login shell's
      PATH, it says first what the agent cannot do without it.
 
-It never touches the memory, its key, the settings, the log, the sign-in
-once made, or the Workspace once there.
+It never touches the memory, the conversation, their keys, the settings,
+the log, the sign-in once made, or the Workspace once there.
 
 The removal stops the launch agents and removes them and the program, and
 removes what Theophilus keeps, and its sign-in, only on the user's yes. It
@@ -213,6 +213,15 @@ class Paths:
         return self.key_dir / "memory.key"
 
     @property
+    def conversation(self) -> Path:
+        """The folder of the conversation's own record."""
+        return self.support / "Conversation"
+
+    @property
+    def conversation_key_file(self) -> Path:
+        return self.key_dir / "conversation.key"
+
+    @property
     def log(self) -> Path:
         return self.support / "Log"
 
@@ -281,10 +290,11 @@ class Paths:
 
     @property
     def kept(self) -> tuple[Path, ...]:
-        """What Theophilus keeps: the settings, the memory, its key and the
-        log, with what its processes print."""
-        return (self.settings, self.memory, self.key_dir, self.log,
-                self.printed)
+        """What Theophilus keeps: the settings, the memory, the
+        conversation, their keys and the log, with what its processes
+        print."""
+        return (self.settings, self.memory, self.conversation, self.key_dir,
+                self.log, self.printed)
 
     def shown(self, path: Path | str) -> str:
         """path, with the home folder written as ~."""
@@ -927,8 +937,10 @@ class Mac:
 # carried over as it stands.
 WRITTEN = frozenset({
     "THEOPHILUS_SETTINGS_DIR", "THEOPHILUS_MEMORY_DIR",
-    "THEOPHILUS_MEMORY_KEY_FILE", "THEOPHILUS_LOG_DIR", WORKSPACE, HOSTS,
-    "THEOPHILUS_PROVIDER_COMMAND", "CLAUDE_CONFIG_DIR", "DISABLE_UPDATES",
+    "THEOPHILUS_MEMORY_KEY_FILE", "THEOPHILUS_CONVERSATION_DIR",
+    "THEOPHILUS_CONVERSATION_KEY_FILE", "THEOPHILUS_LOG_DIR", WORKSPACE,
+    HOSTS, "THEOPHILUS_PROVIDER_COMMAND", "CLAUDE_CONFIG_DIR",
+    "DISABLE_UPDATES",
     OFFER_SERVERS_FROM, RUN_DIR, "PATH", "LANG", MARK[0]})
 
 
@@ -942,6 +954,8 @@ def main_agent(paths: Paths, found: Found, answers: Answers,
         "THEOPHILUS_SETTINGS_DIR": str(paths.settings),
         "THEOPHILUS_MEMORY_DIR": str(paths.memory),
         "THEOPHILUS_MEMORY_KEY_FILE": str(paths.key_file),
+        "THEOPHILUS_CONVERSATION_DIR": str(paths.conversation),
+        "THEOPHILUS_CONVERSATION_KEY_FILE": str(paths.conversation_key_file),
         "THEOPHILUS_LOG_DIR": str(paths.log),
         WORKSPACE: str(answers.workspace),
         "THEOPHILUS_PROVIDER_COMMAND": shlex.quote(found.provider),
@@ -1410,8 +1424,8 @@ class Install(Mac):
     def folders(self) -> None:
         missing = [folder for folder in (
             self.paths.support, self.paths.settings, self.paths.memory,
-            self.paths.key_dir, self.paths.log, self.paths.provider,
-            self.paths.printed) if not os.path.lexists(folder)]
+            self.paths.conversation, self.paths.key_dir, self.paths.log,
+            self.paths.provider, self.paths.printed) if not os.path.lexists(folder)]
         agents = not os.path.lexists(self.paths.agents)
         if not missing and not agents:
             self.say(f"Theophilus's folders are already in "
@@ -1833,9 +1847,9 @@ class Removal(Mac):
         name = os.path.basename(self.responsible()) \
             if self.paths.python.exists() else None
         data = ask_yes_no(
-            self.system, "Also remove Theophilus's data (the memory and its "
-            "key, the settings and the log)?", False, self.options.data,
-            "--data", self.options.defaults)
+            self.system, "Also remove Theophilus's data (the memory and the "
+            "conversation, each with its key, the settings and the log)?",
+            False, self.options.data, "--data", self.options.defaults)
         sign_in = ask_yes_no(
             self.system, "Sign Theophilus out of Claude Code and remove its "
             "sign-in?", False, self.options.sign_in, "--sign-in",
@@ -1981,7 +1995,8 @@ def remove_parser() -> argparse.ArgumentParser:
         "if you say yes. Your agent's Workspace is never touched.")
     parser.add_argument("--data", type=yes_no, metavar="yes|no",
                         help="also remove Theophilus's data, the memory and "
-                        "its key, the settings and the log (default: no)")
+                        "the conversation, each with its key, the settings "
+                        "and the log (default: no)")
     parser.add_argument("--sign-in", type=yes_no, metavar="yes|no",
                         help="sign Theophilus out of Claude Code and remove "
                         "its sign-in (default: no)")

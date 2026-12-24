@@ -123,6 +123,7 @@ from theophilus.ports.log import (
     bounded,
     trace_of,
 )
+from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.files import (
     GONE,
     NOT_A_FILE,
@@ -455,6 +456,10 @@ REFUSALS = (
 METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE",
                      "OPTIONS"})
 
+# The error kind of a conversation record that cannot be used. Alone among
+# the kinds it carries a reason, why in a word of the Conversation port's.
+CONVERSATION_UNAVAILABLE = "conversation_unavailable"
+
 # Message for each error kind a sent message's stream can end with.
 TOLD = {
     "no_names": "Confirm your name and the agent's before the first "
@@ -466,6 +471,7 @@ TOLD = {
     "timed_out": "The agent reached the time limit, and the message has no "
                  "reply.",
     "memory_unavailable": "The memory is unavailable.",
+    CONVERSATION_UNAVAILABLE: "The conversation cannot be opened.",
     "already_sent": "This message was sent before, and is not sent again.",
     "id_taken": "Another message holds this message's ID.",
     "failed": "Something went wrong, and the message has no reply.",
@@ -530,6 +536,7 @@ KINDS = (
     (CallFailed, "call_failed"),
     (MemoryUnavailable, "memory_unavailable"),
     (MemoryKeyUnavailable, "memory_unavailable"),
+    (ConversationUnavailable, CONVERSATION_UNAVAILABLE),
     (AlreadySent, "already_sent"),
     (ConversationIdTaken, "id_taken"),
 )
@@ -629,8 +636,14 @@ class ApiServer:
         Workspace and lists, opens and removes those under outputs/, or
         None, as for a server that keeps none. With None, the routes of
         both are 404, as an unknown route is.
-    record_attachment, attachment: the memory's, which record a file
-        received before its message names it, and read one by its ID.
+    record_attachment, attachment: record a file received before its
+        message names it, as the memory does, and read one by its ID, as the
+        App reads the conversation.
+    remembered: returns at most n of the newest messages, as the memory
+        holds them, which alone decides whether the first words are due.
+        With None, they are read as the App reads them.
+    behind: returns whether the conversation as the App reads it is known to
+        lack something that was recorded.
     clock: the time, an aware datetime, at which a file is received.
     board: the file board, which the reply's stream of each message
         watches for the files presented in its turn. With None, a board of
@@ -690,6 +703,9 @@ class ApiServer:
                  Callable[[Attachment], Attachment] | None = None,
                  attachment:
                  Callable[[str], Attachment | None] | None = None,
+                 remembered:
+                 Callable[[int], tuple[Message, ...]] | None = None,
+                 behind: Callable[[], bool] = lambda: False,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone(),
                  board: FileBoard | None = None,
@@ -708,6 +724,9 @@ class ApiServer:
         self.default_agent_name = default_agent_name
         self.open_session = open_session
         self.read_messages = read_messages
+        self.remembered = remembered if remembered is not None else \
+            lambda limit: self.read_messages(limit)
+        self.behind = behind
         self.new_session = new_session
         self.permissions = permissions
         self.failed_consolidations = failed_consolidations
@@ -788,11 +807,14 @@ class ApiServer:
         GET /api/messages and the dashboard's own data both read the
         numbers by this, so that the App is never given two readings of
         one session that differ. GET /api/messages documents them. Raises
-        what the memory's reads raise."""
+        what the conversation's reads raise."""
         session = self.open_session()
-        messages = [] if session is None else [
-            message for message in self.read_messages(READ_LIMIT)
-            if message.session == session]
+        # The newest in a row. Other sessions lie between them and any more
+        # of its messages where an older memory was put back, or the clock
+        # was set back: those are among the earlier messages with the rest.
+        messages = [] if session is None else list(itertools.takewhile(
+            lambda message: message.session == session,
+            self.read_messages(READ_LIMIT)))
         return OpenSession(session, messages, self.last_context.of(
             {message.conversation_id for message in messages},
             None if session is None else
@@ -990,7 +1012,9 @@ class _Handler(BaseHTTPRequestHandler):
           421  Host refused
           422  a picture that cannot be read whole, or of too many pixels
           500  "settings_unreadable", or anything unexpected ("failed")
-          503  memory unavailable
+          503  memory unavailable; or the conversation unavailable, with
+               "reason" beside its kind and message, why in a word of the
+               Conversation port's
 
         A 200 of a route in NOTICED_READS carries NOTICE_HEADER: the number
         of the last notice announced as the read began, so the read holds
@@ -1031,6 +1055,9 @@ class _Handler(BaseHTTPRequestHandler):
         except (MemoryUnavailable, MemoryKeyUnavailable):
             self._refuse(503, "memory_unavailable",
                          TOLD["memory_unavailable"])
+        except ConversationUnavailable as error:
+            self._kind = CONVERSATION_UNAVAILABLE
+            self._json(503, _error_told(self._kind, error))
         except Exception as error:
             _failed(api, error)
             self._refuse(500, "failed", "Something went wrong.")
@@ -1436,13 +1463,22 @@ class _Handler(BaseHTTPRequestHandler):
         """GET /api/messages: the open session's messages.
 
         Returns {"session", "messages", "context_tokens", "context_window",
-        "answering", "earlier", "first_words"}. Each message is {"id",
+        "answering", "earlier", "first_words", "behind"}. Each message is {"id",
         "sender", "text", "time", "files"}: "files" its files in their
         order, each as POST /api/files gives one (see _receive_file), and
         empty when it has none. "earlier" is the first page of earlier
         messages (see _earlier_page), "answering" is described in _route,
         and "first_words" in _watch_first_words. With ?before=, returns an
         earlier page instead.
+
+        The conversation is read from its own record, so it is given while
+        the memory cannot be used, and refused with 503
+        "conversation_unavailable" while the record cannot be. "behind" is
+        whether the record is known to lack something that was recorded, a
+        message or how a session's update stands, so that what is given
+        lacks it too. It is asked first: what the record takes meanwhile is
+        announced, and read again. "message" and "session" are announced as
+        it changes.
 
         context_tokens and context_window are the two numbers of the open
         session's last reply, or null when it has had none or its reply
@@ -1469,6 +1505,7 @@ class _Handler(BaseHTTPRequestHandler):
             if name == "before"]
         if cursors:
             return self._earlier_page(api, cursors)
+        behind = api.behind()
         session, messages, (tokens, window) = api.read_open_session()
         self._json(200, {
             "session": session,
@@ -1478,7 +1515,8 @@ class _Handler(BaseHTTPRequestHandler):
             "earlier": first_page(api, messages),
             # With no message: start the first words if due, and say
             # whether they are being written.
-            "first_words": not messages and api.first.start()})
+            "first_words": not messages and api.first.start(),
+            "behind": behind})
 
     def _earlier_page(self, api: ApiServer, cursors: list[str]) -> None:
         """GET /api/messages?before=<cursor>: the page before a cursor.
@@ -1517,7 +1555,9 @@ class _Handler(BaseHTTPRequestHandler):
         CURSOR_SKIP), one whose conversation ID no message holds, or more
         than one before= is 400 "bad_request". Each page reads one message
         more than it returns, so "before" is null exactly when none is
-        older. An earlier message is never one of the open session's.
+        older. An earlier message is one of the open session's only where
+        another session's lies between, as after an older memory was put
+        back.
         "earlier" is null only after a run of more than CURSOR_SKIP
         messages without a conversation ID, which no conversation of
         version 1 holds."""
@@ -1573,8 +1613,11 @@ class _Handler(BaseHTTPRequestHandler):
         message is recorded, before the reply begins, so that the App knows
         that the server has it; "text" for each piece as it comes; then one
         "reply", {"text", "context_tokens", "context_window"}, or one
-        "error", {"error", "message"}. A message refused, or sent before and
-        answered, has no "recorded". In between:
+        "error", {"error", "message"}, with "reason" too for one refused as
+        "conversation_unavailable", as a route is (see _route), since the
+        conversation's record cannot take it and nothing is then written. A
+        message refused, or sent before and answered, has no "recorded". In
+        between:
 
           permission          a permission request starts to wait; the
                               request as GET /api/permissions lists it
@@ -1716,8 +1759,7 @@ class _Handler(BaseHTTPRequestHandler):
             if kind == "failed":
                 _failed(api, error)
             self._kind = kind
-            events.send("error", {"error": kind,
-                                  "message": _told(TOLD, kind, error)})
+            events.send("error", _error_told(kind, error))
         else:
             self._kind = "reply"
             events.send("reply", {"text": reply.text,
@@ -2035,7 +2077,9 @@ class _Handler(BaseHTTPRequestHandler):
           422 "too_many_pixels"   a picture with a side over PICTURE_SIDE
 
         A body that stops arriving is 408, and one shorter than its length
-        400, as for every body. The Origin rule of every write applies. The
+        400, as for every body. A file that cannot be recorded is not kept,
+        and is refused with 503, as the memory or the conversation is
+        unavailable. The Origin rule of every write applies. The
         log keeps the request by its route, and the file received, by its
         media type, its size and its pixels, never by its name."""
         if api.files is None:
@@ -2065,9 +2109,9 @@ class _Handler(BaseHTTPRequestHandler):
     def _kept_file(self, api: ApiServer, body: StreamedBody) -> Attachment:
         """Store a file's body as it arrives, checking it, and record it.
 
-        Raises FileRefused or BodyRefused, storing nothing. A file the
-        memory does not record is removed, and what the memory raised is
-        raised, whatever the removal does."""
+        Raises FileRefused or BodyRefused, storing nothing. A file that is
+        not recorded is removed, and what refused it is raised, whatever
+        the removal does."""
         name = _file_name(self.headers)
         if name is None:
             raise FileRefused(file_types.BAD_NAME)
@@ -2092,8 +2136,8 @@ class _Handler(BaseHTTPRequestHandler):
                 id, "sent", path, name, found.media_type, found.bytes, when,
                 width=found.width, height=found.height))
         except BaseException:
-            # The proxy logs a removal that fails; the memory's error is
-            # the one the caller is told.
+            # The proxy logs a removal that fails; the refusal is what the
+            # caller is told.
             with contextlib.suppress(Exception):
                 api.files.remove(path)
             raise
@@ -2876,7 +2920,7 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
                shows no tool
       shown    whether it is shown, by the user's choice or by default
       failure  null, or why it could not be filled: "memory_unavailable",
-               "queue_unread" or "failed"
+               "conversation_unavailable", "queue_unread" or "failed"
       blocks   what it holds, each of a kind of theophilus.panel_blocks and
                of plain text alone, read now, the first the one a glance at
                the panel shows; [] for a panel that is hidden, that has
@@ -2910,6 +2954,14 @@ def _told(told: dict[str, str], kind: str, error: BaseException) -> str:
             f"The model {model} is not available, so the agent's first " \
             f"words were not written."
     return told[kind]
+
+
+def _error_told(kind: str, error: BaseException) -> dict[str, str]:
+    """Return what an error of kind is answered with: its kind, what the
+    user is told, and a ConversationUnavailable's reason."""
+    return {"error": kind, "message": _told(TOLD, kind, error),
+            **({"reason": error.reason}
+               if isinstance(error, ConversationUnavailable) else {})}
 
 
 def _first_words_told(kind: str) -> dict[str, str]:

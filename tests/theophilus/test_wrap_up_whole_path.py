@@ -16,7 +16,7 @@ import threading
 import time
 
 import mindpalace
-from clocks import FRIDAY, NOON, holding_memory, running_from
+from clocks import FRIDAY, NOON, holding_memory, palace_of, running_from
 from first_words_support import WordsRefused
 from test_claude_code import Replay, changed, conversation, recorded, value
 from test_composition import environment, placed, request
@@ -124,17 +124,20 @@ def tasks(theophilus):
     """The memory's tasks, oldest first, each by its kind and its state,
     read through Mind Palace's own listing."""
     return [(task["kind"], task["state"])
-            for task in reversed(theophilus.memory._memory().tasks())]
+            for task in reversed(palace_of(theophilus).tasks())]
 
 
 def settled(theophilus, wanted, seconds=20):
-    """Waits until the memory's tasks are those wanted, and gives them."""
+    """Waits until the memory's tasks are those wanted, and gives them, once
+    the App's record has what the memory took last."""
     ends = time.monotonic() + seconds
     while time.monotonic() < ends:
         if tasks(theophilus) == wanted:
             break
         time.sleep(0.05)
-    return tasks(theophilus)
+    # Held through a write of the memory and of the record after it.
+    with theophilus.memory.inner._lock:
+        return tasks(theophilus)
 
 
 def said(theophilus, conversation_id, text):
@@ -175,7 +178,7 @@ def test_a_new_session_starts_from_what_the_session_before_it_said(
         assert (status, read) == \
             (200, {"session": None, "messages": [], "context_tokens": None,
                    "context_window": None, "answering": None,
-                   "first_words": False})
+                   "first_words": False, "behind": False})
         assert [message["session"] for message in earlier["messages"]] == \
             [first] * 4
         assert settled(theophilus, [("extract", "done"),

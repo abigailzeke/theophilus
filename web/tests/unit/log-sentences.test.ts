@@ -42,6 +42,17 @@ const UNKNOWN = 'Unknown entry: '
 const LISTED: Array<[string, string]> = [
   ['theophilus', 'starting'],
   ['theophilus', 'memory_key_made'],
+  ['theophilus', 'conversation_key_made'],
+  ['theophilus', 'memory_unavailable'],
+  ['theophilus', 'memory_start_failed'],
+  ['theophilus', 'memory_available'],
+  ['theophilus', 'conversation_behind'],
+  ['theophilus', 'conversation_journal_set_aside'],
+  ['theophilus', 'conversation.behind'],
+  ['theophilus', 'conversation.waits_in_both'],
+  ['theophilus', 'files.clear_unfinished'],
+  ['theophilus', 'conversation.bring_level'],
+  ['theophilus', 'conversation.close'],
   ['theophilus', 'start_refused'],
   ['theophilus', 'memory.set_parties'],
   ['theophilus', 'started'],
@@ -58,11 +69,19 @@ const LISTED: Array<[string, string]> = [
   ['api_server', 'user_settings.read'],
   ['api_server', 'memory.open_session'],
   ['api_server', 'memory.read_messages'],
+  ['api_server', 'conversation.filled'],
+  ['api_server', 'conversation.open_session'],
+  ['api_server', 'conversation.read_messages'],
+  ['api_server', 'conversation.attachment'],
+  ['api_server', 'conversation.consolidation_state'],
+  ['api_server', 'conversation.consolidation_begun'],
+  ['api_server', 'conversation.consolidation_requested_by'],
   ['api_server', 'memory.failed_consolidations'],
   ['api_server', 'memory.retry_consolidation'],
   ['chat_turn', 'began'],
   ['chat_turn', 'ended'],
   ['chat_turn', 'user_settings.read'],
+  ['chat_turn', 'files.keep'],
   ['chat_turn', 'memory.open_session'],
   ['chat_turn', 'memory.build_context'],
   ['chat_turn', 'memory.record_message'],
@@ -146,6 +165,17 @@ const LISTED: Array<[string, string]> = [
   ['agent', 'tool_called'],
   ['agent', 'tool_returned'],
   ['memory', 'secret_store.read_memory_key'],
+  ['memory', 'secret_store.read_conversation_key'],
+  ['memory', 'conversation.fill'],
+  ['memory', 'conversation.add_messages'],
+  ['memory', 'conversation.holds'],
+  ['memory', 'conversation.count'],
+  ['memory', 'conversation.count_at'],
+  ['memory', 'conversation.waiting'],
+  ['memory', 'conversation.add_waiting'],
+  ['memory', 'conversation.forget_attachment'],
+  ['memory', 'conversation.unfinished'],
+  ['memory', 'conversation.save_update'],
   ['theophilus', 'usage_store.read'],
   ['theophilus', 'usage_store.save'],
   ['log', 'opened'],
@@ -372,6 +402,22 @@ describe('a sentence for every entry of the design', () => {
     )
   })
 
+  it('says what was done to the conversation’s own record, and the App’s reads of it as the memory’s', () => {
+    expect(says('memory', 'conversation.fill', { count: 1240 }, 'ok')).toBe('Copied the conversation from the memory: 1,240 messages.')
+    expect(says('theophilus', 'conversation.bring_level', { created: true, count: 1240 }, 'ok')).toBe('Created the conversation’s own record: 1,240 messages.')
+    expect(says('theophilus', 'conversation.bring_level', { created: false, count: 1 }, 'ok')).toBe('Added what the conversation’s record lacked: 1 message.')
+    expect(says('memory', 'conversation.add_messages', { reason: 'disk_full' }, 'ConversationUnavailable')).toBe('Adding a message to the conversation failed: the conversation file cannot be read or saved.')
+    expect(says('theophilus', 'conversation_behind', { error: 'KeyError' }, 'KeyError')).toBe('The conversation’s record could not be brought up to date. It is tried again. Outcome: an unexpected error.')
+    expect(says('api_server', 'conversation.read_messages', { count: 12 }, 'ok')).toBe(says('api_server', 'memory.read_messages', { count: 12 }, 'ok'))
+    expect([true, false].map((present) => says('api_server', 'conversation.attachment', { present }, 'ok'))).toEqual(['Looked up a file in the conversation: found.', 'Looked up a file in the conversation: not found.'])
+  })
+
+  it('says how many uploads that were cut off a start removed', () => {
+    expect(says('theophilus', 'files.clear_unfinished', { deleted: 1 }, 'ok')).toBe('Removed unfinished uploads: 1 file.')
+    expect(says('theophilus', 'files.clear_unfinished', { deleted: 2 }, 'ok')).toBe('Removed unfinished uploads: 2 files.')
+    expect(says('theophilus', 'files.clear_unfinished', { deleted: 0 }, 'ok')).toBe('Found no unfinished uploads.')
+  })
+
   it('says a file received from the App by its type, its pixels where it is a picture, and its size, and never its name', () => {
     expect(says('api_server', 'file_received', { media_type: 'image/jpeg', bytes: 812345, width: 2576, height: 1932 })).toBe('Received a file from the App: JPEG image, 2,576 × 1,932 pixels, 812,345 bytes.')
     expect(says('api_server', 'file_received', { media_type: 'text/markdown', bytes: 2048 })).toBe('Received a file from the App: Markdown, 2,048 bytes.')
@@ -392,7 +438,6 @@ describe('a sentence for every entry of the design', () => {
     expect([done('files.open', { present: true }), done('files.open', { present: false })]).toEqual(['Opened a file in the Workspace.', 'Could not open a file in the Workspace.'])
     expect([done('files.remove', { removed: true }), done('files.remove', { removed: false })]).toEqual(['Deleted a file you sent, which no message carries.', 'Found no file you sent to delete.'])
     expect([done('files.uploads', { count: 3 }), done('files.outputs', { count: 1200 })]).toEqual(['Listed the files you sent: 3.', 'Listed the files in the outputs folder: 1,200.'])
-    expect(done('files.clear_unfinished', { deleted: 1 })).toBe('Deleted what was left of files whose upload was cut off: 1.')
     expect(['opened', 'gone', 'not_a_file', 'not_read', 'odd'].map((result) => done('files.open_output', { result }))).toEqual([
       'Opened a file in the outputs folder.',
       ...['it is no longer there', 'it is not a regular file', 'it cannot be read', 'odd'].map((why) => `Could not open a file in the outputs folder: ${why}.`),

@@ -30,6 +30,9 @@ from test_log_whole_path import entries, named
 from test_recording_ports import members
 from theophilus.adapters.inbound.api_server import OpenSession
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
+from theophilus.adapters.outbound.sqlite_conversation import (
+    SqliteConversation,
+)
 from theophilus.adapters.outbound.sqlite_log import SqliteLog
 from theophilus.dashboard_file import FILE_NAME, DashboardFile
 from theophilus.ports.log import LogUnavailable
@@ -360,9 +363,10 @@ def test_a_picture_is_named_by_the_path_its_own_route_takes(tmp_path,
     connection.close()
 
 
-def test_an_unavailable_memory_fails_the_two_panels_it_fills_alone(
+def test_an_unavailable_memory_fails_the_two_panels_that_say_when_it_is_next(
         tmp_path, started):
-    theophilus, _ = begun(tmp_path, started)
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
     theophilus.memory.close()
     given = panels(theophilus)
     for panel in ("memory", "context"):
@@ -649,23 +653,29 @@ def test_the_context_and_the_messages_are_read_by_one_function(
     assert context(theophilus) == read_as(18000, 200000, 0.09)
 
 
-def test_the_context_costs_the_dashboard_one_reading_of_the_messages(
+def test_the_context_costs_the_dashboard_one_reading_of_the_record(
         tmp_path, started, monkeypatch):
     theophilus, _ = begun(tmp_path, started, a_run())
     answered(theophilus)
-    read, made = MindPalaceMemory.read_messages, []
+    made = []
 
-    def counted(self, *args, **kwargs):
-        made.append(args)
-        return read(self, *args, **kwargs)
-    monkeypatch.setattr(MindPalaceMemory, "read_messages", counted)
-    # The memory's own panel makes the other.
+    def counted(kept):
+        read = kept.read_messages
+
+        def reading(self, *args, **kwargs):
+            made.append(kept)
+            return read(self, *args, **kwargs)
+        monkeypatch.setattr(kept, "read_messages", reading)
+    counted(SqliteConversation)
+    counted(MindPalaceMemory)
+    # The memory's own panel makes the other, and the memory is asked for
+    # neither.
     panels(theophilus)
-    assert len(made) == 2
+    assert made == [SqliteConversation] * 2
     show(theophilus, "context", False)
     made.clear()
     panels(theophilus)
-    assert len(made) == 1
+    assert made == [SqliteConversation]
 
 
 def test_reading_it_starts_no_run_and_records_nothing(tmp_path, started):
@@ -710,7 +720,7 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
     assert eventually(lambda: named(theophilus, "dashboard",
                                     "files.outputs"))
     assert eventually(lambda: named(theophilus, "dashboard",
-                                    "memory.open_session"))
+                                    "conversation.open_session"))
     [chosen] = eventually(lambda: named(theophilus, "dashboard",
                                         "dashboard.show"))
     assert dict(chosen.fields) == {"caller": "api_server",

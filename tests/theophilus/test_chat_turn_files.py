@@ -72,6 +72,23 @@ def test_a_message_is_recorded_with_its_files_and_submitted_with_them(
     assert submission.text == "Look at these."
 
 
+def test_each_file_is_kept_before_its_message_is_recorded(memory):
+    """A stop between the two leaves a file too many, and none that a message
+    carries and nothing keeps. One the message may not carry is not kept."""
+    kept = []
+
+    def keep(path):
+        assert memory.messages == []
+        kept.append(path)
+
+    answer = partial(turn(memory, FakeProvider([REPLY])), keep=keep)
+    with pytest.raises(AttachmentRefused):
+        answer("Here.", "m-0", (PIER.id, "2123456789abcdef"))
+    assert kept == []
+    answer("Look at these.", "m-1", (PLAN.id, PIER.id))
+    assert kept == [PLAN.path, PIER.path]
+
+
 def test_a_message_with_no_files_is_submitted_with_none(memory):
     provider = FakeProvider([REPLY])
     turn(memory, provider)("Book the train.", "m-1")

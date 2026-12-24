@@ -69,13 +69,15 @@ the second finds the consolidation pending.
 A memory that cannot be opened or used raises MemoryUnavailable from
 every operation, with Mind Palace's error as its cause: a malformed or
 wrong key, a database of another version or one that fails, or a closed
-memory. What the Secret store port raises when it cannot return the key
+memory. Mind Palace makes a memory where it finds none, so whether it may
+is asked before each opening, and one that may not be is unavailable, with
+no cause. What the Secret store port raises when it cannot return the key
 passes through unchanged, as do the TypeErrors and ValueErrors of an
 argument Mind Palace refuses."""
 
 import copy
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -153,14 +155,17 @@ _REASONS = {
 
 class MindPalaceMemory:
     """The Memory port, with Mind Palace opened on directory at first use,
-    with the key from secret_store. Safe to call from several threads, as
-    Mind Palace is."""
+    with the key from secret_store. may_open returns whether it may be,
+    which is False where one should be there and would be made anew. Safe to
+    call from several threads, as Mind Palace is."""
 
     def __init__(self, directory: Path, secret_store: SecretStore, *,
-                 store: str = STORE) -> None:
+                 store: str = STORE,
+                 may_open: Callable[[], bool] = lambda: True) -> None:
         self._directory = Path(directory)
         self._secret_store = secret_store
         self._store = store
+        self._may_open = may_open
         self._palace: Any = None
         self._opening = threading.Lock()
         self._retrying = threading.Lock()
@@ -420,6 +425,11 @@ class MindPalaceMemory:
             yield self._memory()
 
     def _memory(self) -> MindPalace:
+        # Asked with no lock held, since whoever answers may hold its own.
+        if self._palace is None and not self._may_open():
+            raise MemoryUnavailable(
+                f"{self._directory}: the memory's database is missing or "
+                f"empty", reason="missing")
         with self._opening:
             if self._palace is _CLOSED:
                 raise ClosedError("the memory is closed")

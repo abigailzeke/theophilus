@@ -553,8 +553,9 @@ def test_the_start_and_the_stop_are_recorded_and_stopped_is_last(tmp_path):
         kept = db.execute("SELECT component, name, fields FROM entries "
                           "ORDER BY id").fetchall()
     names = [(component, name) for component, name, _ in kept]
-    assert names[:3] == [("log", "opened"), ("theophilus", "starting"),
-                         ("theophilus", "memory_key_made")]
+    assert names[:4] == [("log", "opened"), ("theophilus", "starting"),
+                         ("theophilus", "memory_key_made"),
+                         ("theophilus", "conversation_key_made")]
     assert ("theophilus", "started") in names
     assert names[-2:] == [("theophilus", "memory.close"),
                           ("theophilus", "stopped")]
@@ -636,9 +637,12 @@ def test_the_entry_point_records_the_signal_and_closes_the_log(tmp_path):
                           "WHERE component = 'theophilus' ORDER BY id") \
             .fetchall()
     assert [name for name, _ in kept] == [
-        "starting", "memory_key_made", "usage_store.read", "started",
-        "stopping", "memory.close", "stopped"]
-    assert json.loads(kept[4][1]) == {"signal": "SIGTERM"}
+        "starting", "memory_key_made", "conversation_key_made",
+        "usage_store.read", "files.clear_unfinished",
+        "conversation.bring_level", "started", "stopping", "memory.close",
+        "stopped"]
+    assert json.loads(kept[5][1]) == {"created": True, "count": 0}
+    assert json.loads(kept[7][1]) == {"signal": "SIGTERM"}
     assert not os.path.exists(tmp_path / "log" / "log.db-wal") or \
         os.path.getsize(tmp_path / "log" / "log.db-wal") == 0
 

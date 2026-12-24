@@ -295,6 +295,29 @@ export function newMessageId(): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+// The kinds of a refused read of the messages that leave the conversation
+// unread: its own record cannot be opened, or, while it is still read from
+// the memory, the memory cannot.
+const UNREADABLE: ReadonlySet<string> = new Set(['conversation_unavailable', 'memory_unavailable'])
+
+// Why the banner is shown. `shut` is the server's reason for a conversation
+// that cannot be read, '' where it gave none, or null for one that can.
+// `behind` is whether one that can lacks something that was recorded.
+export interface Causes {
+  silent: boolean
+  shut: string | null
+  behind: boolean
+  memoryDown: boolean
+}
+
+// The banner's sentence, for the gravest cause there is, or null for none.
+export function bannerFor(causes: Causes): string | null {
+  if (causes.silent) return W.serverSilent
+  if (causes.shut !== null) return Object.hasOwn(W.conversationShut, causes.shut) ? W.conversationShut[causes.shut] : W.conversationShutOther
+  if (causes.behind) return W.conversationBehind
+  return causes.memoryDown ? W.memoryDown : null
+}
+
 // Maps a send's outcome to the sentence shown and the action offered.
 // `models`, the conversation's row of the models while it is known, names
 // a model refused as the composer's menu does.
@@ -319,6 +342,10 @@ export function failureFor(outcome: Outcome, models: ModelRole | null = null): F
     case 'unsupported_media_type':
     case 'unreadable':
       return { sentence: W.failure[kind], action: 'send_again' }
+    case 'conversation_unavailable': {
+      const { reason = '' } = outcome
+      return { sentence: Object.hasOwn(W.failure.conversationNotSaved, reason) ? W.failure.conversationNotSaved[reason] : W.failure.conversation_unavailable, action: 'send_again' }
+    }
     case 'already_sent':
       return { sentence: W.failure.already_sent, action: 'send_as_new' }
     case 'id_taken':
@@ -442,6 +469,12 @@ export function createStore(deps: Deps) {
     server: [] as ServerMessage[],
     // The earlier messages read so far.
     earlier: null as Earlier | null,
+    // Why the conversation cannot be read: the server's reason, '' where it
+    // gave none, or null while it can. None of it is then shown.
+    shut: null as string | null,
+    // Whether the conversation as it is shown lacks something that was
+    // recorded, as the server last said: an empty one is then not described.
+    behind: false,
     // True from "Update now" until the read after it finishes, so an empty
     // session is not described before the server says whether an earlier
     // session exists.
@@ -681,6 +714,36 @@ export function createStore(deps: Deps) {
     state.names.photo = data.photo
   }
 
+  // What the banner tells of, from the reads and the messages that meet it:
+  // a server that is silent, a conversation that cannot be read, which is
+  // state.shut, one that lacks something that was recorded, which is
+  // state.behind, and a memory that is down. The banner is written here
+  // alone, and says the gravest. A good read of each clears its own, and a
+  // message that is answered the memory's.
+  const causes = { silent: false, memoryDown: false }
+  function met({ shut = state.shut, behind = state.behind, ...change }: Partial<Causes>): void {
+    Object.assign(causes, change)
+    state.shut = shut
+    state.behind = behind
+    state.banner = bannerFor({ ...causes, shut, behind })
+  }
+
+  // The conversation cannot be read, for `reason`: none of it is shown any
+  // longer, so that nothing is taken for what it holds. What the user has
+  // written and had no answer to stays, a message on its way or refused;
+  // the box to type in and the tray hold their own.
+  function showNone(reason: string): void {
+    met({ silent: false, shut: reason })
+    state.session = null
+    state.server = []
+    state.earlier = null
+    state.context = null
+    if (!watching) state.firstWords = null
+    state.pending = state.pending.filter((pending) => pending.status !== 'answered')
+    const ids = new Set(state.pending.map((pending) => pending.id))
+    state.notes = state.notes.filter((note) => note.after === null || ids.has(note.after))
+  }
+
   async function readMessages(): Promise<void> {
     const from = notices.began('messages')
     const mine = ++readings
@@ -689,10 +752,11 @@ export function createStore(deps: Deps) {
     const result = await api.messages()
     if (mine !== readings) return notices.ended('messages', from, 'passed')
     if (!result.ok) {
-      if (result.kind === 'unreachable') state.banner = W.serverSilent
+      if (result.kind === 'unreachable') met({ silent: true })
+      else if (UNREADABLE.has(result.error)) showNone(result.reason ?? '')
       return notices.ended('messages', from, 'failed')
     }
-    state.banner = null
+    met({ silent: false, shut: null, behind: result.data.behind === true })
     if (ended === turnsEnded) state.answering = result.data.answering
     const list: ServerMessage[] = [...result.data.messages].reverse().map(withFiles)
     const held = (id: string) => list.some((message) => message.sender === 'user' && message.id === id)
@@ -731,9 +795,9 @@ export function createStore(deps: Deps) {
     state.server = list
     takeEarlier(result.data.earlier, former)
     // With no watch running, the server's messages now hold the first
-    // words, so the streamed copy goes. A watch starts while the server
-    // reports the words in progress.
-    if (!watching) state.firstWords = null
+    // words, so the streamed copy goes, unless they lack something still. A
+    // watch starts while the server reports the words in progress.
+    if (!watching && !state.behind) state.firstWords = null
     if (result.data.first_words === true && !watching && !state.streaming) void watchFirstWords()
     // Drop a pending message once the server holds it with its reply,
     // unless it is still in flight.
@@ -924,7 +988,11 @@ export function createStore(deps: Deps) {
     const mine = ++memoryReadings
     const result = await api.memory()
     if (mine !== memoryReadings) return notices.ended('updates', from, 'passed')
-    if (!result.ok) return notices.ended('updates', from, 'failed')
+    if (!result.ok) {
+      if (result.kind === 'refused' && result.error === 'memory_unavailable') met({ memoryDown: true })
+      return notices.ended('updates', from, 'failed')
+    }
+    met({ memoryDown: false })
     state.memory = memoryOf(result.data)
     notices.ended('updates', from, 'shown', result.notice)
   }
@@ -1197,12 +1265,15 @@ export function createStore(deps: Deps) {
 
   async function settleMessage(pending: Pending, outcome: Outcome): Promise<void> {
     if (outcome.kind === 'reply') {
+      // The memory took it, and so can be used.
+      met({ silent: false, memoryDown: false })
       pending.status = 'answered'
       pending.reply = outcome.text
       pending.failure = null
       pending.waits = 0
-      if (pending.afterWrapUp) {
-        // Resent after a wrap-up: read the new session's messages.
+      if (pending.afterWrapUp || state.shut !== null) {
+        // Resent after a wrap-up: read the new session's messages. Or the
+        // conversation could not be read, and can be by now.
         pending.afterWrapUp = false
         await readMessages()
       }
@@ -1250,7 +1321,10 @@ export function createStore(deps: Deps) {
     pending.failure = failureFor(outcome, state.models)
     pending.waits = 0
     pending.taken = (outcome.kind === 'error' || outcome.kind === 'refused') && outcome.error === 'id_taken'
-    if (outcome.kind === 'error' && outcome.error === 'already_sent') {
+    const why = outcome.kind === 'error' || outcome.kind === 'refused' ? outcome.error : null
+    if (why === 'memory_unavailable') met({ silent: false, memoryDown: true })
+    // A conversation that takes no message may still be read, or not.
+    if (why === 'already_sent' || why === 'conversation_unavailable') {
       pending.afterWrapUp = false
       await readMessages()
       return

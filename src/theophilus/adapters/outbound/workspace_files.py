@@ -8,9 +8,11 @@ checked to be the one resolved, by its device and inode, so that a link
 put in its place meanwhile is never followed. A store writes a
 temporary file in the day's folder, UNFINISHED by its name, syncs it,
 links it to its name, which fails when a file already holds that name,
-removes it and syncs the folder. Each folder it makes is readable,
-writable and searchable by its owner only. A file is removed, a
-temporary one among them, only by remove's own rule. The files under
+and syncs the folder. The temporary name stays while the file waits for its
+message: a file waits when a name of its own ID and that form is, on disk,
+the same file. A copy of one, as a restored folder holds, is another file,
+and waits for nothing. Each folder it makes is readable, writable and
+searchable by its owner only. The files under
 OUTPUTS are walked as those under UPLOADS are, with no link followed, and
 no folder is_output does not take; each is listed only when its real path,
 read as it is listed, lies under the Workspace's real path followed by
@@ -25,17 +27,17 @@ that already reach every file the account can."""
 
 import contextlib
 import errno
-import fnmatch
 import os
 import re
 import stat
 import tempfile
 from collections.abc import Callable, Iterable
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path, PurePosixPath
 
 from theophilus.ports.files import (
     GONE,
+    ID_DIGITS,
     NOT_A_FILE,
     NOT_READ,
     OUTPUTS,
@@ -43,14 +45,13 @@ from theophilus.ports.files import (
     UPLOADS,
     Opened,
     Output,
-    Stored,
     is_id,
     is_output,
 )
 
-# The name of a store's temporary file, until it is moved to its own.
-UNFINISHED = ".*.part"
+# The name of a store's temporary file, as mkstemp makes it of the file's ID.
 _SUFFIX = ".part"
+UNFINISHED = re.compile(rf"\.([0-9a-f]{{{ID_DIGITS}}})\..+\.part")
 
 # An extension: lower-case letters and digits.
 _EXTENSION = re.compile(r"[a-z0-9]{1,10}")
@@ -82,11 +83,11 @@ class WorkspaceFiles:
                 os.fsync(file.fileno())
             # Linked to its name, never replacing a file that holds it.
             os.link(temporary, os.path.join(folder, f"{id}.{extension}"))
-        finally:
-            # A temporary file left only by a failed unlink is cleared at
-            # the next start.
+        except BaseException:
+            # One left by a failed unlink is cleared at the next start.
             with contextlib.suppress(OSError):
                 os.unlink(temporary)
+            raise
         _sync(folder)
         return f"{UPLOADS}/{day.isoformat()}/{id}.{extension}"
 
@@ -112,21 +113,13 @@ class WorkspaceFiles:
         found = self._found(path)
         return found is not None and self._in_uploads(found[0])
 
-    def remove(self, path: str) -> bool:
-        found = self._found(path)
-        if found is None or not self._in_uploads(found[0]):
-            return False
-        try:
-            os.unlink(found[0])
-        except FileNotFoundError:
-            return False
-        _sync(os.path.dirname(found[0]))
-        return True
+    def keep(self, path: str) -> bool:
+        return self._unlinked(*self._names(path)[1:])
 
-    def uploads(self) -> tuple[Stored, ...]:
-        return tuple(Stored(relative, datetime.fromtimestamp(
-            found.st_mtime, timezone.utc))
-            for relative, found in self._listed())
+    def remove(self, path: str) -> bool:
+        names = self._names(path)
+        # Its own first, so that a stop between leaves what a store cut off.
+        return len(names) > 1 and self._unlinked(*names)
 
     def outputs(self, newest: int | None = None) -> tuple[Output, ...]:
         root = self._root()
@@ -180,11 +173,14 @@ class WorkspaceFiles:
         return REMOVED
 
     def clear_unfinished(self) -> int:
-        # Each by remove's own rule, so that a folder swapped for a link
-        # once listed costs nothing outside UPLOADS.
-        return sum(self.remove(relative) for relative, _ in self._listed()
-                   if fnmatch.fnmatchcase(PurePosixPath(relative).name,
-                                          UNFINISHED))
+        # Each found again, so that a folder swapped for a link once listed
+        # costs nothing outside UPLOADS.
+        return sum(
+            self._unlinked(found[0]) for relative, held in self._listed()
+            if held.st_nlink == 1 and
+            UNFINISHED.fullmatch(PurePosixPath(relative).name) and
+            (found := self._found(relative)) is not None and
+            self._in_uploads(found[0]))
 
     # Resolving.
 
@@ -243,6 +239,33 @@ class WorkspaceFiles:
                                     os.lstat(os.path.join(root, UPLOADS)))
         except OSError:
             return False
+
+    def _names(self, path: str) -> list[str]:
+        """The names on disk of the sent file at path: its own, and then the
+        temporary one that it has too while it waits for its message; none
+        when path names no sent file."""
+        found = self._found(path)
+        if found is None or not self._in_uploads(found[0]):
+            return []
+        real = found[0]
+        folder, name = os.path.split(real)
+        return [real, *(other for each in os.listdir(folder)
+                        if (made := UNFINISHED.fullmatch(each)) and
+                        made[1] == PurePosixPath(name).stem and
+                        os.path.samefile(real, other := os.path.join(
+                            folder, each)))]
+
+    def _unlinked(self, *names: str) -> bool:
+        """Remove these names of one file, in their order, and flush their
+        folder. Return whether any was there."""
+        there = False
+        for name in names:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(name)
+                there = True
+        if there:
+            _sync(os.path.dirname(names[0]))
+        return there
 
     def _own(self, name: str) -> str | None:
         """The path of the Workspace's folder of that name, when it is a

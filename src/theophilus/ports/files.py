@@ -7,7 +7,11 @@ the day it was received, its ID, ID_DIGITS hexadecimal digits that new_id
 makes, and the extension of the type its bytes were found to be. It is
 written as its bytes arrive, to a temporary file in its folder, and given
 its name once whole, never in place of another file, readable and
-writable by its owner only. A presented file, one the agent makes, stays
+writable by its owner only. It then waits for its message, and the folder
+says so itself, by the temporary name the file has too until keep takes it
+away. So whether a message was ever to carry a file is known from the file,
+whatever becomes of what was recorded of it, and only one that waits is
+ever removed. A presented file, one the agent makes, stays
 where the agent wrote it, anywhere in the Workspace but under UPLOADS,
 and is presented to the user from there. OUTPUTS is the folder the agent
 is told to write what it makes for the user to.
@@ -18,7 +22,8 @@ file only when it is a regular file, not a link, whose real path lies
 inside the Workspace's real path. A link, a folder, anything else that is
 not a regular file, a path that leads outside the Workspace and one that
 is missing name none, and are never opened or removed. remove removes a
-sent file alone: a presented one is the agent's own. Whether a file lies
+sent file that waits, alone: one that a message was to carry is the user's
+to remove, and a presented one the agent's own. Whether a file lies
 under UPLOADS is decided by the folder it lies in on disk, never by how a
 path spells it, since a file system that ignores case or folds Unicode
 takes more than one spelling of the same folder. An UPLOADS that is a link
@@ -35,15 +40,15 @@ for good: no folder, no link and nothing elsewhere is ever removed so, and
 a folder left empty is left.
 
 A store cut off, by a crash among other causes, can leave its temporary
-file behind; clear_unfinished removes every one, and is called at start,
-before any file is stored. The port reads no file's content but to give
-it, and keeps nothing of it."""
+file behind, with no other name; clear_unfinished removes every one, and is
+called at start, before any file is stored. The port reads no file's
+content but to give it, and keeps nothing of it."""
 
 import re
 import secrets
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from typing import BinaryIO, Protocol, runtime_checkable
 
 # The folder of the sent files, in the Workspace.
@@ -99,14 +104,6 @@ class Opened:
 
 
 @dataclass(frozen=True)
-class Stored:
-    """A file under UPLOADS: its path, relative to the Workspace, and when
-    it was last changed, an aware datetime."""
-    path: str
-    changed: datetime
-
-
-@dataclass(frozen=True)
 class Output:
     """A file under OUTPUTS: its path, relative to the Workspace; its size,
     in bytes; and when it was last changed, in nanoseconds since 1970, as
@@ -122,8 +119,8 @@ class Files(Protocol):
 
     def store(self, pieces: Iterable[bytes], id: str, extension: str,
               day: date) -> str:
-        """Store a sent file and return its path, uploads/<day>/<id>.<
-        extension>.
+        """Store a sent file, which then waits for its message, and return
+        its path, uploads/<day>/<id>.<extension>.
 
         pieces are its bytes, in order, written as they come. When reading
         them raises, the temporary file is removed and what was raised is
@@ -153,15 +150,16 @@ class Files(Protocol):
         however the path spells it. False when it names no file."""
         ...
 
-    def remove(self, path: str) -> bool:
-        """Remove the file a path names, and return True; return False
-        when it names none, or names one that is not sent."""
+    def keep(self, path: str) -> bool:
+        """Have a sent file wait no longer, as a message is about to carry
+        it, and return whether it waited. From then on it is never removed.
+        Raises OSError when that cannot be done."""
         ...
 
-    def uploads(self) -> tuple[Stored, ...]:
-        """Return every regular file under UPLOADS, in the order of their
-        paths: none when UPLOADS is missing, a link, or not a folder of the
-        Workspace's own. A link under it is never followed."""
+    def remove(self, path: str) -> bool:
+        """Remove the file a path names, and return True; return False
+        when it names none, or names one that is not sent, or one that does
+        not wait for its message."""
         ...
 
     def outputs(self, newest: int | None = None) -> tuple[Output, ...]:
@@ -199,7 +197,7 @@ class Files(Protocol):
         ...
 
     def clear_unfinished(self) -> int:
-        """Remove the temporary file of every store that was cut off, each
-        as remove removes a file, and return how many. Called at start,
-        before any file is stored."""
+        """Remove the temporary file of every store that was cut off, and
+        return how many. One whose file waits for its message is left.
+        Called at start, before any file is stored."""
         ...

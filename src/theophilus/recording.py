@@ -12,6 +12,7 @@ imports it, so the functions that do the work record nothing themselves.
   TABLES    the describers: one table per port, one for User settings,
             one for the agent's photo, one for the dashboard's file and one
             for the work queue.
+  Tries     leaves out what a try records that the one before it did too.
   Recorder  the log, the clock, and what ties an entry to its message: the
             use cases' wrappers, Guardrails' decisions and its watcher, the
             agent's activity in a run, each file the agent presents, and
@@ -42,13 +43,14 @@ message. A field is made by a describer that reads only a count, a flag,
 a word, a path, a host or a masked command. An error is kept by its class,
 and by a word or the system's name for it where it has one."""
 
+import contextlib
 import contextvars
 import errno
 import re
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -67,6 +69,7 @@ from theophilus.file_types import FileRefused
 from theophilus.guardrails import Decided, Settled, Waiting
 from theophilus.http_guard import BodyRefused
 from theophilus.panel_blocks import NotFilled
+from theophilus.ports.conversation import Conversation
 from theophilus.ports.files import Files
 from theophilus.ports.log import (
     MARK_CLOSE,
@@ -173,6 +176,37 @@ _CORRELATION: contextvars.ContextVar[Correlation | None] = \
 def correlation() -> Correlation | None:
     """Return the Correlation of the call on this thread, or None."""
     return _CORRELATION.get()
+
+
+class Tries:
+    """The tries of one thing that is tried until it is done.
+
+    What a try records on its thread that the one before it recorded too,
+    by the same part, name, outcome and reason, is left out. So a failure
+    that does not end is recorded when it begins and whenever it says
+    something else, and not at every try."""
+
+    def __init__(self) -> None:
+        self._before: set[tuple[Value, ...]] = set()
+        self._now: set[tuple[Value, ...]] = set()
+
+    @contextlib.contextmanager
+    def one(self) -> Iterator[None]:
+        """Hold one try, on the caller's thread."""
+        self._before, self._now = self._now, set()
+        token = _TRIES.set(self)
+        try:
+            yield
+        finally:
+            _TRIES.reset(token)
+
+    def said_before(self, *entry: Value) -> bool:
+        self._now.add(entry)
+        return entry in self._before
+
+
+_TRIES: contextvars.ContextVar[Tries | None] = \
+    contextvars.ContextVar("theophilus_tries", default=None)
 
 
 # The describers.
@@ -420,6 +454,36 @@ MEMORY = Table(Memory, "memory", (
     "close": Member(),
 })
 
+
+def _failed_alone(call: Call) -> bool:
+    """For a call of no interest once it succeeds."""
+    return not _ok(call)
+
+
+# The conversation record, and what keeps it level with the memory. The
+# App's reads of it are described as the memory's of the same names. Any
+# other call of it goes with a call of the memory's, or with a read, that
+# has an entry of its own, so it is recorded only when it fails, but for
+# the fill. Bringing it level is recorded when it did something: created
+# for a record filled, and how many messages it added.
+CONVERSATION = Table(Conversation, "conversation", (), {
+    **{name: MEMORY.members[name] for name in (
+        "read_messages", "open_session", "attachment", "consolidation_state",
+        "consolidation_begun", "consolidation_requested_by")},
+    "fill": Member(
+        "debug", lambda call: {"count": call.result} if _ok(call) else {}),
+    **{name: Member(recorded=_failed_alone) for name in (
+        "filled", "add_messages", "holds", "count", "count_at", "waiting",
+        "add_waiting", "forget_attachment", "unfinished", "save_update",
+        "close", "behind", "waits_in_both")},
+    "bring_level": Member(
+        "info", lambda call: {"created": call.result.filled,
+                              "count": call.result.added}
+        if _ok(call) else {},
+        recorded=lambda call: not _ok(call) or call.result is not None and
+        (call.result.filled or call.result.added > 0)),
+})
+
 PROVIDER = Table(Provider, "provider", (Unavailable,), {
     "submit": Member(
         "info",
@@ -439,6 +503,7 @@ PROVIDER = Table(Provider, "provider", (Unavailable,), {
 
 SECRET_STORE = Table(SecretStore, "secret_store", (), {
     "read_memory_key": Member(),
+    "read_conversation_key": Member(),
 })
 
 
@@ -619,7 +684,8 @@ NOTICES = Table(Notices, "notices", (), {
 # A message's files, and the files under outputs/, by their presence,
 # their counts and what came of opening or removing one alone: never a
 # name, a path, an ID or a byte. Storing and removing change the
-# Workspace, at info; the reads are debug. A store whose pieces raise, as a file
+# Workspace, at info; the reads are debug, and so is a file kept, with its
+# message's own entry beside it. A store whose pieces raise, as a file
 # refused for its bytes or a body that stopped coming does, is a warning.
 FILES = Table(Files, "files", (FileRefused, BodyRefused), {
     "store": Member("info"),
@@ -630,11 +696,9 @@ FILES = Table(Files, "files", (FileRefused, BodyRefused), {
         "debug", lambda call: {"present": call.result is not None}
         if _ok(call) else {}),
     "sent": Member("debug"),
+    "keep": Member("debug"),
     "remove": Member(
         "info", lambda call: {"removed": call.result} if _ok(call) else {}),
-    "uploads": Member(
-        "debug", lambda call: {"count": len(call.result)} if _ok(call)
-        else {}),
     "outputs": Member(
         "debug", lambda call: {"count": len(call.result)} if _ok(call)
         else {}),
@@ -660,8 +724,8 @@ USAGE_STORE = Table(UsageStore, "usage_store", (UsageUnavailable,), {
 
 # Every table, by the part's name.
 TABLES: Mapping[str, Table] = {table.part: table for table in (
-    MEMORY, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO, DASHBOARD,
-    WORK_QUEUE, NOTICES, FILES, USAGE_STORE)}
+    MEMORY, CONVERSATION, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO,
+    DASHBOARD, WORK_QUEUE, NOTICES, FILES, USAGE_STORE)}
 
 # What last_reply reads: the entry a reply's provider call leaves, under the
 # part that made the reply, with the context bar's two numbers in its
@@ -683,19 +747,22 @@ class Recorded:
     the composition root sets on an adapter after wiring reaches it. stamp
     is how an entry learns its message: "context", from the call's own
     thread, or "current", from the message being answered when the
-    thread has none."""
+    thread has none. With failures_alone, a call that succeeds leaves no
+    entry, for a caller whose calls each go with one that has its own."""
 
     __slots__ = ("inner", "_part", "_caller", "_recorder", "_table",
-                 "_stamp")
+                 "_stamp", "_failures_alone")
 
     def __init__(self, inner: Any, caller: str, recorder: "Recorder",
-                 table: Table, *, stamp: str = "context") -> None:
+                 table: Table, *, stamp: str = "context",
+                 failures_alone: bool = False) -> None:
         object.__setattr__(self, "inner", inner)
         object.__setattr__(self, "_part", table.part)
         object.__setattr__(self, "_caller", caller)
         object.__setattr__(self, "_recorder", recorder)
         object.__setattr__(self, "_table", table)
         object.__setattr__(self, "_stamp", stamp)
+        object.__setattr__(self, "_failures_alone", failures_alone)
 
     def __getattr__(self, name: str) -> Any:
         value = getattr(self.inner, name)
@@ -808,6 +875,10 @@ class Recorder:
         """Record one entry, stamped with its message, session and task from
         held, or by stamp when held is None. Never raises."""
         try:
+            tries = _TRIES.get()
+            if tries is not None and tries.said_before(
+                    component, name, outcome, (fields or {}).get("reason")):
+                return
             if held is None and stamp is not None:
                 held = self._held(stamp)
             if held is not None:
@@ -828,10 +899,12 @@ class Recorder:
             pass
 
     def proxy(self, inner: Any, caller: str, part: str, *,
-              stamp: str = "context") -> Recorded:
+              stamp: str = "context",
+              failures_alone: bool = False) -> Recorded:
         """Put inner behind a proxy of its own for caller, recorded by
         part's table."""
-        return Recorded(inner, caller, self, TABLES[part], stamp=stamp)
+        return Recorded(inner, caller, self, TABLES[part], stamp=stamp,
+                        failures_alone=failures_alone)
 
     def bound(self) -> Callable[[], None]:
         """Tie what this thread records from now on to the message being
@@ -883,7 +956,8 @@ class Recorder:
             duration = _milliseconds(began)
             table = proxy._table
             member = table.members.get(name, Member())
-            if not _safely(member.recorded, call, True):
+            if proxy._failures_alone and _ok(call) or \
+                    not _safely(member.recorded, call, True):
                 return
             if member.correlate is not None and held is not None:
                 try:

@@ -673,7 +673,7 @@ async function earlierShown({ page }) {
 
 async function earlierFailed({ page, stub }) {
   await earlierShown({ page })
-  stub.state.memoryDown = true
+  stub.state.conversationShut = 'failed'
   await page.click('#earlier-messages')
   await page.waitForSelector('[data-testid=earlier-more] [data-testid=unsaved-sentence]')
 }

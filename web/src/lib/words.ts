@@ -72,6 +72,10 @@ const FAILURES: Record<string, string> = {
   TaskNotRunning: 'the task was no longer running',
   UnknownPage: 'there is no such page',
   UnknownCursor: 'there is no such page',
+  // The conversation's own record, and its key.
+  ConversationUnavailable: 'the conversation file cannot be read or saved',
+  ConversationKeyUnavailable: 'the conversation key cannot be read',
+  ConversationKeyFileRefused: 'the conversation key cannot be read',
   // Files, the agent's photo and what a request carries.
   FileRefused: 'the file is not supported',
   PhotoRefused: 'the image is not supported',
@@ -391,6 +395,12 @@ const BY_PART: Record<string, Record<string, Say>> = {
   theophilus: {
     starting: (f) => [t('Startup began'), ...(f.text('version') !== null ? [t(', version '), s(f.text('version') ?? '')] : []), t('.')],
     memory_key_made: () => [t('Created the memory key on first start.')],
+    conversation_key_made: () => [t('Created the conversation key on first start.')],
+    memory_unavailable: () => [t('The memory is unavailable, and Theophilus runs without it.')],
+    memory_start_failed: () => [t('The memory could not be started. It is tried again.')],
+    memory_available: () => [t('The memory is available again.')],
+    conversation_behind: () => [t('The conversation’s record could not be brought up to date. It is tried again.')],
+    conversation_journal_set_aside: () => [t('Set aside a journal that does not belong to the conversation file.')],
     start_refused: (f) => [t('Theophilus did not start'), ...(f.text('error') !== null || f.outcome === null ? error(f) : [t(': '), failure(f.outcome)]), ...(f.text('errno') !== null ? [t(', '), s(f.text('errno') ?? '')] : []), t('.')],
     started: (f) => [t(f.count('port') !== null ? `Theophilus started, listening on port ${f.count('port')}.` : 'Theophilus started.')],
     stopping: (f) => [t('Shutdown began'), ...(f.text('signal') !== null ? [t(' on '), s(f.text('signal') ?? '')] : []), t('.')],
@@ -958,9 +968,10 @@ const CALLS: Record<string, Call> = {
     done: (f) => [t('Listed the files you sent'), ...howMany(f)],
     doing: () => [t('Listing the files you sent')],
   },
+  'files.keep': plainCall('Kept a file sent with your message', 'Keeping a file sent with your message'),
   'files.clear_unfinished': {
-    done: (f) => [t('Deleted what was left of files whose upload was cut off'), ...(f.count('deleted') !== null ? [t(`: ${figure(f.count('deleted') ?? 0)}`)] : [])],
-    doing: () => [t('Deleting what was left of files whose upload was cut off')],
+    done: (f) => [t((f.count('deleted') ?? 0) > 0 ? `Removed unfinished uploads: ${counted(f.count('deleted') ?? 0, 'file', 'files')}` : 'Found no unfinished uploads')],
+    doing: () => [t('Removing unfinished uploads')],
   },
   'files.outputs': {
     done: (f) => [t('Listed the files in the outputs folder'), ...howMany(f)],
@@ -975,6 +986,37 @@ const CALLS: Record<string, Call> = {
     doing: () => [t('Deleting a file in the outputs folder')],
   },
   'secret_store.read_memory_key': plainCall('Read the memory key', 'Reading the memory key'),
+  'secret_store.read_conversation_key': plainCall('Read the conversation key', 'Reading the conversation key'),
+  // The conversation's own record. All but the first two are logged only
+  // when they fail.
+  'conversation.fill': {
+    done: (f) => [t('Copied the conversation from the memory'), ...(f.count('count') !== null ? [t(`: ${counted(f.count('count') ?? 0, 'message', 'messages')}`)] : [])],
+    doing: () => [t('Copying the conversation from the memory')],
+  },
+  'conversation.bring_level': {
+    done: (f) => [
+      t(f.flag('created') === true ? 'Created the conversation’s own record' : 'Added what the conversation’s record lacked'),
+      ...(f.count('count') !== null ? [t(`: ${counted(f.count('count') ?? 0, 'message', 'messages')}`)] : []),
+    ],
+    doing: () => [t('Bringing the conversation’s record up to date')],
+  },
+  'conversation.filled': plainCall('Opened the conversation', 'Opening the conversation'),
+  'conversation.add_messages': plainCall('Added messages to the conversation', 'Adding a message to the conversation'),
+  'conversation.holds': plainCall('Looked for a message in the conversation', 'Looking for a message in the conversation'),
+  'conversation.count': plainCall('Counted the conversation’s messages', 'Counting the conversation’s messages'),
+  'conversation.count_at': plainCall('Counted messages in the conversation', 'Counting messages in the conversation'),
+  'conversation.waiting': plainCall('Read the conversation’s files not yet sent', 'Reading the conversation’s files not yet sent'),
+  'conversation.add_waiting': plainCall('Added a file to the conversation', 'Adding a file to the conversation'),
+  'conversation.forget_attachment': plainCall('Removed a file from the conversation', 'Removing a file from the conversation'),
+  'conversation.unfinished': plainCall('Read the conversation’s memory updates', 'Reading the conversation’s memory updates'),
+  'conversation.save_update': plainCall('Recorded a memory update in the conversation', 'Recording a memory update in the conversation'),
+  'conversation.attachment': {
+    done: (f) => [t('Looked up a file in the conversation'), ...foundOne(f)],
+    doing: () => [t('Looking up a file in the conversation')],
+  },
+  'conversation.close': plainCall('Closed the conversation', 'Closing the conversation'),
+  'conversation.behind': plainCall('Checked that the conversation is up to date', 'Checking that the conversation is up to date'),
+  'conversation.waits_in_both': plainCall('Checked that a file was never sent', 'Checking that a file was never sent'),
   'usage_store.read': plainCall('Read the latest weekly usage', 'Reading the latest weekly usage'),
   'usage_store.save': plainCall('Saved the latest weekly usage', 'Saving the latest weekly usage'),
   'user_settings.read': plainCall('Read the settings', 'Reading the settings'),
@@ -1133,11 +1175,32 @@ const NOT_SAVED = {
   newer_version: 'The dashboard was saved by a newer version of Theophilus, and this version cannot change it.',
 }
 
+// The App's reads of the conversation, from its own record, are worded as
+// the memory's of the same names.
+for (const read of ['read_messages', 'open_session', 'consolidation_state', 'consolidation_begun', 'consolidation_requested_by']) {
+  CALLS[`conversation.${read}`] = CALLS[`memory.${read}`]
+}
+
 export const W = {
   // The product's name, beside the App's seal at the first start.
   product: 'Theophilus',
   opening: 'Loading…',
   serverSilent: 'The server is not responding.',
+  memoryDown: 'The memory is unavailable. You can read the conversation, but not send a message.',
+  // While the conversation as it is shown lacks something that was recorded:
+  // a message, or that a session was wrapped up.
+  conversationBehind: 'Some of the conversation is not shown yet. It is saved and will appear here.',
+  // Why the conversation cannot be read, by the reason the server gives,
+  // and for any other.
+  conversationShut: {
+    key_missing: 'The conversation cannot be opened. Its key is missing.',
+    key_refused: 'The conversation cannot be opened. Its key file cannot be used.',
+    key_or_file: 'The conversation cannot be opened. Its key does not match it, or its file is damaged.',
+    other_version: 'The conversation cannot be opened. A newer version of Theophilus wrote it.',
+    in_use: 'The conversation cannot be opened. Close the program that is using its file.',
+    no_access: 'The conversation cannot be opened. Check the permissions of its file and folder.',
+  } as Record<string, string>,
+  conversationShutOther: 'The conversation cannot be opened.',
   openHost: 'Theophilus does not accept this address. Open it at an address it is set up for.',
   openRefused: 'The server refused to open the conversation.',
   tryAgain: 'Retry',
@@ -1438,6 +1501,15 @@ export const W = {
     call_failed: 'The agent failed before replying, so this message has no reply.',
     timed_out: 'The agent reached the time limit before replying, so this message has no reply. Any changes it made remain.',
     memory_unavailable: 'The memory is unavailable, so this message was not answered.',
+    conversation_unavailable: 'The conversation cannot be opened, so this message was not sent.',
+    // Where the conversation may still be read, and takes no message, by
+    // the reason the server gives.
+    conversationNotSaved: {
+      disk_full: 'The disk is full, so this message was not sent. Free up disk space, then resend.',
+      in_use: 'Another program is using the conversation file, so this message was not sent. Close that program, then resend.',
+      no_access: 'Theophilus cannot access the conversation file, so this message was not sent. Check the permissions of the file and its folder, then resend.',
+      failed: 'The conversation could not be updated, so this message was not sent.',
+    } as Record<string, string>,
     already_sent: 'This message was already sent, so it is not sent again.',
     id_taken: 'This message’s ID is already in use, so it was not sent.',
     failed: 'Something went wrong. This message has no reply.',

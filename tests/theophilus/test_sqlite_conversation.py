@@ -1,0 +1,892 @@
+"""The conversation record's file: what its schema refuses, the steps that
+make it, its key, why it cannot be used in each case, and the file opened
+again once what failed is mended. Everything is on a real file under a key
+of its own."""
+
+import os
+import random
+import resource
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import threading
+import types
+from dataclasses import replace
+
+import pytest
+from sqlcipher3 import dbapi2 as sqlcipher
+
+import theophilus.adapters.outbound.sqlite_conversation as adapter
+from conversation_support import (  # noqa: F401
+    WORDS,
+    Kept,
+    _conversed,
+    file,
+    kept,
+    recorded,
+    unfilled,
+)
+from theophilus.adapters.outbound.key_file import (
+    KeyExists,
+    create_conversation_key,
+)
+from theophilus.ports.conversation import ConversationUnavailable
+
+# The bytes of one page of the file.
+PAGE = 4096
+
+
+def raw(kept, key=None):
+    """The record's file, opened beside the adapter as SQL reaches it."""
+    db = sqlcipher.connect(kept.file, isolation_level=None, timeout=0.1)
+    db.execute(f"PRAGMA key = \"x'"
+               f"{key or kept.keys.conversation.read_text()}'\"")
+    db.execute("PRAGMA foreign_keys = ON")
+    return db
+
+
+def refusal(kept):
+    """Why the record cannot be read now."""
+    with pytest.raises(ConversationUnavailable) as raised:
+        kept.record.read_messages(1)
+    with pytest.raises(ConversationUnavailable) as again:
+        kept.record.filled()
+    assert raised.value.reason == again.value.reason
+    return raised.value
+
+
+# What the schema refuses.
+
+
+@pytest.mark.parametrize("change", [
+    "text = 'Another text.'", "id = 'other'", "name = 'Somebody'",
+    "session = 's-open'", "time = '2026-12-03T00:00:00.000Z'",
+    "utc_offset = 0", "place = 9", "sender = 'agent'", "job = 'other'",
+    "conversation_id = NULL"])
+def test_a_message_is_never_changed(kept, change):
+    with pytest.raises(sqlcipher.IntegrityError, match="only the delivery"):
+        raw(kept).execute(f"UPDATE messages SET {change} WHERE id = 'f-1'")
+
+
+@pytest.mark.parametrize("statement", [
+    "DELETE FROM messages WHERE id = 'f-1'",
+    "DELETE FROM attachments WHERE id = '0000000000000001'",
+    "UPDATE attachments SET name = 'x' WHERE id = '0000000000000001'",
+    "UPDATE attachments SET message = NULL, position = NULL "
+    "WHERE id = '0000000000000001'",
+    "UPDATE attachments SET message = 'no such message', position = 1 "
+    "WHERE id = '0000000000000006'"])
+def test_a_message_is_never_deleted_and_keeps_its_files(kept, statement):
+    with pytest.raises(sqlcipher.IntegrityError):
+        raw(kept).execute(statement)
+
+
+def test_every_message_is_undelivered_once_filled(kept):
+    assert raw(kept).execute(
+        "SELECT DISTINCT delivery, memory_id FROM messages").fetchall() == \
+        [("undelivered", None)]
+
+
+@pytest.mark.parametrize("delivery, memory_id, taken", [
+    ("held", "'P-1'", True), ("set_aside", "NULL", True),
+    ("undelivered", "NULL", True), ("held", "NULL", False),
+    ("held", "''", False), ("undelivered", "'P-1'", False),
+    ("set_aside", "'P-1'", False), ("lost", "NULL", False),
+    ("NULL", "NULL", False)])
+def test_only_a_held_message_has_the_memorys_id(kept, delivery, memory_id,
+                                                taken):
+    said = "NULL" if delivery == "NULL" else f"'{delivery}'"
+    change = (f"UPDATE messages SET delivery = {said}, "
+              f"memory_id = {memory_id} WHERE id = 'f-1'")
+    if not taken:
+        with pytest.raises(sqlcipher.IntegrityError):
+            raw(kept).execute(change)
+        return
+    raw(kept).execute(change)
+    [message] = [message for message in kept.record.read_messages(1000)
+                 if message.id == "f-1"]
+    assert (message.delivery, message.memory_id) == \
+        (delivery, None if memory_id == "NULL" else "P-1")
+
+
+# The steps.
+
+
+def test_a_later_step_adds_to_a_file_and_keeps_what_it_holds(kept,
+                                                             monkeypatch):
+    before = kept.record.read_messages(1000)
+    kept.record.close()
+    monkeypatch.setattr(adapter, "STEPS", (
+        *adapter.STEPS, ("CREATE TABLE later (id INTEGER) STRICT",),
+        ("INSERT INTO later (id) VALUES (3)",)))
+    later = Kept(kept.root)
+    assert later.record.filled()
+    assert later.record.read_messages(1000) == before
+    db = raw(later)
+    assert db.execute("PRAGMA user_version").fetchone() == (3,)
+    assert db.execute("SELECT id FROM later").fetchall() == [(3,)]
+    later.close()
+
+
+def test_a_step_that_fails_leaves_the_file_as_it_was(kept, monkeypatch):
+    kept.record.close()
+    with monkeypatch.context() as patched:
+        patched.setattr(adapter, "STEPS", (
+            *adapter.STEPS, ("CREATE TABLE later (id INTEGER) STRICT",
+                             "INSERT INTO nowhere VALUES (1)")))
+        assert refusal(Kept(kept.root)).reason == "failed"
+    again = Kept(kept.root)
+    assert again.record.filled()
+    assert raw(again).execute("PRAGMA user_version").fetchone() == (1,)
+    again.close()
+
+
+# The key, and who can read the file.
+
+
+def test_the_file_is_its_owners_alone_and_holds_no_word_in_the_clear(kept):
+    found = {}
+
+    def looked_at():
+        yield recorded("s-open", 900, WORDS[0], id="m-1")
+        for path in kept.root.glob("conversation.db*"):
+            found[path.name] = path.stat().st_mode, path.read_bytes()
+
+    kept.record.add_messages(looked_at())
+    # As a write is made, its journal lies beside the file, and no longer.
+    assert set(found) == {"conversation.db", "conversation.db-journal"}
+    assert lying(kept) == ["conversation.db"]
+    found["after"] = kept.file.stat().st_mode, kept.file.read_bytes()
+    for name, (mode, held) in found.items():
+        assert stat.S_IMODE(mode) == 0o600, name
+        for word in (*WORDS, "SQLite format", "CREATE TABLE"):
+            assert word.encode() not in held, (name, word)
+
+
+def lying(kept):
+    """The record's file and whatever lies beside it, by name."""
+    return sorted(path.name for path in kept.root.glob("conversation.db*"))
+
+
+def test_a_write_is_on_the_disk_itself_as_it_returns(kept):
+    """What only a power cut would show is asked of the connection. EXTRA is
+    3: with less, a write is undone where its journal's end is lost."""
+    assert kept.record.filled()
+    for name, value in [("journal_mode", "delete"), ("synchronous", 3),
+                        ("fullfsync", 1), ("foreign_keys", 1)]:
+        assert kept.record._connection.execute(
+            f"PRAGMA {name}").fetchone() == (value,), name
+
+
+def test_a_key_is_never_made_for_a_record_that_exists(kept):
+    kept.keys.conversation.unlink()
+    with pytest.raises(KeyExists):
+        create_conversation_key(kept.keys.conversation, database=kept.file)
+    assert not kept.keys.conversation.exists()
+
+
+def key_lost(kept):
+    kept.keys.conversation.unlink()
+
+
+def key_open_to_others(kept):
+    kept.keys.conversation.chmod(0o644)
+
+
+def key_cut_short(kept):
+    kept.keys.conversation.write_text("abc")
+
+
+def key_of_another(kept):
+    kept.keys.conversation.write_text("ab" * 32)
+
+
+def first_page_damaged(kept):
+    damage(kept, 200)
+
+
+def every_page_but_the_first_damaged(kept):
+    for at in range(PAGE, kept.file.stat().st_size, PAGE):
+        damage(kept, at + 100)
+
+
+def one_page_damaged(kept):
+    damage(kept, kept.file.stat().st_size // 2 // PAGE * PAGE + 100)
+
+
+def last_page_damaged(kept):
+    damage(kept, kept.file.stat().st_size - PAGE + 100)
+
+
+def an_index_that_lacks_a_row(kept):
+    """Every page can be read, and an index has not what its table has."""
+    db = raw(kept)
+    db.execute("PRAGMA writable_schema = ON")
+    db.execute("UPDATE sqlite_master SET sql = replace(sql, "
+               "'IS NOT ''done''', 'IS NOT ''failed''') "
+               "WHERE name = 'sessions_unfinished'")
+
+
+def a_file_of_no_message(kept):
+    """Every page can be read, and a file belongs to a message that is not
+    there."""
+    db = raw(kept)
+    db.execute("PRAGMA foreign_keys = OFF")
+    db.execute("UPDATE attachments SET message = 'gone', position = 1 "
+               "WHERE id = '0000000000000006'")
+
+
+def damage(kept, at):
+    with open(kept.file, "r+b") as held:
+        held.seek(at)
+        held.write(os.urandom(64))
+
+
+def cut_short(kept):
+    os.truncate(kept.file, kept.file.stat().st_size // 2)
+
+
+def not_a_database(kept):
+    kept.file.write_bytes(b"A letter, and no database at all.\n" * 200)
+
+
+def newer(kept):
+    raw(kept).execute(f"PRAGMA user_version = {len(adapter.STEPS) + 1}")
+
+
+def of_another_program(kept):
+    raw(kept).execute("PRAGMA application_id = 7")
+
+
+def not_ours_to_open(kept):
+    kept.file.chmod(0)
+
+
+CAUSES = [
+    (key_lost, "key_missing"), (key_open_to_others, "key_refused"),
+    (key_cut_short, "key_refused"), (key_of_another, "key_or_file"),
+    (first_page_damaged, "key_or_file"),
+    (every_page_but_the_first_damaged, "key_or_file"),
+    (one_page_damaged, "key_or_file"), (last_page_damaged, "key_or_file"),
+    (an_index_that_lacks_a_row, "key_or_file"),
+    (a_file_of_no_message, "key_or_file"), (cut_short, "key_or_file"),
+    (not_a_database, "key_or_file"), (newer, "other_version"),
+    (of_another_program, "other_program"), (not_ours_to_open, "no_access")]
+
+
+@pytest.mark.parametrize("cause, reason", CAUSES,
+                         ids=[cause.__name__ for cause, _ in CAUSES])
+def test_what_cannot_be_opened_says_why_and_is_left_as_it_was(kept, cause,
+                                                              reason):
+    kept.record.close()
+    cause(kept)
+    mode = kept.file.stat().st_mode
+    held = None if mode & 0o400 == 0 else kept.file.read_bytes()
+    beside = sorted(path.name for path in kept.root.iterdir())
+    found = refusal(reopened(kept))
+    assert found.reason == reason
+    assert held is None or kept.file.read_bytes() == held
+    assert sorted(path.name for path in kept.root.iterdir()) == beside
+    # Nothing it says holds a key or a word of the conversation.
+    key = kept.keys.conversation
+    said = str(found) + repr(found.__cause__)
+    if key.exists():
+        assert key.read_text() not in said
+    for word in WORDS:
+        assert word not in said
+
+
+def test_a_damage_to_any_page_is_found_as_the_file_is_opened(kept):
+    kept.record.close()
+    held = kept.file.read_bytes()
+    assert len(held) // PAGE > 10
+    for at in range(0, len(held), PAGE):
+        damage(kept, at + 100)
+        assert refusal(reopened(kept)).reason == "key_or_file", at // PAGE
+        kept.file.write_bytes(held)
+    assert reopened(kept).record.filled()
+
+
+def reopened(kept):
+    """kept with a new adapter on its file, and no key made."""
+    kept.record = adapter.SqliteConversation(kept.root, kept.keys)
+    return kept
+
+
+def test_a_file_another_process_holds_is_in_use(kept, monkeypatch):
+    kept.record.close()
+    monkeypatch.setattr(adapter, "BUSY_TIMEOUT", 0.05)
+    reopened(kept)
+    holding = raw(kept)
+    holding.execute("BEGIN IMMEDIATE")
+    with pytest.raises(ConversationUnavailable) as raised:
+        kept.record.add_waiting(file(8))
+    assert raised.value.reason == "in_use"
+    # A read is not held up, and the write is taken once the file is free.
+    assert kept.record.read_messages(1)
+    holding.execute("ROLLBACK")
+    kept.record.add_waiting(file(8))
+
+
+def test_a_write_waits_for_another_process_to_be_done_with_the_file(kept):
+    assert adapter.BUSY_TIMEOUT == 2
+    holding = raw(kept)
+    holding.execute("BEGIN IMMEDIATE")
+    raised = []
+
+    def write():
+        try:
+            kept.record.add_waiting(file(8))
+        except ConversationUnavailable as error:
+            raised.append(error)
+
+    writing = threading.Thread(target=write)
+    writing.start()
+    writing.join(0.3)
+    holding.execute("ROLLBACK")
+    writing.join(60)
+    assert raised == []
+    assert kept.record.attachment(file(8).id) is not None
+
+
+def by_a_clock_of_its_own(monkeypatch, sleep=lambda: None):
+    """Give the adapter a clock that its own waits alone move on, and return
+    it. sleep is called in each."""
+    clock = types.SimpleNamespace(now=100.0)
+
+    def slept(seconds):
+        sleep()
+        clock.now += seconds
+        assert clock.now < 200, "it waits on for ever"
+
+    monkeypatch.setattr(adapter, "time", types.SimpleNamespace(
+        monotonic=lambda: clock.now, sleep=slept))
+    return clock
+
+
+@pytest.mark.parametrize("call", [
+    lambda record: record.read_messages(1), lambda record: record.filled(),
+    lambda record: record.add_waiting(file(8))],
+    ids=["read", "filled", "write"])
+def test_a_wait_for_a_file_that_is_held_ends_for_every_call_alike(
+        kept, monkeypatch, call):
+    opened = kept.record.openings
+    clock = by_a_clock_of_its_own(monkeypatch)
+    holding = raw(kept)
+    holding.execute("BEGIN EXCLUSIVE")
+    with pytest.raises(ConversationUnavailable) as raised:
+        call(kept.record)
+    assert raised.value.reason == "in_use"
+    assert adapter.BUSY_TIMEOUT <= clock.now - 100 < \
+        adapter.BUSY_TIMEOUT + 2 * adapter.BUSY_PAUSE
+    holding.execute("ROLLBACK")
+    # It was held, and no other file: what was known of it still is.
+    call(kept.record)
+    assert kept.record.openings == opened
+
+
+def test_callers_wait_for_a_file_that_is_held_at_once_and_not_in_a_row(
+        kept, monkeypatch):
+    """Each of six is in its wait as the others are, or the barrier breaks."""
+    together = threading.Barrier(6)
+    by_a_clock_of_its_own(monkeypatch, lambda: together.wait(20))
+    holding = raw(kept)
+    holding.execute("BEGIN EXCLUSIVE")
+    told = []
+
+    def read():
+        try:
+            kept.record.read_messages(1)
+        except ConversationUnavailable as error:
+            told.append(error.reason)
+            # The others' next wait is for those that still wait.
+            together.abort()
+        except threading.BrokenBarrierError:
+            told.append("in_use")
+
+    reading = [threading.Thread(target=read, daemon=True) for _ in range(6)]
+    for each in reading:
+        each.start()
+    for each in reading:
+        each.join(30)
+    holding.execute("ROLLBACK")
+    assert told == ["in_use"] * 6
+
+
+@pytest.mark.parametrize("held", ["writing", "reading"])
+def test_a_read_goes_on_while_a_write_waits_for_the_file(kept, monkeypatch,
+                                                         held):
+    """Whatever the other process does with it. A write that finds the file
+    read by another waits as it begins, and not as it ends."""
+    read = []
+
+    def meanwhile():
+        reading = threading.Thread(target=lambda: read.append(
+            kept.record.read_messages(1)), daemon=True)
+        reading.start()
+        reading.join(20)
+        assert not reading.is_alive()
+
+    by_a_clock_of_its_own(monkeypatch, meanwhile)
+    holding = raw(kept)
+    holding.execute("BEGIN IMMEDIATE" if held == "writing" else "BEGIN")
+    holding.execute("SELECT * FROM sessions").fetchone()
+    with pytest.raises(ConversationUnavailable) as raised:
+        kept.record.add_waiting(file(8))
+    assert raised.value.reason == "in_use"
+    assert len(read) >= adapter.BUSY_TIMEOUT / adapter.BUSY_PAUSE - 1
+    holding.execute("ROLLBACK")
+
+
+def test_a_file_that_can_only_be_read_takes_no_write_and_says_why(kept):
+    kept.record.close()
+    kept.file.chmod(0o400)
+    reopened(kept)
+    assert kept.record.read_messages(1)
+    with pytest.raises(ConversationUnavailable) as raised:
+        kept.record.add_waiting(file(8))
+    assert raised.value.reason == "no_access"
+
+
+def test_a_full_disk_is_told_and_the_reads_go_on(kept):
+    kept.record.filled()
+    pages = kept.record._connection.execute(
+        "PRAGMA page_count").fetchone()[0]
+    kept.record._connection.execute(f"PRAGMA max_page_count = {pages}")
+    with pytest.raises(ConversationUnavailable) as raised:
+        for number in range(8, 2000):
+            kept.record.add_waiting(file(number))
+    assert raised.value.reason == "disk_full"
+    assert kept.record.read_messages(1)
+
+
+def test_a_record_closed_says_so_and_closes_twice(kept):
+    kept.record.close()
+    kept.record.close()
+    assert refusal(kept).reason == "closed"
+
+
+# Opened again.
+
+
+def test_a_key_put_back_opens_the_file_with_nothing_else_done(kept):
+    key = kept.keys.conversation.read_text()
+    kept.record.close()
+    reopened(kept)
+    kept.keys.conversation.unlink()
+    assert refusal(kept).reason == "key_missing"
+    kept.keys.conversation.write_text(key)
+    kept.keys.conversation.chmod(0o600)
+    assert kept.record.filled() and kept.record.read_messages(1)
+
+
+def test_a_file_put_in_the_place_of_the_open_one_is_opened(kept, tmp_path):
+    copy = tmp_path / "copy.db"
+    shutil.copy(kept.file, copy)
+    kept.record.add_waiting(file(9))
+    opened = kept.record.openings
+    assert kept.record.attachment(file(9).id) is not None
+    copy.replace(kept.file)
+    assert kept.record.attachment(file(9).id) is None
+    assert kept.record.openings == opened + 1
+
+
+def test_a_file_written_over_by_another_program_is_opened_again(kept,
+                                                                tmp_path):
+    copy = tmp_path / "copy.db"
+    shutil.copy(kept.file, copy)
+    for message in messages(3):
+        kept.record.add_messages((message,))
+    opened = kept.record.openings
+    kept.record.add_waiting(file(9))
+    kept.record.forget_attachment(file(9).id)
+    assert kept.record.read_messages(1)[0].id == "n-1002"
+    # Its own writes are no other program's.
+    assert kept.record.openings == opened
+    # The same place on the disk, with what an older copy holds.
+    shutil.copy(copy, kept.file)
+    assert kept.record.read_messages(1)[0].id != "n-1002"
+    assert kept.record.openings == opened + 1
+    # And so a damage done to it while it is open.
+    last_page_damaged(kept)
+    assert refusal(kept).reason == "key_or_file"
+
+
+def test_a_file_taken_away_is_no_record_and_asking_makes_none(kept):
+    kept.record.filled()
+    kept.file.unlink()
+    assert kept.record.filled() is False
+    assert not kept.file.exists()
+    with pytest.raises(ConversationUnavailable):
+        kept.record.read_messages(1)
+    # The next fill is a new file's, whatever the old one left beside it.
+    assert kept.record.fill((), (), ()) == 0
+    assert kept.record.read_messages(1) == ()
+    assert kept.again().record.filled()
+
+
+def test_a_file_that_holds_nothing_yet_is_no_record(tmp_path):
+    made = Kept(tmp_path / "theo")
+    made.file.touch(0o600)
+    assert made.record.filled() is False
+    assert made.file.stat().st_size == 0
+    assert made.record.fill((), (), ()) == 0
+    made.close()
+
+
+def test_a_folder_that_takes_no_file_leaves_no_record(tmp_path):
+    made = Kept(tmp_path / "theo")
+    made.root.chmod(0o500)
+    try:
+        assert made.record.filled() is False
+        with pytest.raises(ConversationUnavailable) as raised:
+            made.record.fill((), (), ())
+        assert raised.value.reason == "no_access"
+        assert made.record.filled() is False
+    finally:
+        made.root.chmod(0o700)
+
+
+def test_a_folder_that_cannot_be_looked_into_may_hold_a_record(kept):
+    kept.record.close()
+    reopened(kept)
+    kept.root.chmod(0)
+    try:
+        assert refusal(kept).reason == "no_access"
+    finally:
+        kept.root.chmod(0o700)
+    assert kept.record.filled()
+
+
+def test_a_file_in_the_folders_place_holds_no_record(tmp_path):
+    (tmp_path / "taken").write_text("a file")
+    made = Kept(tmp_path / "theo")
+    record = adapter.SqliteConversation(tmp_path / "taken", made.keys)
+    assert record.filled() is False
+    with pytest.raises(ConversationUnavailable) as raised:
+        record.fill((), (), ())
+    assert raised.value.reason == "no_access"
+    made.close()
+
+
+@pytest.mark.parametrize("ended", ["running", "stopped", "killed"])
+def test_an_older_copy_put_back_is_read_as_it_was_taken(kept, tmp_path,
+                                                        ended):
+    """However the server ended after the copy was taken, and though it runs
+    on, nothing is left beside the file that is read into the copy."""
+    copy = tmp_path / "copy.db"
+    shutil.copy(kept.file, copy)
+    before = kept.record.read_messages(1000)
+    if ended == "killed":
+        kept.close()
+        killed(kept, "each_added(kept)")
+    else:
+        each_added(kept)
+    if ended == "stopped":
+        kept.close()
+    shutil.copy(copy, kept.file)
+    if ended != "running":
+        kept = Kept(kept.root)
+    assert lying(kept) == ["conversation.db"]
+    assert kept.record.read_messages(1000) == before
+    kept.record.add_messages(messages(3))
+    again = kept.again()
+    assert again.record.read_messages(1000)[3:] == before
+    again.close()
+
+
+def each_added(kept):
+    """Add 400 messages to the record, each in a write of its own."""
+    for message in messages(400):
+        kept.record.add_messages((message,))
+
+
+@pytest.mark.parametrize("count", [3, 30, 300])
+def test_a_write_cut_off_in_the_middle_is_taken_back_whole(kept, count):
+    before = kept.record.read_messages(1000)
+    kept.close()
+    killed(kept, f"cut_off(kept, {count})")
+    assert lying(kept) == ["conversation.db", "conversation.db-journal"]
+    again = Kept(kept.root)
+    assert again.record.read_messages(1000) == before
+    assert lying(kept) == ["conversation.db"]
+    again.close()
+
+
+@pytest.mark.parametrize("behind", [1, 2, 4, 40])
+def test_the_journal_of_a_write_cut_off_is_never_read_into_an_older_copy(
+        kept, tmp_path, behind):
+    """The copy lacks as many messages, each with a file, as were written
+    after it was taken and before the write that was cut off."""
+    copy = tmp_path / "copy.db"
+    shutil.copy(kept.file, copy)
+    held = copy.read_bytes()
+    before = kept.record.read_messages(1000)
+    for number, message in enumerate(messages(behind)):
+        kept.record.add_messages((replace(
+            message, attachments=(file(100 + number),)),))
+    kept.close()
+    killed(kept, "cut_off(kept, 3)")
+    shutil.copy(copy, kept.file)
+    assert lying(kept) == ["conversation.db", "conversation.db-journal"]
+    again = Kept(kept.root)
+    assert again.record.read_messages(1000) == before
+    assert lying(kept) == ["conversation.db", adapter.SET_ASIDE]
+    assert kept.file.read_bytes() == held
+    again.close()
+
+
+def journal_of(kept):
+    return kept.file.with_name("conversation.db-journal")
+
+
+def caught(kept, written):
+    """Write messages in one write, and return the journal and the file as
+    they lie in the middle of it, with each page it has changed so far in the
+    file already."""
+    kept.record.filled()
+    kept.record._connection.execute("PRAGMA cache_size = 1")
+    found = []
+
+    def until():
+        yield from written
+        found.extend(path.read_bytes()
+                     for path in (journal_of(kept), kept.file))
+
+    kept.record.add_messages(until())
+    return found
+
+
+@pytest.mark.parametrize("since", [1, 2, 3, 60])
+@pytest.mark.parametrize("running", [True, False],
+                         ids=["running", "stopped"])
+def test_an_older_journal_is_never_played_into_the_file_of_a_later_write(
+        kept, since, running):
+    """As a backup pairs the two that keeps a journal which its next run no
+    longer finds."""
+    journal, _ = caught(kept, messages(2))
+    for message in messages(since, since=2000):
+        kept.record.add_messages((message,))
+    before, held = kept.record.read_messages(1000), kept.file.read_bytes()
+    if not running:
+        kept.close()
+        kept = Kept(kept.root)
+    journal_of(kept).write_bytes(journal)
+    assert kept.record.read_messages(1000) == before
+    assert kept.file.read_bytes() == held
+    # It is kept, where SQLite no longer takes it for the file's.
+    assert lying(kept) == ["conversation.db", adapter.SET_ASIDE]
+    assert (kept.root / adapter.SET_ASIDE).read_bytes() == journal
+    kept.record.add_messages(messages(1, since=2500))
+    kept.close()
+
+
+def test_a_journal_of_another_course_of_the_same_file_is_never_played(
+        kept, tmp_path):
+    """An older copy was put back and written to since, as many times as the
+    file had been when the journal was left."""
+    copy = shutil.copy(kept.file, tmp_path / "copy.db")
+    kept.record.add_messages(messages(1))
+    journal, _ = caught(kept, messages(2, since=2000))
+    kept.close()
+    shutil.copy(copy, kept.file)
+    kept = Kept(kept.root)
+    kept.record.add_messages(messages(1, since=1500))
+    before = kept.record.read_messages(1000)
+    kept.close()
+    journal_of(kept).write_bytes(journal)
+    kept = Kept(kept.root)
+    assert kept.record.read_messages(1000) == before
+    assert lying(kept) == ["conversation.db", adapter.SET_ASIDE]
+    kept.close()
+
+
+def test_each_journal_set_aside_is_told_of_once_and_the_last_is_kept(kept):
+    told = []
+    journals = [caught(kept, messages(2, since=since))[0]
+                for since in (1000, 2000)]
+    kept.record.add_messages(messages(1, since=3000))
+    before = kept.record.read_messages(1000)
+    for journal in journals:
+        kept.record.close()
+        kept.record = adapter.SqliteConversation(
+            kept.root, kept.keys, set_aside=lambda: told.append(
+                (kept.root / adapter.SET_ASIDE).read_bytes()))
+        journal_of(kept).write_bytes(journal)
+        for _ in range(2):
+            assert kept.record.read_messages(1000) == before
+    assert told == journals
+
+
+def test_a_journal_beside_no_file_is_not_played_into_the_one_made_there(
+        kept):
+    """The user took the file away, to begin again, and left the journal."""
+    journal, _ = caught(kept, messages(2))
+    kept.file.unlink()
+    journal_of(kept).write_bytes(journal)
+    assert kept.record.filled() is False
+    assert kept.record.fill((), (), ()) == 0
+    assert kept.record.read_messages(1) == ()
+    assert lying(kept) == ["conversation.db", adapter.SET_ASIDE]
+
+
+def test_a_newer_file_that_is_damaged_is_never_mended_by_an_older_journal(
+        kept):
+    """Whichever page it is, that of the marks among them: nobody can tell
+    then whose the journal is, and both are left as they were."""
+    journal, _ = caught(kept, messages(2))
+    kept.record.add_messages(messages(2, since=2000))
+    kept.close()
+    whole = kept.file.read_bytes()
+    for at in range(0, len(whole), PAGE):
+        kept.file.write_bytes(whole)
+        damage(kept, at + 100)
+        held = kept.file.read_bytes()
+        journal_of(kept).write_bytes(journal)
+        assert refusal(reopened(kept)).reason == "key_or_file", at // PAGE
+        assert kept.file.read_bytes() == held
+        assert journal_of(kept).read_bytes() == journal
+
+
+def test_a_write_cut_off_is_taken_back_whichever_of_its_pages_were_written(
+        kept):
+    """As after a power cut, which leaves any of them. In the first page is
+    the size the file was to have, which it has not."""
+    before = kept.record.read_messages(1000)
+    older = kept.file.read_bytes()
+    kept.close()
+    killed(kept, "cut_off_as_it_grows(kept)", by=signal.SIGXFSZ)
+    cut, journal = kept.file.read_bytes(), journal_of(kept).read_bytes()
+    pages = [at for at in range(0, len(cut), PAGE)
+             if cut[at:at + PAGE] != older[at:at + PAGE]]
+    assert pages[0] == 0 and len(pages) > 3
+    some = random.Random(7)
+    chosen = [pages, *([page] for page in pages),
+              *(some.sample(pages, some.randrange(2, len(pages)))
+                for _ in range(10))]
+    for number, written in enumerate(chosen):
+        lies = bytearray(older)
+        for at in written:
+            lies[at:at + PAGE] = cut[at:at + PAGE]
+        # And with the size told to the disk, before what is to lie there.
+        lies.extend(bytes(PAGE * 5 * (number % 2)))
+        kept.file.write_bytes(lies)
+        journal_of(kept).write_bytes(journal)
+        kept = Kept(kept.root)
+        assert kept.record.read_messages(1000) == before, written
+        assert lying(kept) == ["conversation.db"], written
+        kept.close()
+
+
+def test_the_journal_of_a_write_under_way_is_left_to_the_process_that_writes(
+        kept):
+    """Its own marks say nothing here: another program sets none, or its
+    own."""
+    before = kept.record.read_messages(1)
+    kept.close()
+    child = subprocess.Popen([sys.executable, "-c", f"""
+import sys
+sys.path[:0] = {[str(path) for path in sys.path]!r}
+from pathlib import Path
+from conversation_support import Kept
+from test_sqlite_conversation import raw
+db = raw(Kept(Path({str(kept.root)!r})))
+db.execute("PRAGMA cache_size = 1")
+db.execute("BEGIN IMMEDIATE")
+db.execute("UPDATE written SET mark = 'theirs', mark_before = 'theirs too'")
+for number in range(400):
+    db.execute("INSERT INTO sessions (session) VALUES (?)",
+               (f"{{number}} " * 40,))
+print("under way", flush=True)
+sys.stdin.read()
+db.execute("ROLLBACK")
+"""], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout.readline() == "under way\n"
+        again = Kept(kept.root)
+        with pytest.raises(ConversationUnavailable) as raised:
+            again.record.add_waiting(file(8))
+        assert raised.value.reason == "in_use"
+        assert lying(kept) == ["conversation.db", "conversation.db-journal"]
+    finally:
+        child.stdin.close()
+        child.wait(60)
+        child.stdout.close()
+    assert child.returncode == 0
+    assert again.record.read_messages(1) == before
+    assert lying(kept) == ["conversation.db"]
+    again.close()
+
+
+@pytest.mark.parametrize("cause", [
+    one_page_damaged, cut_short, key_of_another],
+    ids=lambda cause: cause.__name__)
+def test_a_file_refused_with_a_journal_beside_it_is_left_as_it_was(kept,
+                                                                   cause):
+    each_added(kept)
+    older = kept.file.read_bytes()
+    kept.record.add_messages(messages(200, since=2000))
+    kept.close()
+    killed(kept, "cut_off(kept, 3)")
+    kept.file.write_bytes(older)
+    cause(kept)
+    held = {name: (kept.root / name).read_bytes() for name in lying(kept)}
+    assert len(held) == 2
+    assert refusal(reopened(kept)).reason == "key_or_file"
+    assert {name: (kept.root / name).read_bytes()
+            for name in lying(kept)} == held
+
+
+def test_a_file_that_may_not_be_read_says_so_with_a_journal_beside_it(kept):
+    kept.record.close()
+    kept.file.with_name("conversation.db-journal").touch(0o600)
+    kept.file.chmod(0)
+    assert refusal(reopened(kept)).reason == "no_access"
+
+
+def messages(count, since=1000):
+    """As many messages to the open session, a minute apart, the first since
+    minutes after AT."""
+    return [recorded("s-open", since + number, "Bergamot. " * 40,
+                     id=f"n-{since + number}") for number in range(count)]
+
+
+def cut_off(kept, count):
+    """Kill the process in the middle of a write of as many messages, with
+    each page the write has changed in the file already."""
+    kept.record.filled()
+    kept.record._connection.execute("PRAGMA cache_size = 1")
+
+    def until():
+        yield from messages(count, since=3000)
+        os.kill(os.getpid(), 9)
+
+    kept.record.add_messages(until())
+
+
+def cut_off_as_it_grows(kept):
+    """Kill the process in the middle of the end of a write, with the journal
+    whole, some pages in the file, and none past its size."""
+    kept.record.filled()
+    signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+    size = kept.file.stat().st_size
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
+    kept.record.add_messages(messages(30, since=3000))
+
+
+def killed(kept, statement, by=signal.SIGKILL):
+    """Run statement on kept's folder in a process of its own that is killed
+    as it ends, or by another signal before."""
+    child = subprocess.run([sys.executable, "-c", f"""
+import os, sys
+sys.path[:0] = {[str(path) for path in sys.path]!r}
+from pathlib import Path
+from conversation_support import Kept
+from test_sqlite_conversation import *
+kept = Kept(Path({str(kept.root)!r}))
+{statement}
+os.kill(os.getpid(), 9)
+"""], capture_output=True)
+    assert child.returncode == -by, child.stderr.decode()
