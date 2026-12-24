@@ -341,10 +341,17 @@ def test_a_word_is_found_inside_a_sentence_without_spaces(memory, text,
     ("\u0918\u0923\u094d\u091f\u093e", "\u0918\u0902\u091f\u093e"),
     ("\u0939\u093f\u0928\u094d\u200c\u0926\u0940",
      "\u0939\u093f\u0902\u0926\u0940"),
-    # So in Bengali, in Punjabi and in Gujarati.
-    ("\u09ac\u09a1\u09bc", "\u09ac\u09a1"), ("\u09ac\u09dc", "\u09ac\u09a1"),
+    # Either sign of a nasal in Punjabi, a lion's name; in Gujarati, a town;
+    # in Telugu, the language itself; and in Tibetan, the end of a mantra.
     ("\u0a38\u0a3f\u0a70\u0a18", "\u0a38\u0a3f\u0a02\u0a18"),
-    ("\u0a97\u0abe\u0a81\u0aa7\u0ac0", "\u0a97\u0abe\u0a82\u0aa7\u0ac0"),
+    ("\u0a9d\u0abe\u0a81\u0ab8\u0ac0", "\u0a9d\u0abe\u0a82\u0ab8\u0ac0"),
+    ("\u0c24\u0c46\u0c32\u0c41\u0c01\u0c17\u0c41",
+     "\u0c24\u0c46\u0c32\u0c41\u0c02\u0c17\u0c41"),
+    ("\u0f67\u0f71\u0f74\u0f83", "\u0f67\u0f71\u0f74\u0f7e"),
+    # The dot below in Gujarati, English, and in Kannada, of an office.
+    ("\u0a85\u0a82\u0a97\u0acd\u0ab0\u0ac7\u0a9c\u0abc\u0ac0",
+     "\u0a85\u0a82\u0a97\u0acd\u0ab0\u0ac7\u0a9c\u0ac0"),
+    ("\u0c86\u0cab\u0cbc\u0ccd", "\u0c86\u0cab\u0ccd"),
     (unicodedata.normalize("NFD", "\uc11c\uc6b8"), "\uc11c\uc6b8")])
 @pytest.mark.parametrize("around", ["{}", "Yesterday, {}, she said",
                                     "\u6628\u65e5{}\u3067\u4f1a\u3063\u305f"])
@@ -617,6 +624,19 @@ def test_characters_that_do_not_stand_side_by_side_are_not_found(
     ("\u0915\u093f\u0924\u093e\u092c", ["\u0915\u093f\u0924\u093e\u092c"
                                     "\u0947\u0902"]),
     ("\u09a6\u09bf\u09a8", ["\u09a6\u09be\u09a8"]),
+    # The two signs of a nasal in Bengali, a ring and a bundle, and the dot
+    # below there: a body and a pill, Canada and a raga. In Assamese, good and
+    # molasses; in Odia, a body and a dumpling; in Punjabi a breath and a
+    # king, a friend and one who is generous, splendour and quick.
+    ("\u0986\u0982\u099f\u09bf", ["\u0986\u0981\u099f\u09bf"]),
+    ("\u09ac\u09a1\u09bf", ["\u09ac\u09a1\u09bc\u09bf"]),
+    ("\u0995\u09be\u09a8\u09be\u09a1\u09be",
+     ["\u0995\u09be\u09a8\u09be\u09a1\u09bc\u09be"]),
+    ("\u0997\u09c1\u09a1", ["\u0997\u09c1\u09a1\u09bc"]),
+    ("\u0b2c\u0b21\u0b3f", ["\u0b2c\u0b21\u0b3c\u0b3f"]),
+    ("\u0a38\u0a3e\u0a39", ["\u0a38\u0a3c\u0a3e\u0a39"]),
+    ("\u0a38\u0a16\u0a40", ["\u0a38\u0a16\u0a3c\u0a40"]),
+    ("\u0a24\u0a47\u0a1c", ["\u0a24\u0a47\u0a1c\u0a3c"]),
     ("\u0bae\u0bc0\u0ba9\u0bcd", ["\u0bae\u0bbe\u0ba9\u0bcd"])])
 def test_two_words_that_differ_in_their_marks_alone_are_not_one(
         memory, database, word, others):
@@ -633,24 +653,31 @@ def test_two_words_that_differ_in_their_marks_alone_are_not_one(
         ["harbour", word])
 
 
-def test_the_accents_of_these_scripts_are_what_unicode_says():
-    """By the names it gives: the signs of a nasal are one in each script,
-    and the dot below is none, by itself and in a letter that has one. No
-    other character is taken for another, but two of Tibetan's nasals."""
-    nasals = {}
-    for first, last, _ in characters.MARKED:
-        for each in map(chr, range(first, last + 1)):
-            script, _, name = unicodedata.name(each, "").partition(" ")
-            if re.search(r"\b(CANDRABINDU|ANUSVARA|BINDI|TIPPI)", name):
-                nasals.setdefault(script, set()).add(characters.plain(each))
-            elif each not in "\u0f82\u0f83":
-                letters = unicodedata.normalize("NFKD", UNSEEN.sub("", each))
-                assert characters.plain(each) == unicodedata.normalize(
-                    "NFC", "".join(
-                        letter for letter in letters if not
-                        unicodedata.name(letter, "").endswith("SIGN NUKTA")))
-    assert len(nasals) == 10
-    assert [len(forms) for forms in nasals.values()] == [1] * 10
+def test_no_other_sign_of_these_scripts_is_taken_for_another():
+    """By the names that Unicode gives them: in each script the second sign of
+    a nasal is the first, or the dot below is none, as its table has it, and
+    in none beside. Every other character is itself."""
+    first = {"DEVANAGARI SIGN CANDRABINDU": "DEVANAGARI SIGN ANUSVARA",
+             "GURMUKHI TIPPI": "GURMUKHI SIGN BINDI",
+             "GUJARATI SIGN CANDRABINDU": "GUJARATI SIGN ANUSVARA",
+             "TELUGU SIGN CANDRABINDU": "TELUGU SIGN ANUSVARA",
+             "TELUGU SIGN COMBINING CANDRABINDU ABOVE":
+                 "TELUGU SIGN ANUSVARA",
+             "TIBETAN SIGN SNA LDAN": "TIBETAN SIGN RJES SU NGA RO"}
+    none = {"DEVANAGARI SIGN NUKTA", "GUJARATI SIGN NUKTA",
+            "KANNADA SIGN NUKTA"}
+    met = set()
+    for code in (code for start, end, _ in characters.MARKED
+                 for code in range(start, end + 1)):
+        letters = []
+        for each in unicodedata.normalize("NFKD", UNSEEN.sub("", chr(code))):
+            name = unicodedata.name(each, "")
+            met.add(name)
+            letters.append("" if name in none else unicodedata.lookup(
+                first[name]) if name in first else each)
+        assert characters.plain(chr(code)) == unicodedata.normalize(
+            "NFC", "".join(letters)), hex(code)
+    assert {*first, *none} <= met
 
 
 def _marked(first, last):

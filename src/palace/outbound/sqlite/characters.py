@@ -13,12 +13,10 @@ nothing is found across either.
 The first index also drops the marks inside a word, which in these scripts
 are its vowels and tones, and so takes two words that differ in them for one.
 It does so with the scripts of India and their like, which are written with
-spaces. The second index holds a word of those too, whole, as one token. But
-the dot below a letter is often left out, and either of two signs is written
-for a nasal, in one and the same word. Neither tells two words apart, as no
-accent does in the first index. In Devanagari, Hindi's script, the sign also
-stands for a nasal consonant that has lost its vowel, before a consonant of
-its own row, and the two are one spelling.
+spaces. The second index holds a word of those too, whole, as one token, in
+the one form that spellings.py gives to its two spellings. In Devanagari,
+Hindi's script, the sign of a nasal also stands for a nasal consonant that has
+lost its vowel, before a consonant of its own row.
 
 One word may be written in several forms: its letters and digits of full
 width or of half, a letter with its mark typed apart or in one, and with
@@ -43,6 +41,7 @@ import re
 import unicodedata
 from collections.abc import Iterator
 
+from palace.outbound.sqlite import spellings
 from palace.ports.words import INSIDE, UNSEEN, is_mark, words_in
 
 # Han, Hiragana, Katakana, Bopomofo and Yi, and the scripts of Unicode's
@@ -90,23 +89,6 @@ MARKED = (
 # What Unicode says of a character that is not brought to its plain form.
 _LEFT = ("<fraction>", "<super>")
 
-# The signs of a nasal in each of these scripts, those with the value Bindu of
-# Unicode's Indic_Syllabic_Category, for which Python has no word. The first
-# stands for them all.
-_NASALS = ("\u0902\u0900\u0901", "\u0982\u0981\u09fc", "\u0a02\u0a01\u0a70",
-           "\u0a82\u0a81", "\u0b02\u0b01", "\u0c02\u0c00\u0c01\u0c04",
-           "\u0c82\u0c80\u0c81\u0cf3", "\u0d02\u0d00\u0d01\u0d04",
-           "\u0d82\u0d81", "\u0f7e\u0f82\u0f83")
-
-# The dot below: the marks of Unicode's combining class Nukta.
-_NUKTA = 7
-
-_ACCENTS = str.maketrans(
-    {sign: signs[0] for signs in _NASALS for sign in signs} |
-    {chr(code): "" for first, last, _ in MARKED
-     for code in range(first, last + 1)
-     if unicodedata.combining(chr(code)) == _NUKTA})
-
 # Devanagari's consonants stand in rows of five, of which the last is the
 # nasal: each such nasal, with the mark that takes its vowel, before one of
 # the four others of its row.
@@ -153,7 +135,7 @@ class _Forms(dict):
             form = character
         else:
             form = unicodedata.normalize("NFKD", character).translate(
-                _ACCENTS)
+                spellings.SIGNS)
         self[code] = form
         return form
 
@@ -170,9 +152,8 @@ def served(text: str) -> bool:
 
 def plain(word: str) -> str:
     """The plain form of a word: Unicode's NFKC of what it shows, but for a
-    fraction and a superscript, without the accents of these scripts, and
-    with the one sign for a nasal of either spelling."""
-    return _NASAL_OF_ROW.sub(_NASALS[0][0], unicodedata.normalize(
+    fraction and a superscript, in the one spelling of a word that has two."""
+    return _NASAL_OF_ROW.sub("\u0902", unicodedata.normalize(
         "NFC", word.translate(_FORMS)))
 
 
