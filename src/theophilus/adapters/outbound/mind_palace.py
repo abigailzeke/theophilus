@@ -211,7 +211,8 @@ class MindPalaceMemory:
                                 message.sender, recorded.text,
                                 message.conversation_id, message.job,
                                 tuple(_attachment(attachment) for attachment
-                                      in recorded.attachments)),
+                                      in recorded.attachments),
+                                place=recorded.id),
                         recorded.created)
 
     def read_messages(self, limit: int = 100,
@@ -229,7 +230,7 @@ class MindPalaceMemory:
                              message.text, message.conversation_id,
                              message.job,
                              tuple(_attachment(attachment) for attachment
-                                   in message.attachments))
+                                   in message.attachments), place=message.id)
                      for message in messages)
 
     def record_attachment(self, attachment: Attachment) -> Attachment:

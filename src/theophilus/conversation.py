@@ -212,24 +212,32 @@ def next_update_at(reads: Reads) -> str | None:
 
 def with_reply(reads: Reads, ids: Collection[str]) -> frozenset[str]:
     """Return those of ids, each the conversation ID of a message of the
-    user's, whose message has a reply: the message after it is the agent's,
-    and one that a message asked for, so it carries no job.
+    user's, whose message has a reply: the message recorded next after it is
+    the agent's, and one that a message asked for, so it carries no job.
 
     The memory alone says so, however the message's turn ended. One message
     is answered at a time, and its reply is recorded before any other
     message is; so after one that failed, that was stopped or that was cut
-    off with the server there is another message of the user's, or none."""
-    left, replied, after = set(ids), set(), None
+    off with the server there is another message of the user's, or none.
+
+    Next is by the place the memory gave each as it recorded it, and never by
+    its time, since the clock may be set back or forward between the two.
+    The messages are read newest first by their times all the same, the one
+    order there is to read them in, until each of ids and the message next
+    after it are found: soon, but where nothing was recorded after one, which
+    takes the whole conversation to know."""
+    places: dict[str, int] = {}
+    replies: dict[int, bool] = {}
     for message in _newest_first(reads):
-        if not left:
+        if len(places) == len(ids) and \
+                all(place + 1 in replies for place in places.values()):
             break
-        if message.conversation_id in left:
-            left.remove(message.conversation_id)
-            if after is not None and after.sender == "agent" and \
-                    after.job is None:
-                replied.add(message.conversation_id)
-        after = message
-    return frozenset(replied)
+        replies[message.place] = message.sender == "agent" and \
+            message.job is None
+        if message.conversation_id in ids:
+            places[message.conversation_id] = message.place
+    return frozenset(id for id, place in places.items()
+                     if replies.get(place + 1, False))
 
 
 def _wrapped(reads: Reads) -> Iterator[Message]:

@@ -1,8 +1,8 @@
 """Which messages of the user's have a reply, by the memory's record alone
-(theophilus.conversation.with_reply): the message after one is its reply, or
-another of the user's where it failed, was stopped or was cut off. Against
-the fake memory, a read at a time; and as the real one holds a message that
-was answered, one that failed, and one that nothing has come after."""
+(theophilus.conversation.with_reply): the message recorded next after one is
+its reply, or another of the user's where it failed, was stopped or was cut
+off, whatever the clock said of either. Against the fake memory and a real
+one, a read at a time."""
 
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -24,9 +24,12 @@ REPLY, FIRST_WORDS = "a reply", "first_words"
 SAID = [FIRST_WORDS, "m-1", REPLY, "m-2", "m-3", REPLY, "m-4", REPLY, "m-5"]
 
 
-def record(memory, said, session="s-1"):
-    """Record a conversation, a message a minute, in a session."""
-    for minute, each in enumerate(said, len(memory.read_messages(1000))):
+def record(memory, said, session="s-1", minutes=None):
+    """Record a conversation, a message a minute, or each at its own of
+    minutes, in a session."""
+    if minutes is None:
+        minutes = range(len(memory.read_messages(1000)), 1000)
+    for minute, each in zip(minutes, said):
         memory.record_message(Message(
             session, AT + timedelta(minutes=minute),
             "agent" if each in (REPLY, FIRST_WORDS) else "user", each,
@@ -51,6 +54,28 @@ def test_a_message_has_a_reply_where_the_agents_comes_next(memory, read,
     assert with_reply(memory, ids) == {"m-1", "m-3", "m-4"}
     for id in ids:
         assert with_reply(memory, {id}) == {id} - {"m-2", "m-5"}
+
+
+@pytest.mark.parametrize("read", [1000, 3], ids=lambda n: f"{n} a read")
+@pytest.mark.parametrize("minutes", [
+    # The clock is set back before m-1's reply, so it sorts before m-1; and
+    # by more than the whole conversation.
+    [0, 1, 2, -8, -7, -6, -5, -4], [0, 1, 2, -9999, -7, -6, -5, -4],
+    # It is fast for that reply alone, so m-2, and all after it, sort before
+    # it; and then set right, and back again.
+    [0, 1, 2, 60, 3, 4, 5, 6], [0, 1, 2, 60, 3, 90, 4, -5],
+    # It stands still.
+    [0] * 8], ids=["back", "far back", "forward and right", "each way",
+                   "still"])
+def test_the_next_message_is_the_one_recorded_next_whatever_the_clock_said(
+        memory, minutes, read, monkeypatch):
+    monkeypatch.setattr(conversation, "READ_LIMIT", read)
+    record(memory, [FIRST_WORDS, "m-0", "m-1", REPLY, "m-2", "m-3", REPLY,
+                    "m-4"], minutes=minutes)
+    ids = {"m-0", "m-1", "m-2", "m-3", "m-4"}
+    assert with_reply(memory, ids) == {"m-1", "m-3"}
+    for id in ids:
+        assert with_reply(memory, {id}) == {id} & {"m-1", "m-3"}
 
 
 def test_a_message_of_the_agents_that_no_message_asked_for_is_no_reply(

@@ -193,7 +193,8 @@ class FakeMemory:
     forget_attachment forgets one not yet attached. read_messages gives
     the messages recorded, newest first by their time and then by the
     order they were recorded, and with before, those older than the
-    message that holds it, each with its attachments, and open_session
+    message that holds it, each with its attachments and its place in that
+    order of recording, and open_session
     the newest one's session while it is not wrapped up. retrieve refuses what the memory refuses, as far as
     the rows arranged let it tell, and gives those rows to every other
     search. begin_consolidation closes a session that holds a message and
@@ -341,6 +342,7 @@ class FakeMemory:
                     "of its sender's direction")
         for id in named:
             self._attached[id] = len(self.messages)
+        message = replace(message, place=len(self.messages) + 1)
         self.messages.append(message)
         return Recorded(self._held(message), created=True)
 
@@ -905,7 +907,8 @@ def _check_job(job, sender):
 def _kept(message):
     """A message as the memory keeps it: its time to the millisecond."""
     return Message(message.session, _kept_time(message.time), message.sender,
-                   message.text, message.conversation_id, message.job)
+                   message.text, message.conversation_id, message.job,
+                   place=message.place)
 
 
 def _words(text):

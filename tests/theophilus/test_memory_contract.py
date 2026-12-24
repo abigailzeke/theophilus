@@ -140,6 +140,26 @@ def test_messages_are_read_newest_first_by_the_time_each_was_sent(memory):
     assert memory.read_messages() == (later, again, earlier)
 
 
+def test_a_message_has_its_place_in_the_order_recorded_whatever_its_time(
+        memory):
+    given = [replace(said("s-1", f"Message {number}.",
+                          time=AT + timedelta(minutes=minutes)),
+                     conversation_id=f"m-{number}")
+             for number, minutes in enumerate((0, 9, -9, 9, 3), 1)]
+    made = [memory.record_message(message).message for message in given]
+    assert [message.place for message in made] == [1, 2, 3, 4, 5]
+    assert {message.conversation_id: message.place
+            for message in memory.read_messages()} == {
+        f"m-{number}": number for number in range(1, 6)}
+    # One sent again has the place it had, and takes none.
+    again = memory.record_message(given[1])
+    assert (again.created, again.message.place) == (False, 2)
+    last = memory.record_message(said("s-1", "The last."))
+    assert last.message.place == 6
+    # It is no part of what a message is.
+    assert given[0].place is None and given[0] == made[0]
+
+
 def test_a_time_is_kept_to_the_millisecond_at_its_own_offset(memory):
     sent = AT.replace(microsecond=123456)
     memory.record_message(said("s-1", "Good morning.", time=sent))

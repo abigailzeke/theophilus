@@ -53,7 +53,7 @@ An argument of the wrong type or form, which no caller should send,
 raises TypeError or ValueError, and nothing is written. Every operation
 raises MemoryUnavailable when the memory cannot be opened or used."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -109,7 +109,12 @@ class Message:
     made an agent's message that no user's message asked for, such as
     "first_words", or None. A job has more than white space, at most 200
     characters and no NUL, and only the agent's messages carry one.
-    attachments: its files, in their order, none unless given."""
+    attachments: its files, in their order, none unless given. place: its
+    place in the order in which the memory recorded its messages, from 1,
+    each one more than that of the message recorded before it, whatever the
+    time of either. It is the memory's to give, None for a message that the
+    memory has not recorded, and no part of what a message is, so two are
+    compared without it."""
     session: str
     time: datetime
     sender: Literal["user", "agent"]
@@ -117,6 +122,7 @@ class Message:
     conversation_id: str | None = None
     job: str | None = None
     attachments: tuple[Attachment, ...] = ()
+    place: int | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
