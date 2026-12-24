@@ -10,7 +10,9 @@ As the log opens, lines over KEPT_DAYS old are dropped, but for the newest,
 whose number the next follows, and so is anything that is not a whole line,
 as one that a stop cut off. From then on lines are only added. A line that
 cannot be written is lost, and said on standard error: the log never stops
-the work it tells of."""
+the work it tells of.
+
+It is read while lines are added, and gives those that are whole by then."""
 
 import json
 import sys
@@ -20,16 +22,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from palace.ports.files import file_used
+from palace.ports.log import Entry
 from palace.whole_file import write_whole
 
 KEPT_DAYS = 90
 
 
 class _Line(NamedTuple):
-    number: int
-    time: datetime
-    kind: str
-    facts: Any
+    entry: Entry
     written: bytes
 
 
@@ -76,6 +77,19 @@ class ServiceLog:
         with self._guard:
             return self._standing(kind, over) is not None
 
+    def entries(self, after: int | None, most: int
+                ) -> tuple[list[Entry], bool]:
+        """At most `most` lines, the oldest first, and whether there are more
+        after them: those that follow the number given, or for None the
+        newest."""
+        with file_used("its file cannot be read"):
+            held = self._path.read_bytes()
+        found = [line.entry for line in _lines(held)]
+        if after is None:
+            return found[-most:], False
+        newer = [entry for entry in found if entry.number > after]
+        return newer[:most], len(newer) > most
+
     def _standing(self, kind: str, over: str) -> _Said | None:
         said, ended = self._newest.get(kind), self._newest.get(over)
         return said if said and (ended is None or
@@ -110,17 +124,15 @@ class ServiceLog:
         except FileNotFoundError:
             write_whole(self._path, b"")
             return
-        lines = [line for each in held.split(b"\n")
-                 if (line := _line(each)) is not None]
+        lines = _lines(held)
         if lines:
-            newest = max(lines, key=lambda line: line.number)
-            self._number = newest.number
+            newest = lines[-1]
+            self._number = newest.entry.number
             oldest = self._clock() - timedelta(days=KEPT_DAYS)
             lines = [line for line in lines
-                     if line.time >= oldest or line is newest]
-            self._newest = {line.kind: _Said(line.number, line.facts)
-                            for line in sorted(lines, key=lambda line:
-                                               line.number)}
+                     if line.entry.time >= oldest or line is newest]
+            self._newest = {entry.kind: _Said(entry.number, entry.facts)
+                            for entry, _ in lines}
         kept = b"".join(line.written + b"\n" for line in lines)
         self._torn = bool(held) and not held.endswith(b"\n")
         if kept != held:
@@ -132,16 +144,23 @@ class ServiceLog:
               f"({error.strerror}).", file=sys.stderr, flush=True)
 
 
+def _lines(held: bytes) -> list[_Line]:
+    """The whole lines of the file, by their numbers."""
+    return sorted((line for each in held.split(b"\n")
+                   if (line := _line(each)) is not None),
+                  key=lambda line: line.entry.number)
+
+
 def _line(written: bytes) -> _Line | None:
     """A line of the file, or None for one that is not whole."""
     try:
         entry = json.loads(written)
         number, time = entry["number"], datetime.fromisoformat(entry["time"])
-        kind = entry["kind"]
+        kind, facts = entry["kind"], entry["facts"]
         if type(number) is not int or time.tzinfo is None or \
-                type(kind) is not str:
+                type(kind) is not str or type(facts) is not dict:
             return None
-        return _Line(number, time, kind, entry["facts"], written)
+        return _Line(Entry(number, time, kind, facts), written)
     except (ValueError, KeyError, TypeError, RecursionError):
         return None
 

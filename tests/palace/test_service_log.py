@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from palace import service_log
-from palace.ports.log import Log
+from palace.ports.log import Entries, Log
 from palace.service_log import ServiceLog
 
 NOW = datetime(2026, 12, 24, 2, 30, 0, 123456, tzinfo=UTC)
@@ -73,7 +73,8 @@ def test_the_newest_line_is_kept_however_old_and_its_number_goes_on(path):
 
 @pytest.mark.parametrize("cut", [
     '{"number":3,"ti', '{"number":3}', "{}", "[" * 100_000,
-    '{"number":3,"time":"2026-12-24T02:30:00Z","kind":[],"facts":{}}'])
+    '{"number":3,"time":"2026-12-24T02:30:00Z","kind":[],"facts":{}}',
+    '{"number":3,"time":"2026-12-24T02:30:00Z","kind":"a","facts":[]}'])
 def test_a_line_that_was_cut_off_is_passed_over(path, cut):
     log = _log(path)
     log.add("a"), log.add("b")
@@ -171,8 +172,11 @@ def test_what_is_still_met_once_its_line_was_dropped_is_written_again(path):
 
 
 def test_it_is_the_cores_log_by_its_shape():
-    """It imports no port, so this alone holds the two to each other."""
+    """And the log that a host reads. It imports the port for an entry
+    alone, so this holds its functions to it."""
     assert inspect.signature(ServiceLog.add) == inspect.signature(Log.add)
+    assert list(inspect.signature(ServiceLog.entries).parameters) == \
+        list(inspect.signature(Entries.entries).parameters)
 
 
 def test_a_log_that_cannot_be_written_stops_nothing(tmp_path, capfd):

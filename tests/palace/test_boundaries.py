@@ -11,8 +11,8 @@
                            is its face, whole_file, for the copy of a memory
   the smaller parts        the standard library, and of the package only
                            whole_file, for keys, the settings and the
-                           service's log, and the ports, for the settings,
-                           which are an adapter of theirs
+                           service's log, and the ports, for these last two,
+                           which are adapters of theirs
   composition              imported by the entry point alone, and the one
                            module that reads the environment
   the driver               sqlcipher3, the one package from outside the
@@ -84,7 +84,7 @@ MAY = {
     "palace.names": (), "palace.whole_file": (), "palace.folder": (),
     "palace.settings": ("palace.whole_file", "palace.ports"),
     "palace.keys": ("palace.whole_file",),
-    "palace.service_log": ("palace.whole_file",),
+    "palace.service_log": ("palace.whole_file", "palace.ports"),
     "palace.__main__": ("palace.composition",),
 }
 
@@ -194,7 +194,7 @@ def test_the_products_name_comes_from_one_constant():
     ("palace.outbound.sqlite.driver", "import palace.whole_file"),
     ("palace.outbound.provider", "from palace.whole_file import write_whole"),
     ("palace.ports.words", "from palace.core import words"),
-    ("palace.service_log", "from palace.ports.log import Log"),
+    ("palace.service_log", "from palace.settings import SettingsReader"),
     ("palace.core.memory", "import sqlcipher3"),
     ("palace.core.memory", "import sqlite3"),
     ("palace.core.memory", "import yaml"),
