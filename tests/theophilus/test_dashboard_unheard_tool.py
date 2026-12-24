@@ -33,6 +33,7 @@ from theophilus.tool_registry import (
     NEEDS_SIGN_IN,
     Entry,
     Tool,
+    kind_and_name,
     tool_id,
 )
 
@@ -99,7 +100,8 @@ def test_a_tool_nobody_has_heard_of_is_read_off_the_wire_whole(tmp_path,
             **{key: told[key] for key in ("lead", "rows") if told[key]},
             **({"count": True} if told["count"] else {})}],
         "tool": {"mark": "tool", "size": "small", "source": "tool",
-                 "shown": False, "blocks": {"text": ["text"]}}})
+                 "shown": False, "blocks": {"text": ["text"]}}},
+        kind_and_name)
     world = World([], dashboard=Dashboard(
         definitions, registry=lambda: [entry], unseen=lambda id: None,
         choices=DashboardFile(tmp_path), fill=partial(fill,
@@ -120,7 +122,8 @@ def test_one_with_no_definition_has_the_generic_panel_and_can_be_first(
     id, title, line = f"connection:{drawn()}", drawn(), f"{drawn()} tools"
     entry = Entry(id, CONNECTION, title, CONNECTED, (Tool("a", "b"),))
     world = World([], dashboard=Dashboard(
-        shipped(), registry=lambda: [entry], unseen=lambda id: None,
+        shipped(kind_and_name), registry=lambda: [entry],
+        unseen=lambda id: None,
         choices=DashboardFile(tmp_path), fill=partial(fill, {
             "own": lambda definition, tool: Given([]),
             "tool": lambda definition, tool: Given([{"kind": "text",
@@ -162,7 +165,7 @@ def words(source, table=None):
 def named(source, table=None):
     """The IDs and the titles of the panels that ship that source's code
     holds, as words, in any case."""
-    names = {name.casefold() for panel in shipped().panels
+    names = {name.casefold() for panel in shipped(kind_and_name).panels
              for name in (panel.id, panel.title)}
     return sorted({name for name in names for word in words(source, table)
                    if re.search(rf"\b{re.escape(name)}\b", word.casefold())})

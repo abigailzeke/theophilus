@@ -31,7 +31,12 @@ from theophilus.panel_blocks import Given, NotFilled
 from theophilus.panel_definitions import shipped
 from theophilus.ports.log import refused
 from theophilus.recording import Recorder
-from theophilus.tool_registry import ACCOUNT, CONNECTED, Entry
+from theophilus.tool_registry import (
+    ACCOUNT,
+    CONNECTED,
+    Entry,
+    kind_and_name,
+)
 from theophilus.tool_sources import unseen
 from theophilus.user_settings import SettingsUnreadable
 
@@ -51,7 +56,8 @@ class Panels(World):
         recorder = Recorder(self.log)
         super().__init__([], log=self.log, notices=NoticeBoard(first=0),
                          dashboard=Dashboard(
-            shipped(), registry=lambda: self.tools, unseen=unseen,
+            shipped(kind_and_name), registry=lambda: self.tools,
+            unseen=unseen,
             choices=recorder.proxy(DashboardFile(folder), "api_server",
                                    "dashboard"),
             fill=recorder.filling(partial(fill, {

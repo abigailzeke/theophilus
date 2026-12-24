@@ -9,7 +9,9 @@ it, what leads its list, where it may hold one, how many rows its tile
 shows, where it says so, whether its source counts what in it waits for the
 user, and the ID of the tool it shows, where it shows one. It knows the
 blocks (theophilus.panel_blocks) and nothing of where a source finds its
-data.
+data, nor of the tool registry: what reads a tool's ID is given by whoever
+reads the definitions, and one whose tool has an ID that it cannot read is
+refused, so that where a panel's tool comes from is always known.
 
 By its mark and its lead the App draws a panel small, by the one thing in
 it worth a glance, for a tool it has never heard of as for any other. The
@@ -57,7 +59,7 @@ A file or a definition of another form raises DefinitionRefused, which
 says what is wrong with it."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from importlib import resources
 from typing import Any
@@ -101,6 +103,10 @@ _GENERIC_OPTIONAL = frozenset({"lead", "rows"})
 _NEEDED = _GENERIC | {"id", "title"}
 _OPTIONAL = _GENERIC_OPTIONAL | {"count", "tool", "asks"}
 
+# What reads a tool's ID: given one, returns the tool's kind and its name, or
+# None for an ID that is no tool's.
+ReadTool = Callable[[str], tuple[str, str] | None]
+
 
 class DefinitionRefused(ValueError):
     """A definition not of the form."""
@@ -143,21 +149,21 @@ class Definitions:
                        title=one_line(title) or one_line(id), tool=id)
 
 
-def shipped() -> Definitions:
+def shipped(read_tool: ReadTool) -> Definitions:
     """Return the definitions that ship with the package."""
     return definitions_of(json.loads(
         resources.files(__package__).joinpath(DEFINITIONS)
-        .read_text(encoding="utf-8")))
+        .read_text(encoding="utf-8")), read_tool)
 
 
-def definitions_of(data: Any) -> Definitions:
+def definitions_of(data: Any, read_tool: ReadTool) -> Definitions:
     """Return the definitions data, a file's JSON, holds: {"panels": [...],
     "tool": {...}}, the last the generic one."""
     if not isinstance(data, dict) or set(data) != {"panels", "tool"} or \
             not isinstance(data["panels"], list):
         raise DefinitionRefused("the definitions are an object of panels, a "
                                 "list, and tool")
-    panels = tuple(definition_of(each) for each in data["panels"])
+    panels = tuple(definition_of(each, read_tool) for each in data["panels"])
     for named in ([panel.id for panel in panels],
                   [panel.tool for panel in panels if panel.tool is not None]):
         if len(set(named)) != len(named):
@@ -170,11 +176,11 @@ def definitions_of(data: Any) -> Definitions:
             f"the generic definition holds {', '.join(sorted(_GENERIC))}, "
             f"and may hold {', '.join(sorted(_GENERIC_OPTIONAL))}")
     # Its ID and its title are each tool's own.
-    return Definitions(panels, definition_of({**generic, "id": "tool",
-                                              "title": "Tool"}))
+    return Definitions(panels, definition_of(
+        {**generic, "id": "tool", "title": "Tool"}, read_tool))
 
 
-def definition_of(data: Any) -> Definition:
+def definition_of(data: Any, read_tool: ReadTool) -> Definition:
     """Return the definition data, a JSON object, holds."""
     if not isinstance(data, dict) or not _NEEDED <= set(data) or \
             not set(data) <= _NEEDED | _OPTIONAL:
@@ -203,7 +209,7 @@ def definition_of(data: Any) -> Definition:
         raise DefinitionRefused(f"{id}: a panel the provider fills is not "
                                 f"shown by default")
     tool, asks = data.get("tool"), data.get("asks")
-    if tool is not None and not is_line(tool):
+    if tool is not None and (not is_line(tool) or read_tool(tool) is None):
         raise DefinitionRefused(f"{id}: its tool is a tool's ID")
     if asks is not None and (source != PROVIDER or
                              not isinstance(asks, dict)):

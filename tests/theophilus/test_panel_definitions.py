@@ -1,14 +1,16 @@
 """The dashboard's panel definitions (theophilus.panel_definitions): those
 that ship, as data in the package; the form of one, and what it refuses;
-what its mark, its lead, its size, its rows and its count may be; and that
-the form takes a definition the provider would fill, of which none
+what its mark, its lead, its size, its rows, its count and its tool may be;
+and that the form takes a definition the provider would fill, of which none
 ships."""
 
 import json
+from functools import partial
 from importlib import resources
 
 import pytest
 
+from theophilus import panel_definitions
 from theophilus.plain_text import is_line
 from theophilus.panel_blocks import MOST_ITEMS
 from theophilus.panel_definitions import (
@@ -21,10 +23,8 @@ from theophilus.panel_definitions import (
     SOURCES,
     TOOL,
     DefinitionRefused,
-    definition_of,
-    definitions_of,
-    shipped,
 )
+from theophilus.tool_registry import KINDS, kind_and_name, tool_id
 
 # A panel as the provider would fill one: made up, and shipped nowhere.
 EVENTS = {"id": "events", "title": "Events", "mark": "calendar",
@@ -34,6 +34,15 @@ EVENTS = {"id": "events", "title": "Events", "mark": "calendar",
           "blocks": {"list": ["title", "note", "time", "until"]},
           "asks": {"instruction": "Give the next five events.",
                    "tools": ["list_events"], "drops_passed": True}}
+
+
+# A stand-in for what reads a tool's ID, which knows the one tool above; and
+# what reads the definitions, each with it.
+READ_TOOL = {EVENTS["tool"]: ("a kind", "a name")}.get
+definition_of, definitions_of, shipped = (
+    partial(read, read_tool=READ_TOOL) for read in (
+        panel_definitions.definition_of, panel_definitions.definitions_of,
+        panel_definitions.shipped))
 
 
 def test_five_panels_ship_shown_and_filled_by_the_server_itself():
@@ -313,6 +322,36 @@ def test_a_tool_and_what_is_asked_may_be_left_out():
     made = definition_of({key: value for key, value in EVENTS.items()
                           if key not in ("tool", "asks")})
     assert (made.tool, made.asks) == (None, None)
+
+
+# The tool it shows.
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_definition_may_show_a_tool_of_each_kind_the_registry_has(kind):
+    tool = tool_id(kind, "fares")
+    assert definition_of({**EVENTS, "tool": tool},
+                         read_tool=kind_and_name).tool == tool
+
+
+@pytest.mark.parametrize("tool", ["fares", "account:", ":fares",
+                                  "Account:fares", "harbour:fares"])
+def test_a_tool_whose_id_the_registry_cannot_read_is_refused(tool):
+    # So that where a panel's tool comes from is always known.
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**EVENTS, "tool": tool}, read_tool=kind_and_name)
+    assert str(raised.value) == "events: its tool is a tool's ID"
+
+
+def test_what_a_tools_id_is_is_for_the_reader_given_to_say():
+    # A definition knows nothing of the registry, nor of its kinds.
+    assert definition_of({**EVENTS, "tool": "a ferry"},
+                         read_tool=lambda id: ("", id)).tool == "a ferry"
+    for read in (definition_of,
+                 lambda data: definitions_of(altered(
+                     lambda shipped: shipped["panels"].append(data)))):
+        with pytest.raises(DefinitionRefused, match="a tool's ID"):
+            read({**EVENTS, "tool": "account:claude.ai Another Diary"})
 
 
 def altered(change):

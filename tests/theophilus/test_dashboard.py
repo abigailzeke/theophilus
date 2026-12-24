@@ -20,6 +20,7 @@ from theophilus.tool_registry import (
     NEEDS_SIGN_IN,
     NOT_SEEN,
     Entry,
+    kind_and_name,
     tool_id,
 )
 
@@ -42,7 +43,7 @@ DEFINITIONS = definitions_of({
          "blocks": {"text": ["text"], "list": ["title", "time"]},
          "lead": "time", "rows": 4, "count": True}],
     "tool": {"mark": "tool", "size": "small", "source": "tool",
-             "shown": False, "blocks": {"text": ["text"]}}})
+             "shown": False, "blocks": {"text": ["text"]}}}, kind_and_name)
 
 
 class Kept:
@@ -146,6 +147,18 @@ def test_where_a_tool_comes_from_is_known_though_nothing_knows_the_tool(
     panel = world.panel("events")
     assert (panel["tool"], panel["kind"], panel["state"]) == \
         (f"{kind}:trains", kind, "not seen")
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_where_a_tool_comes_from_is_known_by_its_entry_whatever_its_id(
+        world, kind):
+    # As of a connector that a run names by no name at all, whose ID is none
+    # the registry reads. None is of a panel that shows no tool alone.
+    nameless = Entry(tool_id(kind, ""), kind, "", CONNECTED, ())
+    world.tools = [nameless]
+    assert kind_and_name(nameless.id) is None
+    assert [(panel["tool"], panel["kind"]) for panel in world.panels()] == [
+        (None, None), (DIARY.id, "account"), (nameless.id, kind)]
 
 
 def test_only_a_panel_that_is_shown_is_filled(world):

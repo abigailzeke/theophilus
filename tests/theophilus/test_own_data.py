@@ -37,8 +37,12 @@ from theophilus.tool_registry import (
     NOT_SEEN,
     Entry,
     Tool,
+    kind_and_name,
 )
 from theophilus.work_queue import Asked, QueueUnread, WorkQueue
+
+# The definitions that ship.
+SHIPPED = shipped(kind_and_name)
 
 # The App's words.
 WORDS = Path(__file__).resolve().parents[2] / "web/src/lib/words.ts"
@@ -107,7 +111,7 @@ def alone(**given):
 
 def read(own, panel):
     """A panel's blocks, once every one is found to fit its definition."""
-    [definition] = [each for each in shipped().panels if each.id == panel]
+    [definition] = [each for each in SHIPPED.panels if each.id == panel]
     given = own.read(panel)
     found = fitted(given.blocks, definition.blocks)
     assert (list(found.blocks), found.dropped) == (given.blocks, 0)
@@ -117,7 +121,7 @@ def read(own, panel):
 
 
 def test_it_fills_every_panel_that_ships_as_its_own(own):
-    for definition in shipped().panels:
+    for definition in SHIPPED.panels:
         assert definition.source == OWN
         assert read(own, definition.id)
 
@@ -188,7 +192,7 @@ def test_a_full_queue_at_its_longest_is_shown_whole(own, queue, files):
         queue.add(Asked("comment", line, line, line, f"outputs/{path}"),
                   AT_FOUR)
     [block] = own.read("queue").blocks
-    [definition] = [each for each in shipped().panels if each.id == "queue"]
+    [definition] = [each for each in SHIPPED.panels if each.id == "queue"]
     assert fitted([block], definition.blocks) == Fitted((block,), 0)
     assert [item["number"] for item in block["items"]] == [*range(1, 11)]
     assert block["items"][0] == {
@@ -582,7 +586,7 @@ def test_a_tools_panel_says_how_many_tools_it_offers(count, said):
     tool = entry(CONNECTED, (Tool("search", "mcp__fares__search"),) * count)
     given = tool_blocks(tool)
     assert given == Given([{"kind": "text", "text": said}])
-    assert fitted(given.blocks, shipped().generic.blocks).dropped == 0
+    assert fitted(given.blocks, SHIPPED.generic.blocks).dropped == 0
 
 
 @pytest.mark.parametrize("tool", [None, entry(NOT_SEEN, None)])

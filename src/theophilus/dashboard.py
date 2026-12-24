@@ -137,10 +137,10 @@ class Dashboard:
 
         mark, lead, size and rows are the definition's, passed on and not
         read here. tool is the ID of the tool it shows, or None; kind where
-        that tool comes from, one of the registry's KINDS, as its ID says it
-        whether or not a source names it now; and state that tool's, one of
-        the registry's, NOT_SEEN for a tool that neither the registry nor
-        unseen knows: each None for a panel that shows no tool. failure is
+        that tool comes from, one of the registry's KINDS, by its ID for a
+        tool that neither the registry nor unseen knows; and state that
+        tool's, one of the registry's, NOT_SEEN for such a tool: each None
+        for a panel that shows no tool, and for no other. failure is
         None, or a word for why it could not be filled; count, how many
         things in it wait for the user, from 1, or None where nothing does
         or its definition does not ask; and blocks, those that fit, or []
@@ -226,12 +226,11 @@ class Dashboard:
         shown = chosen.get(definition.id, definition.shown)
         held, failure = self._filled(definition, tool) if shown \
             else (NOTHING, None)
+        kind, state = _kind_and_state(definition.tool, tool)
         return {"id": definition.id, "title": definition.title,
                 "mark": definition.mark, "lead": definition.lead,
                 "size": definition.size, "rows": definition.rows,
-                "tool": definition.tool, "kind": _kind(definition.tool),
-                "state": None if definition.tool is None else
-                NOT_SEEN if tool is None else tool.state,
+                "tool": definition.tool, "kind": kind, "state": state,
                 "shown": shown, "failure": failure, "count": held.count,
                 "blocks": list(held.blocks)}
 
@@ -246,8 +245,14 @@ class Dashboard:
             return NOTHING, FAILED
 
 
-def _kind(tool: str | None) -> str | None:
-    """The kind of the tool whose ID is tool, or None for no tool and for an
-    ID that is no tool's."""
-    named = None if tool is None else kind_and_name(tool)
-    return None if named is None else named[0]
+def _kind_and_state(id: str | None, tool: Entry | None
+                    ) -> tuple[str | None, str | None]:
+    """The kind and the state of the tool whose ID is id, as its entry tells
+    them; for one with no entry, which a definition alone names, by an ID
+    that was read as it was made, the ID's kind and NOT_SEEN; or None and
+    None for no tool."""
+    if id is None:
+        return None, None
+    if tool is None:
+        return kind_and_name(id)[0], NOT_SEEN
+    return tool.kind, tool.state
