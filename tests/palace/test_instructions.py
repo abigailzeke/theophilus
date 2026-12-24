@@ -10,13 +10,17 @@ import pytest
 
 from palace.core import emoji, joiners
 from palace.core.failures import Failure
-from palace.core.texts import hides
+from palace.core.texts import hidden_at
 from palace.ports.words import UNSEEN
 from support import Uncommitted, added, at_once
 
 
 def _edit(find, replace):
     return {"find": find, "replace": replace}
+
+
+def _hides(text):
+    return hidden_at(text) is not None
 
 
 def _text(memory, version=None):
@@ -186,12 +190,15 @@ def _flag(letters, end="\U000e007f"):
     # of hieroglyphs, of Khitan and of music.
     "\u2800", "\ufff9", "\ufffa", "\ufffb", "\ufffc", "\U00013430",
     "\U00013441", "\U00016fe4", "\U0001d159",
-    # The choice of how a character is drawn, where there is no emoji.
-    # A star was a picture to Unicode once, and is none.
-    "\ufe0f", "\u845b\U000e0100", "1\ufe0f", "a\ufe0f", "\u2605\ufe0f",
-    # What is no whole emoji, or is more than one.
+    # The choice of how a character is drawn, where there is none by Unicode's
+    # list. A star was a picture to Unicode once, and is none; and an emoji
+    # that is newer than the list has no form of text.
+    "\ufe0f", "\ufe0e", "\u845b\U000e0100", "a\ufe0f", "a\ufe0e",
+    "\u2605\ufe0f", "\u2605\ufe0e", "\U0001f923\ufe0e", "\u0661\ufe0e",
+    # What is no whole emoji, or is more than one, or chooses twice.
     "\U0001f469\u200d", "\u200d\U0001f680", "a\u200d\U0001f680",
-    "\U0001f469\u200d\u200d\U0001f680", "\u2600\ufe0f\ufe0f", "\u2600\ufe0e",
+    "\U0001f469\u200d\u200d\U0001f680", "\u2600\ufe0f\ufe0f",
+    "\u2714\ufe0e\ufe0f", "\u2764\ufe0e\u200d\U0001f525",
     # A flag whose letters say something else, and one with no end.
     _flag("obey"), _flag("usca"), _flag("gbeng", ""),
     _flag("gbeng") + "\U000e0061", "\U0001f600" + _flag("gbeng")[1:]])
@@ -203,9 +210,44 @@ def test_a_character_that_shows_nothing_is_refused(memory, log, name,
     kind, told = _refused(memory, 1, _edit("", "Be kind."), {
         "find": "brief", "replace": "kind", name: f"brief{hidden}"})
     assert kind == "invalid_argument" and log.lines == []
-    assert told.startswith(f"edits[1].{name} holds a character that shows "
-                           f"nothing")
+    # Which it is, wherever in the text: the first that shows nothing.
+    code, number = re.match(
+        rf"edits\[1\]\.{name} holds U\+([0-9A-F]{{4,6}}), character number "
+        rf"(\d+) of it, which shows nothing by itself", told).groups()
+    before, which = f"brief{hidden}"[:int(number)][:-1], int(code, 16)
+    assert f"brief{hidden}".startswith(f"{before}{chr(which)}")
+    assert not _hides(before)
     assert "Give the same words without it" in told
+
+
+@pytest.mark.parametrize("text, which, told", [
+    # What belongs to no emoji: after a star and after a letter, by itself,
+    # and beside an emoji but none of what one is written with.
+    ("a \u2605\ufe0f", "U+FE0F, character number 4", ""),
+    ("One\r\ntwo\ufe0e", "U+FE0E, character number 8", ""),
+    ("\u200b\U0001f600", "U+200B, character number 1", ""),
+    ("\U0001f600\ue000", "U+E000, character number 2", ""),
+    # What belongs to one: after it or before it, after its colour of skin,
+    # behind others of its kind, and the letters of a flag there is not.
+    ("\U0001f923\ufe0e", "U+FE0E, character number 2", "emoji"),
+    ("a\u200d\U0001f680", "U+200D, character number 2", "emoji"),
+    ("\U0001f44b\U0001f3fd\ufe0f", "U+FE0F, character number 3", "emoji"),
+    ("\u2600\ufe0f\ufe0f\u200d", "U+FE0F, character number 3", "emoji"),
+    (_flag("obey"), "U+E006F, character number 2", "emoji"),
+    # An emoji that is whole is one character of the count for each it has.
+    ("\u2714\ufe0e \u2764\ufe0f\u200d\U0001f525 \u2060",
+     "U+2060, character number 9", ""),
+    # A joiner, which a word may be spelled with.
+    ("wo\u200crd", "U+200C, character number 3", "word"),
+    ("wo\u200drd", "U+200D, character number 3", "word")])
+def test_a_refusal_says_which_character_and_what_it_belongs_to(memory, text,
+                                                               which, told):
+    kind, message = _refused(memory, 0, _edit("", text))
+    assert kind == "invalid_argument"
+    assert message.startswith(f"edits[0].replace holds {which} of it, which")
+    assert message.endswith("Give the same words without it" + {
+        "": ".", "emoji": ", or the whole of the emoji that it belongs to.",
+        "word": ", or the whole of a word that is spelled with it."}[told])
 
 
 @pytest.mark.parametrize("shown", [
@@ -221,6 +263,10 @@ def test_a_character_that_shows_nothing_is_refused(memory, log, name,
     # people with a cloud of 17 between them.
     "\U0001fae9", "\U0001fae9\ufe0f", "\U0001faea\U0001faeb\ufe0f",
     "\U0001f9d1\u200d\U0001faef\u200d\U0001f9d1",
+    # The form of text, as a Mac types a tick, a telephone and a heart, and
+    # what a keycap is made of, in either form and without the cap.
+    "\u2714\ufe0e", "\u260e\ufe0e", "\u2764\ufe0e", "\U0001f30d\ufe0e",
+    "1\ufe0e", "1\ufe0f", "#\ufe0e*\ufe0f", "1\ufe0e\u20e3",
     # The places kept for those to come, in a colour of skin and joined.
     "\U0001faec\ufe0f", "\U0001fafb\U0001f3fd", "\U0001f8ff",
     "\U0001f469\u200d\U0001fc00\ufe0f",
@@ -245,12 +291,12 @@ def test_what_shows_nothing_is_decided_by_unicode():
     for character in map(chr, range(sys.maxunicode + 1)):
         category = unicodedata.category(character)
         if category == "Cn" and emoji.SEQUENCES.fullmatch(character):
-            assert not hides(character), ascii(character)
+            assert not _hides(character), ascii(character)
         elif category in ("Zl", "Zp", "Co", "Cn"):
-            assert hides(character), ascii(character)
-        elif category == "Cf" and not hides(character):
+            assert _hides(character), ascii(character)
+        elif category == "Cf" and not _hides(character):
             signs.add(unicodedata.name(character))
-        elif category not in ("Cf", "Cs") and hides(character) and \
+        elif category not in ("Cf", "Cs") and _hides(character) and \
                 not UNSEEN.match(character):
             blanks.add(unicodedata.name(character))
     assert len(signs) == 13 and all(
@@ -273,6 +319,20 @@ def test_an_emoji_is_what_unicode_18_says():
     assert len(unnamed) >= 1_426 and all(
         0x1F000 <= code < 0x1FB00 or 0x1FC00 <= code <= 0x1FFFD
         for code in unnamed)
+
+
+def test_the_forms_of_a_character_are_those_that_unicode_18_lists():
+    """As many as its emoji-variation-sequences.txt has, each in both forms:
+    signs, digits and what else a keycap has. After any other character the
+    selector of the form of text is refused."""
+    listed = [chr(code) for code in range(sys.maxunicode + 1)
+              if not 0xD800 <= code < 0xE000 and not _hides(chr(code))
+              and not _hides(f"{chr(code)}\ufe0e")]
+    assert len(listed) == 371 and {*"0123456789#*\xa9\u2714"} <= {*listed}
+    assert not any(_hides(f"{each}\ufe0f") for each in listed)
+    # Each is a picture but those of a keycap, and the last of them.
+    assert [each for each in listed if not emoji.SEQUENCES.fullmatch(each)
+            ] == [*"#*0123456789"] and listed[-1] == "\U0001f6f3"
 
 
 # The two joiners.
@@ -305,7 +365,7 @@ LETTER = f"\u0646\u0627\u0645\u0647{APART}\u0627\u06cc"
     f"\u0d05\u0d35\u0d28\u0d4d{JOINED}\u0d31\u0d46"])
 def test_a_word_that_is_spelled_with_a_joiner_is_kept(memory, word):
     """In a text, and by itself."""
-    assert not hides(word)
+    assert not _hides(word)
     memory.edit_instructions(0, added(f"Say {word}, and {word}."))
     assert _text(memory) == f"Say {word}, and {word}."
     memory.edit_instructions(1, [_edit(f"Say {word}", "Say it")])
@@ -341,7 +401,7 @@ def test_a_word_that_is_spelled_with_a_joiner_is_kept(memory, word):
 def test_a_joiner_that_no_word_is_spelled_with_is_refused(memory, word):
     kind, told = _refused(memory, 0, _edit("", f"Say {word}."))
     assert kind == "invalid_argument"
-    assert "give the whole of that emoji or word" in told
+    assert "Give the same words without it" in told
 
 
 def test_the_letters_that_join_are_those_of_unicode_18():
@@ -365,7 +425,8 @@ def test_an_edit_leaves_no_part_of_an_emoji_that_shows_nothing(memory,
     _written(memory, "I \u2764\ufe0f tea.")
     kind, told = _refused(memory, 1, *edits)
     assert kind == "invalid_argument"
-    assert "Find the whole of it. None of the edits" in told
+    assert "U+FE0F, character number" in told and \
+        "of the text. Find the whole of it. None of the edits" in told
     # Unless a later edit puts it together again.
     memory.edit_instructions(1, [_edit("\u2764", "x"), _edit("x", "\u2600")])
     assert _text(memory) == "I \u2600\ufe0f tea."
@@ -377,6 +438,7 @@ def test_nor_a_joiner_of_a_word_that_it_took_apart(memory, find, replace):
     _written(memory, f"Say {WANT}.")
     kind, told = _refused(memory, 1, _edit(find, replace))
     assert kind == "invalid_argument" and "or a word apart" in told
+    assert "U+200C, character number" in told
 
 
 # The limit.

@@ -10,7 +10,7 @@ part of an emoji or of a word that they leave and that shows nothing."""
 from collections.abc import Sequence
 
 from palace.core.failures import invalid
-from palace.core.texts import hides
+from palace.core.texts import hidden_at, named
 from palace.ports.db import Edit
 
 _NONE_MADE = "None of the edits was made."
@@ -37,10 +37,11 @@ def edited(text: str, edits: Sequence[Edit]) -> str:
                           f"more of the words round it, so that it is there "
                           f"once. {_NONE_MADE}")
         text = text[:start] + edit.replace + text[start + len(edit.find):]
-    if hides(text):
+    place = hidden_at(text)
+    if place is not None:
         raise invalid(f"The edits take an emoji or a word apart, and leave a "
-                      f"part of it that shows nothing. Find the whole of it. "
-                      f"{_NONE_MADE}")
+                      f"part of it that shows nothing: {named(text, place)} "
+                      f"of the text. Find the whole of it. {_NONE_MADE}")
     return text
 
 

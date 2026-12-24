@@ -27,7 +27,7 @@ that is typed in another form."""
 import re
 import unicodedata
 
-_JOINER, _NON_JOINER = "\u200d", "\u200c"
+JOINERS = _JOINER, _NON_JOINER = "\u200d", "\u200c"
 
 # The combining class of a virama.
 _VIRAMA = 9
@@ -84,7 +84,7 @@ def in_a_word(text: str, place: int) -> bool:
     while start > 0 and _goes_on(text[start]):
         start -= 1
     before, after = text[max(start, 0):place], text[place + 1:place + 2]
-    if text[place] not in (_JOINER, _NON_JOINER) or \
+    if text[place] not in JOINERS or \
             not before[:1].isalpha() or not _of_one_script(before):
         return False
     after_virama = unicodedata.combining(before[-1]) == _VIRAMA

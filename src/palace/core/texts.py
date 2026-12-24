@@ -7,7 +7,8 @@ result's.
 
 The instructions, which the user is asked to approve and a moment is not,
 hold beside that no character that shows nothing by itself, or of which nobody
-can say what it shows, but in an emoji or a word that is spelled with one.
+can say what it shows, but in an emoji, in a word that is spelled with one, or
+as the choice between two forms that Unicode lists for the one before it.
 Unicode's properties say which those are:
 
   Default_Ignorable_Code_Point   what is shown by nothing of its own
@@ -24,9 +25,9 @@ named here. A space of any width is a space, and is kept."""
 
 import unicodedata
 
-from palace.core.emoji import SEQUENCES
+from palace.core.emoji import SEQUENCES, in_an_emoji
 from palace.core.failures import invalid
-from palace.core.joiners import in_a_word
+from palace.core.joiners import JOINERS, in_a_word
 from palace.ports.words import UNSEEN
 
 _TAKEN = "\n\t"
@@ -63,24 +64,40 @@ def seen_text(text: str, name: str) -> str:
     """The text, every character of which the user sees who is asked to
     approve it. name is the argument's, for the failure that one which shows
     nothing is."""
-    if hides(text):
-        raise invalid(f"{name} holds a character that shows nothing by "
-                      f"itself, as a zero-width space does, or that may show "
-                      f"as anything, as one for private use does, and the "
-                      f"user would approve what they cannot see. Give the "
-                      f"same words without it. Where it is a part of an "
-                      f"emoji, or a joiner that a word is spelled with, give "
-                      f"the whole of that emoji or word.")
+    place = hidden_at(text)
+    if place is not None:
+        raise invalid(f"{name} holds {named(text, place)} of it, which shows "
+                      f"nothing by itself, as a zero-width space does, or may "
+                      f"show as anything, as one for private use does, and "
+                      f"the user would approve what they cannot see. Give the "
+                      f"same words without it{_or_whole(text, place)}.")
     return text
 
 
-def hides(text: str) -> bool:
-    """Whether a character of the text shows nothing, and is in no emoji and
-    no word that is spelled with it."""
-    # A space for each emoji, so that nothing stands beside what it did not.
-    text = SEQUENCES.sub(" ", text)
-    return any(_shows_nothing(character) and not in_a_word(text, place)
-               for place, character in enumerate(text))
+def hidden_at(text: str) -> int | None:
+    """Where the first character of the text is that shows nothing, and is in
+    no emoji and no word that is spelled with it. None when there is none."""
+    # Spaces for each emoji, so that nothing stands beside what it did not.
+    seen = SEQUENCES.sub(lambda found: " " * len(found[0]), text)
+    return next((place for place, character in enumerate(seen)
+                 if _shows_nothing(character) and not in_a_word(seen, place)),
+                None)
+
+
+def named(text: str, place: int) -> str:
+    """The character at place, for whoever cannot see it: its code point, and
+    which it is of the text's, counted from 1, where a line break is one."""
+    return f"U+{ord(text[place]):04X}, character number {place + 1}"
+
+
+def _or_whole(text: str, place: int) -> str:
+    """What may be given with the character at place in it, where it belongs
+    to an emoji or is one that words are spelled with."""
+    if in_an_emoji(text, place):
+        return ", or the whole of the emoji that it belongs to"
+    if text[place] in JOINERS:
+        return ", or the whole of a word that is spelled with it"
+    return ""
 
 
 def _shows_nothing(character: str) -> bool:

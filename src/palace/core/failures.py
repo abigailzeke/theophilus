@@ -3,8 +3,8 @@
 Each has a kind, which a host acts on, and a message. A function of the
 agent's words its message for the model: what is wrong, and what to do
 next. No message holds a value it was given, nor anything that is stored,
-but for a LIMIT_REACHED, which gives the agent the moments to choose
-from."""
+but for a LIMIT_REACHED, which gives the agent the moments to choose from. A
+character that cannot be seen is named by its code point."""
 
 INVALID_ARGUMENT = "invalid_argument"
 KEY_CONFLICT = "key_conflict"
