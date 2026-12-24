@@ -1,15 +1,17 @@
 // The tile of a panel of the dashboard, kit/pages/panel-tile.vue, driven by
 // e2e/kit.mjs in each of its modes: what a tile is on each of its grounds,
-// and its head; what leads it, by each kind and at each size; that no word
-// of it is cut or broken, and that a tall tile has the items after the
-// first that there is room for, each whole; a picture's place, and a file's
-// icon where it cannot be loaded; a panel being read, one that could not
-// be read again and one with nothing to say; its one control, which is the
-// whole of it, its name and its ring, and the control that asks for the
-// panel again, which the page answers when it is told to here; its words
-// and its marks against what is behind them, from pixels, at rest and, on a
-// laptop, under the pointer and pressed; and, on a phone, its controls and
-// its sides at each width.
+// and its head, with how many things wait, how old it is and the sign that it
+// opens; what leads it, by each kind and at each size; that no word of it is
+// cut or broken, and that a tall tile has of what follows the lead what there
+// is room for, each whole; a picture's place, and a file's icon where it
+// cannot be loaded; one with no more to say than that it is there, half as
+// high; its rows, in part; a panel being read, and one that could not be read
+// again; its one control, which is the whole of it, but for its rows', and
+// what a press on each says; its name and its ring, and how it gives under
+// the finger; its words and its marks against what is behind them, from
+// pixels, at rest and, on a laptop, under the pointer and pressed; and, on a
+// phone, its controls and its sides at each width.
+import { rowRing } from './block-look.mjs'
 import { atWidths, fixtures, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
 
 export { fixtures }
@@ -17,14 +19,21 @@ export { fixtures }
 const KINDS = ['time', 'who', 'picture', 'title', 'share', 'status', 'pair', 'questions', 'line']
 const SIZES = ['small', 'wide', 'tall']
 const EACH = SIZES.flatMap((size) => KINDS.map((kind) => ({ state: `tile-${kind}-${size}`, kind, size, ground: kind === 'status' ? 'well' : 'plain', faint: kind === 'status' })))
-// Each state, and the ground it stands on.
-const STATES = { loading: 'plain', kept: 'plain', 'kept-well': 'plain', again: 'plain', never: 'wrong', 'never-pending': 'plain', empty: 'plain', nothing: 'plain', wanting: 'wanting', wrong: 'wrong', 'wanting-kept': 'wanting', 'wrong-kept': 'wrong', connected: 'plain', off: 'plain', unlit: 'wrong', lost: 'plain', 'loading-tall': 'plain', 'kept-small': 'plain', 'lost-wide': 'plain' }
+// Those that show rows: how many, and what the row under them says.
+const ROWS = { 'three-asked': [3, null], 'ten-asked': [3, '5 more · 2 answered'], standing: [3, null], 'all-answered': [3, null], club: [2, '2 more'], agenda: [3, '3 more'], errands: [3, '1 more'], 'asked-kept': [1, null], 'asked-to-read': [3, null] }
+// Those with no more to say than that they are there, and what they say.
+const BRIEF = { empty: 'No files yet.', 'empty-wide': 'No files yet.', 'never-pending': 'Still connecting', connected: 'Connected', 'connected-wide': 'Connected · 7 tools', 'connected-kept': 'Connected', 'connected-again': '', off: 'Turned off', 'tool-account': 'Connected', 'tool-connection': 'Connected', 'tool-built-in': 'Connected', 'tool-own': 'Connected', 'tool-new': 'Connected' }
+// Each other state, and the ground it stands on.
+const STATES = { loading: 'plain', kept: 'plain', 'kept-well': 'plain', 'kept-below': 'plain', 'kept-again': 'plain', again: 'plain', never: 'plain', nothing: 'plain', wanting: 'wanting', wrong: 'wrong', 'wanting-kept': 'wanting', 'wrong-kept': 'wrong', unlit: 'wrong', lost: 'plain', aged: 'plain', counted: 'plain', 'counted-line': 'plain', working: 'plain', 'kept-small': 'plain', 'kept-told': 'plain', 'lost-wide': 'plain', 'working-tall': 'plain', 'connected-tall': 'plain', ...Object.fromEntries(Object.keys(ROWS).map((each) => [each, 'plain'])) }
+const WIDE = ['kept', 'again', 'lost-wide', ...Object.keys(ROWS)]
 // Those whose mark stands large and faint behind them.
 const FAINT = ['wanting', 'wrong', 'unlit']
-// Those whose panel could not be read, and why, where that is in the head.
-const FAILED = { kept: 'Could not refresh.', 'kept-well': 'The memory is unavailable.', 'kept-small': 'Could not refresh.', never: null, 'never-pending': 'Could not load this panel.', 'wanting-kept': 'Could not refresh.', 'wrong-kept': 'Could not refresh.' }
+// How old each that says so is; whether the failure's mark, or a spinner,
+// stands before that; and the number beside the title of each that has one.
+const AGES = { kept: ['20m ago', 'stale'], 'kept-small': ['20m ago', 'stale'], 'kept-told': ['20m ago', null], 'kept-below': ['20m ago', 'stale'], 'kept-again': ['20m ago', 'spinner'], again: ['20m ago', 'spinner'], 'kept-well': ['just now', 'stale'], 'wanting-kept': ['just now', 'stale'], 'wrong-kept': ['just now', 'stale'], 'asked-kept': ['20m ago', 'stale'], aged: ['2h ago', null], never: [null, 'stale'], working: [null, null] }
+const COUNTS = { 'three-asked': '3', 'ten-asked': '8', standing: '2', 'all-answered': null, club: '4', counted: '4', 'counted-line': '2', 'questions-small': '3', kept: null }
 // Those whose words are as long as the server lets any be.
-const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', 'long-line', 'long-pair', 'long-picture', 'long-wide', 'long-who-wide']
+const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', 'long-line', 'long-pair', 'long-picture', 'long-asked', 'long-brief', 'long-wide', 'long-who-wide']
 
 export default async function panelTile(kit) {
   const { page, mode, check, state, section, press, tabTo, settle, shoot } = kit
@@ -32,19 +41,24 @@ export default async function panelTile(kit) {
 
   for (const each of EACH) {
     const problems = [...await page.$eval(state(each.state), tileLook, each), ...await page.$eval(state(each.state), leadLook, each), ...await page.$eval(state(each.state), wholeWords)]
-    check(`${each.state}: the panel's corner, padded 16, on its ground, its mark and its title small over what leads it, which is drawn as its kind is, no word of it cut or broken`, problems.length === 0, problems.join(' | '))
+    check(`${each.state}: the panel's corner, padded 16, on its ground, its mark, its title and the sign that it opens small over what leads it, which is drawn as its kind is, no word of it cut or broken`, problems.length === 0, problems.join(' | '))
   }
   for (const [each, ground] of Object.entries(STATES)) {
-    const problems = [...await page.$eval(state(`tile-${each}`), tileLook, { size: /tall/.test(each) ? 'tall' : /wide|^kept$|^again$/.test(each) ? 'wide' : 'small', ground, faint: FAINT.includes(each) }), ...await page.$eval(state(`tile-${each}`), wholeWords)]
+    const size = /tall/.test(each) ? 'tall' : WIDE.includes(each) ? 'wide' : 'small'
+    const problems = [...await page.$eval(state(`tile-${each}`), tileLook, { size, ground, faint: FAINT.includes(each), least: each === 'connected-tall' ? 1 : undefined }), ...await page.$eval(state(`tile-${each}`), wholeWords)]
     check(`tile-${each}: a tile as any other, on its ground, no word of it cut or broken`, problems.length === 0, problems.join(' | '))
+  }
+  for (const [each, says] of Object.entries(BRIEF)) {
+    const problems = [...await page.$eval(state(`tile-${each}`), briefLook, says), ...await page.$eval(state(`tile-${each}`), wholeWords)]
+    check(`tile-${each}: half as high as a small tile, less half the room between two: its mark of 20, its title in the text's colour over ${says ? 'one line in grey' : 'a shape while it is read'}, and the sign that it opens, level with their middle`, problems.length === 0, problems.join(' | '))
   }
   for (const each of LONGS) {
     const problems = await page.$eval(state(`tile-${each}`), wholeWords, false)
     check(`tile-${each}: words as long as the server lets any be end at a whole line`, problems.length === 0, problems.join(' | '))
   }
 
-  // The items after the first, on a tall tile: as many as there is room
-  // for, and more where the grid makes it taller.
+  // What follows the lead, on a tall tile: as much as there is room for, and
+  // more where the grid makes it taller.
   const after = await page.$eval(state('tile-many'), afterLook)
   await page.$eval(state('tile-many'), (root) => (root.style.height = `${root.offsetHeight + 60}px`))
   const taller = await page.$eval(state('tile-many'), afterLook)
@@ -59,93 +73,94 @@ export default async function panelTile(kit) {
   await page.$eval(state('tile-many'), (root) => root.removeAttribute('style'))
   check('tile-many: at the foot of a tall tile, as many of the items after the first as there is room for, each whole and in order, more in a taller tile and one at the least',
     [after, taller, alone].every((each) => each.problems.length === 0) && taller.shown > after.shown && after.shown >= alone.shown && alone.shown >= 1 && after.shown < 9, JSON.stringify({ after, taller, alone, least }))
+  const following = []
+  for (const each of ['who-tall', 'picture-tall', 'title-tall', 'questions-tall', 'status-tall', 'working-tall']) {
+    const { shown, problems } = await page.$eval(state(`tile-${each}`), afterLook)
+    following.push(...problems.map((problem) => `${each}: ${problem}`), ...(shown ? [] : [`${each}: nothing`]))
+  }
+  check('whatever leads a tall tile, what follows it stands at its foot, each whole: a list\'s next items, the questions that wait, or what a second block holds', following.length === 0, following.join(' | '))
 
   const pictures = [...await page.$eval(state('tile-picture-small'), pictureLook, 'over'), ...await page.$eval(state('tile-picture-tall'), pictureLook, 'over'), ...await page.$eval(state('tile-picture-wide'), pictureLook, 'beside'), ...await page.$eval(state('tile-lost'), pictureLook, 'over', true), ...await page.$eval(state('tile-lost-wide'), pictureLook, 'beside', true), ...await page.$eval(state('tile-long-picture'), pictureLook, 'beside')]
-  check('a picture fills its place, over its name on a small tile and a tall one and to the edges of a wide one\'s right half, clear of its words however long they are; and a file\'s icon stands in that place where it cannot be loaded', pictures.length === 0, pictures.join(' | '))
+  check('a picture fills its place, over its name on a small tile and a tall one and to the edges of a wide one\'s right half, clear of its words however long they are, the sign that the tile opens on a ground of its own over it; and a file\'s icon stands in that place where it cannot be loaded', pictures.length === 0, pictures.join(' | '))
 
-  const sizes = await page.evaluate((...where) => where.map((each) => {
+  const heights = await page.evaluate((...where) => where.map((each) => {
     const root = document.querySelector(each)
     root.style.alignSelf = 'start'
-    const { width, height } = root.firstElementChild.getBoundingClientRect()
+    const { height } = root.firstElementChild.getBoundingClientRect()
     root.style.removeProperty('align-self')
-    return [Math.round(width), Math.round(height)]
-  }), state('tile-empty'), state('tile-connected'))
-  check('tile-empty: with nothing to say it keeps the size it was given, as wide and as tall by itself as any other of that size', JSON.stringify(sizes[0]) === JSON.stringify(sizes[1]) && sizes[0][1] === 132, JSON.stringify(sizes))
+    return Math.round(height)
+  }), ...['tile-connected', 'tile-empty', 'tile-connected-again', 'tile-long-brief', 'tile-connected-tall', 'tile-nothing'].map(state))
+  check('one with no more to say than that it is there is 60 high by itself, whatever it says and while it is read, so that two of them and the room between are one small tile, which it is where it is tall', JSON.stringify(heights) === JSON.stringify([60, 60, 60, 60, 132, 132]), JSON.stringify(heights))
+
   const heads = []
-  for (const [each, why] of Object.entries(FAILED)) heads.push(...(await page.$eval(state(`tile-${each}`), headLook, why)).map((problem) => `${each}: ${problem}`))
-  check('a tile that could not be read, on whatever ground, says why in its head, beside its title where there is room and under it where there is none, with the control to try again at the head\'s end, both in the failure\'s colour', heads.length === 0, heads.join(' | '))
+  for (const [each, meant] of Object.entries(AGES)) heads.push(...(await page.$eval(state(`tile-${each}`), headLook, meant)).map((problem) => `${each}: ${problem}`))
+  check('a tile whose reading is of another time, or that could not be read again, says how old it is at its head\'s end, or under its title where there is no room beside it, in grey, on whatever ground; after the failure\'s mark where it could not be read again, but on a page that says so of every tile, and a spinner while it is asked for again; and one never read has that mark alone', heads.length === 0, heads.join(' | '))
+  const counts = []
+  for (const [each, meant] of Object.entries(COUNTS)) counts.push(...(await page.$eval(state(`tile-${each}`), countLook, { meant, isDark: (mode.chosen ?? mode.scheme) === 'dark' })).map((problem) => `${each}: ${problem}`))
+  check('how many things wait stands beside the title, in a filled green circle of 20, and in dark in the light green; and nothing where none do', counts.length === 0, counts.join(' | '))
+
+  const rows = []
+  for (const [each, [shown, rest]] of Object.entries(ROWS)) rows.push(...(await page.$eval(state(`tile-${each}`), rowsInTile, { shown, rest, isRead: each === 'asked-to-read' })).map((problem) => `${each}: ${problem}`))
+  check('a wide tile that is asked for rows has the first of them from the start of its head to its end, each question whole with one line under it and a circle at its end where a reply is taken, then how many more there are; and none of them the control the title is', rows.length === 0, rows.join(' | '))
 
   // What is heard of a tile, as Chrome's accessibility tree has it.
-  const heard = await page.accessibility.snapshot({ root: await page.$(state('tile-time-tall')), interestingOnly: false })
-  // A button is heard as one thing, by its name, whatever it holds.
-  const flat = (node) => [node, ...(node.role === 'button' ? [] : (node.children ?? []).flatMap(flat))]
-  const lines = flat(heard).filter((node) => node.name).map((node) => `${node.role} ${node.name.replace(/[\u2068\u2069]/g, '')}`)
-  const name = 'Google Calendar: Call with Nina, today at 18:30. Next: Flight to Florence, Monday at 07:10.'
-  check('a screen reader hears of a tile a heading that is one button, by the title and the glance\'s sentence, and nothing of what is drawn beside it', JSON.stringify(lines) === JSON.stringify([`heading ${name}`, `button ${name}`]), JSON.stringify(lines))
-
-  // The whole tile is its control, a picture that leads it too; and the
-  // control in its head is no part of it.
-  const answered = state('tile-answered')
-  const count = () => page.$eval(answered, (root) => Number(root.dataset.pressed))
-  const before = await count()
-  const corners = await page.$eval(state('tile-picture-wide'), hits)
-  const own = await page.$eval(answered, hits)
-  await press(`${answered} [data-testid=tile-lead]`)
-  const pressed = await count()
-  check('a press anywhere on a tile is its control\'s, on its picture too, but for one on the control that asks for it again', corners.length === 0 && own.join() === 'its head\'s end' && pressed === before + 1, JSON.stringify({ corners, own, before, pressed }))
-
-  await tabTo(`${answered} [data-testid=tile-title]`)
-  await settle()
-  const ring = await page.$eval(`${answered} [data-testid=tile-title]`, ringLook)
-  check('focused by the keyboard, a tile draws the theme\'s ring of 3 inside its own edge, 3 to 1 against its ground', ring.length === 0, ring.join(' | '))
-  await shoot(answered, 'kit-tile-answered-focused')
-  await page.keyboard.press('Tab')
-  const reached = await page.evaluate(() => document.activeElement.dataset.testid)
-
-  // The control to try again, whose page answers when it is told to: with
-  // the kind of a failure, or with what was read.
-  const answer = async (where, failure) => {
-    await page.$eval(where, (root, detail) => root.dispatchEvent(new CustomEvent('kit-answer', { detail })), failure)
-    await settle()
+  const heardOf = async (name) => {
+    const heard = await page.accessibility.snapshot({ root: await page.$(state(name)), interestingOnly: false })
+    // A button is heard as one thing, by its name, whatever it holds.
+    const flat = (node) => [node, ...(node.role === 'button' ? [] : (node.children ?? []).flatMap(flat))]
+    return flat(heard).filter((node) => node.name && node.role !== 'InlineTextBox').map((node) => `${node.role} ${node.name.replace(/[\u2068\u2069]/g, '')}`)
   }
-  const told = (where) => page.$eval(where, (root) => {
-    const again = root.querySelector('[data-testid=tile-retry]')
-    return { again: again && (again.getAttribute('aria-disabled') === 'true' ? 'held' : 'free'), focused: document.activeElement.dataset.testid ?? null, says: root.querySelector('[role=status]').textContent.replace(/[\u2068\u2069]/g, ''), ground: root.querySelector('[data-testid=panel-tile]').dataset.ground, leads: root.querySelector('[data-testid=tile-lead]')?.textContent.trim() ?? 'a shape', pressed: root.dataset.pressed }
-  })
-  const SHOWN = { focused: 'tile-retry', ground: 'plain', leads: (await told(answered)).leads, pressed: String(pressed) }
+  const name = 'Google Calendar: Call with Nina, today at 18:30. Next: Flight to Florence, Monday at 07:10.'
+  const lines = await heardOf('tile-time-tall')
+  check('a screen reader hears of a tile a heading that is one button, by the title and the glance\'s sentence, and nothing of what is drawn beside it', JSON.stringify(lines) === JSON.stringify([`heading ${name}`, `button ${name}`]), JSON.stringify(lines))
+  const inRows = (await heardOf('tile-ten-asked')).filter((line) => /^(heading|button) /.test(line))
+  const asked = ['Which night suits dinner with Nina?', 'Is this map ready to print?', 'What is missing from the packing list?']
+  check('and of one with rows, its title and how many wait, and then each question as a reply to it and what the rest are', JSON.stringify(inRows) === JSON.stringify(['heading Work queue: 8 for you.', 'button Work queue: 8 for you.', ...asked.flatMap((question) => [`heading Reply: ${question}`, `button Reply: ${question}`]), 'button 5 more · 2 answered']), JSON.stringify(inRows))
+  const keptName = await page.$eval(`${state('tile-asked-kept')} [data-testid=tile-title]`, (title) => title.getAttribute('aria-label').replace(/[\u2068\u2069]/g, ''))
+  check('and of one that could not be read again, why and how old it is', keptName === 'Work queue: 1 for you. The work queue cannot be read. As of 20 minutes ago.', keptName)
+
+  // The whole tile is its control, a picture that leads it too, and what is
+  // there to be read in a row; but for its rows' controls.
+  const pressed = state('tile-pressed')
+  const corners = []
+  for (const each of ['tile-picture-wide', 'tile-connected', 'tile-kept', 'tile-all-answered', 'tile-agenda']) corners.push(...(await page.$eval(state(each), hits, each === 'tile-agenda')).map((place) => `${each}: ${place}`))
+  for (const part of ['[data-testid=tile-head]', 'li:nth-child(1) [data-slot=block-line]', 'li:nth-child(2) [data-slot=block-reply]', '[data-slot=block-more]']) await press(`${pressed} ${part}`)
+  const said = await page.$eval(pressed, (root) => root.dataset.pressed)
+  check('a press anywhere on a tile is its control\'s, on its picture, on the sign that it opens and on a row that is there to be read too; and one on a question, or on the circle at its end, says its number, and on the row that counts the rest is the tile\'s', corners.length === 0 && said === 'press reply-4 reply-5 press', JSON.stringify({ corners, said }))
+
+  await tabTo(`${pressed} [data-testid=tile-title]`)
+  await settle()
+  const ring = await page.$eval(`${pressed} [data-testid=tile-title]`, ringLook)
+  check('focused by the keyboard, a tile draws the theme\'s ring of 3 inside its own edge, 3 to 1 against its ground', ring.length === 0, ring.join(' | '))
+  await shoot(pressed, 'kit-tile-pressed-focused')
+  const reached = []
+  for (let at = 0; at < 4; at += 1) {
+    await page.keyboard.press('Tab')
+    await settle()
+    reached.push(await page.evaluate(() => document.activeElement.getAttribute('aria-label')?.replace(/[\u2068\u2069]/g, '') ?? document.activeElement.textContent.trim()))
+    reached.push(...await page.evaluateHandle(() => document.activeElement).then((control) => control.evaluate(rowRing)))
+  }
   await page.keyboard.press('Enter')
-  const asked = await told(answered)
-  await answer(answered, 'failed')
-  const missed = await told(answered)
-  await page.keyboard.press('Enter')
-  const askedAgain = await told(answered)
-  await answer(answered, null)
-  const read = await told(answered)
-  const isAs = (found, meant) => Object.entries(meant).every(([key, value]) => found[key] === value)
-  check('Tab goes on to the control that asks for it again; Enter holds it, focused, until the answer; one that failed again is said, the control free and still focused; and after one that did not, the focus is the title\'s and nothing is said',
-    reached === 'tile-retry' && [asked, askedAgain].every((each) => isAs(each, { ...SHOWN, again: 'held', says: 'Refreshing…' })) && isAs(missed, { ...SHOWN, again: 'free', says: 'Could not refresh.' }) && isAs(read, { ...SHOWN, again: null, focused: 'tile-title', says: '' }), JSON.stringify({ reached, asked, missed, askedAgain, read }))
+  const byKey = await page.$eval(pressed, (root) => root.dataset.pressed.split(' ').at(-1))
+  check('Tab goes on to each of its questions, in turn, and to the row that counts the rest, each with the theme\'s ring round its own row; and Enter there is the tile\'s press', JSON.stringify(reached) === JSON.stringify([...asked.map((question) => `Reply: ${question}`), '5 more · 2 answered']) && byKey === 'press', JSON.stringify({ reached, byKey }))
   await page.evaluate(() => document.activeElement?.blur())
 
-  // One never read stands on the failure's ground until it is read again,
-  // and returns to it where that fails too.
-  const filled = state('tile-filled')
-  const again = `${filled} [data-testid=tile-retry]`
-  const unread = await told(filled)
-  await press(again)
-  const first = await told(filled)
-  await answer(filled, 'unreachable')
-  const still = await told(filled)
-  await press(again)
-  await answer(filled, null)
-  const whole = await told(filled)
-  const WHY = 'The server is not responding.'
-  check('tile-filled: one never read is on the failure\'s ground, led by why; plain, a shape in place of its words, while it is read again; back on that ground, why it failed said, where it fails again; and plain, led by what it holds, once it is read',
-    isAs(unread, { again: 'free', ground: 'wrong', leads: WHY, says: '' }) && isAs(first, { again: 'held', ground: 'plain', leads: 'a shape', says: 'Weekly usage is loading' }) && isAs(still, { again: 'free', ground: 'wrong', leads: WHY, says: WHY }) && whole.again === null && whole.ground === 'plain' && whole.leads.startsWith('24%') && whole.says === '', JSON.stringify({ unread, first, still, whole }))
+  // One that is asked for again, as the page says what was read: what is
+  // heard of it, and the focus, which stays.
+  const read = state('tile-read')
+  await page.focus(`${read} [data-testid=tile-title]`)
+  const told = []
+  for (const which of ['again', 'kept', 'again', 'filled']) {
+    await page.$eval(read, (root, detail) => root.dispatchEvent(new CustomEvent('kit-read', { detail })), which)
+    await settle()
+    told.push(await page.$eval(read, (root) => [root.querySelector('[role=status]').textContent, root.querySelector('[data-testid=tile-age]')?.textContent.trim() ?? null, document.activeElement.dataset.testid]))
+  }
+  check('tile-read: while it is asked for again it says so, and then why where it could not be read, and nothing once it was, its age gone; the focus stays on its title', JSON.stringify(told) === JSON.stringify([['Refreshing…', '20m ago', 'tile-title'], ['Could not refresh.', '20m ago', 'tile-title'], ['Refreshing…', '20m ago', 'tile-title'], ['', null, 'tile-title']]), JSON.stringify(told))
   await page.evaluate(() => document.activeElement?.blur())
 
   // Words and marks, from pixels: at rest, and with the mouse on the tile,
-  // then pressed, and on the control in its head. A phone has no hover.
-  const drawn = [...EACH.map((one) => one.state), ...Object.keys(STATES).map((one) => `tile-${one}`), 'tile-long-status', 'tile-long-wanting', 'tile-long-well', 'tile-long'].map(state)
+  // then pressed, and on a control among its rows. A phone has no hover.
+  const drawn = [...EACH.map((one) => one.state), ...[...Object.keys(STATES), ...Object.keys(BRIEF)].map((one) => `tile-${one}`), 'tile-long-status', 'tile-long-wanting', 'tile-long-well', 'tile-long', 'tile-long-asked'].map(state)
   const hold = async (how, words, selectors, at) => {
     const found = await lowestOf(page, selectors, { at })
     console.log(`  panel-tile, ${mode.name}: from pixels, ${how}, the lowest words ${found.words.toFixed(2)} to 1, the lowest marks ${found.marks.toFixed(2)} to 1`)
@@ -153,49 +168,65 @@ export default async function panelTile(kit) {
   }
   await hold('at rest', 'at rest', drawn, null)
   if (!mode.viewport.isMobile) {
-    const onTitle = pointedAt(kit, '[data-testid=tile-title]')
-    const onAgain = pointedAt(kit, '[data-testid=tile-retry]')
-    await hold('under the pointer', 'under the pointer', drawn, onTitle)
-    await hold('pressed', 'pressed', drawn, async (selector) => {
-      const isThere = await onTitle(selector)
+    const held = (control, isHeld = () => true) => async (selector) => {
+      const isThere = await pointedAt(kit, control)(selector)
       await page.mouse.down()
       await settle()
       return async () => {
-        const is = await isThere() && await page.$eval(`${selector} [data-testid=tile-title]`, (title) => title.matches(':active'))
+        const is = await isThere() && await page.$eval(`${selector} ${control}`, (element) => element.matches(':active')) && isHeld()
         // Let go of elsewhere, so that it is no press.
         await page.mouse.move(0, 0)
         await page.mouse.up()
         return is
       }
-    })
-    const colours = []
-    await hold('its control to try again under the pointer', 'its control to try again under the pointer', Object.keys(FAILED).map((one) => state(`tile-${one}`)), async (selector) => {
-      const isThere = await onAgain(selector)
-      colours.push(...await page.$eval(`${selector} [data-testid=tile-retry]`, (control) => (getComputedStyle(control).color === window.e2e.colour('destructive') ? [] : [getComputedStyle(control).color])))
-      return isThere
-    })
-    check('the control to try again keeps the failure\'s colour under the pointer', colours.length === 0, colours.join(' | '))
+    }
+    await hold('under the pointer', 'under the pointer', drawn, pointedAt(kit, '[data-testid=tile-title]'))
+    await hold('pressed', 'pressed', drawn, held('[data-testid=tile-title]'))
+    const replying = ['three-asked', 'ten-asked', 'standing', 'club', 'asked-kept'].map((one) => state(`tile-${one}`))
+    await hold('a question under the pointer', 'a question under the pointer', replying, pointedAt(kit, 'li:nth-child(1) button'))
+    await hold('a question pressed', 'a question pressed', replying, held('li:nth-child(1) button'))
+    const counting = ['ten-asked', 'club', 'agenda'].map((one) => state(`tile-${one}`))
+    await hold('the row that counts the rest under the pointer', 'the row that counts the rest under the pointer', counting, pointedAt(kit, '[data-slot=block-more]'))
+    await hold('that row pressed', 'the row that counts the rest pressed', counting, held('[data-slot=block-more]'))
     await page.mouse.move(0, 0)
     await settle()
+
+    // How a tile gives while it is held, and not while a question on it is,
+    // nor under reduced motion.
+    const scales = []
+    const scaleOf = async (control) => {
+      const letGo = await held(control)(pressed)
+      const scale = await page.$eval(`${pressed} [data-testid=panel-tile]`, (tile) => getComputedStyle(tile).scale)
+      await letGo()
+      await settle()
+      return scale
+    }
+    for (const control of ['[data-testid=tile-title]', 'li:nth-child(1) button']) scales.push(await scaleOf(control))
+    const scheme = { name: 'prefers-color-scheme', value: mode.scheme }
+    await page.emulateMediaFeatures([scheme, { name: 'prefers-reduced-motion', value: 'reduce' }])
+    scales.push(await scaleOf('[data-testid=tile-title]'))
+    await page.emulateMediaFeatures([scheme])
+    check('a tile gives a little while it is held, and not while a question on it is, nor under reduced motion', JSON.stringify(scales) === JSON.stringify(['0.98', 'none', '1']), JSON.stringify(scales))
   }
 
   if (!mode.viewport.isMobile) return
   const narrow = await atWidths(kit, async () => [
     ...await page.$eval(section, (root) => [...window.e2e.controls(root).problems, ...window.e2e.pastTheSide(root.querySelectorAll('*')), ...(document.documentElement.scrollWidth > window.innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide`] : [])]),
-    ...(await Promise.all([...EACH.map((one) => one.state), ...Object.keys(STATES).map((one) => `tile-${one}`), 'tile-wide', 'tile-full', 'tile-many'].map(async (each) => (await page.$eval(state(each), wholeWords)).map((problem) => `${each}: ${problem}`)))).flat(),
-    ...(await Promise.all(['tile-share-small', 'tile-full'].map((each) => page.$eval(state(each), ringClear)))).flat(),
+    ...(await Promise.all([...EACH.map((one) => one.state), ...[...Object.keys(STATES), ...Object.keys(BRIEF)].map((one) => `tile-${one}`), 'tile-wide', 'tile-full', 'tile-many'].map(async (each) => (await page.$eval(state(each), wholeWords)).map((problem) => `${each}: ${problem}`)))).flat(),
+    ...(await Promise.all(['tile-share-small', 'tile-full', 'tile-aged'].map((each) => page.$eval(state(each), ringClear)))).flat(),
+    ...(await Promise.all(Object.entries(AGES).map(async ([each, meant]) => (await page.$eval(state(`tile-${each}`), headLook, meant)).map((problem) => `${each}: ${problem}`)))).flat(),
   ])
-  check('at 320, 360, 390 and 430 wide, every control of a tile is 44 by 44 at least, nothing runs past the side, and no word is cut or broken', narrow.length === 0, narrow.join(' | '))
+  check('at 320, 360, 390 and 430 wide, every control of a tile is 44 by 44 at least, nothing runs past the side, no word is cut or broken, and its age stands clear of its title', narrow.length === 0, narrow.join(' | '))
 }
 
 // Runs in the page, on a tile's state: the tile itself and its head.
-function tileLook(root, { size, ground, faint }) {
+function tileLook(root, { size, ground, faint, least: times = size === 'tall' ? 2 : 1 }) {
   const { colour, themed } = window.e2e
   const problems = []
   const tile = root.querySelector('[data-testid=panel-tile]')
   const style = getComputedStyle(tile)
   const box = tile.getBoundingClientRect()
-  const least = parseFloat(themed('min-height', '--min-height-panel')) * (size === 'tall' ? 2 : 1)
+  const least = parseFloat(themed('min-height', '--min-height-panel')) * times
   const GROUNDS = { plain: { fill: 'agent-tile', words: 'agent-tile-foreground', head: 'muted-foreground' }, wanting: { fill: 'warning-subtle', words: 'warning', head: 'warning' }, wrong: { fill: 'destructive-subtle', words: 'destructive', head: 'destructive' }, well: { words: 'niche-foreground', head: 'niche-foreground' } }
   const meant = GROUNDS[ground]
   if (tile.dataset.size !== size || tile.dataset.ground !== ground) problems.push(`${tile.dataset.size} on ${tile.dataset.ground}`)
@@ -210,7 +241,10 @@ function tileLook(root, { size, ground, faint }) {
   if (Math.abs(mark.width - 16) > 0.5 || Math.abs(mark.left - box.left - 16) > 0.5 || Math.abs(mark.top - box.top - 16) > 0.5) problems.push(`its mark ${mark.width} wide at ${mark.left - box.left}, ${mark.top - box.top}`)
   if (Math.abs(title.left - mark.right - 6) > 0.5 || Math.abs(title.top - mark.top) > 0.5) problems.push(`its title ${title.left - mark.right} from its mark`)
   const behind = [...tile.querySelectorAll('[data-testid=panel-mark]')].filter((each) => getComputedStyle(each).opacity === '0.12').map((each) => each.getBoundingClientRect())
-  if (behind.length !== (faint ? 1 : 0) || behind.some((each) => Math.abs(each.top - box.top + 4) > 0.5 || Math.abs(each.right - box.right - 12) > 0.5 || each.width < 40)) problems.push(`${behind.length} faint marks, ${JSON.stringify(behind)}`)
+  const opens = tile.querySelector('[data-testid=tile-opens] svg').getBoundingClientRect()
+  const isBeside = Boolean(tile.querySelector('[data-testid=tile-lead] ~ [data-slot=picture]'))
+  if (Math.abs(opens.width - 14) > 0.5 || Math.abs(opens.height - 16) > 0.5 || Math.abs(opens.top - box.top - 16) > 0.5 || Math.abs(box.right - opens.right - (isBeside ? 17 : 14)) > 0.5) problems.push(`the sign that it opens ${opens.width} by ${opens.height}, ${box.right - opens.right} from its side, ${opens.top - box.top} down`)
+  if (behind.length !== (faint ? 1 : 0) || behind.some((each) => Math.abs(each.top - box.top - 32) > 0.5 || each.top < opens.bottom - 0.5 || Math.abs(each.right - box.right - 12) > 0.5 || each.width < 40)) problems.push(`${behind.length} faint marks, ${JSON.stringify(behind)}`)
   return problems
 }
 
@@ -235,7 +269,7 @@ function leadLook(root, { kind, size }) {
     share: [['24%', large, 600, ink], ['Resets', xs, 400, grey], ['Sunday at 09:00', xs, 400, grey]],
     status: [['Up to date', stated, 600, lit], ['Next update', xs, 400, lit], ['tomorrow at 04:00', xs, 400, lit]],
     pair: [['£366', stated, 600, ink], ['Left to spend', xs, 400, grey]],
-    questions: [['3 for you', base, 500, ink]],
+    questions: [['Which night suits dinner with Nina?', lg, 600, ink], ['2 more', xs, 400, grey]],
     line: [['Rain from 15:00, clearing by the evening.', base, 500, ink]],
   }
   const drawn = window.e2e.texts(lead, { anywhere: true }).filter((element) => !element.closest('[data-slot=monogram]'))
@@ -246,10 +280,14 @@ function leadLook(root, { kind, size }) {
   })
   const box = tile.getBoundingClientRect()
   const inner = lead.getBoundingClientRect()
-  // What stands at the foot, and what under the head.
-  const atFoot = !['time', 'who'].includes(kind)
-  if (atFoot && Math.abs(box.bottom - 16 - inner.bottom) > 0.5) problems.push(`its lead ends ${box.bottom - inner.bottom} above its foot`)
-  if (!atFoot && Math.abs(inner.top - tile.querySelector('[data-testid=tile-head]').getBoundingClientRect().bottom - 12) > 0.5) problems.push('its lead not 12 under its head')
+  // What stands at the foot, and what under the head, as whatever leads does
+  // where something follows it at a tall tile's foot.
+  const list = tile.querySelector('[data-testid=tile-after]')
+  const follows = size === 'tall' && !['share', 'pair', 'line'].includes(kind)
+  if (Boolean(list) !== follows) problems.push(`${list ? 'something' : 'nothing'} after what leads it`)
+  const under = inner.top - tile.querySelector('[data-testid=tile-head]').getBoundingClientRect().bottom
+  const gap = kind === 'picture' ? 8 : 12
+  if (['time', 'who'].includes(kind) || follows ? Math.abs(under - gap) > 0.5 : Math.abs(box.bottom - 16 - inner.bottom) > 0.5) problems.push(`its lead ${under} under its head, and ${box.bottom - inner.bottom} above its foot`)
   if (kind === 'share') {
     const ring = lead.querySelector('[data-slot=progress]').getBoundingClientRect()
     if (Math.abs(ring.width - Math.min(44, room * 0.3)) > 0.5 || Math.abs(ring.right - box.right + 16) > 0.5) problems.push(`its ring ${ring.width} wide, ${box.right - ring.right} from its side`)
@@ -259,13 +297,79 @@ function leadLook(root, { kind, size }) {
     const note = drawn[2].getBoundingClientRect()
     if (Math.abs(circle.width - (size === 'wide' ? 40 : 36)) > 0.5 || (size === 'wide' ? note.left < circle.right + 11.5 : Math.abs(note.left - circle.left) > 0.5 || note.top < circle.bottom)) problems.push(`its monogram ${circle.width} wide, its note from ${note.left - circle.left}`)
   }
-  const list = tile.querySelector('[data-testid=tile-after]')
-  if (Boolean(list) !== (kind === 'time' && size === 'tall')) problems.push(`${list ? 'the' : 'no'} items after the first`)
   return problems
 }
 
-// Runs in the page, on a tall tile's state: how many of the items after the
-// first are drawn, and whether each is whole and stands over the next.
+// Runs in the page, on the state of a tile with no more to say than that it
+// is there: the line it says, or "" for a shape in its place.
+function briefLook(root, says) {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const tile = root.querySelector('[data-testid=panel-tile]')
+  const box = tile.getBoundingClientRect()
+  const middle = box.top + box.height / 2
+  const style = getComputedStyle(tile)
+  const side = window.innerWidth < 352 ? 12 : 16
+  if (tile.dataset.brief !== '' || tile.dataset.ground !== 'plain' || style.backgroundColor !== colour('agent-tile') || style.borderTopLeftRadius !== themed('border-top-left-radius', '--radius-panel')) problems.push(`${tile.dataset.brief} on ${tile.dataset.ground}, ${style.backgroundColor}, corner ${style.borderTopLeftRadius}`)
+  if (box.height < parseFloat(themed('min-height', '--min-height-panel-row')) - 0.5) problems.push(`${box.height} tall`)
+  const [mark, opens] = ['[data-testid=panel-mark]', '[data-testid=tile-opens] svg'].map((part) => tile.querySelector(part).getBoundingClientRect())
+  if (tile.querySelectorAll('[data-testid=panel-mark]').length !== 1 || Math.abs(mark.width - 20) > 0.5 || Math.abs(mark.left - box.left - side) > 0.5 || Math.abs(mark.top + 10 - middle) > 1) problems.push(`its mark ${mark.width} wide at ${mark.left - box.left}, ${mark.top + 10 - middle} from its middle`)
+  if (Math.abs(opens.width - 14) > 0.5 || Math.abs(box.right - opens.right - side + 4) > 0.5 || Math.abs(opens.top + 8 - middle) > 1) problems.push(`the sign that it opens ${opens.width} wide, ${box.right - opens.right} from its side`)
+  const title = tile.querySelector('[data-testid=tile-title] bdi')
+  const words = getComputedStyle(title)
+  if (words.fontSize !== themed('font-size', '--text-sm') || words.fontWeight !== '500' || words.color !== colour('agent-tile-foreground') || title.getBoundingClientRect().height > 20.5) problems.push(`its title ${words.fontSize} ${words.fontWeight} ${words.color}, ${title.getBoundingClientRect().height} tall`)
+  const line = tile.querySelector('[data-testid=tile-line]')
+  if ((line?.textContent.trim().replace(/\s+/g, ' ') ?? '') !== says) problems.push(`it says "${line?.textContent.trim()}"`)
+  if (line && (getComputedStyle(line).color !== colour('muted-foreground') || getComputedStyle(line).fontSize !== themed('font-size', '--text-xs') || Math.abs(line.getBoundingClientRect().top - title.getBoundingClientRect().bottom) > 0.5)) problems.push(`its line ${getComputedStyle(line).color} ${getComputedStyle(line).fontSize}`)
+  if (!line && !tile.querySelector('[data-slot=skeleton]')) problems.push('no shape in its line\'s place')
+  if (tile.querySelector('[data-testid=tile-lead], [data-testid=tile-age]')) problems.push('a lead, or an age')
+  return problems
+}
+
+// Runs in the page, on a tile's state: the number beside its title, or none.
+function countLook(root, { meant, isDark }) {
+  const { colour } = window.e2e
+  const count = root.querySelector('[data-testid=tile-count]')
+  if ((count?.textContent ?? null) !== meant) return [`it says ${count?.textContent}`]
+  if (!count) return []
+  const problems = []
+  const style = getComputedStyle(count)
+  const [box, title] = [count, root.querySelector('[data-testid=tile-title] bdi')].map((each) => each.getBoundingClientRect())
+  const [fill, ink] = isDark ? ['primary-text', 'background'] : ['primary', 'primary-foreground']
+  if (style.backgroundColor !== colour(fill) || style.color !== colour(ink)) problems.push(`${style.color} on ${style.backgroundColor}`)
+  if (Math.abs(box.height - 20) > 0.5 || Math.abs(box.width - 20) > 0.5 || Math.abs(box.left - title.right - 6) > 1 || Math.abs(box.top + 10 - title.top - 8) > 0.5) problems.push(`${box.width} by ${box.height}, ${box.left - title.right} after its title, ${box.top + 10 - title.top - 8} off its middle`)
+  return problems
+}
+
+// Runs in the page, on the state of a tile that shows rows: how many, where
+// they stand, and what the row under them says; `isRead` where no reply is
+// taken.
+function rowsInTile(root, { shown, rest, isRead }) {
+  const problems = []
+  const tile = root.querySelector('[data-testid=panel-tile]')
+  const box = tile.getBoundingClientRect()
+  const rows = [...tile.querySelectorAll('[data-testid=tile-rows] li')]
+  const more = tile.querySelector('[data-testid=tile-rows] > [data-slot=block-more]')
+  if (rows.length !== shown || (more?.textContent.trim() ?? null) !== rest) problems.push(`${rows.length} rows, and "${more?.textContent.trim()}"`)
+  if (tile.querySelector('[data-testid=tile-lead]')) problems.push('a lead as well')
+  for (const [at, row] of rows.entries()) {
+    const place = row.getBoundingClientRect()
+    if (Math.abs(place.left - box.left - 16) > 0.5 || Math.abs(box.right - place.right - 16) > 0.5) problems.push(`row ${at + 1} from ${place.left - box.left} to ${box.right - place.right} from its end`)
+    if (row.dataset.slot !== 'block-question') continue
+    const takes = !isRead && row.dataset.state !== 'answered'
+    if (Boolean(row.querySelector('button')) !== takes || Boolean(row.querySelector('[data-slot=block-reply]')) !== takes) problems.push(`row ${at + 1} ${takes ? 'takes no' : 'takes a'} reply`)
+    if (row.querySelectorAll('p').length !== 1 || row.querySelector('p').getBoundingClientRect().height > 20.5) problems.push(`row ${at + 1} has ${row.querySelectorAll('p').length} lines under it`)
+  }
+  const head = tile.querySelector('[data-testid=tile-head]').getBoundingClientRect()
+  const last = (more ?? rows.at(-1)).getBoundingClientRect()
+  if (Math.abs(rows[0].getBoundingClientRect().top - head.bottom - 4) > 0.5 && shown > 1) problems.push(`its rows ${rows[0].getBoundingClientRect().top - head.bottom} under its head`)
+  if (Math.abs(box.bottom - last.bottom - 6) > 0.5 && shown > 1) problems.push(`its rows end ${box.bottom - last.bottom} above its foot`)
+  return problems
+}
+
+// Runs in the page, on a tall tile's state: how many of the things that
+// follow the lead are drawn, and whether each is whole and stands over the
+// next.
 function afterLook(root) {
   const list = root.querySelector('[data-testid=tile-after]')
   const box = list.getBoundingClientRect()
@@ -299,42 +403,55 @@ function pictureLook(root, where, isLost = false) {
   const meant = where === 'beside' ? { left: tile.left + tile.width / 2, top: tile.top, right: tile.right, bottom: tile.bottom } : { left: tile.left + 16, right: tile.right - 16 }
   for (const [side, at] of Object.entries(meant)) if (Math.abs(box[side] - at) > 0.6) problems.push(`${where}: its ${side} at ${box[side]}, not ${at}`)
   const name = root.querySelector('[data-testid=tile-lead] bdi').getBoundingClientRect()
-  const head = [...root.querySelectorAll('[data-testid=tile-head], [data-testid=tile-head] *')].map((each) => each.getBoundingClientRect().right)
+  const head = [...root.querySelectorAll('[data-testid=tile-head], [data-testid=tile-head] *')].filter((each) => !each.closest('[data-testid=tile-opens]')).map((each) => each.getBoundingClientRect().right)
+  if (where === 'beside') {
+    const opens = root.querySelector('[data-testid=tile-opens]')
+    const at = opens.getBoundingClientRect()
+    if (Math.abs(at.width - 24) > 0.5 || Math.abs(at.height - 24) > 0.5 || Math.abs(tile.right - at.right - 12) > 0.5 || Math.abs(at.top - tile.top - 12) > 0.5 || getComputedStyle(opens).backgroundColor !== window.e2e.colour('agent-tile')) problems.push(`${where}: the sign that it opens ${at.width} by ${at.height}, ${tile.right - at.right} from its side, on ${getComputedStyle(opens).backgroundColor}`)
+  }
   if (where === 'beside' ? name.right > box.left - 7.5 || Math.max(...head) > box.left + 4.5 : name.top < box.bottom) problems.push(`${where}: its name or its head on it`)
   if (where === 'over' && box.height < 59.5) problems.push(`${where}: ${box.height} tall`)
   return problems
 }
 
-// Runs in the page, on the state of a tile whose panel could not be read:
-// its head, in one line where the tile has 320 of room inside it; `meant` is
-// why it is not newer, or null where that leads the tile.
-function headLook(root, meant) {
+// Runs in the page, on a tile's state: how old it says it is, or null, and
+// what stands before that, the failure's mark, a spinner or nothing. Its age
+// is at the head's end, in the title's line, or where the two have no room in
+// one, at its start in the line below.
+function headLook(root, [meant, sign]) {
+  const { colour } = window.e2e
   const problems = []
-  const isBeside = root.querySelector('[data-testid=panel-tile]').clientWidth - 32 >= 320
+  const tile = root.querySelector('[data-testid=panel-tile]').getBoundingClientRect()
   const head = root.querySelector('[data-testid=tile-head]')
-  const why = head.querySelector('[data-testid=tile-kept]')
-  const again = head.querySelector('[data-testid=tile-retry]')
-  const [title, control, tile] = [head.querySelector('[data-testid=tile-title] bdi'), again, root.querySelector('[data-testid=panel-tile]')].map((each) => each.getBoundingClientRect())
-  if ((why?.textContent.trim() ?? null) !== meant) problems.push(`it says "${why?.textContent.trim()}"`)
-  if (why) {
-    const said = why.getBoundingClientRect()
-    if (getComputedStyle(why).color !== window.e2e.colour('destructive') || !why.querySelector('svg')) problems.push('why it is not newer, not in the failure\'s colour')
-    if (isBeside ? Math.abs(said.top - title.top) > 0.5 || said.left < title.right || said.right > control.left + 0.5 : said.top < title.bottom || Math.abs(said.left - tile.left - 16) > 0.5) problems.push(`why it is not newer at ${said.left - tile.left}, ${said.top - tile.top}, its title at ${title.left - tile.left}, ${title.top - tile.top}`)
+  const [age, stale, spinner, opens] = ['[data-testid=tile-age]', '[data-testid=tile-stale]', '[data-slot=spinner]', '[data-testid=tile-opens]'].map((part) => head.querySelector(part))
+  if ((age?.textContent.trim() ?? null) !== meant) problems.push(`it says "${age?.textContent.trim()}"`)
+  if (Boolean(stale) !== (sign === 'stale') || Boolean(spinner) !== (sign === 'spinner')) problems.push(`${stale ? 'the' : 'no'} failure's mark, ${spinner ? 'a' : 'no'} spinner`)
+  const [title, end] = [head.querySelector('[data-testid=tile-title] bdi'), opens].map((each) => each.getBoundingClientRect())
+  if (stale) {
+    const mark = stale.getBoundingClientRect()
+    if (getComputedStyle(stale).color !== colour('destructive') || Math.abs(mark.width - 14) > 0.5) problems.push(`its mark ${mark.width} wide in ${getComputedStyle(stale).color}`)
+    if (!age && (Math.abs(end.left - mark.right - 4) > 0.5 || Math.abs(mark.top - title.top) > 0.5)) problems.push(`its mark ${end.left - mark.right} before the sign that it opens`)
   }
-  if (getComputedStyle(again).color !== window.e2e.colour('destructive')) problems.push(`the control to try again in ${getComputedStyle(again).color}`)
-  if (Math.abs(control.width - 44) > 0.5 || Math.abs(control.top + 22 - title.top - 8) > 0.5 || Math.abs(tile.right - control.right - 4) > 0.5) problems.push(`the control to try again ${control.width} wide, ${tile.right - control.right} from its side`)
+  if (!age) return problems
+  const said = age.getBoundingClientRect()
+  const style = getComputedStyle(age)
+  if (style.color !== colour('muted-foreground') || style.fontWeight !== '400' || said.height > 20) problems.push(`its age ${style.color} ${style.fontWeight}, ${said.height} tall`)
+  // The room between the head's start and the sign, less the mark's.
+  const isBeside = title.width + 4 + said.width <= end.left - 4 - (tile.left + 16 + 22) + 0.5
+  if (isBeside ? Math.abs(said.top + said.height / 2 - title.top - 8) > 1 || Math.abs(end.left - said.right - 4) > 0.5 || said.left < title.right + 3.5 : said.top < title.bottom || Math.abs(said.left - tile.left - 16) > 0.5) problems.push(`its age at ${said.left - tile.left}, ${said.top - tile.top}, ${isBeside ? 'which has room beside' : 'which has none beside'} its title, to ${title.right - tile.left}`)
   return problems
 }
 
 // Runs in the page, on a tile's state: each of nine places on the tile
-// where a press is not its control's, by name.
-function hits(root) {
+// where a press is not its control's, by name; and, with `isCounted`, whose
+// foot is a row of its own, but there.
+function hits(root, isCounted = false) {
   root.scrollIntoView({ block: 'center' })
   const tile = root.querySelector('[data-testid=panel-tile]')
   const control = tile.querySelector('[data-testid=tile-title]')
   const box = tile.getBoundingClientRect()
   const places = { 'its head\'s end': [box.right - 24, box.top + 24], 'its start': [box.left + 3, box.top + box.height / 2], 'its end': [box.right - 3, box.top + box.height / 2], 'its top': [box.left + box.width / 2, box.top + 3], 'its foot': [box.left + box.width / 2, box.bottom - 3], 'its middle': [box.left + box.width / 2, box.top + box.height / 2], 'its upper corner': [box.left + 12, box.top + 12], 'its lower corner': [box.right - 12, box.bottom - 12], 'its right half': [box.left + box.width * 0.75, box.top + box.height / 2] }
-  return Object.entries(places).filter(([, [x, y]]) => document.elementFromPoint(x, y) !== control).map(([name]) => name)
+  return Object.entries(places).filter(([, [x, y]]) => document.elementFromPoint(x, y) !== control).map(([name]) => name).filter((name) => !isCounted || name !== 'its lower corner')
 }
 
 // Runs in the page, on a tile's focused title: the ring its ::after draws.

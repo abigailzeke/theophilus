@@ -5,6 +5,7 @@
 import { panelsOf, type HeldPanel } from '@/lib/dashboard'
 
 export const NOW = new Date(2027, 3, 15, 8, 16)
+export const AGENT = 'Lark'
 const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hour, minute).toISOString()
 
 type Given = Record<string, unknown>
@@ -48,17 +49,17 @@ export const share = held({ title: 'Weekly usage', mark: 'usage', blocks: [{ kin
 export const shareAlone = held({ title: 'Context', mark: 'context', blocks: [{ kind: 'meter', label: 'This session', share: 0.09 }, { kind: 'pairs', pairs: [{ name: 'Used', value: '18,000 of 200,000 tokens' }] }] })
 export const status = held({ title: 'Memory', mark: 'memory', blocks: [{ kind: 'status', tone: 'good', text: 'Up to date', note: 'Next update', time: at(16, 4) }, { kind: 'pairs', pairs: [{ name: 'Last update', time: at(15, 4, 2) }] }] })
 export const pair = held({ title: 'Trip budget', mark: 'tool', blocks: [{ kind: 'pairs', pairs: [{ name: 'Left to spend', value: '£366' }, { name: 'Spent', value: '£234' }] }] })
-export const questions = held({
-  title: 'Work queue', mark: 'queue',
-  blocks: [{
-    kind: 'questions',
-    items: [
-      { number: 4, asks: 'answer', question: 'Which night suits dinner with Nina?', suggestion: 'Tuesday at 20:00', why: 'Wednesday is the night before your early train.', time: at(14, 21, 5) },
-      { number: 5, asks: 'review', question: 'Is this map ready to print?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: PICTURE, file_name: 'oltrarno-map.png', picture: PICTURE, changed: at(15, 8, 10), time: at(15, 8, 11) },
-      { number: 6, asks: 'comment', question: 'What is missing from the packing list?', why: 'The suitcase closes tonight.', file: 'packing-list.md', file_name: 'packing-list.md', time: at(15, 8, 12) },
-    ],
-  }],
+const ASKED: Given[] = [
+  { number: 4, asks: 'answer', question: 'Which night suits dinner with Nina?', suggestion: 'Tuesday at 20:00', why: 'Wednesday is the night before your early train.', time: at(14, 21, 5) },
+  { number: 5, asks: 'review', question: 'Is this map ready to print?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: PICTURE, file_name: 'oltrarno-map.png', picture: PICTURE, changed: at(15, 8, 10), time: at(15, 8, 11) },
+  { number: 6, asks: 'comment', question: 'What is missing from the packing list?', why: 'The suitcase closes tonight.', file: 'packing-list.md', file_name: 'packing-list.md', time: at(15, 8, 12) },
+]
+const MORE_ASKED = ['Which morning train to Siena?', 'May the hotel keep the suitcases after noon on Thursday?', 'Is the budget right for four days?', 'Two places or three on the walking tour?', 'Window or aisle?', 'Does the reading list need one more book?', 'Which adaptor should be packed?'].map((question, index) => ({ number: 7 + index, asks: 'answer', question, time: at(15, 8, 13) }))
+const asking = (items: Given[], answered: number[] = []) => ({
+  title: 'Work queue', mark: 'queue', count: items.length - answered.length || null,
+  blocks: [{ kind: 'questions', items: items.map((item) => (answered.includes(item.number as number) ? { ...item, answered: true } : item)) }],
 })
+export const questions = held(asking(ASKED))
 export const line = held({ title: 'Weather', mark: 'tool', tool: 'connection:weather', state: 'connected', blocks: [text('Rain from 15:00, clearing by the evening.'), text('Wind from the west.')] })
 
 export const KINDS = { time, who, picture, title, share, status, pair, questions, line }
@@ -86,7 +87,43 @@ export const unlit = held({ title: 'Backups', mark: 'tool', blocks: [{ kind: 'st
 export const lost = structuredClone(picture)
 if (lost.blocks[0].kind === 'list') lost.blocks[0].items[0].picture = NONE
 
-export const STATES = { loading, kept, keptWell, again, never, neverPending, empty, nothing, wanting, wrong, wantingKept, wrongKept, connected, off, unlit, lost }
+// One whose age has no room beside its title, and one that is being asked
+// for again.
+export const keptBelow = held({ ...calendar, failure: 'failed', blocks: [list(...EVENTS)] }, { at: new Date(2027, 3, 15, 7, 56) })
+export const keptAgain = { ...keptBelow, refreshing: true }
+// A reading the server gives with the time it is of, read again or not.
+export const aged = held({ title: 'Weekly usage', mark: 'usage', as_of: at(15, 6, 10), blocks: [{ kind: 'meter', label: 'Week', share: 0.12, resets_at: at(18, 9) }] })
+export const counted = held({ ...mail, count: 4, blocks: [LETTERS] })
+// One line of the server's own, with something in it waiting all the same.
+export const countedLine = held({ title: 'Bills', mark: 'tool', count: 2, blocks: [text('Two are due by Friday.')] })
+// A tool with no more to say, whose panel could not be read again; and one
+// never read, being asked for again.
+export const connectedKept = held({ ...drive, state: 'connected', failure: 'failed', blocks: [text('7 tools')] }, { at: new Date(2027, 3, 15, 7, 56) })
+export const connectedAgain = held({ ...drive, state: 'connected', failure: 'failed' }, { at: null, refreshing: true })
+const TASKS = [['Compare hotels in Siena', 'Reading a page on opening dates', 'Working', 'waiting'], ['Check the museum’s hours', 'Searching for the hours in April', 'Working', 'waiting'], ['Find a table for two', 'The restaurant’s page did not load', 'Failed', 'wrong'], ['Price the train tickets', 'Three fares found', 'Finished', 'good']]
+const DONE = list(...TASKS.map(([title, note, detail, tone], index) => ({ title, note, detail, tone, time: at(15, 8, 12 - index) })))
+export const working = held({ title: 'Subagents', mark: 'subagents', blocks: [{ kind: 'status', tone: 'waiting', text: '2 working', note: '1 failed, 1 finished' }, DONE] })
+
+export const STATES = { loading, kept, keptWell, keptBelow, keptAgain, again, never, neverPending, empty, nothing, wanting, wrong, wantingKept, wrongKept, connected, connectedKept, connectedAgain, off, unlit, lost, aged, counted, countedLine, working }
+
+// A tool of each kind, and one of none this App knows.
+export const TOOLS = Object.fromEntries([['account', 'Google Drive'], ['connection', 'trains'], ['built-in', 'Web search'], ['own', 'Theophilus'], ['new', 'Later']].map(([kind, title]) => [kind, held({ title, mark: 'tool', tool: `${kind}:${title}`, kind, state: 'connected' })]))
+
+// Those that ask for their first rows on a wide tile: the questions, three,
+// ten of which two are answered, as they stand, and all of them answered;
+// those of another tool, two at a time; a list, and one whose items each
+// have a state; and one that could not be read again.
+const inRows = { size: 'wide', rows: 3 }
+export const threeAsked = held({ ...asking(ASKED), ...inRows })
+export const tenAsked = held({ ...asking([...ASKED, ...MORE_ASKED], [8, 11]), ...inRows })
+export const standing = held({ ...asking(ASKED, [6]), ...inRows })
+export const allAnswered = held({ ...asking(ASKED, [4, 5, 6]), ...inRows })
+export const club = held({ ...asking([{ number: 1, asks: 'answer', question: 'Which chapter is next?', suggestion: 'Chapter four' }, { number: 2, asks: 'review', question: 'Are these notes right to send?', file: 'notes-on-chapter-three.md', file_name: 'notes-on-chapter-three.md' }, { number: 3, question: 'Thursday or Friday?' }, { number: 4, question: 'Who brings the wine?' }]), title: 'Reading group', mark: 'tool', size: 'wide', rows: 2 })
+export const agenda = held({ ...calendar, ...inRows, blocks: [list(...EVENTS, ...['Boboli Gardens', 'Walking tour', 'Flight home'].map((name, index) => ({ title: name, time: at(21 + index, 9) })))] })
+export const errands = held({ title: 'Errands', mark: 'tool', ...inRows, blocks: [DONE] })
+export const askedKept = held({ ...asking(ASKED.slice(0, 1)), ...inRows, failure: 'queue_unread' }, { at: new Date(2027, 3, 15, 7, 56) })
+
+export const ROWS = { threeAsked, tenAsked, standing, allAnswered, club, agenda, errands, askedKept }
 
 // Ten events, and words as long as the server lets any be.
 export const many = held({ ...calendar, blocks: [list(...EVENTS, ...Array.from({ length: 7 }, (_, index) => ({ title: index % 3 ? `Walk ${index + 1}` : `Museum number ${index + 1}, with its garden and its two courts`, time: at(21 + index, 9 + index) })))] })
@@ -105,4 +142,8 @@ export const longName = held({ title: 'Backups', mark: 'tool', blocks: [{ kind: 
 export const wide = held({ title: 'Backups', mark: 'tool', blocks: [{ kind: 'pairs', pairs: [{ name: 'Last copy', time: at(21, 4) }] }] })
 export const full = held({ title: 'Weekly usage', mark: 'usage', blocks: [{ kind: 'meter', label: 'Week', share: 1, resets_at: at(21, 9) }] })
 
-export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, longPicture, longLine, longPair, longName, wide, full }
+// Questions as long, and rows of them.
+export const longAsked = held({ ...asking([{ number: 1, asks: 'review', question: LONG, suggestion: LONG, why: LONG }, { number: 2, question: LONG, file: 'a.md', file_name: LONG }]), title: LONG, ...inRows, failure: 'unreachable' })
+export const longBrief = held({ title: LONG, mark: 'tool', tool: 'connection:trains', kind: 'connection', state: 'connected', blocks: [text(LONG)] })
+
+export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, longPicture, longLine, longPair, longName, longAsked, longBrief, wide, full }

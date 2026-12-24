@@ -6,12 +6,9 @@
 // time while no failure is known of it, or while it is read again; but not
 // where its tool's state is news, which is known already. Its glance has
 // nothing to say then, and it is heard by its title, and that it is
-// loading by `status`. Any other is heard by its title and its glance's
-// sentence.
-//
-// What is held of a panel stays when a later read fails. `kept` is why it
-// is not newer, for the surface to say beside it; and null where nothing is
-// held, since that why is then itself what leads.
+// loading by `status`. Any other is heard by its `name`, its title and its
+// glance's sentence; or, where the surface has its rows heard by themselves,
+// by its `short` name, its title and how it stands.
 //
 // A read of the panel that was asked for, by its own control, is said as it
 // goes on; and where it fails, `status` says why, until another is asked for
@@ -30,11 +27,12 @@ export function usePanelGlance(props: { panel: HeldPanel; now: Date }) {
     const isNews = lead.kind === 'status' && lead.tone !== 'good'
     return at === null && (failure === null || refreshing) && !isNews
   })
-  const kept = computed(() => (isFirstRead.value || glance.value.lead.kind === 'nothing' ? null : glance.value.failure))
-  const name = computed(() => {
+  const named = (said: string) => {
     const title = isolated(props.panel.title)
-    return isFirstRead.value ? title : W.dashboard.spoken.of(title, glance.value.sentence)
-  })
+    return isFirstRead.value || said === '' ? title : W.dashboard.spoken.of(title, said)
+  }
+  const name = computed(() => named(glance.value.sentence))
+  const short = computed(() => named(glance.value.standing))
   const missed = ref<string | null>(null)
   watch([() => props.panel.refreshing, () => props.panel.failure], ([isAsked, failure], [wasAsked]) => {
     if (isAsked || failure === null) missed.value = null
@@ -44,5 +42,5 @@ export function usePanelGlance(props: { panel: HeldPanel; now: Date }) {
     if (isFirstRead.value) return W.dashboard.loadingOf(props.panel.title)
     return props.panel.refreshing ? W.dashboard.refreshing : (missed.value ?? '')
   })
-  return { glance, isFirstRead, kept, name, status }
+  return { glance, isFirstRead, name, short, status }
 }
