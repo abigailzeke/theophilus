@@ -790,8 +790,8 @@ class Theophilus:
         self._unwatch: Callable[..., bool] | None = None
         self._stopped = False
         # What of the start needs the memory and is left to do, in order,
-        # once it has begun; and the thread that tries the rest again while the memory
-        # cannot be used.
+        # once it has begun; and the thread that tries it again while the
+        # memory cannot be used.
         self._memory_steps: list[Callable[[], Any]] = []
         self._memory_tries = Tries()
         self._memory_wait = threading.Event()
