@@ -4,7 +4,8 @@ give a panel that is read off the wire whole, with its mark, its lead, its
 size, its rows, where its tool comes from, how many things in it wait for
 the user, and its blocks; and a tool with no definition has the generic
 one. And no part of the dashboard names a panel that ships, nor does what
-reads and hears a message's quotes of their things; and the join
+reads and hears a message's quotes of their things, nor what passes those
+on, the route of a message and the Chat turn; and the join
 passes on a panel's mark, its lead, its size and its rows and reads none of
 them, so that none is drawn, filled or ordered by a case of its own."""
 
@@ -190,6 +191,50 @@ def test_no_part_names_a_panel_that_ships_but_in_the_table_of_marks(module,
     for case in ('if definition.id == "memory": pass',
                  'WIDE = {"usage": 2}', 'title = f"{at} Recent files"'):
         assert named(f"{source}\n{case}\n", table) != []
+
+
+# What is given a message's quotes and passes them on: the functions of the
+# route and the Chat turn, each with the words of its code that are a
+# panel's name too, of which none is of a panel: a message's own files, and
+# the memory that keeps it.
+GIVEN_QUOTES = {
+    "adapters.inbound.api_server": (
+        ("_send_message", "_answer_message", "_message_shaped"), ["files"]),
+    "use_cases.chat_turn": (None, ["files", "memory"])}
+# What of a quote says which panel it is of, and whether that one's things
+# have a revision.
+OF_A_QUOTE = ("panel", "revision")
+
+
+def code_of(module, functions):
+    """The source of a module, or of the functions of it that are named."""
+    source = KNOWN[f"theophilus.{module}"].read_text(encoding="utf-8")
+    if functions is None:
+        return source
+    found = {node.name: ast.get_source_segment(source, node)
+             for node in ast.walk(ast.parse(source))
+             if isinstance(node, ast.FunctionDef) and node.name in functions}
+    assert set(found) == set(functions)
+    return "\n".join(found[name] for name in functions)
+
+
+@pytest.mark.parametrize("module", GIVEN_QUOTES)
+def test_the_route_and_the_chat_turn_pass_quotes_on_and_name_no_panel(module):
+    functions, others = GIVEN_QUOTES[module]
+    source = code_of(module, functions)
+
+    def held(source):
+        return named(source), passed_on(source, OF_A_QUOTE)[1]
+    assert held(source) == (others, [])
+    # A case of one panel's own would be found, by its name, or, where that
+    # is a word of the code's own too, by what it reads of a quote.
+    for case in ('if any(each.panel == "queue" for each in quotes): pass',
+                 'if any(each.panel == "files" for each in quotes): pass',
+                 'if body["quotes"][0]["panel"] in files: pass',
+                 'if quotes == (("memory", 4, 1),): title = "Work queue"',
+                 'first = getattr(quotes[0], "panel")',
+                 "match quotes:\n    case [Quote(revision=1)]: pass"):
+        assert held(f"{source}\n{case}\n") != (others, [])
 
 
 # What the join passes on of a definition.
