@@ -74,13 +74,16 @@ def test_the_agent_is_told_what_instructs_it_and_what_does_not(agent):
 
 def test_an_edit_is_asked_for_by_its_permission_request_alone(agent):
     """The client's request is where the user confirms, so the agent does
-    not ask in words before it, and asks what to change after a denial."""
+    not ask in words before it. One that was not given may have been refused
+    or have run out, and the agent asks which of the two to act on."""
     [told] = [tool["description"] for tool in _listed(agent)
               if tool["name"] == "edit_instructions"]
     assert "Call it without first asking the user in words" in told
-    assert "When the permission is not given, whatever the reason, they " \
-        "did not want those words and nothing is kept: tell them the words, " \
-        "ask what to change in them" in told
+    assert "When the permission is not given, nothing is kept, and you are " \
+        "not told why: they may not want those words, or the request may " \
+        "have run out while they were away. Tell them the words, ask " \
+        "whether to change them, and how, or to try again as they are, and " \
+        "call it only once they have answered." in told
 
 
 def test_a_moment_is_the_agents_own_to_choose(agent):
