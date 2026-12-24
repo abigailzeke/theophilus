@@ -75,9 +75,10 @@ _BESIDE = {
     "\u0db1": "\u0d9a-\u0d9d\u0da0-\u0da3\u0da7-\u0daa\u0db4-\u0db7"
               "\u0dbb-\u0dc6"}
 
-# Punjabi's dot below, with the s that it is written to, if it is one, and the
-# signs of a vowel and of a nasal that were typed between the two.
-_DOT = re.compile("(?:(\u0a38)([\u0a02\u0a3e-\u0a4c]*))?\u0a3c")
+# Punjabi's s with the signs of a vowel and of a nasal typed between it and its
+# dot below, and the dot below any other letter.
+_SH = re.compile("\u0a38([\u0a02\u0a3e-\u0a4c]+)\u0a3c")
+_DOT = re.compile("(?<!\u0a38)\u0a3c")
 
 _SIGN = {nasal: sign for sign, _, nasals in _NASALS for nasal in nasals}
 
@@ -109,8 +110,7 @@ def in_one_spelling(word: str) -> str:
     """A word in the one of its spellings that stands for the others. It is
     given in Unicode's composed form, once SIGNS were brought to each other in
     it and what shows nothing was left out."""
-    word = _DOT.sub(lambda found: f"{found[1]}\u0a3c{found[2]}"
-                    if found[1] else "", word)
+    word = _DOT.sub("", _SH.sub("\u0a38\u0a3c\\1", word))
     word = _NOT_LAST.sub(lambda found: f"{_CONSONANT[found[1]]}\u0d4d", word)
     word = _BEFORE_ITS_ROW.sub(lambda found: _SIGN[found[0][0]], word)
     return _NG.sub("\u0982", word)
