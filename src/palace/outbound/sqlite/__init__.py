@@ -26,6 +26,7 @@ from palace.ports.db import (
     DISK_FULL,
     NO_ACCESS,
     OPENING,
+    OTHER_VERSION,
     STOPPING,
     Attachment,
     Database,
@@ -75,6 +76,13 @@ class SqliteDatabase(Database):
         every unit then does too, with the file left as it was. It can then
         be opened again."""
         self._open(self._brought_up)
+
+    def open_as_it_is(self, see: Callable[[Unit], None]) -> None:
+        """Open the file as open does, but only one that is there and is of
+        this release's version, so that nothing is made and nothing
+        upgraded. see is first given a unit that cannot write, and when it
+        raises, the file is not opened and its log is left where it lies."""
+        self._open(lambda: self._as_it_is(see))
 
     def _open(self, opened: Callable[[], driver.Connection]) -> None:
         try:
@@ -143,6 +151,25 @@ class SqliteDatabase(Database):
         driver.looked_at(self._path, key, schema.version_of)
         return self._connected(key, lambda connection: schema.upgrade(
             connection, lambda: self._keep_copy(key)))
+
+    def _as_it_is(self, see: Callable[[Unit], None]) -> driver.Connection:
+        if not self._path.exists():
+            raise StorageUnavailable(NO_ACCESS, "its file is not there")
+        key = self._key()
+
+        def of_this_version(connection: driver.Connection) -> None:
+            if schema.version_of(connection) != schema.VERSION:
+                raise StorageUnavailable(
+                    OTHER_VERSION, "its file is of an earlier version, which "
+                                   "the service upgrades as it starts")
+
+        def seen(connection: driver.Connection) -> None:
+            connection.execute("BEGIN")
+            of_this_version(connection)
+            see(SqliteUnit(connection))
+
+        driver.looked_at(self._path, key, seen)
+        return self._connected(key, of_this_version)
 
     def _connected(self, key: str, ready: Callable[[driver.Connection], None]
                    ) -> driver.Connection:

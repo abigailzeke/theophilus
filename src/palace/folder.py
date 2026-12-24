@@ -10,11 +10,13 @@
   clients/        host.key and agent.key, which the clients read
 
 It is readable by its owner alone. serve makes it when it is absent, in a
-folder that exists, and refuses one that others can read."""
+folder that exists. One that others can read is refused."""
 
+import contextlib
 import fcntl
 import os
 import stat
+from collections.abc import Iterator
 from pathlib import Path
 
 _OPEN_TO_OTHERS = stat.S_IRWXG | stat.S_IRWXO
@@ -40,15 +42,26 @@ class Folder:
     def make(self) -> None:
         """Make the folder and the two inside it, each for its owner alone,
         where they are absent."""
-        try:
+        with self._used():
             self.path.mkdir(mode=0o700, exist_ok=True)
+            self.look()
+            for inside in (self.memory_key.parent, self.host_key.parent):
+                inside.mkdir(mode=0o700, exist_ok=True)
+
+    def look(self) -> None:
+        """See that the folder is there and is its owner's alone, and change
+        nothing. Raises FolderRefused."""
+        with self._used():
             if self.path.stat().st_mode & _OPEN_TO_OTHERS:
                 raise FolderRefused(
                     f"{self.path}: accounts other than its owner hold "
                     f"permissions on this folder. Take them away with "
                     f"chmod 700, and start again.")
-            for inside in (self.memory_key.parent, self.host_key.parent):
-                inside.mkdir(mode=0o700, exist_ok=True)
+
+    @contextlib.contextmanager
+    def _used(self) -> Iterator[None]:
+        try:
+            yield
         except OSError as error:
             raise FolderRefused(f"{self.path}: the folder cannot be used "
                                 f"({error.strerror}).") from error

@@ -5,6 +5,9 @@ commands.
   python -m palace check   exits 0 when the clients' keys can be used and
                            the service answers, and tells of the faults it
                            met in the settings
+  python -m palace restore <record> <version>
+                           makes an earlier version of a moment, by its ID,
+                           or of the instructions current again
 
 Every command needs PALACE_DIR, which names the service's folder, and is the
 one module that reads the environment. A command exits with 2 when it is
@@ -16,7 +19,12 @@ memory, so that a memory that takes long to open, or does not, still leaves
 an endpoint that says so. A file that another process holds is tried again
 until it opens. serve ends at once when another service holds the folder,
 when a client's key is refused, which the service's log then tells, or when
-the endpoint cannot be bound."""
+the endpoint cannot be bound.
+
+restore writes straight to the memory's file, in the same way whether the
+service runs or not, and takes no part in the folder's lock. It makes no
+folder, no key and no memory, upgrades none, and leaves no line in the
+service's log. What it prints holds nothing of what a version says."""
 
 import argparse
 import ipaddress
@@ -25,9 +33,12 @@ import signal
 import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 from palace import keys
+from palace.core import versions
+from palace.core.failures import Failure
 from palace.core.memory import Memory
 from palace.folder import Folder, FolderRefused
 from palace.inbound.mcp_check import answers
@@ -69,12 +80,20 @@ def main(argv: Sequence[str] | None = None,
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve", help="run the service")
     commands.add_parser("check", help="exit 0 when the service answers")
-    command = parser.parse_args(argv).command
+    restoring = commands.add_parser(
+        "restore", help="make an earlier version current again")
+    restoring.add_argument("record", type=_record, help="a moment's ID, such "
+                           "as moment:3, or instructions")
+    restoring.add_argument("version", type=_number, help="the number of the "
+                           "version, from 1")
+    given = parser.parse_args(argv)
     if not environ.get(DIR):
         return _ended(f"{DIR} is not set. It names the folder {PRODUCT} "
                       f"keeps everything in.", GIVEN_WRONG)
     folder = Folder(Path(environ[DIR]))
-    return {"serve": serve, "check": check}[command](folder, environ)
+    if given.command == "restore":
+        return restore(folder, given.record, given.version)
+    return {"serve": serve, "check": check}[given.command](folder, environ)
 
 
 def serve(folder: Folder, environ: Mapping[str, str]) -> int:
@@ -114,6 +133,47 @@ def check(folder: Folder, environ: Mapping[str, str]) -> int:
     return 0
 
 
+def restore(folder: Folder, record: str, version: int) -> int:
+    """Make a version of a record current again."""
+    database = SqliteDatabase(folder.database, lambda: _memory_key(
+        folder, keys.read_key))
+    try:
+        folder.look()
+        # What is not there is refused before the file is opened to write.
+        database.open_as_it_is(
+            lambda unit: versions.found(unit, record, version))
+        try:
+            current, written = versions.restore(
+                database, lambda: datetime.now(UTC), record, version)
+        finally:
+            database.close()
+    except FolderRefused as refused:
+        return _ended(str(refused), FAILED)
+    except StorageUnavailable as error:
+        return _ended(f"The memory is unavailable: {error}. Nothing was "
+                      f"restored.", FAILED)
+    except Failure as failure:
+        return _ended(failure.message, FAILED)
+    print(f"{record}: version {current} was written, equal to version "
+          f"{version}, and is the current one." if written else
+          f"{record}: the current version, {current}, is equal to version "
+          f"{version} already. Nothing was written.")
+    return 0
+
+
+def _record(text: str) -> str:
+    if not versions.may_be_restored(text):
+        raise argparse.ArgumentTypeError(
+            "it is a moment's ID, such as moment:3, or instructions")
+    return text
+
+
+def _number(text: str) -> int:
+    if not (text.isascii() and text.isdigit() and text.strip("0")):
+        raise argparse.ArgumentTypeError("it is a whole number from 1")
+    return int(text)
+
+
 def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     log = ServiceLog(folder.log)
     settings = SettingsReader(folder.settings, environ,
@@ -129,7 +189,8 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
         log.add_once("key_refused", "started", client=refused.client,
                      why=refused.why)
         return _ended(str(refused), FAILED)
-    database = SqliteDatabase(folder.database, lambda: _memory_key(folder))
+    database = SqliteDatabase(folder.database, lambda: _memory_key(
+        folder, lambda path: keys.memory_key(path, folder.database)))
     # The hour a day starts is read each time it is needed, since it takes
     # effect at once.
     memory = Memory(database, lambda: settings.read().day_start_hour, log)
@@ -201,9 +262,10 @@ def _client_keys(folder: Folder,
     return held["host"], held["agent"]
 
 
-def _memory_key(folder: Folder) -> str:
+def _memory_key(folder: Folder, key_of: Callable[[Path], str]) -> str:
+    """The memory's key, as key_of gives it."""
     try:
-        return keys.memory_key(folder.memory_key, folder.database)
+        return key_of(folder.memory_key)
     except keys.KeyRefused as refused:
         raise StorageUnavailable(
             KEY_MISSING if refused.why == keys.MISSING else KEY_REFUSED,

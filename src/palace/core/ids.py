@@ -1,4 +1,5 @@
-"""The ID of a record: its kind and its number, such as message:345."""
+"""The ID of a record: its kind and its number, such as message:345. The
+instructions are one record, and have their name alone."""
 
 import re
 
@@ -6,6 +7,8 @@ _ID = re.compile(r"([a-z]+):([1-9][0-9]*)")
 
 MESSAGE = "message"
 MOMENT = "moment"
+
+INSTRUCTIONS = "instructions"
 
 # The largest number a record can have, which is the largest the database
 # stores.
