@@ -4,7 +4,10 @@ again once what failed is mended. Everything is on a real file under a key
 of its own."""
 
 import os
+import random
+import resource
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -540,8 +543,190 @@ def test_the_journal_of_a_write_cut_off_is_never_read_into_an_older_copy(
     assert lying(kept) == ["conversation.db", "conversation.db-journal"]
     again = Kept(kept.root)
     assert again.record.read_messages(1000) == before
-    assert lying(kept) == ["conversation.db"]
+    assert lying(kept) == ["conversation.db", adapter.SET_ASIDE]
     assert kept.file.read_bytes() == held
+    again.close()
+
+
+def journal_of(kept):
+    return kept.file.with_name("conversation.db-journal")
+
+
+def caught(kept, written):
+    """Write messages in one write, and return the journal and the file as
+    they lie in the middle of it, with each page it has changed so far in the
+    file already."""
+    kept.record.filled()
+    kept.record._connection.execute("PRAGMA cache_size = 1")
+    found = []
+
+    def until():
+        yield from written
+        found.extend(path.read_bytes()
+                     for path in (journal_of(kept), kept.file))
+
+    kept.record.add_messages(until())
+    return found
+
+
+@pytest.mark.parametrize("since", [1, 2, 3, 60])
+@pytest.mark.parametrize("running", [True, False],
+                         ids=["running", "stopped"])
+def test_an_older_journal_is_never_played_into_the_file_of_a_later_write(
+        kept, since, running):
+    """As a backup pairs the two that keeps a journal which its next run no
+    longer finds."""
+    journal, _ = caught(kept, messages(2))
+    for message in messages(since, since=2000):
+        kept.record.add_messages((message,))
+    before, held = kept.record.read_messages(1000), kept.file.read_bytes()
+    if not running:
+        kept.close()
+        kept = Kept(kept.root)
+    journal_of(kept).write_bytes(journal)
+    assert kept.record.read_messages(1000) == before
+    assert kept.file.read_bytes() == held
+    # It is kept, where SQLite no longer takes it for the file's.
+    assert lying(kept) == ["conversation.db", adapter.SET_ASIDE]
+    assert (kept.root / adapter.SET_ASIDE).read_bytes() == journal
+    kept.record.add_messages(messages(1, since=2500))
+    kept.close()
+
+
+def test_a_journal_of_another_course_of_the_same_file_is_never_played(
+        kept, tmp_path):
+    """An older copy was put back and written to since, as many times as the
+    file had been when the journal was left."""
+    copy = shutil.copy(kept.file, tmp_path / "copy.db")
+    kept.record.add_messages(messages(1))
+    journal, _ = caught(kept, messages(2, since=2000))
+    kept.close()
+    shutil.copy(copy, kept.file)
+    kept = Kept(kept.root)
+    kept.record.add_messages(messages(1, since=1500))
+    before = kept.record.read_messages(1000)
+    kept.close()
+    journal_of(kept).write_bytes(journal)
+    kept = Kept(kept.root)
+    assert kept.record.read_messages(1000) == before
+    assert lying(kept) == ["conversation.db", adapter.SET_ASIDE]
+    kept.close()
+
+
+def test_each_journal_set_aside_is_told_of_once_and_the_last_is_kept(kept):
+    told = []
+    journals = [caught(kept, messages(2, since=since))[0]
+                for since in (1000, 2000)]
+    kept.record.add_messages(messages(1, since=3000))
+    before = kept.record.read_messages(1000)
+    for journal in journals:
+        kept.record.close()
+        kept.record = adapter.SqliteConversation(
+            kept.root, kept.keys, set_aside=lambda: told.append(
+                (kept.root / adapter.SET_ASIDE).read_bytes()))
+        journal_of(kept).write_bytes(journal)
+        for _ in range(2):
+            assert kept.record.read_messages(1000) == before
+    assert told == journals
+
+
+def test_a_journal_beside_no_file_is_not_played_into_the_one_made_there(
+        kept):
+    """The user took the file away, to begin again, and left the journal."""
+    journal, _ = caught(kept, messages(2))
+    kept.file.unlink()
+    journal_of(kept).write_bytes(journal)
+    assert kept.record.filled() is False
+    assert kept.record.fill((), (), ()) == 0
+    assert kept.record.read_messages(1) == ()
+    assert lying(kept) == ["conversation.db", adapter.SET_ASIDE]
+
+
+def test_a_newer_file_that_is_damaged_is_never_mended_by_an_older_journal(
+        kept):
+    """Whichever page it is, that of the marks among them: nobody can tell
+    then whose the journal is, and both are left as they were."""
+    journal, _ = caught(kept, messages(2))
+    kept.record.add_messages(messages(2, since=2000))
+    kept.close()
+    whole = kept.file.read_bytes()
+    for at in range(0, len(whole), PAGE):
+        kept.file.write_bytes(whole)
+        damage(kept, at + 100)
+        held = kept.file.read_bytes()
+        journal_of(kept).write_bytes(journal)
+        assert refusal(reopened(kept)).reason == "key_or_file", at // PAGE
+        assert kept.file.read_bytes() == held
+        assert journal_of(kept).read_bytes() == journal
+
+
+def test_a_write_cut_off_is_taken_back_whichever_of_its_pages_were_written(
+        kept):
+    """As after a power cut, which leaves any of them. In the first page is
+    the size the file was to have, which it has not."""
+    before = kept.record.read_messages(1000)
+    older = kept.file.read_bytes()
+    kept.close()
+    killed(kept, "cut_off_as_it_grows(kept)", by=signal.SIGXFSZ)
+    cut, journal = kept.file.read_bytes(), journal_of(kept).read_bytes()
+    pages = [at for at in range(0, len(cut), PAGE)
+             if cut[at:at + PAGE] != older[at:at + PAGE]]
+    assert pages[0] == 0 and len(pages) > 3
+    some = random.Random(7)
+    chosen = [pages, *([page] for page in pages),
+              *(some.sample(pages, some.randrange(2, len(pages)))
+                for _ in range(10))]
+    for number, written in enumerate(chosen):
+        lies = bytearray(older)
+        for at in written:
+            lies[at:at + PAGE] = cut[at:at + PAGE]
+        # And with the size told to the disk, before what is to lie there.
+        lies.extend(bytes(PAGE * 5 * (number % 2)))
+        kept.file.write_bytes(lies)
+        journal_of(kept).write_bytes(journal)
+        kept = Kept(kept.root)
+        assert kept.record.read_messages(1000) == before, written
+        assert lying(kept) == ["conversation.db"], written
+        kept.close()
+
+
+def test_the_journal_of_a_write_under_way_is_left_to_the_process_that_writes(
+        kept):
+    """Its own marks say nothing here: another program sets none, or its
+    own."""
+    before = kept.record.read_messages(1)
+    kept.close()
+    child = subprocess.Popen([sys.executable, "-c", f"""
+import sys
+sys.path[:0] = {[str(path) for path in sys.path]!r}
+from pathlib import Path
+from conversation_support import Kept
+from test_sqlite_conversation import raw
+db = raw(Kept(Path({str(kept.root)!r})))
+db.execute("PRAGMA cache_size = 1")
+db.execute("BEGIN IMMEDIATE")
+db.execute("UPDATE written SET mark = 'theirs', mark_before = 'theirs too'")
+for number in range(400):
+    db.execute("INSERT INTO sessions (session) VALUES (?)",
+               (f"{{number}} " * 40,))
+print("under way", flush=True)
+sys.stdin.read()
+db.execute("ROLLBACK")
+"""], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout.readline() == "under way\n"
+        again = Kept(kept.root)
+        with pytest.raises(ConversationUnavailable) as raised:
+            again.record.add_waiting(file(8))
+        assert raised.value.reason == "in_use"
+        assert lying(kept) == ["conversation.db", "conversation.db-journal"]
+    finally:
+        child.stdin.close()
+        child.wait(60)
+        child.stdout.close()
+    assert child.returncode == 0
+    assert again.record.read_messages(1) == before
+    assert lying(kept) == ["conversation.db"]
     again.close()
 
 
@@ -591,17 +776,27 @@ def cut_off(kept, count):
     kept.record.add_messages(until())
 
 
-def killed(kept, statement):
+def cut_off_as_it_grows(kept):
+    """Kill the process in the middle of the end of a write, with the journal
+    whole, some pages in the file, and none past its size."""
+    kept.record.filled()
+    signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+    size = kept.file.stat().st_size
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
+    kept.record.add_messages(messages(30, since=3000))
+
+
+def killed(kept, statement, by=signal.SIGKILL):
     """Run statement on kept's folder in a process of its own that is killed
-    as it ends."""
+    as it ends, or by another signal before."""
     child = subprocess.run([sys.executable, "-c", f"""
 import os, sys
 sys.path[:0] = {[str(path) for path in sys.path]!r}
 from pathlib import Path
 from conversation_support import Kept
-from test_sqlite_conversation import cut_off, each_added
+from test_sqlite_conversation import *
 kept = Kept(Path({str(kept.root)!r}))
 {statement}
 os.kill(os.getpid(), 9)
 """], capture_output=True)
-    assert child.returncode == -9, child.stderr.decode()
+    assert child.returncode == -by, child.stderr.decode()

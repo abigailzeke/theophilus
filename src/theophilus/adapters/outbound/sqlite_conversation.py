@@ -20,27 +20,37 @@ The file:
                neither while it waits
   filled       one row, once the record is filled, with how many messages
                it was filled with
+  written      one row: the mark of the file's last write, and that of the
+               write before it, each made at random
 
 A time is kept as UTC to the millisecond, which sorts as text, with its
 own offset in minutes beside it. Every table is strict and every reference
 a foreign key. The schema refuses to change a message but for its delivery,
 to delete one, and to change or delete an attachment a message carries. It
 is made by STEPS, each of which takes a file from one version to the next,
-so that a later one adds to what is there. Each write is one transaction, on
+so that a later one adds to what is there. They are taken in a copy, which
+is given the file's name once it is whole. Each write is one transaction, on
 disk when it returns. It is made over a rollback journal, which is gone as
 the write ends, so that the file alone is the record, and a copy lacks
-nothing. The journal that a stop in the middle of a write leaves takes back
-that write, and is never read into another file put in the place of its own.
+nothing.
+
+The journal that a stop in the middle of a write leaves takes that write
+back. SQLite knows it by its name alone, and would play it into whatever file
+lies there next. So it is played only where the file is known to have been
+last written by the write it takes back: a journal holds the mark of the
+write before its own, and the file holds that mark or the one after it. Any
+other is set aside, under SET_ASIDE.
 
 One connection serves every thread, one at a time."""
 
 import errno
+import fcntl
 import json
 import os
 import shutil
 import tempfile
 import threading
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -62,11 +72,17 @@ from theophilus.ports.secret_store import (
 # The record's file, in the directory the deployment gives.
 FILE_NAME = "conversation.db"
 
+# Beside it: a journal that was not the file's own, the last one found.
+SET_ASIDE = f"{FILE_NAME}-journal.set-aside"
+
 # The mark that the file is this record's: "TcoR" in ASCII.
 APPLICATION_ID = 0x54636F52
 
 # How long a statement waits for another process's lock, in seconds.
 BUSY_TIMEOUT = 5.0
+
+# The byte of the file by whose lock SQLite says that a write is under way.
+_RESERVED = 0x40000001
 
 # The most messages one read returns, and the most characters of an ID.
 READ_LIMIT = 1000
@@ -140,6 +156,13 @@ _FIRST = (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         messages INTEGER NOT NULL
     ) STRICT""",
+    """CREATE TABLE written (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        mark TEXT NOT NULL,
+        mark_before TEXT NOT NULL
+    ) STRICT""",
+    "INSERT INTO written (id, mark, mark_before) "
+    "VALUES (1, hex(randomblob(16)), '')",
     """CREATE TRIGGER messages_not_changed BEFORE UPDATE OF id, session, time,
         utc_offset, place, sender, name, text, job, conversation_id
     ON messages
@@ -159,20 +182,35 @@ _FIRST = (
 # from none, and so the version this module reads and writes.
 STEPS = (_FIRST,)
 
+# How a file is opened to be written.
+_SETTINGS = (
+    # A commit is on the disk itself when it returns, on macOS too, and so is
+    # the end of its journal, without which it would be undone.
+    "PRAGMA fullfsync = ON", "PRAGMA synchronous = EXTRA",
+    "PRAGMA journal_mode = DELETE", "PRAGMA foreign_keys = ON",
+    # Nothing is sorted in a plain file.
+    "PRAGMA temp_store = MEMORY")
+
+# What every write leaves of itself.
+_MARKED = "UPDATE written SET mark_before = mark, mark = hex(randomblob(16))"
+
 
 class SqliteConversation:
     """The Conversation port, with the record in FILE_NAME in directory,
-    opened at first use with the key from secret_store. Safe to call from
-    several threads."""
+    opened at first use with the key from secret_store. set_aside is told
+    each time a journal was set aside. Safe to call from several threads."""
 
-    def __init__(self, directory: Path, secret_store: SecretStore) -> None:
+    def __init__(self, directory: Path, secret_store: SecretStore, *,
+                 set_aside: Callable[[], None] = lambda: None) -> None:
         self.path = Path(directory) / FILE_NAME
         self._secret_store = secret_store
+        self._set_aside = set_aside
         self._lock = threading.RLock()
         self._connection: Any = None
         # Which file the connection is to, by its place on the disk, and how
         # the last write of this connection left it.
-        self._file: tuple[tuple[int, int], tuple[int, int]] | None = None
+        self._file: tuple[tuple[int, int], tuple[int, int, bool]] | None = \
+            None
         self._openings = 0
 
     # The writes.
@@ -338,6 +376,7 @@ class SqliteConversation:
         there is none."""
         with self._using():
             with self._transaction("BEGIN IMMEDIATE", making) as db:
+                db.execute(_MARKED)
                 yield db
             there = _place(self.path)
             if there is not None:
@@ -388,7 +427,7 @@ class SqliteConversation:
             except ConversationKeyUnavailable as error:
                 raise ConversationUnavailable(
                     str(error), reason=error.reason) from error
-            self._connection = _open(self.path, key, making)
+            self._connection = _open(self.path, key, making, self._set_aside)
             self._file = _place(self.path)
             self._openings += self._connection is not None
         return self._connection
@@ -402,18 +441,25 @@ class SqliteConversation:
                 connection.close()
 
 
-def _place(path: Path) -> tuple[tuple[int, int], tuple[int, int]] | None:
+def _place(path: Path
+           ) -> tuple[tuple[int, int], tuple[int, int, bool]] | None:
     """Return which file lies at path, by its place on the disk, and its
-    size and the time it was last written, or None where none does. Raises
-    for a folder that cannot be looked into, since nobody can tell whether
-    one does."""
+    size, the time it was last written and whether a journal lies beside it,
+    or None where none does. Raises for a folder that cannot be looked into,
+    since nobody can tell whether one does."""
     try:
         found = os.stat(path)
     except (FileNotFoundError, NotADirectoryError):
         return None
     except OSError as error:
         raise _refused(path, error) from error
-    return (found.st_dev, found.st_ino), (found.st_size, found.st_mtime_ns)
+    return (found.st_dev, found.st_ino), (found.st_size, found.st_mtime_ns,
+                                          _journal(path).exists())
+
+
+def _journal(path: Path) -> Path:
+    """Where SQLite keeps the journal of the file at path."""
+    return path.with_name(f"{path.name}-journal")
 
 
 def _refused(path: Path, error: OSError) -> ConversationUnavailable:
@@ -423,94 +469,118 @@ def _refused(path: Path, error: OSError) -> ConversationUnavailable:
         reason="disk_full" if error.errno in _FULL else "no_access")
 
 
-def _open(path: Path, key: str, making: bool) -> Any:
+def _open(path: Path, key: str, making: bool,
+          set_aside: Callable[[], None]) -> Any:
     """Open the record at path with key, and return its connection; or None
     for a file that holds nothing, unless making, which makes the file where
-    there is none, and its tables. A file refused is left as it was."""
-    if making:
-        try:
-            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-                             0o600))
-        except FileExistsError:
-            pass
-        except OSError as error:
-            raise _refused(path, error) from error
+    there is none, and its tables. A file refused is left as it was, with
+    the journal beside it. set_aside is told of a journal set aside."""
     try:
-        version = _settled(path, key)
+        if making:
+            with suppress(FileExistsError):
+                _made(path)
+        version = _settled(path, key, set_aside)
+        if version == 0 and not making:
+            return None
+        if version < len(STEPS):
+            _brought_up(path, key, version)
     except OSError as error:
         raise _refused(path, error) from error
-    if version == 0 and not making:
-        return None
-    db = _connect(path.absolute().as_uri(), key)
-    try:
-        db.execute("PRAGMA journal_mode = DELETE")
-        # A commit is on the disk itself when it returns, on macOS too, and
-        # so is the end of its journal, without which it would be undone.
-        db.execute("PRAGMA synchronous = EXTRA")
-        db.execute("PRAGMA fullfsync = ON")
-        db.execute("PRAGMA foreign_keys = ON")
-        # Nothing is sorted in a plain file.
-        db.execute("PRAGMA temp_store = MEMORY")
-        _build(db, version)
-    except BaseException:
-        db.close()
-        raise
-    return db
+    return _connect(path.absolute().as_uri(), key, *_SETTINGS)
 
 
-def _settled(path: Path, key: str) -> int:
-    """Return the version of the file at path, proved whole, once it is
-    settled whose the journal beside it is, where one is.
+def _made(path: Path) -> None:
+    """Make an empty file at path, for its owner alone."""
+    os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
 
-    By the journal that a stop in the middle of a write left, SQLite takes
-    that write back as it next opens the file. It knows the journal by its
-    name alone, and would play it into a copy put in the file's place since.
-    So it is played into a copy of the two first. It is the file's own where
-    that leaves the file whole with no message more, since a write taken
-    back adds none, and is otherwise removed. A file that is whole neither
-    way is refused, and both are left as they were."""
-    journal = Path(f"{path}-journal")
+
+def _settled(path: Path, key: str, set_aside: Callable[[], None]) -> int:
+    """Return the version of the file at path, proved whole, once the
+    journal beside it, where one is, is played back or set aside.
+
+    A journal that is the file's own takes its last write back, as SQLite
+    does by itself. Any other is moved to SET_ASIDE, in place of the one
+    there, and only once the file is whole without it: where it is not, the
+    two are left as they were."""
+    journal = _journal(path)
     if not journal.exists():
-        return _proved(path, key)[0]
-    taken_back = None
-    with tempfile.TemporaryDirectory() as folder:
-        copy = Path(shutil.copy(path, folder))
-        shutil.copy(journal, folder)
-        with suppress(sqlcipher.Error, ConversationUnavailable):
-            _connect(copy.as_uri(), key).close()
-            taken_back = _proved(copy, key)
-    try:
-        version, messages = _proved(path, key)
-    except (sqlcipher.Error, ConversationUnavailable):
-        if taken_back is None:
-            raise
-        return taken_back[0]
-    if taken_back is not None and taken_back[1] <= messages:
-        return taken_back[0]
-    journal.unlink()
+        return _proved(path, key)
+    if _being_written(path) or _its_own(path, key):
+        _connect(path.absolute().as_uri(), key, *_SETTINGS).close()
+        return _proved(path, key)
+    version = _proved(path, key)
+    os.replace(journal, path.with_name(SET_ASIDE))
+    set_aside()
     return version
 
 
-def _proved(path: Path, key: str) -> tuple[int, int]:
-    """Return the version of the file at path and how many messages it
-    holds, once it is proved that key opens it and that it can be read
-    whole: every page, every index as its table is, and every reference to
-    what is there. It is read as it lies, and nothing is made beside it."""
-    db = _connect(f"{path.absolute().as_uri()}?mode=ro&immutable=1", key)
+def _being_written(path: Path) -> bool:
+    """Whether another process is in the middle of a write of the file at
+    path, so that the journal beside it is that write's."""
+    with open(path, "rb") as held:
+        try:
+            fcntl.lockf(held, fcntl.LOCK_SH | fcntl.LOCK_NB, 1, _RESERVED)
+        except (BlockingIOError, PermissionError):
+            return True
+    return False
+
+
+def _its_own(path: Path, key: str) -> bool:
+    """Whether the journal beside the file at path takes back the file's
+    last write: played into a copy of the two, it leaves it whole, at a mark
+    that the file as it lies holds as that of its last write, or of the one
+    before. Where either cannot be read, nobody can tell, and it is not."""
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(shutil.copy(path, folder))
+        shutil.copy(_journal(path), folder)
+        with suppress(sqlcipher.Error, ConversationUnavailable):
+            _connect(copy.as_uri(), key).close()
+            _proved(copy, key)
+            taken_back = _marks(copy, key)
+            return bool(taken_back) and taken_back[0] in _marks(path, key)
+    return False
+
+
+def _marks(path: Path, key: str) -> tuple[str, ...]:
+    """Return the marks of the last write of the file at path and of the one
+    before, as it lies, whole or half written; or none where it has none, or
+    they cannot be read."""
+    with suppress(sqlcipher.Error):
+        # Without this, a file cut off as it grew is refused for its size.
+        db = _connect(_as_it_lies(path), key, "PRAGMA writable_schema = ON")
+        try:
+            return db.execute("SELECT mark, mark_before FROM written"
+                              ).fetchone() or ()
+        finally:
+            db.close()
+    return ()
+
+
+def _proved(path: Path, key: str) -> int:
+    """Return the version of the file at path, once it is proved that key
+    opens it and that it can be read whole: every page, every index as its
+    table is, and every reference to what is there."""
+    db = _connect(_as_it_lies(path), key)
     try:
         version = _version(db)
         if db.execute("PRAGMA integrity_check(1)").fetchall() != [("ok",)] \
                 or db.execute("PRAGMA foreign_key_check").fetchone():
             raise ConversationUnavailable("the record's file is damaged",
                                           reason="key_or_file")
-        return version, 0 if version == 0 else db.execute(
-            "SELECT count(*) FROM messages").fetchone()[0]
+        return version
     finally:
         db.close()
 
 
-def _connect(uri: str, key: str) -> Any:
-    """Open the database at uri with key, and prove the key by a read."""
+def _as_it_lies(path: Path) -> str:
+    """Return the address by which the file at path is read as it lies, with
+    no journal played and nothing made beside it."""
+    return f"{path.absolute().as_uri()}?mode=ro&immutable=1"
+
+
+def _connect(uri: str, key: str, *settings: str) -> Any:
+    """Open the database at uri with key, and settings made before anything
+    of it is read, and prove the key by a read."""
     db = sqlcipher.connect(uri, uri=True, timeout=BUSY_TIMEOUT,
                            isolation_level=None, check_same_thread=False)
     try:
@@ -519,6 +589,8 @@ def _connect(uri: str, key: str) -> Any:
         # end the statement, which takes no parameter.
         db.execute(f"PRAGMA key = \"x'{key}'\"")
         db.execute("PRAGMA cipher_compatibility = 4")
+        for setting in settings:
+            db.execute(setting)
         db.execute("SELECT count(*) FROM sqlite_master").fetchall()
     except BaseException:
         db.close()
@@ -544,22 +616,30 @@ def _version(db: Any) -> int:
     return version
 
 
-def _build(db: Any, version: int) -> None:
-    """Take the file from version through each step after it, with its
-    marks, in one transaction."""
-    if version == len(STEPS):
-        return
-    db.execute("BEGIN IMMEDIATE")
+def _brought_up(path: Path, key: str, version: int) -> None:
+    """Take the file at path from version through each step after it, in a
+    copy that takes its place once it is whole, so that a stop on the way
+    leaves it as it was."""
+    copy = path.with_name(f"{path.name}.partial")
+    for left in (copy, _journal(copy)):
+        left.unlink(missing_ok=True)
+    _made(copy)
+    shutil.copyfile(path, copy)
+    db = _connect(copy.absolute().as_uri(), key, *_SETTINGS)
     try:
+        db.execute("BEGIN IMMEDIATE")
         for step in STEPS[version:]:
             for statement in step:
                 db.execute(statement)
+        db.execute(_MARKED)
         db.execute(f"PRAGMA application_id = {APPLICATION_ID}")
         db.execute(f"PRAGMA user_version = {len(STEPS)}")
         db.execute("COMMIT")
+        db.close()
+        os.replace(copy, path)
     finally:
-        if db.in_transaction:
-            db.execute("ROLLBACK")
+        db.close()
+        copy.unlink(missing_ok=True)
 
 
 def _check_id(id: str) -> None:
