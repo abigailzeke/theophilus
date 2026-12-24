@@ -1,7 +1,8 @@
 """The server's own data for the dashboard (theophilus.own_data): what each
 of its five panels holds, what each says when the server has nothing yet,
-and what the generic panel says of a tool. Every block is held to its
-panel's definition as it ships. Every file and time is made up."""
+how many things wait for the user, and what the generic panel says of a
+tool. Every block is held to its panel's definition as it ships, and so is
+which panel counts. Every file and time is made up."""
 
 import re
 from datetime import datetime, timedelta, timezone
@@ -23,9 +24,9 @@ from theophilus.own_data import (
     PANEL_PICTURE_SIDE,
     UPDATE_RESETS,
     OwnData,
-    tool_blocks,
+    tool_given,
 )
-from theophilus.panel_blocks import Fitted, NotFilled, fitted
+from theophilus.panel_blocks import Fitted, Given, NotFilled, fitted
 from theophilus.panel_definitions import OWN, shipped
 from theophilus.ports.memory import MemoryUnavailable, Parties
 from theophilus.ports.provider import Usage
@@ -36,8 +37,12 @@ from theophilus.tool_registry import (
     NOT_SEEN,
     Entry,
     Tool,
+    kind_and_name,
 )
 from theophilus.work_queue import Asked, QueueUnread, WorkQueue
+
+# The definitions that ship.
+SHIPPED = shipped(kind_and_name)
 
 # The App's words.
 WORDS = Path(__file__).resolve().parents[2] / "web/src/lib/words.ts"
@@ -106,15 +111,17 @@ def alone(**given):
 
 def read(own, panel):
     """A panel's blocks, once every one is found to fit its definition."""
-    [definition] = [each for each in shipped().panels if each.id == panel]
-    blocks = own.read(panel)
-    found = fitted(blocks, definition.blocks)
-    assert (list(found.blocks), found.dropped) == (blocks, 0)
-    return blocks
+    [definition] = [each for each in SHIPPED.panels if each.id == panel]
+    given = own.read(panel)
+    found = fitted(given.blocks, definition.blocks)
+    assert (list(found.blocks), found.dropped) == (given.blocks, 0)
+    # A number is given only where the definition asks for one.
+    assert definition.count or given.count is None
+    return given.blocks
 
 
 def test_it_fills_every_panel_that_ships_as_its_own(own):
-    for definition in shipped().panels:
+    for definition in SHIPPED.panels:
         assert definition.source == OWN
         assert read(own, definition.id)
 
@@ -161,11 +168,21 @@ def test_each_open_item_is_a_question_in_the_order_asked(own, queue):
          "question": "Is the last page right?", "suggestion": None,
          "why": None, "file": "plan.pdf", "file_name": "plan.pdf",
          "time": "2026-12-13T04:03:00+08:00"}]
-    assert own.read("queue") == [{"kind": "questions", "items": asked}]
+    assert own.read("queue").blocks == [{"kind": "questions",
+                                         "items": asked}]
     # Each keeps its number as others are settled.
     queue.settle(2, "Printed.", AT_FOUR)
-    [block] = own.read("queue")
+    [block] = own.read("queue").blocks
     assert block["items"] == asked[:1] + asked[2:]
+
+
+def test_the_queue_counts_the_items_that_are_not_settled(own, queue):
+    assert own.read("queue").count is None  # Nothing waits.
+    for _ in range(3):
+        queue.add(Asked("answer", "Which night?"), AT_FOUR)
+    assert own.read("queue").count == 3
+    queue.settle(2, "Thursday.", AT_FOUR)
+    assert own.read("queue").count == 2
 
 
 def test_a_full_queue_at_its_longest_is_shown_whole(own, queue, files):
@@ -174,8 +191,8 @@ def test_a_full_queue_at_its_longest_is_shown_whole(own, queue, files):
     for _ in range(10):
         queue.add(Asked("comment", line, line, line, f"outputs/{path}"),
                   AT_FOUR)
-    [block] = own.read("queue")
-    [definition] = [each for each in shipped().panels if each.id == "queue"]
+    [block] = own.read("queue").blocks
+    [definition] = [each for each in SHIPPED.panels if each.id == "queue"]
     assert fitted([block], definition.blocks) == Fitted((block,), 0)
     assert [item["number"] for item in block["items"]] == [*range(1, 11)]
     assert block["items"][0] == {
@@ -196,7 +213,7 @@ def test_a_question_whose_files_path_no_block_takes_has_its_name_alone(
     files.put(f"outputs/{path}", png())
     queue.add(Asked("review", "Ready?", file=f"outputs/{path}"), AT_FOUR)
     opened = opened_of(files)
-    [block] = own.read("queue")
+    [block] = own.read("queue").blocks
     assert block["items"] == [
         {"number": 1, "asks": "review", "question": "Ready?",
          "suggestion": None, "why": None,
@@ -207,7 +224,7 @@ def test_a_question_whose_files_path_no_block_takes_has_its_name_alone(
 
 def picture_asked(own):
     """The picture of the one question asked, or None."""
-    [block] = own.read("queue")
+    [block] = own.read("queue").blocks
     [item] = block["items"]
     assert item["file"] == "trips/map.png"
     return item.get("picture")
@@ -224,7 +241,7 @@ def test_a_question_has_its_files_picture_told_by_its_bytes_read_once(
         assert picture_asked(own) == "trips/map.png"
     assert read == {path: 12 + len(png())}
     # The files' panel is told of the same version with nothing read again.
-    [block] = own.read("files")
+    [block] = own.read("files").blocks
     assert block["items"][0]["picture"] == "trips/map.png"
     assert read == {path: 12 + len(png())}
     # Another version of it is another file: a text, by its bytes.
@@ -242,7 +259,7 @@ def test_a_picture_made_again_is_told_from_the_one_before_by_when_it_changed(
                        (png(3, 4), timedelta(microseconds=1)),
                        (b"# No picture", timedelta(seconds=1))):
         files.put(path, data, changed=RESETS + past)
-        [block] = own.read("queue")
+        [block] = own.read("queue").blocks
         asked += block["items"]
     # Within one second too, and with nothing else of the question changed;
     # and a file that is no picture has no such time.
@@ -284,7 +301,7 @@ def test_a_queue_that_cannot_be_read_is_said_by_a_word():
         own.read("queue")
     assert (raised.value.reason, str(raised.value)) == \
         ("queue_unread", "queue_unread")
-    assert own.read("usage") and own.read("files")
+    assert all(own.read(each).blocks for each in ("usage", "files"))
 
 
 # The memory.
@@ -331,7 +348,8 @@ def test_a_memory_that_is_unavailable_is_said_by_a_word(error):
         own.read("memory")
     assert (raised.value.reason, str(raised.value)) == \
         ("memory_unavailable", "memory_unavailable")
-    assert own.read("queue") and own.read("usage") and own.read("files")
+    assert all(own.read(each).blocks
+               for each in ("queue", "usage", "files"))
 
 
 # The context.
@@ -397,7 +415,8 @@ def test_an_unavailable_memory_fails_the_context_as_it_does_its_own(error,
         own.read("context")
     assert (raised.value.reason, str(raised.value)) == \
         ("memory_unavailable", "memory_unavailable")
-    assert own.read("queue") and own.read("usage") and own.read("files")
+    assert all(own.read(each).blocks
+               for each in ("queue", "usage", "files"))
 
 
 def test_the_next_update_is_told_with_no_message_read(memory):
@@ -565,11 +584,11 @@ def entry(state, tools):
     (0, "0 tools"), (1, "1 tool"), (7, "7 tools"), (1024, "1,024 tools")])
 def test_a_tools_panel_says_how_many_tools_it_offers(count, said):
     tool = entry(CONNECTED, (Tool("search", "mcp__fares__search"),) * count)
-    blocks = tool_blocks(tool)
-    assert blocks == [{"kind": "text", "text": said}]
-    assert fitted(blocks, shipped().generic.blocks).dropped == 0
+    given = tool_given(tool)
+    assert given == Given([{"kind": "text", "text": said}])
+    assert fitted(given.blocks, SHIPPED.generic.blocks).dropped == 0
 
 
 @pytest.mark.parametrize("tool", [None, entry(NOT_SEEN, None)])
 def test_a_tool_whose_tools_are_not_known_says_nothing_of_them(tool):
-    assert tool_blocks(tool) == []
+    assert tool_given(tool) == Given([])

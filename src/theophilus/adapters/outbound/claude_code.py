@@ -56,6 +56,7 @@ from theophilus.claude_code_tools import (
     GLOB,
     GREP,
     NAMED_LIKE_A_CONNECTOR,
+    NO_NAME,
     READ,
     TOOL_SEARCH,
     TOOL_SERVER,
@@ -1399,7 +1400,7 @@ class _Stream:
                                     self.given)}
                 for server in (named if isinstance(named, list) else [])
                 if isinstance(server, dict) and
-                isinstance(server.get("name"), str))
+                name_problem(server.get("name")) != NO_NAME)
             self.on_servers(servers)
         except Exception:
             # What the App is told never stops a run.

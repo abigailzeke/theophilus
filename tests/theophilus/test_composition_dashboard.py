@@ -15,11 +15,13 @@ import os
 import threading
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
+from importlib import resources
 from urllib.parse import quote
 
 import pytest
 
 from clocks import FRIDAY, running_from
+from fakes import FakeLog
 from files_support import png
 from first_words_support import WordsRefused, first_words_ended
 from log_support import eventually
@@ -28,14 +30,17 @@ from test_claude_code_usage import week_of
 from test_composition import placed, request, started  # noqa: F401
 from test_log_whole_path import entries, named
 from test_recording_ports import members
+from theophilus import panel_definitions
 from theophilus.adapters.inbound.api_server import OpenSession
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.adapters.outbound.sqlite_log import SqliteLog
+from theophilus.composition import Theophilus
 from theophilus.dashboard_file import FILE_NAME, DashboardFile
 from theophilus.ports.log import LogUnavailable
 from theophilus.ports.memory import Message
 from theophilus.ports.notices import PANELS, SESSION
 from theophilus.recording import TABLES
+from theophilus.tool_registry import KINDS, tool_id
 
 FIRST = "Remember the made-up word quillmoss. Reply in one sentence."
 MAIL = "account:claude.ai Example Mail"
@@ -156,6 +161,29 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
     assert runner.starts == []
 
 
+def test_a_definitions_tool_has_an_id_that_the_registry_reads(
+        tmp_path, started, monkeypatch):
+    # The definitions that ship, each but the first showing a tool of its
+    # own, of one kind each, that nothing names.
+    file = tmp_path / "definitions.json"
+    data = json.loads((resources.files("theophilus") /
+                       panel_definitions.DEFINITIONS).read_text())
+    monkeypatch.setattr(panel_definitions, "DEFINITIONS", str(file))
+    for definition, kind in zip(data["panels"][1:], KINDS, strict=True):
+        definition["tool"] = tool_id(kind, "nowhere")
+    file.write_text(json.dumps(data))
+    theophilus, _ = begun(tmp_path / "one", started)
+    given = [*panels(theophilus).values()][:5]
+    assert [(panel["kind"], panel["state"]) for panel in given] == [
+        (None, None), *((kind, "not seen") for kind in KINDS)]
+    # By an ID of no kind there is, none is made.
+    data["panels"][1]["tool"] = "nowhere"
+    file.write_text(json.dumps(data))
+    with pytest.raises(panel_definitions.DefinitionRefused,
+                       match="memory: its tool is a tool's ID"):
+        Theophilus(placed(tmp_path / "two"), log=FakeLog())
+
+
 def test_a_run_gives_the_tools_their_states_and_the_usage_its_share(
         tmp_path, started):
     theophilus, _ = begun(tmp_path, started, a_run())
@@ -173,6 +201,11 @@ def test_a_run_gives_the_tools_their_states_and_the_usage_its_share(
         "connection:fares": ("fares", "failed"),
         MAIL: ("Example Mail", "connected"),
         BOARD: ("Example Board", "needs sign-in")}
+    # Each kind of tool there is, and the server's own panel, of none.
+    assert [given[id]["kind"] for id in (
+        "usage", "own:theophilus", "connection:fares", MAIL,
+        "built-in:Read")] == [None, "own", "connection", "account",
+                              "built-in"]
     assert given["usage"]["blocks"] == [{
         "kind": "meter", "label": "Week", "share": 0.37,
         "resets_at": datetime.fromtimestamp(
@@ -214,10 +247,11 @@ def test_a_restart_keeps_what_was_chosen_and_the_usage_and_no_servers_state(
     again, _ = begun(tmp_path, started)
     given = panels(again)
     assert BOARD not in given
-    assert [(given[id]["title"], given[id]["state"], given[id]["shown"],
-             given[id]["blocks"]) for id in (MAIL, "connection:fares")] == [
-        ("Example Mail", "not seen", True, []),
-        ("fares", "not seen", True, [])]
+    assert [(given[id]["title"], given[id]["kind"], given[id]["state"],
+             given[id]["shown"], given[id]["blocks"])
+            for id in (MAIL, "connection:fares")] == [
+        ("Example Mail", "account", "not seen", True, []),
+        ("fares", "connection", "not seen", True, [])]
     assert (given["memory"]["shown"], given["memory"]["blocks"]) == \
         (False, [])
     assert given["usage"]["blocks"] == [{

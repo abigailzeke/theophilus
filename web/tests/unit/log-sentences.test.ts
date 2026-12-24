@@ -1,20 +1,31 @@
+// @ts-nocheck: run by Node, reading files, which the App's types do not cover.
+//
 // A sentence for every entry listed here, each by its part and its name,
 // and the fallback for an entry the App does not know, which is shown by its
 // name and never hidden.
 
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { plain } from '../../src/lib/grants'
 import { PARTS, sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
 import { W } from '../../src/lib/words'
-import server from '../../../src/theophilus/ports/log.py?raw'
-import recording from '../../../src/theophilus/recording.py?raw'
-import apiServer from '../../../src/theophilus/adapters/inbound/api_server.py?raw'
-import scheduler from '../../../src/theophilus/adapters/inbound/scheduler.py?raw'
-import worker from '../../../src/theophilus/adapters/inbound/worker.py?raw'
-import log from '../../../src/theophilus/adapters/outbound/sqlite_log.py?raw'
-import composition from '../../../src/theophilus/composition.py?raw'
-import guardrails from '../../../src/theophilus/guardrails.py?raw'
-import toolServer from '../../../src/theophilus/tool_server.py?raw'
+
+// The server's own files, read as they are now: Vitest keeps what a test
+// imports from one run to the next, and then refuses an import of a file
+// outside web/ that has changed since.
+const SERVER = path.resolve(__dirname, '../../../src/theophilus')
+const [server, recording, apiServer, scheduler, worker, log, composition, guardrails, toolServer] = [
+  'ports/log.py',
+  'recording.py',
+  'adapters/inbound/api_server.py',
+  'adapters/inbound/scheduler.py',
+  'adapters/inbound/worker.py',
+  'adapters/outbound/sqlite_log.py',
+  'composition.py',
+  'guardrails.py',
+  'tool_server.py',
+].map((file) => readFileSync(path.join(SERVER, file), 'utf8'))
 
 function entry(component: string, name: string, fields: Record<string, LogValue> = {}, outcome: string | null = null): LogEntry {
   return {

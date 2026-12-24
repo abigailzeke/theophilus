@@ -12,8 +12,10 @@ that a tool added later stands last until it is moved. A panel is shown as
 the user chose, or as its definition has it.
 
 Only a panel that is shown is filled, each time the dashboard is read, and
-nothing of it is kept. One that cannot be filled holds no block and says
-why in a word, and the others are filled all the same.
+nothing of it is kept. What fills it gives its blocks and, where its
+definition asks for that, how many things in it wait for the user. One that
+cannot be filled holds no block and says why in a word, and the others are
+filled all the same.
 
 This module joins, and knows none of what it joins from the inside: how a
 tool is found, where a panel's data comes from, or how a choice is kept.
@@ -21,18 +23,29 @@ fill is handed to the class with its sources bound, so that a source added
 later changes nothing here."""
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any, Protocol
 
-from theophilus.panel_blocks import QUESTIONS, Fitted, NotFilled, fitted
+from theophilus.panel_blocks import (
+    QUESTIONS,
+    Fitted,
+    Given,
+    NotFilled,
+    fitted,
+    is_number,
+)
 from theophilus.panel_definitions import OWN, Definition, Definitions
-from theophilus.tool_registry import NOT_SEEN, Entry
+from theophilus.tool_registry import NOT_SEEN, Entry, kind_and_name
 
 # Why a panel could not be filled, for a failure that gives no word.
 FAILED = "failed"
 
+# What a panel that is hidden, or could not be filled, holds.
+NOTHING = Fitted((), 0)
+
 # What fills the panels of one source: given a panel's definition, and its
-# tool's entry or None, returns its blocks, or raises.
-Source = Callable[[Definition, Entry | None], object]
+# tool's entry or None, returns what it holds, or raises.
+Source = Callable[[Definition, Entry | None], Given]
 
 
 class ChoiceRefused(Exception):
@@ -68,14 +81,30 @@ class Choices(Protocol):
 def fill(sources: Mapping[str, Source], definition: Definition,
          tool: Entry | None) -> Fitted:
     """Fill the panel of definition from its source, one of sources by its
-    name, and return the blocks that fit the definition.
+    name, and return what fits the definition: the blocks, and how many
+    things wait for the user.
+
+    That number is dropped, and counted, as a field that does not fit is,
+    where the definition does not ask for it or it is no whole number.
+    Nothing waiting is no number, with nothing dropped.
 
     That only the server's own panels ask the user is held as a definition
     is read, and here once more, whatever definition is given: the questions
     of any other source are dropped, and counted."""
+    given = sources[definition.source](definition, tool)
     allowed = {kind: fields for kind, fields in definition.blocks.items()
                if kind != QUESTIONS or definition.source == OWN}
-    return fitted(sources[definition.source](definition, tool), allowed)
+    found = fitted(given.blocks, allowed)
+    count, lost = _waiting(given.count, definition.count)
+    return replace(found, dropped=found.dropped + lost, count=count)
+
+
+def _waiting(given: object, asked: bool) -> tuple[int | None, int]:
+    """Return how many things wait for the user, as a source gave it, or
+    None, and how many numbers were dropped, one or none."""
+    if given is None or (type(given) is int and given == 0):
+        return None, 0
+    return (given, 0) if asked and is_number(given) else (None, 1)
 
 
 class Dashboard:
@@ -103,16 +132,25 @@ class Dashboard:
 
     def read(self) -> dict[str, Any]:
         """Return {"panels": [...]}, every panel in order, shown or hidden,
-        each {"id", "title", "mark", "lead", "tool", "state", "shown",
-        "failure", "blocks"}.
+        each {"id", "title", "mark", "lead", "size", "rows", "tool", "kind",
+        "state", "shown", "failure", "count", "blocks"}.
 
-        mark and lead are the definition's, passed on and not read here.
-        tool is the ID of the tool it shows, or None; state that tool's, one
-        of the registry's, NOT_SEEN for a tool that neither the registry
-        nor unseen knows, and None for a panel that shows no tool. failure
-        is None, or a word for why it could not be filled; blocks are those
-        that fit, and [] for a panel that is hidden, that has nothing to say
-        or that could not be filled."""
+        mark, lead, size and rows are the definition's, passed on and not
+        read here. tool is the ID of the tool it shows, or None; kind where
+        that tool comes from, one of the registry's KINDS, by its ID for a
+        tool that neither the registry nor unseen knows; and state that
+        tool's, one of the registry's, NOT_SEEN for such a tool: each None
+        for a panel that shows no tool, and for no other. failure is
+        None, or a word for why it could not be filled; count, how many
+        things in it wait for the user, from 1, or None where nothing does,
+        where its definition does not ask, or where its source was asked and
+        gave no number that can be read; and blocks, those that fit, or []
+        where it has nothing to say. A panel that is hidden, or that could
+        not be filled, has a count of None and no block.
+
+        Nothing tells a number that cannot be read from nothing waiting, so
+        a source outside the server may not count until that has a word of
+        its own."""
         chosen = self._choices.read()
         places = {id: at for at, id in enumerate(chosen.order)}
         # Those with no place stay last, and as they are listed.
@@ -191,21 +229,35 @@ class Dashboard:
     def _panel(self, definition: Definition, tool: Entry | None,
                chosen: Mapping[str, bool]) -> dict[str, Any]:
         shown = chosen.get(definition.id, definition.shown)
-        blocks, failure = self._filled(definition, tool) if shown \
-            else ([], None)
+        held, failure = self._filled(definition, tool) if shown \
+            else (NOTHING, None)
+        kind, state = _kind_and_state(definition.tool, tool)
         return {"id": definition.id, "title": definition.title,
                 "mark": definition.mark, "lead": definition.lead,
-                "tool": definition.tool,
-                "state": None if definition.tool is None else
-                NOT_SEEN if tool is None else tool.state,
-                "shown": shown, "failure": failure, "blocks": blocks}
+                "size": definition.size, "rows": definition.rows,
+                "tool": definition.tool, "kind": kind, "state": state,
+                "shown": shown, "failure": failure, "count": held.count,
+                "blocks": list(held.blocks)}
 
     def _filled(self, definition: Definition, tool: Entry | None
-                ) -> tuple[list[dict[str, Any]], str | None]:
-        """Return a panel's blocks and no failure, or none and why."""
+                ) -> tuple[Fitted, str | None]:
+        """Return what a panel holds and no failure, or nothing and why."""
         try:
-            return list(self._fill(definition, tool).blocks), None
+            return self._fill(definition, tool), None
         except NotFilled as error:
-            return [], error.reason
+            return NOTHING, error.reason
         except Exception:
-            return [], FAILED
+            return NOTHING, FAILED
+
+
+def _kind_and_state(id: str | None, tool: Entry | None
+                    ) -> tuple[str | None, str | None]:
+    """The kind and the state of the tool whose ID is id, as its entry tells
+    them; for one with no entry, which a definition alone names, by an ID
+    that was read as it was made, the ID's kind and NOT_SEEN; or None and
+    None for no tool."""
+    if id is None:
+        return None, None
+    if tool is None:
+        return kind_and_name(id)[0], NOT_SEEN
+    return tool.kind, tool.state
