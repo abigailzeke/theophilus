@@ -128,13 +128,16 @@ def tasks(theophilus):
 
 
 def settled(theophilus, wanted, seconds=20):
-    """Waits until the memory's tasks are those wanted, and gives them."""
+    """Waits until the memory's tasks are those wanted, and gives them, once
+    the App's record has what the memory took last."""
     ends = time.monotonic() + seconds
     while time.monotonic() < ends:
         if tasks(theophilus) == wanted:
             break
         time.sleep(0.05)
-    return tasks(theophilus)
+    # Held through a write of the memory and of the record after it.
+    with theophilus.memory.inner._lock:
+        return tasks(theophilus)
 
 
 def said(theophilus, conversation_id, text):
