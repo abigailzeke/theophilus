@@ -88,8 +88,9 @@ What the parts share:
   user's choice or, until there is one, THEOPHILUS_CONNECTORS.
 - A message's files: kept in the Workspace through the Files port, which
   the API server stores and serves them through, and recorded in the
-  memory. The Scheduler forgets those no message named in time, at start
-  and at the start of each day.
+  memory. The Chat turn has each file a message is about to carry kept,
+  and the Scheduler forgets those no message named in time, at start and at
+  the start of each day.
 - A file the agent presents: the Tool server's present tool reads it
   through the Files port, records it in the memory for the message the
   API server is answering, the one it names in "answering", and publishes
@@ -669,15 +670,16 @@ class Theophilus:
             recorder.record("theophilus", "conversation_key_made")
 
         # A message's files, in the Workspace, behind a proxy for each
-        # caller: the API server, which stores and serves them, the
-        # Scheduler, which forgets them, the Tool server, which presents
+        # caller: the API server, which stores and serves them, the Chat
+        # turn, which keeps those a message carries, the Scheduler, which
+        # forgets the others, the Tool server, which presents
         # the agent's, the dashboard, which lists the newest under outputs/,
         # and the root, which clears what was cut off.
         files = WorkspaceFiles(configuration.workspace)
         self._files_of = {caller: recorder.proxy(files, caller, "files")
-                          for caller in ("api_server", "scheduler",
-                                         "tool_server", "dashboard",
-                                         "theophilus")}
+                          for caller in ("api_server", "chat_turn",
+                                         "scheduler", "tool_server",
+                                         "dashboard", "theophilus")}
         # The file board: each file the agent presents, published by the
         # Tool server and watched by the stream of the reply it goes with.
         self.board = FileBoard()
@@ -779,6 +781,7 @@ class Theophilus:
                     names=_names_of(settings_of["chat_turn"]),
                     new_session=new_session, clock=clock,
                     notices=notices_of["chat_turn"],
+                    keep=self._files_of["chat_turn"].keep,
                     written=self.board.close), self.guardrails)))
         self.first_words = recorder.first_words(partial(
             first_words, memory=memory_of["first_words"],

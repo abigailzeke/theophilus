@@ -112,6 +112,14 @@ def test_a_file_named_as_it_is_forgotten_is_never_removed(files):
     assert files.removed == [] and named.path in files.files
 
 
+def test_a_file_that_a_message_was_to_carry_stays_whatever_the_memory_says(
+        memory, files):
+    old = sent(memory, files, "0123456789abcdef")
+    files.keep(old.path)
+    assert forget(memory, files) == 1
+    assert files.removed == [] and old.path in files.files
+
+
 def test_a_file_that_no_attachment_names_is_left(memory, files):
     # Left by a stop between a forgetting and its removal, put by hand, sent
     # in a conversation this memory knows nothing of, or being stored now.

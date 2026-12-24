@@ -429,7 +429,8 @@ def test_the_app_whose_message_brings_the_record_level_is_told_of_it_too(
 def test_an_upload_under_way_as_the_memory_comes_back_arrives(
         filled, begin, monkeypatch):
     config, _ = filled
-    cut_off = config.workspace / "uploads/2026-12-03/.8.k3j2.part"
+    cut_off = config.workspace / \
+        "uploads/2026-12-03/.0000000000000008.k3j2.part"
     cut_off.write_bytes(b"half")
     back = without_its_key(config)
     monkeypatch.setattr(composition, "MEMORY_RETRY", 0.05)

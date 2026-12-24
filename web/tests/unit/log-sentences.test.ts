@@ -68,6 +68,7 @@ const LISTED: Array<[string, string]> = [
   ['chat_turn', 'began'],
   ['chat_turn', 'ended'],
   ['chat_turn', 'user_settings.read'],
+  ['chat_turn', 'files.keep'],
   ['chat_turn', 'memory.open_session'],
   ['chat_turn', 'memory.build_context'],
   ['chat_turn', 'memory.record_message'],
