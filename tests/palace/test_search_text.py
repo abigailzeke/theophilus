@@ -10,7 +10,7 @@ import threading
 import time
 import unicodedata
 from datetime import UTC, datetime
-from itertools import islice, zip_longest
+from itertools import islice, product, zip_longest
 from types import SimpleNamespace
 
 import pytest
@@ -341,6 +341,59 @@ def test_a_word_is_found_inside_a_sentence_without_spaces(memory, text,
     ("\u0918\u0923\u094d\u091f\u093e", "\u0918\u0902\u091f\u093e"),
     ("\u0939\u093f\u0928\u094d\u200c\u0926\u0940",
      "\u0939\u093f\u0902\u0926\u0940"),
+    # The sign before a consonant that is of another row, as Hindi has it for
+    # human, for the net, for India, and for a dialogue and a name.
+    ("\u0907\u0928\u094d\u0938\u093e\u0928", "\u0907\u0902\u0938\u093e\u0928"),
+    ("\u0907\u0928\u094d\u091f\u0930\u0928\u0947\u091f",
+     "\u0907\u0902\u091f\u0930\u0928\u0947\u091f"),
+    ("\u0907\u0928\u094d\u0921\u093f\u092f\u093e",
+     "\u0907\u0902\u0921\u093f\u092f\u093e"),
+    ("\u0938\u092e\u094d\u0935\u093e\u0926", "\u0938\u0902\u0935\u093e\u0926"),
+    ("\u0938\u093f\u092e\u094d\u0939\u093e", "\u0938\u093f\u0902\u0939\u093e"),
+    # So in Gujarati, Hindi and France; in Bengali, music, a bank, a colour
+    # and a frog; in Assamese, the Ganges and a colour; in Odia, music.
+    ("\u0ab9\u0abf\u0aa8\u0acd\u0aa6\u0ac0", "\u0ab9\u0abf\u0a82\u0aa6\u0ac0"),
+    ("\u0aab\u0acd\u0ab0\u0abe\u0aa8\u0acd\u0ab8",
+     "\u0aab\u0acd\u0ab0\u0abe\u0a82\u0ab8"),
+    ("\u09b8\u0999\u09cd\u0997\u09c0\u09a4", "\u09b8\u0982\u0997\u09c0\u09a4"),
+    ("\u09ac\u09cd\u09af\u09be\u0999\u09cd\u0995",
+     "\u09ac\u09cd\u09af\u09be\u0982\u0995"),
+    ("\u09b0\u0999", "\u09b0\u0982"),
+    ("\u09ac\u09cd\u09af\u09be\u0999\u09cd", "\u09ac\u09cd\u09af\u09be\u0982"),
+    ("\u0997\u0999\u09cd\u0997\u09be", "\u0997\u0982\u0997\u09be"),
+    ("\u09f0\u0999", "\u09f0\u0982"),
+    ("\u0b38\u0b19\u0b4d\u0b17\u0b40\u0b24", "\u0b38\u0b02\u0b17\u0b40\u0b24"),
+    # In Telugu, one of the Jains; in Kannada, fire; in Malayalam, a computer
+    # and a riddle; in Sinhala, a district, London and an engineer.
+    ("\u0c26\u0c3f\u0c17\u0c2e\u0c4d\u0c2c\u0c30",
+     "\u0c26\u0c3f\u0c17\u0c02\u0c2c\u0c30"),
+    ("\u0cac\u0cc6\u0c99\u0ccd\u0c95\u0cbf", "\u0cac\u0cc6\u0c82\u0c95\u0cbf"),
+    ("\u0d15\u0d2e\u0d4d\u0d2a\u0d4d\u0d2f\u0d42\u0d1f\u0d4d\u0d1f\u0d7c",
+     "\u0d15\u0d02\u0d2a\u0d4d\u0d2f\u0d42\u0d1f\u0d4d\u0d1f\u0d7c"),
+    ("\u0d15\u0d1f\u0d19\u0d4d\u0d15\u0d25", "\u0d15\u0d1f\u0d02\u0d15\u0d25"),
+    ("\u0db8\u0dab\u0dca\u0da9\u0dbd\u0dba", "\u0db8\u0d82\u0da9\u0dbd\u0dba"),
+    ("\u0dbd\u0db1\u0dca\u0da9\u0db1\u0dca", "\u0dbd\u0d82\u0da9\u0db1\u0dca"),
+    ("\u0d89\u0db1\u0dca\u0da2\u0dd2\u0db1\u0dda\u0dbb\u0dd4",
+     "\u0d89\u0d82\u0da2\u0dd2\u0db1\u0dda\u0dbb\u0dd4"),
+    # Bengali's last t, in lightning and in a feast, which was written with a
+    # joiner once, and without one.
+    ("\u09ac\u09bf\u09a6\u09cd\u09af\u09c1\u09ce",
+     "\u09ac\u09bf\u09a6\u09cd\u09af\u09c1\u09a4\u09cd"),
+    ("\u0989\u09a4\u09cd\u200d\u09b8\u09ac", "\u0989\u09ce\u09b8\u09ac"),
+    ("\u0989\u09a4\u09cd\u09b8\u09ac", "\u0989\u09ce\u09b8\u09ac"),
+    # Malayalam's last consonants with a joiner, and in one letter: he, I,
+    # and his, which is written in two ways more; before a consonant without
+    # a joiner too, an order and a girl.
+    ("\u0d05\u0d35\u0d28\u0d4d\u200d", "\u0d05\u0d35\u0d7b"),
+    ("\u0d1e\u0d3e\u0d28\u0d4d\u200d", "\u0d1e\u0d3e\u0d7b"),
+    ("\u0d05\u0d35\u0d28\u0d4d\u200d\u0d31\u0d46",
+     "\u0d05\u0d35\u0d28\u0d4d\u0d31\u0d46"),
+    ("\u0d05\u0d35\u0d7b\u0d31\u0d46", "\u0d05\u0d35\u0d28\u0d4d\u0d31\u0d46"),
+    ("\u0d05\u0d35\u0d7b\u0d4d\u0d31\u0d46",
+     "\u0d05\u0d35\u0d28\u0d4d\u0d31\u0d46"),
+    ("\u0d15\u0d7d\u0d2a\u0d28", "\u0d15\u0d32\u0d4d\u0d2a\u0d28"),
+    ("\u0d2a\u0d46\u0d7a\u0d15\u0d41\u0d1f\u0d4d\u0d1f\u0d3f",
+     "\u0d2a\u0d46\u0d23\u0d4d\u200d\u0d15\u0d41\u0d1f\u0d4d\u0d1f\u0d3f"),
     # Either sign of a nasal in Punjabi, a lion's name; in Gujarati, a town;
     # in Telugu, the language itself; and in Tibetan, the end of a mantra.
     ("\u0a38\u0a3f\u0a70\u0a18", "\u0a38\u0a3f\u0a02\u0a18"),
@@ -348,7 +401,7 @@ def test_a_word_is_found_inside_a_sentence_without_spaces(memory, text,
     ("\u0c24\u0c46\u0c32\u0c41\u0c01\u0c17\u0c41",
      "\u0c24\u0c46\u0c32\u0c41\u0c02\u0c17\u0c41"),
     ("\u0f67\u0f71\u0f74\u0f83", "\u0f67\u0f71\u0f74\u0f7e"),
-    # The dot below in Gujarati, English, and in Kannada, of an office.
+    # The dot below in Gujarati, English, and in Kannada, the English of.
     ("\u0a85\u0a82\u0a97\u0acd\u0ab0\u0ac7\u0a9c\u0abc\u0ac0",
      "\u0a85\u0a82\u0a97\u0acd\u0ab0\u0ac7\u0a9c\u0ac0"),
     ("\u0c86\u0cab\u0cbc\u0ccd", "\u0c86\u0cab\u0ccd"),
@@ -656,8 +709,10 @@ def test_two_words_that_differ_in_their_marks_alone_are_not_one(
 def test_no_other_sign_of_these_scripts_is_taken_for_another():
     """By the names that Unicode gives them: in each script the second sign of
     a nasal is the first, or the dot below is none, as its table has it, and
-    in none beside. Every other character is itself."""
-    first = {"DEVANAGARI SIGN CANDRABINDU": "DEVANAGARI SIGN ANUSVARA",
+    in none beside, and Bengali's ng by itself is its sign. Every other
+    character is itself."""
+    first = {"BENGALI LETTER NGA": "BENGALI SIGN ANUSVARA",
+             "DEVANAGARI SIGN CANDRABINDU": "DEVANAGARI SIGN ANUSVARA",
              "GURMUKHI TIPPI": "GURMUKHI SIGN BINDI",
              "GUJARATI SIGN CANDRABINDU": "GUJARATI SIGN ANUSVARA",
              "TELUGU SIGN CANDRABINDU": "TELUGU SIGN ANUSVARA",
@@ -670,7 +725,8 @@ def test_no_other_sign_of_these_scripts_is_taken_for_another():
     for code in (code for start, end, _ in characters.MARKED
                  for code in range(start, end + 1)):
         letters = []
-        for each in unicodedata.normalize("NFKD", UNSEEN.sub("", chr(code))):
+        for each in unicodedata.normalize("NFKD", UNSEEN.sub(
+                "", chr(code))).replace("\u09ce", "\u09a4\u09cd"):
             name = unicodedata.name(each, "")
             met.add(name)
             letters.append("" if name in none else unicodedata.lookup(
@@ -705,18 +761,90 @@ def test_so_it_is_in_each_script_that_has_marks(memory, script):
 
 
 @pytest.mark.parametrize("word, other", [
-    # A birth, and food: before one of another row, and before a nasal.
+    # Hindi, before a nasal: a birth, food, and good sense, which is not
+    # consent either; at a word's end; before y, a grain and a bang, and
+    # equality; and m before s, games. A nasal that has its vowel.
     ("\u091c\u0928\u094d\u092e", "\u091c\u0902\u092e"),
     ("\u0905\u0928\u094d\u0928", "\u0905\u0902\u0928"),
-    # Good sense and consent, and a nasal that has its vowel.
+    ("\u0938\u0928\u094d\u092e\u0924\u093f", "\u0938\u0902\u092e\u0924\u093f"),
     ("\u0938\u0928\u094d\u092e\u0924\u093f",
      "\u0938\u092e\u094d\u092e\u0924\u093f"),
-    ("\u0938\u0928\u0926", "\u0938\u0902\u0926")])
-def test_the_sign_of_a_nasal_stands_for_one_of_the_same_row_alone(
-        memory, word, other):
+    ("\u0938\u0928\u094d", "\u0938\u0902"),
+    ("\u0927\u093e\u0928\u094d\u092f", "\u0927\u093e\u0902\u092f"),
+    ("\u0938\u093e\u092e\u094d\u092f", "\u0938\u093e\u0902\u092f"),
+    ("\u0917\u0947\u092e\u094d\u0938", "\u0917\u0947\u0902\u0938"),
+    ("\u0938\u0928\u0926", "\u0938\u0902\u0926"),
+    # Gujarati, equality and evening. Bengali, an aunt and a ring. Telugu,
+    # to appear and to tremble. Kannada, a gift.
+    ("\u0ab8\u0abe\u0aae\u0acd\u0aaf", "\u0ab8\u0abe\u0a82\u0aaf"),
+    ("\u0986\u09a8\u09cd\u099f\u09bf", "\u0986\u0982\u099f\u09bf"),
+    ("\u0c15\u0c28\u0c4d\u0c2a\u0c3f\u0c02\u0c1a\u0c41",
+     "\u0c15\u0c02\u0c2a\u0c3f\u0c02\u0c1a\u0c41"),
+    ("\u0c95\u0cbe\u0ca3\u0ccd\u0c95\u0cc6", "\u0c95\u0cbe\u0c82\u0c95\u0cc6"),
+    # Punjabi, them; and Tamil, a guild, which has no such sign.
+    ("\u0a09\u0a28\u0a4d\u0a39\u0a3e\u0a02", "\u0a09\u0a02\u0a39\u0a3e\u0a02"),
+    ("\u0b9a\u0b99\u0bcd\u0b95\u0bae\u0bcd", "\u0b9a\u0b82\u0b95\u0bae\u0bcd"),
+    # Malayalam: he, in either spelling, is not to him.
+    ("\u0d05\u0d35\u0d7b", "\u0d05\u0d35\u0d28\u0d4d"),
+    ("\u0d05\u0d35\u0d28\u0d4d\u200d", "\u0d05\u0d35\u0d28\u0d4d"),
+    ("\u0d06\u0d7c", "\u0d06\u0d30\u0d4d")])
+def test_a_consonant_that_is_no_sign_is_not_taken_for_one(memory, word,
+                                                          other):
     record(memory, word, other)
     for each in (word, other):
         assert _texts(memory.search_text(each)) == [each]
+
+
+def test_which_nasal_is_the_sign_of_one_and_before_what():
+    """Every nasal of every script before every consonant of it. The scripts
+    of India have their consonants in the same places of their blocks: five
+    rows of five, whose last is the nasal, y, and eight others."""
+    rows = {nasal: {*range(nasal - 4, nasal)}
+            for nasal in (0x19, 0x1E, 0x23, 0x28, 0x2E)}
+    # n before all but y and a nasal, that with a dot below among them, and m
+    # before v and h.
+    wide = {**rows, 0x28: {*range(0x15, 0x3A)} - {*rows, 0x29, 0x2F},
+            0x2E: rows[0x2E] | {0x35, 0x39}}
+    for block, signs in ((0x0900, wide),
+                         (0x0980, {0x19: {*range(0x15, 0x3A)}}),
+                         (0x0A00, {}), (0x0A80, wide), (0x0B00, rows),
+                         (0x0B80, {}), (0x0C00, rows), (0x0C80, rows),
+                         (0x0D00, rows)):
+        sign, mark = chr(block + 0x02), chr(block + 0x4D)
+        for nasal in rows:
+            for other in range(0x15, 0x3A):
+                letter, after = chr(block + nasal), chr(block + other)
+                if "" in (unicodedata.name(letter, ""),
+                          unicodedata.name(after, "")):
+                    continue
+                assert characters.plain(letter + mark + after) == (
+                    sign if other in signs.get(nasal, ()) else letter + mark
+                    ) + characters.plain(after), ascii(letter + mark + after)
+    # Sinhala has them in others.
+    rows = {nasal: {*range(nasal - 4, nasal)}
+            for nasal in (0x0D9E, 0x0DA4, 0x0DAB, 0x0DB1, 0x0DB8)}
+    rows[0x0DB1] = {*range(0x0D9A, 0x0DC7)} - {
+        *rows, 0x0D9F, 0x0DA5, 0x0DA6, 0x0DAC, 0x0DB3, 0x0DB9, 0x0DBA}
+    for nasal, before in rows.items():
+        for other in range(0x0D9A, 0x0DC7):
+            if unicodedata.name(chr(other), ""):
+                dead = f"{chr(nasal)}\u0dca"
+                assert characters.plain(dead + chr(other)) == (
+                    "\u0d82" if other in before else dead) + chr(other), \
+                    hex(other)
+
+
+def test_the_plain_form_of_a_plain_form_is_itself():
+    """Though one rule makes what another looks for: of every three of these
+    characters, and of what shows nothing among them."""
+    for held in ("\u0999\u09a4\u09cd\u09ce\u0995\u0982\u200d",
+                 "\u0d15\u0d19\u0d28\u0d4d\u0d7b\u0d7f\u0d7c\u0d31\u200d",
+                 "\u0928\u092e\u094d\u0926\u092c\u0901\u0902\u093c\u200c"):
+        for word in map("".join, product(held, repeat=5)):
+            form = characters.plain(word)
+            assert characters.plain(form) == form, ascii(word)
+            # And each of its characters has its place in the word.
+            assert len(characters._places(word)) == len(form), ascii(word)
 
 
 def test_a_word_with_marks_for_vowels_is_found_whole(memory, database):

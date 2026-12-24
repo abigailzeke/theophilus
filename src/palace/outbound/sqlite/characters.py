@@ -14,9 +14,7 @@ The first index also drops the marks inside a word, which in these scripts
 are its vowels and tones, and so takes two words that differ in them for one.
 It does so with the scripts of India and their like, which are written with
 spaces. The second index holds a word of those too, whole, as one token, in
-the one form that spellings.py gives to its two spellings. In Devanagari,
-Hindi's script, the sign of a nasal also stands for a nasal consonant that has
-lost its vowel, before a consonant of its own row.
+the one form that spellings.py gives to its two spellings.
 
 One word may be written in several forms: its letters and digits of full
 width or of half, a letter with its mark typed apart or in one, and with
@@ -98,15 +96,6 @@ MARKED = (
 # What Unicode says of a character that is not brought to its plain form.
 _LEFT = ("<fraction>", "<super>")
 
-# Devanagari's consonants stand in rows of five, of which the last is the
-# nasal: each such nasal, with the mark that takes its vowel, before one of
-# the four others of its row.
-_NASAL_OF_ROW = re.compile("|".join(
-    f"{nasal}\u094d(?=[{row}])" for nasal, row in (
-        ("\u0919", "\u0915-\u0918"), ("\u091e", "\u091a-\u091d"),
-        ("\u0923", "\u091f-\u0922"), ("\u0928", "\u0924-\u0927"),
-        ("\u092e", "\u092a-\u092d"))))
-
 # Marks are tokens here, as letters and digits are, since in Thai and its
 # like they are vowels and tones. SQLite's own choice drops them.
 TOKENIZE = ("tokenize = \"porter unicode61 remove_diacritics 2 "
@@ -162,8 +151,8 @@ def served(text: str) -> bool:
 def plain(word: str) -> str:
     """The plain form of a word: Unicode's NFKC of what it shows, but for a
     fraction and a superscript, in the one spelling of a word that has two."""
-    return _NASAL_OF_ROW.sub("\u0902", unicodedata.normalize(
-        "NFC", word.translate(_FORMS)))
+    return spellings.in_one_spelling(unicodedata.normalize(
+        "NFC", spellings.with_last_letters(word).translate(_FORMS)))
 
 
 def indexed(text: str) -> str:

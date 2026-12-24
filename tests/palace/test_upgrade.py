@@ -256,7 +256,15 @@ def test_the_statements_of_a_version_are_never_edited():
                                    "\u0926\u093f\u0928 |"),
     ("\u092e\u093e\u0901 \u095b\u0940", "\u092e\u093e\u0902 | \u091c\u0940 |"),
     ("\u0939\u093f\u0928\u094d\u0926\u0940",
-     "\u0939\u093f\u0902\u0926\u0940 |")])
+     "\u0939\u093f\u0902\u0926\u0940 |"),
+    ("boat, thanks\U0001f923 500\u20bd", "thanks | 500 |"),
+    ("\u0987\u09a8\u09cd\u09b8 \u0935\u0928\u094d\u0938 "
+     "\u09b0\u0999\u09c7\u09b0 \u09b0\u0999 \u09b8\u09ce",
+     "\u0987\u09a8\u09cd\u09b8 | \u0935\u0902\u0938 | "
+     "\u09b0\u0999\u09c7\u09b0 | \u09b0\u0982 | \u09b8\u09a4\u09cd |"),
+    ("\u0d05\u0d35\u0d28\u0d4d\u200d \u0d05\u0d35\u0d28\u0d4d "
+     "\u0d05\u0d35\u0d7b\u0d31\u0d46", "\u0d05\u0d35\u0d7b | "
+     "\u0d05\u0d35\u0d28\u0d4d | \u0d05\u0d35\u0d28\u0d4d\u0d31\u0d46 |")])
 def test_what_by_character_makes_of_a_text_has_its_number(first, text, form):
     """The index of every record that is there was filled with it, so that a
     change of it takes the next number, and the index is filled again. Until
@@ -419,7 +427,9 @@ def test_an_index_made_by_other_rules_is_made_anew(tmp_path, monkeypatch,
     before = _made_by(folder, monkeypatch, rules)
     assert before["rules"] == [rules] and now["rules"] == [NOW]
     assert all(before[index] != held for index, held in now.items())
-    assert {*now} == {"rules", *(f"{kind}_characters" for kind in schema._TEXTS)}
+    # Every such index that the schema has is one of those that are filled.
+    assert {*now} == {"rules", *(f"{kind}_characters"
+                                 for kind in schema._TEXTS)}
     database = _opened(folder)
     assert _index(database) == now
     memory = Memory(database, lambda: 4)
