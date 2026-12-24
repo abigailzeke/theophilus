@@ -638,10 +638,11 @@ def test_the_entry_point_records_the_signal_and_closes_the_log(tmp_path):
             .fetchall()
     assert [name for name, _ in kept] == [
         "starting", "memory_key_made", "conversation_key_made",
-        "usage_store.read", "conversation.bring_level", "started",
-        "stopping", "memory.close", "stopped"]
-    assert json.loads(kept[4][1]) == {"created": True, "count": 0}
-    assert json.loads(kept[6][1]) == {"signal": "SIGTERM"}
+        "usage_store.read", "files.clear_unfinished",
+        "conversation.bring_level", "started", "stopping", "memory.close",
+        "stopped"]
+    assert json.loads(kept[5][1]) == {"created": True, "count": 0}
+    assert json.loads(kept[7][1]) == {"signal": "SIGTERM"}
     assert not os.path.exists(tmp_path / "log" / "log.db-wal") or \
         os.path.getsize(tmp_path / "log" / "log.db-wal") == 0
 

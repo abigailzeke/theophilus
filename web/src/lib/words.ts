@@ -774,6 +774,10 @@ const CALLS: Record<string, Call> = {
   'conversation.save_update': plainCall('Recorded a memory update in the conversation', 'Recording a memory update in the conversation'),
   'conversation.attachment': plainCall('Read a file of the conversation', 'Reading a file of the conversation'),
   'conversation.close': plainCall('Closed the conversation', 'Closing the conversation'),
+  'files.clear_unfinished': {
+    done: (f) => [t((f.count('deleted') ?? 0) > 0 ? `Removed unfinished uploads: ${counted(f.count('deleted') ?? 0, 'file', 'files')}` : 'Found no unfinished uploads')],
+    doing: () => [t('Removing unfinished uploads')],
+  },
   'usage_store.read': plainCall('Read the latest weekly usage', 'Reading the latest weekly usage'),
   'usage_store.save': plainCall('Saved the latest weekly usage', 'Saving the latest weekly usage'),
   'user_settings.read': plainCall('Read the settings', 'Reading the settings'),

@@ -6,8 +6,7 @@ time, so that neither the memory nor the Workspace keeps them.
               then removed through the Files port, and only when the
               forgetting took, since a message may have attached it in
               between. A presented one's file is the agent's, and stays.
-  the sweep   At start, with sweep: then the temporary files of a store
-              cut off are cleared, and every file under uploads/ last
+  the sweep   At start, with sweep: then every file under uploads/ last
               changed more than KEPT_FOR ago that no attachment names is
               removed. That clears what a crash between a forgetting and
               its removal left.
@@ -45,7 +44,6 @@ def forgetting(*, memory: Memory, files: Files,
             if attachment.direction == "sent":
                 files.remove(attachment.path)
     if sweep:
-        done += files.clear_unfinished()
         for stored in files.uploads():
             if stored.changed < older_than and \
                     not _named(memory, stored.path) and \

@@ -126,7 +126,7 @@ def test_after_a_day_the_start_forgets_sweeps_and_clears(tmp_path, started):
         for kept_entry in again.log.read(
             level="debug", components=frozenset({"scheduler"}),
             limit=200).entries
-        if kept_entry.entry.name == "forgot"]) == [("forgot", {"count": 3})]
+        if kept_entry.entry.name == "forgot"]) == [("forgot", {"count": 2})]
 
 
 def test_the_files_calls_are_logged_with_no_name_and_a_refusal_as_a_warning(

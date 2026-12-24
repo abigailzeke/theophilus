@@ -6,6 +6,7 @@ a start without the memory shows the conversation, and does the rest once
 the memory is back; and a record that cannot be used refuses a message and
 a file before anything is written."""
 
+import http.client
 import json
 import os
 import shutil
@@ -353,6 +354,35 @@ def test_every_open_app_is_told_of_what_the_memorys_return_adds(
         ["message", "memory"]
     listening.close()
     assert "Nougat" in str(get(theophilus, "/api/messages")[2])
+
+
+def test_an_upload_under_way_as_the_memory_comes_back_arrives(
+        filled, begin, monkeypatch):
+    config, _ = filled
+    cut_off = config.workspace / "uploads/2026-12-03/.8.k3j2.part"
+    cut_off.write_bytes(b"half")
+    back = without_its_key(config)
+    monkeypatch.setattr(composition, "MEMORY_RETRY", 0.05)
+    theophilus = begin(config)
+    # What a stop had cut off is cleared before any file is received.
+    assert not cut_off.exists()
+    plan = MARKDOWN * (1_000_000 // len(MARKDOWN))
+    arriving = http.client.HTTPConnection(*theophilus.api.address, timeout=20)
+    arriving.putrequest("POST", "/api/files")
+    arriving.putheader("X-File-Name", "plan.md")
+    arriving.putheader("Content-Length", str(len(plan)))
+    arriving.endheaders(plan[:-10])
+    assert eventually(lambda: [path for path in uploads(config)
+                               if path.name.endswith(".part")], 60)
+    back()
+    theophilus._memory_thread.join(60)
+    assert not theophilus._memory_steps
+    arriving.send(plan[-10:])
+    answer = arriving.getresponse()
+    received = json.loads(answer.read())
+    arriving.close()
+    assert answer.status == 201, received
+    assert get(theophilus, f"/api/files/{received['id']}")[2] == plan
 
 
 @pytest.mark.parametrize("record", ["read", "shut"])

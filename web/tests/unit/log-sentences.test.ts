@@ -37,6 +37,7 @@ const LISTED: Array<[string, string]> = [
   ['theophilus', 'memory_start_failed'],
   ['theophilus', 'memory_available'],
   ['theophilus', 'conversation_behind'],
+  ['theophilus', 'files.clear_unfinished'],
   ['theophilus', 'conversation.bring_level'],
   ['theophilus', 'conversation.close'],
   ['theophilus', 'start_refused'],
@@ -201,6 +202,11 @@ describe('a sentence for every entry of the design', () => {
     expect(says('memory', 'conversation.add_messages', { reason: 'disk_full' }, 'ConversationUnavailable')).toBe('Adding a message to the conversation failed: ConversationUnavailable.')
     expect(says('theophilus', 'conversation_behind', { error: 'KeyError' }, 'KeyError')).toBe('The conversation’s record could not be brought up to date. It is tried again. Outcome: KeyError.')
     expect(says('api_server', 'conversation.read_messages', { count: 12 }, 'ok')).toBe(says('api_server', 'memory.read_messages', { count: 12 }, 'ok'))
+  })
+
+  it('says how many uploads that were cut off a start removed', () => {
+    expect(says('theophilus', 'files.clear_unfinished', { deleted: 2 }, 'ok')).toBe('Removed unfinished uploads: 2 files.')
+    expect(says('theophilus', 'files.clear_unfinished', { deleted: 0 }, 'ok')).toBe('Found no unfinished uploads.')
   })
 
   it('says a file received from the App by its type, its pixels where it is a picture, and its size, and never its name', () => {

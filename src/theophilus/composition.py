@@ -165,7 +165,9 @@ The start, in order:
    of the process; the system releases it when the process ends, a crash
    included. A second start on the same memory is refused, with a
    message that names the directory.
-4. The files a crashed run left in THEOPHILUS_RUN_DIR are removed.
+4. The files a crashed run left in THEOPHILUS_RUN_DIR are removed, and in
+   the Workspace the temporary files of the uploads that were cut off,
+   before any is received and whether or not the memory can be used.
 5. The Tool server's port is bound on the loopback address, at a port
    the system picks, and the Chat turn's provider is given its address.
 6. The orchestrator's start: the conversation record is filled from the
@@ -660,12 +662,13 @@ class Theophilus:
         # A message's files, in the Workspace, behind a proxy for each
         # caller: the API server, which stores and serves them, the
         # Scheduler, which forgets them, the Tool server, which presents
-        # the agent's, and the dashboard, which lists the newest under
-        # outputs/.
+        # the agent's, the dashboard, which lists the newest under outputs/,
+        # and the root, which clears what was cut off.
         files = WorkspaceFiles(configuration.workspace)
         self._files_of = {caller: recorder.proxy(files, caller, "files")
                           for caller in ("api_server", "scheduler",
-                                         "tool_server", "dashboard")}
+                                         "tool_server", "dashboard",
+                                         "theophilus")}
         # The file board: each file the agent presents, published by the
         # Tool server and watched by the stream of the reply it goes with.
         self.board = FileBoard()
@@ -899,6 +902,9 @@ class Theophilus:
             # holds this memory.
         if self.configuration.run_dir is not None:
             clear_run_files(str(self.configuration.run_dir))
+        # The proxy logs one that fails, and it stops nothing.
+        with contextlib.suppress(Exception):
+            self._files_of["theophilus"].clear_unfinished()
         self.tools = ToolServer(
             self._memory_of["tool_server"], permission_tool=PERMISSION_TOOL,
             permissions=recorder.permissions(self.guardrails.request),

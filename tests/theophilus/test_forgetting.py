@@ -122,11 +122,11 @@ def test_without_the_sweep_nothing_else_under_uploads_is_touched(memory,
     assert loose in files.files and files.unfinished
 
 
-def test_the_sweep_clears_what_a_store_cut_off_left(memory, files):
-    files.unfinished += ["uploads/2026-12-11/.a.part",
-                         "uploads/2026-12-12/.b.part"]
-    assert forget(memory, files, sweep=True) == 2
-    assert files.unfinished == []
+def test_the_sweep_leaves_a_store_under_way_alone(memory, files):
+    """It may come late, once the memory can be used, as files arrive."""
+    files.unfinished.append("uploads/2026-12-12/.b.part")
+    assert forget(memory, files, sweep=True) == 0
+    assert files.unfinished == ["uploads/2026-12-12/.b.part"]
 
 
 def test_the_sweep_removes_an_old_file_no_attachment_names(memory, files):
