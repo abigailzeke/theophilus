@@ -12,9 +12,23 @@ function element(html: string): HTMLElement {
 // A whole reply's tiles, together.
 const rendered = (text: string) => element(replyTiles(text, true).join(''))
 
-// The blocks each tile of a whole reply holds, by their tags.
-function tiles(text: string): string[][] {
-  return replyTiles(text, true).map((tile) => [...element(tile).children].map((block) => block.localName))
+// A block by its tag, and a paragraph that is bold from end to end, as a
+// heading is drawn, as `bold`.
+function kind(block: Element): string {
+  const [only, ...rest] = block.childNodes
+  return block.localName === 'p' && !rest.length && (only as Element | undefined)?.localName === 'strong' ? 'bold' : block.localName
+}
+
+// The blocks each tile of a reply holds, whole or as far as it is `sure`.
+function tiles(text: string, sure?: number): string[][] {
+  return replyTiles(text, sure === undefined, sure).map((tile) => [...element(tile).children].map(kind))
+}
+
+// Each item of a reply's lists as the blocks it holds, each by its kind and
+// its words, and any words that stand in no block as `bare`.
+function items(text: string): string[][] {
+  const words = (node: Node) => node.textContent!.replace(/\s+/g, ' ').trim()
+  return [...rendered(text).querySelectorAll('li')].map((item) => [...item.childNodes].filter((node) => node.nodeType === Node.ELEMENT_NODE || words(node)).map((node) => `${node instanceof Element ? kind(node) : 'bare'}: ${words(node)}`))
 }
 
 function attributes(box: HTMLElement): string[] {
@@ -109,6 +123,73 @@ describe('a reply’s Markdown', () => {
   })
 })
 
+describe('a reply’s formatting, a messenger’s', () => {
+  const HEADINGS = ['# Friday', '## Friday', '### Friday', '#### Friday', '##### Friday', '###### Friday', '## Friday ##', 'Friday\n===', 'Friday\n---']
+
+  it('draws a heading of any level, however it is written, as the same words in bold are drawn, alone, in a list and in a quotation, its own marks kept', () => {
+    const bold = replyTiles('**Friday**', true)
+    expect(bold).toEqual(['<p><strong>Friday</strong></p>\n'])
+    for (const heading of HEADINGS) expect(replyTiles(heading, true), heading).toEqual(bold)
+    expect(replyTiles('> ## Friday\n>\n> At 8:15.', true)).toEqual(replyTiles('> **Friday**\n>\n> At 8:15.', true))
+    expect(items('- ## Friday\n- Saturday')).toEqual([['bold: Friday'], ['div: Saturday']])
+    expect(replyTiles('### The `9:10` to *Siena*, at [the site](https://example.com/a)', true)).toEqual(replyTiles('**The `9:10` to *Siena*, at [the site](https://example.com/a)**', true))
+    expect(rendered('# <script>window.ran = true</script>').querySelector('script')).toBeNull()
+  })
+
+  it('draws no heading and no rule, wherever a reply holds one, nor anything that says it is one', () => {
+    const box = rendered(`${HEADINGS.join('\n\n')}\n\n---\n\n- # Friday\n\n  ***\n\n  At 8:15.\n\n> ## Friday\n>\n> ___\n>\n> At 8:15.`)
+    expect(box.querySelectorAll('h1, h2, h3, h4, h5, h6, hr, [role], [aria-level]').length).toBe(0)
+  })
+
+  it('draws a rule in a list or a quotation as nothing, what stands either side of it as two paragraphs', () => {
+    expect(replyTiles('> Open daily.\n>\n> ---\n>\n> From 8:15.', true)).toEqual(replyTiles('> Open daily.\n>\n> From 8:15.', true))
+    expect(replyTiles('- Open daily.\n\n  ---\n\n  From 8:15.', true)).toEqual(replyTiles('- Open daily.\n\n  From 8:15.', true))
+  })
+
+  it('keeps apart what a rule stands between in a list written with no blank line: under an item’s words, between two items, and as an item’s only content', () => {
+    const apart = [['div: Open daily.', 'div: From 8:15.']]
+    for (const rule of ['***', '___', '***\n  ***']) expect(items(`- Open daily.\n  ${rule}\n  From 8:15.`), rule).toEqual(apart)
+    expect(items('1. Open daily.\n   ***\n   From 8:15.')).toEqual(apart)
+    expect(items('> - Open daily.\n>   ***\n>   From 8:15.')).toEqual(apart)
+    expect(items('- Open daily.\n  ***\n- From 8:15.')).toEqual([['div: Open daily.'], ['div: From 8:15.']])
+    expect(items('- Open daily.\n- ***\n- From 8:15.')).toEqual([['div: Open daily.'], [], ['div: From 8:15.']])
+    expect(items('- ***\n  From 8:15.')).toEqual([['div: From 8:15.']])
+    expect(items('- ***')).toEqual([[]])
+    expect(tiles('- Open daily.\n***\n- From 8:15.')).toEqual([['ul'], ['ul']])
+  })
+
+  it('draws each block of an item as an element, its words in a box where no blank line stands between the items, and as a paragraph where one does', () => {
+    expect(items('- One\n\n- Two')).toEqual([['p: One'], ['p: Two']])
+    expect(items('- Bring:\n  1. Water\n- Said:\n  > Open daily.\n- Run:\n  ```\n  make\n  ```\n  twice.')).toEqual([
+      ['div: Bring:', 'ol: Water'],
+      ['div: Water'],
+      ['div: Said:', 'blockquote: Open daily.'],
+      ['div: Run:', 'pre: make', 'div: twice.'],
+    ])
+  })
+
+  it('draws every other mark as a document does: bold, italics, strikethrough, code, lists, quotations, links and line breaks', () => {
+    const text = [
+      'The **Duomo**, *early*, ~~at 9:30~~ at `8:15`,  \nand [the site](https://example.com/a).',
+      '- One\n\n- Two\n\n  1. Two and a half\n\n  2. Nearly three',
+      '3. Three\n\n4. Four',
+      '> Open daily.\n>\n> > From 8:15.',
+      '```sh\nmake test\n```',
+      '    make\n',
+    ].join('\n\n')
+    const box = rendered(text)
+    expect(box.innerHTML).toBe(drawn(text).innerHTML)
+    for (const mark of ['strong', 'em', 's', 'p > code', 'br', 'a', 'ul > li > ol', 'ol[start="3"]', 'blockquote > blockquote', 'pre > code']) expect(box.querySelector(mark), mark).not.toBeNull()
+  })
+
+  it('leaves a document its headings, each at its level, its rules, and its items’ words bare', () => {
+    const text = '# Plan\n\n## Friday\n\n---\n\n###### Notes'
+    expect([...drawn(text).children].map(kind)).toEqual(['h1', 'h2', 'hr', 'h6'])
+    expect([...rendered(text).children].map(kind)).toEqual(['bold', 'bold', 'bold'])
+    expect(drawn('- One\n- Two').querySelector('li > *')).toBeNull()
+  })
+})
+
 describe('a reply cut into tiles', () => {
   it('draws a paragraph as one tile', () => {
     expect(tiles('Yes, from 8:15.')).toEqual([['p']])
@@ -143,10 +224,10 @@ describe('a reply cut into tiles', () => {
   })
 
   it('begins a tile with a heading, which keeps the block after it, a heading too, and joins the tile before at the reply’s end', () => {
-    expect(tiles('Here is the plan.\n\n## Friday\n\nThe Baptistery at 8:15.\n\nThen the Duomo.')).toEqual([['p'], ['h2', 'p'], ['p']])
-    expect(tiles('## Friday\n\n- The Baptistery\n- The Duomo')).toEqual([['h2', 'ul']])
-    expect(tiles('Two days.\n\n# Friday\n\n## Morning\n\nThe Baptistery.')).toEqual([['p'], ['h1', 'h2', 'p']])
-    expect(tiles('The Baptistery.\n\n## More to follow')).toEqual([['p', 'h2']])
+    expect(tiles('Here is the plan.\n\n## Friday\n\nThe Baptistery at 8:15.\n\nThen the Duomo.')).toEqual([['p'], ['bold', 'p'], ['p']])
+    expect(tiles('## Friday\n\n- The Baptistery\n- The Duomo')).toEqual([['bold', 'ul']])
+    expect(tiles('Two days.\n\n# Friday\n\n## Morning\n\nThe Baptistery.')).toEqual([['p'], ['bold', 'bold', 'p']])
+    expect(tiles('The Baptistery.\n\n## More to follow')).toEqual([['p', 'bold']])
   })
 
   it('cuts at a rule, which is not drawn, and opens a reply that opens with one with its next block', () => {
@@ -155,14 +236,36 @@ describe('a reply cut into tiles', () => {
     expect(tiles('***')).toEqual([])
   })
 
+  it('draws no tile for a link’s definition, wherever the reply holds one, and the link it defines as a link', () => {
+    const at = '[1]: https://example.com/a'
+    expect(tiles(`See [the site][1].\n\n---\n\n${at}`)).toEqual([['p']])
+    expect(tiles(`${at}\n\nSee [the site][1].`)).toEqual([['p']])
+    expect(tiles(`See [the site][1].\n\n${at}\n[2]: https://example.com/b\n\nIt opens at 8:15.`)).toEqual([['p'], ['p']])
+    expect(tiles(`---\n\n${at}\n\n---\n\n- [The site][1]`)).toEqual([['ul']])
+    expect(tiles(`## Friday\n\n${at}\n\nSee [the site][1].`)).toEqual([['bold', 'p']])
+    expect(tiles(`See [the site][1].\n\n## More to follow\n\n${at}`)).toEqual([['p', 'bold']])
+    expect(rendered(`See [the site][1].\n\n---\n\n${at}`).querySelector('a')?.getAttribute('href')).toBe('https://example.com/a')
+  })
+
+  it('draws a reply of link definitions alone as it was written, its addresses links, and never as an empty tile', () => {
+    for (const text of ['[1]: https://example.com/a', '[1]: https://example.com/a\n[2]: <https://example.com/b>\n', '---\n\n[1]: https://example.com/a']) {
+      expect(replyTiles(text, true).length, text).toBe(1)
+      expect(rendered(text).textContent, text).toContain('[1]: https://example.com/a')
+    }
+    const both = rendered('[1]: https://example.com/a\n\n[2]: <https://example.com/b> "<b>The</b> site"')
+    expect([...both.children].map((line) => `${kind(line)}: ${line.textContent}`)).toEqual(['p: [1]: https://example.com/a', 'p: [2]: https://example.com/b "<b>The</b> site"'])
+    expect([...both.querySelectorAll('a')].map((link) => [link.getAttribute('href'), link.getAttribute('rel')])).toEqual([['https://example.com/a', 'noopener noreferrer'], ['https://example.com/b', 'noopener noreferrer']])
+    expect(tiles('[1]: https://example.com/a\n', 0)).toEqual([])
+  })
+
   it('draws a heading at the reply’s end, after a rule, as a tile of its own, the rule’s cut kept', () => {
-    expect(tiles('Friday is booked.\n\n---\n\n## Saturday')).toEqual([['p'], ['h2']])
-    expect(tiles('Friday is booked.\n\n---\n\nSaturday is not.\n\n## Sunday')).toEqual([['p'], ['p', 'h2']])
+    expect(tiles('Friday is booked.\n\n---\n\n## Saturday')).toEqual([['p'], ['bold']])
+    expect(tiles('Friday is booked.\n\n---\n\nSaturday is not.\n\n## Sunday')).toEqual([['p'], ['p', 'bold']])
   })
 
   it('loses and reorders nothing but its rules: the tiles together hold every other block of the reply, in order', () => {
     const text = '## Five days\n\nA plan:\n\n1. One\n\n```\ncode\n```\n\n| a |\n|---|\n| 1 |\n\n> said\n\n---\n\nThe end, at [the site](https://example.com).'
-    expect(tiles(text).flat()).toEqual(['h2', 'p', 'ol', 'pre', 'div', 'blockquote', 'p'])
+    expect(tiles(text).flat()).toEqual(['bold', 'p', 'ol', 'pre', 'div', 'blockquote', 'p'])
     expect(rendered(text).textContent?.replace(/\s+/g, ' ').trim()).toBe('Five days A plan: One code a 1 said The end, at the site (example.com).')
   })
 })
@@ -182,13 +285,17 @@ describe('a reply cut as it arrives', () => {
   }
 
   it('draws a heading the stream has made sure before its block as the start of the tile its block joins, so that it moves to no other tile', () => {
-    const tags = (text: string, sure: number) => replyTiles(text, false, sure).map((tile) => [...element(tile).children].map((block) => block.localName))
     const released = 'Here is the plan.\n\n## Friday'
-    expect(tags(released, released.length)).toEqual([['p'], ['h2']])
-    expect(tags(`${released}\n\nThe Baptistery at 8:15.\n\n`, released.length)).toEqual([['p'], ['h2', 'p']])
+    expect(tiles(released, released.length)).toEqual([['p'], ['bold']])
+    expect(tiles(`${released}\n\nThe Baptistery at 8:15.\n\n`, released.length)).toEqual([['p'], ['bold', 'p']])
   })
 
-  it('takes away no tile it has drawn while a table, an ordered list or a fence arrives', () => {
+  it('takes away no tile it has drawn while a table, an ordered list, a fence or a link’s definition arrives', () => {
+    const defined = '\n\n[1]: https://example.com/a'
+    for (const text of [`See [the site][1].\n\n---${defined}`, `See [the site][1].${defined}\n\nIt opens at 8:15.`, `## Friday${defined}\n\nSee [the site][1].`, `See [the site][1].\n\n## Friday${defined}`]) {
+      expect(never(text), text).toEqual([])
+      expect(replyTiles(text, true).length, text).toBeGreaterThanOrEqual(replyTiles(text).length)
+    }
     expect({
       table: never('Fares:\n\n| Train | Fare |\n|:--|--:|\n| 9:10 | 9.90 |'),
       list: never('Plan:\n\n1. Duomo\n2. Uffizi'),

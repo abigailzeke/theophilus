@@ -133,6 +133,78 @@ export function repliesLook() {
   return problems
 }
 
+// A reply's formatting, a messenger's:
+// - no reply holds a heading or a rule; each heading a reply was written
+//   with, its words given in `headings`, is a line of its own in the
+//   reply's bold, in every other respect as the words of its paragraphs
+//   are, and 8 from the block after it, as any two blocks of a tile stand;
+// - a link has the weight of the words it stands in, bold or not;
+// - a quotation has A's bar and A's grey, its words upright and at the
+//   tile's weight, but for the italics it was written with;
+// - an item's words stand in a block; two blocks of an item stand 4 apart,
+//   as two items do, and two of a quotation 8, whether or not a rule was
+//   written between them;
+// - two tiles stand 4 apart, whether a rule or a paragraph cut them.
+// The replies read hold a link in bold and one that is not, and an item and
+// a quotation of two paragraphs each, the quotation's with italics and
+// with a quotation inside it.
+export function formattingLook(headings) {
+  const { colour, themed } = window.e2e
+  const step = parseFloat(themed('width', '--spacing'))
+  const problems = []
+  const near = (what, found, wanted) => {
+    if (Math.abs(found - wanted) > 0.5) problems.push(`${what}: ${found.toFixed(2)}, where A gives ${wanted}`)
+  }
+  const want = (what, found, wanted) => {
+    if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${what}: ${JSON.stringify(found)}, where A gives ${JSON.stringify(wanted)}`)
+  }
+  const apart = (above, below) => below.getBoundingClientRect().top - above.getBoundingClientRect().bottom
+  const face = (element) => {
+    const style = getComputedStyle(element)
+    return JSON.stringify([style.fontFamily, style.fontSize, style.lineHeight, style.letterSpacing, style.fontStyle, style.color])
+  }
+  const replies = [...document.querySelectorAll('[data-testid=reply-text]')]
+  for (const each of replies.flatMap((reply) => [...reply.querySelectorAll('h1, h2, h3, h4, h5, h6, hr')])) problems.push(`a ${each.localName} in a reply: "${each.textContent.trim()}"`)
+  for (const words of headings) {
+    const line = replies.flatMap((reply) => [...reply.querySelectorAll('p')]).find((each) => each.textContent.trim() === words)
+    const bold = line?.querySelector('strong')
+    const reply = line?.closest('[data-testid=reply-text]')
+    const plain = reply && [...reply.querySelectorAll('p')].find((each) => !each.querySelector('strong') && !each.closest('blockquote'))
+    const other = reply?.querySelector('li strong')
+    if (!bold || bold.textContent.trim() !== words || !plain || !other) {
+      problems.push(`"${words}" is no line in bold, or its reply has no plain paragraph and no other bold to hold it to`)
+      continue
+    }
+    if (face(bold) !== face(plain)) problems.push(`"${words}" in ${face(bold)}, where the words round it are in ${face(plain)}`)
+    const [weight, wanted, normal] = [bold, other, plain].map((each) => getComputedStyle(each).fontWeight)
+    if (weight !== wanted || weight === normal) problems.push(`"${words}" in the weight ${weight}, where the reply's bold is ${wanted} and its words ${normal}`)
+    if (line.nextElementSibling) near(`"${words}", the room under it`, apart(line, line.nextElementSibling), 2 * step)
+    if (line.previousElementSibling) near(`"${words}", the room above it`, apart(line.previousElementSibling, line), 2 * step)
+  }
+  const found = (selector) => replies.flatMap((reply) => [...reply.querySelectorAll(selector)])
+  const said = (element) => `"${element.textContent.trim().slice(0, 30)}"`
+  for (const held of ['strong a', 'p > a', 'blockquote > p + p', 'blockquote em', 'blockquote blockquote', 'li > p + p']) if (!found(held).length) problems.push(`no reply holds ${held}`)
+  for (const link of found('a')) want(`the link ${said(link)}, its weight`, getComputedStyle(link).fontWeight, getComputedStyle(link.parentElement).fontWeight)
+  for (const quote of found('blockquote')) {
+    const style = getComputedStyle(quote)
+    const tile = getComputedStyle(quote.closest('[data-testid=reply-tile]'))
+    want(`the quotation ${said(quote)}, its bar`, `${style.borderLeftWidth} ${style.borderLeftStyle} ${style.borderLeftColor}`, `${step}px solid ${colour('border')}`)
+    want(`the quotation ${said(quote)}, its words`, [style.color, style.fontStyle, style.fontWeight], [colour('muted-foreground'), 'normal', tile.fontWeight])
+  }
+  for (const words of found('blockquote em')) want(`the italics ${said(words)} of a quotation`, [words, words.parentElement].map((each) => getComputedStyle(each).fontStyle), ['italic', 'normal'])
+  for (const item of found('li')) {
+    const bare = [...item.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+    if (bare.length) problems.push(`the item ${said(item)} holds words that stand in no block`)
+  }
+  const rooms = (holders, room) => {
+    for (const each of holders) [...each.children].slice(1).forEach((below, index) => near(`the room above ${said(below)} in a ${each.dataset.testid ?? each.localName}`, apart(each.children[index], below), room))
+  }
+  rooms(replies, step)
+  rooms(found('ul, ol, li'), step)
+  rooms(found('blockquote'), 2 * step)
+  return problems
+}
+
 // The day's headings and the times, as A draws them: a heading centred in
 // the App's small grey words, its day in the text's colour and weight; a
 // time in the small grey words, its figures of one width.

@@ -128,6 +128,17 @@ describe('a reply of several tiles', () => {
     app.unmount()
     expect({ opened, closed }).toEqual({ opened: true, closed: true })
   })
+
+  it('draws a reply of a link’s definition alone in one tile that holds its words', async () => {
+    const { fake, root, app } = await conversation()
+    fake.store.state.pending = [pending('answered', '[1]: https://example.com/a')]
+    await nextTick()
+    const reply = [...root.querySelectorAll('[data-testid=agent-message]')].at(-1)!
+    const drawn = [...reply.querySelectorAll('[data-testid=reply-tile]')].map((tile) => tile.textContent?.trim())
+    app.unmount()
+    fake.store.state.pending = []
+    expect(drawn).toEqual(['[1]: https://example.com/a'])
+  })
 })
 
 describe('a reply, in every state', () => {

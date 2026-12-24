@@ -1,15 +1,18 @@
 """The self-description: the text of what the agent can do in this version,
-which ships with the package and opens every session's context, ahead of
-the memory's parts, in the Chat turn and in First words alike. It is short,
-in the second person, and says only what the code does: each of its claims
-is held here to the part of the code that makes it true, so that a claim
-the code stops making true fails a test."""
+and of how it writes, which ships with the package and opens every
+session's context, ahead of the memory's parts, in the Chat turn and in
+First words alike, whatever the provider. It is short, in the second
+person, and says only what the code does: each of its claims is held here
+to the part of the code that makes it true, so that a claim the code stops
+making true fails a test."""
 
+import inspect
+import pkgutil
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from functools import partial
-from importlib import resources
+from importlib import import_module, resources
 from pathlib import Path
 
 import pytest
@@ -20,8 +23,10 @@ from fakes import FakeMemory, FakeProvider, FakeSecretStore
 from test_claude_code import LATER, FakeRunner, recorded
 from test_composition import placed
 from theophilus import ports
+from theophilus.adapters import outbound
 from theophilus.adapters.inbound.api_server import ROUTES
 from theophilus.adapters.outbound.claude_code import (
+    CONTEXT_FLAG,
     TOOLS,
     ClaudeCodeProvider,
 )
@@ -49,6 +54,8 @@ REPLY = Reply("Good evening, Ana Lima. I am Lark.", 9000, 200000)
 
 DESCRIPTION = self_description()
 HEADING = "# What you can do in this version of Theophilus"
+# Its two paragraphs: what the agent can do, and how it writes.
+CAN, WRITES = DESCRIPTION.split("\n\n")[1:]
 
 CONTEXT = SessionContext((
     ContextPart("agent", "stable", "# The profile of Lark\n\nLark is calm."),
@@ -64,22 +71,23 @@ def test_it_ships_with_the_package_beside_the_use_cases():
     assert DESCRIPTION == shipped.read_text(encoding="utf-8").rstrip("\n")
 
 
-def test_it_is_under_157_words():
-    assert len(DESCRIPTION.split()) < 157
+def test_its_two_paragraphs_are_under_157_words_and_47():
+    assert len(f"{HEADING}\n\n{CAN}".split()) < 157
+    assert len(WRITES.split()) < 47
 
 
 def test_it_opens_with_a_heading_of_its_own_as_the_memorys_parts_do():
-    heading, blank, *body = DESCRIPTION.split("\n")
-    assert heading == HEADING
-    assert blank == "" and body and all(line for line in body)
+    assert DESCRIPTION == f"{HEADING}\n\n{CAN}\n\n{WRITES}"
+    assert "\n" not in CAN and "\n" not in WRITES
 
 
 def test_it_is_in_the_second_person_and_plain():
-    body = DESCRIPTION.split("\n\n", 1)[1]
-    assert body.startswith("You are the agent")
-    assert re.search(r"\bYou can\b", body)
-    assert not re.search(r"\b(I|we|our|my)\b", body)
-    assert "*" not in body and "`" not in body and "\n" not in body
+    assert CAN.startswith("You are the agent")
+    assert re.search(r"\bYou can\b", CAN)
+    assert WRITES.startswith("You are writing")
+    for paragraph in (CAN, WRITES):
+        assert not re.search(r"\b(I|we|our|my)\b", paragraph)
+        assert "*" not in paragraph and "`" not in paragraph
 
 
 def test_the_chat_turn_and_first_words_read_one_text():
@@ -258,8 +266,8 @@ def test_the_folder_it_says_to_write_under_is_the_one_a_write_is_allowed_in(
         started.guardrails.unasked
 
 
-def test_it_says_seven_sentences_each_held_by_a_test_here():
-    said = re.split(r"(?<=\.)\s+", DESCRIPTION.split("\n\n", 1)[1])
+def test_it_says_seven_sentences_of_what_the_agent_can_do_each_held_here():
+    said = re.split(r"(?<=\.)\s+", CAN)
     openings = ("You are the agent of Theophilus, version 1",
                 "Every message is kept.", "What the memory holds is below",
                 "It is updated when a day starts",
@@ -282,8 +290,8 @@ def test_it_names_the_workspace_as_theophilus_folder_and_never_the_users(
     assert workspace.is_dir()
 
 
-def test_its_last_sentence_is_of_what_theophilus_gives_no_way_to_do():
-    last = re.split(r"(?<=\.)\s+", DESCRIPTION)[-1]
+def test_it_ends_what_the_agent_can_do_with_what_there_is_no_way_to_do():
+    last = re.split(r"(?<=\.)\s+", CAN)[-1]
     assert last.startswith("Theophilus gives no way yet to ")
     assert "You cannot" not in DESCRIPTION
 
@@ -307,3 +315,68 @@ def test_every_message_is_kept_as_the_chat_turn_records_them():
     assert [(message.sender, message.text) for message in memory.messages] \
         == [("user", "Good evening."), ("agent", REPLY.text)]
     assert all(isinstance(message, Message) for message in memory.messages)
+
+
+# How the agent writes: as in a messenger, and the same for every provider.
+
+
+def test_it_tells_the_agent_to_write_as_in_a_messenger_to_one_person():
+    assert re.split(r"(?<=\.)\s+", WRITES) == [
+        "You are writing in a messenger, to one person.",
+        "Write short messages, with no headings and no tables.",
+        "If the work needs headings, a table or length, put it in a file.",
+        "For formatting, use only bold, italics, strikethrough, lists, "
+        "quotes, code and links, in Markdown."]
+
+
+def test_how_the_agent_writes_names_no_product():
+    # A product's name holds a capital, wherever it stands. The words here
+    # that hold one are the first of each sentence, each named, and the one
+    # format the App reads a reply's marks in.
+    assert re.findall(r"\w*[A-Z]\w*", WRITES) == [
+        "You", "Write", "If", "For", "Markdown"]
+
+
+def given_to_claude_code(use_case):
+    """The instructions Claude Code is given by the run a use case makes of
+    it: all that is appended to its system prompt."""
+    runner = FakeRunner(recorded("message-resume-not-found"),
+                        recorded("message-slash-unmatched"))
+    use_case(ClaudeCodeProvider(runner, workspace="/workspace"))
+    [given] = [arg.removeprefix(CONTEXT_FLAG)
+               for arg in runner.starts[-1][0] if arg.startswith(CONTEXT_FLAG)]
+    return given
+
+
+# Each provider's adapter, by its name, and what reads the instructions its
+# provider is given.
+PROVIDERS = {"ClaudeCodeProvider": given_to_claude_code}
+
+# The two use cases that have the agent write to the user, each given a
+# provider alone.
+USE_CASES = {
+    "chat_turn": lambda provider: turn(
+        FakeMemory(context=CONTEXT), provider)("Good evening.", "m-1"),
+    "first_words": lambda provider: first_words_module.first_words(
+        memory=FakeMemory(context=CONTEXT), provider=provider,
+        names=lambda: LARK_AND_ANA, new_session=lambda: "new-1",
+        clock=lambda: AT)}
+
+
+def test_every_provider_that_ships_is_held_to_how_the_agent_writes():
+    modules = [import_module(f"{outbound.__name__}.{found.name}")
+               for found in pkgutil.iter_modules(outbound.__path__)]
+    assert {name for module in modules
+            for name, held in inspect.getmembers(module, inspect.isclass)
+            if held.__module__ == module.__name__
+            and hasattr(held, "submit")} == set(PROVIDERS)
+
+
+@pytest.mark.parametrize("use_case", USE_CASES)
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_provider_is_given_how_the_agent_writes_after_what_it_can_do(
+        provider, use_case):
+    given = PROVIDERS[provider](USE_CASES[use_case])
+    assert given == (f"{HEADING}\n\n{CAN}\n\n{WRITES}\n\n"
+                     "# The profile of Lark\n\nLark is calm.\n\n"
+                     "# Recent messages\n\nNone yet.")

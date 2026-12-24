@@ -455,11 +455,12 @@
   }
 }
 
-/* A reply's Markdown in A's colours, through the typography plugin's own
-   variables: its words, headings, links, bold and code in the tile's own
-   colour, whether his tile or an earlier session's pale one; its list's
-   marks and its quotation in A's grey; its wells sunken; its rules and its
-   table's lines in A's edges. */
+/* A reply's Markdown in A's colours, and a document's, through the
+   typography plugin's own variables: its words, links, bold and code in the
+   tile's own colour, whether his tile or an earlier session's pale one, and
+   a document's headings with them; its list's marks and its quotation in
+   A's grey; its wells sunken; its table's lines and a document's rules in
+   A's edges. */
 @utility prose-tile {
   --tw-prose-body: currentcolor;
   --tw-prose-headings: currentcolor;

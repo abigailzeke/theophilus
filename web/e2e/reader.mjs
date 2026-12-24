@@ -12,7 +12,7 @@
 //    a fourth view of the frame, with the way back in the top and, once
 //    the file's bytes are read, the share control at the row's end. On the
 //    stub alone, its bytes held, the reader says that they are arriving.
-//    It draws them when they come, read once. The Markdown is drawn whole by the replies' renderer, its
+//    It draws them when they come, read once. The Markdown is drawn whole by the documents' own renderer, its
 //    headings, list, table, code and quotation in the theme's look; a
 //    relative link is its words, a link to a heading takes the reader to
 //    it, a relative picture is its alternative text, and a remote picture,
