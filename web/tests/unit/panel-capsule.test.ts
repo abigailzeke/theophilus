@@ -41,7 +41,7 @@ function startOf(element: HTMLElement): string {
   const part = (selector: string) => element.querySelector<HTMLElement>(selector)
   const mark = part('[data-testid=panel-mark]')?.dataset.mark
   const corner = part('[data-testid=capsule-corner]') ? `, ${mark}` : ''
-  const [monogram, picture, ring] = ['[data-slot=monogram]', '[data-testid=panel-picture]', '[data-slot=progress]'].map(part)
+  const [monogram, picture, ring] = ['[data-slot=monogram]', '[data-slot=picture]', '[data-slot=progress]'].map(part)
   if (monogram) return `monogram ${monogram.textContent!.trim()}${corner}`
   if (picture) return `picture ${picture.querySelector('img')?.getAttribute('src') ?? 'lost'}${corner}`
   return ring ? `ring ${ring.getAttribute('aria-valuenow')}` : `mark ${mark}`

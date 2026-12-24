@@ -138,7 +138,7 @@ describe('the code every panel is drawn from', () => {
 
   it('is found by what it imports: the four it all comes from, what takes from them or draws a panel, and the components those draw with', () => {
     const found = drawnFrom(SRC).map(([file]) => file)
-    expect(found).toEqual(expect.arrayContaining([...ROOTS, ...DRAWN_AS, ...['DashboardBlock', 'PanelTile', 'TileLead', 'PanelCapsule', 'PanelPicture', 'PanelMark'].map((name) => `src/components/${name}.vue`), ...['block', 'monogram', 'skeleton'].flatMap((part) => filesOf(`src/components/ui/${part}`))]))
+    expect(found).toEqual(expect.arrayContaining([...ROOTS, ...DRAWN_AS, ...['DashboardBlock', 'PanelTile', 'TileLead', 'PanelCapsule', 'PanelMark'].map((name) => `src/components/${name}.vue`), ...['block', 'monogram', 'picture', 'skeleton'].flatMap((part) => filesOf(`src/components/ui/${part}`))]))
     expect(found).not.toContain('src/lib/words.ts')
   })
 

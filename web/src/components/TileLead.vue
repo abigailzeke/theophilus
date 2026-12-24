@@ -26,12 +26,12 @@
 // ground's colour, as does why a panel holds nothing.
 import { computed } from 'vue'
 import { Monogram } from '@/components/ui/monogram'
+import { Picture } from '@/components/ui/picture'
 import { Progress } from '@/components/ui/progress'
 import { timed, within, type Glance, type Ground, type Lead } from '../lib/glance'
 import type { MomentParts } from '../lib/moments'
 import { W } from '../lib/words'
 import PanelMark from './PanelMark.vue'
-import PanelPicture from './PanelPicture.vue'
 
 const props = defineProps<{ glance: Glance; size: 'small' | 'wide' | 'tall'; read: Date | null }>()
 
@@ -90,11 +90,11 @@ const under = (time: MomentParts | null) => [time && beside(time), props.glance.
 
   <template v-else-if="lead.kind === 'item' && lead.by === 'picture' && lead.picture">
     <div data-testid="tile-lead" :class="wide ? 'mt-auto pt-3' : 'mt-2 flex flex-1 flex-col'">
-      <PanelPicture v-if="!wide" :picture="lead.picture" :read="read" class="min-h-15 w-full flex-1 rounded-md" />
+      <Picture v-if="!wide" marks-lost :src="lead.picture" :of="read" class="min-h-15 w-full flex-1 rounded-md" />
       <p :class="['line-clamp-2 font-medium wrap-anywhere', inks.words, wide ? 'text-base leading-5 font-semibold' : 'mt-2 text-sm']"><bdi>{{ lead.title }}</bdi></p>
       <p v-if="wide && lead.time" :class="['mt-1 text-xs tabular-nums', inks.small]">{{ beside(lead.time) }}</p>
     </div>
-    <PanelPicture v-if="wide" :picture="lead.picture" :read="read" class="absolute inset-y-0 right-0 w-1/2" />
+    <Picture v-if="wide" marks-lost :src="lead.picture" :of="read" class="absolute inset-y-0 right-0 w-1/2" />
   </template>
 
   <div v-else-if="lead.kind === 'item'" data-testid="tile-lead" class="mt-auto pt-3">

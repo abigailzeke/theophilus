@@ -32,6 +32,7 @@ import { ChevronUpIcon, TriangleAlertIcon } from '@lucide/vue'
 import { computed, useId } from 'vue'
 import { BlockText } from '@/components/ui/block'
 import { Monogram } from '@/components/ui/monogram'
+import { Picture } from '@/components/ui/picture'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { drawnBlocks, type HeldPanel } from '../lib/dashboard'
@@ -40,7 +41,6 @@ import { usePanelGlance } from '../lib/panel-glance'
 import { W, isolated } from '../lib/words'
 import DashboardBlock from './DashboardBlock.vue'
 import PanelMark from './PanelMark.vue'
-import PanelPicture from './PanelPicture.vue'
 
 const props = defineProps<{ panel: HeldPanel; now: Date; agent: string; open?: boolean }>()
 const emit = defineEmits<{ toggle: [] }>()
@@ -102,7 +102,7 @@ const blocks = computed(() => drawnBlocks(props.panel))
     >
       <span v-if="!open && !isFirstRead && (says.who || says.picture)" class="relative size-9 shrink-0">
         <Monogram v-if="says.who" :name="says.who" class="size-full bg-background" />
-        <PanelPicture v-else-if="says.picture" :picture="says.picture" :read="panel.at" class="size-full rounded-full" />
+        <Picture v-else-if="says.picture" marks-lost :src="says.picture" :of="panel.at" class="size-full rounded-full" />
         <span v-if="says.isMarked" data-testid="capsule-corner" class="absolute -right-1.5 -bottom-1 grid size-4.5 place-items-center rounded-full bg-popover text-primary-text"><PanelMark :mark="glance.mark" class="size-3" /></span>
       </span>
       <span v-else-if="!open && !isFirstRead && says.share" class="grid size-9 shrink-0 place-items-center"><Progress :model-value="says.share.filled" :label="says.share.label" class="size-7" /></span>

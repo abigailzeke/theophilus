@@ -85,7 +85,7 @@ describe('a block of an opened panel', () => {
     expect(second.querySelector('img, [aria-hidden]')).toBeNull()
     picture.dispatchEvent(new Event('error'))
     await nextTick()
-    expect([first.querySelector('img'), first.querySelector('[data-slot=block-picture]') === place]).toEqual([null, true])
+    expect([first.querySelector('img'), first.querySelector('[data-slot=picture]') === place]).toEqual([null, true])
   })
 
   it('isolates a stranger’s detail from the time beside it, so that a mark of direction in it turns none of the App’s own', async () => {
@@ -97,7 +97,7 @@ describe('a block of an opened panel', () => {
     const read = () => panelsOf({ panels: [{ id: 'one', title: 'One', shown: true, blocks: [{ kind: 'list', items: [{ title: 'map.png', time: here(23, 8, 10), picture: 'map.png' }, { title: 'plan.png', picture: 'plan.png' }] }] }] })![0].blocks[0]
     const [block, now] = [ref(read()), ref(NOW)]
     made = await mount(() => h(DashboardBlock, { block: block.value, now: now.value, agent: 'Lark' }))
-    const pictures = () => [...made!.root.querySelectorAll('[data-slot=block-picture]')].map((place) => place.querySelector('img'))
+    const pictures = () => [...made!.root.querySelectorAll('[data-slot=picture]')].map((place) => place.querySelector('img'))
     const [first, second] = pictures()
     first!.dispatchEvent(new Event('error'))
     now.value = new Date(2026, 11, 23, 12, 1)
@@ -162,12 +162,12 @@ describe('a block of an opened panel', () => {
     await drawn(questions({ asks: 'review', file: 'trips/map.png', file_name: 'map.png', picture: 'trips/map.png', changed: here(23, 9) }, { asks: 'comment', file: 'list.md', file_name: 'list.md' }))
     const parts = (row: Element) => [...row.querySelector('[data-slot=item-link]')!.children].map((part) => (part as HTMLElement).dataset.slot)
     const [first, second] = [...made!.root.querySelectorAll('li')]
-    expect([parts(first), parts(second)]).toEqual([['block-asks', 'item-content', 'block-picture', 'block-room'], ['block-asks', 'item-content', 'block-room']])
+    expect([parts(first), parts(second)]).toEqual([['block-asks', 'item-content', 'picture', 'block-room'], ['block-asks', 'item-content', 'block-room']])
     const picture = first.querySelector('img')!
     expect([picture.getAttribute('src'), picture.getAttribute('alt'), picture.parentElement!.getAttribute('aria-hidden')]).toEqual([`/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(here(23, 9))}`, '', 'true'])
     picture.dispatchEvent(new Event('error'))
     await nextTick()
-    expect([first.querySelector('img'), parts(first)[2]]).toEqual([null, 'block-picture'])
+    expect([first.querySelector('img'), parts(first)[2]]).toEqual([null, 'picture'])
   })
 
   it('keeps each question’s row its own as another is settled, and tries a lost picture again when they are read again and not as time passes', async () => {

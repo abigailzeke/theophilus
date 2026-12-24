@@ -48,7 +48,7 @@ function rowsLook(root) {
     const said = (what) => problems.push(`row ${at + 1}: ${what}`)
     const box = row.getBoundingClientRect()
     if (box.height < 43.5) said(`${box.height} tall`)
-    const [mark, content, picture, room] = ['block-asks', 'item-content', 'block-picture', 'block-room'].map((slot) => row.querySelector(`[data-slot=${slot}]`))
+    const [mark, content, picture, room] = ['block-asks', 'item-content', 'picture', 'block-room'].map((slot) => row.querySelector(`[data-slot=${slot}]`))
     const [marked, words] = [mark.getBoundingClientRect(), content.getBoundingClientRect()]
     if (!near(marked.left, box.left + 16) || !near(marked.top, box.top + 12) || !near(marked.width, 20) || !near(marked.height, 20) || getComputedStyle(mark).color !== colour('muted-foreground')) said(`its mark ${marked.width} by ${marked.height} from ${marked.left - box.left}, ${marked.top - box.top} in ${getComputedStyle(mark).color}`)
     if (!near(words.left, marked.right + 12) || !near(words.top, box.top + 12)) said(`its words from ${words.left - marked.right} after its mark, ${words.top - box.top} down`)

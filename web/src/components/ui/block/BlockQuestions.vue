@@ -2,8 +2,8 @@
 import type { HTMLAttributes } from 'vue'
 import type { BlockQuestion } from '.'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemLink, ItemTitle } from '@/components/ui/item'
+import { Picture } from '@/components/ui/picture'
 import { BLOCK_ASKS } from '.'
-import BlockPicture from './BlockPicture.vue'
 
 // Questions, in the order they were asked, each a row the card's width,
 // split by the hairlines of the kit's list: at its start the mark of what
@@ -50,7 +50,7 @@ const props = defineProps<{
             <bdi>{{ item.file }}</bdi>
           </ItemDescription>
         </ItemContent>
-        <BlockPicture v-if="item.picture" :src="item.picture" :of="items" />
+        <Picture v-if="item.picture" :src="item.picture" :of="items" class="size-10 shrink-0 rounded-sm" />
         <span data-slot="block-room" aria-hidden="true" class="size-icon-sm shrink-0" />
       </ItemLink>
     </Item>

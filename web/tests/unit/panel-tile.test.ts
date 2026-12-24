@@ -1,4 +1,4 @@
-// The tile of a panel (PanelTile, with TileLead and PanelPicture), as jsdom
+// The tile of a panel (PanelTile, with TileLead), as jsdom
 // sees it: one control, heard by the title and the glance's sentence, that
 // only says it was pressed; what it draws of each kind of thing that leads;
 // a panel being read for the first time, one that could not be read again,
@@ -93,7 +93,7 @@ describe('what leads a tile', () => {
     expect((await tile(list('picture', MAP))).lead()).toEqual(['map.png'])
     expect((await tile(list('picture', MAP), 'wide')).lead()).toEqual(['map.png', 'Today 08:10'])
     const { root, becomes } = await tile(list('picture', MAP))
-    const drawn = () => [root.querySelector('img')?.getAttribute('src') ?? null, Boolean(root.querySelector('[data-testid=panel-picture-lost]'))]
+    const drawn = () => [root.querySelector('img')?.getAttribute('src') ?? null, Boolean(root.querySelector('[data-slot=picture-lost]'))]
     const address = `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(at(15, 8, 10))}`
     expect(drawn()).toEqual([address, false])
     root.querySelector('img')!.dispatchEvent(new Event('error'))

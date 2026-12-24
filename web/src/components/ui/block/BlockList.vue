@@ -2,7 +2,7 @@
 import type { HTMLAttributes } from 'vue'
 import type { BlockItem } from '.'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemLink, ItemText, ItemTitle } from '@/components/ui/item'
-import BlockPicture from './BlockPicture.vue'
+import { Picture } from '@/components/ui/picture'
 
 // A list, each item a row the card's width, split by the hairlines of the
 // kit's list: its title, and under it its note and its facts, where it has
@@ -25,7 +25,7 @@ const props = defineProps<{
       class="py-0"
     >
       <ItemLink as="div" class="px-4 py-3">
-        <BlockPicture v-if="item.picture" :src="item.picture" :of="items" />
+        <Picture v-if="item.picture" :src="item.picture" :of="items" class="size-10 shrink-0 rounded-sm" />
         <ItemContent class="gap-0.5">
           <ItemTitle class="text-control">
             <bdi>{{ item.title }}</bdi>

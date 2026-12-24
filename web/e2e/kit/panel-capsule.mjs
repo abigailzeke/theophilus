@@ -54,7 +54,7 @@ const OPEN = { time: 1, who: 1, picture: 1, title: 1, share: 1, status: 2, pair:
 
 export default async function panelCapsule(kit) {
   const { page, mode, check, state, section, press, tabTo, settle, shoot } = kit
-  await page.waitForFunction((where) => [...document.querySelectorAll(`${where} [data-testid=panel-picture] img`)].every((img) => img.complete), {}, section)
+  await page.waitForFunction((where) => [...document.querySelectorAll(`${where} [data-slot=picture] img`)].every((img) => img.complete), {}, section)
 
   for (const [each, [over, main, tone, start, kept = null]] of Object.entries(CLOSED)) {
     const problems = await page.$eval(state(`capsule-${each}`), closedLook, { over, main: [main].flat(), tone, start, kept, corner: CORNERS[each] ?? null })
@@ -180,7 +180,7 @@ function closedLook(root, { over, main, tone, start, kept, corner }) {
   if (kept) line(say('[data-testid=capsule-kept]'), kept, 'xs', '400', 'destructive')
   const first = control.firstElementChild
   const at = first.getBoundingClientRect()
-  const STARTS = { mark: '[data-testid=panel-mark]', monogram: '[data-slot=monogram]', picture: 'img', ring: '[data-slot=progress]', lost: '[data-testid=panel-picture-lost]' }
+  const STARTS = { mark: '[data-testid=panel-mark]', monogram: '[data-slot=monogram]', picture: 'img', ring: '[data-slot=progress]', lost: '[data-slot=picture-lost]' }
   if (!first.matches(STARTS[start]) && !first.querySelector(STARTS[start])) problems.push(`no ${start} at its start`)
   if (Math.abs(at.width - 36) > 0.5 || Math.abs(at.height - 36) > 0.5 || Math.abs(at.left - box.left - 8) > 0.5 || Math.abs(at.top - box.top - 8) > 0.5) problems.push(`at its start ${at.width} by ${at.height}, at ${at.left - box.left}, ${at.top - box.top}`)
   const small = first.querySelector('[data-testid=capsule-corner]')

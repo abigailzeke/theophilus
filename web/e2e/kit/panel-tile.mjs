@@ -28,7 +28,7 @@ const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', '
 
 export default async function panelTile(kit) {
   const { page, mode, check, state, section, press, tabTo, settle, shoot } = kit
-  await page.waitForFunction((where) => [...document.querySelectorAll(`${where} [data-testid=panel-picture] img`)].every((img) => img.complete), {}, section)
+  await page.waitForFunction((where) => [...document.querySelectorAll(`${where} [data-slot=picture] img`)].every((img) => img.complete), {}, section)
 
   for (const each of EACH) {
     const problems = [...await page.$eval(state(each.state), tileLook, each), ...await page.$eval(state(each.state), leadLook, each), ...await page.$eval(state(each.state), wholeWords)]
@@ -287,10 +287,10 @@ function afterLook(root) {
 function pictureLook(root, where, isLost = false) {
   const problems = []
   const tile = root.querySelector('[data-testid=panel-tile]').getBoundingClientRect()
-  const place = root.querySelector('[data-testid=panel-picture]')
+  const place = root.querySelector('[data-slot=picture]')
   const box = place.getBoundingClientRect()
   const picture = place.querySelector('img')
-  const icon = place.querySelector('[data-testid=panel-picture-lost]')
+  const icon = place.querySelector('[data-slot=picture-lost]')
   if (Boolean(picture) === isLost || Boolean(icon) !== isLost) problems.push(`${where}: ${picture ? 'a picture' : 'no picture'}, ${icon ? 'an icon' : 'no icon'}`)
   if (picture && !(picture.naturalWidth > 0)) problems.push(`${where}: its picture is not drawn`)
   const inside = (picture ?? icon)?.getBoundingClientRect()

@@ -57,7 +57,7 @@ function picturesLook(root) {
   for (const [at, row] of rows.entries()) {
     const start = row.getBoundingClientRect().left + 16
     const words = row.querySelector('[data-slot=item-content]').getBoundingClientRect().left
-    const place = row.querySelector('[data-slot=block-picture]')
+    const place = row.querySelector('[data-slot=picture]')
     if (!place) {
       if (at !== 2) problems.push(`row ${at + 1} has no place for its picture`)
       if (Math.abs(words - start) > 0.5) problems.push(`row ${at + 1}'s words from ${words}, its room from ${start}`)
