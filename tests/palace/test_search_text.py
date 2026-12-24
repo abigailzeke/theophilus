@@ -319,6 +319,19 @@ def test_a_word_is_found_inside_a_sentence_without_spaces(memory, text,
     ("\ufb01nd", "find"),
     # A subscript, and a number of Rome's.
     ("CO\u2082", "CO2"), ("\u2163", "IV"),
+    # Hindi with either sign of a nasal, and with the dot below or without:
+    # mother and life. The dot in one character with its letter, and a letter
+    # that Unicode composes with it.
+    ("\u092e\u093e\u0901", "\u092e\u093e\u0902"),
+    ("\u091c\u093c\u093f\u0902\u0926\u0917\u0940",
+     "\u091c\u093f\u0902\u0926\u0917\u0940"),
+    ("\u095b\u093f\u0901\u0926\u0917\u0940",
+     "\u091c\u093f\u0902\u0926\u0917\u0940"),
+    ("\u0929\u0940", "\u0928\u0940"), ("\u0928\u093c\u0940", "\u0928\u0940"),
+    # So in Bengali, in Punjabi and in Gujarati.
+    ("\u09ac\u09a1\u09bc", "\u09ac\u09a1"), ("\u09ac\u09dc", "\u09ac\u09a1"),
+    ("\u0a38\u0a3f\u0a70\u0a18", "\u0a38\u0a3f\u0a02\u0a18"),
+    ("\u0a97\u0abe\u0a81\u0aa7\u0ac0", "\u0a97\u0abe\u0a82\u0aa7\u0ac0"),
     (unicodedata.normalize("NFD", "\uc11c\uc6b8"), "\uc11c\uc6b8")])
 @pytest.mark.parametrize("around", ["{}", "Yesterday, {}, she said",
                                     "\u6628\u65e5{}\u3067\u4f1a\u3063\u305f"])
@@ -353,11 +366,14 @@ def test_a_number_is_not_joined_to_a_fraction_or_a_power(memory, text, itself,
 
 
 def test_what_is_left_as_it_is_is_what_unicode_says():
-    """And every other character has the form that NFKC gives it."""
+    """And every other character has the form that NFKC gives it, but in
+    the scripts whose accents are dropped."""
     left = {code for code in range(sys.maxunicode + 1) if
             unicodedata.decomposition(chr(code)).startswith(("<fraction>",
                                                              "<super>"))}
-    for code in range(sys.maxunicode + 1):
+    accented = {code for first, last, _ in characters.MARKED
+                for code in range(first, last + 1)}
+    for code in {*range(sys.maxunicode + 1)} - accented:
         character = chr(code)
         assert characters.plain(character) == (
             character if code in left else unicodedata.normalize(
@@ -370,7 +386,9 @@ def test_what_is_left_as_it_is_is_what_unicode_says():
     ("\u30e9\u30fc\u30e1\u30f3", "\uff97\uff70\uff92\uff9d"),
     ("\uff76\uff9e\uff6f\uff7a\uff73", "\u30ac\u30c3\u30b3\u30a6"),
     ("\uff12\uff10\uff12\uff16", "2026"),
-    ("\u304b\u3099\u3063\u3053\u3046", "\u304c\u3063\u3053\u3046")])
+    ("\u304b\u3099\u3063\u3053\u3046", "\u304c\u3063\u3053\u3046"),
+    ("\u091c\u093c\u0940", "\u091c\u0940"),
+    ("\u091c\u0940\u0901", "\u095b\u0940\u0902")])
 def test_the_part_given_is_of_the_text_as_it_was_recorded(memory, database,
                                                           word, asked):
     """Round the word where it stands, though its plain form is shorter, and
@@ -516,6 +534,9 @@ def test_characters_that_do_not_stand_side_by_side_are_not_found(
     # room. Bengali: a day and a gift. Tamil: a fish and a deer.
     ("\u0926\u093f\u0928", ["\u0926\u093e\u0928"]),
     ("\u0915\u092e\u0930", ["\u0915\u092e\u0930\u093e"]),
+    # And a book and books, whose ending is another.
+    ("\u0915\u093f\u0924\u093e\u092c", ["\u0915\u093f\u0924\u093e\u092c"
+                                    "\u0947\u0902"]),
     ("\u09a6\u09bf\u09a8", ["\u09a6\u09be\u09a8"]),
     ("\u0bae\u0bc0\u0ba9\u0bcd", ["\u0bae\u0bbe\u0ba9\u0bcd"])])
 def test_two_words_that_differ_in_their_marks_alone_are_not_one(
@@ -531,6 +552,26 @@ def test_two_words_that_differ_in_their_marks_alone_are_not_one(
     record(memory, "harbour")
     assert sorted(_texts(memory.search_text(f"harbour {word}"))) == sorted(
         ["harbour", word])
+
+
+def test_the_accents_of_these_scripts_are_what_unicode_says():
+    """By the names it gives: the signs of a nasal are one in each script,
+    and the dot below is none, by itself and in a letter that has one. No
+    other character is taken for another, but two of Tibetan's nasals."""
+    nasals = {}
+    for first, last, _ in characters.MARKED:
+        for each in map(chr, range(first, last + 1)):
+            script, _, name = unicodedata.name(each, "").partition(" ")
+            if re.search(r"\b(CANDRABINDU|ANUSVARA|BINDI|TIPPI)", name):
+                nasals.setdefault(script, set()).add(characters.plain(each))
+            elif each not in "\u0f82\u0f83":
+                letters = unicodedata.normalize("NFKD", UNSEEN.sub("", each))
+                assert characters.plain(each) == unicodedata.normalize(
+                    "NFC", "".join(
+                        letter for letter in letters if not
+                        unicodedata.name(letter, "").endswith("SIGN NUKTA")))
+    assert len(nasals) == 10
+    assert [len(forms) for forms in nasals.values()] == [1] * 10
 
 
 def _marked(first, last):

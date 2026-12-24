@@ -13,7 +13,10 @@ nothing is found across either.
 The first index also drops the marks inside a word, which in these scripts
 are its vowels and tones, and so takes two words that differ in them for one.
 It does so with the scripts of India and their like, which are written with
-spaces. The second index holds a word of those too, whole, as one token.
+spaces. The second index holds a word of those too, whole, as one token. But
+the dot below a letter is often left out, and either of two signs is written
+for a nasal, in one and the same word. Neither tells two words apart, as no
+accent does in the first index.
 
 One word may be written in several forms: its letters and digits of full
 width or of half, a letter with its mark typed apart or in one, and with
@@ -77,6 +80,26 @@ MARKED = (
     (0x0F00, 0x0FFF, "Tibetan"),
 )
 
+# What Unicode says of a character that is not brought to its plain form.
+_LEFT = ("<fraction>", "<super>")
+
+# The signs of a nasal in each of these scripts, those with the value Bindu of
+# Unicode's Indic_Syllabic_Category, for which Python has no word. The first
+# stands for them all.
+_NASALS = ("\u0902\u0900\u0901", "\u0982\u0981\u09fc", "\u0a02\u0a01\u0a70",
+           "\u0a82\u0a81", "\u0b02\u0b01", "\u0c02\u0c00\u0c01\u0c04",
+           "\u0c82\u0c80\u0c81\u0cf3", "\u0d02\u0d00\u0d01\u0d04",
+           "\u0d82\u0d81", "\u0f7e\u0f82\u0f83")
+
+# The dot below: the marks of Unicode's combining class Nukta.
+_NUKTA = 7
+
+_ACCENTS = str.maketrans(
+    {sign: signs[0] for signs in _NASALS for sign in signs} |
+    {chr(code): "" for first, last, _ in MARKED
+     for code in range(first, last + 1)
+     if unicodedata.combining(chr(code)) == _NUKTA})
+
 # Marks are tokens here, as letters and digits are, since in Thai and its
 # like they are vowels and tones. SQLite's own choice drops them.
 TOKENIZE = ("tokenize = \"porter unicode61 remove_diacritics 2 "
@@ -96,10 +119,6 @@ _WRAPPED = re.compile(f"([{_OWN}]{UNSEEN.pattern}*)(\r\n|[\n\r\x85\u2028])"
                       f"(?={UNSEEN.pattern}*[{_OWN}])")
 
 
-# What Unicode says of a character that is not brought to its plain form.
-_LEFT = ("<fraction>", "<super>")
-
-
 class _Forms(dict):
     """What stands for each character in a plain form, by its code point: a
     table for str.translate, filled as characters are met."""
@@ -111,7 +130,8 @@ class _Forms(dict):
         elif unicodedata.decomposition(character).startswith(_LEFT):
             form = character
         else:
-            form = unicodedata.normalize("NFKD", character)
+            form = unicodedata.normalize("NFKD", character).translate(
+                _ACCENTS)
         self[code] = form
         return form
 
@@ -128,7 +148,7 @@ def served(text: str) -> bool:
 
 def plain(word: str) -> str:
     """The plain form of a word: Unicode's NFKC of what it shows, but for a
-    fraction and a superscript."""
+    fraction and a superscript, and without the accents of these scripts."""
     return unicodedata.normalize("NFC", word.translate(_FORMS))
 
 
