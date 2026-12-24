@@ -195,8 +195,11 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     # effect at once.
     memory = Memory(database, lambda: settings.read().day_start_hour, log)
     stopping = threading.Event()
+    # A signal is met by this thread, which may be half-way into its wait and
+    # then holds the event's own lock. So another thread sets it.
     for each in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(each, lambda *_: stopping.set())
+        signal.signal(each, lambda *_: threading.Thread(
+            target=stopping.set, name="palace-stop").start())
     try:
         server = McpServer(memory, host_key=host_key, agent_key=agent_key,
                            address=read.address, port=read.port,

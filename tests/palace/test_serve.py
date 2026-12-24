@@ -379,6 +379,30 @@ def test_an_interrupt_ends_it_as_a_stop_does(service):
     assert service.log() == ["started", "stopped"]
 
 
+def test_a_stop_that_comes_as_the_service_begins_to_wait_ends_it(service):
+    """The signal is met by the thread that waits, half-way into its wait,
+    when the event it waits for is locked by that thread itself."""
+    script = """if True:
+        import signal, sys, threading
+        from types import SimpleNamespace
+        from palace import composition
+
+        class Begun(threading.Event):
+            def wait(self, seconds=None):
+                with self._cond:
+                    signal.raise_signal(signal.SIGTERM)
+                return super().wait(seconds)
+
+        composition.threading = SimpleNamespace(Event=Begun,
+                                                Thread=threading.Thread)
+        sys.exit(composition.main(["serve"]))"""
+    ended = subprocess.run([sys.executable, "-c", script],
+                           env=service.environ, capture_output=True,
+                           text=True, timeout=30)
+    assert (ended.returncode, ended.stderr) == (0, "")
+    assert service.log() == ["started", "stopped"]
+
+
 @pytest.mark.parametrize("client, wrong, why", [
     ("agent", "open", "open_to_others"), ("host", "damaged", "not_a_key"),
     ("agent", "same", "same_as_hosts")])
