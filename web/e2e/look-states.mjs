@@ -647,7 +647,7 @@ async function photoUnreadable({ page, app }) {
 
 async function firstWordsShown({ page }) {
   await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Hello Ines')
-  await page.waitForSelector('[data-testid=replying]')
+  await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
 }
 
 async function suggestionsShown({ page }) {
@@ -717,7 +717,7 @@ async function replyInProgress(context) {
   await conversation(context)
   await send(context.page, 'Could you check the train fare to Siena?')
   await waitText(context.page, '[data-testid=agent-message] [data-testid=message-text]', 'The 9:10 from Santa Maria')
-  await context.page.waitForSelector('[data-testid=replying]')
+  await context.page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
 }
 
 async function markdownShown({ page }) {

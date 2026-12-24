@@ -69,16 +69,22 @@ answered by one line of JSON:
   reads         Given a file's ID, answers {"reads": <how many times the
                 server opened its bytes>}, counted at the API server's
                 Files port; 0 for an ID of another form.
-  presenting    Given {"words", "files", "held"}: the next submission
-                says the words, then presents each file of files, given by
-                where its bytes lie, under OUTPUTS by its base name, in
-                turn; held, its reply then waits for land. Answers
+  presenting    Given {"words", "files", "held", "thinking"}: the next
+                submission says the words, then presents each file of
+                files, given by where its bytes lie, under OUTPUTS by its
+                base name, in turn; held, its reply then waits for land;
+                and thinking, it says nothing until speak. Answers
                 {"presenting": <how many files>}.
   presented     Answers {"files": <the file objects of the files it
                 presented, as its turn's record holds them, once it has
                 presented every one, or null until then>}.
+  speak         Lets a reply that is thinking be said. Answers
+                {"speak": true}.
   land          Lets a reply held after its files be written. Answers
                 {"land": true}.
+  features      Given the feature flags, each by its name, true or false,
+                writes them in the settings file, as the user's hand does.
+                Answers {"features": <the names of those that are on>}.
   outputs       Given a list of {"path", "at", "changed", "unreadable"}:
                 each file written under OUTPUTS at its path there, as the
                 agent's Write leaves one, from the bytes at "at", and last
@@ -205,12 +211,15 @@ class Provider:
         self.unreachable = threading.Event()
         self.presenting = None
         self.presented = None
+        self.speaking = threading.Event()
         self.landing = threading.Event()
 
     def present(self, given):
         """The next submission says given["words"], then presents each of
-        given["files"]; given["held"], its reply waits for landing."""
+        given["files"]; given["thinking"], it says nothing until speaking,
+        and given["held"], its reply waits for landing."""
         self.presented = None
+        self.speaking.clear()
         self.landing.clear()
         self.presenting = given
         return {"presenting": len(given["files"])}
@@ -246,6 +255,8 @@ class Provider:
         """Says the words, then writes each file under OUTPUTS, as Claude
         Code's Write leaves one, and presents it with the Tool server's
         present tool, as Claude Code calls it."""
+        if given["thinking"] and not self.speaking.wait(LANDING):
+            raise RuntimeError("the reply thinking was never let speak")
         self._said(given["words"], on_text)
         (self.workspace / OUTPUTS).mkdir(exist_ok=True)
         for source in given["files"]:
@@ -458,9 +469,19 @@ def main():
         provider.unreachable.set()
         return {"unreachable": True}
 
+    def speak(given):
+        provider.speaking.set()
+        return {"speak": True}
+
     def land(given):
         provider.landing.set()
         return {"land": True}
+
+    def features(given):
+        held = json.loads(settings.path.read_text(encoding="utf-8"))
+        settings.path.write_text(json.dumps({**held, "features": given}),
+                                 encoding="utf-8")
+        return {"features": list(settings.read().features_on)}
 
     def reads(id):
         # An ID of another form names no file, and is never looked up.
@@ -483,7 +504,9 @@ def main():
         "reads": reads,
         "presenting": provider.present,
         "presented": lambda given: {"files": provider.presented},
+        "speak": speak,
         "land": land,
+        "features": features,
         "outputs": lambda given: outputs(given, workspace),
         "output_gone": lambda given: output_gone(given, workspace),
     }
@@ -498,6 +521,7 @@ def main():
         attachment=memory.attachment,
         clock=lambda: datetime.now().astimezone(),
         board=board,
+        features=lambda: settings.read().features_on,
         **parts(
             # The connections over the same User settings, none
             # offered from Claude Code, and no run of a message yet.
@@ -528,7 +552,9 @@ def main():
     for line in sys.stdin:
         (command, given), = json.loads(line).items()
         print(json.dumps(commands[command](given)), flush=True)
-    # A reply still held lands, so that its turn ends with the server.
+    # A reply still held speaks and lands, so that its turn ends with the
+    # server.
+    provider.speaking.set()
     provider.landing.set()
     server.stop()
     tools.stop()

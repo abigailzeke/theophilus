@@ -21,6 +21,14 @@ grants.
 - connectors: the account's connectors as the user chose them, true or
   false. Written only once the user has chosen, so until then the
   deployment's value stands, and a file written before it still reads.
+- features: the feature flags of what is on trial, each by its name, true
+  or false, as {"paced_bubbles": true}. The user writes them in the file
+  by hand: no control of the App and nothing here sets one, and every save
+  keeps them as they are. A flag is on only when the file holds it as
+  true: one of another shape is off, as one it does not hold is, and the
+  rest of the file reads as it stands. A name this version does not know,
+  as one of a trial that has ended, is kept and turns nothing on. FEATURES
+  names those it knows.
 - The MCP server list, which the Provider port reads through User
   settings: a list of JSON objects, stored and returned as given. It is
   changed one server at a time, under the file's lock. add_mcp_server
@@ -101,8 +109,16 @@ MODEL_NAME = re.compile(rf"[!-,.-~][!-~]{{0,{MODEL_NAME_LENGTH - 1}}}")
 # once the user has chosen, and absent until then.
 CONNECTORS = "connectors"
 
+# The key of the feature flags, written only while the file holds one, and
+# the features on trial: the reply's bubbles drawn one at a time, at a
+# person's pace, by the App.
+FEATURES_KEY = "features"
+PACED_BUBBLES = "paced_bubbles"
+FEATURES = (PACED_BUBBLES,)
+
 # The keys written only while they hold something.
-OPTIONAL_KEYS = frozenset({EVERY_SHELL_COMMAND, MODELS, CONNECTORS})
+OPTIONAL_KEYS = frozenset({EVERY_SHELL_COMMAND, MODELS, CONNECTORS,
+                           FEATURES_KEY})
 
 # A grant's ID: 128 random bits, as 32 hexadecimal digits.
 GRANT_ID = re.compile(r"[0-9a-f]{32}")
@@ -150,13 +166,23 @@ class Settings:
     mcp_servers, grants: as JSON objects. every_shell_command: whether that
     setting is on. models: the user's chosen model for each role that has
     one, by role. connectors: whether the account's connectors are on, as
-    the user chose, or None until the user has chosen."""
+    the user chose, or None until the user has chosen. features: the
+    feature flags as the file holds them, of whatever shape, or None when
+    it holds none."""
     names: Parties | None = None
     mcp_servers: list[dict[str, Any]] = field(default_factory=list)
     grants: list[dict[str, Any]] = field(default_factory=list)
     every_shell_command: bool = False
     models: dict[str, str] = field(default_factory=dict)
     connectors: bool | None = None
+    features: Any = None
+
+    @property
+    def features_on(self) -> tuple[str, ...]:
+        """The names of the features on trial that are on, in the order of
+        FEATURES: those the file holds as true."""
+        held = self.features if isinstance(self.features, dict) else {}
+        return tuple(name for name in FEATURES if held.get(name) is True)
 
     def model(self, role: str) -> str | None:
         """Return the user's chosen model's name for role, or None for
@@ -384,6 +410,8 @@ class UserSettings:
             data[MODELS] = dict(settings.models)
         if settings.connectors is not None:
             data[CONNECTORS] = settings.connectors
+        if settings.features is not None:
+            data[FEATURES_KEY] = settings.features
         text = json.dumps(data, indent=2, allow_nan=False) + "\n"
         write_whole(self.path, text.encode("utf-8"))
 
@@ -403,8 +431,8 @@ def _settings(data: Any, path: Path) -> Settings:
         raise SettingsUnreadable(
             path, f"does not hold exactly the keys {', '.join(KEYS)}, and "
                   f"{EVERY_SHELL_COMMAND} when it is on, {MODELS} when "
-                  f"a model is chosen, and {CONNECTORS} once they are "
-                  f"chosen")
+                  f"a model is chosen, {CONNECTORS} once they are chosen, "
+                  f"and {FEATURES_KEY} for what is on trial")
     every_shell_command = data.get(EVERY_SHELL_COMMAND, False)
     if type(every_shell_command) is not bool:
         raise SettingsUnreadable(
@@ -441,7 +469,7 @@ def _settings(data: Any, path: Path) -> Settings:
     return Settings(names, data["mcp_servers"], data["grants"],
                     every_shell_command,
                     {role: models[role] for role in ROLES if role in models},
-                    connectors)
+                    connectors, data.get(FEATURES_KEY))
 
 
 def same_name(given: Any, name: str) -> bool:

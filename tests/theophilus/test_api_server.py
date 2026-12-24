@@ -118,6 +118,10 @@ def events(stream):
     return found
 
 
+# A message's stream begins with this once the message is recorded.
+RECORDED = ("recorded", {})
+
+
 @pytest.fixture
 def world():
     made = World([REPLY, REPLY])
@@ -276,7 +280,8 @@ def test_only_the_open_sessions_messages_are_given(world):
 def test_a_reply_streams_as_text_events_then_one_reply_event(world):
     status, sent = world.send("Book the train to Florence.")
     assert status == 200
-    *pieces, last = sent
+    first, *pieces, last = sent
+    assert first == RECORDED
     assert len(pieces) > 1 and {event for event, _ in pieces} == {"text"}
     assert "".join(data["text"] for _, data in pieces) == REPLY.text
     assert last == ("reply", {"text": REPLY.text, "context_tokens": 21588,
@@ -289,7 +294,7 @@ def test_a_reply_the_provider_left_uncounted_has_null_numbers():
     world = World([Reply("Done.")])
     try:
         assert world.send("Good morning.")[1] == [
-            ("text", {"text": "Done."}),
+            RECORDED, ("text", {"text": "Done."}),
             ("reply", {"text": "Done.", "context_tokens": None,
                        "context_window": None})]
     finally:
@@ -302,24 +307,25 @@ class StreamsThenFails(FakeProvider):
         raise CallFailed(f"Claude Code's call failed: {SECRET}")
 
 
-@pytest.mark.parametrize("arranged, kind", [
-    (dict(names=None), "no_names"),
+@pytest.mark.parametrize("arranged, before, kind", [
+    (dict(names=None), [], "no_names"),
     (dict(replies=[Unavailable(f"Claude Code could not be started: "
-                               f"{SECRET}")]), "provider_unavailable"),
+                               f"{SECRET}")]), [RECORDED],
+     "provider_unavailable"),
     (dict(replies=[CallFailed(f"Claude Code's call failed: {SECRET}")]),
-     "call_failed"),
-    (dict(memory="closed"), "memory_unavailable"),
+     [RECORDED], "call_failed"),
+    (dict(memory="closed"), [], "memory_unavailable"),
 ], ids=["no names", "provider unavailable", "call failed",
         "memory unavailable"])
-def test_a_turn_that_fails_ends_with_one_error_event_of_its_kind(arranged,
-                                                                 kind):
+def test_a_turn_that_fails_ends_with_one_error_event_of_its_kind(
+        arranged, before, kind):
     memory = FakeMemory()
     if arranged.pop("memory", None):
         memory.close()
     world = World(memory=memory, **arranged)
     try:
         status, sent = world.send("Good morning.")
-        assert (status, sent) == (200, [("error", {
+        assert (status, sent) == (200, [*before, ("error", {
             "error": kind, "message": TOLD[kind]})])
         assert "/home" not in json.dumps(sent)
     finally:
@@ -330,7 +336,7 @@ def test_pieces_streamed_before_a_failure_are_followed_by_the_error():
     world = World(StreamsThenFails())
     try:
         assert world.send("Good morning.")[1] == [
-            ("text", {"text": "The 08:12 "}),
+            RECORDED, ("text", {"text": "The 08:12 "}),
             ("error", {"error": "call_failed",
                        "message": TOLD["call_failed"]})]
     finally:
@@ -351,7 +357,7 @@ def test_an_id_another_message_holds_ends_with_id_taken(world):
 
 
 def test_any_other_failure_ends_with_failed_and_says_nothing_of_it():
-    def chat(text, conversation_id, on_text):
+    def chat(text, conversation_id, on_text, recorded):
         raise RuntimeError(SECRET)
     log = FakeLog()
     world = World(chat=chat, log=log)
@@ -868,6 +874,81 @@ def test_each_piece_reaches_the_caller_as_it_comes():
         world.server.stop()
 
 
+class Thinking(FakeProvider):
+    """A provider that says nothing until released, then its whole reply."""
+
+    def __init__(self):
+        super().__init__()
+        self.released = threading.Event()
+
+    def submit(self, submission, on_text=None):
+        self.submissions.append(submission)
+        self.released.wait(10)
+        on_text(REPLY.text)
+        return REPLY
+
+
+def test_the_stream_says_that_the_message_is_recorded_before_any_word():
+    world = World(Thinking())
+    try:
+        connection = open_stream(world)
+        opened = read_until(connection, b"data: {}\n\n")
+        head, _, body = opened.partition(b"\r\n\r\n")
+        assert head.startswith(b"HTTP/1.0 200 ")
+        assert b"Content-Type: text/event-stream; charset=utf-8" in head
+        # Asks a buffering proxy (nginx's header) to pass each event on at
+        # once.
+        assert b"X-Accel-Buffering: no" in head
+        # Nothing of the reply yet, and the memory holds her message.
+        assert body == b"event: recorded\ndata: {}\n\n"
+        assert [(message.sender, message.text)
+                for message in world.memory.messages] == [
+            ("user", "Good morning.")]
+        world.provider.released.set()
+        rest = read_until(connection, b"event: reply")
+        connection.close()
+        assert [event for event, _ in events(rest.decode())] == [
+            "text", "reply"]
+    finally:
+        world.provider.released.set()
+        world.server.stop()
+
+
+class SlowToRecord(FakeMemory):
+    """A memory that takes a while to record a message."""
+
+    def record_message(self, message):
+        time.sleep(0.5)
+        return super().record_message(message)
+
+
+def test_a_keep_alive_before_the_message_is_recorded_says_nothing_of_it():
+    world = World([REPLY], memory=SlowToRecord(), keep_alive=0.1)
+    try:
+        connection = open_stream(world)
+        early = read_until(connection, b": keep-alive\n\n")
+        assert early.partition(b"\r\n\r\n")[2] == b": keep-alive\n\n"
+        assert world.memory.messages == []
+        rest = early + read_until(connection, b"event: reply")
+        connection.close()
+        found = events(rest.partition(b"\r\n\r\n")[2].decode())
+        assert found[0] == RECORDED
+        assert [event for event, _ in found].count("recorded") == 1
+    finally:
+        world.server.stop()
+
+
+def test_a_message_that_is_not_recorded_is_never_said_to_be(world):
+    # One refused for its form is answered with its status, as before; one
+    # sent before and answered has its error as the stream's first words.
+    assert world.request("POST", "/api/messages",
+                         {"id": "m-1", "text": " \n"})[0] == 400
+    assert world.send("Good morning.")[0] == 200
+    again = world.request("POST", "/api/messages",
+                          {"id": "m-1", "text": "Good morning."})
+    assert again[0] == 200 and again[2].startswith("event: error")
+
+
 def test_while_the_run_says_nothing_the_stream_carries_a_comment():
     world = World(Paced(wait=0.5), keep_alive=0.1)
     try:
@@ -877,7 +958,7 @@ def test_while_the_run_says_nothing_the_stream_carries_a_comment():
         between = data.split("event: text")[1]
         assert between.count(": keep-alive\n\n") >= 2
         assert [event for event, _ in events(data)] == \
-            ["text", "text", "reply"]
+            ["recorded", "text", "text", "reply"]
     finally:
         world.server.stop()
 
@@ -919,7 +1000,7 @@ def test_an_exception_on_text_raises_ends_with_failed():
     world = World(RaisingOnText(), log=log)
     try:
         assert world.send("Good morning.")[1] == [
-            ("text", {"text": "The 08:12 "}),
+            RECORDED, ("text", {"text": "The 08:12 "}),
             ("error", {"error": "failed", "message": TOLD["failed"]})]
         assert [message.sender for message in world.memory.messages] == \
             ["user"]
@@ -995,7 +1076,7 @@ def test_the_newest_thousand_messages_are_read(world):
 def test_a_message_sent_again_after_the_provider_failed_is_answered():
     world = World([Unavailable("the provider is not signed in"), REPLY])
     try:
-        assert world.send("Good morning.", "m-1")[1] == [("error", {
+        assert world.send("Good morning.", "m-1")[1] == [RECORDED, ("error", {
             "error": "provider_unavailable",
             "message": TOLD["provider_unavailable"]})]
         assert world.send("Good morning.", "m-1")[1][-1] == ("reply", {

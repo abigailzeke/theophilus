@@ -55,7 +55,7 @@ class World:
             **parts(), **given)
         self.server.start()
 
-    def chat(self, text, conversation_id, *, on_text):
+    def chat(self, text, conversation_id, *, on_text, recorded):
         on_text("Here is the plan.")
         for turn, attachment in self.presenting:
             self.server.board.publish(turn, attachment)
@@ -134,7 +134,7 @@ def test_a_stream_whose_caller_has_gone_takes_its_files_and_ends(made):
     ended = threading.Event()
 
     class Slow(World):
-        def chat(self, text, conversation_id, *, on_text):
+        def chat(self, text, conversation_id, *, on_text, recorded):
             gone.wait(5)
             for _ in range(50):
                 self.server.board.publish(conversation_id, PLAN)
@@ -176,7 +176,7 @@ def test_a_file_presented_once_the_reply_is_written_reaches_it_by_its_record(
             "Here.", 900, 200000)]), names=lambda: Parties("Lark", "Ana"),
         new_session=lambda: "s-1", clock=lambda: AT, written=written)
     sent = events(world.send())
-    assert [event for event, _ in sent] == ["text", "reply"]
+    assert [event for event, _ in sent] == ["recorded", "text", "reply"]
     [reply] = [message for message in memory.messages
                if message.sender == "agent"]
     assert reply.attachments == (late,)

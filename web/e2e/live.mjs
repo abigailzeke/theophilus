@@ -176,7 +176,7 @@ async function answered(page, text, timeout = 6000) {
     await page.waitForFunction((said, end) => {
       const shown = [...document.querySelectorAll(':is([data-testid=user-message], [data-testid=agent-message])')].filter((message) => !message.closest('[data-testid=earlier]'))
       const [user, agent] = shown.slice(-2).map((message) => message.textContent.replace(/\s+/g, ' '))
-      return !document.querySelector('[data-testid=replying]') && user?.includes(said) && agent?.includes(end)
+      return !document.querySelector('[data-testid=agent-message] [aria-busy=true]') && user?.includes(said) && agent?.includes(end)
     }, { timeout, polling: 50 }, text, REPLY_END)
   } catch {
     throw new Error(`waited for “${text}” and its reply, and found ${JSON.stringify((await shown(page)).slice(-2))}`)
@@ -221,8 +221,10 @@ try {
     const fromB = b.requests.length
     await send(a.page, 'Plan five days in Florence, slowly.')
     await waitText(b.page, '[data-testid=user-message] [data-testid=message-text]', 'Plan five days in Florence, slowly.', 3000)
-    // The typing indicator, as the Mac shows it before the reply's first word.
-    await waitText(b.page, '[data-testid=replying]', 'Theo is typing', 3000)
+    // The dots, as the Mac shows them before the reply's first word, and
+    // what a screen reader hears of them.
+    await waitText(b.page, '[data-testid=conversation-status]', 'Theo is replying', 3000)
+    await b.page.waitForSelector('[data-testid=agent-message] [data-slot=typing-dots]', { timeout: 3000 })
     await b.page.screenshot({ path: path.join(SHOTS, 'live-01-reply-on-its-way.png') })
     // While the reply streams on the Mac, the phone shows none of its words.
     const partial = []
@@ -234,14 +236,14 @@ try {
       }
     })()
     go()
-    await a.page.waitForSelector('[data-testid=replying]', { timeout: 5000 })
+    await a.page.waitForSelector('[data-testid=agent-message] [aria-busy=true]', { timeout: 5000 })
     // The last agent's tile: the first is the agent's first words.
     const streamedOnA = await a.page.$$eval('[data-testid=agent-message] [data-testid=message-text]', (bubbles) => bubbles[bubbles.length - 1].textContent.length)
     await answered(a.page, 'Plan five days in Florence, slowly.')
     await answered(b.page, 'Plan five days in Florence, slowly.', 3000)
     watching = false
     await sampling
-    await b.page.waitForFunction(() => !document.querySelector('[data-testid=replying]'), { timeout: 3000 })
+    await b.page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'), { timeout: 3000 })
     const midway = partial.filter((text) => /Markdown|streamed|Florence/.test(text) && !text.includes('end it.'))
     if (midway.length) throw new Error(`the phone showed the reply part way: ${midway[0].slice(0, 80)}`)
     await notReloaded(b)
@@ -301,14 +303,14 @@ try {
       await a.page.click('[data-testid=answer-allow]').catch(() => undefined)
       await sleep(500)
     }
-    await a.page.waitForFunction(() => !document.querySelector('[data-testid=replying]'), { timeout: 5000 }).catch(() => undefined)
+    await a.page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'), { timeout: 5000 }).catch(() => undefined)
     await holdTick(false)
   })
 
   await step('Update now on one App moves the other, and its plaque follows the memory', async () => {
     // Once the Mac has its own reply's end, "Update now", at the top, can
     // be pressed.
-    await a.page.waitForFunction(() => !document.querySelector('[data-testid=replying]'), { timeout: 5000 })
+    await a.page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'), { timeout: 5000 })
     await a.page.waitForSelector('#update-now:not([aria-disabled])', { timeout: 5000 })
     await a.page.click('#update-now')
     await a.page.waitForSelector('#update-go')

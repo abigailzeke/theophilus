@@ -483,7 +483,7 @@ def test_a_refusal_of_the_memory_or_the_provider_is_kept_by_its_class(
 def test_an_unexpected_failure_is_kept_by_its_class_and_frames(tmp_path):
     log = SqliteLog(tmp_path / "log.db", warn=lambda line: None)
 
-    def chat(text, conversation_id, *, on_text):
+    def chat(text, conversation_id, *, on_text, recorded):
         raise RuntimeError(f"{S['failure']} {S['text']}")
 
     server = ApiServer(chat=chat, naming=lambda parties: None,

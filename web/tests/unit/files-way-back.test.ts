@@ -15,6 +15,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { W } from '../../src/lib/words'
+import { desktop, media } from './media'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -75,7 +76,7 @@ async function app() {
   made.world.messages = { session: 's1', messages: [{ id: 'm1', sender: 'user', text: 'Write the week up.', time: '2026-12-21T09:00:00+08:00' }], first_words: false }
   made.world.outputs[''] = { files: [listed('plan.md', 'text/markdown'), listed('hill.png', 'image/png')], before: null }
   made.world.outputsAsked.length = 0
-  window.matchMedia = ((query: string) => ({ matches: query.includes('hover') || query.includes('fine'), media: query })) as unknown as typeof window.matchMedia
+  media(desktop)
   const { default: App } = await import('../../src/App.vue')
   const root = document.createElement('div')
   document.body.append(root)

@@ -5,11 +5,12 @@
 // view, below the earlier messages (muted, paged by "Show earlier
 // messages"). Between sessions it shows a note on that session's memory
 // update. Also renders day headings, message times, permission and
-// failure notes, and the typing indicator. The agent's portrait and name
-// appear once the start of the conversation is reached. Suggested answers
-// appear under the first agent message; they fill MessageComposer and send
-// nothing. While the user has scrolled far up, the way back to the latest
-// message stands over the conversation's foot (JumpToLatest).
+// failure notes, and the three dots of a reply on its way. The agent's
+// portrait and name appear once the start of the conversation is reached.
+// Suggested answers appear under the first agent message; they fill
+// MessageComposer and send nothing. While the user has scrolled far up, the
+// way back to the latest message stands over the conversation's foot
+// (JumpToLatest).
 //
 // A message's files are drawn with it, in either direction (MessageFiles):
 // hers above her words, and his after his. A picture opens in the viewer,
@@ -19,11 +20,11 @@
 //
 // A tap on a message shows its time and "View log", which opens the log of
 // the user message it belongs to. A message of files alone shows its time
-// always, and a tap on its time does the same, since a tap on a file opens
-// the file. For keyboard and screen reader users,
-// each message also has a focusable control, named by its time, that does
-// the same. The control is not drawn; its focus ring is drawn round the
-// message.
+// always, once a reply has ended, and a tap on its time does the same,
+// since a tap on a file opens the file. For keyboard and screen reader
+// users, each message also has a focusable control, named by its time, that
+// does the same. The control is not drawn; its focus ring is drawn round
+// the message.
 //
 // Drawn as A draws a conversation: her messages in green tiles at the
 // right, the agent's replies in tiles at the left, from the column's edge
@@ -31,16 +32,21 @@
 // they are; each reply cut into tiles by ReplyText, with its time once;
 // the App's own words in its outlined notes, centred and sealed.
 import { CircleAlertIcon } from '@lucide/vue'
+import { useDocumentVisibility, usePreferredReducedMotion, useTimeoutFn } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
+import { TypingDots } from '@/components/ui/typing-dots'
 import { store } from '../app'
 import { useNow } from '../lib/clock'
 import { buildEntries, earlierRuns, entryTime, type CardStanding, type Entry, type EarlierRun, type OpenedFrom } from '../lib/conversation'
+import { featureOn, PACED_BUBBLES } from '../lib/features'
 import type { AttachedFile } from '../lib/files'
 import { RING, toneClasses, toneOf } from '../lib/tiles'
 import { useLatest } from '../lib/latest'
 import type { About } from '../lib/log'
+import { replyTiles } from '../lib/markdown'
+import { usePace } from '../lib/pace'
 import { marksAcross, type Timed } from '../lib/timeline'
 import type { Pending } from '../lib/store'
 import { clockTime, dayKey, sessionWhen, timeOf } from '../lib/when'
@@ -60,12 +66,13 @@ const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
 const entries = computed(() => buildEntries(state.server, state.pending, state.notes, state.firstWords, state.answering))
 const scroller = ref<HTMLElement | null>(null)
+type Reply = Extract<Entry, { type: 'agent' }>
 // How much of a reply arriving is sure, whatever the hold would keep back:
 // all of it while a permission request waits, so that what the agent said
 // before asking can be read while the request is decided; otherwise what
 // the store has made sure. The server answers one message at a time, so a
 // request that waits is the reply's.
-const sureOf = (entry: Extract<Entry, { type: 'agent' }>) => (state.requests.length ? entry.text.length : entry.sure)
+const sureOf = (entry: Reply) => (state.requests.length ? entry.text.length : entry.sure)
 
 // The current time for day headings and times, by the App's one clock,
 // so "Today" becomes "Yesterday" at midnight.
@@ -89,16 +96,6 @@ const STAMP = 'px-1 text-xs text-muted-foreground tabular-nums'
 const TAPPED_STAMP = '-mb-3 pt-1 pb-3'
 const MENU = 'flex items-center gap-1 pt-1'
 const VIEW_LOG = '-my-3.5 px-3 text-sm focus-visible:relative focus-visible:z-1'
-// The typing indicator's dots: each rises and brightens in turn, and
-// stands still under reduced motion, fading from the first to the last.
-const DOTS = [
-  'motion-reduce:opacity-90',
-  'animation-delay-150 motion-reduce:opacity-60',
-  'animation-delay-300 motion-reduce:opacity-35',
-].map(
-  (each) =>
-    `size-1.5 rounded-full bg-muted-foreground animate-in fade-in-35 slide-in-from-bottom-0.5 animation-duration-600 direction-alternate repeat-infinite fill-mode-backwards ease-standard motion-reduce:animate-none ${each}`,
-)
 
 // A message's time: as shown, to the minute, and as ISO 8601 for its time
 // element.
@@ -246,6 +243,56 @@ function aboutFiles(id: string): AttachedFile[] {
 // Whether a message has words to draw in a tile of their own: a message of
 // files alone has none.
 const worded = (entry: Extract<Entry, { type: 'user' | 'agent' }>) => entry.text.trim() !== '' || !entry.files
+
+// The pace of a reply's bubbles, on trial (lib/pace.ts): a reply told to
+// this device, to her last message from any, while the conversation is
+// seen, motion is not reduced, and nothing of his that is not words is
+// drawn, a card or a request.
+const visibility = useDocumentVisibility()
+const motion = usePreferredReducedMotion()
+const replyTo = (id: string) => entries.value.find((entry): entry is Reply => entry.type === 'agent' && entry.about?.id === id)
+// Her last message, passing over any that failed: one the server never had
+// is drawn below the server's own, whenever it was sent.
+const lastSent = computed(() => entries.value.filter((entry) => entry.type === 'user').filter((entry) => entry.status !== 'failed').at(-1)?.about?.id)
+const pace = usePace({
+  asked: () => state.pending.find((each) => each.status === 'sending' || each.status === 'streaming')?.id ?? null,
+  free: (id) =>
+    featureOn(state.names, PACED_BUBBLES) &&
+    visibility.value === 'visible' &&
+    motion.value !== 'reduce' &&
+    id === lastSent.value &&
+    !state.requests.length &&
+    !replyTo(id)?.files,
+  cutOf: (id) => {
+    const reply = replyTo(id)
+    return reply ? { tiles: replyTiles(reply.text, !reply.streaming, sureOf(reply)), whole: !reply.streaming } : null
+  },
+})
+
+// Whether more of a reply is to come: it is still being written, or some of
+// it is held.
+const arriving = (entry: Reply) => entry.streaming || pace.holding(entry.about?.id)
+// Whether the three dots stand for what is to come, under the last of his
+// that is drawn, his words or a card: not under a permission request, which
+// says what the agent waits for.
+const awaited = (entry: Reply) => arriving(entry) && !state.requests.length
+// The status stands on the page, empty, for STOOD milliseconds before it is
+// given words, also when the view is mounted in the middle of a reply: a
+// screen reader may pass over a status that comes with its words in it, and
+// Safari over one given them sooner.
+const STOOD = 100
+const stood = ref(false)
+const { start: stand } = useTimeoutFn(() => (stood.value = true), STOOD, { immediate: false })
+onMounted(stand)
+// What the conversation's one status says of a message on its way: that it
+// is being sent, and then that the agent is replying, to the reply's end,
+// whatever comes and goes of the dots.
+const status = computed(() => {
+  if (!stood.value) return ''
+  if (entries.value.some((entry) => entry.type === 'user' && entry.status === 'sending')) return W.conversation.sending
+  if (entries.value.some((entry) => entry.type === 'agent' && arriving(entry))) return W.conversation.replying(agent.value)
+  return ''
+})
 
 // Files dragged over the conversation are taken, and dropped go to the
 // tray of the box to type in.
@@ -398,7 +445,7 @@ const last = computed(() => {
     : entry.type === 'user'
       ? `${entry.text.length}:${entry.status}:${entry.failure?.sentence ?? ''}`
       : entry.type === 'agent'
-        ? `${entry.text.length}:${entry.files?.length ?? 0}:${entry.streaming}`
+        ? `${entry.text.length}:${entry.sure ?? ''}:${entry.files?.length ?? 0}:${entry.streaming}:${pace.drawn(entry.about?.id)}`
         : entry.key
   // Includes the newest earlier message and its session's state. Older
   // pages are inserted above, so they change neither and never move the
@@ -591,7 +638,7 @@ onBeforeUnmount(() => {
             <time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) ?? shownTime(entry)?.text }}</time>
           </p>
           <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
-          <p v-if="entry.status === 'sending'" data-testid="message-status" :class="[STAMP, 'pt-1']" role="status">{{ W.conversation.sending }}</p>
+          <p v-if="entry.status === 'sending'" data-testid="message-status" :class="[STAMP, 'pt-1']">{{ W.conversation.sending }}</p>
           <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="mt-1 flex max-w-[82%] flex-col items-end gap-2" role="alert">
             <p class="text-right text-sm font-medium" :class="entry.status === 'waiting' ? 'text-warning' : 'text-destructive'">
               <CircleAlertIcon class="mr-1 inline size-icon-sm align-text-bottom" aria-hidden="true" />{{ entry.failure.sentence }}
@@ -608,22 +655,16 @@ onBeforeUnmount(() => {
             <div
               data-testid="message-text"
               :class="['flex min-w-0 flex-initial flex-col gap-1 rounded-tile', RING]"
-              :aria-busy="entry.empty ? undefined : entry.streaming ? 'true' : 'false'"
+              :aria-busy="entry.empty ? undefined : arriving(entry) ? 'true' : 'false'"
               @click="tap($event, entry)"
             >
               <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
               <AgentTile v-if="entry.empty" data-testid="empty-reply" first class="self-start font-heading text-muted-foreground italic">{{ W.conversation.emptyReply }}</AgentTile>
-              <ReplyText v-else-if="worded(entry)" :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" />
-              <MessageFiles v-if="entry.files" :files="entry.files" side="agent" @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
-              <!-- The typing indicator, once for the reply while it arrives,
-                   after its last tile and in none, where its next words will
-                   stand. -->
-              <p v-if="entry.streaming" data-testid="replying" class="flex h-6 items-center pl-3.5" role="status" :aria-label="W.conversation.typing(agent)">
-                <span data-testid="replying-says" class="sr-only">{{ W.conversation.typing(agent) }}</span>
-                <span data-testid="typing" class="inline-flex h-6 items-center gap-1.25 px-1" aria-hidden="true"
-                  ><span v-for="dot in DOTS" :key="dot" data-testid="typing-dot" :class="dot"></span
-                ></span>
-              </p>
+              <ReplyText v-else-if="worded(entry)" :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" :more="!entry.files && awaited(entry)" :drawn="pace.drawn(entry.about?.id)" />
+              <template v-if="entry.files">
+                <MessageFiles :files="entry.files" side="agent" @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
+                <AgentTile v-if="awaited(entry)" data-testid="typing" aria-hidden="true" class="self-start"><TypingDots /></AgentTile>
+              </template>
             </div>
             <button
               v-if="entry.about"
@@ -641,12 +682,13 @@ onBeforeUnmount(() => {
             <time v-if="shownTime(entry)" data-testid="stamp" :class="STAMP" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
             <Button variant="ghost" type="button" :class="VIEW_LOG" @click="whatHappened(entry.about, entry.key, true)">{{ W.log.whatHappened }}</Button>
           </div>
-          <!-- A message of files alone: its time always, which a tap opens
-               as a tap on words would, since a tap on its files opens them. -->
-          <p v-else-if="entry.about && !worded(entry)" data-testid="stamp" :class="[STAMP, TAPPED_STAMP]" @click="tap($event, entry)">
+          <!-- A reply of files alone: its time once it has ended, which a
+               tap opens as a tap on words would, since a tap on its files
+               opens them. -->
+          <p v-else-if="entry.about && !worded(entry) && !arriving(entry)" data-testid="stamp" :class="[STAMP, TAPPED_STAMP]" @click="tap($event, entry)">
             <time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) ?? shownTime(entry)?.text }}</time>
           </p>
-          <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+          <p v-else-if="stampOf(entry.key) && !arriving(entry)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
         </div>
         <NoteLine v-else data-place :note="entry.note" />
       </template>
@@ -661,6 +703,8 @@ onBeforeUnmount(() => {
         <template #default>{{ W.unsaved.line(sessionWhen(session.wrapped_up_at)) }}</template>
       </AppNote>
     </div>
+    <!-- On the page, empty, before it is given words (STOOD). -->
+    <p data-testid="conversation-status" class="sr-only" role="status">{{ status }}</p>
     <JumpToLatest :shown="latestShown" @jump="toLatest(onScroll)" />
   </main>
 </template>

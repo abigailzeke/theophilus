@@ -17,7 +17,7 @@
 import { h, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle } from '../../src/components/ui/dialog'
-import { mount, settle } from './kit-mount'
+import { mount, pastTheMountingMillisecond, settle } from './kit-mount'
 
 const kept = { showModal: HTMLDialogElement.prototype.showModal, close: HTMLDialogElement.prototype.close }
 const calls = { opened: 0, closed: 0 }
@@ -179,6 +179,7 @@ describe('the kit’s dialog', () => {
     }
     open.value = true
     await nextTick()
+    await pastTheMountingMillisecond()
     expect(escape()).toBe(false)
     ;(element.querySelector('button') as HTMLButtonElement).click()
     await settle()

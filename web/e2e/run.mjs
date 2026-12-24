@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { createStub } from './stub.mjs'
 import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
-import { faceLook, failureLook, noteLook, repliesLook } from './messages-look.mjs'
+import { faceLook, failureLook, formattingLook, noteLook, repliesLook } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -39,6 +39,8 @@ const REPLY = [
   'A plan, a day at a time:',
   '',
   '1. **The Duomo**, early, before the queues.',
+  '   ***',
+  '   Its dome has a ticket of its own.',
   '2. The Uffizi, booked ahead.',
   '',
   '| Day | Morning | Afternoon | Evening | Train | Fare |',
@@ -49,6 +51,32 @@ const REPLY = [
   '```',
   `curl -s "${LONG_URL}?with=a-very-long-line-of-code-that-must-scroll-inside-its-own-box"`,
   '```',
+  '',
+  '#### Before you leave',
+  '',
+  '- Keep both tickets.',
+  '',
+  '  They are read again on the way out.',
+  '',
+  '  ---',
+  '',
+  '  > Stamp them *before* the train leaves.',
+  '',
+  '- Bring water.',
+  '',
+  '### [Opening hours](https://example.com/hours)',
+  '',
+  '> Open *daily* from 8:15.',
+  '>',
+  '> Closed on 1 May.',
+  '>',
+  '> > The desk shuts at noon.',
+  '>',
+  '> ---',
+  '>',
+  '> Last entry at 18:00.',
+  '',
+  '---',
   '',
   `The full itinerary: ${LONG_URL}`,
   '',
@@ -178,10 +206,13 @@ async function run(variant) {
     // A message and its streamed reply.
     let release
     const gate = new Promise((resolve) => (release = resolve))
-    // As the real server streams it: nothing at all until the first event
-    // or a keep-alive comment, and then the reply in many small pieces.
-    stub.state.keepAlive = 400
+    let take
+    const taken = new Promise((resolve) => (take = resolve))
+    // As the real server streams it: nothing at all until the message is
+    // recorded, then the stream's opening, and then the reply in many small
+    // pieces.
     stub.script(async (turn) => {
+      await taken
       turn.record()
       await turn.wait(1000)
       turn.piece('## Five days in Florence\n\nA plan, a day at a time:\n\n')
@@ -195,15 +226,20 @@ async function run(variant) {
     })
     await send(page, 'Plan five days in Florence for me.')
     await waitText(page, '[data-testid=message-status]', 'Sending…')
+    assert.equal(await page.$('[data-testid=user-message] [data-testid=stamp]'), null, 'a message the server does not yet have shows no time')
+    take()
+    await page.waitForSelector('[data-testid=user-message] [data-testid=stamp]')
+    assert.equal(await page.$('[data-testid=message-status]'), null, 'a message the server has is no longer being sent, though its reply has not begun')
+    await waitText(page, '[data-testid=conversation-status]', 'Theo is replying')
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: a reply of its dots alone, where it stands`)
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Five days in Florence')
-    assert.ok(await page.$('[data-testid=replying]'), 'the reply is shown as being written while it streams')
+    assert.ok(await page.$('[data-testid=agent-message] [aria-busy=true]'), 'the reply is shown as being written while it streams')
     assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: a reply streaming, where it stands`)
     await check(page, 'a reply streaming')
     await shot(page, '02a-streaming')
     release()
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The full itinerary')
-    stub.state.keepAlive = 15000
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
+    await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'))
     await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '18%')
     const reply = await page.$eval('[data-testid=agent-message] [data-testid=message-text] [data-testid=reply-text]', (box) => ({
       images: box.querySelectorAll('img').length,
@@ -219,6 +255,16 @@ async function run(variant) {
       assert.equal(target, '_blank')
       assert.equal(rel, 'noopener noreferrer')
     }
+    // Its three headings are lines in bold, one of them a link, its rules
+    // nothing but the room they stand in, and its quotations and its
+    // lists' items as a messenger draws them; and a screen reader is given
+    // the headings as text, with no heading, no separator and no quotation
+    // mark the agent did not write, neither the double marks of a quotation
+    // nor the single ones of a quotation inside it.
+    assert.deepEqual(await page.evaluate(formattingLook, ['Five days in Florence', 'Before you leave', 'Opening hours (example.com)']), [], `${variant.name}: a reply's formatting`)
+    const announced = await rolesIn(page, '[data-testid=agent-message]')
+    assert.deepEqual(announced.filter(({ role, name }) => role === 'heading' || role === 'separator' || /[“”‘’]/.test(name)), [], `${variant.name}: a reply announces no heading, no separator and no quotation mark added`)
+    for (const words of ['Five days in Florence', 'Before you leave', 'Opening hours']) assert.ok(announced.some(({ role, name }) => role === 'StaticText' && name === words), `${variant.name}: "${words}" is heard as text`)
     await check(page, 'a reply')
     await shot(page, '02-reply')
 
@@ -683,6 +729,19 @@ async function waitText(page, selector, text, timeout = 10000) {
     const found = await page.$$eval(selector, (elements) => elements.map((element) => element.textContent.replace(/\s+/g, ' ').trim())).catch(() => [])
     throw new Error(`waited for “${text}” in ${selector}, and found ${JSON.stringify(found)}`, { cause: error })
   }
+}
+
+// Every part of what the selector finds as the browser gives it to a screen
+// reader, by its role and its name.
+async function rolesIn(page, selector) {
+  const root = await page.$(selector)
+  const found = []
+  const walk = (node) => {
+    found.push({ role: node.role, name: node.name ?? '' })
+    for (const child of node.children ?? []) walk(child)
+  }
+  walk(await page.accessibility.snapshot({ root, interestingOnly: false }))
+  return found
 }
 
 // The labels of the buttons in the row of answers, in order.

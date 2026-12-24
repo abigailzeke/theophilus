@@ -77,18 +77,18 @@ describe('a reply of several tiles', () => {
     })
   })
 
-  it('draws a tile only once its kind is sure, and keeps one typing indicator after the last tile and in none', async () => {
+  it('draws a tile only once its kind is sure, and keeps the three dots in one tile of their own after the last', async () => {
     const { fake, root, app } = await conversation()
     const grown: Array<{ tiles: number; after: boolean }> = []
     const indicators = new Set<Element | null>()
     for (const text of ['', 'The Baptistery', 'The Baptistery opens at 8:15.\n\nThen the Duomo:\n\n1. The do', 'The Baptistery opens at 8:15.\n\nThen the Duomo:\n\n1. The dome\n', REPLY]) {
       fake.store.state.pending = [pending('streaming', text)]
       await nextTick()
-      const indicator = root.querySelector('[data-testid=agent-message] [data-testid=replying]')
+      const indicator = root.querySelector('[data-testid=agent-message] [data-testid=typing]')
       indicators.add(indicator)
       grown.push({
         tiles: root.querySelectorAll('[data-testid=agent-message] [data-testid=reply-tile]').length,
-        after: indicator?.closest('[data-testid=reply-tile], [data-testid=reply-text]') === null && indicator?.parentElement?.lastElementChild === indicator,
+        after: indicator?.closest('[data-testid=reply-tile]') === null && indicator?.parentElement?.lastElementChild === indicator,
       })
     }
     fake.store.state.pending = [pending('answered', REPLY)]
@@ -128,6 +128,17 @@ describe('a reply of several tiles', () => {
     app.unmount()
     expect({ opened, closed }).toEqual({ opened: true, closed: true })
   })
+
+  it('draws a reply of a link’s definition alone in one tile that holds its words', async () => {
+    const { fake, root, app } = await conversation()
+    fake.store.state.pending = [pending('answered', '[1]: https://example.com/a')]
+    await nextTick()
+    const reply = [...root.querySelectorAll('[data-testid=agent-message]')].at(-1)!
+    const drawn = [...reply.querySelectorAll('[data-testid=reply-tile]')].map((tile) => tile.textContent?.trim())
+    app.unmount()
+    fake.store.state.pending = []
+    expect(drawn).toEqual(['[1]: https://example.com/a'])
+  })
 })
 
 describe('a reply, in every state', () => {
@@ -147,7 +158,7 @@ describe('a reply, in every state', () => {
     fake.store.state.pending = [pending('streaming', 'The Baptistery opens at 8:15.\n\n')]
     await nextTick()
     const kind = (reply: Element) =>
-      reply.closest('[data-testid=earlier]') ? 'earlier' : reply.querySelector('[data-testid=empty-reply]') ? 'empty' : reply.querySelector('[data-testid=replying]') ? 'arriving' : 'whole'
+      reply.closest('[data-testid=earlier]') ? 'earlier' : reply.querySelector('[data-testid=empty-reply]') ? 'empty' : reply.querySelector('[aria-busy=true]') ? 'arriving' : 'whole'
     const seen = {
       replies: [...root.querySelectorAll('[data-testid=agent-message]')].map(kind),
       portraits: root.querySelectorAll('[data-testid=agent-message] [data-testid=agent-portrait]').length,
@@ -209,14 +220,14 @@ describe('a photo that failed to load', () => {
 })
 
 describe('a reply in progress, as a tile is added', () => {
-  it('keeps its one typing indicator, moved to the new last tile rather than drawn again', async () => {
+  it('keeps its one tile of dots, moved after the new last tile rather than drawn again', async () => {
     const { fake, root, app } = await conversation()
     fake.store.state.pending = [pending('streaming', 'The Baptistery opens at 8:15.')]
     await nextTick()
-    const before = root.querySelector('[data-testid=replying]')
+    const before = root.querySelector('[data-testid=typing]')
     fake.store.state.pending = [pending('streaming', 'The Baptistery opens at 8:15.\n\nThen the Duomo')]
     await nextTick()
-    const after = root.querySelector('[data-testid=replying]')
+    const after = root.querySelector('[data-testid=typing]')
     app.unmount()
     fake.store.state.pending = []
     expect(after).toBe(before)

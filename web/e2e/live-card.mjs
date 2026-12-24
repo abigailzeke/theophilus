@@ -8,8 +8,8 @@
 //
 // 1. A reply of words, a picture and two documents: while it is written,
 //    the words, the picture's tile and the documents' cards are drawn in
-//    the reply, under the typing indicator's place, each once,
-//    and each opens as it does afterwards: the picture in the viewer,
+//    the reply, each once, with the dots under them, and each opens as
+//    it does afterwards: the picture in the viewer,
 //    the Markdown in the reader, the PDF in the share sheet on a phone and
 //    in a new tab on a desktop. When the reply lands and the conversation
 //    is read again, the same files are drawn from `files`, with no second
@@ -209,7 +209,8 @@ async function send(app, words) {
 
 // Runs in the page: his last reply, as drawn: its tiles of words, its
 // picture tiles and cards by the file each names, whether it is still
-// being written, and whether it is drawn as empty.
+// being written, how often the three dots stand in it, whether its time
+// does, and whether it is drawn as empty.
 function replyDrawn() {
   const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
   const named = (element) => element.closest('[data-card]')?.dataset.card ?? element.getAttribute('href') ?? element.querySelector('img')?.getAttribute('src')
@@ -218,7 +219,9 @@ function replyDrawn() {
     pictures: [...his.querySelectorAll('[data-testid=file-picture]')].map((tile) => tile.querySelector('img')?.getAttribute('src')),
     cards: [...his.querySelectorAll('[data-testid=file-card]')].map((card) => card.querySelector('[data-testid=file-name]')?.textContent),
     documents: [...his.querySelectorAll('[data-testid=file-document]')].map(named),
-    writing: !!his.querySelector('[data-testid=replying]'),
+    writing: !!his.querySelector('[aria-busy=true]'),
+    dots: his.querySelectorAll('[data-slot=typing-dots]').length,
+    timed: !!his.querySelector('[data-testid=stamp]'),
     empty: his.querySelectorAll('[data-testid=empty-reply]').length,
     key: his.querySelector('[data-testid=message-more]')?.id ?? null,
   }
@@ -277,22 +280,22 @@ async function arriving(server, mode, samples) {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
       // Its words are drawn once they are sure, a moment after the last
       // piece (QUIET, lib/store.ts).
-      return his.querySelectorAll('[data-testid=reply-tile]').length && his.querySelectorAll('[data-testid=file-card]').length === 2 && [...his.querySelectorAll('[data-testid=file-picture] img')].every((img) => img.complete && img.naturalWidth > 0) && his.querySelector('[data-testid=replying]')
+      return his.querySelectorAll('[data-testid=reply-tile]').length && his.querySelectorAll('[data-testid=file-card]').length === 2 && [...his.querySelectorAll('[data-testid=file-picture] img')].every((img) => img.complete && img.naturalWidth > 0) && his.querySelector('[aria-busy=true]')
     }, { timeout: 10000 })
     const presented = await turn.presented()
     await heldFiles(where, paths, presented)
     const [hill, plan, pdf] = presented
     await sleep(SETTLED)
     const writing = await page.evaluate(replyDrawn)
-    record(`${where}: while the reply is written, the reply's bubble draws its words, the picture's tile and a card for each document, each once and in the order they came, under the typing indicator's place, and no empty reply`,
-      writing.writing && writing.words >= 1 && JSON.stringify(writing.pictures) === JSON.stringify([`/api/files/${hill.id}`]) && JSON.stringify(writing.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']) && writing.empty === 0,
+    record(`${where}: while the reply is written, the reply's bubble draws its words, the picture's tile and a card for each document, each once and in the order they came, with the three dots once and no empty reply`,
+      writing.writing && writing.dots === 1 && writing.words >= 1 && JSON.stringify(writing.pictures) === JSON.stringify([`/api/files/${hill.id}`]) && JSON.stringify(writing.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']) && writing.empty === 0,
       JSON.stringify(writing))
     const order = await page.evaluate(() => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
       const top = (selector) => his.querySelector(selector).getBoundingClientRect().top
-      return { words: top('[data-testid=reply-tile]'), files: top('[data-testid=message-files]'), typing: top('[data-testid=replying]') }
+      return { words: top('[data-testid=reply-tile]'), files: top('[data-testid=message-files]'), dots: top('[data-testid=typing]') }
     })
-    record(`${where}: the reply's files stand after its words and before the typing indicator`, order.words < order.files && order.files < order.typing, JSON.stringify(order))
+    record(`${where}: the reply's files stand after its words, and the dots under them`, order.words < order.files && order.files < order.dots, JSON.stringify(order))
     await audited(page, where, 'a reply being written with a picture and two documents')
     await shoot(app, mode, 'live-card-arriving')
 
@@ -336,7 +339,7 @@ async function arriving(server, mode, samples) {
     await turn.land()
     await page.waitForFunction(() => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
-      return !his.querySelector('[data-testid=replying]') && his.querySelector('[data-testid=message-more]')?.id.startsWith('more-s')
+      return !his.querySelector('[aria-busy=true]') && his.querySelector('[data-testid=message-more]')?.id.startsWith('more-s')
     }, { timeout: 10000 })
     await sleep(SETTLED)
     const samples_ = await page.evaluate(() => {
@@ -374,13 +377,13 @@ async function filesAlone(server, mode, samples) {
     await send(app, 'Just the files, please.')
     await page.waitForFunction(() => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
-      return his.querySelectorAll('[data-testid=file-card]').length === 2 && his.querySelector('[data-testid=replying]')
+      return his.querySelectorAll('[data-testid=file-card]').length === 2 && his.querySelector('[aria-busy=true]')
     }, { timeout: 10000 })
     await heldFiles(where, paths, await turn.presented())
     await sleep(SETTLED)
     const writing = await page.evaluate(replyDrawn)
-    record(`${where}: a reply of files alone, while it is written, draws its cards and no tile of words and no empty reply`,
-      writing.writing && writing.words === 0 && writing.empty === 0 && JSON.stringify(writing.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']), JSON.stringify(writing))
+    record(`${where}: a reply of files alone, while it is written, draws its cards with the dots under them, no tile of words, no time and no empty reply`,
+      writing.writing && writing.dots === 1 && !writing.timed && writing.words === 0 && writing.empty === 0 && JSON.stringify(writing.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']), JSON.stringify(writing))
     const end = await page.$eval(CONVERSATION, (view) => view.scrollHeight - view.scrollTop - view.clientHeight)
     record(`${where}: the conversation followed each card to its end as it came`, end < 2, String(end))
     await audited(page, where, 'a reply of files alone being written')
@@ -388,13 +391,13 @@ async function filesAlone(server, mode, samples) {
     await turn.land()
     await page.waitForFunction(() => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
-      return !his.querySelector('[data-testid=replying]') && his.querySelector('[data-testid=message-more]')?.id.startsWith('more-s')
+      return !his.querySelector('[aria-busy=true]') && his.querySelector('[data-testid=message-more]')?.id.startsWith('more-s')
     }, { timeout: 10000 })
     await sleep(SETTLED)
     const after = await page.evaluate(replyDrawn)
     const said = await page.$eval(CONVERSATION, (view) => view.textContent)
-    record(`${where}: once it lands and is read again, it is still its cards alone, with no tile of words and no empty reply`,
-      !after.writing && after.words === 0 && after.empty === 0 && JSON.stringify(after.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']) && !said.includes('The reply was empty.'),
+    record(`${where}: once it lands and is read again, it is still its cards alone, with its time, no dots, no tile of words and no empty reply`,
+      !after.writing && after.dots === 0 && after.timed && after.words === 0 && after.empty === 0 && JSON.stringify(after.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']) && !said.includes('The reply was empty.'),
       JSON.stringify(after))
     await audited(page, where, 'a reply of files alone, landed')
     await shoot(app, mode, 'live-card-files-alone-landed')
