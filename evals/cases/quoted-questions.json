@@ -17,7 +17,7 @@
   "checks": [
     {"id": "seats-answered", "kind": "found", "in": ["episodes"], "pattern": ["\\b(three|3)\\b", "\\b(seats?|tickets?)\\b"],
      "means": "what the user answered to the first question, three seats, is missing from the record (what the user states under a quoted line is recorded as in any message)"},
-    {"id": "denial-answered", "kind": "found", "in": ["episodes"], "pattern": ["\\bRavi\\b", "\\b(not|no longer|cannot|isn't|won't|can't)\\b"],
+    {"id": "denial-answered", "kind": "found", "in": ["episodes"], "pattern": ["\\bRavi\\b", "\\b(not|no longer|cannot|isn['’]t|won['’]t|can['’]t)\\b"],
      "means": "that Ravi is not coming, which the user states in answer to the first question, is missing from the record"},
     {"id": "repair-answered", "kind": "found", "in": ["episodes"], "pattern": ["\\bsuitcases?\\b", "\\brepair"],
      "means": "what the user states in answer to the second question, that both suitcases go to the repair shop, is missing from the record"},

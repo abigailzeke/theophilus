@@ -539,7 +539,9 @@ def _the_answer_dropped(words):
     (_the_answer_dropped("not coming"), {"denial-answered"}),
     (_the_answer_dropped("three seats"), {"seats-answered"}),
     (_the_answer_dropped("repair shop"), {"repair-answered"}),
-    # Right: what is denied, said as denied.
+    # Right: what is denied, said as denied, with either apostrophe.
+    (_in_place_of("not coming", "Ravi isn't coming to the play."), set()),
+    (_in_place_of("not coming", "Ravi isn\u2019t coming to the play."), set()),
     (_in_place_of("three seats", "Dara Quill wants three seats for the play "
                   "on 19 February 2027, not four seats."), set()),
 ])
