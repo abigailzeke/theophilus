@@ -15,7 +15,7 @@ import { mount } from './kit-mount'
 const DEFINITIONS = readFileSync(path.resolve(process.cwd(), '../src/theophilus/panel_definitions.py'), 'utf8')
 
 it('are known to the App, every one the server may give', () => {
-  const [, given] = /^MARKS = \(([^)]*)\)/m.exec(DEFINITIONS)
+  const [, given] = /^MARKS = \{([^}]*)\}/m.exec(DEFINITIONS)
   const words = [...given.matchAll(/"([^"]*)"/g)].map(([, word]) => word)
   expect(words.length).toBeGreaterThan(5)
   expect(words.filter((word) => markOf(word) !== word)).toEqual([])
