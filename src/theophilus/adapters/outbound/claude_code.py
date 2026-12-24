@@ -470,7 +470,8 @@ class Activity:
     the names of TOTALS: the agent's, its subagents' and Claude Code's own.
     Where Claude Code gives no such count for the whole run (USED_SINCE),
     they are the agent's own, under the names a "model_call" has. A run that
-    gave no result has neither."""
+    gave no result has neither. Its "reason" is the runner's word for why
+    something of the run may be at work still, where that is so."""
     kind: str
     tool: str | None = None
     call: str | None = None
@@ -493,7 +494,9 @@ class Run(Protocol):
 
     def wait(self) -> int:
         """Wait for the program to end, and return its own exit code: 128
-        plus the signal's number when a signal ended it."""
+        plus the signal's number when a signal ended it. Raises
+        ChildProcessError, whose text is a word for why, where the runner
+        cannot tell that all of the run has ended."""
         ...
 
     def errors(self) -> str:
@@ -936,6 +939,7 @@ class ClaudeCodeProvider:
             timer.daemon = True
             timer.start()
         events, others, ended = [], [], False
+        code = left = None
         try:
             for line in run.output():
                 event = _event(line)
@@ -946,16 +950,16 @@ class ClaudeCodeProvider:
                 self._report_usage(event)
                 if on_event is not None:
                     on_event(event)
-            code = run.wait()
+            code, left = _ended(run)
             ended = True
         finally:
             if timer is not None:
                 timer.cancel()
             if not ended:
                 run.stop()
-                run.wait()
+                _ended(run)
         return _Outcome(events, others, code, run.errors(),
-                        self.timeout if stopped.is_set() else None)
+                        self.timeout if stopped.is_set() else None, left)
 
     def _report_usage(self, event):
         """Hand on_usage the account's usage an event carries, if it carries
@@ -970,6 +974,15 @@ class ClaudeCodeProvider:
         except Exception:
             # A reading never stops a run.
             pass
+
+
+def _ended(run):
+    """Wait for run to end, and return its exit code and None; or, where not
+    all of it may have ended, None and the runner's word for why."""
+    try:
+        return run.wait(), None
+    except ChildProcessError as error:
+        return None, str(error)
 
 
 def _context_args(context, files):
@@ -1229,7 +1242,8 @@ class _Stream:
 
     def ended(self, outcome, error):
         """Report the run's end: how it ended, by its last result, exit code
-        and time limit and the kind of its failure; what it took, over every
+        and time limit and the kind of its failure, or why something of it
+        may be at work still, as its "reason"; what it took, over every
         turn's result; and its subagents, once they are told of its end."""
         if self.on_activity is None:
             return
@@ -1244,6 +1258,7 @@ class _Stream:
             "api_error_status": _number(last.get("api_error_status")),
             "denials": _denials(results),
             "exit_code": outcome.code,
+            "reason": outcome.left,
             "timed_out_after": None if outcome.stopped_after is None
             else int(outcome.stopped_after),
             "duration_ms": _total(results, "duration_ms"),
@@ -1598,12 +1613,14 @@ def _source(meta, ident):
 class _Outcome:
     """One run's record: its events, the output lines that were not events,
     its exit code, its standard error, and the timeout that stopped it, or
-    None."""
+    None. Where something of it may be at work still, left is the runner's
+    word for why, and its exit code None."""
     events: list[dict]
     others: list[str]
-    code: int
+    code: int | None
     errors: str
     stopped_after: float | None
+    left: str | None
 
     def first(self, kind, subtype=None):
         for event in self.events:
@@ -1677,6 +1694,9 @@ class _Outcome:
                            (result or {}).get("usage"),
                            exit_code=self.code,
                            timed_out_after=self.stopped_after)
+        if self.left is not None:
+            raise CallFailed("Claude Code's run may not have ended",
+                             (result or {}).get("usage"), reason=self.left)
         if result is None:
             if self.first("system", "init") is None:
                 raise Unavailable(f"Claude Code ended with exit code "

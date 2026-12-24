@@ -5,13 +5,17 @@ leaves is in test_run_keeper.py."""
 import os
 import signal
 import sys
+import threading
 import time
 
 import pytest
 
+from log_support import eventually, fake_log
+from run_support import folder, stand_in
 from theophilus.adapters.outbound.child_process import ChildProcessRunner
 from theophilus.adapters.outbound.claude_code import ClaudeCodeProvider
-from theophilus.ports.provider import Submission, Unavailable
+from theophilus.ports.provider import CallFailed, Submission, Unavailable
+from theophilus.recording import Recorder
 
 
 def program(code, **given):
@@ -132,3 +136,39 @@ def test_the_provider_is_unavailable_when_its_program_is_absent(tmp_path):
         chosen.submit(Submission("s-1", "", "Hello."))
     with pytest.raises(Unavailable):
         chosen.background("prompt", {"type": "object"})
+
+
+@pytest.mark.parametrize("killed, error, kept", [
+    ("program", Unavailable, {"exit_code": 128 + signal.SIGKILL}),
+    ("keeper", CallFailed, {"reason": "keeper_lost"})])
+def test_the_log_tells_a_lost_keeper_from_a_killed_program(
+        folder, fake_log, killed, error, kept):
+    runner = ChildProcessRunner(stand_in(folder, "claude"))
+    runs = []
+
+    class Kept:
+        def start(self, *given):
+            runs.append(runner.start(*given))
+            return runs[-1]
+
+    chosen = ClaudeCodeProvider(Kept(),
+                                on_activity=Recorder(fake_log).activity)
+    (folder / "hold").touch()
+    raised = []
+
+    def submit():
+        try:
+            chosen.submit(Submission("s-1", "", "Hello."))
+        except Exception as failed:
+            raised.append(failed)
+
+    submitting = threading.Thread(target=submit)
+    submitting.start()
+    held = folder / "held"
+    assert eventually(lambda: held.exists() and held.read_text())
+    os.kill(int(held.read_text()) if killed == "program"
+            else runs[0]._keeper.pid, signal.SIGKILL)
+    submitting.join(10)
+    assert [type(each) for each in raised] == [error]
+    [ended] = fake_log.named("provider", "run_ended")
+    assert ended.fields == kept

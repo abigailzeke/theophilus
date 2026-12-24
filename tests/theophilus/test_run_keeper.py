@@ -165,6 +165,20 @@ def test_a_keeper_that_fails_ends_its_run_first(folder, monkeypatch, step):
     assert gone(folder)
 
 
+def test_a_run_whose_keeper_is_killed_is_lost_and_not_ended(folder):
+    run = started(folder, "stays")
+    lines = run.output()
+    assert next(lines) == "here"
+    os.kill(run._keeper.pid, signal.SIGKILL)
+    assert list(lines) == []
+    for _ in range(2):
+        with pytest.raises(ChildProcessError, match="^keeper_lost$"):
+            run.wait()
+    # A known limit: nobody is left to end it.
+    run.stop()
+    assert len(at_work(folder)) == 1
+
+
 def test_a_second_stop_closes_nothing_that_is_somebody_elses(folder):
     run = started(folder, "stays")
     lifeline = run._lifeline.fileno()

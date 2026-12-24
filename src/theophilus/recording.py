@@ -1363,6 +1363,7 @@ class Recorder:
                             fields={"subtype": _word(facts.get("subtype")),
                                     "terminal_reason": _word(
                                         facts.get("terminal_reason")),
+                                    "reason": _word(facts.get("reason")),
                                     **_counted(facts, (
                                         "turns", "api_error_status",
                                         "denials", "exit_code",

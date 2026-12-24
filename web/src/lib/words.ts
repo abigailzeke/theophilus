@@ -632,6 +632,8 @@ const BY_PART: Record<string, Record<string, Say>> = {
     ],
     conversation_started: () => [t('Started a new conversation with the agent for the session’s first message.')],
     run_ended: (f) => {
+      // Nobody saw how this run ended, so nothing else is said of its end.
+      if (f.text('reason') === 'keeper_lost') return [t('Lost track of the agent, as the process that oversees it ended first. The agent may still be running.')]
       const turns = f.count('turns')
       const denials = f.count('denials')
       const subtype = f.text('subtype')

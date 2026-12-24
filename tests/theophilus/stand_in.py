@@ -123,14 +123,14 @@ def claude():
     """Claude Code, with the Model behind it, as far as two messages need:
     it knows no conversation, and answers the first message of a new one by
     a recording. It has no first words. While FOLDER holds "hold", it
-    answers nothing: it starts a child that ignores SIGTERM, makes "held",
-    and stays."""
+    answers nothing: it starts a child that ignores SIGTERM, writes its own
+    process's ID to "held", and stays."""
     args = sys.argv[3:]
     if args[args.index("--tools") + 1] == "":
         sys.exit(1)
     if (FOLDER / "hold").exists():
         child("deaf")
-        (FOLDER / "held").touch()
+        (FOLDER / "held").write_text(str(os.getpid()))
         time.sleep(60)
     name = "message-resume-not-found" if "--resume" in args else \
         "message-slash-unmatched"

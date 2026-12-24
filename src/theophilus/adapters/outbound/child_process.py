@@ -15,8 +15,8 @@ else who still holds the run's input, output or standard error is waited
 for: a process that the program left behind can hold all three. What the
 program wrote before its end is read all the same.
 
-A keeper that is itself killed ends nothing: its program goes on, and its
-run reads as ended by the signal that ended the keeper."""
+A keeper that is itself killed by SIGKILL ends nothing: its program goes on,
+and nobody can say how the run ended, so the run is told as lost."""
 
 import contextlib
 import fcntl
@@ -36,6 +36,9 @@ KEEPER = Path(__file__).with_name("run_keeper.py")
 # Claude Code ends the shell commands it runs in that time, which are in
 # process groups of their own.
 GRACE = 10
+
+# Why the end of a run is not known: its keeper ended without telling of it.
+KEEPER_LOST = "keeper_lost"
 
 # The most read of a pipe at once: what a pipe holds on either system.
 PIPE_HOLDS = 65536
@@ -103,7 +106,7 @@ class _ChildRun:
         self._keeper = keeper
         self._lifeline = lifeline
         self._report = report
-        self._code: int | None = None
+        self._told: bytes | None = None
         self._stdout, self._stderr = (
             io.BufferedReader(_Written(pipe, report), PIPE_HOLDS)
             for pipe in (keeper.stdout, keeper.stderr))
@@ -136,15 +139,15 @@ class _ChildRun:
     def wait(self) -> int:
         self._reader.join()
         self._writer.join()
-        if self._code is None:
-            told = self._report.read(1)
-            kept = self._keeper.wait()
-            self._code = told[0] if told else \
-                128 - kept if kept < 0 else kept
+        if self._told is None:
+            self._told = self._report.read()
+            self._keeper.wait()
             for pipe in (self._keeper.stdout, self._keeper.stderr,
                          self._report, self._lifeline):
                 pipe.close()
-        return self._code
+        if not self._told:
+            raise ChildProcessError(KEEPER_LOST)
+        return self._told[0]
 
     def errors(self) -> str:
         return self._errors.decode("utf-8", "replace")
