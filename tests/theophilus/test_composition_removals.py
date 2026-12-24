@@ -17,7 +17,12 @@ from clocks import running_from
 from files_support import MARKDOWN
 from test_composition import placed
 from test_composition import started  # noqa: F401
-from test_composition_conversation import holding, key_of, record_of
+from test_composition_conversation import (
+    holding,
+    key_of,
+    opened_anew,
+    record_of,
+)
 from test_composition_files import call, send, upload
 from theophilus.adapters.outbound.key_file import KeyFileSecretStore
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
@@ -221,7 +226,7 @@ def test_no_file_is_removed_while_the_record_is_behind(used, begin):
     theophilus.scheduler._forgetting()
     assert lying(used) == set(used.files)
     record_of(used.config).chmod(0o600)
-    theophilus.record.inner._drop()
+    opened_anew(theophilus)
     theophilus._bring_level()
     theophilus.scheduler._forgetting()
     assert set(used.files) - lying(used) == NEVER_SENT

@@ -903,6 +903,14 @@ def test_a_read_of_the_memory_that_fails_after_a_write_is_logged(
         ("memory", "MemoryUnavailable", "database_failed")
 
 
+def opened_anew(theophilus):
+    """Have the record's file opened anew at its next use, once no other
+    thread is in the middle of one."""
+    record = theophilus.record.inner
+    with record._lock:
+        record._drop()
+
+
 def test_a_message_refused_builds_no_context_for_a_new_session(filled,
                                                                begin):
     config, _ = filled
@@ -910,7 +918,7 @@ def test_a_message_refused_builds_no_context_for_a_new_session(filled,
     assert call(theophilus, "POST", "/api/new-session", b"{}",
                 {"Content-Type": "application/json"})[0] == 200
     config.conversation_key.unlink()
-    theophilus.record.inner._drop()
+    opened_anew(theophilus)
     held = built(theophilus)
     assert send(theophilus, {"id": "m-1", "text": "Hello?"})[1][0][1][
         "reason"] == "key_missing"
@@ -933,7 +941,7 @@ def test_a_reply_under_way_as_the_record_is_shut_is_in_it_once_it_opens(
     assert eventually(lambda: theophilus.memory.read_messages(1)[0]
                       .conversation_id == "m-1", 60)
     back = its_key_missing(config)
-    theophilus.record.inner._drop()
+    opened_anew(theophilus)
     gate.set()
     asking.join(60)
     assert answered[0][1][-1][0] == "reply"
@@ -1109,7 +1117,7 @@ def test_a_conversation_that_could_not_be_read_comes_back_by_itself(
     assert listening.head()[0] == 200
     listening.events(1)
     back = its_key_missing(config)
-    theophilus.record.inner._drop()
+    opened_anew(theophilus)
     assert get(theophilus, "/api/messages")[0] == 503
     back()
     assert [data["kind"] for _, data in listening.events(2, timeout=60)] == \
@@ -1128,7 +1136,7 @@ def test_neither_key_nor_a_word_is_in_the_log_or_an_error(filled, begin,
     said(theophilus, "m-1", "Bergamot, please.")
     keys = [key_of(config).read_text(), config.conversation_key.read_text()]
     its_key_missing(config)
-    theophilus.record.inner._drop()
+    opened_anew(theophilus)
     answers = [get(theophilus, "/api/messages")[2].decode(),
                str(send(theophilus, {"id": "m-2", "text": "Bergamot?"}))]
     theophilus.stop()
