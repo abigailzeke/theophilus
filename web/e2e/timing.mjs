@@ -24,11 +24,13 @@
 //    frame her message is, before it.
 // 7. The same, as she sends another from another device: what is held is
 //    drawn, and one set of dots stands, for the next reply.
-// 8. The same, as reduced motion is turned on: what is held is drawn.
-// 9. The same in a browser with no Intl.Segmenter: the App opens, and paces
-//    it as in any other.
+// 8. The same, as reduced motion is turned on: what is held is held on, and
+//    each tile is drawn once its own time has passed.
+// 9. The same as 5 in a browser with no Intl.Segmenter: the App opens, and
+//    paces it as in any other.
 // 10. The same reply on another device, as it is read there: whole, at once.
-// 11. The same under reduced motion: whole, at once, its dots still.
+// 11. The same as 5 under reduced motion: paced as without it, its dots
+//     still.
 // 12. The same with the feature off, in a browser with no Intl.Segmenter:
 //     whole, at once.
 // 13. A reply whose stream falls quiet after its first words, as while a
@@ -419,9 +421,9 @@ async function givesWayToARequest(server, mode) {
   }
 }
 
-// 5 and 9. With the feature on, a reply of three tiles.
+// 5, 9 and 11. With the feature on, a reply of three tiles.
 async function paced(server, mode, given = {}) {
-  const where = `${whereOf(server, mode)}${given.segmenter === false ? ', with no Intl.Segmenter' : ''}`
+  const where = `${whereOf(server, mode)}${given.segmenter === false ? ', with no Intl.Segmenter' : ''}${given.reduced ? ', under reduced motion' : ''}`
   const app = await open(server, mode, { features: PACED, ...given })
   const { page } = app
   try {
@@ -431,6 +433,10 @@ async function paced(server, mode, given = {}) {
     await until(page, { tiles: 1 })
     await app.ended()
     const looked = await page.evaluate(repliesLook)
+    if (given.reduced) {
+      const still = await page.$eval('[data-testid=typing] [data-slot=typing-dots]', dotsStill)
+      record(`${where}: the dots stand still`, still.length === 0, still.join(' | '))
+    }
     await held(app, where, 'his second bubble waiting behind the dots')
     await app.shoot('second-bubble-waiting')
     await until(page, { ended: true })
@@ -458,6 +464,7 @@ async function paced(server, mode, given = {}) {
 }
 
 const pacedPlainly = (server, mode) => paced(server, mode, { segmenter: false })
+const pacedStill = (server, mode) => paced(server, mode, { reduced: true })
 
 // 6. She sends another message while some of the reply is held.
 async function overtaken(server, mode) {
@@ -532,15 +539,12 @@ async function stilled(server, mode) {
     await app.send('And Friday?')
     await until(page, { tiles: 1 })
     await app.ended()
-    const asked = await page.evaluate(() => performance.now())
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
+    const turned = await page.evaluate(() => window.__frames.at(-1))
     await until(page, { ended: true }, 20000)
-    const frames = await framesOf(page)
-    const at = frames.findIndex((frame) => frame.ended)
-    const [before, ended] = [frames[at - 1], frames[at]]
-    // More than the next tile, which would have come alone.
-    record(`${where}: as reduced motion is turned on, all that is held is drawn, in one frame`,
-      ended.at > asked && ended.tiles === LONG.length && before.dots && before.tiles < LONG.length - 1, JSON.stringify({ took: ended.at - asked, before, ended }))
+    const waits = waitsOf(await framesOf(page), LONG_WAITS)
+    record(`${where}: as reduced motion is turned on, what is held is held on, each tile drawn once its own time has passed since the one before`,
+      turned.tiles < LONG.length && waits.every(({ asked, most, late }) => most >= asked && late <= 2), JSON.stringify({ turned: turned.tiles, waits }))
   } finally {
     await app.close()
   }
@@ -577,7 +581,7 @@ async function onAnotherDevice(server, mode) {
   }
 }
 
-// 11 and 12. The same reply with nothing to pace it.
+// 12. The same reply with nothing to pace it.
 const atOnce = (what, given) => {
   const run = async (server, mode) => {
     const where = whereOf(server, mode)
@@ -588,7 +592,6 @@ const atOnce = (what, given) => {
       await page.evaluate(watchFrames, 'And Friday?')
       await app.send('And Friday?')
       await until(page, { dots: true })
-      const still = given.reduced ? await page.$eval('[data-testid=typing] [data-slot=typing-dots]', dotsStill) : []
       await turn.speak()
       await until(page, { ended: true }, 20000)
       const frames = await framesOf(page)
@@ -596,7 +599,7 @@ const atOnce = (what, given) => {
       // each tile held would be missing for the whole of its wait.
       const waits = waitsOf(frames, LONG_WAITS)
       const ended = frames.find((frame) => frame.ended)
-      record(`${where}: ${what}, every tile is drawn as it comes, and none is held`, waits.every(({ asked, least }) => least < asked - 500) && ended.tiles === LONG.length && !ended.dots && still.length === 0, JSON.stringify({ waits, ended, still }))
+      record(`${where}: ${what}, every tile is drawn as it comes, and none is held`, waits.every(({ asked, least }) => least < asked - 500) && ended.tiles === LONG.length && !ended.dots, JSON.stringify({ waits, ended }))
     } finally {
       await app.close()
     }
@@ -677,7 +680,7 @@ const JOURNEYS = [
   { run: overtakenElsewhere, sizes: ['desktop'] },
   { run: stilled, sizes: ['desktop'] },
   { run: onAnotherDevice, sizes: ['desktop'] },
-  { run: atOnce('under reduced motion, with the feature on', { features: PACED, reduced: true }), sizes: ['desktop'] },
+  { run: pacedStill, sizes: ['desktop'] },
   { run: atOnce('with the feature off and no Intl.Segmenter', { segmenter: false }), sizes: ['desktop'] },
   { run: fallsQuiet, sizes: ['phone'] },
   { run: comeBackTo, sizes: ['desktop'] },
