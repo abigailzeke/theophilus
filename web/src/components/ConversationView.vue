@@ -373,9 +373,9 @@ function controlOf(control: string, message?: Omit<OpenedFrom, 'control'>): HTML
   const entry = message && entries.value.find((each) => each.type === (message.reply ? 'agent' : 'user') && each.about?.id === message.about)
   return (entry && document.getElementById(`more-${entry.key}`)) || document.getElementById(control)
 }
-// The way back from the log to the message it was opened from: once the
-// view, as it mounts, has first scrolled to its end, the conversation's
-// scroller alone is moved so that the message's start stands at `edge`,
+// The way back from the log to the message it was opened from: the
+// conversation's scroller alone is moved, once the view is mounted and
+// before it is first drawn, so that the message's start stands at `edge`,
 // the top's lower edge, or where none is given the scroller's own top;
 // the focus goes to the message's control, and whether the conversation
 // follows its end is read from the place reached, as a scroll would read
@@ -462,7 +462,6 @@ watch(
     toEnd()
   },
 )
-onMounted(() => void nextTick(toEnd))
 </script>
 
 <template>

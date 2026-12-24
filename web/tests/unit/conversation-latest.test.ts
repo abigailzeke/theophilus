@@ -75,7 +75,7 @@ async function conversation(content: number) {
   document.body.append(root)
   const app = createApp(ConversationView)
   app.mount(root)
-  // The view goes to its end once mounted, before the heights are set.
+  // The view's sizes are watched from the tick after it is mounted.
   await nextTick()
   const scroller = root.querySelector<HTMLElement>('[data-testid=conversation-view]')!
   let place = 0
@@ -179,6 +179,36 @@ describe('the conversation\'s way back to the latest message', () => {
       pressed: { shown: false, below: 0 },
       following: { below: 0 },
     })
+  })
+
+  it('travels on past where the end had been, frame by frame, as a reply that arrives on the way moves it, since the scrolls of its own travel are not the user\'s', async () => {
+    const { fake, app, scroller, scrollTo, below, arriving, button } = await conversation(5000)
+    await scrollTo(0)
+    // Vue hears no press in the millisecond that drew its button.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    // Pressed while the view still moves.
+    scroller.scrollTop = 1000
+    scroller.dispatchEvent(new Event('scroll'))
+    button()!.click()
+    await nextTick()
+    // Each frame's place, which the browser says was scrolled to.
+    const places: number[] = []
+    const travelled = (frames: number) => {
+      for (let frame = 0; frame < frames; frame += 1) {
+        vi.advanceTimersToNextFrame()
+        scroller.dispatchEvent(new Event('scroll'))
+        places.push(scroller.scrollTop)
+      }
+    }
+    travelled(10)
+    await arriving('The morning.\n\nThe afternoon.\n\n', 800)
+    travelled(110)
+    const arrived = below()
+    app.unmount()
+    fake.store.state.pending = []
+    // The end was at 4400 as the travel began, and is at 5200.
+    const between = places.filter((place) => place > 4400 && place < 5200)
+    expect({ passed: between.length > 3, arrived }).toEqual({ passed: true, arrived: 0 })
   })
 
   it('leaves the conversation where the user has scrolled it, by a little and with the scroll not yet told, as a reply arrives, and is shown once it has', async () => {
