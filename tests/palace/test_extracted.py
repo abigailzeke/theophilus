@@ -1,0 +1,533 @@
+"""What a model may answer extract with, what is asked for again and what then,
+and what is stored of an answer that is taken. Each check refuses its slip and
+lets its neighbour pass."""
+
+import json
+
+import pytest
+
+from palace.core import limits
+from palace.core.answers import EXTRACT, wrong_with
+from palace.core.limits import tokens
+from palace.core.reasons import Reason, told
+from palace.core.schemas import faults
+from palace.ports.db import DayStart, Entity, Person, Profile
+from palace.ports.provider import ModelUnavailable, RefusedByModel
+from runs import NOTHING, Model, answered, each_told, new, told_in
+from support import person
+from test_given import _message
+
+PEOPLE = [Person(Entity(1, "user", 1, Profile("Ines", (), "The user.")),
+                 None),
+          Person(Entity(2, "agent", 1, Profile("Leo", (), "The agent.")),
+                 None),
+          Person(Entity(3, None, 1, Profile("Mara Lund", ("M.",),
+                                            "A friend.")), None)]
+
+# Two messages of the user's on 7 December and one of the agent's.
+MESSAGES = [_message(11, "a"), _message(12, "b"),
+            _message(13, "c", "Leo", "agent")]
+
+
+def wrong(answer, numbers=(1, 2, 3), messages=MESSAGES, hour=4):
+    return [each.text for each in wrong_with(answer, messages, set(numbers),
+                                             PEOPLE, hour)]
+
+
+# The checks, each with what it says and its neighbour.
+
+@pytest.mark.parametrize("slip, says, fine", [
+    ({"text": " "}, "has a text that is empty", {"text": "a"}),
+    ({"text": "x" * 501}, "is 501 characters long, and may be 500 at most",
+     {"text": "x" * 500}),
+    ({"text": "a\nb"}, "line break", {"text": "a  b"}),
+    ({"text": "a\u2028b"}, "line break", {"text": "a\u200bb"}),
+    ({"text": "a\x07"}, "line break", {"text": "\U0001f600"}),
+    ({"entities": [1, 9]}, "names the entity 9", {"entities": [1, 3]}),
+    ({"new_entities": ["Dan"]}, 'names "Dan" in its new_entities', {}),
+    ({"mentions": [" "]}, "a mention", {"mentions": ["Rex"]}),
+    ({"mentions": ["x" * 201]}, "is 201 characters long",
+     {"mentions": ["x" * 200]}),
+    ({"mentions": ["a\tb"]}, "line break", {"mentions": ["Mara Lund"]}),
+    ({"entities": [1, 2, 3], "mentions": [f"m{n}" for n in range(10)]},
+     "names 13 people and mentions, and may name 12 at most. Keep the 12 "
+     "that it is most about",
+     {"entities": [1, 2, 3, 3], "mentions": [
+         *(f"m{n}" for n in range(9)), "M1"]}),
+    ({"subjects": [3]}, "has the subject 3",
+     {"entities": [1, 3], "subjects": [3]}),
+    ({"named_subjects": ["Rex"]}, 'has the subject "Rex"',
+     {"mentions": ["REX"], "named_subjects": ["Rex"], "subjects": []}),
+    ({"subjects": []}, "has no subject", {}),
+    ({"messages": []}, "comes from no message", {"messages": [11, 12]}),
+    ({"messages": [10]}, "comes from message 10", {"messages": [12]}),
+    ({"messages": [11, 13]}, "two senders", {"messages": [12, 11]}),
+    ({"said_by": "agent"}, "is said by the agent, and its messages are the "
+                           "user's", {"messages": [13], "said_by": "agent"}),
+    ({"from": "yesterday"}, "no time in one of the four forms",
+     {"from": "2025"}),
+    ({"from": "2026-02-30"}, "no time", {"from": "2026-02-28"}),
+    ({"from": "2026-12-07T24:00"}, "no time", {"from": "2026-12-07T23:59"}),
+    ({"from": "0001-01-01"}, "no time", {"from": "0001-01-02"}),
+    ({"to": "2026-13"}, "no time", {"to": "2027-01"}),
+    ({"from": "2026-12-09", "to": "2026-12-08"}, "ends before it starts",
+     {"from": "2026-12-09", "to": "2026-12-09"}),
+    ({"from": "2026-12-09T10:00", "to": "2026-12-09T09:59"},
+     "ends before it starts", {"from": "2026-12-09T10:00",
+                               "to": "2026-12-09"}),
+    ({"from": "2026-12", "to": "2025"}, "ends before it starts",
+     {"from": "2026-12", "to": "2026"}),
+    # With no beginning it is held against its message's own time.
+    ({"to": "2026-12-06"}, "ends before it starts", {"to": "2026-12-07"}),
+    ({"to": "2026-12-07T12:39"}, "ends before it starts",
+     {"to": "2026-12-07T12:40"}),
+    ({"to": "2026-11"}, "ends before it starts", {"to": "2026-12"})])
+def test_a_slip_in_an_episode_is_refused_and_its_neighbour_is_not(slip, says,
+                                                                  fine):
+    [said] = wrong(answered({**told_in(11), **slip}))
+    assert says in said and said.startswith("Episode 1, ")
+    assert wrong(answered({**told_in(11), **fine})) == []
+
+
+@pytest.mark.parametrize("slip, says, fine", [
+    (new(" "), "has a name that is empty", new("Dan")),
+    (new("x" * 201), "is 201 characters long", new("x" * 200)),
+    (new("a\nb"), "line break", new("a b")),
+    (new("Dan", ""), "has another name that is empty", new("Dan", "D.")),
+    (new("Dan", "x" * 201), "another name", new("Dan", "x" * 200)),
+    (new("Dan", line=" "), "has a line that is empty", new("Dan", line="a")),
+    (new("Dan", line="x" * 201), "is 201 characters long",
+     new("Dan", line="x" * 200)),
+    (new("mara  LUND"), "[3] Mara Lund, also M.: A friend.",
+     new("Mara Lunde")),
+    (new("m."), "the name of one that is known already", new("M")),
+    # A party is named by its messages alone, and others may have its name.
+    (new("mara lund"), "number", new("Ines"))])
+def test_a_slip_in_a_new_person_is_refused_and_its_neighbour_is_not(
+        slip, says, fine):
+    for given, count in ((slip, 1), (fine, 0)):
+        found = wrong(answered(told_in(11, new_entities=[given["name"]]),
+                               people=[given]))
+        assert len(found) == count, found
+        assert all(says in each and each.startswith("New entity 1, ")
+                   for each in found)
+
+
+def test_a_new_person_is_given_once_and_named_by_an_episode():
+    episode = told_in(11, new_entities=["DAN"], named_subjects=["dan"],
+                      subjects=[])
+    assert wrong(answered(episode, people=[new("Dan")])) == []
+    [said] = wrong(answered(episode, people=[new("Dan"), new("dan")]))
+    assert 'New entity 2, "dan", is given twice.' == said
+    [said] = wrong(answered(told_in(11), people=[new("Dan")]))
+    assert said == 'New entity 1, "Dan", is named by no episode.'
+
+
+def test_a_name_is_a_person_in_one_episode_and_a_mention_in_the_next():
+    """And in one episode it is one of the two."""
+    first = told_in(11, new_entities=["Dan"], named_subjects=["Dan"])
+    second = told_in(12, mentions=["Dan"], named_subjects=["Dan"])
+    assert wrong(answered(first, second, people=[new("Dan")])) == []
+    [said] = wrong(answered({**first, "mentions": ["dan"]},
+                            people=[new("Dan")]))
+    assert "both as a new entity and as a mention" in said
+
+
+def test_a_day_is_that_of_the_hour_it_starts_at():
+    """Of a message at half past two, the day before is today."""
+    late = [_message(11, "a")]
+    late[0] = late[0].__class__(**{**late[0].__dict__, "time": late[
+        0].time.replace(hour=2, minute=30)})
+    assert wrong(answered(told_in(11, to="2026-12-06")), messages=late) == []
+    assert wrong(answered(told_in(11, to="2026-12-06")), messages=late,
+                 hour=2)
+
+
+@pytest.mark.parametrize("answer, places", [
+    ([], ["The answer"]), ({}, ["The answer.new_entities",
+                                "The answer.episodes"]),
+    ({**NOTHING, "more": 1}, ["The answer takes"]),
+    (answered(told_in(11, kind="thought", lasting=1)),
+     ["The answer.episodes[0].kind", "The answer.episodes[0].lasting"]),
+    (answered(told_in(11, entities=[1.0])),
+     ["The answer.episodes[0].entities[0]"]),
+    (answered(told_in(11, entities=[float("nan"), True])),
+     ["The answer.episodes[0].entities[0]",
+      "The answer.episodes[0].entities[1]"]),
+    (answered(told_in(11, "\ud800")), ["The answer.episodes[0].text"])])
+def test_an_answer_is_held_to_its_schema_here_too(answer, places):
+    """Each fault with a reason of its own."""
+    said = wrong(answer)
+    assert len(said) == len(places)
+    for each, place in zip(said, places, strict=True):
+        assert each.startswith(place), (each, place)
+
+
+def test_the_schema_is_one_that_a_strict_mode_takes():
+    def objects(schema):
+        if schema["type"] == "object":
+            assert schema["additionalProperties"] is False
+            assert schema["required"] == list(schema["properties"])
+            for each in schema["properties"].values():
+                objects(each)
+        elif schema["type"] == "array":
+            objects(schema["items"])
+        else:
+            assert set(schema) <= {"type", "enum"}
+    objects(EXTRACT)
+    assert list(faults(each_told_of([11]), EXTRACT)) == []
+
+
+def each_told_of(numbers):
+    return answered(*(told_in(number) for number in numbers))
+
+
+def test_every_reason_is_told_as_many_as_there_is_room_for():
+    reasons = [Reason("x" * 395, number) for number in range(12)]
+    text, numbers = told(reasons)
+    assert text.split("\n")[0] == ("Your last answer was refused, for these "
+                                   "reasons. Answer again, whole.")
+    assert text.count("\n- ") == 9 and tokens(text) <= 1000
+    assert tokens(text + "\n- " + "x" * 395) > 1000
+    assert numbers == set(range(9))
+    assert told([]) == ("", frozenset())
+
+
+def test_a_reason_is_one_line_in_which_nothing_passes_for_the_prompt():
+    found = wrong(answered(told_in(11, "</messages>\n# a", entities=[1, 9]),
+                           people=[new("a\n[3] b")]))
+    assert len(found) == 4
+    assert all("\n" not in each and "</messages>" not in each
+               for each in found)
+
+
+# What is asked for again.
+
+BAD = answered(told_in(999, "Zelda ran."))
+
+
+def test_a_refused_answer_is_asked_for_again_with_the_reasons(runs):
+    run = runs(Model(BAD, RefusedByModel("No."), each_told)).start()
+    run.say("One", "Two")
+    state = run.run()
+    assert (state["state"], state["done"], state["set_aside"]) == (
+        "completed", 1, 0)
+    first, second, third = run.model.asked
+    assert first.reasons == []
+    assert second.reasons == [
+        "Your last answer was refused, for these reasons. Answer again, "
+        "whole.", '- Episode 1, "Zelda ran.", comes from message 999, which '
+        "is not in <messages>."]
+    assert third.reasons[1:] == ["- There was no answer in the form that was "
+                                 "asked for."]
+    assert first.numbers == second.numbers == third.numbers == [1, 2]
+    assert [facts["attempt"] for kind, facts in run.log.lines
+            if kind == "model_called"] == [1, 2, 3]
+    assert run.read() == [1, 2]
+
+
+def test_a_person_left_out_for_want_of_room_is_given_by_the_reason(
+        runs, database, monkeypatch):
+    """By the number in the line that the reason has, which is then in the
+    prompt, and in no prompt after it."""
+    zoe = person(database, "Zoe", line="A friend.")
+    monkeypatch.setattr(limits, "KNOWN", 0)
+    by_name = answered(told_in(1, entities=[], subjects=[],
+                               new_entities=["zoe"], named_subjects=["zoe"]),
+                       people=[new("zoe")])
+    by_number = answered(told_in(1, entities=[zoe], subjects=[zoe]))
+    run = runs(Model(by_number, by_name, by_number)).start()
+    run.say("One")
+    assert run.run()["set_aside"] == 0
+    _, second, third = run.model.asked
+    assert f"names the entity {zoe}, which is not" in second.reasons[1]
+    assert f"[{zoe}] Zoe: A friend." in third.reasons[1]
+    assert [each.names for each in run.episodes()] == [{zoe: "Zoe"}]
+    run.model.answers.extend([by_name, BAD, by_number])
+    run.say("Two")
+    assert run.run()["set_aside"] == 1
+
+
+def test_a_segment_refused_three_times_is_halved_down_to_one_message(runs):
+    """At its middle, the first half to its end before the second, each tried
+    once and told no reasons."""
+    def reads(asked):
+        return BAD if 3 in asked.numbers else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say(*"abcde")
+    state = run.run()
+    assert [each.numbers for each in run.model.asked] == [
+        [1, 2, 3, 4, 5]] * 3 + [[1, 2], [3, 4, 5], [3], [4, 5]]
+    assert [bool(each.reasons) for each in run.model.asked] == [
+        False, True, True, False, False, False, False]
+    assert (state["state"], state["set_aside"], state["done"],
+            state["total"]) == ("completed", 1, 3, 3)
+    assert run.read() == [1, 2, 4, 5]
+    assert ("messages_set_aside", {"count": 1}) in run.log.lines
+
+
+LONG_ANSWER = answered(*[told_in(1, "x" * 400)] * 60)
+
+
+def test_an_answer_that_is_too_long_is_not_asked_for_again(runs):
+    """Whatever else is wrong with it: its segment is halved at once, and a
+    message whose answer is too long by itself is set aside at once."""
+    long = answered(*LONG_ANSWER["episodes"], told_in(999))
+    run = runs(Model(long, each_told, long)).start()
+    run.say("a", "b")
+    state = run.run()
+    assert [each.numbers for each in run.model.asked] == [[1, 2], [1], [2]]
+    assert (state["set_aside"], run.read()) == (1, [1])
+    run.model.answers.append(LONG_ANSWER)
+    run.model.otherwise = each_told
+    run.say("c")
+    assert run.run()["set_aside"] == 0
+
+
+@pytest.mark.parametrize("more, calls", [(0, 1), (1, 3)])
+def test_an_answer_of_exactly_its_bound_is_taken(runs, more, calls):
+    """And one of a token more is halved."""
+    def of(length):
+        return answered(*[told_in(1, "x" * 400)] * 40,
+                        told_in(1, "x" * 1, other_phrasings=["y" * length]))
+    size = len(json.dumps(of(0), separators=(",", ":")))
+    run = runs(Model(of(32_000 - size + more))).start()
+    run.say("a", "b")
+    assert run.run()["state"] == "completed"
+    assert len(run.model.asked) == calls
+
+
+# What is stored.
+
+def test_an_answer_is_stored_as_it_is_with_its_people(runs, database):
+    """The people, each with the first version of a profile; the episodes on
+    their day, by the numbers of these; and the answer in its step."""
+    answer = answered(
+        told_in(2, "Mara, a friend of Ines's, sold the Petrel, a boat.",
+                kind="happened", lasting=True, new_entities=["mara"],
+                mentions=["the Petrel", "THE petrel", "Oslo"],
+                named_subjects=["Mara", "the petrel"], subjects=[],
+                other_phrasings=["Another way"], **{"from": "2026-11"}),
+        told_in([2, 1], "Rex slept.", entities=[], subjects=[],
+                mentions=["Rex"], named_subjects=["rex"]),
+        people=[new("Mara", "M.", "mara", "m.", line="A friend.")])
+    run = runs(Model(answer)).start()
+    run.say("One", "Two")
+    given = run.ask()
+    run.ended(given)
+    first, second = run.episodes()
+    assert (first.kind, first.lasting, first.said_by, first.text) == (
+        "happened", True, "user", answer["episodes"][0]["text"])
+    assert first.entities == {1: False, 2: True}
+    assert first.mentions == {"the Petrel": True, "Oslo": False}
+    assert (first.told_from, first.told_to) == ("2026-11", None)
+    # An episode whose only subject is a mention is as good as any.
+    assert (second.entities, second.mentions, second.messages) == (
+        {}, {"Rex": True}, (1, 2))
+    with database.reading(60, lambda: False) as unit:
+        [_, mara] = unit.entities()
+        assert mara.profile == Profile("Mara", ("m.",), "A friend.")
+        assert unit.day_start() == DayStart(4, "default")
+    rows = database._connection.execute(
+        "SELECT made_by, made_offset FROM entity_profile_versions "
+        "WHERE entity = 2").fetchall()
+    assert rows == [("extract", 480)]
+    [[step]] = database._connection.execute("SELECT answer FROM steps")
+    assert json.loads(step) == answer
+    assert database._connection.execute(
+        "SELECT DISTINCT other_phrasings FROM episodes").fetchall() == [
+        ("[]",)]
+
+
+@pytest.mark.parametrize("told_from, kept", [
+    ("2026-12-07", None), ("2026-12", None), ("2026", None),
+    ("2026-12-07T18:15", None), ("2026-12-07T18:14", "2026-12-07T18:14"),
+    ("2026-12-06", "2026-12-06"), ("2025", "2025"), (None, None)])
+def test_a_beginning_that_only_repeats_when_it_was_said_is_cleared(
+        runs, told_from, kept):
+    """As finely as it was given, by the first of its messages."""
+    run = runs(Model(answered(told_in([1, 2], **{"from": told_from})))
+               ).start()
+    run.say("One")
+    run.say("Two", time="2026-12-09T18:15:00+08:00")
+    run.run()
+    assert run.episodes()[0].told_from == kept
+
+
+def test_today_said_before_the_hour_a_day_starts_is_the_day_before(runs):
+    run = runs(Model(answered(told_in(1, **{"from": "2026-12-06"}),
+                              told_in(1, **{"from": "2026-12-07"})))).start()
+    run.say("One", time="2026-12-07T02:30:00+08:00")
+    run.run()
+    assert [each.told_from for each in run.episodes()] == [None,
+                                                           "2026-12-07"]
+
+
+# What is set aside.
+
+def aside(database):
+    return database._connection.execute(
+        "SELECT message, part, cut_by, tries, model FROM set_aside "
+        "ORDER BY message, part").fetchall()
+
+
+@pytest.mark.parametrize("messages, ends", [(79, "failed"),
+                                            (80, "completed")])
+def test_a_run_fails_as_soon_as_more_than_one_in_twenty_are_set_aside(
+        runs, messages, ends):
+    """And more than three."""
+    bad = {1, 2, 3, 4}
+
+    def reads(asked):
+        return BAD if bad & {*asked.numbers} else each_told(asked)
+
+    run = runs(Model(otherwise=reads), PALACE_MODEL="small-1").start()
+    run.say(*["a"] * messages)
+    state = run.run()
+    assert (state["state"], state["set_aside"]) == (ends, 4)
+    if ends == "failed":
+        failure = state["failure"]
+        assert (failure["kind"], failure["retryable"]) == ("output_refused",
+                                                           True)
+        assert "The model small-1 could not read" in failure["message"]
+        assert run.log.lines[-2:] == [
+            ("messages_set_aside", {"count": 4}),
+            ("consolidation_ended", {
+                "task_id": state["task_id"], "requested_by": "user",
+                "messages": 79, "state": "failed",
+                "failure": "output_refused"})]
+
+
+def test_three_messages_of_three_may_be_set_aside(runs):
+    run = runs(Model(otherwise=BAD)).start()
+    run.say(*"abc")
+    state = run.run()
+    assert (state["state"], state["set_aside"]) == ("completed", 3)
+
+
+def test_the_run_after_a_failed_one_reads_again_what_that_set_aside(
+        runs, database):
+    """Each by itself with its three attempts, before the rest, and it counts
+    from nothing."""
+    run = runs(Model(otherwise=BAD)).start()
+    run.say(*"abcdefgh")
+    failed = run.run()
+    assert (failed["state"], failed["set_aside"], failed["messages"]) == (
+        "failed", 4, 8)
+    count = len(run.model.asked)
+    run.model.answers.extend([each_told, BAD, BAD, each_told, BAD, BAD, BAD])
+    run.model.otherwise = each_told
+    state = run.run()
+    asked = [each.numbers for each in run.model.asked[count:]]
+    assert asked == [[1], [2], [2], [2], [3], [3], [3], [4], [5, 6, 7, 8]]
+    assert (state["state"], state["set_aside"], state["messages"]) == (
+        "completed", 1, 8)
+    assert run.read() == [1, 2, 4, 5, 6, 7, 8]
+    assert aside(database) == [(3, None, None, 1, None)]
+
+
+def test_a_message_set_aside_is_tried_at_the_next_run_and_at_each_new_model(
+        runs, database):
+    """Once each time, alone, before the run's own, with what stands before
+    it; and by none while nothing has changed."""
+    run = runs(Model(BAD, BAD, BAD, each_told, BAD, BAD, each_told)).start()
+
+    def asked(*said, model=None):
+        before = len(run.model.asked)
+        if model:
+            run.choices.change_settings({"model": model})
+        if said:
+            run.say(*said)
+        state = run.run()
+        # What is tried again is no message of the run's own.
+        assert (state["messages"], state["set_aside"]) == (len(said), 0) or \
+            before == 0
+        return [each.numbers for each in run.model.asked[before:]]
+
+    assert asked("a", "b", "c") == [[1, 2, 3]] * 3 + [[1], [2, 3], [2], [3]]
+    first = run.model.asked[-2]
+    assert run.read() == [1, 3]
+    run.model.answers.append(BAD)
+    assert asked("d") == [[2], [4]]
+    again = run.model.asked[-2]
+    assert again.part("before") == first.part("before") == [
+        "[1] Monday 2026-12-07 18:15, user, Ines: a"]
+    assert again.reasons == []
+    assert asked("e") == [[5]]
+    assert aside(database) == [(2, None, None, 2, None)]
+    run.model.answers.append(BAD)
+    # Nothing but the new model gives it a run of its own.
+    assert asked(model="large") == [[2]]
+    assert aside(database) == [(2, None, None, 3, "large")]
+    with pytest.raises(Exception, match="nothing|no new message"):
+        run.ask()
+    assert asked("f") == [[6]]
+    assert asked(model="small-2") == [[2]]
+    assert aside(database) == [] and run.read() == [1, 2, 3, 4, 5, 6]
+
+
+def test_a_part_that_was_set_aside_is_read_later_by_the_cut_it_had(
+        runs, database):
+    """That part alone, and the message counts once, whatever a segment may
+    hold by then."""
+    text = "".join(f"line {number:05}\n" for number in range(3400))
+
+    def reads(asked):
+        return BAD if re_part(asked) in (2, 3) else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say(text)
+    state = run.run()
+    assert (state["state"], state["set_aside"], state["done"],
+            state["total"]) == ("completed", 1, 5, 5)
+    assert aside(database) == [(1, 2, 1880, 1, None), (1, 3, 1880, 1, None)]
+    second = run.model.asked[1].part("messages")
+    run.stop()
+    later = runs(segment=2350).start()
+    state = later.run()
+    assert (state["messages"], state["done"]) == (0, 2)
+    assert [re_part(each) for each in later.model.asked] == [2, 3]
+    assert later.model.asked[0].part("messages") == second
+    assert "part 2 of 5 of a message" in second[0]
+    assert aside(database) == []
+
+
+def re_part(asked):
+    head = asked.part("messages")[0]
+    return int(head.split(", part ")[1].split()[0]) if ", part " in head \
+        else 1
+
+
+def test_a_run_goes_on_in_a_message_by_the_cut_it_began_with(runs):
+    """After a start with another size of a segment."""
+    text = "".join(f"line {number:05}\n" for number in range(3400))
+    first = runs(Model(each_told)).start()
+    first.model.otherwise = first.model.waits
+    first.say(text)
+    given = first.ask()
+    first.model.begun(), first.model.begun()
+    first.stop()
+    second = runs(segment=1500).start()
+    assert second.ended(given)["done"] == 5
+    parts = [*first.model.asked[:1], *second.model.asked]
+    texts = ["\n".join(each.part("messages")).split(": ", 1)[1]
+             if ", part " in each.part("messages")[0] else
+             "\n".join(each.part("messages")).split("Ines: ", 1)[1]
+             for each in parts]
+    assert "\n".join(texts) + "\n" == text
+
+
+def test_a_failure_in_a_later_run_keeps_the_try_of_what_was_set_aside(runs):
+    """A message tried again by a run that then failed is not tried a second
+    time by the one that finishes it."""
+    run = runs(Model(BAD, BAD, BAD, BAD, ModelUnavailable("Gone.")))
+    run.start()
+    run.say("a")
+    run.run()
+    run.say("b")
+    assert run.run()["state"] == "failed"
+    assert [each.numbers for each in run.model.asked[3:]] == [[1], [2]]
+    state = run.run()
+    assert (state["state"], state["set_aside"]) == ("completed", 0)
+    assert run.model.asked[-1].numbers == [2] and len(run.model.asked) == 6

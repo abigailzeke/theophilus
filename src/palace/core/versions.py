@@ -8,7 +8,7 @@ command restore calls it, beside the service."""
 from collections.abc import Callable
 from datetime import datetime
 
-from palace.core.failures import UNKNOWN_RECORD, Failure, invalid
+from palace.core.failures import BUSY, UNKNOWN_RECORD, Failure, invalid
 from palace.core.ids import INSTRUCTIONS, MOMENT, number_of
 from palace.ports.db import Database, Instructions, Making, Moment, Unit
 
@@ -58,8 +58,15 @@ def restore(database: Database, clock: Clock, record: str,
     is then current, and whether it was written.
 
     A moment is as it was in that version, kept when it was kept then. Raises
-    what found does, and StorageUnavailable."""
+    what found does, and StorageUnavailable, and a Failure while a run is
+    working, one that a stop cut off among them, since what a run has read of
+    the memory stays as it was until it ends."""
     with database.writing() as unit:
+        if unit.run_is_working():
+            raise Failure(BUSY, "A consolidation is under way, or was cut "
+                                "off and goes on when the service starts "
+                                "again. Nothing was restored. Do it once the "
+                                "consolidation has ended.")
         current, earlier = found(unit, record, version)
         if _content(current) == _content(earlier):
             return current.version, False

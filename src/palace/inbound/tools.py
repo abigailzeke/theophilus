@@ -13,11 +13,13 @@ from typing import Any
 
 from palace.core import limits
 from palace.core.choices import CHOICES, SET_BY, Choices
+from palace.core.consolidation import Consolidation
 from palace.core.failures import Failure, invalid
 from palace.core.json_text import written
 from palace.core.log_entries import LogEntries
 from palace.core.matches import KINDS
 from palace.core.memory import Memory
+from palace.core.running import FAILURES
 from palace.core.schemas import fault
 from palace.names import PRODUCT
 
@@ -59,6 +61,7 @@ class Core:
     memory: Memory
     choices: Choices
     log_entries: LogEntries
+    consolidation: Consolidation
 
 
 @dataclass(frozen=True)
@@ -159,6 +162,13 @@ _EPISODE = _object({
         "id": _ID, "name": {"type": "string"}})},
     "mentions": _MENTIONS, "event": {"type": ["string", "null"]}})
 
+_REQUESTED_BY = {"type": "string",
+                 "enum": ["user", "share", "clock", "full"]}
+
+_TIME_OR_NULL = {"type": ["string", "null"]}
+
+_COUNT = {"type": "integer", "minimum": 0}
+
 TOOLS = (
     Tool("record_message", HOST,
          "Appends one message to the session log, on disk before the result. "
@@ -183,6 +193,76 @@ TOOLS = (
          _object({"message_id": {"type": "string"},
                   "created": {"type": "boolean"}}),
          Memory.record_message),
+    Tool("request_consolidation", HOST,
+         "Starts a run of the consolidation, in which a model reads the "
+         "messages of the log and writes the episodes in them, and returns "
+         "before its work. A run takes in the messages after the last that a "
+         "completed run took in, up to through. While one is working that "
+         "run comes back, with created false and its own through, whatever "
+         "is asked for, and the request is not kept: ask again once it has "
+         "ended. After a run that failed, the new one finishes it first, and "
+         "so reaches at least as far. nothing_to_consolidate where there is "
+         "no new message, no run that failed and no message left to try "
+         "again. settings_unreadable while the settings file has a fault and "
+         "a run would have to be made.",
+         _object({
+             "through": {"type": "string", "description":
+                         "The ID of the last message to take in, such as "
+                         "message:345."},
+             "after": {"type": "string", "description":
+                       "For the first run alone, until one has completed: "
+                       "the ID of a message before through, up to which none "
+                       "is taken in. Leave it out to begin with the first "
+                       "message, or where the run before this one did."},
+             "time": {"type": "string", "format": "date-time",
+                      "description": "The moment of the request: RFC 3339 "
+                                     "with its UTC offset."},
+             "requested_by": {**_REQUESTED_BY, "description":
+                              "What asks: the user, the share of the context "
+                              "that is taken, the hour a day starts, or a "
+                              "context that is full."},
+         }, optional=("after",)),
+         _object({"task_id": {"type": "string"},
+                  "created": {"type": "boolean"},
+                  "through": {"type": "string"}}),
+         Consolidation.request_consolidation, of="consolidation"),
+    Tool("consolidation_status", HOST,
+         "Gives the state of a run, by its task ID: the one that works, and "
+         "any that has ended. messages is how many messages up to through no "
+         "completed run had taken in, 0 for a run that only tries again what "
+         "was set aside. step is the function that the run is at, or was at "
+         "when it failed, and null before its first and once it has "
+         "completed. done counts the calls of a model that are stored, and "
+         "total those known to be needed, which grows where a segment of the "
+         "messages is cut in two. model and usage are what the last call to "
+         "tell of them told. failure says why a run failed, in a sentence for "
+         "the user, with until where a limit ends by itself, and retryable, "
+         "which is false when no timer may ask for the run again and only "
+         "the user's own hand may. set_aside counts the run's messages that "
+         "could not be read.",
+         _object({"task_id": {"type": "string"}}),
+         _object({
+             "task_id": {"type": "string"},
+             "state": {"type": "string",
+                       "enum": ["working", "completed", "failed"]},
+             "requested_by": _REQUESTED_BY, "through": {"type": "string"},
+             "messages": _COUNT, "step": {"type": ["string", "null"]},
+             "done": _COUNT, "total": _COUNT,
+             "started": {"type": "string"}, "ended": _TIME_OR_NULL,
+             "model": {"type": ["string", "null"]},
+             "usage": {**_object({
+                 "window_seconds": _COUNT, "used": {"type": "number"},
+                 "resets_at": {"type": "string"}}),
+                 "type": ["object", "null"]},
+             "failure": {**_object({
+                 "kind": {"type": "string", "enum": list(FAILURES)},
+                 "message": {"type": "string"}, "until": _TIME_OR_NULL,
+                 "retryable": {"type": "boolean"}}),
+                 "type": ["object", "null"]},
+             "left_stale": _COUNT, "set_aside": _COUNT,
+             "poll_interval_ms": _COUNT}),
+         Consolidation.consolidation_status, reads=True,
+         of="consolidation"),
     Tool("read_settings", HOST,
          "Gives the settings that change_settings changes, each with the "
          "value that holds, its default, what set it, and whether it can "

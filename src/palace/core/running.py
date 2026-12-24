@@ -1,0 +1,229 @@
+"""One run of the consolidation while it works: what its functions are given
+to do their steps with.
+
+A function goes through its steps by itself. Each step begins by begin, which
+counts it in the database before anything of it is done: what a start still
+finds counted is a step that ended the service. It asks a model by ask, and
+what it makes is written by store, in one transaction with the step itself, so
+that a run that is cut off anywhere goes on at the first step that is not
+stored, and nothing is there twice.
+
+No transaction is open while a model is called."""
+
+import json
+import time
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any, Protocol, TypeVar
+
+from palace.core import limits
+from palace.core.access import Access
+from palace.core.limits import tokens
+from palace.core.reasons import Reason, told
+from palace.core.times import shown_time
+from palace.ports.db import At, NewStep, Run, RunFailure, Unit
+from palace.ports.log import Log
+from palace.ports.provider import (
+    CallFailed,
+    Completion,
+    ModelUnavailable,
+    Provider,
+    ProviderLimited,
+    ProviderUnavailable,
+    RefusedByModel,
+    Usage,
+)
+
+# The kinds of a run's failure. The schema of the database has the same.
+PROVIDER_UNAVAILABLE = "provider_unavailable"
+MODEL_UNAVAILABLE = "model_unavailable"
+PROVIDER_LIMITED = "provider_limited"
+OUTPUT_REFUSED = "output_refused"
+SETTINGS_UNREADABLE = "settings_unreadable"
+STORAGE_FAILED = "storage_failed"
+SERVICE_FAULT = "service_fault"
+FAILURES = (PROVIDER_UNAVAILABLE, MODEL_UNAVAILABLE, PROVIDER_LIMITED,
+            OUTPUT_REFUSED, SETTINGS_UNREADABLE, STORAGE_FAILED,
+            SERVICE_FAULT)
+
+_NO_ANSWER = Reason("There was no answer in the form that was asked for.")
+
+_Given = TypeVar("_Given")
+
+
+class RunFailed(Exception):
+    """The run ends here, for this failure."""
+
+    def __init__(self, failure: RunFailure) -> None:
+        super().__init__(failure.kind)
+        self.failure = failure
+
+
+class Refused(Exception):
+    """Every answer that was asked for was refused."""
+
+
+class Function(Protocol):
+    """A function of the consolidation, which works through a run after the
+    ones before it."""
+
+    # Its name, which its prompt, its steps and the state of the run have.
+    name: str
+
+    def work(self, running: "Running") -> None:
+        """Do every step of the run's that is this function's and is not
+        stored yet. Raises RunFailed, and lets through whatever running
+        raises, but Refused."""
+        ...
+
+
+class Running:
+    """The run, which is working, over access to the database, with the
+    provider that it calls. release is the service's, which counts its
+    steps."""
+
+    def __init__(self, run: Run, provider: Provider, access: Access,
+                 log: Log, release: str) -> None:
+        self.run = run
+        # The step that a count stands at, or None where it stands at the
+        # first that the run comes to.
+        self.at: At | None = run.at
+        # How often that step had ended the service before it was begun, and
+        # with what is under way counted.
+        self.before = run.count
+        self.count = run.count
+        self._done, self._total = run.done, run.total
+        self._provider = provider
+        self._access = access
+        self._log = log
+        self._release = release
+        self.read = access.read
+
+    def prepare(self) -> None:
+        """Count what the run does before its first step with that step."""
+        self._counted(self.at, self._total)
+
+    def begin(self, at: At, left: int, goes_on: bool) -> None:
+        """Begin a step. left is how many calls the run is known to need from
+        now on, this one's among them. goes_on is whether it is the step that
+        the count stands at, and goes on with it."""
+        self._access.go_on()
+        self.before = self.before if goes_on else 0
+        self._counted(at, self._done + left)
+
+    def _counted(self, at: At | None, total: int) -> None:
+        self._access.write(lambda unit: unit.begin_step(
+            self.run.number, at, self.before + 1, self._release, total))
+        self.at, self.count, self._total = at, self.before + 1, total
+
+    def put_back(self) -> None:
+        """Count no more what was begun and cut off by a stop."""
+        if self.count != self.before:
+            self._access.write(lambda unit: unit.begin_step(
+                self.run.number, self.at, self.before, self._release,
+                self._total))
+
+    def store(self, step: NewStep, write: Callable[[Unit], None]) -> None:
+        """Write what a step made, by write, and the step, together or not
+        at all. It is the one way by which a function writes."""
+        def stored(unit: Unit) -> None:
+            write(unit)
+            unit.add_step(self.run.number, step)
+
+        self._access.write(stored)
+        self._done += 1
+        self.at, self.before, self.count = None, 0, 0
+
+    def ask(self, function: str, prompt: Callable[[str], str],
+            schema: Mapping[str, Any],
+            check: Callable[[Any, frozenset[int]], Iterable[Reason]],
+            attempts: int, cut_when_too_long: bool) -> Any:
+        """The model's answer, once one passes check, which is given it with
+        the numbers of the people in the reasons that the prompt held, and
+        says what is wrong with it. prompt gives the prompt, with these
+        reasons in it. One that is refused is asked for again, so many times
+        in all, but one that is too long is not where cut_when_too_long says
+        that less is asked for then. Raises Refused."""
+        reasons: list[Reason] = []
+        for attempt in range(1, attempts + 1):
+            text, numbers = told(reasons)
+            answer = self._completed(function, prompt(text), schema, attempt)
+            if answer is None:
+                reasons = [_NO_ANSWER]
+                continue
+            reasons = list(check(answer, numbers))
+            size = _size(answer)
+            if size > limits.ANSWER:
+                if cut_when_too_long:
+                    break
+                reasons.insert(0, Reason(
+                    f"The answer is {size:,} tokens long, and may be "
+                    f"{limits.ANSWER:,} at most."))
+            if not reasons:
+                return answer
+        raise Refused
+
+    def _completed(self, function: str, prompt: str,
+                   schema: Mapping[str, Any], attempt: int) -> Any:
+        """What a call gave, or None where the model declined or gave nothing
+        that fits. One that fails is made again, after the waits there are,
+        and any other end of one is the run's."""
+        for again in (*limits.CALL_AGAIN, None):
+            self._access.go_on()
+            began = time.monotonic()
+            try:
+                given = self._provider.complete(function, prompt, schema,
+                                                limits.CALL, self.run.model)
+            except RefusedByModel:
+                self._called(function, attempt, began)
+                return None
+            except ModelUnavailable as error:
+                raise RunFailed(RunFailure(
+                    MODEL_UNAVAILABLE,
+                    f"{self.model_named()} cannot be used by the account that "
+                    f"the memory calls it with.")) from error
+            except ProviderLimited as error:
+                raise RunFailed(RunFailure(PROVIDER_LIMITED, str(error),
+                                           error.until)) from error
+            except (ProviderUnavailable, CallFailed) as error:
+                if isinstance(error, CallFailed):
+                    self._called(function, attempt, began)
+                # A call that a stop ended has failed too, and is no failure.
+                self._access.go_on()
+                if again is None:
+                    raise RunFailed(RunFailure(PROVIDER_UNAVAILABLE,
+                                               str(error))) from error
+                self._access.pause(again)
+            else:
+                self._called(function, attempt, began, given)
+                self._access.write(lambda unit: unit.tell_call(
+                    self.run.number, given.model, given.usage))
+                return given.output
+
+    def _called(self, function: str, attempt: int, began: float,
+                given: Completion | None = None) -> None:
+        used = given and given.tokens
+        self._log.add(
+            "model_called", function=function,
+            model=given.model if given else self.run.model,
+            tokens=used and {"read": used.read, "written": used.written},
+            seconds=round(time.monotonic() - began, 1), attempt=attempt,
+            usage=shown_usage(given and given.usage))
+
+    def model_named(self) -> str:
+        """The model that the run calls, for a sentence to its user."""
+        return f"The model {self.run.model}" if self.run.model else \
+            f"The model that {self._provider.label} has by default"
+
+
+def shown_usage(usage: Usage | None) -> dict[str, Any] | None:
+    """The account's usage as a host is given it."""
+    return usage and {"window_seconds": usage.window_seconds,
+                      "used": usage.used,
+                      "resets_at": shown_time(usage.resets_at)}
+
+
+def _size(answer: Any) -> int:
+    """The tokens of an answer as its JSON is written, whatever a model put
+    in it."""
+    return tokens(json.dumps(answer, ensure_ascii=False,
+                             separators=(",", ":")))

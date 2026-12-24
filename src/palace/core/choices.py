@@ -23,7 +23,7 @@ from palace.core.failures import (
     invalid,
 )
 from palace.core.memory import Memory
-from palace.ports.db import Gone, StorageUnavailable
+from palace.ports.db import DayStart, Gone, StorageUnavailable
 from palace.ports.log import Log
 from palace.ports.provider import Provider
 from palace.ports.settings import (
@@ -31,6 +31,7 @@ from palace.ports.settings import (
     BY_FILE,
     BY_VARIABLE,
     DoesNotFit,
+    Held,
     Setting,
     Settings,
     SettingsUnreadable,
@@ -80,8 +81,22 @@ class Choices:
         except SettingsUnreadable as error:
             raise _unreadable(error, "No model is called until it is "
                                      "mended.") from error
+        return self._made(held)
+
+    def running(self) -> Chosen:
+        """The same, whatever faults the file has: what it gave last holds
+        then, by which it can be told what a call would be made with, and by
+        which none is made."""
+        return self._made(self._settings.read())
+
+    def _made(self, held: Held) -> Chosen:
         return Chosen(held.provider, self._providers[held.provider],
                       held.model)
+
+    def day_start(self) -> DayStart:
+        """The hour a day starts by the settings, and what gives it."""
+        hour = self._settings.read().setting(_HOUR)
+        return DayStart(hour.value, hour.set_by)
 
     def read_settings(self, *, gone: Gone = lambda: False) -> dict[str, Any]:
         """The choices as they are, and the providers there are to choose

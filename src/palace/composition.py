@@ -17,7 +17,8 @@ serve takes the folder's lock, makes the keys of the two clients that are
 absent, binds the endpoint and starts to answer. Only then does it open the
 memory, so that a memory that takes long to open, or does not, still leaves
 an endpoint that says so. A file that another process holds is tried again
-until it opens. serve ends at once when another service holds the folder,
+until it opens. A run of the consolidation that a stop cut off goes on by
+itself once it has. serve ends at once when another service holds the folder,
 when a client's key is refused, which the service's log then tells, or when
 the endpoint cannot be bound.
 
@@ -42,12 +43,13 @@ from pathlib import Path
 from palace import keys
 from palace.core import versions
 from palace.core.choices import Choices
+from palace.core.consolidation import Consolidation
 from palace.core.failures import Failure
 from palace.core.log_entries import LogEntries
 from palace.core.memory import Memory
 from palace.folder import Folder, FolderRefused
 from palace.inbound.mcp_check import answers
-from palace.inbound.mcp_server import PATH, McpServer
+from palace.inbound.mcp_server import PATH, McpServer, tell
 from palace.inbound.tools import Core
 from palace.names import CODE, PRODUCT, release
 from palace.outbound.claude_code import ClaudeCode
@@ -204,6 +206,8 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     memory = Memory(database, lambda: settings.read().day_start_hour, log)
     providers = _providers(folder, environ, read)
     choices = Choices(settings, providers, log, memory)
+    consolidation = Consolidation(database, choices, read.segment_tokens, log,
+                                  release(), tell)
     stopping = threading.Event()
     # A signal is met by this thread, which may be half-way into its wait and
     # then holds the event's own lock. So another thread sets it.
@@ -211,7 +215,8 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
         signal.signal(each, lambda *_: threading.Thread(
             target=stopping.set, name="palace-stop").start())
     try:
-        server = McpServer(Core(memory, choices, LogEntries(log)),
+        server = McpServer(Core(memory, choices, LogEntries(log),
+                                consolidation),
                            host_key=host_key, agent_key=agent_key,
                            address=read.address, port=read.port,
                            hosts=read.hosts, release=release())
@@ -223,12 +228,16 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     print(f"{PRODUCT} answers at http://{_shown(read.address)}:{read.port}"
           f"{PATH}", flush=True)
     opened = _opened(database, stopping)
+    if opened:
+        consolidation.start()
     log.add("started", release=release(), memory_opened=opened)
     stopping.wait()
-    # The calls of a model first, since what the server waits for may wait
-    # for one.
+    # The run first, so that it takes the end of its call for no failure; then
+    # the calls of a model, since what the server waits for may wait for one.
+    consolidation.stop()
     for provider in providers.values():
         provider.stop()
+    consolidation.join()
     server.stop()
     database.close()
     log.add("stopped", release=release(), memory_opened=opened)
