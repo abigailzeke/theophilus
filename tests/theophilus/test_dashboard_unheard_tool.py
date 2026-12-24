@@ -193,39 +193,59 @@ def test_no_part_names_a_panel_that_ships_but_in_the_table_of_marks(module,
         assert named(f"{source}\n{case}\n", table) != []
 
 
-# What is given a message's quotes and passes them on: the functions of the
-# route and the Chat turn, each with the words of its code that are a
-# panel's name too, of which none is of a panel: a message's own files, and
+# What is given a message's quotes and passes them on, by its module and the
+# function that they come to first: the route of a message, and the Chat
+# turn; each with the words of its code, and of what it calls there, that are
+# a panel's name too, of which none is of a panel: a message's own files, and
 # the memory that keeps it.
 GIVEN_QUOTES = {
-    "adapters.inbound.api_server": (
-        ("_send_message", "_answer_message", "_message_shaped"), ["files"]),
-    "use_cases.chat_turn": (None, ["files", "memory"])}
+    "adapters.inbound.api_server": ("_send_message", ["files"]),
+    "use_cases.chat_turn": ("chat_turn", ["files", "memory"])}
 # What of a quote says which panel it is of, and whether that one's things
 # have a revision.
 OF_A_QUOTE = ("panel", "revision")
 
 
-def code_of(module, functions):
-    """The source of a module, or of the functions of it that are named."""
-    source = KNOWN[f"theophilus.{module}"].read_text(encoding="utf-8")
-    if functions is None:
-        return source
-    found = {node.name: ast.get_source_segment(source, node)
-             for node in ast.walk(ast.parse(source))
-             if isinstance(node, ast.FunctionDef) and node.name in functions}
-    assert set(found) == set(functions)
-    return "\n".join(found[name] for name in functions)
+def called(source, first):
+    """The source of the function first of a module's source, and of each
+    function and method of the module that it calls, or that one of those
+    does: every one whose name, or whose class's, the code of one holds. So
+    none that is called is left out, whatever holds it, though another of the
+    same name may be taken with it."""
+    tree = ast.parse(source)
+    made = {node.name: [each for each in node.body
+                        if getattr(each, "name", None) == "__init__"]
+            for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            made.setdefault(node.name, []).append(node)
+    found, names = {}, [first]
+    while names:
+        for node in made.pop(names.pop(), []):
+            found[node.lineno] = ast.get_source_segment(source, node)
+            names += [each.id if isinstance(each, ast.Name) else each.attr
+                      for each in ast.walk(node)
+                      if isinstance(each, (ast.Name, ast.Attribute))]
+    return "\n".join(found[line] for line in sorted(found))
 
 
 @pytest.mark.parametrize("module", GIVEN_QUOTES)
 def test_the_route_and_the_chat_turn_pass_quotes_on_and_name_no_panel(module):
-    functions, others = GIVEN_QUOTES[module]
-    source = code_of(module, functions)
+    first, others = GIVEN_QUOTES[module]
+    whole = KNOWN[f"theophilus.{module}"].read_text(encoding="utf-8")
+    source = called(whole, first)
 
     def held(source):
         return named(source), passed_on(source, OF_A_QUOTE)[1]
     assert held(source) == (others, [])
+    # What it calls is among it, however far down.
+    helper = "def first_helper(given):\n    second_helper(given)\n\n" \
+        "def second_helper(given):\n    return given[0].panel\n"
+    calling = re.sub(r"quotes is None(?=:)|(?<=replied = )False",
+                     "first_helper(quotes)", whole, count=1)
+    assert calling != whole
+    assert held(called(f"{calling}\n\n{helper}", first)) == (
+        others, ["given[0].panel"])
     # A case of one panel's own would be found, by its name, or, where that
     # is a word of the code's own too, by what it reads of a quote.
     for case in ('if any(each.panel == "queue" for each in quotes): pass',
