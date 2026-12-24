@@ -5,15 +5,14 @@ a run waits passes as the test says."""
 
 import json
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pytest
 
-from palace.core import consolidation, limits, running
+from palace.core import consolidation, running
 from palace.core.failures import Failure
 from palace.core.running import FAILURES
-from palace.outbound.sqlite import driver
-from palace.ports.db import DayStart, StorageUnavailable
+from palace.ports.db import DayStart, OutOfTime, StorageUnavailable
 from palace.ports.provider import (
     CallFailed,
     ModelUnavailable,
@@ -22,8 +21,8 @@ from palace.ports.provider import (
     RefusedByModel,
     Usage,
 )
-from runs import AT, NOTHING, Gate, Model, each_told, new, told_in
-from support import AGENT_KEY, HOST_KEY, Client, Uncommitted, at_once, said
+from runs import AT, Gate, Model, each_told, new, told_in
+from support import AGENT_KEY, HOST_KEY, Client, Uncommitted, at_once
 
 SECRET = "Zelda"
 LONG = "word " * 1504                     # 1,880 tokens: a segment by itself
@@ -371,3 +370,604 @@ def test_an_end_at_any_point_of_what_stores_a_step_loses_and_doubles_nothing(
     if ended:
         assert runs().start().ended(given)["state"] == "completed"
     assert run.read() == [1, 2] and run.episodes()[0].number == 1
+
+
+def test_a_memory_that_another_process_holds_for_a_moment_fails_nothing(
+        runs, database, monkeypatch):
+    """It waits a second and asks again, and fails nothing. So does a read
+    that found no turn in time."""
+    run = runs().start()
+    run.say("One")
+    held = {"writing": database.writing, "reading": database.reading}
+    refusals = {"writing": [StorageUnavailable("in_use", "it is held")] * 3,
+                "reading": [OutOfTime(waited=True),
+                            StorageUnavailable("in_use", "it is held")]}
+
+    def refusing(which):
+        def unit(*given):
+            if threading.current_thread() is run.itself._thread and \
+                    refusals[which]:
+                raise refusals[which].pop()
+            return held[which](*given)
+        return unit
+
+    for which in held:
+        monkeypatch.setattr(database, which, refusing(which))
+    assert run.run()["state"] == "completed"
+    assert refusals == {"writing": [], "reading": []}
+    assert run.waits.asked == [1.0] * 5
+    assert run.read() == [1]
+
+
+def test_a_read_that_took_all_its_time_itself_is_a_fault_and_no_endless_wait(
+        runs, database, monkeypatch):
+    run = runs().start()
+    run.say("One")
+    reading = database.reading
+
+    def slow(seconds, gone):
+        if threading.current_thread() is run.itself._thread:
+            assert seconds == 30
+            raise OutOfTime(waited=False)
+        return reading(seconds, gone)
+
+    monkeypatch.setattr(database, "reading", slow)
+    assert run.run()["failure"]["kind"] == "service_fault"
+
+
+# What ends a run.
+
+FIVE = [
+    (ProviderUnavailable("It has too much to do."), "provider_unavailable", 4),
+    (CallFailed("The call was ended at its deadline."),
+     "provider_unavailable", 4),
+    (ModelUnavailable(SECRET), "model_unavailable", 1),
+    (ProviderLimited("It is at its limit.", datetime(
+        2026, 12, 8, 2, tzinfo=UTC)), "provider_limited", 1),
+    (ProviderLimited("Claude Code is signed out. Sign in to it again."),
+     "provider_limited", 1),
+    (RefusedByModel(SECRET), "output_refused", None)]
+
+
+@pytest.mark.parametrize("later", [False, True], ids=["first", "later"])
+@pytest.mark.parametrize("error, kind, calls", FIVE,
+                         ids=lambda each: str(each)[:20])
+def test_each_way_a_call_ends_is_a_failure_of_its_kind(runs, error, kind,
+                                                       calls, later):
+    """At the first call and at a later one, with what was stored kept. The
+    message is of ours, and none of it is what was said or was printed."""
+    run = runs(Model(*[each_told] * later, otherwise=error),
+               PALACE_MODEL="small-1").start()
+    run.say(*[f"{SECRET} {LONG}"[:7520]] * (8 if calls is None else 2))
+    state = run.run()
+    failure = state["failure"]
+    assert (state["state"], failure["kind"], failure["retryable"]) == (
+        "failed", kind, True)
+    assert (state["done"], state["step"]) == (
+        later + (4 if calls is None else 0), "extract")
+    assert calls is None or len(run.model.asked) == calls + later
+    assert run.waits.asked == ([10, 60, 300] if calls == 4 else [])
+    assert failure["until"] == ("2026-12-08T10:00:00.000+08:00" if getattr(
+        error, "until", None) else None)
+    assert failure["message"].endswith(".") and \
+        SECRET not in failure["message"] and "again by itself" not in \
+        failure["message"]
+    if kind in ("model_unavailable", "output_refused"):
+        assert "small-1" in failure["message"]
+    else:
+        assert failure["message"] == str(error)
+    assert run.read() == [1] * later
+    assert state["ended"] == "2026-12-07T20:30:00.000+08:00"
+
+
+def test_the_providers_own_model_has_a_name_in_the_sentence(runs):
+    run = runs(Model(ModelUnavailable("Gone."))).start()
+    run.say("One")
+    assert "The model that The stand-in has by default" in \
+        run.run()["failure"]["message"]
+
+
+def test_a_call_that_works_at_the_last_of_the_waits_is_as_good_as_any(runs):
+    fails = CallFailed("It ended.")
+    run = runs(Model(fails, ProviderUnavailable("Busy."), fails, each_told,
+                     fails)).start()
+    run.say(LONG, LONG)
+    assert run.run()["state"] == "completed"
+    # The waits begin anew with the next call.
+    assert run.waits.asked == [10, 60, 300, 10]
+    assert [facts["tokens"] for kind, facts in run.log.lines
+            if kind == "model_called"] == [
+        None, None, {"read": 30, "written": 4}, None,
+        {"read": 30, "written": 4}]
+
+
+def test_a_run_that_failed_twice_is_finished_by_a_third(runs):
+    gone = ModelUnavailable("Gone.")
+    run = runs(Model(each_told, gone, each_told, gone, each_told)).start()
+    run.say(LONG, LONG, LONG)
+    tasks = {run.ask()["task_id"]}
+    states = [run.ended({"task_id": tasks.copy().pop()})]
+    states += [run.run(), run.run()]
+    assert [(each["state"], each["messages"], each["done"], each["total"])
+            for each in states] == [
+        ("failed", 3, 1, 3), ("failed", 3, 1, 2), ("completed", 3, 1, 1)]
+    assert run.read() == [1, 2, 3]
+    assert run.status({"task_id": tasks.pop()}) == states[0]
+
+
+class Full(Uncommitted):
+    """A disk with no room: nothing can be written, and all is read."""
+
+    _writes = False
+
+    def execute(self, statement, *given):
+        if statement.startswith("BEGIN"):
+            self._writes = "IMMEDIATE" in statement
+        return super().execute(statement, *given) if self._writes else \
+            self._connection.execute(statement, *given)
+
+
+def test_a_disk_with_no_room_fails_the_run_and_is_told_until_it_is_written(
+        runs, database):
+    """The failure cannot be written either. The service holds it, a request
+    writes it once there is room, and a start finds the run working."""
+    gate = Gate()
+    run = runs(Model(gate)).start()
+    run.say("One")
+    given = run.ask()
+    gate.wait()
+    whole, database._connection = database._connection, Full(
+        database._connection)
+    gate.opened.set()
+    state = run.ended(given)
+    assert (state["failure"]["kind"], state["failure"]["retryable"]) == (
+        "storage_failed", True)
+    assert "the disk is full" in state["failure"]["message"]
+    assert state["ended"] and run.read() == [] and run.told == []
+    assert "consolidation_ended" not in dict(run.log.lines)
+    refused("storage_unavailable", run.ask)
+    assert run.status(given) == state
+    database._connection = whole
+    # What a service that starts now finds is a run that works.
+    with database.reading(60, lambda: False) as unit:
+        assert unit.last_run().state == "working"
+    again = run.ask()
+    assert again["created"] is True and again["task_id"] != given["task_id"]
+    assert run.ended(again)["state"] == "completed"
+    assert run.status(given) == state and run.read() == [1]
+    assert [facts["state"] for kind, facts in run.log.lines
+            if kind == "consolidation_ended"] == ["failed", "completed"]
+
+
+def test_a_failure_that_could_not_be_written_is_no_bar_to_the_next_start(
+        runs, database):
+    first = runs().start()
+    first.say("One")
+    whole, gate = database._connection, Gate()
+    first.model.answers.append(gate)
+    given = first.ask()
+    gate.wait()
+    database._connection = Full(whole)
+    gate.opened.set()
+    first.ended(given)
+    first.stop()
+    database._connection = whole
+    assert runs().start().ended(given)["state"] == "completed"
+    assert first.read() == [1]
+
+
+class Fault(Exception):
+    """A fault of the code's own, whose message holds what was said."""
+
+
+FAULTS = {
+    "in planning": lambda patch: patch.setattr(
+        "palace.core.extract.Read", _fault),
+    "in what is given": lambda patch: patch.setattr(
+        "palace.core.extract.known", _fault),
+    "in the prompt": lambda patch: patch.setattr(
+        "palace.core.templates.Template.filled", _fault),
+    "in the provider": lambda patch: None,
+    "in the checks": lambda patch: patch.setattr(
+        "palace.core.extract.wrong_with", _fault),
+    "in the writing": lambda patch: patch.setattr(
+        "palace.core.extract.written", _fault),
+    "in the last word": lambda patch: patch.setattr(
+        "palace.core.consolidation._End", _fault_once())}
+
+
+def _fault(*given, **more):
+    raise Fault(SECRET)
+
+
+def _fault_once():
+    held, made = consolidation._End, []
+
+    def once(*given):
+        if not made:
+            made.append(1)
+            _fault()
+        return held(*given)
+    return once
+
+
+@pytest.mark.parametrize("where", FAULTS)
+def test_a_fault_of_the_codes_own_fails_the_run_and_is_told_by_its_class(
+        runs, monkeypatch, where):
+    """Whatever it is in, and the thread works on at the next run."""
+    run = runs(Model(*[Fault(SECRET)] * (where == "in the provider"))
+               ).start()
+    run.say(SECRET)
+    with monkeypatch.context() as patch:
+        FAULTS[where](patch)
+        state = run.run()
+    failure = state["failure"]
+    assert (state["state"], failure["kind"], failure["retryable"]) == (
+        "failed", "service_fault", True)
+    assert SECRET not in failure["message"]
+    [error] = run.told
+    assert type(error) is Fault
+    assert run.run()["state"] == "completed" and run.read() == [1]
+
+
+def test_every_kind_of_failure_is_one_the_schema_and_the_tool_have():
+    assert set(FAILURES) == {
+        "provider_unavailable", "model_unavailable", "provider_limited",
+        "output_refused", "settings_unreadable", "storage_failed",
+        "service_fault"}
+    assert running.FAILURES is FAILURES
+
+
+def test_a_fault_that_nobody_can_be_told_of_ends_nothing_else(runs):
+    run = runs(Model(Fault(SECRET)))
+
+    def closed(error):
+        raise OSError("standard error is closed")
+
+    run.itself._tell = closed
+    run.start()
+    run.say("One")
+    assert run.run()["state"] == "failed"
+    assert run.run()["state"] == "completed"
+
+
+# The count of a step that ends the service.
+
+class Killer:
+    """Ends the service at a call, as a crash in it would."""
+
+    def __init__(self, runs, database, monkeypatch):
+        monkeypatch.setattr(threading, "excepthook", lambda ended: None)
+        self.runs = runs
+        self.database = database
+        self.release = "0.5.0"
+
+    def start(self, *answers, otherwise=Ended(), **more):
+        return self.runs(Model(*answers, otherwise=otherwise),
+                         release=self.release, **more).start()
+
+    def ends(self, *answers, request=False):
+        """A service that is started, and that ends at its first call of a
+        model after these answers. Returns the task that is asked for."""
+        each = self.start(*answers)
+        given = each.ask() if request else None
+        each.itself._thread.join(30)
+        assert not each.itself._thread.is_alive()
+        assert len(each.model.asked) == len(answers) + 1
+        return given
+
+    def count(self):
+        with self.database.reading(60, lambda: False) as unit:
+            return unit.last_run().count
+
+
+@pytest.fixture
+def killer(runs, database, monkeypatch):
+    runs().say(LONG, LONG)
+    return Killer(runs, database, monkeypatch)
+
+
+BY_ITSELF = "not tried again by itself"
+
+
+def test_a_step_that_ends_the_service_three_times_is_begun_no_more(killer):
+    """The start after them fails the run, and says that nobody but a hand
+    tries it again."""
+    given = killer.ends(request=True)
+    for count in (1, 2):
+        assert killer.count() == count
+        killer.ends()
+    last = killer.start()
+    state = last.ended(given)
+    assert last.model.asked == [] and last.told == []
+    failure = state["failure"]
+    assert (state["state"], failure["kind"], failure["retryable"]) == (
+        "failed", "service_fault", False)
+    assert BY_ITSELF in failure["message"]
+    assert (state["step"], state["done"]) == ("extract", 0)
+    # No start resumes it.
+    after = killer.start()
+    refused("unknown_task", after.status, {"task_id": "0" * 32})
+    assert after.status(given) == state and after.model.asked == []
+
+
+@pytest.mark.parametrize("between", ["a stop", "another failure"])
+def test_what_ends_a_step_otherwise_adds_nothing_and_clears_nothing(killer,
+                                                                    between):
+    def other(given):
+        if between == "a stop":
+            each = killer.runs(Model(), release=killer.release)
+            each.model.otherwise = each.model.waits
+            each.start().model.begun()
+            each.stop()
+            return given
+        each = killer.start(otherwise=ModelUnavailable("Gone."))
+        assert each.ended(given)["failure"]["retryable"] is True
+        given = each.ask()
+        each.ended(given)
+        return given
+
+    given = killer.ends(request=True)
+    given = other(given)
+    assert killer.count() == 1
+    given = killer.ends(request=between != "a stop") or given
+    given = other(given)
+    assert killer.count() == 2
+    given = killer.ends(request=between != "a stop") or given
+    last = killer.start()
+    assert last.ended(given)["failure"]["retryable"] is False
+    assert last.model.asked == []
+
+
+def test_a_step_that_is_stored_clears_the_count_for_the_next(killer):
+    given = killer.ends(request=True)
+    killer.ends()
+    # The third time it is stored, and the next step ends the service twice.
+    killer.ends(each_told)
+    killer.ends()
+    assert killer.count() == 2
+    last = killer.start(otherwise=each_told)
+    assert last.ended(given)["state"] == "completed"
+    assert last.read() == [1, 2]
+
+
+def test_a_fault_that_is_caught_is_counted_and_carried_to_the_next_run(
+        killer):
+    """It fails the run at once, whatever the count."""
+    first = killer.start(otherwise=Fault(SECRET))
+    failure = first.run()["failure"]
+    assert (failure["kind"], failure["retryable"]) == ("service_fault", True)
+    assert BY_ITSELF not in failure["message"]
+    given = killer.ends(request=True)
+    assert killer.count() == 2
+    killer.ends()
+    last = killer.start()
+    failure = last.ended(given)["failure"]
+    assert (failure["kind"], failure["retryable"]) == ("service_fault",
+                                                       False)
+    assert BY_ITSELF in failure["message"]
+    # The failed run before it has a count of its own, which stays.
+    assert first.log.lines
+
+
+def spent(killer):
+    """A run whose step has ended the service too often."""
+    given = killer.ends(request=True)
+    killer.ends(), killer.ends()
+    each = killer.start()
+    each.ended(given)
+    each.stop()
+    return given
+
+
+def test_a_run_asked_for_once_the_count_is_spent_begins_the_step_once_more(
+        killer):
+    """If that ends the service again, the next start fails the run."""
+    spent(killer)
+    given = killer.ends(request=True)
+    last = killer.start()
+    state = last.ended(given)
+    assert (state["failure"]["kind"], state["failure"]["retryable"]) == (
+        "service_fault", False)
+    assert last.model.asked == []
+
+
+def test_a_spent_count_stays_so_when_the_step_fails_otherwise(killer):
+    spent(killer)
+    each = killer.start(otherwise=ProviderUnavailable("Busy."))
+    failure = each.run()["failure"]
+    assert (failure["kind"], failure["retryable"]) == (
+        "provider_unavailable", False)
+    assert failure["message"].startswith("Busy.") and \
+        BY_ITSELF in failure["message"]
+
+
+def test_a_spent_count_is_cleared_when_the_step_is_stored(killer):
+    first = spent(killer)
+    each = killer.start(each_told, ModelUnavailable("Gone."))
+    failure = each.run()["failure"]
+    assert (failure["kind"], failure["retryable"]) == ("model_unavailable",
+                                                       True)
+    assert BY_ITSELF not in failure["message"]
+    # What the run before says is its own, and is read from its own count.
+    assert each.status(first)["failure"]["retryable"] is False
+
+
+def test_a_new_release_clears_the_count_as_it_first_starts(killer):
+    """A failed run may then be tried again by itself, and none is resumed.
+    The second start of that release clears nothing."""
+    given = spent(killer)
+    killer.release = "0.6.0"
+    each = killer.start()
+    until = each.ended(given)["failure"]
+    each.itself._begun.wait(30)
+    until = each.status(given)["failure"]
+    assert until["retryable"] is True and BY_ITSELF not in until["message"]
+    assert each.model.asked == []
+    each.stop()
+    given = killer.ends(request=True)
+    killer.ends()
+    assert killer.count() == 2
+    killer.ends()
+    assert killer.count() == 3
+    killer.release = "0.7.0"
+    # And a run that is still working goes on, as at any start.
+    last = killer.start(otherwise=each_told)
+    assert last.ended(given)["state"] == "completed"
+
+
+def test_nothing_of_the_count_is_said_before_it_is_spent(killer):
+    given = killer.ends(request=True)
+    for count in (1, 2):
+        each = killer.start(otherwise=ModelUnavailable("Gone."))
+        failure = each.ended(given)["failure"]
+        assert killer.count() == count
+        assert failure["retryable"] is True
+        assert BY_ITSELF not in failure["message"]
+        each.stop()
+        given = killer.ends(request=True)
+
+
+def test_the_step_that_is_counted_is_the_first_that_the_next_run_takes_up(
+        runs, killer):
+    """Before a message that the failed run set aside, so that nothing else
+    takes the count, or clears it."""
+    each = killer.start(BAD, BAD, BAD)
+    given = each.ask()
+    each.itself._thread.join(30)
+    assert killer.count() == 1
+    fails = killer.start(otherwise=Fault(SECRET))
+    fails.ended(given)
+    assert killer.count() == 2
+    last = killer.start(otherwise=each_told)
+    last.run()
+    assert [asked.numbers for asked in last.model.asked] == [[2], [1]]
+    assert last.read() == [1, 2]
+
+
+# The settings during a run.
+
+def test_a_run_keeps_the_model_that_it_started_with(runs):
+    """A change holds for the next, and for one that goes on after a failure
+    or a start."""
+    gate = Gate()
+    run = runs(Model(gate, each_told, ModelUnavailable("Gone."))).start()
+    run.say(LONG, LONG, LONG)
+    given = run.ask()
+    gate.wait()
+    run.choices.change_settings({"model": "large"})
+    gate.opened.set()
+    run.ended(given)
+    assert [each.model for each in run.model.asked] == [None] * 3
+    run.model.otherwise = run.model.waits
+    given = run.ask()
+    for _ in range(4):
+        run.model.begun()
+    run.choices.change_settings({"model": "small-2"})
+    run.stop()
+    assert run.model.asked[-1].model == "large"
+    last = runs().start()
+    last.ended(given)
+    assert [each.model for each in last.model.asked] == ["small-2"]
+
+
+def test_a_damaged_file_refuses_the_run_that_would_be_made_and_no_other(
+        runs, settings_file, database):
+    run = runs().start()
+    run.say("One")
+    settings_file.write_text("{\n nothing")
+    assert "Line 2" in refused("settings_unreadable", run.ask)
+    with database.reading(60, lambda: False) as unit:
+        assert unit.last_run() is None
+    settings_file.unlink()
+    assert run.run()["state"] == "completed"
+    settings_file.write_text("{")
+    refused("nothing_to_consolidate", run.ask)
+
+
+def test_a_run_goes_on_to_its_end_while_the_file_is_damaged(runs,
+                                                            settings_file):
+    gate = Gate()
+    run = runs(Model(gate), PALACE_MODEL="large").start()
+    run.say(LONG, LONG)
+    given = run.ask()
+    gate.wait()
+    settings_file.write_text("{")
+    assert run.ask() == {**given, "created": False}
+    gate.opened.set()
+    assert run.ended(given)["state"] == "completed"
+    assert [each.model for each in run.model.asked] == ["large"] * 2
+
+
+def test_a_run_that_a_start_resumes_reads_the_file_and_fails_by_it(
+        runs, settings_file):
+    first = runs().start()
+    first.model.otherwise = first.model.waits
+    first.say("One")
+    given = first.ask()
+    first.model.begun()
+    first.stop()
+    settings_file.write_text("{\n\n?")
+    second = runs().start()
+    failure = second.ended(given)["failure"]
+    assert (failure["kind"], failure["retryable"]) == ("settings_unreadable",
+                                                       True)
+    assert "Line 3" in failure["message"]
+    settings_file.unlink()
+    assert second.run()["state"] == "completed"
+
+
+def test_the_hour_a_run_began_with_is_the_one_it_keeps(runs, settings_file,
+                                                       database):
+    """For its prompts and for its episodes, whatever the file says since,
+    and with what gave it then. No change of it is taken while a run
+    works."""
+    settings_file.write_text('{"day_start_hour": 6}')
+    gate = Gate()
+    run = runs(Model(gate)).start()
+    run.say(LONG, LONG, time="2026-12-07T05:30:00+08:00")
+    given = run.ask()
+    gate.wait()
+    refused("setting_fixed", run.choices.change_settings,
+            {"day_start_hour": 5})
+    settings_file.write_text("{}")
+    gate.opened.set()
+    run.ended(given)
+    assert all("A day starts at 06:00, so" in each.prompt
+               for each in run.model.asked)
+    assert [each.day.isoformat() for each in run.episodes()] == [
+        "2026-12-06"] * 2
+    with database.reading(60, lambda: False) as unit:
+        assert unit.day_start() == DayStart(6, "file")
+    refused("setting_fixed", run.choices.change_settings,
+            {"day_start_hour": 5})
+    # From then on the memory's own holds, whatever is edited by hand.
+    settings_file.write_text('{"day_start_hour": 9}')
+    run.say("Three")
+    run.run()
+    assert "A day starts at 06:00, so" in run.model.asked[-1].prompt
+
+
+# The log.
+
+def test_the_log_has_the_facts_of_a_run_and_no_word_of_what_was_said(runs):
+    run = runs(Model(BAD, each_told, ModelUnavailable("Gone.")),
+               PALACE_MODEL="small-1").start()
+    run.model.usage = Usage(604_800, 0.5, datetime(2026, 12, 9, tzinfo=UTC))
+    run.say(SECRET, LONG)
+    state = run.run()
+    task = {"task_id": state["task_id"], "requested_by": "user",
+            "messages": 2}
+    called = [facts for kind, facts in run.log.lines
+              if kind == "model_called"]
+    assert all(facts.pop("seconds") >= 0 for facts in called)
+    assert called == [{
+        "function": "extract", "model": "small", "attempt": attempt,
+        "tokens": {"read": 30, "written": 4}, "usage": {
+            "window_seconds": 604_800, "used": 0.5,
+            "resets_at": "2026-12-09T00:00:00.000+00:00"}}
+        for attempt in (1, 2)]
+    assert [line for line in run.log.lines if line[0] != "model_called"] == [
+        ("consolidation_started", task), ("consolidation_ended", {
+            **task, "state": "failed", "failure": "model_unavailable"})]
+    assert SECRET not in json.dumps(run.log.lines)

@@ -121,6 +121,27 @@ def test_a_record_or_a_version_there_is_not_is_refused(memory, database,
     assert memory.read_instructions()["instructions"]["version"] == 2
 
 
+def test_nothing_is_restored_while_a_run_is_recorded_as_working(
+        memory, database, runs):
+    """One that a stop cut off among them. It is looked for within the
+    restore's own transaction."""
+    memory.edit_instructions(0, added("One."))
+    memory.edit_instructions(1, _edit("One", "Two"))
+    run = runs().start()
+    run.model.otherwise = run.model.waits
+    run.say("a")
+    given = run.ask()
+    run.model.begun()
+    for _ in range(2):
+        with pytest.raises(Failure, match="Nothing was restored"):
+            restore(database, _clock, "instructions", 1)
+        run.stop()
+        assert run.status(given)["state"] == "working"
+    assert memory.read_instructions()["instructions"]["version"] == 2
+    runs().start().ended(given)
+    assert restore(database, _clock, "instructions", 1) == (3, True)
+
+
 def test_an_edit_sent_again_after_a_restore_is_a_conflict(memory, database):
     """And one that rests on the restored version is made."""
     memory.edit_instructions(0, added("One."))

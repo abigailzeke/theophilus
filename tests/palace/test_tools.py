@@ -12,7 +12,7 @@ from palace.inbound.tools import INSTRUCTIONS, TOOLS, Core
 from palace.outbound.sqlite import SqliteDatabase
 from palace.ports.db import StorageUnavailable
 from palace.settings import SettingsReader
-from support import HOST_KEY, Client, record, said
+from support import AGENT_KEY, HOST_KEY, RUN, Client, record, said
 from support import told as told_of
 
 NAMES = [tool.name for tool in TOOLS]
@@ -29,7 +29,8 @@ def test_each_key_is_listed_its_own_tools_in_a_fixed_order(agent, host):
              "read_moments", "read_instructions", "keep_moment",
              "edit_instructions"]
         assert [tool["name"] for tool in _listed(host)] == \
-            ["record_message", "read_settings", "change_settings",
+            ["record_message", "request_consolidation",
+             "consolidation_status", "read_settings", "change_settings",
              "read_log"]
 
 
@@ -48,6 +49,8 @@ def test_each_tool_says_whether_it_reads_and_whether_it_may_replace(agent,
         "read_instructions": reads, "keep_moment": replaces,
         "edit_instructions": replaces, "read_settings": reads,
         "change_settings": replaces, "read_log": reads,
+        "consolidation_status": reads, "request_consolidation": {
+            "readOnlyHint": False, "destructiveHint": False},
         "record_message": {"readOnlyHint": False,
                            "destructiveHint": False}}.items()}
 
@@ -139,7 +142,7 @@ def test_a_moment_is_the_agents_own_to_choose(agent):
 
 
 def test_each_read_has_three_seconds_and_ends_with_its_caller(
-        memory, database, settings_file, log, monkeypatch):
+        memory, database, settings_file, log, monkeypatch, runs):
     """Every tool that reads asks for its turn with the same time, and with
     what says that its own caller has gone."""
     record(memory, "The harbour")
@@ -156,9 +159,10 @@ def test_each_read_has_three_seconds_and_ends_with_its_caller(
              ("read_message", {"id": "message:1"}), ("list_episodes", {}),
              ("read_episode", {"id": "episode:1"}), ("read_moments", {}),
              ("read_moments", {"id": "moment:1"}), ("read_instructions", {}),
-             ("read_settings", {})]
+             ("read_settings", {}),
+             ("consolidation_status", {"task_id": RUN.task})]
     core = Core(memory, Choices(SettingsReader(settings_file, {}), {}, log,
-                                memory), None)
+                                memory), None, runs().itself)
     reads = {tool.name: tool for tool in TOOLS if tool.reads}
     assert {name for name, _ in calls} == set(reads)
     for name, given in calls:
@@ -249,11 +253,13 @@ def test_what_the_search_says_of_itself_is_true(host, agent, database):
     assert row["id"] == "episode:1" and "Abel" not in row["text"]
 
 
-def test_each_result_holds_to_its_schema_and_is_told_twice(agent, host,
-                                                           database,
-                                                           service_log):
+def test_each_result_holds_to_its_schema_and_is_told_twice(
+        serve, memory, runs, database, service_log):
     """structuredContent, and the same JSON as one block of text, with no
     character escaped that JSON does not require."""
+    run = runs().start()
+    port = serve(memory, consolidation=run.itself).port
+    agent, host = Client(port, AGENT_KEY), Client(port, HOST_KEY)
     schema = {tool.name: tool.result for tool in TOOLS}
     text = 'caf\xe9 "quoted" \U0001f600 \u2028 \x7f\nharbour'
     kept = text.replace("\x7f", "")
@@ -271,6 +277,12 @@ def test_each_result_holds_to_its_schema_and_is_told_twice(agent, host,
         "read_settings": host.call("read_settings"),
         "change_settings": host.call("change_settings", changes={
             "model": "haiku", "day_start_hour": 5})}
+    asked = host.call("request_consolidation", through="message:1",
+                      time="2026-12-07T20:30:00Z", requested_by="user")
+    run.ended(asked.held)
+    answers |= {"request_consolidation": asked,
+                "consolidation_status": host.call(
+                    "consolidation_status", task_id=asked.held["task_id"])}
     service_log.add("settings_changed", settings=["model"])
     answers["read_log"] = host.call("read_log", after=0, limit=1)
     told_of(database, "A harbour.", mentions=("caf\xe9 \"quoted\"",),

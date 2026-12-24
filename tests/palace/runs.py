@@ -9,9 +9,12 @@ from collections import deque
 from datetime import UTC, datetime
 from typing import NamedTuple
 
+import jsonschema
+
 from palace.core.choices import Choices
 from palace.core.consolidation import Consolidation
 from palace.core.memory import Memory
+from palace.inbound.tools import TOOLS
 from palace.ports.provider import (
     CallFailed,
     Completion,
@@ -21,6 +24,9 @@ from palace.ports.provider import (
 )
 from palace.settings import SettingsReader
 from support import Lines, record
+
+STATUS = next(tool.result for tool in TOOLS
+              if tool.name == "consolidation_status")
 
 NOW = datetime(2026, 12, 7, 12, 30, tzinfo=UTC)
 AT = "2026-12-07T20:30:00.000+08:00"
@@ -208,7 +214,11 @@ class Runs:
             "requested_by": "user", **more})
 
     def status(self, given):
-        return self.itself.consolidation_status(given["task_id"])
+        """The state of a run, which every time holds to the tool's
+        schema."""
+        held = self.itself.consolidation_status(given["task_id"])
+        jsonschema.validate(held, STATUS)
+        return held
 
     def ended(self, given):
         """The state of a run once it has ended."""
