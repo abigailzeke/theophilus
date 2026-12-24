@@ -286,7 +286,9 @@ def test_what_the_user_sees_is_kept(memory, shown):
 def test_what_shows_nothing_is_decided_by_unicode():
     """Of what it calls a format all but the signs that show themselves is
     refused, of what it has not assigned all but the places of an emoji, and
-    of all that is no format and no selector six characters."""
+    of all that is no format and no selector six characters. Two of the six
+    came with Unicode 15, and a Python that is older refuses them as it does
+    all that is not assigned."""
     signs, blanks = set(), set()
     for character in map(chr, range(sys.maxunicode + 1)):
         category = unicodedata.category(character)
@@ -301,10 +303,14 @@ def test_what_shows_nothing_is_decided_by_unicode():
             blanks.add(unicodedata.name(character))
     assert len(signs) == 13 and all(
         re.search("SIGN|MARK|AYAH", name) for name in signs)
+    newer = {"\U00013441": "EGYPTIAN HIEROGLYPH FULL BLANK",
+             "\U00013442": "EGYPTIAN HIEROGLYPH HALF BLANK"}
+    assert all(map(_hides, newer))
     assert blanks == {
         "BRAILLE PATTERN BLANK", "OBJECT REPLACEMENT CHARACTER",
-        "EGYPTIAN HIEROGLYPH FULL BLANK", "EGYPTIAN HIEROGLYPH HALF BLANK",
-        "KHITAN SMALL SCRIPT FILLER", "MUSICAL SYMBOL NULL NOTEHEAD"}
+        "KHITAN SMALL SCRIPT FILLER", "MUSICAL SYMBOL NULL NOTEHEAD",
+        *(name for character, name in newer.items()
+          if unicodedata.category(character) != "Cn")}
 
 
 def test_an_emoji_is_what_unicode_18_says():
