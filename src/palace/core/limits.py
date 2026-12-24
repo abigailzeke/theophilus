@@ -52,3 +52,58 @@ QUOTED = 2_000 * TOKEN
 # the place of one that nobody holds.
 ABOUT = 5
 NEAREST = 5
+
+# What follows is in tokens, by tokens, each line's rounded up by itself.
+
+# A prompt, whole: its own words; the reasons for which the answer before was
+# refused; and of extract, the messages of a segment as they stand in it,
+# those before them, and the people and the earlier mentions together.
+PROMPT = 20_000
+OWN_WORDS = 3_000
+REASONS = 1_000
+SEGMENT_AS_IT_STANDS = 8_500
+BEFORE = 1_500
+KNOWN = 6_000
+
+# An answer, as its JSON is written.
+ANSWER = 8_000
+
+# How long a run may read the database at once, its wait for its turn counted,
+# and how long it waits before it asks again for a turn that did not come, or
+# for a memory that another process holds, in seconds.
+RUN_READING = 30.0
+RUN_AGAIN = 1.0
+
+# The messages that a run reads at once to cut them into segments.
+RUN_MESSAGES = 100
+
+# How long a call of a model may take, in seconds, how long to wait after each
+# that failed before it is made again, and how often an output that is refused
+# is asked for in all.
+CALL = 300.0
+CALL_AGAIN = (10.0, 60.0, 300.0)
+ATTEMPTS = 3
+
+# How often a step may end the service, or fail by a fault of the service's
+# own, before nothing but its user's hand begins it again.
+FAULTS = 3
+
+# The messages set aside that a run may have whatever it takes in, and of how
+# many of its messages one more may be one.
+ASIDE = 3
+ASIDE_IN = 20
+
+# An episode's text, and the line that says who a person is, in characters;
+# and the names of an episode, its people's and its mentions' together.
+EPISODE = 500
+LINE = 200
+NAMES = 12
+
+# What is given of the first line of a message that is cut, in characters, and
+# how many other names a person's line gives.
+FIRST_LINE = 200
+OTHER_NAMES = 10
+
+
+def tokens(text: str) -> int:
+    return -(-len(text) // TOKEN)

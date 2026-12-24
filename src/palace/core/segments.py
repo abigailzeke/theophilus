@@ -1,0 +1,134 @@
+"""How the messages of a run are cut into what one call of extract is given.
+
+A segment is whole messages that follow each other, each of whose texts is
+counted alone, or one part of a message that is longer than a segment. A part
+is a segment by itself. It ends at the end of a line where there is one in its
+last quarter, else after a word there, else where it is full, so that the
+parts put together are the message. By which size a message was cut is kept
+with whatever is stored of its parts, and it is cut by that size from then on:
+the third part is then the same words, whatever a segment may hold later."""
+
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, replace
+
+from palace.core import limits
+from palace.core.limits import tokens
+from palace.core.lines import message_line, size
+from palace.ports.db import Aside, At, Covered, Message
+
+
+@dataclass(frozen=True)
+class Segment:
+    """The messages from first to last, by their numbers, or for a part the
+    one message, with the number of the part and the size, in tokens, that it
+    is cut by. attempts is how often its answer is asked for. again is what
+    is said of a message that a completed run set aside, for one that is read
+    again."""
+
+    first: int
+    last: int
+    part: int | None = None
+    cut_by: int | None = None
+    attempts: int = limits.ATTEMPTS
+    again: Aside | None = None
+
+    def holds(self, at: At) -> bool:
+        """Whether this is where a run was, or has that in it."""
+        return at.message is not None and \
+            self.first <= at.message <= self.last and self.part == at.part
+
+    def halves(self) -> tuple["Segment", ...]:
+        """The two halves of a segment, each tried once, or none for one
+        message, which is not divided."""
+        if self.first == self.last:
+            return ()
+        middle = self.first + (self.last - self.first + 1) // 2
+        return (replace(self, last=middle - 1, attempts=1),
+                replace(self, first=middle, attempts=1))
+
+
+def parts_of(text: str, cut_by: int) -> list[str]:
+    """The parts of a text, each of at most so many tokens."""
+    parts, start, most = [], 0, cut_by * limits.TOKEN
+    while len(text) - start > most:
+        end = start + most
+        late = text[end - most // 4:end]
+        for ends in ("\n", " "):
+            if (found := late.rfind(ends)) >= 0:
+                end += found + 1 - len(late)
+                break
+        parts.append(text[start:end])
+        start = end
+    return [*parts, text[start:]]
+
+
+class Read:
+    """What of a run's own messages is not to be read by it any more, by what
+    it and the failed runs that it finishes have stored."""
+
+    def __init__(self, run: int, begins_after: int,
+                 stored: Iterable[Covered]) -> None:
+        self._whole: set[int] = set()
+        # Of each message that is read in parts, by what it is cut, and the
+        # parts that are done.
+        self._cut_by: dict[int, int] = {}
+        self._parts: dict[int, set[int]] = {}
+        left: dict[tuple[int, int | None], Segment] = {}
+        for each in stored:
+            if each.first <= begins_after:
+                continue
+            key = each.first, each.part
+            if each.part is not None:
+                self._cut_by[each.first] = each.cut_by
+                self._parts.setdefault(each.first, set()).add(each.part)
+            else:
+                self._whole.update(range(each.first, each.last + 1))
+            # One that a failed run set aside is read again, and by the run
+            # that takes it up, once.
+            if each.read or each.run == run:
+                left.pop(key, None)
+            else:
+                left[key] = Segment(each.first, each.last, each.part,
+                                    each.cut_by)
+        self.again = [left[key] for key in sorted(
+            left, key=lambda key: (key[0], key[1] or 0))]
+
+    def rest(self, messages: Iterable[Message],
+             most: int) -> Iterator[Segment]:
+        """The segments of the messages that are not read, each of at most
+        so many tokens."""
+        begun: Segment | None = None
+        texts = stands = 0
+        for message in messages:
+            number, text = message.number, tokens(message.text)
+            cut_by = self._cut_by.get(number, most)
+            whole = number in self._whole
+            in_parts = not whole and (number in self._cut_by or text > most)
+            stand = 0 if whole or in_parts else size(message_line(message))
+            if begun and (whole or in_parts or texts + text > most or
+                          stands + stand > limits.SEGMENT_AS_IT_STANDS):
+                yield begun
+                begun = None
+            if in_parts:
+                for part in range(1, len(parts_of(message.text, cut_by)) + 1):
+                    if part not in self._parts.get(number, ()):
+                        yield Segment(number, number, part, cut_by)
+            elif begun:
+                begun = replace(begun, last=number)
+                texts, stands = texts + text, stands + stand
+            elif not whole:
+                begun = Segment(number, number)
+                texts, stands = text, stand
+        if begun:
+            yield begun
+
+
+def tried_again(aside: Sequence[Aside], provider: str,
+                model: str | None) -> list[Segment]:
+    """The messages that completed runs set aside, and that a run with this
+    provider and this model tries again: each once at the run after, and then
+    once each time that what it is tried with is another."""
+    return [Segment(each.message, each.message, each.part, each.cut_by, 1,
+                    each) for each in aside
+            if each.tries == 1 or
+            (each.provider, each.model) != (provider, model)]
