@@ -18,6 +18,7 @@ export const cn = createCn({
     },
     classGroups: {
       duration: [{ duration: ['fast', 'base', 'slow'] }],
+      gap: [{ gap: ['panel'] }],
       z: [{ z: ['top', 'menu', 'dialog'] }],
     },
   },

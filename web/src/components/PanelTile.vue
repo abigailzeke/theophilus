@@ -54,7 +54,7 @@ const emit = defineEmits<{ press: []; reply: [number: number] }>()
 
 const { glance, isFirstRead, name, short, status } = usePanelGlance(props)
 
-const LEAST: Record<TileHeight, string> = { 1: 'min-h-panel-row', 2: 'min-h-panel', 4: 'min-h-[calc(var(--min-height-panel)*2)]', content: 'min-h-panel' }
+const LEAST: Record<TileHeight, string> = { 1: 'min-h-panel-row', 2: 'min-h-panel', 4: 'min-h-[calc(var(--min-height-panel)*2+var(--gap-panel))]', content: 'min-h-panel' }
 const GROUNDS: Record<Ground, string> = {
   well: 'bg-linear-to-b from-niche-top to-niche-bottom text-niche-foreground',
   wanting: 'bg-warning-subtle text-warning',

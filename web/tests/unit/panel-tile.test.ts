@@ -96,7 +96,7 @@ describe('how high a tile stands', () => {
     'one of which nothing could be loaded': { small: 2, wide: 2, tall: 4 },
     'one that wants the user, over rows': { small: 2, wide: 2, tall: 4 },
   }
-  const LEAST = { 1: 'min-h-panel-row', 2: 'min-h-panel', 4: 'min-h-[calc(var(--min-height-panel)*2)]', content: 'min-h-panel' } as Record<string, string>
+  const LEAST = { 1: 'min-h-panel-row', 2: 'min-h-panel', 4: 'min-h-[calc(var(--min-height-panel)*2+var(--gap-panel))]', content: 'min-h-panel' } as Record<string, string>
 
   it.each(Object.keys(HELD))('is, of %s, half a small tile, one, two, or as high as its rows, and the tile is as the wall is told', async (held) => {
     for (const size of ['small', 'wide', 'tall'] as const) {

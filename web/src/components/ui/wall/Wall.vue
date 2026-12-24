@@ -120,7 +120,7 @@ onUpdated(() => {
     ref="list"
     data-slot="wall"
     role="list"
-    :class="cn('grid min-w-0 auto-rows-[minmax(--spacing(15),auto)] gap-3 [overflow-anchor:none]', props.class)"
+    :class="cn('grid min-w-0 auto-rows-[minmax(var(--min-height-panel-row),auto)] gap-panel [overflow-anchor:none]', props.class)"
     :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }"
   >
     <!-- Its duration and its curve are its glide's: no change of a style of

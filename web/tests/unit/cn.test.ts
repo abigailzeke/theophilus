@@ -27,6 +27,7 @@ const GROUPS: Group[] = [
   { group: 'shadow', own: 'shadow-sm', prefix: 'shadow', names: ['control', 'glass', 'composer', 'card', 'menu', 'dialog'] },
   { group: 'easing', own: 'ease-linear', prefix: 'ease', names: ['standard', 'enter', 'exit'] },
   { group: 'duration', own: 'duration-180', prefix: 'duration', names: ['fast', 'base', 'slow'] },
+  { group: 'gap', own: 'gap-3', prefix: 'gap', names: ['panel'] },
   { group: 'layer', own: 'z-50', prefix: 'z', names: ['top', 'menu', 'dialog'] },
 ]
 

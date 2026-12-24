@@ -42,7 +42,7 @@ const read = reactive({ panel: READ.kept })
 <template>
   <div class="mx-auto flex max-w-column flex-col gap-3 px-3 py-8 max-[22rem]:px-2.5">
     <h2 class="text-xl font-semibold">panel, tile</h2>
-    <div v-for="(group, index) in GROUPS" :key="index" class="grid grid-flow-dense grid-cols-2 gap-3 md:grid-cols-4">
+    <div v-for="(group, index) in GROUPS" :key="index" class="grid grid-flow-dense grid-cols-2 gap-panel md:grid-cols-4">
       <div v-for="{ name, panel, more } in group" :key="name" :data-testid="`kit-tile-${name}`" :class="['grid min-w-0', SPANS[panel.size]]"><PanelTile :panel="panel" :now="NOW" :agent="AGENT" v-bind="more" /></div>
     </div>
     <div data-testid="kit-tile-pressed" class="grid" :data-pressed="pressed.join(' ')"><PanelTile :panel="tenAsked" :now="NOW" :agent="AGENT" takes-replies @press="pressed.push('press')" @reply="(number) => pressed.push(`reply-${number}`)" /></div>
