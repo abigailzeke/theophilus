@@ -60,12 +60,12 @@ export function underTheTop(selector, items, at = 0) {
 // lies on its words or on what holds them, so that no fade reaches them.
 // Its ground is the kit's scroll edge, a layer of its own over the whole of
 // the top and beneath its words, as the browser stacks them at the first of
-// them, which softens what passes, so that no letter of it is read between
-// the glasses. Every word and every control stands on a glass of the kit's,
-// or in the band of an alert, and the glasses stand on one row, each inside
-// the top's room, none over another. The top is as tall in every view: its
-// row of 44, 8 above it and the theme's foot below. Its memory line, where
-// it has one, is in the ink.
+// them, which blurs nothing, since a blur would hide what passes as well at
+// the foot as at the edge. Every word and every control stands on a glass of
+// the kit's, or in the band of an alert, and the glasses stand on one row,
+// each inside the top's room, none over another. The top is as tall in every
+// view: its row of 44, 8 above it and the theme's foot below. Its memory
+// line, where it has one, is in the ink.
 export function topStyle() {
   const { colour, themed } = window.e2e
   const header = document.querySelector('[data-testid=top]')
@@ -96,7 +96,7 @@ export function topStyle() {
   ground.style.removeProperty('pointer-events')
   const wordsAt = stack.findIndex((each) => words.contains(each))
   want('the ground beneath the words', wordsAt >= 0 && stack.findIndex((each) => ground.contains(each)) > wordsAt, true)
-  want('the ground, which softens what passes', [...ground.children].some((layer) => /^blur\(/.test(getComputedStyle(layer).backdropFilter)), true)
+  want('what the ground does to what passes', [ground, ...ground.querySelectorAll('*')].map((layer) => getComputedStyle(layer).backdropFilter).join(' '), 'none')
   for (const element of [...window.e2e.texts(header), ...header.querySelectorAll('button, a')]) {
     if (!element.closest('[data-slot=glass], [data-slot=alert]')) problems.push(`on no glass: ${element.id || element.textContent.trim()}`)
   }
@@ -137,14 +137,12 @@ export function heldOver(page, scroller, over) {
 // furthest from, black in light and white in dark. A column at the top's
 // left edge, where it holds nothing, is read a row for each of the device's
 // pixels: the share of the page's ground in each row, and the first row's
-// colour, with the theme-color for the scheme and the strength the theme
-// gives the ground.
-async function groundDrawn(page, scroller) {
+// colour, with the theme-color for the scheme.
+export async function groundDrawn(page, scroller) {
   const given = await page.evaluate(() => {
     const top = document.querySelector('[data-testid=top]').getBoundingClientRect()
     const meta = [...document.querySelectorAll('meta[name=theme-color]')].find((each) => !each.media || matchMedia(each.media).matches)
-    const strength = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--opacity-scroll-edge')) / 100
-    return { dark: matchMedia('(prefers-color-scheme: dark)').matches, y: top.top, height: top.height, ground: window.e2e.colour('background'), themeColour: meta?.content ?? '', strength }
+    return { dark: matchMedia('(prefers-color-scheme: dark)').matches, y: top.top, height: top.height, ground: window.e2e.colour('background'), themeColour: meta?.content ?? '' }
   })
   const picture = await overColour(page, scroller, given.dark ? 'white' : 'black', () => page.screenshot({ clip: { x: 1, y: given.y, width: 2, height: given.height }, encoding: 'base64' }))
   const rows = await page.evaluate(rowsOf, picture)
@@ -154,7 +152,17 @@ async function groundDrawn(page, scroller) {
   // from white as its share of the ground's own distance from it.
   const alpha = rows.map((row) => (given.dark ? (255 - mean(row)) / (255 - ground) : mean(row) / ground))
   const themeColour = given.themeColour.match(/^#(..)(..)(..)$/)?.slice(1).map((each) => parseInt(each, 16)) ?? null
-  return { alpha, edge: rows[0], themeColour, strength: given.strength }
+  return { alpha, edge: rows[0], themeColour }
+}
+
+// The row of `alpha`, the ground's share row by row, that is furthest from
+// an even fade, from whole at the row `from` to none at the last: how far
+// off it is, which it is and what it is there.
+export function furthestFromEven(alpha, from = 0) {
+  return alpha.reduce((most, value, row) => {
+    const even = row < from ? 1 : 1 - (row + 0.5 - from) / (alpha.length - from)
+    return Math.abs(value - even) > most.off ? { off: Math.abs(value - even), row, value, even } : most
+  }, { off: 0, row: 0, value: alpha[0], even: 1 })
 }
 
 // How dark the shadow of the top's first glass is, of 255, in the row just
@@ -175,29 +183,22 @@ async function shadowAtFoot(page, scroller) {
 // one, and the top as drawn. At the top's upper edge the ground is at full
 // strength, to within 0.02, in the theme-color to within 2 in each channel,
 // so that a phone's status area, which the system paints in it, and the top
-// read as one surface. Down the top it falls without a step, rising by no
-// more than 0.02 from one row to the next and falling by no more than 0.1:
-// to the theme's strength 40% of the way down, to within 0.03, no stronger
-// than that anywhere below, so that what passes is seen, and at the foot at
-// most 0.08, with no line there, nor one where the shadow of a glass would be
-// cut: it runs on below the foot, at half its strength just above it at the
-// least. And over a view all black and all white, in either theme, every word
-// of the top holds 4.5 to 1, and every mark and the circle of the initial 3
-// to 1.
+// read as one surface. From there it falls evenly to nothing at the foot: in
+// every row it is within 0.02 of a fade that loses the same in each, so that
+// it has one strength over no stretch and ends in no line, nor in one where
+// the shadow of a glass would be cut: that runs on below the foot, at half
+// its strength just above it at the least. And over a view all black and all
+// white, in either theme, every word of the top holds 4.5 to 1, and every
+// mark and the circle of the initial 3 to 1.
 export async function topLook(page, scroller) {
   const problems = await page.evaluate(topStyle)
   problems.push(...(await page.$$eval(`${TOP} [data-slot=glass]`, glassLook)))
-  const { alpha, edge, themeColour, strength } = await groundDrawn(page, scroller)
+  const { alpha, edge, themeColour } = await groundDrawn(page, scroller)
   const at = (value) => Math.round(value * 1000) / 1000
   if (alpha[0] < 0.98) problems.push(`the ground at the top's upper edge is ${at(alpha[0])} of its strength`)
   if (!themeColour || edge.some((value, index) => Math.abs(value - themeColour[index]) > 2)) problems.push(`the top's upper edge is ${edge.map(Math.round).join(', ')}, where the theme-color is ${themeColour}`)
-  const step = alpha.findIndex((value, row) => row > 0 && (value > alpha[row - 1] + 0.02 || alpha[row - 1] - value > 0.1))
-  if (step > 0) problems.push(`the ground steps at row ${step} of ${alpha.length}, from ${at(alpha[step - 1])} to ${at(alpha[step])}`)
-  const bend = Math.floor(alpha.length * 0.4)
-  if (!(Math.abs(alpha[bend] - strength) <= 0.03)) problems.push(`the ground 40% of the way down the top is ${at(alpha[bend])}, where the theme gives ${strength}`)
-  const strongest = Math.max(...alpha.slice(bend))
-  if (!(strongest <= strength + 0.03)) problems.push(`the ground below that is up to ${at(strongest)}, where the theme gives ${strength}`)
-  if (alpha.at(-1) > 0.08) problems.push(`the ground at the top's foot is ${at(alpha.at(-1))}, where it is at most 0.08`)
+  const furthest = furthestFromEven(alpha)
+  if (!(furthest.off <= 0.02)) problems.push(`the ground is ${at(furthest.value)} in row ${furthest.row} of ${alpha.length}, where an even fade is ${at(furthest.even)}`)
   const shadow = await shadowAtFoot(page, scroller)
   if (!(shadow.above >= 1 && shadow.below * 2 >= shadow.above)) problems.push(`the shadow of a glass is ${at(shadow.above)} of 255 just above the top's foot and ${at(shadow.below)} just below it, where it is not cut`)
   for (const over of ['black', 'white']) {
@@ -258,8 +259,40 @@ export async function lettersThrough(page, scroller, items, at, glass) {
   await inksBack(page, glass)
   return most
 }
-// Whether none of them can be read: none is a tenth as sharp as it is below.
-export const unread = ({ between, below }) => below > 60 && between * 10 <= below
+// How much of the letters of `items`, the `at`th in `scroller`, the top's
+// ground lets be seen between its first two glasses, a quarter, half and
+// three quarters of the way down the top: moved from wholly above the row to
+// wholly below the top, 4 points at a time, how sharp they are at the most
+// there, as a share of how sharp the same letters are in the same places
+// with the ground taken off.
+export async function lettersSeen(page, scroller, items, at) {
+  const place = await page.$eval(scroller, (view, items, at) => {
+    const top = document.querySelector('[data-testid=top]').getBoundingClientRect()
+    const glasses = [...document.querySelectorAll('[data-testid=top] [data-slot=glass]')].map((glass) => glass.getBoundingClientRect()).sort((one, other) => one.left - other.left)
+    const item = [...view.querySelectorAll(items)].at(at).getBoundingClientRect()
+    const x = Math.max(glasses[0].right + 1, item.left + 16)
+    return { x, width: Math.min(glasses[1].left - 1, item.right - 16) - x, y: top.top, foot: top.bottom, item: item.height }
+  }, items, at)
+  const shares = [0.25, 0.5, 0.75]
+  const clips = shares.map((share) => ({ x: place.x, y: Math.round(place.y + (place.foot - place.y) * share), width: place.width, height: 1 }))
+  const most = clips.map(() => ({ seen: 0, whole: 0 }))
+  const ground = (shown) => page.$eval('[data-testid=top] > [data-slot=scroll-edge]', (edge, shown) => (edge.style.visibility = shown ? '' : 'hidden'), shown)
+  for (let start = place.y - place.item; start <= place.foot; start += 4) {
+    await page.$eval(scroller, (view, items, at, start) => {
+      view.scrollTop += [...view.querySelectorAll(items)].at(at).getBoundingClientRect().top - start
+    }, items, at, start)
+    for (const which of ['seen', 'whole']) {
+      await ground(which === 'seen')
+      await frames(page)
+      for (const [index, clip] of clips.entries()) most[index][which] = Math.max(most[index][which], await sharpest(page, clip))
+    }
+    await ground(true)
+  }
+  return most.map(({ seen, whole }, index) => ({ down: shares[index], whole, share: Math.round((seen / whole) * 100) / 100 }))
+}
+// Whether they fade evenly: at each height as much of them is seen as the
+// height's own share of the top, to within 0.05.
+export const evenly = (letters) => letters.every(({ down, whole, share }) => whole > 60 && Math.abs(share - down) <= 0.05)
 
 // Presses Shift+Tab, from `from` where it is given and otherwise from where
 // the focus is, until the focus leaves `selector` past its start, and gives
