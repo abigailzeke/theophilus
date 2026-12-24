@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 from datetime import timedelta
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
@@ -34,6 +35,7 @@ from test_composition import started  # noqa: F401
 from test_composition_files import call, send, upload
 from test_composition_notices import Listening, Served
 from test_log_whole_path import entries
+from test_sqlite_conversation import caught, messages
 from test_wrap_up_whole_path import ModelRunner, said
 from theophilus.adapters.outbound.key_file import (
     KeyFileSecretStore,
@@ -816,6 +818,37 @@ def test_a_record_that_does_not_open_never_refuses_a_start_and_says_why(
     said(theophilus, "m-1", "Hello?")
     upload(theophilus, MARKDOWN, "plan.md")
     assert "Hello?" in str(get(theophilus, "/api/messages")[2])
+
+
+@pytest.mark.parametrize("down", [None, without_its_key],
+                         ids=["with the memory", "without the memory"])
+def test_an_older_journal_beside_the_record_takes_no_message_from_it(
+        filled, begin, down):
+    """As a backup pairs the two. Without the memory, nothing could give back
+    what it took."""
+    config, _ = filled
+    kept = SimpleNamespace(
+        record=adapter.SqliteConversation(
+            config.conversation_directory,
+            KeyFileSecretStore(key_of(config), config.conversation_key)),
+        file=record_of(config))
+    journal, _ = caught(kept, messages(2))
+    for message in messages(20, since=2000):
+        kept.record.add_messages((message,))
+    kept.record.close()
+    record_of(config).with_name("conversation.db-journal").write_bytes(
+        journal)
+    if down is not None:
+        down(config)
+    theophilus = begin(config)
+    read = json.loads(get(theophilus, "/api/messages")[2])["messages"]
+    assert len([message for message in read
+                if message["text"].startswith("Bergamot. ")]) == 22
+    assert record_of(config).with_name(adapter.SET_ASIDE).read_bytes() == \
+        journal
+    [entry] = eventually(lambda: named(
+        theophilus, "conversation_journal_set_aside"), 60)
+    assert (entry.level, entry.fields) == ("warning", {})
 
 
 def test_an_error_of_the_keepers_own_refuses_no_start_and_is_logged_once(

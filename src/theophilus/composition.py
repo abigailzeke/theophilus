@@ -606,8 +606,10 @@ class Theophilus:
             KeyFileSecretStore(configuration.memory_key_file,
                                configuration.conversation_key),
             "memory", "secret_store")
-        record = SqliteConversation(configuration.conversation_directory,
-                                    keys)
+        record = SqliteConversation(
+            configuration.conversation_directory, keys,
+            set_aside=lambda: recorder.record(
+                "theophilus", "conversation_journal_set_aside", "warning"))
         record_of = {caller: recorder.proxy(record, caller, "conversation")
                      for caller in ("memory", "api_server", "dashboard",
                                     "theophilus")}
