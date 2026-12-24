@@ -611,6 +611,37 @@ def test_a_file_that_waited_and_was_sent_or_forgotten_no_longer_waits(kept):
     assert level(kept)
 
 
+def test_an_older_memory_put_back_has_its_open_session_open_in_the_record(
+        kept, tmp_path):
+    """Its open session was wrapped up since, and the one after it has an
+    update that the memory knows nothing of."""
+    kept.close()
+    older = shutil.copy(kept.root / "palace.db", tmp_path / "older.db")
+    kept = Kept(kept.root)
+    kept.memory.bring_level()
+    retried_and_done(kept.memory)
+    ended(kept.memory, "s-open", "user", NOTHING_FOUND)
+    exchanged(kept.memory, "s-next", 900, "A day later.")
+    kept.memory.begin_consolidation("s-next", "user")
+    assert (kept.record.consolidation_state("s-open"),
+            kept.record.consolidation_state("s-next")) == ("done", "pending")
+    kept.close()
+    shutil.copy(older, kept.root / "palace.db")
+    kept = Kept(kept.root)
+    assert kept.palace.open_session() == "s-open"
+    said_since = len(ids(kept))
+    kept.memory.bring_level()
+    assert kept.record.consolidation_state("s-open") is None
+    assert kept.record.consolidation_begun("s-open") is None
+    # No update is under way that nobody would ever end.
+    assert kept.record.consolidation_state("s-next") is None
+    # What was said since stays, and the session goes on.
+    assert len(ids(kept)) == said_since
+    exchanged(kept.memory, "s-open", 1000, "And another day.")
+    assert kept.record.open_session() == "s-open"
+    kept.close()
+
+
 # A record that cannot be used, and one taken away or put back.
 
 

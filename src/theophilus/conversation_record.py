@@ -306,6 +306,11 @@ class KeptMemory:
         for id in waited:
             self._record.forget_attachment(id)
         self._save_updates()
+        opened = self._reads.open_session()
+        if opened is not None and \
+                self._record.consolidation_state(opened) is not None:
+            # An older memory was put back, in which it was not wrapped up.
+            self._record.save_update(opened, None)
         self._levelled(opening)
         return Levelled(False, len(missing))
 
@@ -333,10 +338,11 @@ class KeptMemory:
 
     def _save_updates(self) -> None:
         """Keep where the update of each session that is not done stands,
-        when it has moved."""
+        when it has moved, or that the memory has none, as an older one put
+        back may not."""
         for session, kept in self._record.unfinished().items():
             update = self._update_of(session, kept)
-            if update is not None and update != kept:
+            if update != kept:
                 self._record.save_update(session, update)
 
     def _update_of(self, session: str, kept: SessionUpdate | None = None

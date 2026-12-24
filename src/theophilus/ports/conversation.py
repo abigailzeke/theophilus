@@ -216,8 +216,10 @@ class Conversation(ConversationReads, Protocol):
         or None for one with none."""
         ...
 
-    def save_update(self, session: str, update: SessionUpdate) -> None:
-        """Keep update as a session's, in place of the one before it."""
+    def save_update(self, session: str,
+                    update: SessionUpdate | None) -> None:
+        """Keep update as a session's, in place of the one before it; None
+        for a session that has none after all."""
         ...
 
     def close(self) -> None:

@@ -244,7 +244,8 @@ class SqliteConversation:
                         "requested_by FROM sessions "
                         "WHERE state IS NOT 'done'")}
 
-    def save_update(self, session: str, update: SessionUpdate) -> None:
+    def save_update(self, session: str,
+                    update: SessionUpdate | None) -> None:
         with self._writing() as db:
             _save_update(db, session, update)
 
@@ -595,16 +596,17 @@ def _add_attachment(db: Any, attachment: Attachment) -> None:
          attachment.height))
 
 
-def _save_update(db: Any, session: str, update: SessionUpdate) -> None:
+def _save_update(db: Any, session: str, update: SessionUpdate | None) -> None:
+    state, begun, by = (None,) * 3 if update is None else \
+        (update.state, update.begun, update.requested_by)
     db.execute(
         "INSERT INTO sessions (session, state, begun, begun_offset, "
         "requested_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET "
         "state = excluded.state, begun = excluded.begun, "
         "begun_offset = excluded.begun_offset, "
         "requested_by = excluded.requested_by",
-        (session, update.state,
-         *((None, None) if update.begun is None else _kept(update.begun)),
-         update.requested_by))
+        (session, state, *((None, None) if begun is None else _kept(begun)),
+         by))
 
 
 def _attachment(row: Any) -> Attachment:
