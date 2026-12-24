@@ -593,7 +593,7 @@ def disk_full(world, patched):
 def memory_unread(world, patched):
     """Have no message of the memory read from now on."""
     def unread(*given, **named):
-        raise MemoryUnavailable("the memory's database failed",
+        raise MemoryUnavailable("the memory's database failed: quillmoss",
                                 reason="database_failed")
     patched.setattr(MindPalaceMemory, "read_messages", unread)
 
@@ -643,6 +643,14 @@ def test_a_look_that_failed_is_not_said_to_be_a_quote_not_heard(
     assert (entry.component, entry.level, entry.outcome, entry.message_id,
             entry.fields["panel"]) == (
         "dashboard", "error", "MemoryUnavailable", "m-9", "queue")
+
+
+def test_a_look_that_failed_is_logged_with_no_content(world, left_answered):
+    left_answered(memory_unread)
+    [entry] = log_of(world, "answers_unchecked")
+    assert {**entry.fields, "trace": ""} == {"panel": "queue", "trace": ""}
+    assert "quotes.py" in entry.fields["trace"]
+    assert "quillmoss" not in str(entry)
 
 
 @pytest.mark.parametrize("cannot", [disk_full, memory_unread])
