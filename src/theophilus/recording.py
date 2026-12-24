@@ -11,6 +11,7 @@ imports it, so the functions that do the work record nothing themselves.
             never fails the call.
   TABLES    the describers: one table per port, one for User settings,
             one for the agent's photo and one for the dashboard's file.
+  Tries     leaves out what a try records that the one before it did too.
   Recorder  the log, the clock, and what ties an entry to its message: the
             use cases' wrappers, Guardrails' decisions and its watcher, the
             agent's activity in a run, each file the agent presents, and
@@ -41,12 +42,13 @@ message. A field is made by a describer that reads only a count, a flag,
 a word, a path, a host or a masked command. An error is kept by its class
 alone."""
 
+import contextlib
 import contextvars
 import re
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -167,6 +169,37 @@ _CORRELATION: contextvars.ContextVar[Correlation | None] = \
 def correlation() -> Correlation | None:
     """Return the Correlation of the call on this thread, or None."""
     return _CORRELATION.get()
+
+
+class Tries:
+    """The tries of one thing that is tried until it is done.
+
+    What a try records on its thread that the one before it recorded too,
+    by the same part, name, outcome and reason, is left out. So a failure
+    that does not end is recorded when it begins and whenever it says
+    something else, and not at every try."""
+
+    def __init__(self) -> None:
+        self._before: set[tuple[Value, ...]] = set()
+        self._now: set[tuple[Value, ...]] = set()
+
+    @contextlib.contextmanager
+    def one(self) -> Iterator[None]:
+        """Hold one try, on the caller's thread."""
+        self._before, self._now = self._now, set()
+        token = _TRIES.set(self)
+        try:
+            yield
+        finally:
+            _TRIES.reset(token)
+
+    def said_before(self, *entry: Value) -> bool:
+        self._now.add(entry)
+        return entry in self._before
+
+
+_TRIES: contextvars.ContextVar[Tries | None] = \
+    contextvars.ContextVar("theophilus_tries", default=None)
 
 
 # The describers.
@@ -421,11 +454,11 @@ def _failed_alone(call: Call) -> bool:
 
 
 # The conversation record, and what keeps it level with the memory. The
-# App's reads of it are described as the memory's of the same names. What
-# is written to it follows a call of the memory's that has an entry of its
-# own, so a write is recorded only when it fails, but for the fill. Catching
-# up is recorded when it did something: created for a record filled, and how
-# many messages it added.
+# App's reads of it are described as the memory's of the same names. Any
+# other call of it goes with a call of the memory's, or with a read, that
+# has an entry of its own, so it is recorded only when it fails, but for
+# the fill. Bringing it level is recorded when it did something: created
+# for a record filled, and how many messages it added.
 CONVERSATION = Table(Conversation, "conversation", (), {
     **{name: MEMORY.members[name] for name in (
         "read_messages", "open_session", "attachment", "consolidation_state",
@@ -433,13 +466,14 @@ CONVERSATION = Table(Conversation, "conversation", (), {
     "fill": Member(
         "debug", lambda call: {"count": call.result} if _ok(call) else {}),
     **{name: Member(recorded=_failed_alone) for name in (
-        "filled", "add_message", "holds", "count_at", "waiting",
+        "filled", "add_messages", "holds", "count_at", "waiting",
         "add_waiting", "forget_attachment", "unfinished", "save_update",
-        "shows_a_conversation", "close", "close_record")},
-    "catch_up": Member(
+        "close")},
+    "bring_level": Member(
         "info", lambda call: {"created": call.result.filled,
-                              "count": call.result.added},
-        recorded=lambda call: _ok(call) and call.result is not None and
+                              "count": call.result.added}
+        if _ok(call) else {},
+        recorded=lambda call: not _ok(call) or call.result is not None and
         (call.result.filled or call.result.added > 0)),
 })
 
@@ -796,6 +830,10 @@ class Recorder:
         """Record one entry, stamped with its message, session and task from
         held, or by stamp when held is None. Never raises."""
         try:
+            tries = _TRIES.get()
+            if tries is not None and tries.said_before(
+                    component, name, outcome, (fields or {}).get("reason")):
+                return
             if held is None and stamp is not None:
                 held = self._held(stamp)
             if held is not None:
@@ -1095,16 +1133,6 @@ class Recorder:
                         fields={"ran": bool(ran)}, held=held)
             return ran
         return _mark(recorded_memory_task)
-
-    def conversation_lost(self, error: Exception) -> None:
-        """Record that the conversation record is shown no more, until the
-        next start, and why, by the error's reason, its class and where it
-        happened."""
-        self.record("theophilus", "conversation_unavailable", "error",
-                    outcome=_class(error), stamp="context",
-                    fields={"reason": _word(getattr(error, "reason", None)),
-                            "error": _class(error),
-                            "trace": trace_of(error)})
 
     def passing(self, function: Callable[..., Any]) -> Callable[..., Any]:
         """Mark function as recorded: it records nothing of its own and

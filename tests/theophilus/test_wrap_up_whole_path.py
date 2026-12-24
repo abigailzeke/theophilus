@@ -16,7 +16,7 @@ import threading
 import time
 
 import mindpalace
-from clocks import FRIDAY, NOON, holding_memory, running_from
+from clocks import FRIDAY, NOON, holding_memory, palace_of, running_from
 from first_words_support import WordsRefused
 from test_claude_code import Replay, changed, conversation, recorded, value
 from test_composition import environment, placed, request
@@ -124,7 +124,7 @@ def tasks(theophilus):
     """The memory's tasks, oldest first, each by its kind and its state,
     read through Mind Palace's own listing."""
     return [(task["kind"], task["state"])
-            for task in reversed(theophilus.memory._memory().tasks())]
+            for task in reversed(palace_of(theophilus).tasks())]
 
 
 def settled(theophilus, wanted, seconds=20):

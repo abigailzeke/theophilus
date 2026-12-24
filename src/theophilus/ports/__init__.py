@@ -2,8 +2,11 @@
 behind them, each replaceable.
 
   memory        the Memory port: Mind Palace
+  conversation  the Conversation port: the host's own record of the
+                conversation, which the App shows
   provider      the Provider port: a provider
-  secret_store  the Secret store port: the Memory key
+  secret_store  the Secret store port: the Memory key and the
+                Conversation key
   log           the Log port: the log
   files         the Files port: the bytes of the files messages carry
   notices       the Notices port: every open App, told that something it

@@ -18,8 +18,14 @@ def running_from(start):
     return lambda: start + timedelta(seconds=time.monotonic() - began)
 
 
+def palace_of(theophilus):
+    """The memory of a Theophilus as Mind Palace has it, through the seams
+    for tests of what stands in front of it."""
+    return theophilus.memory.inner._inner._memory()
+
+
 def holding_memory(theophilus, clock):
-    """Holds the memory of a Theophilus that has not started on clock,
-    through the memory's own seam for tests, and gives the Theophilus."""
-    theophilus.memory.inner._inner._memory()._clock = clock
+    """Holds the memory of a Theophilus that has not started on clock, and
+    gives the Theophilus."""
+    palace_of(theophilus)._clock = clock
     return theophilus

@@ -54,7 +54,7 @@ from theophilus.ports.provider import (
     Submission,
     Usage,
 )
-from theophilus.ports.secret_store import MemoryKey
+from theophilus.ports.secret_store import ConversationKey, MemoryKey
 
 # A refused answer or a failed call counts an attempt, and the second
 # fails the task, as the memory's task queue does.
@@ -142,6 +142,7 @@ SEARCH_TOOL = SearchTool(
             "additionalProperties": False})
 
 KEY = MemoryKey("0123456789abcdef" * 4)
+CONVERSATION_KEY = ConversationKey("fedcba9876543210" * 4)
 
 _ID = re.compile(r"([a-z]+):([0-9]+)", re.ASCII)
 _DATE = re.compile(r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?", re.ASCII)
@@ -715,15 +716,24 @@ class FakeProvider:
 
 class FakeSecretStore:
     """The Secret store port, in memory: it gives key, and counts its
-    reads."""
+    reads; and it gives conversation_key, or raises it when it is an
+    error."""
 
-    def __init__(self, key: MemoryKey = KEY) -> None:
+    def __init__(self, key: MemoryKey = KEY,
+                 conversation_key: ConversationKey | Exception =
+                 CONVERSATION_KEY) -> None:
         self.key = key
+        self.conversation_key = conversation_key
         self.reads = 0
 
     def read_memory_key(self) -> MemoryKey:
         self.reads += 1
         return self.key
+
+    def read_conversation_key(self) -> ConversationKey:
+        if isinstance(self.conversation_key, Exception):
+            raise self.conversation_key
+        return self.conversation_key
 
 
 class FakeUsageStore:

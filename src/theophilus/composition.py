@@ -28,8 +28,11 @@ What the parts share:
 - The conversation: the memory is given to every caller as KeptMemory,
   which writes to the conversation record what the memory has taken, and
   the API server and the dashboard read the conversation through
-  ConversationReads, from the record. The start brings the record level
-  with the memory before anything else is done (see
+  ShownConversation, from the record once it is filled. The start brings
+  the record level with the memory before anything else is done with it, and
+  so does each message and each file of the user's before it is taken, in
+  front of the Chat turn and of the API server's recording of a file: where
+  that cannot be done it is refused, with nothing written (see
   theophilus.conversation_record).
 - The turn: one lock. A message's turn holds it from before its session
   is chosen until its reply is recorded, First words while its words are
@@ -150,8 +153,8 @@ The start, in order:
    Conversation key, in the same way, for the conversation record. When a
    key is missing and its database exists, no new one is made. For the
    Memory key the start is then refused, unless the conversation can be
-   shown without the memory. A record that cannot be opened never refuses a
-   start: the App reads the memory in its place, and says why.
+   shown without the memory. The record never refuses a start: where one
+   that is there cannot be opened, the App says why.
 2. The API server's port is bound, so that a second start on the same
    port fails before it touches the first one's memory.
 3. LOCK_FILE in the memory's directory is locked by flock for the life
@@ -161,8 +164,8 @@ The start, in order:
 4. The files a crashed run left in THEOPHILUS_RUN_DIR are removed.
 5. The Tool server's port is bound on the loopback address, at a port
    the system picks, and the Chat turn's provider is given its address.
-6. The orchestrator's start: the conversation record is brought level
-   with the memory, or filled from it at its first start; the memory is
+6. The orchestrator's start: the conversation record is filled from the
+   memory, at its first start, or brought level with it; the memory is
    given the saved names, if any, by set_parties; the Worker starts and
    recovers the tasks left running; the Scheduler does what is due at
    start, the forgetting of files and the sweep of uploads/ among it; the
@@ -171,8 +174,9 @@ The start, in order:
 A memory that cannot be opened or used refuses the start, unless the
 record holds a conversation to show. Then the start goes on without the
 memory: the App shows the conversation, a message is refused as
-memory_unavailable, and what the memory's part of the start had left to do
-is tried again every MEMORY_RETRY seconds until it is done.
+memory_unavailable, and what of the start is left to do with the memory is
+tried again every MEMORY_RETRY seconds until it is done. Then every open
+App is told. A try that fails as the one before it did is not logged again.
 
 The stop, on SIGINT or SIGTERM, in order: the API server takes no more
 requests; Guardrails withdraws every waiting permission request and
@@ -259,8 +263,8 @@ from theophilus.connections import Connections, connectors_on
 from theophilus.conversation import memory_update
 from theophilus.conversation_record import (
     UNREACHABLE,
-    ConversationReads,
     KeptMemory,
+    ShownConversation,
 )
 from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import DashboardFile
@@ -269,6 +273,7 @@ from theophilus.guardrails import Guardrails
 from theophilus.http_guard import LOOPBACK
 from theophilus.notices import NoticeBoard
 from theophilus.outputs import Outputs
+from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.log import Log, trace_of
 from theophilus.ports.memory import MemoryUnavailable, NameTaken, Parties
 from theophilus.ports.notices import MEMORY as MEMORY_CHANGED
@@ -276,7 +281,12 @@ from theophilus.ports.notices import SERVERS
 from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS, Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.ports.usage_store import UsageStore, UsageUnavailable
-from theophilus.recording import CHAT_TURN_PART, FIRST_WORDS_PART, Recorder
+from theophilus.recording import (
+    CHAT_TURN_PART,
+    FIRST_WORDS_PART,
+    Recorder,
+    Tries,
+)
 from theophilus.tool_server import (
     PRESENT_TOOL,
     SEARCH_TOOL,
@@ -551,8 +561,6 @@ class Theophilus:
                           *([] if configuration.run_dir is None
                             else [configuration.run_dir])):
             _make_private(directory)
-        if _record_placed(configuration):
-            recorder.record("theophilus", "conversation_key_made")
 
         # User settings, behind a proxy for each caller.
         settings = UserSettings(configuration.settings_dir)
@@ -572,21 +580,24 @@ class Theophilus:
             AgentPhoto(configuration.settings_dir), "api_server",
             "agent_photo")
 
-        # The memory, with the conversation record kept level with it,
-        # behind a proxy for each caller; the record behind one for what
-        # keeps it; and their keys behind one for the two.
+        # The conversation record, and the memory with that record kept
+        # level with it, each behind a proxy for each caller; and the two
+        # keys behind one for what opens the files.
         keys = recorder.proxy(
             KeyFileSecretStore(configuration.memory_key_file,
                                configuration.conversation_key),
             "memory", "secret_store")
+        record = SqliteConversation(configuration.conversation_directory,
+                                    keys)
+        record_of = {caller: recorder.proxy(record, caller, "conversation")
+                     for caller in ("memory", "api_server", "dashboard",
+                                    "theophilus")}
+        self.record = record_of["theophilus"]
         memory = KeptMemory(
             MindPalaceMemory(configuration.memory_dir, keys),
-            recorder.proxy(
-                SqliteConversation(configuration.conversation_directory,
-                                   keys), "memory", "conversation"),
-            names=_names_of(settings_of["theophilus"]),
-            failed=recorder.conversation_lost)
-        self.conversation = recorder.proxy(memory, "theophilus", "conversation")
+            record_of["memory"], names=_names_of(settings_of["theophilus"]))
+        self._bring_level = recorder.proxy(
+            memory, "theophilus", "conversation").bring_level
         memory_of = {caller: recorder.proxy(memory, caller, "memory")
                      for caller in ("chat_turn", "first_words", "naming",
                                     "wrap_up", "memory_task", "worker",
@@ -596,16 +607,18 @@ class Theophilus:
                                                   "memory", stamp="current")
         self.memory = memory_of["theophilus"]
         self._memory_of = memory_of
-        # The conversation, as the App reads it, behind a proxy for each
-        # reader.
-        reads = ConversationReads(memory)
+        # The conversation as the App reads it, for each reader.
         self._conversation_of = {
-            caller: recorder.proxy(reads, caller, "conversation")
-            for caller in ("api_server", "dashboard")}
+            caller: ShownConversation(record_of[caller], memory_of[caller])
+            for caller in ("api_server", "dashboard", "theophilus")}
+        self._shows_a_conversation = \
+            self._conversation_of["theophilus"].shows_a_conversation
         if _first_key(configuration.memory_key_file,
                       configuration.memory_dir / MEMORY_DATABASE,
-                      self.conversation.shows_a_conversation):
+                      self._shows_a_conversation):
             recorder.record("theophilus", "memory_key_made")
+        if _record_placed(configuration):
+            recorder.record("theophilus", "conversation_key_made")
 
         # A message's files, in the Workspace, behind a proxy for each
         # caller: the API server, which stores and serves them, the
@@ -714,13 +727,13 @@ class Theophilus:
         notices_of = {caller: recorder.proxy(self.notices, caller, "notices")
                       for caller in ("chat_turn", "first_words", "naming",
                                      "wrap_up", "memory_task")}
-        self.chat = recorder.chat(_in_turn(
+        self.chat = recorder.chat(_first(self._bring_level, _in_turn(
             partial(chat_turn, memory=memory_of["chat_turn"],
                     provider=self.provider,
                     names=_names_of(settings_of["chat_turn"]),
                     new_session=new_session, clock=clock,
                     notices=notices_of["chat_turn"],
-                    written=self.board.close), self.guardrails))
+                    written=self.board.close), self.guardrails)))
         self.first_words = recorder.first_words(partial(
             first_words, memory=memory_of["first_words"],
             provider=self.first_words_provider,
@@ -776,12 +789,11 @@ class Theophilus:
         self._empty_directory: str | None = None
         self._unwatch: Callable[..., bool] | None = None
         self._stopped = False
-        # What of the start needs the memory, in order, each taken off once
-        # done; and the thread that tries the rest again while the memory
+        # What of the start needs the memory and is left to do, in order,
+        # once it has begun; and the thread that tries the rest again while the memory
         # cannot be used.
-        self._memory_steps: list[Callable[[], Any]] = [
-            self.conversation.catch_up, self._name_parties, self.worker.start,
-            self.scheduler.start]
+        self._memory_steps: list[Callable[[], Any]] = []
+        self._memory_tries = Tries()
         self._memory_wait = threading.Event()
         self._memory_thread: threading.Thread | None = None
         # What the memory raised, when the start went on without it.
@@ -801,23 +813,22 @@ class Theophilus:
 
     def _start(self) -> None:
         api = self._memory_of["api_server"]
-        conversation = self._conversation_of["api_server"]
         recorder = self.recorder
+        shown = self._conversation_of["api_server"]
         self.api = ApiServer(
             chat=self.chat, naming=self.naming, names=self._api_names,
             default_agent_name=DEFAULT_AGENT_NAME,
-            open_session=conversation.open_session,
-            read_messages=conversation.read_messages,
-            record_problem=lambda: self.conversation.problem,
+            open_session=recorder.passing(shown.open_session),
+            read_messages=recorder.passing(shown.read_messages),
             new_session=recorder.passing(self._new_session),
             permissions=recorder.answering(self.guardrails), turn=self.turn,
             wrapping_up=lambda: self.scheduler.wrapping_up,
             failed_consolidations=api.failed_consolidations,
             retry_consolidation=recorder.passing(self._retry_consolidation),
-            consolidation_state=conversation.consolidation_state,
-            consolidation_begun=conversation.consolidation_begun,
-            consolidation_requested_by=
-            conversation.consolidation_requested_by,
+            consolidation_state=recorder.passing(shown.consolidation_state),
+            consolidation_begun=recorder.passing(shown.consolidation_begun),
+            consolidation_requested_by=recorder.passing(
+                shown.consolidation_requested_by),
             # The memory's line at the top of the conversation: the hour a
             # day starts, and the next start of a day, reckoned as the
             # Scheduler reckons it.
@@ -844,8 +855,9 @@ class Theophilus:
             address=self.configuration.address,
             port=self.configuration.port, hosts=self.configuration.hosts,
             notices=self.notices, files=self._files_of["api_server"],
-            record_attachment=api.record_attachment,
-            attachment=conversation.attachment, clock=self._clock,
+            record_attachment=recorder.passing(
+                _first(self._bring_level, api.record_attachment)),
+            attachment=recorder.passing(shown.attachment), clock=self._clock,
             board=self.board, features=_features_of(self._api_settings))
         self._lock_file = _locked(self.configuration.memory_dir)
             # Run files a killed process left, cleared once no other start
@@ -865,12 +877,12 @@ class Theophilus:
         self.provider.unasked = UNASKED
         self._empty_directory = tempfile.mkdtemp(prefix="theophilus-memory-")
         self.memory_provider.empty_directory = self._empty_directory
-        try:
-            self._start_memory()
-        except UNREACHABLE as down:
-            if not self.conversation.shows_a_conversation():
-                raise
-            self._await_memory(down)
+        self._memory_steps += [self._level_the_record, self._name_parties,
+                               self.worker.start, self.scheduler.start]
+        if not self._memory_started(first=True):
+            self._memory_thread = threading.Thread(
+                target=self._await_memory, name="memory-start", daemon=True)
+            self._memory_thread.start()
         self.tools.start()
         self.api.start()
         host, port = self.api.address
@@ -880,49 +892,53 @@ class Theophilus:
             "app_files": self.api.app_files is not None,
             "names_saved": self._theophilus_names() is not None})
 
+    def _level_the_record(self) -> None:
+        """Bring the conversation record level with the memory. A record
+        that cannot be used is logged by its proxy and stops nothing."""
+        with contextlib.suppress(ConversationUnavailable):
+            self._bring_level()
+
     def _name_parties(self) -> None:
         """Give the memory the saved names, if any."""
         names = self._theophilus_names()
         if names is not None:
             self.memory.set_parties(names)
 
-    def _start_memory(self) -> None:
-        """Do what of the start needs the memory, or what is left of it."""
-        while self._memory_steps:
-            self._memory_steps[0]()
-            del self._memory_steps[0]
+    def _memory_started(self, first: bool = False) -> bool:
+        """Try what is left of the start that needs the memory, and return
+        whether it is done. What stops a try is recorded, unless the try
+        before was stopped by the same. The first try raises it, and the
+        start is refused, but for a memory that cannot be used while the
+        record has a conversation to show."""
+        with self._memory_tries.one():
+            try:
+                while self._memory_steps:
+                    self._memory_steps[0]()
+                    del self._memory_steps[0]
+                return True
+            except Exception as error:
+                down = isinstance(error, UNREACHABLE)
+                if first and not (down and self._shows_a_conversation()):
+                    raise
+                self.memory_down = error
+                self.recorder.record(
+                    "theophilus",
+                    "memory_unavailable" if down else "memory_start_failed",
+                    "error", outcome=type(error).__name__,
+                    fields={"error": type(error).__name__,
+                            "reason": getattr(error, "reason", None),
+                            "trace": None if down else trace_of(error)})
+                return False
 
-    def _await_memory(self, down: Exception) -> None:
-        """Go on without the memory, and try the rest of its start again
-        every MEMORY_RETRY seconds, on a thread of its own, until it is done
-        or Theophilus stops. Every open App is then told."""
-        self.memory_down = down
-        self.recorder.record(
-            "theophilus", "memory_unavailable", "error",
-            outcome=type(down).__name__,
-            fields={"error": type(down).__name__,
-                    "reason": getattr(down, "reason", None)})
-
-        def trying() -> None:
-            while not self._memory_wait.wait(MEMORY_RETRY):
-                try:
-                    self._start_memory()
-                except UNREACHABLE:
-                    continue
-                except Exception as error:
-                    self.recorder.record(
-                        "theophilus", "memory_start_failed", "error",
-                        outcome=type(error).__name__,
-                        fields={"error": type(error).__name__,
-                                "trace": trace_of(error)})
-                    continue
+    def _await_memory(self) -> None:
+        """Try the rest of the memory's start again every MEMORY_RETRY
+        seconds, until it is done or Theophilus stops, and then tell every
+        open App."""
+        while not self._memory_wait.wait(MEMORY_RETRY):
+            if self._memory_started():
                 self.recorder.record("theophilus", "memory_available")
                 self.notices.announce(MEMORY_CHANGED)
                 return
-
-        self._memory_thread = threading.Thread(
-            target=trying, name="memory-start", daemon=True)
-        self._memory_thread.start()
 
     def stop(self) -> None:
         """Stop Theophilus, in order; stopping twice does nothing more.
@@ -953,7 +969,7 @@ class Theophilus:
         scheduler_stopped = self.scheduler.stop(STOP_WAIT)
         worker_stopped = self.worker.stop(STOP_WAIT)
         self.memory.close()
-        self.conversation.close_record()
+        self.record.close()
         if self._lock_file is not None:
             os.close(self._lock_file)
             self._lock_file = None
@@ -987,7 +1003,7 @@ class Theophilus:
         settings is a User settings, read for whether the account's
         connectors are on."""
         memory = self._memory_of["dashboard"]
-        conversation = self._conversation_of["dashboard"]
+        shown = self._conversation_of["dashboard"]
         recorder = self.recorder
         kinds = {FROM_TOOL_SERVER: tool_registry.OWN,
                  FROM_SERVER_LIST: tool_registry.CONNECTION,
@@ -1014,12 +1030,11 @@ class Theophilus:
             lambda: tool_sources.built_in(TOOLS)))
         data = own_data.OwnData(
             update=partial(memory_update, SimpleNamespace(
-                open_session=conversation.open_session,
-                read_messages=conversation.read_messages,
-                consolidation_state=conversation.consolidation_state,
-                consolidation_begun=conversation.consolidation_begun,
-                consolidation_requested_by=
-                conversation.consolidation_requested_by,
+                open_session=shown.open_session,
+                read_messages=shown.read_messages,
+                consolidation_state=shown.consolidation_state,
+                consolidation_begun=shown.consolidation_begun,
+                consolidation_requested_by=shown.consolidation_requested_by,
                 failed_consolidations=memory.failed_consolidations,
                 day_start_hour=memory.day_start_hour,
                 next_day_start=self._next_day_start)),
@@ -1131,6 +1146,16 @@ def _in_turn(chat: Callable[..., Any],
         with guardrails.turn():
             return chat(*args, **kwargs)
     return in_turn
+
+
+def _first(step: Callable[[], Any],
+           function: Callable[..., Any]) -> Callable[..., Any]:
+    """Return function with step done before each call of it: what step
+    raises is raised, and function is not called."""
+    def called(*args: Any, **kwargs: Any) -> Any:
+        step()
+        return function(*args, **kwargs)
+    return called
 
 
 class _ModelsUsed:
@@ -1383,8 +1408,8 @@ def _record_placed(configuration: Configuration) -> bool:
     """Make the conversation record's directory, and its key at the first
     start, and return whether the key was made.
 
-    What cannot be made is left, and stops nothing: opening the record then
-    says what it lacks."""
+    What cannot be made is left, and stops nothing: the record then says
+    what it lacks as it is filled or read."""
     try:
         _make_private(configuration.conversation_directory)
         _make_private(configuration.conversation_key.parent)

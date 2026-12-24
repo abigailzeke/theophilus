@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 import mindpalace
-from clocks import FRIDAY, NOON, holding_memory, running_from
+from clocks import FRIDAY, NOON, holding_memory, palace_of, running_from
 from test_composition import SOURCE, Spied, environment, placed, request
 from test_wrap_up_whole_path import (
     AGENT,
@@ -140,7 +140,7 @@ def test_new_session_wakes_the_worker_which_runs_the_consolidation(
 
 def tasks_of(theophilus):
     return [(task["kind"], task["state"])
-            for task in reversed(theophilus.memory._memory().tasks())]
+            for task in reversed(palace_of(theophilus).tasks())]
 
 
 # The lock file.
@@ -213,7 +213,7 @@ def test_a_crash_lets_go_of_the_lock(tmp_path, started):
 # The shutdown.
 
 
-def test_the_shutdown_goes_in_order_and_closes_the_memory_last(tmp_path):
+def test_the_shutdown_goes_in_order_and_closes_the_two_files_last(tmp_path):
     theophilus = Theophilus(placed(tmp_path))
     theophilus.start()
     log = []
@@ -221,7 +221,8 @@ def test_the_shutdown_goes_in_order_and_closes_the_memory_last(tmp_path):
                        (theophilus.api, "wait_for_turn"),
                        (theophilus.scheduler, "stop"),
                        (theophilus.worker, "stop"),
-                       (theophilus.memory, "close")]:
+                       (theophilus.memory, "close"),
+                       (theophilus.record, "close")]:
         operation = getattr(part, name)
 
         def logged(*arguments, operation=operation,
@@ -231,7 +232,8 @@ def test_the_shutdown_goes_in_order_and_closes_the_memory_last(tmp_path):
         setattr(part, name, logged)
     theophilus.stop()
     assert log == ["ApiServer.stop", "_Runs.stop", "ApiServer.wait_for_turn",
-                   "Scheduler.stop", "Worker.stop", "Recorded.close"]
+                   "Scheduler.stop", "Worker.stop", "Recorded.close",
+                   "Recorded.close"]
     # The Worker's stop stopped its call's runs, which start no more.
     with pytest.raises(OSError, match="stopping"):
         theophilus.memory_runs.start(["-p"], "", None)
@@ -266,7 +268,7 @@ def test_the_workers_call_is_stopped_and_its_task_left_for_the_next_start(
     restarted = started(config, runner=ModelRunner(), held=friday)
     assert settled(restarted, [("extract", "done"), ("decide", "done")]) == \
         [("extract", "done"), ("decide", "done")]
-    assert restarted.memory._memory().tasks()[-1]["attempts"] == 0
+    assert palace_of(restarted).tasks()[-1]["attempts"] == 0
 
 
 # The turn.

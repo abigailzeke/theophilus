@@ -107,6 +107,8 @@ def test_the_wrap_up_at_the_hour_a_day_starts_is_the_schedules(tmp_path):
                             runner=WordsRefused(ModelRunner()))
     theophilus.start()
     try:
+        # Confirmed, as they are before any message is recorded.
+        theophilus.settings.save_names(Parties(AGENT, USER))
         theophilus.memory.set_parties(Parties(AGENT, USER))
         theophilus.memory.record_message(Message(
             "s-old", datetime.now().astimezone() - timedelta(days=2), "user",

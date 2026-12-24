@@ -303,7 +303,7 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
     # What the panels read is the dashboard's own in the log, and a panel
     # shown is announced as such.
     assert named(theophilus, "dashboard", "files.outputs")
-    assert named(theophilus, "dashboard", "memory.open_session")
+    assert named(theophilus, "dashboard", "conversation.open_session")
     [chosen] = named(theophilus, "dashboard", "dashboard.show")
     assert dict(chosen.fields) == {"caller": "api_server",
                                    "panel": "connection:fares", "on": True}

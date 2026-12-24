@@ -19,7 +19,12 @@ from fakes import (
 from theophilus.adapters.outbound.claude_code import ClaudeCodeProvider
 from theophilus.adapters.outbound.key_file import KeyFileSecretStore
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
+from theophilus.adapters.outbound.sqlite_conversation import (
+    SqliteConversation,
+)
 from theophilus.adapters.outbound.usage_file import UsageFile
+from theophilus.conversation_record import ShownConversation
+from theophilus.ports.conversation import Conversation, ConversationReads
 from theophilus.ports.memory import (
     ContextPart,
     Memory,
@@ -47,7 +52,10 @@ FAKES = [(Memory, FakeMemory), (Provider, FakeProvider),
          (SecretStore, FakeSecretStore), (UsageStore, FakeUsageStore)]
 
 ADAPTERS = [(Memory, MindPalaceMemory), (Provider, ClaudeCodeProvider),
-            (SecretStore, KeyFileSecretStore), (UsageStore, UsageFile)]
+            (SecretStore, KeyFileSecretStore), (UsageStore, UsageFile),
+            (Conversation, SqliteConversation),
+            (ConversationReads, SqliteConversation),
+            (ConversationReads, ShownConversation)]
 
 AT = datetime(2026, 12, 10, 9, 30, tzinfo=timezone(timedelta(hours=8)))
 

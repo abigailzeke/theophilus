@@ -2,9 +2,11 @@
 made in a temporary folder and started on port 0, is walked object by
 object, through attributes, a partial's function and arguments, a
 function's closure, a bound method's object, and lists, tuples, sets and
-dicts, and no Mind Palace adapter, Claude Code adapter, key file adapter,
-Files adapter, usage file adapter or User settings is reached by any edge
-but a proxy's own inner. Every function given to the API server, the
+dicts, and no Mind Palace adapter, conversation record's adapter, Claude
+Code adapter, key file adapter, Files adapter, usage file adapter or User
+settings is reached by any edge but a proxy's own inner. KeptMemory stands
+between a proxy and the Mind Palace adapter: it is guarded as an adapter
+is, and alone may hold what it stands in front of. Every function given to the API server, the
 Scheduler and the Worker is a recording wrapper, and the Tool server's
 permissions is the wrapper of Guardrails' request.
 
@@ -25,6 +27,7 @@ from test_composition import placed
 from test_recording_ports import interfaces, members
 from theophilus import composition
 from theophilus.composition import Theophilus
+from theophilus.conversation_record import KeptMemory
 from theophilus.recording import Recorded, recorded
 from theophilus.user_settings import UserSettings
 
@@ -37,7 +40,7 @@ def guarded(namespace=None, ports=None):
     port aside, and User settings."""
     namespace = vars(composition) if namespace is None else namespace
     ports = list(interfaces().values()) if ports is None else ports
-    found = {UserSettings}
+    found = {UserSettings, KeptMemory}
     for value in namespace.values():
         if inspect.isclass(value) and \
                 value.__module__.startswith(OUTBOUND + ".") and \
@@ -99,8 +102,9 @@ def edges(thing):
 
 def walked(root):
     """Each guarded object reached by an edge but a proxy's inner, by its
-    path; and each reached through a proxy's inner, by its type. What a
-    proxy's inner holds is walked too."""
+    path; and each reached through a proxy's inner, by its type, with what
+    a KeptMemory reached so stands in front of. What a proxy's inner holds
+    is walked too."""
     leaks, through, seen = [], set(), set()
     stack = [(root, "theophilus")]
     while stack:
@@ -110,7 +114,8 @@ def walked(root):
         seen.add(id(thing))
         for name, value in edges(thing):
             if isinstance(value, GUARDED):
-                if isinstance(thing, Recorded) and name == "inner":
+                if (type(thing), name) in ((Recorded, "inner"),
+                                           (KeptMemory, "_inner")):
                     # Walked on, so that what an adapter holds is held to
                     # the same rule.
                     through.add(type(value).__name__)
@@ -133,15 +138,20 @@ def theophilus(tmp_path):
 def test_no_adapter_is_reached_but_through_its_proxy(theophilus):
     leaks, through = walked(theophilus)
     assert leaks == []
-    assert through == {"MindPalaceMemory", "ClaudeCodeProvider",
+    assert through == {"KeptMemory", "MindPalaceMemory",
+                       "SqliteConversation", "ClaudeCodeProvider",
                        "KeyFileSecretStore", "UsageFile", "UserSettings",
                        "WorkspaceFiles"}
 
 
 def test_a_raw_adapter_kept_anywhere_is_found(theophilus):
-    theophilus.leaked = [functools.partial(print, theophilus.memory.inner)]
+    kept = theophilus.memory.inner
+    theophilus.leaked = [functools.partial(print, kept),
+                         {"raw": kept._inner}]
     leaks, _ = walked(theophilus)
-    assert leaks == ["theophilus.leaked.[0].args[0]: MindPalaceMemory"]
+    assert sorted(leaks) == [
+        "theophilus.leaked.[0].args[0]: KeptMemory",
+        "theophilus.leaked.[1].['raw']: MindPalaceMemory"]
 
 
 def test_every_function_given_to_the_inbound_adapters_is_recorded(
@@ -184,8 +194,9 @@ def test_an_attribute_set_on_a_proxy_reaches_its_adapter(theophilus):
 
 def test_the_adapters_guarded_are_read_from_the_composition_root():
     assert {kind.__name__ for kind in GUARDED} == {
-        "ClaudeCodeProvider", "KeyFileSecretStore", "MindPalaceMemory",
-        "UsageFile", "UserSettings", "WorkspaceFiles"}
+        "ClaudeCodeProvider", "KeptMemory", "KeyFileSecretStore",
+        "MindPalaceMemory", "SqliteConversation", "UsageFile",
+        "UserSettings", "WorkspaceFiles"}
 
 
 def test_the_adapter_of_a_port_added_later_is_guarded():

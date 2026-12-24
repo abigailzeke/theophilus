@@ -19,6 +19,7 @@ import time
 import pytest
 
 import mindpalace
+from clocks import palace_of
 from test_composition import environment, request
 from test_wrap_up_whole_path import said
 from theophilus.composition import Theophilus, configuration
@@ -36,7 +37,7 @@ def consolidated(theophilus, seconds=600):
     ends = time.monotonic() + seconds
     while time.monotonic() < ends:
         listed = [(task["kind"], task["state"]) for task in
-                  reversed(theophilus.memory._memory().tasks())]
+                  reversed(palace_of(theophilus).tasks())]
         if listed and all(state in ("done", "failed")
                           for _, state in listed):
             return listed

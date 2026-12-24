@@ -10,11 +10,13 @@ a message was sent before, and what a message may carry.
 What the record keeps:
 
   a message     A RecordedMessage: every field of a Message, with its
-                attachments, and three of the record's own. Its ID never
-                changes, and every message has one, the agent's replies
-                included. Its name is its sender's, as it was when the
-                message was recorded. Its place is its order among the
-                messages of the same instant.
+                attachments, and the record's own. Its ID never changes,
+                and every message has one, the agent's replies included.
+                Its name is its sender's, as it was when the message was
+                recorded. Its place is its order among the messages of the
+                same instant. Its delivery alone may change: whether the
+                memory's own service holds it. Every message is recorded
+                undelivered.
   a file that   Each attachment that no message has named yet, sent or
   waits         presented, until a message carries it or it is forgotten.
   a session     Its update: where the session's consolidation stands, when
@@ -26,13 +28,15 @@ as a reply is, takes one made of its instant and its place, by message_id:
 the same message always has the same ID, however often the record is filled
 again from the memory.
 
-A record is filled once, whole: until then it shows nothing, and filled is
-False. A fill that is cut off leaves it as it was.
+A record is filled once, whole: until then it holds nothing, and filled is
+False, as it is where there is no record at all. A fill that is cut off
+leaves it as it was.
 
 Every operation raises ConversationUnavailable when the record cannot be
-opened, read or written. The reads have the names, the arguments and the
-answers of the Memory port's reads, so that whatever reads the conversation
-back reads either."""
+opened, read or written, and the next tries it again, so that a key or a
+file put back is used from then on. The reads have the names, the arguments
+and the answers of the Memory port's reads, so that whatever reads the
+conversation back reads either."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -48,10 +52,15 @@ class RecordedMessage(Message):
 
     id: 1 to 200 characters, which no other message of the record has.
     name: its sender's name, not empty. place: its order among the
-    messages of its instant, from 1."""
+    messages of its instant, from 1. delivery: "undelivered", "held" by
+    the memory's service, or "set_aside", which it refused for good.
+    memory_id: that service's own ID of a message it holds, and None for
+    any other."""
     id: str = ""
     name: str = ""
     place: int = 1
+    delivery: Literal["undelivered", "held", "set_aside"] = "undelivered"
+    memory_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -71,10 +80,21 @@ class ConversationUnavailable(Exception):
     """The record cannot be opened, read or written.
 
     reason says why in a word, which the log and the App are given in place
-    of the message: "key_missing", "key_refused", "wrong_key" for a key
-    that does not open the file, or a file that is no database,
-    "newer_version", "failed" and "closed". The message never holds the
-    key."""
+    of the message:
+
+      key_missing    there is no key's file
+      key_refused    the key's file cannot be used
+      key_or_file    the key does not open the file, or the file is damaged,
+                     which cannot be told apart
+      other_version  a newer version of Theophilus wrote the file
+      other_program  the file is another program's
+      in_use         another process holds the file
+      no_access      the system does not let the file be opened or written
+      disk_full      there is no room to write
+      failed         anything else
+      closed         the record was closed, as Theophilus stops
+
+    The message never holds the key."""
 
     def __init__(self, message: str = "", *, reason: str = "failed") -> None:
         super().__init__(message)
@@ -135,15 +155,24 @@ class Conversation(ConversationReads, Protocol):
     record level with the memory. Each write is whole, and on disk when it
     returns."""
 
+    @property
+    def openings(self) -> int:
+        """How many times the record has been opened. It is opened again
+        after any failure, and where another file was put in its place, so
+        whoever knew what it held knows it only while this number stands."""
+        ...
+
     def filled(self) -> bool:
-        """Return whether the record has been filled."""
+        """Return whether the record has been filled: False too where there
+        is none, and none is then made. Raises ConversationUnavailable for
+        one that is there and cannot be opened, since nobody can tell."""
         ...
 
     def fill(self, messages: Iterable[RecordedMessage],
              waiting: Iterable[Attachment],
              updates: Iterable[tuple[str, SessionUpdate]]) -> int:
-        """Fill the record, in one write, and return how many messages it
-        then holds.
+        """Fill the record, in one write, making it where there is none,
+        and return how many messages it then holds.
 
         messages come in any order, waiting are the files that wait, and
         updates are the sessions' that have one. Each is taken to its end
@@ -151,9 +180,9 @@ class Conversation(ConversationReads, Protocol):
         nothing is kept. Raises ValueError for a record filled already."""
         ...
 
-    def add_message(self, message: RecordedMessage) -> None:
-        """Add a message, with its attachments in their order, each of
-        which no longer waits."""
+    def add_messages(self, messages: Iterable[RecordedMessage]) -> None:
+        """Add messages, all in one write, each with its attachments in
+        their order, which no longer wait."""
         ...
 
     def holds(self, id: str) -> bool:

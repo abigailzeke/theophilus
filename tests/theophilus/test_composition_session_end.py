@@ -22,7 +22,7 @@ from theophilus.composition import Theophilus
 from theophilus.recording import recorded
 
 
-def test_the_api_server_reads_when_through_the_memorys_proxy(tmp_path):
+def test_the_api_server_reads_when_through_the_records_proxy(tmp_path):
     theophilus = Theophilus(placed(tmp_path))
     theophilus.start()
     try:
@@ -31,7 +31,7 @@ def test_the_api_server_reads_when_through_the_memorys_proxy(tmp_path):
         assert eventually(lambda: [
             kept for kept in theophilus.log.read(
                 level="debug", components=frozenset({"api_server"})).entries
-            if kept.entry.name == "memory.consolidation_begun" and
+            if kept.entry.name == "conversation.consolidation_begun" and
             kept.entry.fields == {"present": False} and
             kept.entry.session == "s-1"])
     finally:

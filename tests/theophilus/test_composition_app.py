@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 import theophilus as package
+from clocks import palace_of
 from test_composition import Spied, placed, request
 from test_composition_wrap_up import named
 from test_wrap_up_whole_path import FIRST, ModelRunner, canned, said, settled
@@ -146,7 +147,7 @@ def test_a_session_that_failed_is_listed_and_taken_in_at_the_users_press(
     assert status == 200
     [unsaved] = listed["sessions"]
     assert unsaved["id"] == session
-    [(begun,)] = theophilus.memory._memory()._query(
+    [(begun,)] = palace_of(theophilus)._query(
         "SELECT begun FROM consolidations")
     assert unsaved["wrapped_up_at"] == datetime.fromisoformat(
         begun).isoformat(timespec="seconds")
