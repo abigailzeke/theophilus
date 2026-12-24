@@ -3,10 +3,12 @@ processes of a test that are still there, and their end, whatever the test
 came to."""
 
 import contextlib
+import fcntl
 import os
 import signal
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -35,6 +37,22 @@ def at_work(folder):
 def gone(folder, seconds=2.0):
     """Whether every process of the test ends within seconds."""
     return bool(eventually(lambda: not at_work(folder), seconds))
+
+
+@contextlib.contextmanager
+def held_whole(lock):
+    """Hold a runs' lock whole, as nothing of Theophilus's does for longer
+    than a moment. It is let go after three seconds at the latest, so that
+    what waits for it without limit fails its test and does not hang it."""
+    with open(lock, "a") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        letting_go = threading.Timer(3, fcntl.flock, (file, fcntl.LOCK_UN))
+        letting_go.start()
+        try:
+            yield
+        finally:
+            letting_go.cancel()
+            letting_go.join()
 
 
 @pytest.fixture

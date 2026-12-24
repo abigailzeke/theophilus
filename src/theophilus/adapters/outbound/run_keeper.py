@@ -18,7 +18,9 @@ of its own, so that it leads its process group:
   GRACE     the seconds the program has to exit after SIGTERM
   SERVER    the server's own process group, which is never signalled
   LOCK      a file that the keeper holds a shared lock on for its whole
-            life, made when missing; empty for none
+            life, made when missing; empty for none. Where somebody else
+            holds it whole, the program is not started, and the error is
+            EBUSY
   FOLDER    the program's working directory
 
 The program has the keeper's process group, its environment, and its input,
@@ -43,6 +45,7 @@ imported. Outside a session of its own it starts nothing, and says why:
 the group that it ends would be somebody else's."""
 
 import contextlib
+import errno
 import fcntl
 import os
 import select
@@ -77,9 +80,7 @@ def main(arguments: list[str]) -> None:
                     signal.SIGCHLD)
     try:
         if lock:
-            # Never closed: the lock is held until the keeper has ended.
-            fcntl.flock(os.open(lock, os.O_RDWR | os.O_CREAT, 0o600),
-                        fcntl.LOCK_SH)
+            _hold(lock)
         program = subprocess.Popen(command, cwd=folder)
     except OSError as error:
         _tell(report, error.errno)
@@ -93,6 +94,20 @@ def main(arguments: list[str]) -> None:
         if not by_itself:
             _end(program, grace, server, report)
     _tell(report, _exit_code(program.returncode))
+
+
+def _hold(lock: str) -> None:
+    """Hold a shared lock on the file lock until the keeper has ended.
+
+    Waits for nobody. Where somebody holds it whole, raises OSError with
+    EBUSY, and not with flock's own number, which is also a system's that
+    can start no more processes."""
+    # Never closed, since that would let go of the lock.
+    descriptor = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise OSError(errno.EBUSY, os.strerror(errno.EBUSY)) from None
 
 
 def _caught(*numbers: int) -> int:

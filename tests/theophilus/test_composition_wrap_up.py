@@ -22,7 +22,7 @@ import pytest
 import mindpalace
 from clocks import FRIDAY, NOON, holding_memory, running_from
 from log_support import eventually, fake_log
-from run_support import at_work, folder, gone, stand_in
+from run_support import at_work, folder, gone, held_whole, stand_in
 from test_api_server import events
 from test_composition import (
     SOURCE,
@@ -271,6 +271,22 @@ def test_a_start_whose_wait_runs_out_goes_on_and_records_the_run_left(
     assert at_work(folder)
     run.stop()
     assert run.wait() == 128 + signal.SIGTERM
+
+
+def test_a_lock_held_whole_by_a_stranger_holds_up_no_message_and_no_stop(
+        folder, started):
+    config = placed(folder, THEOPHILUS_PROVIDER_COMMAND=shlex.join(
+        stand_in(folder, "claude")))
+    named(config)
+    theophilus = started(config)
+    with held_whole(config.memory_dir / RUNS_LOCK):
+        began = time.monotonic()
+        status, sent = request(theophilus, "POST", "/api/messages",
+                               {"id": "m-1", "text": FIRST})
+        assert (status, sent[-1][1]["error"]) == (200,
+                                                  "provider_unavailable")
+        theophilus.stop()
+        assert time.monotonic() - began < 2.5
 
 
 def test_a_server_killed_as_it_answers_leaves_no_run_and_the_next_answers(

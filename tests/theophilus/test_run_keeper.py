@@ -12,7 +12,7 @@ import time
 import pytest
 
 from log_support import eventually
-from run_support import at_work, folder, gone, stand_in
+from run_support import at_work, folder, gone, held_whole, stand_in
 from test_api_server_notices_high_descriptor import FLOOR, high
 from test_composition import SOURCE
 from theophilus.adapters.outbound import child_process, run_keeper
@@ -447,6 +447,16 @@ def test_what_cannot_be_started_is_refused_with_the_errors_own_number(
         ChildProcessRunner(program).start([], "", cwd)
     assert (refused.value.errno, refused.value.strerror) == \
         (number, os.strerror(number))
+    assert gone(folder)
+
+
+def test_a_run_whose_lock_somebody_holds_whole_is_refused_as_busy(folder):
+    lock = folder / "runs.lock"
+    with held_whole(lock):
+        with pytest.raises(OSError) as refused:
+            started(folder, "stays", lock=lock)
+    # Not flock's own number, which a system out of processes gives too.
+    assert refused.value.errno == errno.EBUSY
     assert gone(folder)
 
 

@@ -54,8 +54,9 @@ class ChildProcessRunner:
     program is the command the arguments follow, and env the environment,
     or this process's own when None. lock is a file that each run's keeper
     holds a shared lock on until the run has ended, so that whoever takes it
-    whole knows that no run is left; None is for no lock. grace is how many
-    seconds the program has to exit once it is told to."""
+    whole knows that no run is left; None is for no lock. While somebody
+    holds it whole no run starts, and start raises OSError with EBUSY. grace
+    is how many seconds the program has to exit once it is told to."""
 
     def __init__(self, program: Sequence[str] = ("claude",),
                  env: Mapping[str, str] | None = None, *,
