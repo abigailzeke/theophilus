@@ -16,7 +16,7 @@ imports it, so the functions that do the work record nothing themselves.
             use cases' wrappers, Guardrails' decisions and its watcher, the
             agent's activity in a run, each file the agent presents, each
             panel of the dashboard filled, and what hears a message's quotes
-            where that failed.
+            where that failed, or could not be looked through.
   masked    the masking of a shell command.
   subject   what of a tool call is kept.
 
@@ -1178,6 +1178,16 @@ class Recorder:
         where it happened. Never its message, nor a word of what is quoted.
         """
         self.record(CHAT_TURN_PART, "quotes_failed", "error",
+                    outcome=_class(error), stamp="context",
+                    fields={"panel": _panel(panel),
+                            "trace": trace_of(error)})
+
+    def answers_unchecked(self, panel: str, error: BaseException) -> None:
+        """Record that a panel could not be looked through for what a message
+        with no reply had answered, as dashboard · answers_unchecked, an
+        error, kept as quotes_failed keeps one. It is no part of a Chat turn's
+        own, since the server looks as it starts too."""
+        self.record("dashboard", "answers_unchecked", "error",
                     outcome=_class(error), stamp="context",
                     fields={"panel": _panel(panel),
                             "trace": trace_of(error)})

@@ -387,7 +387,8 @@ def unanswered(wait_again: Callable[[Callable[[Collection[str]],
     which of the messages given it, by their conversation IDs, have a reply;
     and notices hears a change once it is made. A queue that cannot be read,
     or written, is left as it is until this is next called, as it is when
-    the server starts."""
+    the next message is heard; and so is one of which with_reply cannot say,
+    which raises what that does."""
     try:
         waiting = wait_again(with_reply)
     except (QueueUnread, OSError):

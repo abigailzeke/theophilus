@@ -12,8 +12,8 @@ If-Match is in HTTP). A thing that is only spoken of has none.
 What the quotes of a panel mean is that panel's own. A table, which the
 composition root makes, has a Row for each panel whose things may be quoted:
 what hears for it, whether its things have a revision, and what is told that
-a message has ended with no reply, for a panel in which what a quote did
-stands only with its message. This module holds what a quote is, how many a
+a message may have ended with no reply, for a panel in which what a quote
+did stands only with its message. This module holds what a quote is, how many a
 message may have, the walk of the table and the words the agent is told, and
 names no panel.
 
@@ -23,7 +23,8 @@ row, and one of a thing that is gone, is passed over, and the agent is told
 nothing of it. So are those of a row that fails: each row is walked by
 itself, and one that raises, or that answers with what is no answer, is told
 to failed and taken as one that heard nothing, and the walk goes on to the
-next.
+next. One that raises as it is told that a message may have no reply had
+heard its quotes, so that is told to unchecked, and is no failure to hear.
 
 Two limits are known. The walk is over before the provider is given the
 message, and nothing bounds it: a row that is slow holds the reply up, and
@@ -80,8 +81,8 @@ class Quote:
 class Row:
     """What the table holds of a panel: what hears its quotes; whether its
     things have a revision, which each quote of one then gives; and what is
-    told that a message has ended with no reply, which does nothing for a
-    panel that undoes nothing then."""
+    told that a message may have ended with no reply, which does nothing for
+    a panel that undoes nothing then."""
     hear: Hear
     revised: bool
     unanswered: Callable[[], None] = lambda: None
@@ -92,11 +93,14 @@ class Quotes:
     whose things may be quoted, by the panel's ID. titles holds the title of
     each panel of table, by which the agent is told of it: a row of a panel
     that has none raises ValueError, which names the row. failed is told of
-    each row that failed, by its panel's ID, with what it raised, and raises
-    nothing."""
+    each row that failed as it heard its quotes, by its panel's ID, with what
+    it raised; and unchecked of each that failed as it was told that a
+    message may have no reply. Neither raises."""
 
     def __init__(self, table: Mapping[str, Row], titles: Mapping[str, str],
                  failed: Callable[[str, Exception], None] =
+                 lambda panel, error: None,
+                 unchecked: Callable[[str, Exception], None] =
                  lambda panel, error: None) -> None:
         for panel in table:
             if panel not in titles:
@@ -106,6 +110,7 @@ class Quotes:
         self._table = dict(table)
         self._titles = {panel: titles[panel] for panel in table}
         self._failed = failed
+        self._unchecked = unchecked
 
     def read(self, given: Any) -> tuple[Quote, ...] | None:
         """Return the quotes of a message, whose member for them is given, in
@@ -130,7 +135,13 @@ class Quotes:
         message's conversation ID and at its time, and return what the agent
         is told of them: QUOTING, and a line for each thing that is there, in
         the message's order. "" where there is none. Raises nothing that a
-        row does."""
+        row does.
+
+        Before that, whether or not the message quotes anything, each row is
+        told that a message before it may have ended with no reply: one that
+        could not undo then what a quote did does so now, and hears nothing
+        on top of it."""
+        self.unanswered()
         quoted: dict[str, dict[int, int | None]] = {}
         for quote in quotes:
             if quote.panel in self._table:
@@ -147,15 +158,16 @@ class Quotes:
         return "\n".join([QUOTING, *lines]) if lines else ""
 
     def unanswered(self) -> None:
-        """Tell each row that a message has ended with no reply, or may have,
-        as when the server starts after a crash. It is not told which: what
-        it quoted is kept nowhere but in what a row kept of it. Raises nothing
-        that a row does."""
+        """Tell each row that a message has ended with no reply, or may have:
+        as one ends with none, as the next is heard, and as the server starts,
+        for one that a crash cut off. It is not told which: what it quoted is
+        kept nowhere but in what a row kept of it. Raises nothing that a row
+        does."""
         for panel, row in self._table.items():
             try:
                 row.unanswered()
             except Exception as error:
-                self._failed(panel, error)
+                self._unchecked(panel, error)
 
     def _heard(self, panel: str, things: Mapping[int, Any], message: str,
                at: datetime) -> dict[int, bool]:

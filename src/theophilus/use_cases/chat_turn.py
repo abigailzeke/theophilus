@@ -48,9 +48,10 @@ recorded, and before the rest of the submission is made, hear is given them,
 with the message's conversation ID and its time as the memory holds it, and
 returns what the agent is told of them. So whatever is quoted has been heard
 as opening is read. A message that is refused or was answered already is
-never heard, and one submitted again is heard again. Where a message that was
-heard ends with no reply recorded, whatever ended it, unanswered is told,
-before the Chat turn returns or raises. Neither hear nor unanswered raises.
+never heard, and one submitted again is heard again, and one that quotes
+nothing is heard too, with no quotes. Where a message that was heard ends
+with no reply recorded, whatever ended it, unanswered is told, before the
+Chat turn returns or raises. Neither hear nor unanswered raises.
 
 The provider is given, with each message, what hear returned, and what
 opening returns: what the agent is told, and the user did not write, when

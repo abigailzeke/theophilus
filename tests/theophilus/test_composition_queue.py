@@ -18,6 +18,7 @@ import os
 import stat
 import threading
 import time
+from datetime import datetime, timedelta
 from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import quote
@@ -35,10 +36,13 @@ from test_present_whole_path import tool_call
 from test_recording_ports import members
 from test_wrap_up_whole_path import ModelRunner
 from theophilus import outputs
+from theophilus.adapters.inbound.api_server import ApiServer
+from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.composition import PERMISSION_TOOL
 from theophilus.file_types import found_in
 from theophilus.guardrails import Waiting
 from theophilus.ports.log import COMPONENTS, FIELDS
+from theophilus.ports.memory import MemoryUnavailable
 from theophilus.quotes import Row
 from theophilus.recording import TABLES
 from theophilus.tool_server import UNASKED
@@ -61,15 +65,18 @@ class QueueRunner(ModelRunner):
     calls, each by its name on the Tool server and its arguments: what each
     returned is kept in said. The stream gives each call as it is made, or
     late seconds after: as the agent's own, as a subagent's where a third
-    says SUBAGENT, and not at all where it says None."""
+    says SUBAGENT, and not at all where it says None. begins is called as
+    each run is started."""
 
     late = 0
 
     def __init__(self):
         super().__init__()
         self.calls, self.said = [], []
+        self.begins = lambda: None
 
     def start(self, args, input, cwd):
+        self.begins()
         run = super().start(args, input, cwd)
         found = "--resume" not in args or \
             value(args, "--resume") in self.started
@@ -118,11 +125,12 @@ class Calling:
 
 class World:
     """A Theophilus of tmp_path's places, started again by restart, with
-    its names confirmed and a file the agent made."""
+    its names confirmed and a file the agent made, and a clock that is fast
+    by skew."""
 
     def __init__(self, tmp_path, started):
         self.places, self.started = placed(tmp_path), started
-        self.count = 0
+        self.count, self.skew = 0, timedelta(0)
         self.restart()
         (self.places.workspace / "outputs").mkdir()
         (self.places.workspace / MAP["file"]).write_text("# The map")
@@ -131,8 +139,9 @@ class World:
 
     def restart(self):
         self.runner = QueueRunner()
-        self.theophilus = self.started(self.places,
-                                       runner=WordsRefused(self.runner))
+        self.theophilus = self.started(
+            self.places, runner=WordsRefused(self.runner),
+            clock=lambda: datetime.now().astimezone() + self.skew)
 
     @property
     def file(self):
@@ -493,6 +502,7 @@ class Failing:
     def start(self, args, input, cwd):
         self.seen.append(how(self.world))
         if not self.midway:
+            self.runner.begins()
             raise OSError(2, "No such file or directory")
         run = self.runner.start(args, input, cwd)
         lines = list(run.output())
@@ -569,6 +579,108 @@ def test_an_answer_whose_message_failed_is_none_after_another_message(world):
         f'Item 1, for the user to answer: "{DINNER["question"]}"')
 
 
+def disk_full(world, patched):
+    """Have no change of the queue written from now on."""
+    replaced = os.replace
+
+    def full(source, target):
+        if Path(target) == world.file:
+            raise OSError(28, "No space left on device")
+        replaced(source, target)
+    patched.setattr(os, "replace", full)
+
+
+def memory_unread(world, patched):
+    """Have no message of the memory read from now on."""
+    def unread(*given, **named):
+        raise MemoryUnavailable("the memory's database failed",
+                                reason="database_failed")
+    patched.setattr(MindPalaceMemory, "read_messages", unread)
+
+
+@pytest.fixture
+def left_answered(world, monkeypatch):
+    """Send a message that answers the first of two items and fails, while
+    what cannot be done from then on keeps the item from waiting again."""
+    world.message(("queue_item", DINNER), ("queue_item", MAP))
+    dinner, _ = world.asked()
+
+    def leave(cannot):
+        with monkeypatch.context() as patched:
+            world.runner.begins = lambda: cannot(world, patched)
+            failed(world, id="m-9", text="Tuesday.", quotes=[quoted(dinner)])
+            world.runner.begins = lambda: None
+        assert how(world) == ([(1, 1, True), (2, 1, None)], 1)
+    return leave
+
+
+@pytest.mark.parametrize("cannot", [disk_full, memory_unread])
+def test_an_item_that_could_not_wait_again_does_as_the_next_message_is_heard(
+        world, left_answered, cannot):
+    left_answered(cannot)
+    seen, stream = [], world.theophilus.notices.listen()
+    world.runner.begins = lambda: seen.append(how(world))
+    # One that quotes nothing, before its run is started.
+    world.message(text="Are you there?")
+    assert seen and all(each == ([(1, 1, None), (2, 1, None)], 2)
+                        for each in seen)
+    assert how(world) == seen[0]
+    assert kinds(stream).count("queue") == 1
+    # The log says why it could not, once, and then which waits again.
+    kept = [(entry.level, entry.outcome, entry.message_id,
+             entry.fields.get("item"))
+            for entry in log_of(world, "work_queue.wait_again")]
+    assert kept == [
+        ("error", "OSError" if cannot is disk_full else "MemoryUnavailable",
+         "m-9", None), ("warning", "ok", "m-2", 1)]
+
+
+def test_a_look_that_failed_is_not_said_to_be_a_quote_not_heard(
+        world, left_answered):
+    left_answered(memory_unread)
+    assert log_of(world, "quotes_failed") == []
+    [entry] = log_of(world, "answers_unchecked")
+    assert (entry.component, entry.level, entry.outcome, entry.message_id,
+            entry.fields["panel"]) == (
+        "dashboard", "error", "MemoryUnavailable", "m-9", "queue")
+
+
+@pytest.mark.parametrize("cannot", [disk_full, memory_unread])
+def test_an_item_answered_again_is_the_later_messages_to_answer(
+        world, left_answered, cannot):
+    left_answered(cannot)
+    dinner, map = world.asked()
+    world.message(text="Tuesday, as I said.", quotes=[quoted(dinner)])
+    assert json.loads(world.file.read_text())["items"][0]["answered_by"] == \
+        "m-2"
+    # That one has its reply, so a later failure takes nothing from it.
+    failed(world, id="m-10", text="Yes.", quotes=[quoted(map)])
+    assert how(world) == ([(1, 1, True), (2, 1, None)], 1)
+
+
+@pytest.mark.parametrize("reply, after", [
+    (timedelta(minutes=-10), timedelta(minutes=-10)),
+    (timedelta(minutes=10), timedelta(0))],
+    ids=["set back", "fast, and put right"])
+def test_a_clock_that_is_set_changes_no_answer(world, reply, after):
+    world.message(("queue_item", DINNER), ("queue_item", MAP))
+    dinner, map = world.asked()
+    # The clock is set while the first is being answered, and again after.
+    world.runner.begins = lambda: setattr(world, "skew", reply)
+    world.message(text="Tuesday.", quotes=[quoted(dinner)])
+    world.runner.begins, world.skew = lambda: None, after
+    failed(world, id="m-9", text="Yes.", quotes=[quoted(map)])
+    said = [message.conversation_id or message.sender for message in
+            world.theophilus.memory.read_messages(3)]
+    assert said != ["m-9", "agent", "m-2"]
+    # The first has its reply and the second none, whatever the times say.
+    assert how(world) == ([(1, 1, True), (2, 1, None)], 1)
+    world.message(text="Are you there?")
+    world.theophilus.stop()
+    world.restart()
+    assert how(world) == ([(1, 1, True), (2, 1, None)], 1)
+
+
 def being_answered(world, **sent):
     """Send a message whose run does not end, and return, once it is being
     answered, the thread that waits for it and its stream, as a list."""
@@ -602,7 +714,7 @@ def test_an_answer_whose_message_is_stopped_with_the_server_waits_again(
 @pytest.mark.parametrize("replied", [False, True],
                          ids=["with no reply", "with its reply"])
 def test_an_answer_that_a_crash_left_stands_only_if_its_message_has_a_reply(
-        world, replied):
+        world, replied, monkeypatch):
     world.message(("queue_item", DINNER))
     [dinner] = world.asked()
     answer = {"id": "m-9", "text": "Tuesday.", "quotes": [quoted(dinner)]}
@@ -621,14 +733,20 @@ def test_an_answer_that_a_crash_left_stands_only_if_its_message_has_a_reply(
     # The file as a server that was killed there leaves it.
     world.file.write_bytes(left)
     assert json.loads(left)["items"][0]["answered_by"] == "m-9"
+    # It is put right before the API server serves a word of it.
+    serves, held = ApiServer.start, []
+    monkeypatch.setattr(ApiServer, "start", lambda server: held.append(
+        json.loads(world.file.read_text())["items"][0]["answered_by"]) or
+        serves(server))
     world.restart()
+    assert held == ["m-9" if replied else None]
     assert how(world) == (([(1, 1, True)], None) if replied
                           else ([(1, 1, None)], 1))
-    # Said once, at the start, of no message.
+    # Said once, at the start, of no message, as the server's own doing.
     kept = [entry for entry in log_of(world, "work_queue.wait_again")
             if entry.message_id is None]
     assert [dict(entry.fields) for entry in kept] == (
-        [] if replied else [{"caller": "chat_turn", "item": 1}])
+        [] if replied else [{"caller": "theophilus", "item": 1}])
 
 
 def test_a_quote_not_of_the_form_records_sends_and_answers_nothing(world):
@@ -784,8 +902,8 @@ def test_a_change_that_cannot_be_written_is_logged_with_the_reason(
     [(_, error)] = world.message(("queue_item", MAP))
     assert error and world.file.read_bytes() == b"broken"
     kept = [entry for entry in log_of(world)
-            if entry.component == "work_queue" and
-            entry.name != "work_queue.unsettled"][1:]
+            if entry.component == "work_queue" and entry.name not in
+            ("work_queue.unsettled", "work_queue.wait_again")][1:]
     why = {"caller": "tool_server", "reason": "cannot_write",
            "errno": "ENOSPC"}
     assert [(entry.name, entry.level, entry.outcome, dict(entry.fields))

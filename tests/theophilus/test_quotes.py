@@ -246,17 +246,36 @@ def test_a_row_that_fails_is_told_of_and_costs_no_other_its_quotes(
 @pytest.mark.parametrize("first", [True, False], ids=["before", "after"])
 def test_each_row_is_told_that_a_message_has_no_reply_whatever_another_does(
         first):
-    heard, told = [], []
+    log = []
 
     def failing():
         raise RuntimeError("quillmoss")
-    rows = [("faulty", Row(lambda *given: {}, False, failing)),
-            ("asking", Row(lambda *given: {}, True,
-                           lambda: heard.append("asking"))),
+
+    def hears(panel):
+        return lambda things, *given: log.append(f"{panel} hears") or {
+            number: True for number in things}
+    rows = [("faulty", Row(hears("faulty"), False, failing)),
+            ("asking", Row(hears("asking"), True,
+                           lambda: log.append("asking looks"))),
             # And one that has nothing to undo then.
-            ("shelf", Row(lambda *given: {}, False))]
+            ("shelf", Row(hears("shelf"), False))]
     table = dict(rows if first else rows[::-1])
-    Quotes(table, dict.fromkeys(table, "A panel"),
-           lambda panel, error: told.append((panel, type(error)))
-           ).unanswered()
-    assert (heard, told) == (["asking"], [("faulty", RuntimeError)])
+    quotes = Quotes(
+        table, dict.fromkeys(table, "A panel"),
+        failed=lambda panel, error: log.append(f"{panel} failed"),
+        unchecked=lambda panel, error: log.append(
+            f"{panel} unchecked: {type(error).__name__}"))
+    quotes.unanswered()
+    looked = {"asking looks", "faulty unchecked: RuntimeError"}
+    assert set(log) == looked and len(log) == 2
+    # And as each message is heard, one that quotes nothing among them.
+    log.clear()
+    assert quotes.hear((), "m-1", AT) == ""
+    assert set(log) == looked and len(log) == 2
+    # Before any row hears its quotes, which the one that failed then does.
+    log.clear()
+    told = quotes.hear(quotes.read([
+        quote("faulty", 1), quote("asking", 1, revision=1)]), "m-1", AT)
+    assert told.count("A panel, item 1") == 2
+    assert set(log[:2]) == looked
+    assert log[2:] == ["faulty hears", "asking hears"]

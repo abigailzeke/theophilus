@@ -123,6 +123,7 @@ const LISTED: Array<[string, string]> = [
   ['user_settings', 'user_settings.set_every_shell_command'],
   ['dashboard', 'panel_filled'],
   ['dashboard', 'order_ignored'],
+  ['dashboard', 'answers_unchecked'],
   ['dashboard', 'dashboard.show'],
   ['dashboard', 'dashboard.read'],
   ['dashboard', 'dashboard.arrange'],
@@ -225,6 +226,11 @@ describe('a sentence for every entry of the design', () => {
     expect(says('dashboard', 'order_ignored')).toBe('The saved order of the dashboard panels could not be read, so the default order is used.')
   })
 
+  it('says of a panel that it did not hear a quote, and of one that it could not be checked, each as what it is', () => {
+    expect(says('chat_turn', 'quotes_failed', { panel: 'files' }, 'KeyError')).toBe('Could not pass on what your message quotes to the dashboard panel files: an unexpected error.')
+    expect(says('dashboard', 'answers_unchecked', { panel: 'queue' }, 'MemoryUnavailable')).toBe('Could not check the dashboard panel queue for answers whose message has no reply: the memory is unavailable.')
+  })
+
   it('says of the dashboard why, in words, for each reason the server gives, and by the reason or the outcome itself for any other', () => {
     const reasons = {
       cannot_read: 'the dashboard’s file cannot be read',
@@ -258,6 +264,12 @@ describe('a sentence for every entry of the design', () => {
     expect(says('work_queue', 'work_queue.answer', { caller: 'chat_turn', item: 14 }, 'ok')).toBe('The Chat turn marked item 14 of the work queue as answered.')
     expect(says('work_queue', 'work_queue.answer', { caller: 'chat_turn', reason: 'not_a_queue' }, 'QueueUnread')).toBe('Could not mark the quoted items of the work queue as answered: its file is damaged.')
     expect(says('work_queue', 'work_queue.answer', { caller: 'chat_turn', reason: 'cannot_write', errno: 'ENOSPC' }, 'OSError')).toBe('Could not mark the quoted items of the work queue as answered: its file could not be saved.')
+    // An item waits again as a message ends or is heard, which is the Chat
+    // turn's doing, or as the server starts, when none runs.
+    expect(says('work_queue', 'work_queue.wait_again', { caller: 'chat_turn', item: 14 }, 'ok')).toBe('The Chat turn set item 14 of the work queue waiting again, as the message that answered it has no reply.')
+    expect(says('work_queue', 'work_queue.wait_again', { caller: 'theophilus', item: 14 }, 'ok')).toBe('Theophilus set item 14 of the work queue waiting again, as the message that answered it has no reply.')
+    expect(says('work_queue', 'work_queue.wait_again', { caller: 'chat_turn', reason: 'cannot_write', errno: 'ENOSPC' }, 'OSError')).toBe('Could not set the items of the work queue waiting again whose answers have no reply: its file could not be saved.')
+    expect(says('work_queue', 'work_queue.wait_again', { caller: 'chat_turn', reason: 'database_failed' }, 'MemoryUnavailable')).toBe('Could not set the items of the work queue waiting again whose answers have no reply: the memory is unavailable.')
     expect(says('work_queue', 'work_queue.unsettled', { caller: 'dashboard', reason: 'newer_version' }, 'QueueUnread')).toBe('Could not read the open items of the work queue: its file was saved by a newer version of Theophilus.')
     expect(says('work_queue', 'work_queue.settled', { ...agent, reason: 'constructor' }, 'QueueUnread')).toBe('Could not read the settled items of the work queue: constructor.')
     // A change that could not be written, as on a full disk.

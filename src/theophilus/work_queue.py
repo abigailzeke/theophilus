@@ -33,9 +33,10 @@ transaction: it stands while that message is being answered, and once that
 message has a reply. An item whose message has ended with none waits again,
 at the revision it had, as if it had not been answered. Whether a message
 has a reply is the memory's to say, and is not kept here: whoever calls
-wait_again brings what says it, as a message ends with none and as the
-server starts, before anything reads the queue, for one that a crash cut
-off.
+wait_again brings what says it, as a message ends with none; as the server
+starts, before anything reads the queue, for one that a crash cut off; and
+as each message is heard, before it answers anything, for one that ended
+while the queue or the memory could not be used.
 
 The file is FILE_NAME in the directory it is given, the Settings file's.
 It is JSON, {"version": 2, "items": [...]}, each item an object of its
@@ -292,8 +293,8 @@ class WorkQueue:
         reply, and return their numbers. with_reply says which have one, of
         the conversation IDs it is given, and is asked only where an
         unsettled item is answered. A message that is still being answered
-        has none yet, so this is called while none is. Nothing is written
-        where no item waits again. Raises QueueUnread, OSError when the file
+        has none yet, so this is called before such a one answers an item.
+        Nothing is written where no item waits again. Raises QueueUnread, OSError when the file
         cannot be written, and what with_reply does."""
         with self._lock:
             items = self._read()

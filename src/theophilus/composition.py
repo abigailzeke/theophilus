@@ -110,8 +110,10 @@ What the parts share:
   change is announced to the notice board by whoever made it. An answer
   stands only with its message: where one has ended with no reply, which the
   memory's record alone says, the items it answered wait again. That is read
-  as a message ends with none and, for one that a crash cut off, at start,
-  before the API server serves.
+  as a message ends with none; as the next is heard, for one that ended while
+  the queue or the memory could not be used; and at start, before the API
+  server serves, for one that a crash cut off, behind proxies of the root's
+  own, since no Chat turn runs then.
 - What a message quotes: the table of what hears it, a row for each panel
   whose things may be quoted, the work queue's alone today. The API server
   reads a message's quotes by it before the message is recorded, and the
@@ -686,14 +688,15 @@ class Theophilus:
         # server, which serves the streams, gets the board itself.
         notices_of = {caller: recorder.proxy(self.notices, caller, "notices")
                       for caller in ("chat_turn", "first_words", "naming",
-                                     "wrap_up", "memory_task")}
+                                     "wrap_up", "memory_task",
+                                     "theophilus")}
         # The work queue, beside the Settings file, behind a proxy for each
         # caller, and the agent's tools for it, which the Tool server is
         # given at start.
         queue = WorkQueue(configuration.settings_dir)
         self._queue_of = {caller: recorder.proxy(queue, caller, "work_queue")
                           for caller in ("chat_turn", "tool_server",
-                                         "dashboard")}
+                                         "dashboard", "theophilus")}
 
         def queue_shown() -> bool:
             return self.dashboard.shown(own_data.QUEUE)
@@ -708,20 +711,30 @@ class Theophilus:
         # What hears that a message quotes a thing of a panel, by the panel's
         # ID: a tool whose things are quoted has its row here. The agent is
         # told of each by its panel's title. An answer to the queue stands
-        # only with its message, so its row is told where one has no reply.
+        # only with its message, so its row is told where one may have no
+        # reply.
         definitions = panel_definitions.shipped(tool_registry.kind_and_name)
-        self.quotes = Quotes({
-            own_data.QUEUE: Row(
-                partial(queue_tools.heard,
-                        self._queue_of["chat_turn"].answer,
-                        notices_of["chat_turn"]), revised=True,
-                unanswered=partial(
-                    queue_tools.unanswered,
-                    self._queue_of["chat_turn"].wait_again,
-                    partial(with_reply, memory_of["chat_turn"]),
-                    notices_of["chat_turn"]))},
-            titles={panel.id: panel.title for panel in definitions.panels},
-            failed=recorder.quotes_failed)
+
+        def quotes(caller: str) -> Quotes:
+            """The quotes of messages, each row behind caller's proxies."""
+            return Quotes({
+                own_data.QUEUE: Row(
+                    partial(queue_tools.heard,
+                            self._queue_of[caller].answer,
+                            notices_of[caller]), revised=True,
+                    unanswered=partial(
+                        queue_tools.unanswered,
+                        self._queue_of[caller].wait_again,
+                        partial(with_reply, memory_of[caller]),
+                        notices_of[caller]))},
+                titles={panel.id: panel.title
+                        for panel in definitions.panels},
+                failed=recorder.quotes_failed,
+                unchecked=recorder.answers_unchecked)
+
+        self.quotes = quotes("chat_turn")
+        # What a start looks for, which no Chat turn does.
+        self._look_for_cut_off = quotes("theophilus").unanswered
         self.chat = recorder.chat(_in_turn(
             partial(chat_turn, memory=memory_of["chat_turn"],
                     provider=self.provider,
@@ -871,7 +884,7 @@ class Theophilus:
         if names is not None:
             self.memory.set_parties(names)
         # A message that a crash cut off has ended with no reply.
-        self.quotes.unanswered()
+        self._look_for_cut_off()
         self._empty_directory = tempfile.mkdtemp(prefix="theophilus-memory-")
         self.memory_provider.empty_directory = self._empty_directory
         self.worker.start()
