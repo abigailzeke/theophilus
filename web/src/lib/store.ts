@@ -465,10 +465,12 @@ export function createStore(deps: Deps) {
     server: [] as ServerMessage[],
     // The earlier messages read so far.
     earlier: null as Earlier | null,
-    // True while an empty conversation may not be described: from "Update
-    // now" until the read after it finishes, before the server says
-    // whether an earlier session exists, and while the conversation cannot
-    // be read.
+    // Why the conversation cannot be read: the server's reason, '' where it
+    // gave none, or null while it can. None of it is then shown.
+    shut: null as string | null,
+    // True from "Update now" until the read after it finishes, so an empty
+    // session is not described before the server says whether an earlier
+    // session exists.
     renewing: false,
     pending: [] as Pending[],
     notes: [] as Note[],
@@ -700,15 +702,30 @@ export function createStore(deps: Deps) {
   }
 
   // What the banner tells of, from the reads that meet it: a server that
-  // is silent, a conversation that cannot be read, by its reason, and a
-  // memory that is down. The banner is written here alone, and says the
-  // gravest. A good read of each clears its own.
-  const causes: Causes = { silent: false, shut: null, memoryDown: false }
-  function met(change: Partial<Causes>): void {
-    const was = causes.shut
+  // is silent, a conversation that cannot be read, which is state.shut,
+  // and a memory that is down. The banner is written here alone, and says
+  // the gravest. A good read of each clears its own.
+  const causes = { silent: false, memoryDown: false }
+  function met({ shut = state.shut, ...change }: Partial<Causes>): void {
     Object.assign(causes, change)
-    state.banner = bannerFor(causes)
-    if (was !== causes.shut) state.renewing = causes.shut !== null
+    state.shut = shut
+    state.banner = bannerFor({ ...causes, shut })
+  }
+
+  // The conversation cannot be read, for `reason`: none of it is shown any
+  // longer, so that nothing is taken for what it holds. What the user has
+  // written and had no answer to stays, a message on its way or refused;
+  // the box to type in and the tray hold their own.
+  function showNone(reason: string): void {
+    met({ silent: false, shut: reason })
+    state.session = null
+    state.server = []
+    state.earlier = null
+    state.context = null
+    if (!watching) state.firstWords = null
+    state.pending = state.pending.filter((pending) => pending.status !== 'answered')
+    const ids = new Set(state.pending.map((pending) => pending.id))
+    state.notes = state.notes.filter((note) => note.after === null || ids.has(note.after))
   }
 
   async function readMessages(): Promise<void> {
@@ -720,7 +737,7 @@ export function createStore(deps: Deps) {
     if (mine !== readings) return notices.ended('messages', from, 'passed')
     if (!result.ok) {
       if (result.kind === 'unreachable') met({ silent: true })
-      else if (UNREADABLE.has(result.error)) met({ silent: false, shut: result.reason ?? '' })
+      else if (UNREADABLE.has(result.error)) showNone(result.reason ?? '')
       return notices.ended('messages', from, 'failed')
     }
     met({ silent: false, shut: null })
@@ -1458,7 +1475,7 @@ export function createStore(deps: Deps) {
       try {
         await Promise.all([readMessages(), readUnsaved(), readMemory()])
       } finally {
-        state.renewing = causes.shut !== null
+        state.renewing = false
       }
       return
     }

@@ -1,7 +1,8 @@
 // The banner at the top of the conversation: what it says from each answer
 // to the reads that meet a silent server, a conversation that cannot be
 // opened and a memory that is down; that it goes when its cause does, and
-// gives way to a graver one; and a message refused for the conversation.
+// gives way to a graver one; what of the conversation an open App then
+// shows; and a message refused for the conversation.
 
 import { describe, expect, it } from 'vitest'
 import type { Refusal, Unreachable } from '../../src/lib/api'
@@ -11,6 +12,7 @@ import { fake, settle } from './fake'
 
 const refused = (error: string, reason?: string): Refusal => ({ ok: false, kind: 'refused', status: 503, error, message: 'The server’s own words.', ...(reason === undefined ? {} : { reason }) })
 const silent: Unreachable = { ok: false, kind: 'unreachable' }
+const AT = '2026-12-14T09:00:00.000+08:00'
 
 // A store that is open on a conversation, whose reads of the messages and
 // of the memory's update a test answers in place of the server's.
@@ -29,7 +31,7 @@ async function opened() {
     await settle()
     return made.store.state.banner
   }
-  return { ...made, read }
+  return { ...made, answers, read }
 }
 
 const SHUT = 'The conversation cannot be opened.'
@@ -59,16 +61,18 @@ describe('the banner', () => {
     expect(await one.read({ messages: null })).toBe(null)
   })
 
-  it('keeps an empty conversation from being described while it cannot be opened, and after Update now', async () => {
+  it('holds why the conversation cannot be read, through Update now too, which is told of by itself', async () => {
     const one = await opened()
-    expect(one.store.state.renewing).toBe(false)
+    expect(one.store.state).toMatchObject({ shut: null, renewing: false })
     await one.read({ messages: refused('conversation_unavailable', 'key_missing') })
-    expect(one.store.state.renewing).toBe(true)
+    expect(one.store.state).toMatchObject({ shut: 'key_missing', renewing: false })
     await one.store.newSession()
     await settle()
-    expect(one.store.state.renewing).toBe(true)
+    expect(one.store.state).toMatchObject({ shut: 'key_missing', renewing: false })
+    await one.read({ messages: refused('conversation_unavailable') })
+    expect(one.store.state.shut).toBe('')
     await one.read({ messages: null })
-    expect(one.store.state.renewing).toBe(false)
+    expect(one.store.state).toMatchObject({ shut: null, renewing: false })
   })
 
   it('says so too while the conversation is still read from a memory that is down', async () => {
@@ -84,6 +88,11 @@ describe('the banner', () => {
     await one.store.readMessages()
     expect(one.store.state.banner).toBe(DOWN)
     expect(await one.read({ memory: null })).toBe(null)
+  })
+
+  it('says nothing of the memory where its update has no answer, or one that is not about it', async () => {
+    const one = await opened()
+    for (const memory of [silent, refused('failed'), refused('settings_unreadable')]) expect(await one.read({ memory })).toBe(null)
   })
 
   it('says nothing of the memory where its update is refused for the conversation', async () => {
@@ -110,6 +119,65 @@ describe('the banner', () => {
     for (const down of [false, true]) expect(says(false, '', down)).toBe(SHUT)
     expect(says(false, null, true)).toBe(DOWN)
     expect(says(false, null, false)).toBe(null)
+  })
+})
+
+describe('an open App whose conversation can no longer be read', () => {
+  it('shows none of it, and keeps what the user has written and had no answer to', async () => {
+    const one = await opened()
+    one.world.messages = {
+      session: 's1',
+      context_tokens: 5,
+      context_window: 10,
+      messages: [{ id: 'm-1', sender: 'user', text: 'Hello.', time: AT }],
+      earlier: { messages: [{ session: 's0', sender: 'user', text: 'Before.', time: AT }], sessions: { s0: { consolidation: 'done', wrapped_up_at: AT } }, before: null },
+    }
+    await one.read({})
+    const { state } = one.store
+    expect([state.session, state.server.length, state.earlier?.messages.length, state.context?.tokens]).toEqual(['s1', 1, 1, 5])
+    // One answered here and not read back yet, with a request it settled;
+    // and one refused for the conversation, which the next read is too.
+    one.world.steps.push((_id, _text, handlers) => {
+      handlers.permission?.({ id: 'r-1', tool: 'Bash', input: {}, grants: [], withdrawn_at: AT, seconds_left: 60, run_under_setting: false })
+      handlers.settled?.({ id: 'r-1', answer: 'allow', by: 'user', withdrawn: null })
+      return { kind: 'reply', text: 'Fine.', contextTokens: 6, contextWindow: 10 }
+    })
+    one.store.send('And the tickets?')
+    await settle()
+    expect([state.pending[0]?.status, state.notes.length]).toEqual(['answered', 1])
+    one.answers.messages = refused('conversation_unavailable', 'key_or_file')
+    one.world.steps.push(() => ({ kind: 'error', error: 'conversation_unavailable', message: '', reason: 'key_or_file' }))
+    one.store.send('A long letter.')
+    await settle()
+    await one.read({})
+    expect(state).toMatchObject({ shut: 'key_or_file', session: null, server: [], earlier: null, context: null, firstWords: null, notes: [] })
+    expect(state.pending.map((pending) => [pending.text, pending.status, pending.failure?.action])).toEqual([['A long letter.', 'failed', 'send_again']])
+
+    // Opened again, all of it is shown, with that message below it.
+    expect(await one.read({ messages: null })).toBe(null)
+    expect(state.server.map((message) => message.text)).toEqual(['Hello.'])
+    expect(state.earlier?.messages.map((message) => message.text)).toEqual(['Before.'])
+    expect(state.pending.map((pending) => pending.text)).toEqual(['A long letter.'])
+  })
+
+  it('keeps a message whose reply is being written', async () => {
+    const one = await opened()
+    one.world.steps.push((_id, _text, handlers) => {
+      handlers.started?.()
+      handlers.text?.('Half a rep')
+      return new Promise(() => {})
+    })
+    one.store.send('Hello.')
+    await settle()
+    await one.read({ messages: refused('conversation_unavailable', 'key_missing') })
+    expect(one.store.state.pending.map((pending) => [pending.text, pending.status, pending.reply])).toEqual([['Hello.', 'streaming', 'Half a rep']])
+  })
+
+  it('shows no first words that were written and cannot be read', async () => {
+    const one = await opened()
+    one.store.state.firstWords = { text: 'Hello. I am Rowan.', done: true }
+    await one.read({ messages: refused('conversation_unavailable', 'key_missing') })
+    expect(one.store.state.firstWords).toBe(null)
   })
 })
 
