@@ -18,10 +18,11 @@
 import { computed, onScopeDispose, reactive, watch } from 'vue'
 
 // The pace, in milliseconds: a tile waits `tile`, and `character` more for
-// each character in it, `least` at the least and `most` at the most; and
-// once the tiles of one reply have been held, each from when it came, for
-// `reply` in all, the rest of it is drawn at once.
-export const PACE = { tile: 700, character: 35, least: 1000, most: 7000, reply: 10000 } as const
+// each character in it, `least` at the least and `most` at the most. Once
+// the tiles of one reply have been held, each from when it came, for `reply`
+// in all, each that is left waits `least`; and the wait that reaches it is
+// cut there, though never below `least`.
+export const PACE = { tile: 700, character: 35, least: 1000, most: 7000, reply: 30000 } as const
 
 // How long a tile waits, by the words of its HTML, as lib/markdown.ts gives
 // it. The space between two words, or two lines, counts as one character,
@@ -100,7 +101,8 @@ export function usePace(given: Paced) {
   function hold(tile: string) {
     const now = performance.now()
     const began = wait?.began ?? now
-    const due = Math.min((last?.at ?? now) + waitOf(tile), began + PACE.reply - spent)
+    const since = last?.at ?? now
+    const due = Math.min(since + waitOf(tile), Math.max(since + PACE.least, began + PACE.reply - spent))
     rest()
     if (due > now) wait = { began, timer: setTimeout(release, due - now, began) }
     else release(began)
@@ -110,8 +112,7 @@ export function usePace(given: Paced) {
     last = null
     spent += performance.now() - began
     state.drawn += 1
-    if (spent >= PACE.reply) letGo()
-    else step()
+    step()
   }
 
   watch([asked, free, cut], step, { immediate: true })

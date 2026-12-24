@@ -1,8 +1,9 @@
 // The pace of a reply's bubbles, by itself, on a fake clock: how long a
 // tile waits, by its characters; each tile after the first held until its
 // own time has passed since the one before it last changed, one after
-// another, to the reply's limit; which reply is followed, and what lets it
-// go for good, everything held then drawn at once.
+// another, and past the reply's limit for the least wait; which reply is
+// followed, and what lets it go for good, everything held then drawn at
+// once.
 
 import { effectScope, nextTick, reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,8 +13,8 @@ import { PACE, usePace, waitOf } from '../../src/lib/pace'
 const waits = (text: string) => replyTiles(text, true).map(waitOf)
 
 describe('how long a tile waits', () => {
-  it('is 700 ms and 35 more for each character, 1 s at the least and 7 s at the most, and 10 s in all for one reply', () => {
-    expect(PACE).toEqual({ tile: 700, character: 35, least: 1000, most: 7000, reply: 10000 })
+  it('is 700 ms and 35 more for each character, 1 s at the least and 7 s at the most, and by its length for 30 s in all of one reply', () => {
+    expect(PACE).toEqual({ tile: 700, character: 35, least: 1000, most: 7000, reply: 30000 })
     const waitsOf = (count: number) => waits('a'.repeat(count))
     expect(waitsOf(20)).toEqual([1400])
     expect(waitsOf(100)).toEqual([4200])
@@ -151,24 +152,24 @@ describe('a reply followed', () => {
     expect(await after(1)).toEqual([3, false])
   })
 
-  it('has only the time its tiles are held, once they have come, counted toward its 10 s', async () => {
+  it('has only the time its tiles are held, once they have come, counted toward its 30 s', async () => {
     const { world, seen, after } = told()
     world.asked = 'm1'
     await nextTick()
     world.replies.m1 = { tiles: TILES(1), whole: false }
-    await after(900)
-    // Eleven more, each a second in the writing, and each held for 100 ms.
-    for (let count = 2; count <= 12; count += 1) {
+    await after(600)
+    // Thirty-one more, each 600 ms in the writing, and each held for 400.
+    for (let count = 2; count <= 32; count += 1) {
       world.replies.m1 = { tiles: TILES(count), whole: false }
-      expect(await after(99)).toEqual([count - 1, true])
+      expect(await after(399)).toEqual([count - 1, true])
       expect(await after(1)).toEqual([count, false])
-      await after(900)
+      await after(600)
     }
     // The next waits the rest of its 7,000 ms.
-    world.replies.m1 = { tiles: [...TILES(12), LONG], whole: true }
-    expect(await seen()).toEqual([12, true])
-    expect(await after(6099)).toEqual([12, true])
-    expect(await after(1)).toEqual([13, false])
+    world.replies.m1 = { tiles: [...TILES(32), LONG], whole: true }
+    expect(await seen()).toEqual([32, true])
+    expect(await after(6399)).toEqual([32, true])
+    expect(await after(1)).toEqual([33, false])
   })
 
   it('has a tile that grows wait by its length as it stands, counted from the same moment', async () => {
@@ -183,28 +184,38 @@ describe('a reply followed', () => {
     expect(await after(1)).toEqual([2, false])
   })
 
-  it('is drawn whole once its tiles have waited 10 s in all, and none that comes later waits', async () => {
-    const { world, seen, after } = told()
-    world.asked = 'm1'
-    await nextTick()
-    world.replies.m1 = { tiles: [LONG, LONG, LONG, LONG, LONG, LONG, LONG], whole: false }
-    expect(await after(7000)).toEqual([2, true])
-    expect(await after(2999)).toEqual([2, true])
-    expect(await after(1)).toEqual([7, false])
-    world.replies.m1.tiles.push(LONG)
-    expect(await seen()).toEqual([8, false])
-    expect(vi.getTimerCount()).toBe(0)
-  })
-
-  it('has its last wait cut where the 10 s end', async () => {
+  it('has a wait cut where the 30 s end, and each tile after it wait the least, one at a time', async () => {
     const { world, after } = told()
     world.asked = 'm1'
     await nextTick()
-    // Eight waits of 1,000 make 8,000, and the next tile's 7,000 is cut.
-    world.replies.m1 = { tiles: [...TILES(9), LONG, LONG], whole: true }
-    expect(await after(8000)).toEqual([9, true])
-    expect(await after(1999)).toEqual([9, true])
-    expect(await after(1)).toEqual([11, false])
+    // Four waits of 7,000 make 28,000, and the next is cut to 2,000.
+    world.replies.m1 = { tiles: Array(8).fill(LONG), whole: false }
+    expect(await after(28000)).toEqual([5, true])
+    expect(await after(1999)).toEqual([5, true])
+    expect(await after(1)).toEqual([6, true])
+    expect(await after(999)).toEqual([6, true])
+    expect(await after(1)).toEqual([7, true])
+    expect(await after(999)).toEqual([7, true])
+    expect(await after(1)).toEqual([8, false])
+    // One that comes later too, the time spent writing it credited to it.
+    await after(400)
+    world.replies.m1 = { tiles: Array(9).fill(LONG), whole: true }
+    expect(await after(599)).toEqual([8, true])
+    expect(await after(1)).toEqual([9, false])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('has no wait cut below the least where the 30 s end', async () => {
+    const { world, after } = told()
+    world.asked = 'm1'
+    await nextTick()
+    // Four waits of 7,000 and one of 1,260 leave 740 of the 30,000.
+    world.replies.m1 = { tiles: [...Array(5).fill(LONG), '<p>Three. And more.</p>', LONG, LONG], whole: true }
+    expect(await after(29260)).toEqual([6, true])
+    expect(await after(999)).toEqual([6, true])
+    expect(await after(1)).toEqual([7, true])
+    expect(await after(999)).toEqual([7, true])
+    expect(await after(1)).toEqual([8, false])
   })
 })
 
