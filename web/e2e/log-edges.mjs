@@ -352,13 +352,14 @@ try {
     record('5,000 rows paged in: every page reads and draws its own hundred entries, and a newer entry itself, with no row held drawn again',
       seen.rows === 5003 && pages.every((each) => each.touched === '100 read, 100 drawn') && newer.every((each) => each.touched === '1 read, 1 drawn'), JSON.stringify(seen))
     // What a step costs for each entry held already, since the days are
-    // grouped again over all of them: a page's, past what the first cost,
-    // which held one page. In a trial a page made 191 to 193 calls and a newer
-    // entry 312, and one more look at the ID of every entry held added 17.
-    const [first, ...later] = pages
-    const cost = { page: Math.max(...later.map((each) => (each.calls - first.calls) / (each.held - first.held))), newer: Math.max(...newer.map((each) => each.calls)) / 5000 }
-    record('5,000 rows paged in: for each entry held already, a page makes at most 200 calls of the App\'s code, and a newer entry 320', cost.page <= 200 && cost.newer <= 320,
-      `a page ${cost.page.toFixed(1)}, a newer entry ${cost.newer.toFixed(1)}`)
+    // grouped again over all of them: the last page's, past what the first
+    // cost, which held one page, and a newer entry's. In a trial they made 191
+    // and 312 calls, and one more look at the ID of every entry held added 17.
+    // An earlier page holds too few for what else a page costs to be nothing.
+    const [first, last] = [pages[0], pages.at(-1)]
+    const cost = { page: (last.calls - first.calls) / (last.held - first.held), newer: Math.max(...newer.map((each) => each.calls)) / 5000 }
+    record('5,000 rows paged in: for each entry held already, the last page makes at most 200 calls of the App\'s code, and a newer entry 320', cost.page <= 200 && cost.newer <= 320,
+      `the last page ${cost.page.toFixed(1)}, a newer entry ${cost.newer.toFixed(1)}`)
     await close()
   }
 
