@@ -4,18 +4,22 @@
       "id": "queue",
       "title": "Work queue",
       "mark": "queue",
+      "size": "wide",
       "source": "own",
       "shown": true,
       "blocks": {
         "questions": ["number", "asks", "question", "suggestion", "why",
                       "file", "file_name", "picture", "changed", "time"],
         "text": ["text"]
-      }
+      },
+      "rows": 3,
+      "count": true
     },
     {
       "id": "memory",
       "title": "Memory",
       "mark": "memory",
+      "size": "small",
       "source": "own",
       "shown": true,
       "blocks": {
@@ -27,6 +31,7 @@
       "id": "context",
       "title": "Context",
       "mark": "context",
+      "size": "small",
       "source": "own",
       "shown": true,
       "blocks": {
@@ -39,6 +44,7 @@
       "id": "usage",
       "title": "Usage",
       "mark": "usage",
+      "size": "small",
       "source": "own",
       "shown": true,
       "blocks": {
@@ -50,6 +56,7 @@
       "id": "files",
       "title": "Recent files",
       "mark": "files",
+      "size": "wide",
       "source": "own",
       "shown": true,
       "blocks": {
@@ -61,6 +68,7 @@
   ],
   "tool": {
     "mark": "tool",
+    "size": "small",
     "source": "tool",
     "shown": false,
     "blocks": {

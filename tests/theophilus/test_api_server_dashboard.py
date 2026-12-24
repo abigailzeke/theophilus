@@ -27,7 +27,7 @@ from theophilus.adapters.inbound.api_server import (
 from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import FILE_NAME, DashboardFile
 from theophilus.notices import NoticeBoard
-from theophilus.panel_blocks import NotFilled
+from theophilus.panel_blocks import Given, NotFilled
 from theophilus.panel_definitions import shipped
 from theophilus.ports.log import refused
 from theophilus.recording import Recorder
@@ -56,10 +56,11 @@ class Panels(World):
                                    "dashboard"),
             fill=recorder.filling(partial(fill, {
                 "own": lambda definition, tool: self.own(definition),
-                "tool": lambda definition, tool: []}))))
+                "tool": lambda definition, tool: Given([])}))))
 
     def own(self, definition):
-        return [LINE] if definition.id != "memory" else []
+        return Given([LINE] if definition.id != "memory" else [],
+                     34 if definition.count else None)
 
     def panels(self):
         status, _, body = self.request("GET", "/api/dashboard")
@@ -102,23 +103,29 @@ def test_the_dashboard_is_read_again_on_a_notice_as_the_other_reads_are(
 def test_every_panel_is_given_the_hidden_among_them(world):
     assert world.panels() == [
         {"id": "queue", "title": "Work queue", "mark": "queue", "lead": None,
-         "tool": None, "state": None, "shown": True, "failure": None,
+         "size": "wide", "rows": 3, "tool": None, "kind": None,
+         "state": None, "shown": True, "failure": None, "count": 34,
          "blocks": [LINE]},
         {"id": "memory", "title": "Memory", "mark": "memory", "lead": None,
-         "tool": None, "state": None, "shown": True, "failure": None,
+         "size": "small", "rows": None, "tool": None, "kind": None,
+         "state": None, "shown": True, "failure": None, "count": None,
          "blocks": []},
         {"id": "context", "title": "Context", "mark": "context",
-         "lead": None, "tool": None, "state": None, "shown": True,
-         "failure": None, "blocks": [LINE]},
+         "lead": None, "size": "small", "rows": None, "tool": None,
+         "kind": None, "state": None, "shown": True, "failure": None,
+         "count": None, "blocks": [LINE]},
         {"id": "usage", "title": "Usage", "mark": "usage", "lead": None,
-         "tool": None, "state": None, "shown": True, "failure": None,
+         "size": "small", "rows": None, "tool": None, "kind": None,
+         "state": None, "shown": True, "failure": None, "count": None,
          "blocks": [LINE]},
         {"id": "files", "title": "Recent files", "mark": "files",
-         "lead": "picture", "tool": None, "state": None, "shown": True,
-         "failure": None, "blocks": [LINE]},
+         "lead": "picture", "size": "wide", "rows": None, "tool": None,
+         "kind": None, "state": None, "shown": True, "failure": None,
+         "count": None, "blocks": [LINE]},
         {"id": MAIL, "title": "Example Mail", "mark": "tool", "lead": None,
-         "tool": MAIL, "state": "connected", "shown": False,
-         "failure": None, "blocks": []}]
+         "size": "small", "rows": None, "tool": MAIL, "kind": "account",
+         "state": "connected", "shown": False, "failure": None,
+         "count": None, "blocks": []}]
 
 
 def test_a_panel_is_shown_and_hidden_and_the_dashboard_given_back(world):
@@ -336,7 +343,7 @@ def test_what_does_not_fit_and_what_cannot_be_filled_are_logged(world):
     def own(definition):
         if definition.id == "memory":
             raise RuntimeError(f"{WORD} is not here")
-        return [LINE, {"kind": "text", "text": f"{WORD}\n"}, WORD]
+        return Given([LINE, {"kind": "text", "text": f"{WORD}\n"}, WORD])
     world.own = own
     _, first, second, *_ = world.panels()
     assert (first["blocks"], first["failure"]) == ([], "failed")

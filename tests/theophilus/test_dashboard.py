@@ -9,16 +9,18 @@ import pytest
 
 from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import DashboardFile
-from theophilus.panel_blocks import Fitted, NotFilled
+from theophilus.panel_blocks import Fitted, Given, NotFilled
 from theophilus.panel_definitions import definitions_of
 from theophilus.tool_registry import (
     ACCOUNT,
     CONNECTED,
     CONNECTION,
     DISABLED,
+    KINDS,
     NEEDS_SIGN_IN,
     NOT_SEEN,
     Entry,
+    tool_id,
 )
 
 LINE = {"kind": "text", "text": "Nothing yet."}
@@ -32,13 +34,15 @@ DIARY = Entry("account:claude.ai Example Diary", ACCOUNT, "Example Diary",
 DEFINITIONS = definitions_of({
     "panels": [
         {"id": "weather", "title": "Weather", "mark": "usage",
-         "source": "own", "shown": True, "blocks": {"text": ["text"]}},
+         "size": "small", "source": "own", "shown": True,
+         "blocks": {"text": ["text"]}},
         {"id": "events", "title": "Events", "mark": "calendar",
-         "source": "provider", "shown": False, "tool": DIARY.id,
+         "size": "wide", "source": "provider", "shown": False,
+         "tool": DIARY.id,
          "blocks": {"text": ["text"], "list": ["title", "time"]},
-         "lead": "time"}],
-    "tool": {"mark": "tool", "source": "tool", "shown": False,
-             "blocks": {"text": ["text"]}}})
+         "lead": "time", "rows": 4, "count": True}],
+    "tool": {"mark": "tool", "size": "small", "source": "tool",
+             "shown": False, "blocks": {"text": ["text"]}}})
 
 
 class Kept:
@@ -67,6 +71,7 @@ class World:
         self.unseen = NOT_SEEN
         self.kept = Kept()
         self.blocks = {}
+        self.counts = {}
         self.filled = []
         self.dashboard = Dashboard(
             DEFINITIONS, registry=lambda: self.tools,
@@ -84,7 +89,7 @@ class World:
         blocks = self.blocks.get(definition.id, [LINE])
         if isinstance(blocks, Exception):
             raise blocks
-        return blocks
+        return Given(blocks, self.counts.get(definition.id))
 
     def panels(self):
         return self.dashboard.read()["panels"]
@@ -106,23 +111,41 @@ def test_each_panel_is_given_in_order_the_defined_ones_first(world):
     world.tools = [FARES, DIARY]
     assert world.dashboard.read() == {"panels": [
         {"id": "weather", "title": "Weather", "mark": "usage", "lead": None,
-         "tool": None, "state": None, "shown": True, "failure": None,
+         "size": "small", "rows": None, "tool": None, "kind": None,
+         "state": None, "shown": True, "failure": None, "count": None,
          "blocks": [LINE]},
         {"id": "events", "title": "Events", "mark": "calendar",
-         "lead": "time", "tool": DIARY.id, "state": "needs sign-in",
-         "shown": False, "failure": None, "blocks": []},
+         "lead": "time", "size": "wide", "rows": 4, "tool": DIARY.id,
+         "kind": "account", "state": "needs sign-in", "shown": False,
+         "failure": None, "count": None, "blocks": []},
         {"id": FARES.id, "title": "fares", "mark": "tool", "lead": None,
-         "tool": FARES.id, "state": "connected", "shown": False,
-         "failure": None, "blocks": []}]}
+         "size": "small", "rows": None, "tool": FARES.id,
+         "kind": "connection", "state": "connected", "shown": False,
+         "failure": None, "count": None, "blocks": []}]}
 
 
 def test_a_defined_panel_whose_tool_has_no_entry_reads_not_seen(world):
-    assert world.panel("events")["state"] == "not seen"
+    panel = world.panel("events")
+    assert (panel["state"], panel["kind"]) == ("not seen", "account")
 
 
 def test_a_defined_panel_whose_tool_is_turned_off_reads_disabled(world):
     world.unseen = DISABLED
-    assert world.panel("events")["state"] == "disabled"
+    panel = world.panel("events")
+    assert (panel["state"], panel["kind"]) == ("disabled", "account")
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_where_a_tool_comes_from_is_known_though_nothing_knows_the_tool(
+        world, kind):
+    # As its state is, by the ID its definition has.
+    weather, events = DEFINITIONS.panels
+    world.dashboard._definitions = replace(DEFINITIONS, panels=(
+        weather, replace(events, tool=tool_id(kind, "trains"))))
+    world.dashboard._unseen = lambda id: None
+    panel = world.panel("events")
+    assert (panel["tool"], panel["kind"], panel["state"]) == \
+        (f"{kind}:trains", kind, "not seen")
 
 
 def test_only_a_panel_that_is_shown_is_filled(world):
@@ -162,8 +185,9 @@ def test_a_panel_the_provider_fills_needs_only_a_source_of_its_own(world):
     assert world.dashboard.show("events", True)
     assert world.panel("events") == {
         "id": "events", "title": "Events", "mark": "calendar",
-        "lead": "time", "tool": DIARY.id, "state": "needs sign-in",
-        "shown": True, "failure": None, "blocks": [LINE]}
+        "lead": "time", "size": "wide", "rows": 4, "tool": DIARY.id,
+        "kind": "account", "state": "needs sign-in", "shown": True,
+        "failure": None, "count": None, "blocks": [LINE]}
 
 
 @pytest.mark.parametrize("panel", ["", "Weather", "connection:trains",
@@ -179,7 +203,8 @@ def test_a_shown_tool_that_may_come_back_is_listed_not_seen(world):
     world.kept.shown[id] = True
     assert world.panels()[-1] == {
         "id": id, "title": "Unseen", "mark": "tool", "lead": None,
-        "tool": id, "state": "not seen", "shown": True, "failure": None,
+        "size": "small", "rows": None, "tool": id, "kind": "account",
+        "state": "not seen", "shown": True, "failure": None, "count": None,
         "blocks": [LINE]}
     # It can be hidden, and is then in no list until a source names it.
     assert world.dashboard.show(id, False) is True
@@ -379,3 +404,52 @@ def test_a_source_nobody_bound_fails_its_own_panel_alone(world):
         {"own": world.given}, definition, tool)
     assert world.panel("events")["failure"] == "failed"
     assert world.panel("weather")["blocks"] == [LINE]
+
+
+# How many things wait for the user.
+
+
+def test_how_many_things_wait_is_the_sources_to_say_and_not_its_blocks(world):
+    # As mail would: 34 wait, and it gives two.
+    world.kept.shown["events"] = True
+    listed = {"kind": "list", "items": [{"title": "One"}, {"title": "Two"}]}
+    world.blocks["events"], world.counts["events"] = [listed], 34
+    panel = world.panel("events")
+    assert (panel["count"], panel["blocks"]) == (34, [listed])
+    del world.counts["events"]
+    assert world.panel("events")["count"] is None
+
+
+@pytest.mark.parametrize("given, count, dropped", [
+    (1, 1, 0), (34, 34, 0), (None, None, 0), (0, None, 0), (-1, None, 1),
+    (2.0, None, 1), (0.0, None, 1), ("3", None, 1), (True, None, 1),
+    (False, None, 1), ([3], None, 1)], ids=repr)
+def test_a_count_that_is_no_whole_number_is_dropped_alone(world, given,
+                                                          count, dropped):
+    world.counts["events"] = given
+    [_, definition] = DEFINITIONS.panels
+    assert world.fill(definition, None) == Fitted((LINE,), dropped, count)
+    # And counted with what else was dropped.
+    world.blocks["events"] = [LINE, None]
+    assert world.fill(definition, None) == \
+        Fitted((LINE,), dropped + 1, count)
+
+
+@pytest.mark.parametrize("given, dropped", [(3, 1), (0, 0), (None, 0)],
+                         ids=repr)
+def test_a_count_no_definition_asks_for_is_dropped_as_a_field_is(
+        world, given, dropped):
+    world.counts["weather"] = given
+    [definition, _] = DEFINITIONS.panels
+    assert world.fill(definition, None) == Fitted((LINE,), dropped, None)
+    assert world.panel("weather")["count"] is None
+
+
+def test_a_panel_hidden_or_not_filled_has_no_count(world):
+    world.counts["events"] = 34
+    assert world.panel("events")["count"] is None
+    world.kept.shown["events"] = True
+    assert world.panel("events")["count"] == 34
+    world.blocks["events"] = NotFilled("memory_unavailable")
+    panel = world.panel("events")
+    assert (panel["count"], panel["failure"]) == (None, "memory_unavailable")

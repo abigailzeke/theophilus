@@ -3,11 +3,13 @@ reading of those that ship with the package, in DEFINITIONS, which is data
 and holds no code.
 
 A definition says what a panel is, once: its ID, its title, its mark, the
-source that fills it, whether it is shown until the user has chosen, the
-blocks it may hold, each kind with the fields taken of it, what leads its
-list, where it may hold one, and the ID of the tool it shows, where it
-shows one. It knows the blocks (theophilus.panel_blocks) and nothing of
-where a source finds its data.
+size of its tile, the source that fills it, whether it is shown until the
+user has chosen, the blocks it may hold, each kind with the fields taken of
+it, what leads its list, where it may hold one, how many rows its tile
+shows, where it says so, whether its source counts what in it waits for the
+user, and the ID of the tool it shows, where it shows one. It knows the
+blocks (theophilus.panel_blocks) and nothing of where a source finds its
+data.
 
 By its mark and its lead the App draws a panel small, by the one thing in
 it worth a glance, for a tool it has never heard of as for any other. The
@@ -22,7 +24,14 @@ is drawn large:
            they wrote about
   picture  the file's picture
 
-Each needs a field of the item, which the definition takes. The sources:
+Each needs a field of the item, which the definition takes.
+
+The size is one of SIZES: how large the panel's tile is until the user
+chooses otherwise. A wide tile shows as many rows of the panel's first
+block as rows says, where a definition that may hold a list or questions
+gives it, and only counts the rest. And count is true where the source
+counts how many things in the panel wait for the user, a number that is the
+source's to give (theophilus.panel_blocks.Given). The sources:
 
   own       the server's own data, read as the dashboard is
   tool      what is known of the panel's tool
@@ -53,7 +62,14 @@ from dataclasses import dataclass, replace
 from importlib import resources
 from typing import Any
 
-from theophilus.panel_blocks import KINDS, LIST, PICTURE, QUESTIONS
+from theophilus.panel_blocks import (
+    KINDS,
+    LIST,
+    MOST_ITEMS,
+    PICTURE,
+    QUESTIONS,
+    is_number,
+)
 from theophilus.plain_text import is_line, one_line
 
 # The file of the definitions, beside this module.
@@ -69,6 +85,9 @@ SOURCES = (OWN, TOOL, PROVIDER)
 MARKS = ("queue", "memory", "context", "usage", "files", "calendar", "mail",
          "tool")
 
+# How large a panel's tile is.
+SIZES = ("small", "wide", "tall")
+
 # What of a list's first item is drawn large, each with the field of an
 # item that it needs.
 LEADS = {"title": "title", "time": "time", "who": "note",
@@ -77,10 +96,10 @@ LEADS = {"title": "title", "time": "time", "who": "note",
 # The members of a definition, the generic's and any other's: those it
 # has, and those it may have. A lead is needed where it may hold a list,
 # and refused where it may not.
-_GENERIC = frozenset({"mark", "source", "shown", "blocks"})
-_GENERIC_OPTIONAL = frozenset({"lead"})
+_GENERIC = frozenset({"mark", "size", "source", "shown", "blocks"})
+_GENERIC_OPTIONAL = frozenset({"lead", "rows"})
 _NEEDED = _GENERIC | {"id", "title"}
-_OPTIONAL = _GENERIC_OPTIONAL | {"tool", "asks"}
+_OPTIONAL = _GENERIC_OPTIONAL | {"count", "tool", "asks"}
 
 
 class DefinitionRefused(ValueError):
@@ -89,17 +108,23 @@ class DefinitionRefused(ValueError):
 
 @dataclass(frozen=True)
 class Definition:
-    """One panel's definition. mark is one of MARKS; blocks holds the kinds
-    of block it may hold, each with the fields taken of it; lead, one of
-    LEADS, or None for one that may hold no list; tool, the ID of the tool
-    it shows, or None; and asks, what its source is asked for, or None."""
+    """One panel's definition. mark is one of MARKS, and size one of SIZES;
+    blocks holds the kinds of block it may hold, each with the fields taken
+    of it; lead, one of LEADS, or None for one that may hold no list; rows,
+    how many rows of its first block a wide tile shows, or None where it
+    does not say; count, whether its source counts what waits for the user;
+    tool, the ID of the tool it shows, or None; and asks, what its source
+    is asked for, or None."""
     id: str
     title: str
     mark: str
+    size: str
     source: str
     shown: bool
     blocks: Mapping[str, frozenset[str]]
     lead: str | None = None
+    rows: int | None = None
+    count: bool = False
     tool: str | None = None
     asks: Mapping[str, Any] | None = None
 
@@ -157,18 +182,23 @@ def definition_of(data: Any) -> Definition:
             f"a definition holds {', '.join(sorted(_NEEDED))}, and may hold "
             f"{', '.join(sorted(_OPTIONAL))}")
     id, source, shown = data["id"], data["source"], data["shown"]
-    mark = data["mark"]
+    mark, size, count = data["mark"], data["size"], data.get("count", False)
     if not is_line(id) or not is_line(data["title"]):
         raise DefinitionRefused("a definition's ID and title are each one "
                                 "line")
     if mark not in MARKS:
         raise DefinitionRefused(f"{id}: its mark is one of "
                                 f"{', '.join(MARKS)}")
+    if size not in SIZES:
+        raise DefinitionRefused(f"{id}: its size is one of "
+                                f"{', '.join(SIZES)}")
     if source not in SOURCES:
         raise DefinitionRefused(f"{id}: its source is one of "
                                 f"{', '.join(SOURCES)}")
     if not isinstance(shown, bool):
         raise DefinitionRefused(f"{id}: shown is true or false")
+    if not isinstance(count, bool):
+        raise DefinitionRefused(f"{id}: count is true or false")
     if source == PROVIDER and shown:
         raise DefinitionRefused(f"{id}: a panel the provider fills is not "
                                 f"shown by default")
@@ -189,8 +219,9 @@ def definition_of(data: Any) -> Definition:
                                   for taken in blocks.values()):
         raise DefinitionRefused(f"{id}: a panel the provider fills takes no "
                                 f"{PICTURE}")
-    return Definition(id, data["title"], mark, source, shown, blocks,
-                      _lead(id, data.get("lead"), blocks), tool, asks)
+    return Definition(id, data["title"], mark, size, source, shown, blocks,
+                      _lead(id, data.get("lead"), blocks),
+                      _rows(id, data, blocks), count, tool, asks)
 
 
 def _lead(id: str, given: Any,
@@ -210,6 +241,22 @@ def _lead(id: str, given: Any,
         raise DefinitionRefused(f"{id}: the lead {given} needs the "
                                 f"{LIST}'s {LEADS[given]}")
     return given
+
+
+def _rows(id: str, data: Mapping[str, Any],
+          blocks: Mapping[str, frozenset[str]]) -> int | None:
+    """Return how many rows of its first block a definition has a wide tile
+    show, as data gives it, or None for a definition that does not say."""
+    if "rows" not in data:
+        return None
+    rows = data["rows"]
+    if blocks.keys().isdisjoint((LIST, QUESTIONS)):
+        raise DefinitionRefused(f"{id}: rows is of a definition that may "
+                                f"hold a {LIST} or {QUESTIONS}")
+    if not is_number(rows) or rows > MOST_ITEMS:
+        raise DefinitionRefused(f"{id}: rows is a whole number from 1 to "
+                                f"{MOST_ITEMS}")
+    return rows
 
 
 def _blocks(id: str, given: Any) -> dict[str, frozenset[str]]:

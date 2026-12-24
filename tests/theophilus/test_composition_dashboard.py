@@ -173,6 +173,11 @@ def test_a_run_gives_the_tools_their_states_and_the_usage_its_share(
         "connection:fares": ("fares", "failed"),
         MAIL: ("Example Mail", "connected"),
         BOARD: ("Example Board", "needs sign-in")}
+    # Each kind of tool there is, and the server's own panel, of none.
+    assert [given[id]["kind"] for id in (
+        "usage", "own:theophilus", "connection:fares", MAIL,
+        "built-in:Read")] == [None, "own", "connection", "account",
+                              "built-in"]
     assert given["usage"]["blocks"] == [{
         "kind": "meter", "label": "Week", "share": 0.37,
         "resets_at": datetime.fromtimestamp(
@@ -214,10 +219,11 @@ def test_a_restart_keeps_what_was_chosen_and_the_usage_and_no_servers_state(
     again, _ = begun(tmp_path, started)
     given = panels(again)
     assert BOARD not in given
-    assert [(given[id]["title"], given[id]["state"], given[id]["shown"],
-             given[id]["blocks"]) for id in (MAIL, "connection:fares")] == [
-        ("Example Mail", "not seen", True, []),
-        ("fares", "not seen", True, [])]
+    assert [(given[id]["title"], given[id]["kind"], given[id]["state"],
+             given[id]["shown"], given[id]["blocks"])
+            for id in (MAIL, "connection:fares")] == [
+        ("Example Mail", "account", "not seen", True, []),
+        ("fares", "connection", "not seen", True, [])]
     assert (given["memory"]["shown"], given["memory"]["blocks"]) == \
         (False, [])
     assert given["usage"]["blocks"] == [{

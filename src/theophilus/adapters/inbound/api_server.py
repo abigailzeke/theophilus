@@ -2857,8 +2857,9 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
     shown, the user's and then the default, those that are hidden among
     them.
 
-    Returns {"panels": [{"id", "title", "mark", "lead", "tool", "state",
-    "shown", "failure", "blocks"}, ...]}, as theophilus.dashboard joins them:
+    Returns {"panels": [{"id", "title", "mark", "lead", "size", "rows",
+    "tool", "kind", "state", "shown", "failure", "count", "blocks"}, ...]},
+    as theophilus.dashboard joins them:
 
       id       the panel's own, by which PUT /api/dashboard/<id> takes it; a
                panel that shows a tool and has no definition of its own has
@@ -2869,14 +2870,25 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
                definition of its own
       lead     what of the first item of its list is drawn large, one of the
                same module's LEADS; null for a panel that never holds one
-      tool     the ID of the tool it shows, which begins with the tool's
-               kind, or null
+      size     how large its tile is until the user chooses otherwise:
+               "small", "wide" or "tall"
+      rows     how many rows of its first block a wide tile shows, before it
+               only counts the rest, a whole number from 1; null for a panel
+               that does not say
+      tool     the ID of the tool it shows, or null
+      kind     where that tool comes from, known whether or not anything
+               names it now: "built-in", "own", "connection" or "account";
+               null for a panel that shows no tool
       state    that tool's: "connected", "needs sign-in", "failed",
                "pending", "disabled" or "not seen"; null for a panel that
                shows no tool
       shown    whether it is shown, by the user's choice or by default
       failure  null, or why it could not be filled: "memory_unavailable",
                "queue_unread" or "failed"
+      count    how many things in it wait for the user, a whole number from
+               1, which may be more than its blocks hold; null for a panel
+               that does not count them, that is hidden, that could not be
+               filled, or in which nothing waits
       blocks   what it holds, each of a kind of theophilus.panel_blocks and
                of plain text alone, read now, the first the one a glance at
                the panel shows; [] for a panel that is hidden, that has
