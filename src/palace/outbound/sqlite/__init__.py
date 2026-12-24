@@ -68,8 +68,8 @@ _COLUMNS = ("messages.id, messages.key, messages.time, messages.utc_offset, "
 _MOMENT = "what, note, kept_at, kept_offset, last_message, moment, version"
 _CURRENT_MOMENT = "what, note, time, utc_offset, last_message, id, version"
 
-_ENTITY = ("entity_profiles.id, role, version, name, other_names, line, facts, "
-           "state, essence")
+_ENTITY = ("id, role, version, name, other_names, line, facts, state, "
+           "essence")
 
 # What a record's own clock showed, in the form _local gives.
 _LOCAL = "strftime('%Y-%m-%dT%H:%M:%f', time, utc_offset || ' minutes')"
@@ -380,8 +380,8 @@ class SqliteUnit(Unit):
                 SELECT entity, first_message, episode, row_number() OVER (
                     PARTITION BY entity ORDER BY {_LAST_FIRST}) AS place
                 FROM episode_entities JOIN episodes ON episodes.id = episode)
-                ON entity = entity_profiles.id AND place = 1
-            ORDER BY entity_profiles.id""")]
+                ON entity = id AND place = 1
+            ORDER BY id""")]
 
     def add_relationship(self, one: int, other: int, line: str,
                          making: Making) -> int:
