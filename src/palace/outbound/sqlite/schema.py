@@ -53,8 +53,9 @@ second form is made by by_character, a function that the adapter gives each
 of its connections: without it no row is written at all, so that none is in
 one index and not in the other. It takes the bytes of a text, in UTF-8, since
 the driver hands a function a text only as far as its first NUL. Of a moment,
-what and note are its text, on two lines, and its new version takes the place
-of the one before in both."""
+what and note are its text, as two paragraphs, so that no word is found that
+begins in the one and ends in the other. Its new version takes the place of
+the one before in both."""
 
 from collections.abc import Callable
 
@@ -151,9 +152,9 @@ _VERSION_2 = (
         text, {_ALONE}, {characters.TOKENIZE})""",
     """CREATE TRIGGER moments_indexed AFTER INSERT ON moment_versions BEGIN
         REPLACE INTO moments_text (rowid, text)
-            VALUES (NEW.moment, NEW.what || char(10) || NEW.note);
+            VALUES (NEW.moment, NEW.what || char(10, 10) || NEW.note);
         REPLACE INTO moments_characters (rowid, text) VALUES (NEW.moment,
-            by_character(CAST(NEW.what || char(10) || NEW.note AS BLOB)));
+            by_character(CAST(NEW.what || char(10, 10) || NEW.note AS BLOB)));
     END""",
     """CREATE TABLE instructions_versions (
         version INTEGER PRIMARY KEY,

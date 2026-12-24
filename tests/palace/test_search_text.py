@@ -20,7 +20,7 @@ from palace.core.failures import Failure
 from palace.core.matches import KINDS
 from palace.core.memory import Memory
 from palace.outbound.sqlite import characters, driver, search
-from palace.ports.words import is_mark
+from palace.ports.words import UNSEEN, is_mark
 from support import LONG_TEXT, SLOW_WORDS, begun, record, said
 
 
@@ -349,13 +349,73 @@ def test_the_part_given_is_of_the_text_as_it_was_recorded(memory, database,
     assert text[slice(*place)] == word
 
 
+@pytest.mark.parametrize("cut", [
+    "\n", "\r\n", "\r", "\x85", "\u2028", "\u200b", "\u200b\n", "\n\u200b",
+    "\u2060", "\u00ad", "\ufeff", "\u200d", "\U000e0100\n"])
+@pytest.mark.parametrize("word", [
+    TOKYO, "\u30e9\u30fc\u30e1\u30f3", "\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17"
+    "\u0e22", "\u1797\u17b6\u179f\u17b6\u1781\u17d2\u1798\u17c2\u179a"])
+def test_a_word_is_found_that_was_cut_without_meaning_to(memory, database,
+                                                         word, cut):
+    """By the wrapping of a line, or by what shows nothing, wherever in the
+    word it is. Where it stands is counted in the text as it was."""
+    held = [f"{word[:place]}{cut}{word[place:]}"
+            for place in range(1, len(word))]
+    texts = [f"{place} {each}\u3067" for place, each in enumerate(held)]
+    record(memory, *texts)
+    assert sorted(_texts(memory.search_text(word))) == texts
+    for each, [[start, end]] in zip(held, database.places(
+            texts, [word], 800, 60, lambda: False), strict=True):
+        assert (start, end) == (2, 2 + len(each))
+
+
+def test_so_is_a_word_typed_with_what_shows_nothing(memory):
+    """In the search as in the text, and in every script."""
+    texts = ["\u0e20\u0e32\u0e29\u0e32\u200b\u0e44\u0e17\u0e22",
+             "\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22", "har\u00adbour",
+             "harbour", "\u0645\u06cc\u200c\u062e", "\u0645\u06cc\u062e",
+             "nothing"]
+    record(memory, *texts)
+    for first in (0, 2, 4):
+        for word in texts[first:first + 2]:
+            assert sorted(_texts(memory.search_text(word))) == \
+                sorted(texts[first:first + 2])
+    assert memory.search_text("\u3164 \uffa0")["rows"] == []
+
+
+def test_what_shows_nothing_is_what_unicode_says():
+    """Every format character is of its property Default_Ignorable_Code_Point
+    but those that show themselves: signs that stand before a number or a
+    verse, the marks of an annotation, and the joins of hieroglyphs."""
+    held = {code for code in range(sys.maxunicode + 1)
+            if UNSEEN.match(chr(code))}
+    shown = {*range(0x600, 0x606), 0x6DD, 0x70F, 0x890, 0x891, 0x8E2,
+             0x110BD, 0x110CD, *range(0xFFF9, 0xFFFC),
+             *range(0x13430, 0x13440)}
+    formats = {code for code in range(sys.maxunicode + 1)
+               if unicodedata.category(chr(code)) == "Cf"}
+    assert formats - held <= shown and not held & shown
+    # The rest of them: the selectors of a variant, the fillers of Korean,
+    # and what joins, or is kept for more of the same.
+    others = {unicodedata.name(chr(code), "").rstrip("-0123456789")
+              for code in held - formats}
+    assert others == {
+        "", "COMBINING GRAPHEME JOINER", "HANGUL CHOSEONG FILLER",
+        "HANGUL JUNGSEONG FILLER", "KHMER VOWEL INHERENT AQ",
+        "KHMER VOWEL INHERENT AA", "MONGOLIAN FREE VARIATION SELECTOR ONE",
+        "MONGOLIAN FREE VARIATION SELECTOR TWO",
+        "MONGOLIAN FREE VARIATION SELECTOR THREE",
+        "MONGOLIAN FREE VARIATION SELECTOR FOUR", "HANGUL FILLER",
+        "HALFWIDTH HANGUL FILLER", "VARIATION SELECTOR"}
+
+
 def test_where_a_character_stands_is_known_after_any_other():
     """After each letter, digit and mark, alone and composed with the one
     before it: as many as the plain form has, whatever that made of them."""
     held = [chr(code) for code in range(sys.maxunicode + 1)
             if chr(code).isalnum() or is_mark(chr(code))]
     korean = [each for each in held
-              if "\u1100" <= characters.plain(each)[0] <= "\u11ff"]
+              if "\u1100" <= characters.plain(each)[:1] <= "\u11ff"]
     for before, others in (("\u304b", held), ("\u1100", korean),
                            ("\uac00", korean)):
         for each in others:
@@ -377,8 +437,13 @@ def test_what_stands_after_a_nul_is_found_in_every_script(memory):
     (MET_AT_TOKYO, ["\u4eac\u6771", KYOTO, "\u6628\u6771"]),
     ("\u6771\u306e\u4eac", [TOKYO]), ("\u6771 \u4eac", [TOKYO]),
     ("\u6771\u3002\u4eac", [TOKYO]), ("\u6771 boat \u4eac", [TOKYO]),
-    ("\u6771\n\u4eac", [TOKYO]), ("\u6771-\u4eac", [TOKYO]),
+    ("\u6771-\u4eac", [TOKYO]),
     ("\u6771.\u4eac", [TOKYO]), (TOKYO + "-\u5927\u962a", ["\u4eac\u5927"]),
+    # A paragraph's end, a line that ended in a space, and a line break
+    # beside a word of another script.
+    ("\u6771\n\n\u4eac", [TOKYO]), ("\u6771\r\n\r\n\u4eac", [TOKYO]),
+    ("\u6771 \n\u4eac", [TOKYO]), ("\u6771\n\u3000\u4eac", [TOKYO]),
+    ("iPhone\n\u3092", ["iphone\u3092"]), ("\u3092\niPhone", ["\u3092iphone"]),
     # The marks of Thai are part of its words.
     (WATER, [LEAD]), (LEAD, [WATER]),
     # The parts of a word of another script are no characters.
@@ -426,7 +491,7 @@ def _marked(first, last):
     held = [chr(code) for code in range(first, last + 1)]
     letters = [each for each in held if each.isalpha() and not is_mark(each)]
     marks = [each for each in held if is_mark(each)
-             and unicodedata.normalize("NFKC", each) == each]
+             and characters.plain(each) == each]
     return [letters[0] + mark for mark in marks[:2]]
 
 
@@ -599,7 +664,7 @@ def test_the_second_index_holds_the_words_with_such_a_character_alone():
 
 @pytest.mark.parametrize("text", [
     "The harbour, 2026", "\uc11c\uc6b8\uc5d0\uc11c", "\u0939\u093f\u0928\u094d"
-    "\u0926\u0940", "\u05e9\u05dc\u05d5\u05dd", "\u0645\u06cc\u200c\u062e",
+    "\u0926\u0940", "\u05e9\u05dc\u05d5\u05dd", "\u0645\u06cc\u062e",
     "\u041f\u0440\u0438\u0432\u0435\u0442", "\u3001\u3002", "caf\xe9", ""])
 def test_the_second_index_holds_nothing_of_the_other_scripts(text):
     assert characters.indexed(text) == ""
@@ -607,8 +672,9 @@ def test_the_second_index_holds_nothing_of_the_other_scripts(text):
 
 def test_but_a_word_in_another_form_than_its_plain_one():
     """Which the first index holds as it is written."""
-    assert characters.indexed("An \uff29\uff30 address, cafe\u0301") == \
-        "IP \ue000 caf\xe9 \ue000"
+    assert characters.indexed(
+        "An \uff29\uff30 address, cafe\u0301, a har\xadbour") == \
+        "IP \ue000 caf\xe9 \ue000 harbour \ue000"
     # A form with a space in it, or a bracket, is as many tokens.
     assert characters.indexed("\ufc5e") == "\u064c\u0651 \ue000"
     assert characters.indexed("\u7b2c\u3220\u7ae0").split(" ")[2] == "\u4e00"
@@ -646,6 +712,16 @@ def test_the_current_version_of_a_moment_alone_is_searched(memory):
         assert row["id"] == "moment:1"
         assert row["text"] == (f"A boat {BRING_WATER}\n"
                                f"Second {KYOTO}\u3078")
+
+
+def test_no_word_is_found_across_what_and_note(memory):
+    """Though they are given on two lines, and a line that is wrapped cuts
+    no word."""
+    memory.keep_moment("\u6771", "\u4eac")
+    memory.keep_moment("\u6771\n\u4eac", "Why")
+    assert [row["id"] for row in memory.search_text(TOKYO)["rows"]] == [
+        "moment:2"]
+    assert len(memory.search_text("\u4eac")["rows"]) == 2
 
 
 def test_the_kinds_narrow_a_search_to_those_they_name(memory):

@@ -11,17 +11,23 @@ after each word and for the punctuation between two such characters, so that
 nothing is found across either.
 
 One word may be written in several forms: its letters and digits of full
-width or of half, and a letter with its mark typed apart or in one. The
-second index holds a word in its plain form, which stands for them all, and
-a search word is brought to it for both indexes. The first index holds a
-text as it is written, so the second holds each word that is in another form
-than its plain one too, whatever its script."""
+width or of half, a letter with its mark typed apart or in one, and with
+something in it that shows nothing, as a joiner, a zero-width space or the
+choice of how a character is drawn. The second index holds a word in its
+plain form, which stands for them all, and a search word is brought to it for
+both indexes. The first index holds a text as it is written, so the second
+holds each word that is in another form than its plain one too, whatever its
+script.
+
+A single line break between two characters of these scripts is passed over,
+since a line that is wrapped there is broken inside a word as well as after
+one. Two line breaks end a paragraph, and divide."""
 
 import re
 import unicodedata
 from collections.abc import Iterator
 
-from palace.ports.words import INSIDE, JOINERS, is_mark, words_in
+from palace.ports.words import INSIDE, UNSEEN, is_mark, words_in
 
 # Han, Hiragana, Katakana, Bopomofo and Yi, and the scripts of Unicode's
 # line-breaking class SA, by the blocks they are in: the first and the last
@@ -64,10 +70,13 @@ TOKENIZE = ("tokenize = \"porter unicode61 remove_diacritics 2 "
 _DIVIDER = "\ue000"
 
 _OWN = "".join(f"{chr(first)}-{chr(last)}" for first, last, _ in SCRIPTS)
-_UNSEEN = f"{JOINERS}\ufe00-\ufe0f\U000e0100-\U000e01ef"
 
 _SPACELESS = re.compile(f"[{_OWN}]")
-_TOKEN = re.compile(f"[{_OWN}]|[^{_OWN}{_UNSEEN}\\s]+")
+_TOKEN = re.compile(f"[{_OWN}]|[^{_OWN}\\s]+")
+
+# A line break where a line of these scripts was wrapped.
+_WRAPPED = re.compile(f"([{_OWN}]{UNSEEN.pattern}*)(\r\n|[\n\r\x85\u2028])"
+                      f"(?={UNSEEN.pattern}*[{_OWN}])")
 
 
 def written_without_spaces(text: str) -> bool:
@@ -76,8 +85,8 @@ def written_without_spaces(text: str) -> bool:
 
 
 def plain(word: str) -> str:
-    """The plain form of a word, which is Unicode's NFKC."""
-    return unicodedata.normalize("NFKC", word)
+    """The plain form of a word: Unicode's NFKC of what it shows."""
+    return unicodedata.normalize("NFKC", UNSEEN.sub("", word))
 
 
 def indexed(text: str) -> str:
@@ -107,9 +116,12 @@ def spans(text: str) -> Iterator[tuple[int, int]]:
 
 def _held(text: str) -> Iterator[tuple[int, str]]:
     """The words of a text that the second index holds, each with where it
-    begins."""
+    begins. One that a line break is in has as many zero-width spaces in its
+    place."""
     if _holds(text):
-        for start, word in words_in(text):
+        for start, word in words_in(_WRAPPED.sub(
+                lambda wrapped: wrapped[1] + "\u200b" * len(wrapped[2]),
+                text)):
             if _holds(word):
                 yield start, word
 
@@ -134,8 +146,9 @@ def _places(word: str) -> list[tuple[int, int]]:
 
 
 def _goes_on(character: str) -> bool:
-    """Whether a character may be composed with the one before it: a mark,
-    one that stands for a mark, as the voicing marks of half width do, or
-    the vowel or the last consonant of a Korean syllable."""
-    first = plain(character)[0]
+    """Whether a character may be composed with the one before it, or shows
+    nothing: a mark, one that stands for a mark, as the voicing marks of
+    half width do, or the vowel or the last consonant of a Korean
+    syllable."""
+    first = plain(character)[:1] or character
     return is_mark(first) or "\u1160" <= first <= "\u11ff"
