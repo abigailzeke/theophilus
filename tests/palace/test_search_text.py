@@ -919,29 +919,49 @@ def test_a_read_that_takes_too_long_is_ended(memory, monkeypatch):
     assert _texts(memory.search_text("nothing")) == ["nothing"]
 
 
-@pytest.mark.parametrize("why", ["late", "gone"])
-def test_so_is_looking_for_the_parts_to_give(memory, database, monkeypatch,
-                                             why):
-    """By itself, once the read before it has ended, and with as many
-    seconds of its own: it alone is hurried here, or left by its caller. A
-    slow machine is given a minute for the rest, and a fast one is asked at
-    every look."""
+def test_with_no_time_for_the_parts_each_text_is_given_by_its_beginning(
+        memory, database, monkeypatch):
+    """Nothing that was found is lost for it, and what is short is given
+    whole. The time is as long as that of the read before it, and its own: it
+    alone is hurried here."""
+    long = [f"{place} {'left ' * 20_000}harbour" for place in range(3)]
+    record(memory, *long, "The harbour")
     monkeypatch.setattr(limits, "READING", 60)
-    monkeypatch.setattr(driver, "_ASKED_EVERY", 0)
-    record(memory, *["harbour " + LONG_TEXT[:900_000]] * 30)
-    assert len(memory.search_text("harbour")["rows"]) == 30
+    assert all("harbour" in text for text in _texts(
+        memory.search_text("harbour")))
     places, looked = database.places, []
 
-    def ended(texts, words, most, seconds, gone):
+    def hurried(texts, words, most, seconds, gone):
         looked.append((len(texts), seconds, gone()))
-        return places(texts, words, most, 0 if why == "late" else seconds,
-                      lambda: why == "gone")
+        return places(texts, words, most, 0, gone)
 
-    monkeypatch.setattr(database, "places", ended)
-    with pytest.raises(Failure, match="Give fewer words") as failure:
-        memory.search_text("harbour")
+    monkeypatch.setattr(database, "places", hurried)
+    page = memory.search_text("harbour")
+    assert looked == [(3, 60, False)] and page["next"] is None
+    given = sorted(_texts(page))
+    assert given[3] == "The harbour"
+    for text, whole in zip(given, long, strict=False):
+        assert whole.startswith(text) and 700 < len(text) <= 800
+    assert [row["cut"] for row in page["rows"]].count(True) == 3
+
+
+def test_but_whoever_has_gone_meanwhile_is_given_nothing(memory, database,
+                                                         monkeypatch):
+    """Looking for the parts ends with its caller too. A slow machine is
+    given a minute, and a fast one is asked at every look."""
+    monkeypatch.setattr(limits, "READING", 60)
+    monkeypatch.setattr(driver, "_ASKED_EVERY", 0)
+    record(memory, *[f"{'left ' * 20_000}harbour"] * 3)
+    places, gone = database.places, threading.Event()
+
+    def leaving(*given):
+        gone.set()
+        return places(*given)
+
+    monkeypatch.setattr(database, "places", leaving)
+    with pytest.raises(Failure) as failure:
+        memory.search_text("harbour", gone=gone.is_set)
     assert failure.value.kind == "out_of_time"
-    assert looked == [(30, 60, False)]
 
 
 def test_a_read_has_three_seconds():

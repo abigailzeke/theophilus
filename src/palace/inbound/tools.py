@@ -138,9 +138,10 @@ TOOLS = (
          "Thai, a word is found inside a sentence: give words, and not a "
          "sentence. Each match has its ID, its day, who said it, which is "
          "null for a moment, and its text, or when cut is true the part of "
-         "it round the words found: read_message then gives the whole "
-         "message. next is null when there are no more matches. One search "
-         "that answers the question is enough.",
+         "it round the words found, or its beginning when that part took too "
+         "long to find: read_message then gives the whole message. next is "
+         "null when there are no more matches. One search that answers the "
+         "question is enough.",
          _object({
              "words": _text("The words to look for.", 1, limits.WORDS),
              "kinds": {"type": "array", "minItems": 1, "uniqueItems": True,

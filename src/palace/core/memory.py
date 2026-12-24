@@ -189,10 +189,7 @@ class Memory:
         the part of it round the words found."""
         long = [match.text for match in found
                 if len(match.text) > limits.MATCH]
-        with _read(_SEARCH_LATE):
-            places = iter(self._database.places(
-                long, words, limits.MATCH, limits.READING, gone)
-                if long else ())
+        places = iter(self._places(long, words, gone) if long else ())
         rows = []
         for match in found:
             text, start, end = match.text, 0, len(match.text)
@@ -204,6 +201,20 @@ class Memory:
                 "said_by": match.said_by, "text": text[start:end],
                 "cut": end - start < len(text), "stale": False})
         return rows
+
+    def _places(self, texts: Sequence[str], words: Sequence[str], gone: Gone
+                ) -> Sequence[Sequence[tuple[int, int]]]:
+        """Where the words stand in each of the texts. When that takes too
+        long to find it is given for none, so that each is given by its
+        beginning, and what the search found is not lost for it."""
+        with _read(_SEARCH_LATE):
+            try:
+                return self._database.places(texts, words, limits.MATCH,
+                                             limits.READING, gone)
+            except OutOfTime:
+                if gone():
+                    raise
+        return [()] * len(texts)
 
     def read_message(self, id: str, part: int = 1, *,
                      gone: Gone = _waiting) -> dict[str, Any]:

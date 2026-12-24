@@ -118,6 +118,8 @@ def test_what_the_search_says_of_itself_is_true(host, agent):
         host.call("record_message", **said(key, text))
         [row] = agent.call("search_text", words=word).held["rows"]
         assert row["text"] == text
+    assert "the part of it round the words found, or its beginning when " \
+        "that part took too long to find" in told
     # And what it says of a moment.
     assert "a message and a moment in turn" in told
     agent.call("keep_moment", what="They walked home", note="A good end")
