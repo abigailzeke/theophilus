@@ -12,8 +12,8 @@ as those of the generic one.
            conversation.memory_update gives them
   context  the share of the Model's context window that the open session
            uses, as of its last reply; then the two numbers it is made of,
-           and when the memory is next updated by itself; and that an
-           update starts the context again
+           and when the memory is next updated by itself, or that it is
+           unavailable; and that an update starts the context again
   usage    the share of the account's usage window that is spent, as the
            latest run reported it
   files    the newest files under outputs/, each by its name, when it was
@@ -31,9 +31,9 @@ never given: its file is listed without a picture, and a question about it
 has its name alone. No model is called. Data that cannot be read
 raises NotFilled for a memory that is unavailable, for a conversation that
 is, with the reason its record gives, and for a queue that is unread, and
-whatever else was raised as it is. An unavailable memory fails the context's
-panel as it does its own, where there is a reading, since when it is next
-updated is the memory's to say."""
+whatever else was raised as it is. An unavailable memory fails its own panel
+alone: the context is the conversation's, which its record holds, and only
+when the memory is next updated is the memory's to say."""
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -118,6 +118,7 @@ THIS_SESSION = "This session"
 USED = "Used"
 TOKENS_USED = "{:,} of {:,} tokens"
 NEXT_MEMORY_UPDATE = "Next memory update"
+MEMORY_DOWN = "The memory is unavailable"
 UPDATE_RESETS = "Updating memory resets the context."
 NO_READING = "No reading yet."
 WEEK = "Week"
@@ -132,6 +133,9 @@ MEMORY_UNAVAILABLE = "memory_unavailable"
 CONVERSATION_UNAVAILABLE = "conversation_unavailable"
 QUEUE_UNREAD = "queue_unread"
 
+# What is raised for a memory that is unavailable.
+_DOWN = (MemoryUnavailable, MemoryKeyUnavailable)
+
 # What fills a panel: its blocks, each a JSON object.
 Blocks = list[dict[str, Any]]
 
@@ -142,7 +146,7 @@ def _read() -> Iterator[None]:
     raises when it cannot be read."""
     try:
         yield
-    except (MemoryUnavailable, MemoryKeyUnavailable) as error:
+    except _DOWN as error:
         raise NotFilled(MEMORY_UNAVAILABLE) from error
     except ConversationUnavailable as error:
         raise NotFilled(CONVERSATION_UNAVAILABLE, error.reason) from error
@@ -224,17 +228,27 @@ class OwnData:
     def _session(self) -> Blocks:
         with _read():
             tokens, window = self._context()
-            # One number without the other is no share, as in the App.
-            if tokens is None or window is None or tokens < 0 or window <= 0:
-                return [{"kind": TEXT, "text": NO_READING}]
-            upcoming = self._next_update()
-        pairs = [{"name": USED, "value": TOKENS_USED.format(tokens, window)}]
-        if upcoming is not None:
-            pairs.append({"name": NEXT_MEMORY_UPDATE, "time": upcoming})
+        # One number without the other is no share, as in the App.
+        if tokens is None or window is None or tokens < 0 or window <= 0:
+            return [{"kind": TEXT, "text": NO_READING}]
         return [{"kind": METER, "label": THIS_SESSION,
                  "share": min(tokens / window, 1.0)},
-                {"kind": PAIRS, "pairs": pairs},
+                {"kind": PAIRS, "pairs": [
+                    {"name": USED,
+                     "value": TOKENS_USED.format(tokens, window)},
+                    *self._upcoming()]},
                 {"kind": TEXT, "text": UPDATE_RESETS}]
+
+    def _upcoming(self) -> list[dict[str, str]]:
+        """When the memory is next updated by itself, as a pair: none where
+        that is not known, and one that says so where the memory, which
+        alone can tell, is unavailable."""
+        try:
+            upcoming = self._next_update()
+        except _DOWN:
+            return [{"name": NEXT_MEMORY_UPDATE, "value": MEMORY_DOWN}]
+        return [] if upcoming is None else \
+            [{"name": NEXT_MEMORY_UPDATE, "time": upcoming}]
 
     def _used(self) -> Blocks:
         usage = self._usage()

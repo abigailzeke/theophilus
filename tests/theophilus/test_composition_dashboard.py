@@ -363,15 +363,21 @@ def test_a_picture_is_named_by_the_path_its_own_route_takes(tmp_path,
     connection.close()
 
 
-def test_an_unavailable_memory_fails_the_two_panels_that_say_when_it_is_next(
+def test_an_unavailable_memory_fails_its_own_panel_and_no_other(
         tmp_path, started):
     theophilus, _ = begun(tmp_path, started, a_run())
     answered(theophilus)
+    [meter, pairs, resets] = panels(theophilus)["context"]["blocks"]
     theophilus.memory.close()
     given = panels(theophilus)
-    for panel in ("memory", "context"):
-        assert (given[panel]["blocks"], given[panel]["failure"]) == \
-            ([], "memory_unavailable")
+    assert (given["memory"]["blocks"], given["memory"]["failure"]) == \
+        ([], "memory_unavailable")
+    # The context is the conversation's, which its record holds.
+    [used, _] = pairs["pairs"]
+    assert (given["context"]["blocks"], given["context"]["failure"]) == (
+        [meter, {"kind": "pairs", "pairs": [used, {
+            "name": "Next memory update",
+            "value": "The memory is unavailable"}]}, resets], None)
     assert given["usage"]["blocks"] and given["files"]["blocks"]
 
 

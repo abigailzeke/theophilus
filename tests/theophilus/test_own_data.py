@@ -403,13 +403,24 @@ def test_with_no_next_update_known_the_context_leaves_it_out():
 
 
 @UNAVAILABLE
-@pytest.mark.parametrize("read_of", ["context", "next_update"])
-def test_what_is_unavailable_fails_the_context_as_it_does_the_memorys_own(
-        error, word, cause, read_of):
+def test_a_context_that_cannot_be_read_fails_as_the_memorys_own_does(
+        error, word, cause):
     def broken():
         raise error
-    own = alone(**{"context": lambda: (18000, 200000), read_of: broken})
-    assert not_filled(own, "context") == (word, cause)
+    assert not_filled(alone(context=broken), "context") == (word, cause)
+
+
+@pytest.mark.parametrize("error", [MemoryUnavailable, MemoryKeyUnavailable])
+def test_an_unavailable_memory_costs_the_context_its_next_update_alone(error):
+    def broken():
+        raise error(PLACE)
+    own = alone(context=lambda: (18000, 200000), next_update=broken)
+    assert read(own, "context") == [
+        {"kind": "meter", "label": "This session", "share": 0.09},
+        {"kind": "pairs", "pairs": [
+            {"name": "Used", "value": "18,000 of 200,000 tokens"},
+            {"name": "Next memory update",
+             "value": "The memory is unavailable"}]}, RESET]
 
 
 def test_the_next_update_is_told_with_no_message_read(memory):
