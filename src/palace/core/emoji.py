@@ -11,8 +11,8 @@ as a black flag alone, whatever their letters say, and are none here."""
 import re
 
 # The characters with the property Extended_Pictographic, by emoji-data.txt
-# of Unicode 16.0, since Python has no word for it. Those that Unicode keeps
-# for the emoji to come are among them.
+# of Unicode 16.0, since Python has no word for it. Those that it keeps for the
+# emoji to come are not among them, since nobody can say what they will show.
 _PICTURE = (
     "\xa9\xae\u203c\u2049\u2122\u2139\u2194-\u2199\u21a9\u21aa\u231a\u231b"
     "\u2328\u2388\u23cf\u23e9-\u23f3\u23f8-\u23fa\u24c2\u25aa\u25ab\u25b6"
@@ -20,15 +20,19 @@ _PICTURE = (
     "\u2708-\u2712\u2714\u2716\u271d\u2721\u2728\u2733\u2734\u2744\u2747"
     "\u274c\u274e\u2753-\u2755\u2757\u2763-\u2767\u2795-\u2797\u27a1\u27b0"
     "\u27bf\u2934\u2935\u2b05-\u2b07\u2b1b\u2b1c\u2b50\u2b55\u3030\u303d"
-    "\u3297\u3299\U0001f000-\U0001f0ff\U0001f10d-\U0001f10f\U0001f12f"
+    "\u3297\u3299\U0001f000-\U0001f02b\U0001f030-\U0001f093"
+    "\U0001f0a0-\U0001f0ae\U0001f0b1-\U0001f0bf\U0001f0c1-\U0001f0cf"
+    "\U0001f0d1-\U0001f0f5\U0001f10d-\U0001f10f\U0001f12f"
     "\U0001f16c-\U0001f171\U0001f17e\U0001f17f\U0001f18e\U0001f191-\U0001f19a"
-    "\U0001f1ad-\U0001f1e5\U0001f201-\U0001f20f\U0001f21a\U0001f22f"
-    "\U0001f232-\U0001f23a\U0001f23c-\U0001f23f\U0001f249-\U0001f3fa"
-    "\U0001f400-\U0001f53d\U0001f546-\U0001f64f\U0001f680-\U0001f6ff"
-    "\U0001f774-\U0001f77f\U0001f7d5-\U0001f7ff\U0001f80c-\U0001f80f"
-    "\U0001f848-\U0001f84f\U0001f85a-\U0001f85f\U0001f888-\U0001f88f"
-    "\U0001f8ae-\U0001f8ff\U0001f90c-\U0001f93a\U0001f93c-\U0001f945"
-    "\U0001f947-\U0001faff\U0001fc00-\U0001fffd")
+    "\U0001f1ad\U0001f201\U0001f202\U0001f21a\U0001f22f\U0001f232-\U0001f23a"
+    "\U0001f250\U0001f251\U0001f260-\U0001f265\U0001f300-\U0001f3fa"
+    "\U0001f400-\U0001f53d\U0001f546-\U0001f64f\U0001f680-\U0001f6d7"
+    "\U0001f6dc-\U0001f6ec\U0001f6f0-\U0001f6fc\U0001f774-\U0001f776"
+    "\U0001f77b-\U0001f77f\U0001f7d5-\U0001f7d9\U0001f7e0-\U0001f7eb"
+    "\U0001f7f0\U0001f8b0-\U0001f8bb\U0001f8c0\U0001f8c1\U0001f90c-\U0001f93a"
+    "\U0001f93c-\U0001f945\U0001f947-\U0001fa53\U0001fa60-\U0001fa6d"
+    "\U0001fa70-\U0001fa7c\U0001fa80-\U0001fa89\U0001fa8f-\U0001fac6"
+    "\U0001face-\U0001fadc\U0001fadf-\U0001fae9\U0001faf0-\U0001faf8")
 
 # One emoji, or a part of one that is joined: a picture, in one of the five
 # colours of skin or with the selector of its coloured form.

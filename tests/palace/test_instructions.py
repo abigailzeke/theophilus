@@ -2,9 +2,15 @@
 it, the versions it makes, and an edit that is sent twice or rests on a
 version that is no longer the current one."""
 
+import re
+import sys
+import unicodedata
+
 import pytest
 
 from palace.core.failures import Failure
+from palace.core.texts import hides
+from palace.ports.words import UNSEEN
 from support import Uncommitted, added, at_once
 
 
@@ -170,6 +176,14 @@ def _flag(letters, end="\U000e007f"):
     "\U000e0041", "\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u00ad",
     "\u034f", "\u200e", "\u202e", "\u2066", "\u3164", "\u115f", "\uffa0",
     "\u180b", "\u2028", "\u2029",
+    # What is for private use, in each of its places, and what is not
+    # assigned: a letter, an emoji to come, and what never will be.
+    "\ue000", "\uf8ff", "\U000f0000", "\U0010fffd", "\u0378", "\U0001f8ff",
+    "\U0001f1ad\ufe0f\U0001fc00", "\uffff",
+    # What is drawn as a blank: of Braille, of an annotation, of an object,
+    # of hieroglyphs, of Khitan and of music.
+    "\u2800", "\ufff9", "\ufffa", "\ufffb", "\ufffc", "\U00013430",
+    "\U00013441", "\U00016fe4", "\U0001d159",
     # The choice of how a character is drawn, where there is no emoji.
     "\ufe0f", "\u845b\U000e0100", "1\ufe0f", "a\ufe0f",
     # What is no whole emoji, or is more than one.
@@ -200,15 +214,38 @@ def test_a_character_that_shows_nothing_is_refused(memory, log, name,
     "\U0001f469\U0001f3fd\u200d\u2708\ufe0f", "1\ufe0f\u20e3#\ufe0f\u20e3",
     _flag("gbeng") + _flag("gbsct") + _flag("gbwls"),
     "\U0001f1f8\U0001f1ec", "\u2600\ufe0f\u2764\ufe0f",
+    # The newest emoji there is, and signs that control and show themselves.
+    "\U0001fae9", "\u0600", "\u06dd",
     # Every script, its marks among them, and blanks of other widths.
     "\u0e19\u0e49\u0e33", "\u0939\u093f\u0928\u094d\u0926\u0940",
     "\u0645\u0631\u062d\u0628\u0627", "e\u0301", "\u6771\u4eac\u3000\u99c5",
-    "a\xa0b", "a\t\nb"])
+    "a\xa0b", "a\u2009b", "a\t\nb"])
 def test_what_the_user_sees_is_kept(memory, shown):
     memory.edit_instructions(0, added(f"Say {shown} at dawn."))
     assert _text(memory) == f"Say {shown} at dawn."
     memory.edit_instructions(1, [_edit(shown, "it")])
     assert _text(memory) == "Say it at dawn."
+
+
+def test_what_shows_nothing_is_decided_by_unicode():
+    """Of what it calls a format all but the signs that show themselves is
+    refused, and of all that is no format and no selector six characters."""
+    signs, blanks = set(), set()
+    for character in map(chr, range(sys.maxunicode + 1)):
+        category = unicodedata.category(character)
+        if category in ("Zl", "Zp", "Co", "Cn"):
+            assert hides(character), ascii(character)
+        elif category == "Cf" and not hides(character):
+            signs.add(unicodedata.name(character))
+        elif category not in ("Cf", "Cs") and hides(character) and \
+                not UNSEEN.match(character):
+            blanks.add(unicodedata.name(character))
+    assert len(signs) == 13 and all(
+        re.search("SIGN|MARK|AYAH", name) for name in signs)
+    assert blanks == {
+        "BRAILLE PATTERN BLANK", "OBJECT REPLACEMENT CHARACTER",
+        "EGYPTIAN HIEROGLYPH FULL BLANK", "EGYPTIAN HIEROGLYPH HALF BLANK",
+        "KHITAN SMALL SCRIPT FILLER", "MUSICAL SYMBOL NULL NOTEHEAD"}
 
 
 @pytest.mark.parametrize("edits", [

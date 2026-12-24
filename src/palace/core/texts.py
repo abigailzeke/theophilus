@@ -6,12 +6,21 @@ other as six characters, and a text within its own limit could then pass a
 result's.
 
 The instructions, which the user is asked to approve and a moment is not,
-hold beside that no character that shows nothing by itself, but in an emoji
-that is made with one. Those are the characters of Unicode's property
-Default_Ignorable_Code_Point, and the two separators of its categories Zl and
-Zp, line breaks that few programs show as one."""
+hold beside that no character that shows nothing by itself, or of which nobody
+can say what it shows, but in an emoji that is made with one.
+Unicode's properties say which those are:
 
-import re
+  Default_Ignorable_Code_Point   what is shown by nothing of its own
+  General_Category
+    Zl, Zp                       line breaks that few programs show as one
+    Cf                           what controls the text round it, but for the
+                                 signs of Prepended_Concatenation_Mark
+    Co, Cn                       what is for private use, and what is not
+                                 assigned, by the Unicode of this Python
+
+It has no property for the few others that are drawn as a blank, which are
+named here. A space of any width is a space, and is kept."""
+
 import unicodedata
 
 from palace.core.emoji import SEQUENCES
@@ -20,7 +29,17 @@ from palace.ports.words import UNSEEN
 
 _TAKEN = "\n\t"
 
-_HIDDEN = re.compile(f"{UNSEEN.pattern}|[\u2028\u2029]")
+_HIDDEN = ("Zl", "Zp", "Cf", "Co", "Cn")
+
+# The characters with the property Prepended_Concatenation_Mark, by
+# PropList.txt of Unicode 16.0: signs that are drawn round a number or before
+# it.
+_SIGNS = ("\u0600\u0601\u0602\u0603\u0604\u0605\u06dd\u070f\u0890\u0891"
+          "\u08e2\U000110bd\U000110cd")
+
+# Braille's blank, what stands in the place of an object, the two blanks of
+# hieroglyphs, the filler of Khitan and the null notehead of music.
+_BLANKS = "\u2800\ufffc\U00013441\U00013442\U00016fe4\U0001d159"
 
 
 def with_line_feeds(text: str) -> str:
@@ -44,12 +63,19 @@ def seen_text(text: str, name: str) -> str:
     nothing is."""
     if hides(text):
         raise invalid(f"{name} holds a character that shows nothing by "
-                      f"itself, as a zero-width space does, and the user "
-                      f"would approve what they cannot see. Give the same "
-                      f"words without it: only an emoji may hold one.")
+                      f"itself, as a zero-width space does, or that may show "
+                      f"as anything, as one for private use does, and the "
+                      f"user would approve what they cannot see. Give the "
+                      f"same words without it: only an emoji may hold one.")
     return text
 
 
 def hides(text: str) -> bool:
     """Whether a character of the text shows nothing, and is in no emoji."""
-    return _HIDDEN.search(SEQUENCES.sub("", text)) is not None
+    return any(map(_shows_nothing, SEQUENCES.sub("", text)))
+
+
+def _shows_nothing(character: str) -> bool:
+    return (unicodedata.category(character) in _HIDDEN
+            and character not in _SIGNS or character in _BLANKS
+            or UNSEEN.match(character) is not None)
