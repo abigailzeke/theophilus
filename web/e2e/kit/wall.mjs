@@ -19,20 +19,17 @@
 // Last, the work of one frame of a drag at forty is measured with the
 // processor slowed four times, and said.
 
+import { GAP, WIDTHS, handOf, least, samePlace, standing, wait } from './wall-look.mjs'
+
 const COUNTS = [3, 12, 40]
-const WIDTHS = { phone: [320, 360, 390, 430], laptop: [700, 1000, 1280] }
-// The view's top, the edge a finger moves the page by, and the gap.
+// The view's top, and the edge a finger moves the page by.
 const TOP = 60
 const EDGE = 72
-const GAP = 12
 // How far beside its own place a box is let go: over its neighbours, and
 // nearer to that place than to any other.
 const ASIDE = 28
-// How long a finger rests to lift, while the wall is read and arranged.
+// How long a finger rests to lift, while the wall is read.
 const LONG = 500
-const SHORT = 250
-const wait = (time) => new Promise((resolve) => setTimeout(resolve, time))
-const least = (one, other) => Math.abs(one - other) < 1.5
 
 export default async function wall(kit) {
   const { page, mode, check, state, press, settle, shoot, section } = kit
@@ -63,13 +60,8 @@ export default async function wall(kit) {
   const GRIP = [40, 30]
   const holdable = (boxes, clear) => boxes.filter((each) => each.y + GRIP[1] > clear.from && each.y + GRIP[1] < clear.to)
   const over = (one, other, clear) => [other.x + (other.width - one.width) / 2 + GRIP[0], Math.max(clear.from + 1, Math.min(clear.to - 1, other.y + (other.height - one.height) / 2 + GRIP[1]))]
-  const hand = byTouch ? await finger(page) : mouse(page)
-  // Down on a box and lifted: by a rest, or by the mouse's first points.
-  const lift = async (x, y) => {
-    await hand.down(x, y)
-    if (byTouch) await wait(SHORT + 80)
-    else await hand.to(x + 6, y, 3)
-  }
+  const hand = await handOf(page, byTouch)
+  const { lift } = hand
   const arrange = async (count) => {
     if (await page.$eval(part(count, 'arrange'), (button) => button.getAttribute('aria-pressed') === 'false')) await press(part(count, 'arrange'))
   }
@@ -352,70 +344,6 @@ export default async function wall(kit) {
   check('at 40 the work of a frame of a drag was measured, in frames that only moved it and in frames that gave it another place', cost.moved.frames > 20 && cost.placed.frames > 2, JSON.stringify(cost))
   const said = ({ frames, half, most }) => `${frames} frames, half of them under ${half} ms and the longest ${most}`
   console.log(`  ${mode.name}: at 40, the processor slowed four times, a frame's work while a box moves: ${said(cost.moved)}; and as it takes another place: ${said(cost.placed)}`)
-}
-
-// A finger, by the browser's own touch events.
-async function finger(page) {
-  const cdp = await page.createCDPSession()
-  let at = [0, 0]
-  const send = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y]) => ({ x, y, radiusX: 8, radiusY: 8, force: 1, id: 1 })) })
-  return {
-    down: (...to) => send('touchStart', [(at = to)]),
-    async to(x, y, steps) {
-      const from = at
-      for (let step = 1; step <= steps; step += 1) {
-        at = [from[0] + ((x - from[0]) * step) / steps, from[1] + ((y - from[1]) * step) / steps]
-        await send('touchMove', [at])
-        await wait(16)
-      }
-    },
-    up: () => send('touchEnd', []),
-    cancel: () => send('touchCancel', []),
-  }
-}
-
-function mouse(page) {
-  let at = [0, 0]
-  return {
-    async down(...to) {
-      at = to
-      await page.mouse.move(...to)
-      await page.mouse.down()
-    },
-    async to(x, y, steps) {
-      const from = at
-      for (let step = 1; step <= steps; step += 1) {
-        at = [from[0] + ((x - from[0]) * step) / steps, from[1] + ((y - from[1]) * step) / steps]
-        await page.mouse.move(...at)
-        await wait(16)
-      }
-    },
-    async up() {
-      await page.mouse.up()
-      await page.mouse.move(0, 0)
-    },
-  }
-}
-
-const samePlace = (one, other) => ['x', 'y', 'width', 'height'].every((side) => least(one[side], other[side]))
-
-// What is wrong with how boxes stand: down each column, from the wall's own
-// top, each begins a gap below the last; and they are written in the order
-// they are read in.
-function standing(boxes, room, columns) {
-  const problems = []
-  const column = (room + GAP) / columns
-  for (let at = 0; at < columns; at += 1) {
-    const x = at * column + (column - GAP) / 2
-    let foot = -GAP
-    for (const each of boxes.filter((one) => one.left < x && one.left + one.width > x).sort((one, other) => one.above - other.above)) {
-      if (!least(each.above, foot + GAP)) problems.push(`${each.id} begins at ${each.above} in column ${at + 1}, below ${foot}`)
-      foot = each.above + each.height
-    }
-  }
-  const read = [...boxes].sort((one, other) => (least(one.above, other.above) ? one.left - other.left : one.above - other.above))
-  if (read.some(({ id }, at) => id !== boxes[at].id)) problems.push(`read ${read.map(({ id }) => id)}, and written ${boxes.map(({ id }) => id)}`)
-  return problems
 }
 
 // These run in the page. The upper and the lower edge of a view, and those
