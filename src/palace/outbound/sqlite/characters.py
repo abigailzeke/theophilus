@@ -30,6 +30,11 @@ holds each word that is in another form than its plain one too, whatever its
 script. A fraction and a superscript stay as they are in it, since a number
 beside one would be joined to it, and 102 would find ten to the second power.
 
+The first index is made by SQLite's own table of characters, which is an old
+one, and takes every sign it does not know for a letter: a word with one of
+them against it, as an emoji or the sign of a rouble, is another word there.
+The second holds such a word too, by itself.
+
 A single line break between two characters of these scripts is passed over,
 since a line that is wrapped there is broken inside a word as well as after
 one. Two line breaks end a paragraph, and divide."""
@@ -119,6 +124,12 @@ TOKENIZE = ("tokenize = \"porter unicode61 remove_diacritics 2 "
 # A character for private use, which is a token and is in no word.
 _DIVIDER = "\ue000"
 
+# The categories, in Unicode 3.2, of what the first index may take for a
+# letter though it is none: what that version did not have, and what is for
+# private use. Python carries that version beside its own, and it is older than
+# SQLite's, which has all that was in it.
+_UNKNOWN = ("Cn", "Co")
+
 _OWN, _WHOLE = ("".join(f"{chr(first)}-{chr(last)}" for first, last, _ in
                         table) for table in (SCRIPTS, MARKED))
 
@@ -194,11 +205,15 @@ def _held(text: str) -> Iterator[tuple[int, str]]:
     """The words of a text that the second index holds, each with where it
     begins. One that a line break is in has as many zero-width spaces in its
     place."""
-    if _holds(text):
+    unknown = {character for character in set(text)
+               if unicodedata.ucd_3_2_0.category(character) in _UNKNOWN}
+    if unknown or _holds(text):
         for start, word in words_in(_WRAPPED.sub(
                 lambda wrapped: wrapped[1] + "\u200b" * len(wrapped[2]),
                 text)):
-            if _holds(word):
+            end = start + len(word)
+            if _holds(word) or not unknown.isdisjoint(
+                    (text[max(start - 1, 0):start], text[end:end + 1])):
                 yield start, word
 
 

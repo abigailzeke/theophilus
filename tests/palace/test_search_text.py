@@ -20,7 +20,7 @@ from palace.core.cursors import longest
 from palace.core.failures import Failure
 from palace.core.matches import KINDS
 from palace.core.memory import Memory
-from palace.outbound.sqlite import characters, driver, search
+from palace.outbound.sqlite import characters, driver, schema, search
 from palace.ports.db import OutOfTime
 from palace.ports.words import UNSEEN, is_mark
 from support import LONG_TEXT, SLOW_WORDS, begun, record, said
@@ -500,6 +500,68 @@ def test_where_a_character_stands_is_known_after_any_other():
             *_, last, divider = characters.spans(word)
             assert last == (len(word) - 1, len(word)), ascii(word)
             assert divider == (len(word), len(word))
+
+
+@pytest.mark.parametrize("text, words", [
+    # After a word, before it, between two, and one after another.
+    ("thanks\U0001f923", ["thanks", "THANK"]),
+    ("harbour\U0001f970 again", ["harbour", "again"]),
+    ("well done\U0001fae6", ["done"]), ("\U0001fae0 \U0001fae0sorry", [
+        "sorry"]), ("yes\U0001f923no", ["yes", "no"]),
+    ("boat\U0001f923\U0001f602\U0001f923.", ["boat"]),
+    # In a colour of skin, and with a selector before the word.
+    ("\U0001f44d\U0001f3fdcheers", ["cheers"]),
+    ("\U0001f6fc\ufe0fskates", ["skates"]),
+    # Money, punctuation, what turns the order of writing, private use, and
+    # what nobody has assigned.
+    ("costs 500\u20bd", ["500"]), ("\u20ba40 or \u20bf2", ["40", "2"]),
+    ("ship\u2e43shape", ["ship", "shape"]), ("\u2066Ines\u2069", ["ines"]),
+    ("Mac\uf8ff", ["mac"]), ("then\U0001fbff", ["then"]),
+    # In every script, and with punctuation in the word.
+    (f"{TOKYO}\U0001f923", [TOKYO]), ("\uc11c\uc6b8\U0001f923", [
+        "\uc11c\uc6b8"]), ("well-known\U0001f923", ["well-known"])])
+def test_a_sign_against_a_word_is_no_part_of_it(memory, database, text,
+                                                words):
+    record(memory, text, "Something else")
+    for word in words:
+        assert _texts(memory.search_text(word)) == [text]
+        # In a long text it is given round it too.
+        long = f"{'left ' * 400}{text}"
+        [[place]] = database.places([long], [word], 800, 60, lambda: False)
+        assert long[slice(*place)].casefold().startswith(word.casefold())
+
+
+def test_so_it_is_with_every_sign_that_the_first_index_takes_for_a_letter(
+        database):
+    """Whatever SQLite's table of characters has it for: a word that one
+    stands against is held by the second index. And one with an ordinary
+    quote, a dash or the sign of an euro against it is not, since the first
+    holds it."""
+    signs = [chr(code) for code in range(1, sys.maxunicode + 1)
+             if not chr(code).isalnum() and not is_mark(chr(code))
+             # Of what is for private use or not assigned one in a hundred.
+             and (unicodedata.category(chr(code)) not in ("Cn", "Co", "Cs")
+                  or not code % 101 and not 0xD800 <= code < 0xE000)]
+    connection = database._connection
+    connection.execute(f"CREATE VIRTUAL TABLE temp.each USING fts5 (text, "
+                       f"{schema.TOKENIZE})")
+    connection.execute("CREATE VIRTUAL TABLE temp.terms USING fts5vocab "
+                       "(temp, each, row)")
+    connection.execute("BEGIN")
+    connection.executemany("INSERT INTO temp.each (rowid, text) VALUES (?, ?)",
+                           enumerate(f"boat{sign}" for sign in signs))
+    connection.execute("COMMIT")
+    alone, = connection.execute("SELECT doc FROM temp.terms WHERE term = "
+                                "'boat'").fetchone()
+    assert 5_000 < alone < len(signs) - 5_000
+    for number, in connection.execute(
+            "SELECT rowid FROM temp.each EXCEPT SELECT rowid FROM temp.each "
+            "WHERE each MATCH 'boat'"):
+        for text in (f"boat{signs[number]}", f"{signs[number]}boat"):
+            assert characters.indexed(text) == "boat \ue000", ascii(text)
+    assert characters.indexed("\u201cboat\u201d\u2014\u20ac5\u2026") == ""
+    assert characters.indexed("A boat \U0001f923 then a harbour\U0001f923"
+                              ) == "harbour \ue000"
 
 
 def test_what_stands_after_a_nul_is_found_in_every_script(memory):
