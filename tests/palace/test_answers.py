@@ -5,11 +5,13 @@ wrong in several ways is refused."""
 import base64
 import http.client
 import json
+import random
 import resource
 import select
 import socket
 import threading
 import time
+from email.feedparser import FeedParser
 
 import pytest
 
@@ -246,8 +248,8 @@ def test_a_head_over_sixteen_kibibytes_in_all_is_refused(agent, sent,
     assert answer.code == (None if status == 200 else -32600)
 
 
-def _told(server, sent):
-    """The status and the error of the answer to these bytes."""
+def _answered(server, sent):
+    """The status and the body of the answer to these bytes."""
     with socket.create_connection(("127.0.0.1", server.port),
                                   timeout=5) as caller:
         caller.sendall(sent)
@@ -255,7 +257,13 @@ def _told(server, sent):
         answer = b"".join(iter(lambda: caller.recv(65536), b""))
     head, _, body = answer.partition(b"\r\n\r\n")
     assert head.startswith(b"HTTP/1.1 ") and b"\r\nContent-Length: " in head
-    return int(head.split()[1]), json.loads(body).get("error", {}).get("code")
+    return int(head.split()[1]), body
+
+
+def _told(server, sent):
+    """The status and the error of the answer to these bytes."""
+    status, body = _answered(server, sent)
+    return status, json.loads(body).get("error", {}).get("code")
 
 
 @pytest.mark.parametrize("line, status", [
@@ -280,16 +288,25 @@ def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
 
 
 @pytest.mark.parametrize("header, status", [
-    # What an email says of its parts, which the standard library looks for:
-    # a number of more digits than Python reads, and a name with a NUL.
-    ("Content-Type: multipart/x; boundary*" + "5" * 5_000 + "=a", 400),
-    ("Content-Type: multipart/x; boundary*=\0'x'a", 400),
-    # What it can read, or passes over, goes on to the check of the key.
+    # What an email says of its parts is nothing to HTTP: a boundary in two
+    # forms, one of more digits than Python reads, and one with a NUL. Python
+    # 3.11 met a fault in the first, and each Python in the two others.
+    ("Content-Type: multipart/x;boundary*=a;boundary*0=b", 401),
+    ("Content-Type: multipart/x; boundary*" + "5" * 5_000 + "=a", 401),
+    ("Content-Type: multipart/x; boundary*=\0'x'a", 401),
     ("Content-Type: multipart/x", 401), ("Content-Type: message/rfc822", 401),
-    ("no colon", 401), (": no name", 401), ("\xff\0: \xfe\0", 401),
-    ("\r\n".join(["a: b"] * 101), 431)])
-def test_headers_that_cannot_be_read_are_refused_as_all_are(
-        server, capsys, header, status):
+    # A carriage return alone ends no line, so that these are one header each.
+    ("X-More: a\rOrigin: http://example.com", 401), ("a:\r" * 5_000, 401),
+    # A line that is no header of HTTP's, whatever comes after it.
+    ("no colon", 400), (": no name", 400), ("\xff\0: \xfe\0", 400),
+    ("X-More : a blank before the colon", 400), ("X-More: a\r\n b", 400),
+    (" X-More: a", 400), ("From here: to there", 400),
+    ("no colon\r\nOrigin: http://example.com", 400),
+    # A hundred with the Host, and one more.
+    ("\r\n".join(["a: b"] * 99), 401), ("\r\n".join(["a: b"] * 100), 431)])
+def test_headers_are_read_as_those_of_http(server, capsys, header, status):
+    """One that is read goes on to the check of the key, which there is none
+    of, and one that cannot be is refused as every other request is."""
     head = f"POST /mcp HTTP/1.1\r\nHost: localhost:{server.port}\r\n{header}"
     assert _told(server, f"{head}\r\n\r\n".encode("latin-1")) == (
         status, -32600)
@@ -302,6 +319,94 @@ def _discover(server):
     head = HEAD.replace("100\r\n\r\n", f"{len(body)}\r\n") % server.port
     return (f"{head}Mcp-Method: server/discover\r\n"
             f"MCP-Protocol-Version: {REVISION}\r\n\r\n").encode() + body
+
+
+def test_what_a_header_holds_is_read_without_what_is_round_it(server):
+    """Blanks before it and after it, small letters and capitals in its name,
+    a line that ends in a line feed alone, bytes that are not ASCII, and a NUL
+    and a carriage return, which are blanks."""
+    whole = _discover(server)
+    for old, new in ((b"Host: localhost", b"hOsT:localhost"),
+                     (b"Bearer", b"\t  Bearer "),
+                     (b"application/json", b"application/json \t "),
+                     (b"Bearer ", b"\0Bearer\r"),
+                     (b"\r\nMcp", b" \nMcp"),
+                     (b"\r\nMcp", b"\r\nX-More: caf\xe9\x80\r\nMcp")):
+        assert old in whole
+        assert _told(server, whole.replace(old, new)) == (200, None), new
+
+
+@pytest.mark.parametrize("before", ["Host", "calhost", "Content-Type",
+                                    "\r\n\r\n", "\n"])
+def test_a_head_that_its_caller_ends_is_not_taken_for_a_whole_one(server,
+                                                                  before):
+    """After its first line, in a header, after one, and before the end of
+    the last and of the empty line."""
+    head = HEAD % server.port
+    assert _told(server, head[:head.rindex(before)].encode()) == (
+        400, -32600)
+
+
+def test_a_head_is_never_given_to_a_parser_of_emails(server, monkeypatch):
+    """The standard library has one, which looks in it for the email's parts:
+    so that the largest head, whose parts are the slowest to look for, costs
+    its reading alone."""
+    parsed = []
+    monkeypatch.setattr(FeedParser, "feed",
+                        lambda self, data: parsed.append(data))
+    head = (HEAD % server.port).replace("Bearer", "Basic")
+    type_, slow = "application/json", 'multipart/x;"'
+    head = head.replace(type_, slow.ljust(
+        mcp_server.HEAD - len(head) + len(type_), ";")).encode()
+    assert len(head) == mcp_server.HEAD
+    assert _told(server, head) == (401, -32600)
+    assert _told(server, _discover(server)) == (200, None)
+    assert parsed == []
+
+
+# What a request made at random is put together from: what HTTP has a meaning
+# for, and what an email has, the parameters of its parts above all.
+_LINES = [b"POST /mcp HTTP/1.1"] * 12 + [
+    b"GET /mcp", b"POST /mcp", b"GET /mcp HTTP/0.9", b"POST /mcp HTTP/1.0",
+    b"POST  /mcp\tHTTP/1.1", b"POST //mcp?a#b HTTP/1.1", b"HEAD /mcp HTTP/1.1",
+    b"POST http://[/mcp HTTP/1.1", b"POST /mcp HTTP/\xb2.0", b"PRI * HTTP/2.0",
+    b"\x16\x03\x01", b"\0", b" ", b""]
+_NAMES = [b"Content-Type"] * 24 + [
+    b"Content-Transfer-Encoding", b"Content-Length", b"Expect", b"Connection",
+    b"Transfer-Encoding", b"Origin", b"X-More", b"X ", b" X", b"\xe9", b""]
+_KINDS = [b"multipart/x"] * 4 + [
+    b"multipart/digest", b"message/rfc822", b"message/delivery-status",
+    b"application/json", b"100-continue", b"chunked", b"-1", b"/", b""]
+_KEYS = [b"boundary", b"boundary", b"charset", b"a", b""]
+_PLACES = [b"", b"*", b"*", b"*0", b"*0*", b"*1", b"*" + b"5" * 4_301, b"*-"]
+_VALUES = [b"a", b"--a", b"", b"\0'x'a", b"utf-8''%ff", b'"a', b'";"', b"\\",
+           b"\xff", b"a\rb: c", b"a\r\n b", b"a\r\nb: c", b"5" * 4_301]
+
+
+def _at_random(chance, port):
+    """A request that chance made of these."""
+    given = [b"Host: localhost:%d" % port] * chance.choice([0, 1, 1, 1, 1, 2])
+    given += [b"Authorization: Bearer " + AGENT_KEY.encode()] * \
+        chance.choice([0, 1])
+    for _ in range(chance.randrange(4)):
+        given.append(b"%s: %s" % (chance.choice(_NAMES), b";".join(
+            [chance.choice(_KINDS)] + [b"%s%s=%s" % tuple(
+                map(chance.choice, (_KEYS, _PLACES, _VALUES)))
+                for _ in range(chance.randrange(5))])))
+    chance.shuffle(given)
+    end = chance.choice([b"\r\n"] * 4 + [b"\n"])
+    return end.join([chance.choice(_LINES), *given]) + end * \
+        chance.choice([1] + [2] * 9) + chance.choice([b"", b"{}", b"--a\n"])
+
+
+def test_whatever_is_sent_is_answered_with_a_status(server, capsys):
+    """The same three hundred requests each time, and never a fault."""
+    chance = random.Random(9112)
+    for _ in range(300):
+        sent = _at_random(chance, server.port)
+        status, _ = _answered(server, sent)
+        assert status != 500, sent
+        assert capsys.readouterr().err == "", sent
 
 
 @pytest.mark.parametrize("empty", [b"\r\n", b"\n"])

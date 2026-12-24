@@ -7,12 +7,12 @@ tools/list never touch the memory, so they are answered while it is still
 being opened.
 
 A request is held to these checks in this order, and the first that fails
-answers it: its first line and headers, as the standard library reads them;
-its path, Host, Origin, HTTP method, key and rate; its body's type, length,
-size and arrival; then the message, its headers, its _meta, its revision, its
-method, its tool and the tool's arguments. Every refusal
-is a JSON-RPC error, with the request's ID once that is known. One that
-comes before the body was read never reads it: what the caller is still
+answers it: its first line, as the standard library reads it, and its
+headers, as HTTP has them; its path, Host, Origin, HTTP method, key and rate;
+its body's type, length, size and arrival; then the message, its headers, its
+_meta, its revision, its method, its tool and the tool's arguments. Every
+refusal is a JSON-RPC error, with the request's ID once that is known. One
+that comes before the body was read never reads it: what the caller is still
 sending is dropped for LINGER seconds, so that the refusal reaches it.
 
 A connection carries one request, on a thread of its own, and is closed.
@@ -38,6 +38,7 @@ unexpected fault is told by its class and its place in the code."""
 
 import hmac
 import io
+import re
 import select
 import socket
 import socketserver
@@ -67,8 +68,10 @@ PATH = "/mcp"
 # are too many.
 BODY = 8 * 1024 * 1024
 
-# The largest head, in bytes: its first line and its headers.
+# The largest head, which is a request's first line and its headers, in bytes;
+# and the most headers in one.
 HEAD = 16 * 1024
+HEADERS = 100
 
 # Requests a second for one key.
 RATE = 50
@@ -96,6 +99,14 @@ _KEPT = {"ttlMs": 3_600_000, "cacheScope": "private"}
 _LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
 
 _JSON = "application/json"
+
+# An empty line of a head, whose lines may end without a carriage return.
+_EMPTY = (b"\r\n", b"\n")
+
+# The name of a header, a token of RFC 9110, and what stands in its value for
+# a carriage return and a NUL, which by its section 5.5 no value holds.
+_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+_BLANKS = str.maketrans("\r\0", "  ")
 
 # How often a wait for a free place looks for a stop, in seconds.
 _LOOK = 0.1
@@ -346,8 +357,12 @@ class _Handler(BaseHTTPRequestHandler):
         self.taken = time.monotonic()
         self.arriving = _Arriving(
             self.connection, self.taken + self.mcp_server.head_deadline)
+        self.incoming = _Request(io.BufferedReader(self.arriving))
+        # The standard library is given a first line to read, and nothing
+        # after it: it would take a request's headers for an email's, and
+        # look in them for the email's parts.
         self.rfile.close()
-        self.rfile = _Request(io.BufferedReader(self.arriving))
+        self.rfile = io.BytesIO()
 
     def handle(self) -> None:
         try:
@@ -375,19 +390,13 @@ class _Handler(BaseHTTPRequestHandler):
     def _request(self) -> tuple[Message, str]:
         """The request, once it has passed every check before its method,
         and whose key it carries."""
-        self.raw_requestline = self.rfile.first_line()
+        self.raw_requestline = self.incoming.first_line()
         if not self.raw_requestline:
             raise _Unread
-        try:
-            read = self.parse_request()
-        except ValueError:
-            # The standard library takes the headers for an email's, and looks
-            # in them for what they say of its parts.
-            read = False
-        if not read:
+        if not self.parse_request():
             raise Refusal(400, mcp.INVALID_REQUEST,
-                          "The request's first line is empty, or its headers "
-                          "cannot be read.")
+                          "The request's first line is empty.")
+        self.headers = self.incoming.headers()
         key = self._sender()
         self.arriving.deadline = self.taken + self.mcp_server.deadline
         message = mcp.read(self._body())
@@ -420,12 +429,8 @@ class _Handler(BaseHTTPRequestHandler):
         return closed and not self.server.stopping.is_set()
 
     def _given(self, name: str) -> list[str]:
-        """What a header was sent with, each time that it was. The headers
-        are asked for nothing but what each of them is, since the standard
-        library gives a plain dictionary, with none in it, for a first line
-        with no version, on some Pythons, and a message for any other."""
-        return [value for each, value in self.headers.items()
-                if each.lower() == name.lower()]
+        """What a header was sent with, each time that it was."""
+        return self.headers.get(name.lower(), [])
 
     def _sender(self) -> str:
         """Hold the request to every check before its body, and return whose
@@ -435,7 +440,7 @@ class _Handler(BaseHTTPRequestHandler):
                           f"The endpoint is {PATH}.")
         hosts = self._given("Host")
         if len(hosts) != 1 or \
-                hosts[0].strip().lower() not in self.mcp_server.hosts:
+                hosts[0].lower() not in self.mcp_server.hosts:
             raise Refusal(403, mcp.INVALID_REQUEST,
                           "This server does not answer to that Host.")
         if self._given("Origin"):
@@ -463,7 +468,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _bearer(self) -> bytes:
         """The key the request carries, or nothing."""
         given = self._given("Authorization")
-        scheme, _, key = given[0].strip().partition(" ") \
+        scheme, _, key = given[0].partition(" ") \
             if len(given) == 1 else ("", "", "")
         return key.strip().encode("latin-1", "replace") \
             if scheme.lower() == "bearer" else b""
@@ -479,7 +484,7 @@ class _Handler(BaseHTTPRequestHandler):
         if len(lengths) != 1 or self._given("Transfer-Encoding"):
             raise Refusal(411, mcp.INVALID_REQUEST,
                           "The body is sent with its length.")
-        length = lengths[0].strip()
+        length = lengths[0]
         if not (length.isascii() and length.isdigit()):
             raise Refusal(400, mcp.INVALID_REQUEST,
                           "The body's length is not a number.")
@@ -491,17 +496,12 @@ class _Handler(BaseHTTPRequestHandler):
         if "100-continue" in map(str.lower, self._given("Expect")):
             self.send_response_only(100)
             self.end_headers()
-        body = self.rfile.read(int(length))
+        body = self.incoming.read(int(length))
         self.whole = True
         if len(body) < int(length):
             raise Refusal(400, mcp.INVALID_REQUEST,
                           "The body is shorter than its length.")
         return body
-
-    def handle_expect_100(self) -> bool:
-        """Leave the caller waiting for its go-ahead until the checks before
-        the body are passed."""
-        return True
 
     def send_error(self, code: int, message: str | None = None,
                    explain: str | None = None) -> None:
@@ -588,8 +588,8 @@ class _Arriving(io.RawIOBase):
 
 
 class _Request:
-    """What a request is read from: its head line by line, as the standard
-    library asks for it, HEAD bytes in all, and then its body."""
+    """What a request is read from: its first line, its headers, which with
+    it are HEAD bytes in all, and then its body."""
 
     def __init__(self, arriving: io.BufferedReader) -> None:
         self._arriving = arriving
@@ -601,13 +601,35 @@ class _Request:
         over, as RFC 9112, 2.2, advises a server to do. A second is not, nor
         a line of blanks, nor one that nothing comes after: it is then the
         first line itself."""
-        line = self.readline()
-        if line in (b"\r\n", b"\n"):
+        line = self._line()
+        if line in _EMPTY:
             self._lines = 0
-            line = self.readline() or line
+            line = self._line() or line
         return line
 
-    def readline(self, most: int = -1) -> bytes:
+    def headers(self) -> dict[str, list[str]]:
+        """The headers, up to the empty line that ends them, by the names in
+        small letters: what each was sent with, each time that it was. Raises
+        Refusal when there are more than HEADERS, and for a line that is no
+        name, colon and value, as RFC 9112 has them: so one with a blank
+        before its colon, one that goes on with the line before it, and the
+        end of what a caller sent of a head that is not whole."""
+        headers: dict[str, list[str]] = {}
+        for _ in range(HEADERS + 1):
+            line = self._line()
+            if line in _EMPTY:
+                return headers
+            # With no colon the end of the line is in what is taken for a name.
+            name, _, value = line.decode("latin-1").partition(":")
+            if not _NAME.fullmatch(name):
+                raise Refusal(400, mcp.INVALID_REQUEST,
+                              "The request's headers cannot be read.")
+            headers.setdefault(name.lower(), []).append(
+                value.translate(_BLANKS).strip(" \t\n"))
+        raise Refusal(431, mcp.INVALID_REQUEST,
+                      f"A request has at most {HEADERS} headers.")
+
+    def _line(self) -> bytes:
         """The next line of the head. Raises Refusal when the head is over
         its size with it."""
         line = self._arriving.readline(self._left + 1)
@@ -622,13 +644,6 @@ class _Request:
 
     def read(self, count: int) -> bytes:
         return self._arriving.read(count)
-
-    def close(self) -> None:
-        self._arriving.close()
-
-    @property
-    def closed(self) -> bool:
-        return self._arriving.closed
 
 
 def _path(target: str) -> str | None:
