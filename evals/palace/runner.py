@@ -1,0 +1,116 @@
+"""A case, run: its messages are recorded in a memory of its own, in a folder
+that goes with it, and each of its days is a run of the service's own
+consolidation. What a day before them left is written by the same way, out of
+an answer that the case gives. The checks are then made on what the memory
+holds."""
+
+import tempfile
+import time
+from collections import namedtuple
+from pathlib import Path
+
+from palace.core.choices import Choices
+from palace.core.consolidation import Consolidation
+from palace.core.memory import Memory
+from palace.outbound.sqlite import SqliteDatabase
+from palace.settings import SettingsReader
+
+from .sources import Replay
+
+# An episode as a check sees it. about has the names of the people and of the
+# mentions that it is about, and names those of all that it names.
+Episode = namedtuple("Episode", "text kind lasting said_by begins ends names "
+                                "mentions about messages")
+
+# What a check is given: the episodes of each day that a model read, and the
+# names of the people that the memory made of all.
+Held = namedtuple("Held", "days people")
+
+# What came of a case: whether each check passed, by its name, or why the run
+# did not complete.
+Outcome = namedtuple("Outcome", "passed failure")
+
+
+class _Silent:
+    def add(self, kind, **facts):
+        pass
+
+
+def run(case, provider, segment_tokens=1880):
+    """Run a case, with provider for the days that a model reads."""
+    with tempfile.TemporaryDirectory() as folder:
+        database = SqliteDatabase(Path(folder) / "memory.db",
+                                  lambda: "5e" * 32)
+        database.open()
+        try:
+            days, count = [], 0
+            for day in case.days:
+                read = provider if day.answer is None else Replay(
+                    [day.answer])
+                count = _say(database, day.messages, count)
+                failure = _consolidated(database, folder, read,
+                                        day.messages[-1][0], count,
+                                        segment_tokens)
+                if failure:
+                    return Outcome({}, failure)
+                if day.answer is None:
+                    days.append(_episodes(database))
+            with database.reading(60, lambda: False) as unit:
+                people = [each.profile.name for each in unit.entities()
+                          if each.role is None]
+        finally:
+            database.close()
+    held = Held(days, people)
+    return Outcome({check.name: bool(check.holds(held))
+                    for check in case.checks}, None)
+
+
+def _say(database, messages, count):
+    memory = Memory(database, lambda: 4)
+    for sent, sender, name, text in messages:
+        count += 1
+        memory.record_message(str(count), sent, sender, name, text)
+    return count
+
+
+def _consolidated(database, folder, provider, sent, through, segment_tokens):
+    """Consolidate the messages up to this one, and return why that failed,
+    or None."""
+    choices = Choices(SettingsReader(Path(folder) / "settings.json", {}),
+                      {"claude_code": provider}, _Silent(),
+                      Memory(database, lambda: 4))
+    faults = []
+    consolidation = Consolidation(database, choices, segment_tokens,
+                                  _Silent(), "evaluation", faults.append)
+    consolidation.start()
+    try:
+        task = consolidation.request_consolidation(
+            f"message:{through}", sent, "user")["task_id"]
+        while (state := consolidation.consolidation_status(task))[
+                "state"] == "working":
+            time.sleep(0.01)
+    finally:
+        consolidation.stop()
+        consolidation.join()
+    if faults:
+        raise faults[0]
+    if state["set_aside"]:
+        return "a message could not be read"
+    return state["failure"] and state["failure"]["message"]
+
+
+def _episodes(database):
+    """The episodes of the last run."""
+    with database.reading(60, lambda: False) as unit:
+        last = unit.last_run().number
+        held = [unit.episode(number)
+                for number in range(1, unit.newest_episode() + 1)]
+    return [Episode(
+        each.text, each.kind, each.lasting, each.said_by, each.told_from,
+        each.told_to, {*each.names.values(), *each.mentions},
+        {*each.mentions},
+        {each.names[number] for number, about in each.entities.items()
+         if about} | {name for name, about in each.mentions.items() if about},
+        each.messages) for each in held if each.run == last]
+
+
