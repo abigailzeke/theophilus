@@ -619,6 +619,9 @@ class ApiServer:
     record_attachment, attachment: record a file received before its
         message names it, as the memory does, and read one by its ID, as the
         App reads the conversation.
+    remembered: returns at most n of the newest messages, as the memory
+        holds them, which alone decides whether the first words are due.
+        With None, they are read as the App reads them.
     clock: the time, an aware datetime, at which a file is received.
     board: the file board, which the reply's stream of each message
         watches for the files presented in its turn. With None, a board of
@@ -676,6 +679,8 @@ class ApiServer:
                  Callable[[Attachment], Attachment] | None = None,
                  attachment:
                  Callable[[str], Attachment | None] | None = None,
+                 remembered:
+                 Callable[[int], tuple[Message, ...]] | None = None,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone(),
                  board: FileBoard | None = None,
@@ -694,6 +699,8 @@ class ApiServer:
         self.default_agent_name = default_agent_name
         self.open_session = open_session
         self.read_messages = read_messages
+        self.remembered = remembered if remembered is not None else \
+            lambda limit: self.read_messages(limit)
         self.new_session = new_session
         self.permissions = permissions
         self.failed_consolidations = failed_consolidations

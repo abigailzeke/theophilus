@@ -857,7 +857,8 @@ class Theophilus:
             notices=self.notices, files=self._files_of["api_server"],
             record_attachment=recorder.passing(
                 _first(self._bring_level, api.record_attachment)),
-            attachment=recorder.passing(shown.attachment), clock=self._clock,
+            attachment=recorder.passing(shown.attachment),
+            remembered=recorder.passing(api.read_messages), clock=self._clock,
             board=self.board, features=_features_of(self._api_settings))
         self._lock_file = _locked(self.configuration.memory_dir)
             # Run files a killed process left, cleared once no other start

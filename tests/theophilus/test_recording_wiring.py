@@ -161,7 +161,7 @@ def test_every_function_given_to_the_inbound_adapters_is_recorded(
     for given in (api.chat, api.naming, api.open_session, api.read_messages,
                   api.new_session, api.failed_consolidations,
                   api.retry_consolidation, api.record_attachment,
-                  api.attachment, scheduler.wrap_up,
+                  api.attachment, api.remembered, scheduler.wrap_up,
                   scheduler.request_rollup, scheduler.open_session,
                   scheduler.read_messages, scheduler.day_start_hour,
                   scheduler.wake, scheduler.forget, worker.memory_task,

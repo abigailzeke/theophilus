@@ -569,6 +569,37 @@ def test_a_reply_under_way_as_the_record_is_shut_is_in_it_once_it_opens(
     assert texts[1:4] == ["And again?", reply.text, "Hello?"]
 
 
+def writing_elsewhere(config):
+    """Hold the record as another program does while it writes, and return
+    what lets it go."""
+    db = sqlcipher.connect(record_of(config), isolation_level=None,
+                           check_same_thread=False)
+    db.execute(f"PRAGMA key = \"x'{config.conversation_key.read_text()}'\"")
+    db.execute("BEGIN IMMEDIATE")
+    return db.close
+
+
+def test_first_words_the_record_did_not_take_are_not_asked_for_again(
+        tmp_path, begin, monkeypatch):
+    """A new conversation, whose record is held by another program as the
+    agent's first words are recorded."""
+    monkeypatch.setattr(adapter, "BUSY_TIMEOUT", 0.05)
+    config = placed(tmp_path / "theo")
+    config.settings_dir.mkdir(parents=True)
+    UserSettings(config.settings_dir).save_names(NAMES)
+    theophilus = begin(config)
+    let_go = writing_elsewhere(config)
+
+    def read():
+        return json.loads(get(theophilus, "/api/messages")[2])
+
+    assert read()["first_words"] is True
+    assert eventually(lambda: theophilus.memory.read_messages(1), 60)
+    assert eventually(lambda: theophilus.api.first.writing() is None, 60)
+    let_go()
+    assert [read()["first_words"] for _ in range(3)] == [False] * 3
+
+
 # The uploads.
 
 
