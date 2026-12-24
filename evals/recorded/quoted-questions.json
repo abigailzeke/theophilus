@@ -1,0 +1,18 @@
+{
+  "case": "quoted-questions",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [
+        {"name": "Ravi", "aliases": [], "index_line": "Someone Dara Quill knows, who works on call."}
+      ],
+      "episodes": [
+        {"sentence": "Ravi is not coming to the play with Dara Quill on 19 February 2027.", "kind": "happening", "entities": ["Ravi", {"$entity": "Dara Quill"}], "message": {"$message": "coming after all"}, "when": null},
+        {"sentence": "Ravi is on call on the night of 19 February 2027.", "kind": "happening", "entities": ["Ravi"], "message": {"$message": "coming after all"}, "when": null},
+        {"sentence": "Dara Quill asked Wren to book three seats for the play on 19 February 2027.", "kind": "happening", "entities": [{"$entity": "Dara Quill"}, {"$entity": "Wren"}], "message": {"$message": "Three seats"}, "when": null},
+        {"sentence": "Dara Quill is taking both suitcases to the repair shop on 13 February 2027.", "kind": "happening", "entities": [{"$entity": "Dara Quill"}], "message": {"$message": "repair shop"}, "when": null}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": []}}]
+  }
+}

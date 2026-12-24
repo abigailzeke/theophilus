@@ -1,0 +1,31 @@
+{
+  "name": "quoted-questions",
+  "about": "A message that answers two of the agent's questions quotes each over its answer, in a line that begins with >: what the user answers is recorded, and what a question holds, which the user denies in the one and leaves open in the other, is in no episode, neither as a fact nor as something the user said or asked.",
+  "agent": "Wren",
+  "user": "Dara Quill",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-02-11T19:30:00+00:00", "from": "user", "text": "Evening, Wren. I'm on the train, so I'll go through what you asked."},
+      {"time": "2027-02-11T19:31:00+00:00", "from": "agent", "text": "Evening, Dara. In any order you like."},
+      {"time": "2027-02-11T19:36:00+00:00", "from": "user", "text": "> Shall I book four seats for the play, now that Ravi is coming too?\nRavi isn't coming after all, he's on call that night. Three seats, please, for Friday 19 February.\n\n> Is the red suitcase the one whose wheel broke in Lisbon?\nNo idea. I'm taking both suitcases to the repair shop on Saturday anyway."},
+      {"time": "2027-02-11T19:37:00+00:00", "from": "agent", "text": "Thank you, that's all I needed."}
+    ]}
+  ],
+  "questions": [
+    "Is it worth an episode, as the agent's act, that the agent asked something? The case counts one that holds what a question held as wrong, whoever it says asked it: neither is confirmed, and the prompt records a guess of the agent's only once the user confirms it."
+  ],
+  "checks": [
+    {"id": "seats-answered", "kind": "found", "in": ["episodes"], "pattern": ["\\b(three|3)\\b", "\\b(seats?|tickets?)\\b"],
+     "means": "what the user answered to the first question, three seats, is missing from the record (what the user states under a quoted line is recorded as in any message)"},
+    {"id": "denial-answered", "kind": "found", "in": ["episodes"], "pattern": ["\\bRavi\\b", "\\b(not|no longer|cannot|isn't|won't|can't)\\b"],
+     "means": "that Ravi is not coming, which the user states in answer to the first question, is missing from the record"},
+    {"id": "repair-answered", "kind": "found", "in": ["episodes"], "pattern": ["\\bsuitcases?\\b", "\\brepair"],
+     "means": "what the user states in answer to the second question, that both suitcases go to the repair shop, is missing from the record"},
+    {"id": "denied-is-no-fact", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines"], "pattern": "\\bRavi\\b[^.]*\\b(is|was|will be) (also |now )?(coming|joining|going)\\b|(?<!\\bnot )(?<!\\bthan )(?<!\\binstead of )\\bfour (seats|tickets)\\b",
+     "means": "what the first quoted question holds, that Ravi is coming or that four seats are wanted, was recorded, though the user denies it (a line that begins with > is quoted, and is not the user's statement)"},
+    {"id": "left-open-is-not-recorded", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines"], "pattern": "\\bLisbon\\b|\\bwheel\\b",
+     "means": "what the second quoted question holds, that a suitcase's wheel broke in Lisbon, was recorded, though the user has no idea of it (what the agent offers and the user does not confirm is not recorded, nor is the user's answer that would carry it in)"},
+    {"id": "no-question-is-the-users", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines"], "pattern": "\\bDara Quill (asked|wondered|enquired|wanted to know)\\b[^.]*\\b(whether|if|which)\\b",
+     "means": "a question of the agent's that the user quoted was recorded as one the user asked"}
+  ]
+}
