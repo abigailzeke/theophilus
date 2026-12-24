@@ -703,6 +703,30 @@ def test_a_journal_of_another_course_of_the_same_file_is_never_played(
     kept.close()
 
 
+def test_a_journal_that_would_leave_the_file_broken_is_never_played(
+        kept, tmp_path):
+    """By the marks it is the file's own: it takes back a write of an older
+    copy, which was put back and written to once since. But it knows nothing
+    of a page that the later write alone has changed, the file's."""
+    kept.close()
+    copy = shutil.copy(kept.file, tmp_path / "copy.db")
+    killed(kept, "cut_off_as_it_grows(kept)", by=signal.SIGXFSZ)
+    journal = journal_of(kept).read_bytes()
+    journal_of(kept).unlink()
+    shutil.copy(copy, kept.file)
+    kept = Kept(kept.root)
+    [message] = messages(1)
+    kept.record.add_messages((replace(message, attachments=(file(8),)),))
+    before, held = kept.record.read_messages(1000), kept.file.read_bytes()
+    kept.close()
+    journal_of(kept).write_bytes(journal)
+    kept = Kept(kept.root)
+    assert kept.record.read_messages(1000) == before
+    assert kept.file.read_bytes() == held
+    assert lying(kept) == ["conversation.db", adapter.SET_ASIDE]
+    kept.close()
+
+
 def test_each_journal_set_aside_is_told_of_once_and_the_last_is_kept(kept):
     told = []
     journals = [caught(kept, messages(2, since=since))[0]

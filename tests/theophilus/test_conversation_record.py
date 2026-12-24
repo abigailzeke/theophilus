@@ -1041,6 +1041,27 @@ def test_a_wait_of_the_levellings_is_cut_short_by_a_wake_at_once_alone():
     assert not tried.acquire(blocking=False)
 
 
+@pytest.mark.parametrize("ends", ["level", "failed"])
+def test_a_wake_during_a_try_has_another_made_after_it(ends):
+    """What it is woken for may have come after the try looked."""
+    tried, let_go = threading.Semaphore(0), threading.Event()
+
+    def bring_level():
+        tried.release()
+        let_go.wait(60)
+        if ends == "failed":
+            raise ConversationUnavailable("held", reason="in_use")
+
+    levelling = Levelling(bring_level, first_wait=600, longest_wait=600)
+    levelling.start()
+    assert tried.acquire(timeout=60)
+    levelling.wake(at_once=ends == "failed")
+    let_go.set()
+    assert tried.acquire(timeout=10)
+    levelling.stop(60)
+    assert not levelling._thread.is_alive()
+
+
 def test_a_levelling_that_never_started_is_stopped_at_once():
     levelling = Levelling(lambda: None, first_wait=1, longest_wait=1)
     levelling.wake()
