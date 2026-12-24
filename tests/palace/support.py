@@ -7,9 +7,11 @@ import json
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from palace.outbound.sqlite import driver
+from palace.ports.db import Making, NewRun
 
 HOST_KEY = "a1" * 32
 AGENT_KEY = "b2" * 32
@@ -231,3 +233,10 @@ def record(memory, *texts, **shared):
     return [memory.record_message(**said(f"{text[:150]}#{place}", text,
                                          **shared))["message_id"]
             for place, text in enumerate(texts)]
+
+
+# When what a run makes is made in a test, and the run that makes it.
+MADE = datetime.fromisoformat("2026-12-07T20:00:00.000+08:00")
+MAKING = Making(MADE, "extract", None)
+RUN = NewRun("0" * 32, "user", MADE, 1, None, MADE, "claude_code", "a-model",
+             0, "0.5.0", 4)

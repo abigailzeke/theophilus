@@ -6,11 +6,17 @@ once its unit has ended. The core counts and names records and knows what a
 day is, and the adapter knows how records are stored, searched and
 encrypted."""
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Protocol
+from datetime import date, datetime
+from typing import NamedTuple, Protocol
 
 # Why the database could not be read or written, each in one word that a
 # host can act on.
@@ -137,6 +143,131 @@ class Instructions:
     source: int | None
 
 
+@dataclass(frozen=True)
+class Profile:
+    """What a version of the profile of an entity, which is a person, holds:
+    the name; the other names; the line that says who it is; and its three
+    parts, each prose, and empty while nothing is known. A name is one line
+    of 1 to 200 characters, and so is the line."""
+
+    name: str
+    other_names: tuple[str, ...]
+    line: str
+    facts: str = ""
+    state: str = ""
+    essence: str = ""
+
+
+@dataclass(frozen=True)
+class Entity:
+    """An entity, with the version of its profile that is the current one.
+    role is user or agent for the two parties, and None for anyone else."""
+
+    number: int
+    role: str | None
+    version: int
+    profile: Profile
+
+
+class Place(NamedTuple):
+    """Where an episode stands in the order of the log: by the number of its
+    first message, and then by its own."""
+
+    message: int
+    episode: int
+
+
+@dataclass(frozen=True)
+class Person:
+    """An entity, and the last episode that names it by the order of the log,
+    or None when none does."""
+
+    entity: Entity
+    last: Place | None
+
+
+@dataclass(frozen=True)
+class Mentioned:
+    """A name that episodes mention, as the last of them by the order of the
+    log has it, with that episode and its text."""
+
+    name: str
+    last: Place
+    text: str
+
+
+@dataclass(frozen=True)
+class NewRun:
+    """A run as it starts. task is its ID to the host, 32 hexadecimal digits.
+    requested_by is user, share, clock or full, and requested the time of the
+    request. It takes in the messages up to through, and none up to after,
+    where that is given. count is how often the step that it takes up has
+    ended the service or failed by a fault of the service's own, which a run
+    that finishes a failed one has from that one, and release the one of the
+    service that counted it. day_start_hour is the hour a day starts as the
+    run does. Every time is an aware one, as Making has it."""
+
+    task: str
+    requested_by: str
+    requested: datetime
+    through: int
+    after: int | None
+    started: datetime
+    provider: str
+    model: str
+    count: int
+    release: str
+    day_start_hour: int
+
+
+@dataclass(frozen=True)
+class DayStart:
+    """The hour a day starts, and what gave it: default, file or
+    variable."""
+
+    hour: int
+    set_by: str
+
+
+@dataclass(frozen=True)
+class NewEpisode:
+    """An episode to write, of the run of this number. kind is happened, said
+    or asked, and said_by user or agent. text is one line of 1 to 500
+    characters. told_from and told_to are the time it tells of, each as it was
+    told, as YYYY, YYYY-MM, YYYY-MM-DD or YYYY-MM-DDTHH:MM.
+
+    messages are the numbers of those it came from, at least one. entities
+    are those it names, by their numbers, and mentions the names of whatever
+    else it names, each a line as a profile's name is. Each has whether the
+    episode is about it, as at least one is, and there are at most twelve of
+    the two together, so that a result always holds an episode's row beside
+    the largest message."""
+
+    run: int
+    kind: str
+    lasting: bool
+    said_by: str
+    text: str
+    told_from: str | None
+    told_to: str | None
+    messages: tuple[int, ...]
+    entities: Mapping[int, bool]
+    mentions: Mapping[str, bool]
+
+
+@dataclass(frozen=True)
+class Episode(NewEpisode):
+    """An episode of the memory, with its number. time is that of its first
+    message, the first in the log, and day the one it was said on. messages
+    are in the order of the log, and names has the name that each of its
+    entities has now, by its number."""
+
+    number: int
+    time: datetime
+    day: date
+    names: Mapping[int, str]
+
+
 class Unit(Protocol):
     """One transaction."""
 
@@ -227,6 +358,97 @@ class Unit(Protocol):
                      ) -> Instructions | None:
         """That version of the instructions, or the current one. None when
         there is none."""
+        ...
+
+    def add_entity(self, role: str | None, profile: Profile,
+                   making: Making) -> int:
+        """Add an entity with the first version of its profile, and return
+        its number, which is above every other's. There is one of each
+        role."""
+        ...
+
+    def add_profile(self, entity: int, version: int, profile: Profile,
+                    making: Making) -> None:
+        """Write the next version of the profile of an entity, which is the
+        current one from then on. Its number is one more than the last."""
+        ...
+
+    def party(self, role: str) -> Entity | None:
+        """The entity of this role."""
+        ...
+
+    def entities(self) -> list[Entity]:
+        """Every entity, in the order of their numbers."""
+        ...
+
+    def people(self) -> list[Person]:
+        """Every entity, in the order of their numbers, each with the last
+        episode that names it."""
+        ...
+
+    def add_relationship(self, one: int, other: int, line: str,
+                         making: Making) -> int:
+        """Add the relationship of two entities, with the first version of
+        its profile, which holds this line and nothing else, and return its
+        number. The two have none yet."""
+        ...
+
+    def add_run(self, run: NewRun) -> int:
+        """Add a run, which is working from then on, and return its number.
+        No other is working."""
+        ...
+
+    def day_start(self) -> DayStart | None:
+        """The hour a day starts, as it was kept with the first episode, or
+        None while there is no episode."""
+        ...
+
+    def keep_day_start(self, start: DayStart) -> None:
+        """Keep the hour a day starts, for good. It is kept once, before the
+        first episode is added."""
+        ...
+
+    def add_episode(self, episode: NewEpisode, day: date,
+                    told: tuple[date, date] | None) -> int:
+        """Add an episode, said on this day, and return its number, which is
+        above every other's. told is the first day and the last of the time
+        that it tells of, or None when it tells of none. No two of its
+        mentions are of one name."""
+        ...
+
+    def newest_episode(self) -> int:
+        """The number of the newest episode, or 0 when there is none."""
+        ...
+
+    def episode(self, number: int) -> Episode | None:
+        """The episode of this number."""
+        ...
+
+    def episodes(self, *, newest: int, most: int, after: int | None = None,
+                 about: Sequence[Collection[int]] = (),
+                 first: date | None = None, last: date | None = None,
+                 kind: str | None = None, lasting: bool | None = None
+                 ) -> list[Episode]:
+        """At most `most` episodes of those numbered up to newest, the last
+        in the order of the log first, and only those that come after the one
+        of the number after in that.
+
+        about has, for each of those that an episode is to name, the numbers
+        of the entities any one of which will do. first and last bound an
+        episode's days, both included: it is one of them when the day it was
+        said on is, or a day of the time it tells of."""
+        ...
+
+    def search_episodes(self, words: Sequence[str], *, newest: int,
+                        skip: int, most: int, first: date | None = None,
+                        last: date | None = None) -> list[Episode]:
+        """The episodes whose text or whose mentions hold any of the words,
+        as search_messages has it, of the days that episodes has. No word is
+        found that begins in one name and ends in the next."""
+        ...
+
+    def mentioned(self) -> list[Mentioned]:
+        """Every name that episodes mention, each once."""
         ...
 
 

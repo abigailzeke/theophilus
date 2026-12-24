@@ -17,11 +17,12 @@ import json
 import os
 import sys
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import asdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from palace.outbound.sqlite import characters, driver, schema, search
 from palace.outbound.sqlite.turns import Turns
@@ -33,18 +34,28 @@ from palace.ports.db import (
     STOPPING,
     Attachment,
     Database,
+    DayStart,
     Edit,
+    Entity,
+    Episode,
     Gone,
     Instructions,
     Making,
+    Mentioned,
     Message,
     Moment,
+    NewEpisode,
     NewMessage,
     NewMoment,
+    NewRun,
     OutOfTime,
+    Person,
+    Place,
+    Profile,
     StorageUnavailable,
     Unit,
 )
+from palace.ports.names import alike, in_turn
 from palace.whole_file import replaced_whole
 
 _OPENING = (OPENING, "it is still being opened")
@@ -57,8 +68,23 @@ _COLUMNS = ("messages.id, messages.key, messages.time, messages.utc_offset, "
 _MOMENT = "what, note, kept_at, kept_offset, last_message, moment, version"
 _CURRENT_MOMENT = "what, note, time, utc_offset, last_message, id, version"
 
+_ENTITY = ("entity_profiles.id, role, version, name, other_names, line, facts, "
+           "state, essence")
+
 # What a record's own clock showed, in the form _local gives.
 _LOCAL = "strftime('%Y-%m-%dT%H:%M:%f', time, utc_offset || ' minutes')"
+
+# What bounds a search: the time that a record's own clock showed, or the days
+# of an episode, the one it was said on and those of the time it tells of.
+_BY_ITS_CLOCK = f"""(:since IS NULL OR {_LOCAL} >= :since)
+                AND (:before IS NULL OR {_LOCAL} < :before)"""
+_BY_ITS_DAYS = """((:first IS NULL OR day >= :first)
+                    AND (:last IS NULL OR day <= :last)
+                OR (:first IS NULL OR told_last_day >= :first)
+                    AND (:last IS NULL OR told_first_day <= :last))"""
+
+# Where an episode stands in the order of the log, the last of them first.
+_LAST_FIRST = "first_message DESC, episodes.id DESC"
 
 
 class SqliteDatabase(Database):
@@ -216,7 +242,8 @@ class SqliteUnit(Unit):
             "INSERT INTO messages (key, time, utc_offset, sender, name, "
             "text, attachments) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (message.key, *_columns(message.time), message.sender,
-             message.name, message.text, _listed(message.attachments))
+             message.name, message.text,
+             _json([asdict(each) for each in message.attachments]))
         ).fetchall()[0][0]
 
     def message_of_key(self, key: str) -> Message | None:
@@ -234,7 +261,8 @@ class SqliteUnit(Unit):
                         since: datetime | None = None,
                         before: datetime | None = None) -> list[Message]:
         return [self._message("id = ?", number) for number in self._found(
-            "messages", words, newest, skip, most, since, before)]
+            "messages", words, newest, skip, most, _BY_ITS_CLOCK,
+            since=_local(since), before=_local(before))]
 
     def newest_moment(self) -> int:
         return self._execute(
@@ -245,7 +273,8 @@ class SqliteUnit(Unit):
                        since: datetime | None = None,
                        before: datetime | None = None) -> list[Moment]:
         return [self.moment(number) for number in self._found(
-            "moments", words, newest, skip, most, since, before)]
+            "moments", words, newest, skip, most, _BY_ITS_CLOCK,
+            since=_local(since), before=_local(before))]
 
     def add_moment(self, number: int, version: int, moment: NewMoment,
                    making: Making) -> None:
@@ -298,7 +327,7 @@ class SqliteUnit(Unit):
             "made_offset, made_by, made_from, text, edits) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (version, *_columns(making.time), making.by, making.source, text,
-             _listed(edits)))
+             _json([asdict(each) for each in edits])))
 
     def instructions(self, version: int | None = None
                      ) -> Instructions | None:
@@ -313,21 +342,189 @@ class SqliteUnit(Unit):
         return Instructions(number, text, tuple(
             Edit(**each) for each in json.loads(edits)), source)
 
+    def add_entity(self, role: str | None, profile: Profile,
+                   making: Making) -> int:
+        [[number]] = self._execute(
+            "INSERT INTO entities (role) VALUES (?) RETURNING id",
+            (role,)).fetchall()
+        self.add_profile(number, 1, profile, making)
+        return number
+
+    def add_profile(self, entity: int, version: int, profile: Profile,
+                    making: Making) -> None:
+        self._execute(
+            "INSERT INTO entity_profile_versions (entity, version, made_at, "
+            "made_offset, made_by, made_from, name, other_names, line, "
+            "facts, state, essence) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (entity, version, *_columns(making.time), making.by,
+             making.source, profile.name, _json(profile.other_names),
+             profile.line, profile.facts, profile.state, profile.essence))
+
+    def party(self, role: str) -> Entity | None:
+        row = self._execute(f"SELECT {_ENTITY} FROM entity_profiles "
+                            f"WHERE role = ?", (role,)).fetchone()
+        return None if row is None else _entity(row)
+
+    def entities(self) -> list[Entity]:
+        return [_entity(row) for row in self._execute(
+            f"SELECT {_ENTITY} FROM entity_profiles ORDER BY id")]
+
+    def people(self) -> list[Person]:
+        return [Person(_entity(row), None if last is None else
+                       Place(message, last))
+                for *row, message, last in self._execute(
+                    f"""SELECT {_ENTITY}, first_message, episode
+            FROM entity_profiles LEFT JOIN (
+                SELECT entity, first_message, episode, row_number() OVER (
+                    PARTITION BY entity ORDER BY {_LAST_FIRST}) AS place
+                FROM episode_entities JOIN episodes ON episodes.id = episode)
+                ON entity = entity_profiles.id AND place = 1
+            ORDER BY entity_profiles.id""")]
+
+    def add_relationship(self, one: int, other: int, line: str,
+                         making: Making) -> int:
+        [[number]] = self._execute(
+            "INSERT INTO relationships (first, second) VALUES (?, ?) "
+            "RETURNING id", sorted((one, other))).fetchall()
+        self._execute(
+            "INSERT INTO relationship_profile_versions (relationship, "
+            "version, made_at, made_offset, made_by, made_from, line, facts, "
+            "state, essence, for_each_other) "
+            "VALUES (?, 1, ?, ?, ?, ?, ?, '', '', '', '')",
+            (number, *_columns(making.time), making.by, making.source, line))
+        return number
+
+    def add_run(self, run: NewRun) -> int:
+        return self._execute(
+            "INSERT INTO runs (task, state, requested_by, requested_at, "
+            "requested_offset, through, after, started_at, started_offset, "
+            "provider, model, count, counted_by, day_start_hour) "
+            "VALUES (?, 'working', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "RETURNING id",
+            (run.task, run.requested_by, *_columns(run.requested),
+             run.through, run.after, *_columns(run.started), run.provider,
+             run.model, run.count, run.release, run.day_start_hour)
+        ).fetchall()[0][0]
+
+    def day_start(self) -> DayStart | None:
+        row = self._execute("SELECT hour, set_by FROM day_start").fetchone()
+        return None if row is None else DayStart(*row)
+
+    def keep_day_start(self, start: DayStart) -> None:
+        self._execute("INSERT INTO day_start (one, hour, set_by) "
+                      "VALUES (1, ?, ?)", (start.hour, start.set_by))
+
+    def add_episode(self, episode: NewEpisode, day: date,
+                    told: tuple[date, date] | None) -> int:
+        number = self.newest_episode() + 1
+        for message in episode.messages:
+            self._execute("INSERT INTO episode_messages (episode, message) "
+                          "VALUES (?, ?)", (number, message))
+        for entity, subject in episode.entities.items():
+            self._execute("INSERT INTO episode_entities (episode, entity, "
+                          "subject) VALUES (?, ?, ?)",
+                          (number, entity, subject))
+        for place, (name, subject) in enumerate(episode.mentions.items(), 1):
+            self._execute("INSERT INTO episode_mentions (episode, place, "
+                          "name, alike, subject) VALUES (?, ?, ?, ?, ?)",
+                          (number, place, name, alike(name), subject))
+        first, last = told or (None, None)
+        self._execute(
+            "INSERT INTO episodes (id, run, first_message, day, kind, "
+            "lasting, said_by, text, told_from, told_to, told_first_day, "
+            "told_last_day) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (number, episode.run, min(episode.messages, default=None),
+             _day(day), episode.kind, episode.lasting, episode.said_by,
+             episode.text, episode.told_from, episode.told_to, _day(first),
+             _day(last)))
+        return number
+
+    def newest_episode(self) -> int:
+        return self._execute(
+            "SELECT coalesce(max(id), 0) FROM episodes").fetchone()[0]
+
+    def episode(self, number: int) -> Episode | None:
+        row = self._execute(
+            "SELECT run, kind, lasting, said_by, episodes.text, told_from, "
+            "told_to, time, utc_offset, day FROM episodes "
+            "JOIN messages ON messages.id = first_message "
+            "WHERE episodes.id = ?", (number,)).fetchone()
+        if row is None:
+            return None
+        run, kind, lasting, said_by, text, told_from, told_to, *when = row
+        time, offset, day = when
+        entities = self._execute(
+            "SELECT entity, subject, name FROM episode_entities "
+            "JOIN entity_profiles ON entity_profiles.id = entity "
+            "WHERE episode = ? ORDER BY entity", (number,)).fetchall()
+        return Episode(
+            run, kind, bool(lasting), said_by, text, told_from, told_to,
+            tuple(message for message, in self._execute(
+                "SELECT message FROM episode_messages WHERE episode = ? "
+                "ORDER BY message", (number,))),
+            {entity: bool(subject) for entity, subject, _ in entities},
+            {name: bool(subject) for name, subject in self._execute(
+                "SELECT name, subject FROM episode_mentions "
+                "WHERE episode = ? ORDER BY place", (number,))},
+            number, _time(time, offset), date.fromisoformat(day),
+            {entity: name for entity, _, name in entities})
+
+    def episodes(self, *, newest: int, most: int, after: int | None = None,
+                 about: Sequence[Collection[int]] = (),
+                 first: date | None = None, last: date | None = None,
+                 kind: str | None = None, lasting: bool | None = None
+                 ) -> list[Episode]:
+        # The numbers are written into the statement, since each of about may
+        # have as many as there are people.
+        named = "".join(f"""
+                AND EXISTS (SELECT 1 FROM episode_entities
+                    WHERE episode = episodes.id
+                        AND entity IN ({", ".join(map(str, each))}))"""
+                        for each in about)
+        return [self.episode(number) for number, in self._execute(
+            f"""SELECT id FROM episodes
+            WHERE id <= :newest AND (:after IS NULL OR (first_message, id) <
+                    (SELECT first_message, id FROM episodes
+                        WHERE id = :after))
+                AND (:kind IS NULL OR kind = :kind)
+                AND (:lasting IS NULL OR lasting = :lasting)
+                AND {_BY_ITS_DAYS}{named}
+            ORDER BY {_LAST_FIRST} LIMIT :most""",
+            {"newest": newest, "after": after, "kind": kind,
+             "lasting": lasting, "first": _day(first), "last": _day(last),
+             "most": most}).fetchall()]
+
+    def search_episodes(self, words: Sequence[str], *, newest: int,
+                        skip: int, most: int, first: date | None = None,
+                        last: date | None = None) -> list[Episode]:
+        return [self.episode(number) for number in self._found(
+            "episodes", words, newest, skip, most, _BY_ITS_DAYS,
+            first=_day(first), last=_day(last))]
+
+    def mentioned(self) -> list[Mentioned]:
+        return [Mentioned(name, Place(message, episode), text)
+                for name, message, episode, text in self._execute(
+                    f"""SELECT name, first_message, id, text FROM (
+                SELECT name, first_message, id, text, row_number() OVER (
+                    PARTITION BY alike ORDER BY {_LAST_FIRST}) AS place
+                FROM episode_mentions JOIN episodes ON id = episode)
+            WHERE place = 1""")]
+
     def _found(self, table: str, words: Sequence[str], newest: int,
-               skip: int, most: int, since: datetime | None,
-               before: datetime | None) -> list[int]:
+               skip: int, most: int, within: str, **bounds: str | None
+               ) -> list[int]:
         """The numbers of the records of a table that a search finds, by
-        both of its indexes. What stands after the last place asked for in
-        an index stands after it in the ranking of the two."""
+        both of its indexes, of those that are within the bounds. What stands
+        after the last place asked for in an index stands after it in the
+        ranking of the two."""
         ranked = [[number for number, in self._execute(
             f"""SELECT id FROM {index} JOIN {table} ON id = {index}.rowid
-            WHERE {index} MATCH :words AND id <= :newest
-                AND (:since IS NULL OR {_LOCAL} >= :since)
-                AND (:before IS NULL OR {_LOCAL} < :before)
-            ORDER BY bm25({index}), id DESC LIMIT :last""",
+            WHERE {index} MATCH :words AND id <= :newest AND {within}
+            ORDER BY bm25({index}), id DESC LIMIT :places""",
             {"words": expression, "newest": newest,
-             "last": min(skip + most, sys.maxsize), "since": _local(since),
-             "before": _local(before)})] if expression else []
+             "places": min(skip + most, sys.maxsize), **bounds})]
+            if expression else []
             for index, expression in zip(
                 (f"{table}_text", f"{table}_characters"),
                 search.expressions(words), strict=True)]
@@ -351,6 +548,13 @@ def _read(row: tuple) -> Message:
         Attachment(**each) for each in json.loads(attachments)), number)
 
 
+def _entity(row: Sequence[Any]) -> Entity:
+    """An entity from its row, by the columns of _ENTITY."""
+    number, role, version, name, others, *rest = row
+    return Entity(number, role, version, Profile(
+        name, tuple(json.loads(others)), *rest))
+
+
 def _columns(moment: datetime) -> tuple[str, int]:
     """A time as two columns hold it: in UTC, in the one form that sorts as
     text, and the minutes that its own clock is ahead of UTC."""
@@ -365,16 +569,36 @@ def _time(held: str, offset: int) -> datetime:
         timezone(timedelta(minutes=offset)))
 
 
-def _listed(held: Sequence[Attachment] | Sequence[Edit]) -> str:
-    """What a column holds as a JSON list of objects, by their fields."""
-    return json.dumps([asdict(each) for each in held], ensure_ascii=False,
-                      separators=(",", ":"))
+def _json(held: Any) -> str:
+    """What a column holds as JSON."""
+    return json.dumps(held, ensure_ascii=False, separators=(",", ":"))
 
 
 def _local(moment: datetime | None) -> str | None:
     """A local time in the form _LOCAL has, which sorts as text."""
     return None if moment is None else \
         moment.isoformat(timespec="milliseconds")
+
+
+def _day(day: date | None) -> str | None:
+    """A day as a column holds it."""
+    return None if day is None else day.isoformat()
+
+
+class _FormerNames:
+    """The function former_names of the schema, over the names that a party's
+    messages came under, in the order of the log: the party's other names, as
+    a JSON list. Each is given as the bytes of its text, as by_character is
+    given one."""
+
+    def __init__(self) -> None:
+        self._names: list[str] = []
+
+    def step(self, name: bytes) -> None:
+        self._names.append(name.decode())
+
+    def finalize(self) -> str:
+        return _json(in_turn(self._names)[:-1])
 
 
 def _made(path: Path) -> None:
@@ -407,5 +631,7 @@ def _configure(connection: driver.Connection) -> None:
     connection.create_function(
         "by_character", 1, lambda text: characters.indexed(text.decode()),
         deterministic=True)
+    # And the step to version 3 this one.
+    connection.create_aggregate("former_names", 1, _FormerNames)
     # Nothing is sorted in a plain file on disk.
     connection.execute("PRAGMA temp_store = MEMORY")

@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import unicodedata
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,8 +24,8 @@ from palace.outbound.sqlite import (
     driver,
     schema,
 )
-from palace.ports.db import StorageUnavailable
-from support import MEMORY_KEY, said
+from palace.ports.db import DayStart, NewEpisode, StorageUnavailable
+from support import MEMORY_KEY, RUN, said
 
 # Version 1's statements, as they stood in the release that made them. They
 # are copied here, and not read from the code, so that nothing the code
@@ -147,29 +148,448 @@ VERSION_2 = (
         unicode TEXT NOT NULL
     ) STRICT""")
 
+# Version 3's, in the same way.
+VERSION_3 = (
+    """CREATE TABLE entities (
+        id INTEGER PRIMARY KEY,
+        role TEXT UNIQUE CHECK (role IN ('user', 'agent')),
+        first_version INTEGER NOT NULL AS (1),
+        FOREIGN KEY (id, first_version)
+            REFERENCES entity_profile_versions (entity, version)
+            DEFERRABLE INITIALLY DEFERRED
+    ) STRICT""",
+    """CREATE TRIGGER entities_not_deleted
+    BEFORE DELETE ON entities
+    BEGIN SELECT RAISE(ABORT, 'an entity is never deleted'); END""",
+    """CREATE TRIGGER entities_not_changed
+    BEFORE UPDATE ON entities
+    BEGIN SELECT RAISE(ABORT, 'an entity is never changed'); END""",
+    """CREATE TABLE entity_profile_versions (
+        entity INTEGER NOT NULL REFERENCES entities (id),
+        version INTEGER NOT NULL,
+        made_at TEXT NOT NULL CHECK (
+            strftime('%Y-%m-%dT%H:%M:%fZ', made_at) IS made_at),
+        made_offset INTEGER NOT NULL CHECK (
+            made_offset BETWEEN -1439 AND 1439),
+        made_by TEXT NOT NULL CHECK (made_by <> ''),
+        made_from INTEGER CHECK (made_from < version),
+        name TEXT NOT NULL CHECK (
+            name <> '' AND length(name) <= 200
+            AND name NOT GLOB '*[' || char(10) || '-' || char(13) ||
+                char(28) || '-' || char(30) || char(133, 8232, 8233) || ']*'),
+        other_names TEXT NOT NULL CHECK (
+            json_valid(other_names) AND json_type(other_names) = 'array'),
+        line TEXT NOT NULL CHECK (
+            line <> '' AND length(line) <= 200
+            AND line NOT GLOB '*[' || char(10) || '-' || char(13) ||
+                char(28) || '-' || char(30) || char(133, 8232, 8233) || ']*'
+            AND line NOT GLOB '*[' || char(1) || '-' || char(31) ||
+                char(127) || '-' || char(159) || ']*'
+            AND instr(line, char(0)) = 0),
+        facts TEXT NOT NULL,
+        state TEXT NOT NULL,
+        essence TEXT NOT NULL,
+        PRIMARY KEY (entity, version),
+        FOREIGN KEY (entity, made_from)
+            REFERENCES entity_profile_versions (entity, version),
+        CHECK ((made_from IS NULL) = (version = 1))
+    ) STRICT""",
+    """CREATE TRIGGER entity_profile_versions_not_deleted
+    BEFORE DELETE ON entity_profile_versions
+    BEGIN SELECT RAISE(ABORT, 'a version is never deleted'); END""",
+    """CREATE TRIGGER entity_profile_versions_not_changed
+    BEFORE UPDATE ON entity_profile_versions
+    BEGIN SELECT RAISE(ABORT, 'a version is never changed'); END""",
+    """CREATE TRIGGER entity_profile_versions_in_order
+    BEFORE INSERT ON entity_profile_versions
+    WHEN NEW.version IS NOT (
+        SELECT coalesce(max(version), 0) + 1 FROM entity_profile_versions
+        WHERE entity = NEW.entity)
+    BEGIN SELECT RAISE(ABORT, 'a version is one more than the last'); END""",
+    """CREATE TRIGGER entity_profile_versions_names
+    BEFORE INSERT ON entity_profile_versions BEGIN
+        SELECT RAISE(ABORT, 'a name is one line of 1 to 200 characters')
+            FROM json_each(NEW.other_names) WHERE type <> 'text'
+                OR NOT (
+            value <> '' AND length(value) <= 200
+            AND value NOT GLOB '*[' || char(10) || '-' || char(13) ||
+                char(28) || '-' || char(30) || char(133, 8232, 8233) || ']*');
+        SELECT RAISE(ABORT, 'a name holds no control character')
+            FROM (SELECT NEW.name AS value UNION ALL
+                SELECT value FROM json_each(NEW.other_names))
+            WHERE NOT (value NOT GLOB '*[' || char(1) || '-' || char(31) ||
+                char(127) || '-' || char(159) || ']*'
+            AND instr(value, char(0)) = 0) AND NOT EXISTS (
+                SELECT 1 FROM entities
+                WHERE id = NEW.entity AND role IS NOT NULL);
+    END""",
+    """CREATE VIEW entity_profiles AS
+    SELECT id, role, version, name, other_names, line, facts, state, essence
+    FROM entities JOIN entity_profile_versions ON entity = id
+    WHERE version = (SELECT max(version) FROM entity_profile_versions
+        WHERE entity = id)""",
+    """CREATE TABLE relationships (
+        id INTEGER PRIMARY KEY,
+        first INTEGER NOT NULL REFERENCES entities (id),
+        second INTEGER NOT NULL REFERENCES entities (id),
+        first_version INTEGER NOT NULL AS (1),
+        UNIQUE (first, second),
+        CHECK (first < second),
+        FOREIGN KEY (id, first_version)
+            REFERENCES relationship_profile_versions (relationship, version)
+            DEFERRABLE INITIALLY DEFERRED
+    ) STRICT""",
+    """CREATE TRIGGER relationships_not_deleted
+    BEFORE DELETE ON relationships
+    BEGIN SELECT RAISE(ABORT, 'a relationship is never deleted'); END""",
+    """CREATE TRIGGER relationships_not_changed
+    BEFORE UPDATE ON relationships
+    BEGIN SELECT RAISE(ABORT, 'a relationship is never changed'); END""",
+    """CREATE TABLE relationship_profile_versions (
+        relationship INTEGER NOT NULL REFERENCES relationships (id),
+        version INTEGER NOT NULL,
+        made_at TEXT NOT NULL CHECK (
+            strftime('%Y-%m-%dT%H:%M:%fZ', made_at) IS made_at),
+        made_offset INTEGER NOT NULL CHECK (
+            made_offset BETWEEN -1439 AND 1439),
+        made_by TEXT NOT NULL CHECK (made_by <> ''),
+        made_from INTEGER CHECK (made_from < version),
+        line TEXT NOT NULL CHECK (
+            line <> '' AND length(line) <= 200
+            AND line NOT GLOB '*[' || char(10) || '-' || char(13) ||
+                char(28) || '-' || char(30) || char(133, 8232, 8233) || ']*'
+            AND line NOT GLOB '*[' || char(1) || '-' || char(31) ||
+                char(127) || '-' || char(159) || ']*'
+            AND instr(line, char(0)) = 0),
+        facts TEXT NOT NULL,
+        state TEXT NOT NULL,
+        essence TEXT NOT NULL,
+        for_each_other TEXT NOT NULL,
+        PRIMARY KEY (relationship, version),
+        FOREIGN KEY (relationship, made_from)
+            REFERENCES relationship_profile_versions (relationship, version),
+        CHECK ((made_from IS NULL) = (version = 1))
+    ) STRICT""",
+    """CREATE TRIGGER relationship_profile_versions_not_deleted
+    BEFORE DELETE ON relationship_profile_versions
+    BEGIN SELECT RAISE(ABORT, 'a version is never deleted'); END""",
+    """CREATE TRIGGER relationship_profile_versions_not_changed
+    BEFORE UPDATE ON relationship_profile_versions
+    BEGIN SELECT RAISE(ABORT, 'a version is never changed'); END""",
+    """CREATE TRIGGER relationship_profile_versions_in_order
+    BEFORE INSERT ON relationship_profile_versions
+    WHEN NEW.version IS NOT (
+        SELECT coalesce(max(version), 0) + 1 FROM relationship_profile_versions
+        WHERE relationship = NEW.relationship)
+    BEGIN SELECT RAISE(ABORT, 'a version is one more than the last'); END""",
+    """CREATE TABLE runs (
+        id INTEGER PRIMARY KEY,
+        task TEXT NOT NULL UNIQUE CHECK (
+            length(task) = 32 AND task NOT GLOB '*[^0-9a-f]*'),
+        state TEXT NOT NULL CHECK (
+            state IN ('working', 'completed', 'failed')),
+        requested_by TEXT NOT NULL CHECK (
+            requested_by IN ('user', 'share', 'clock', 'full')),
+        requested_at TEXT NOT NULL CHECK (
+            strftime('%Y-%m-%dT%H:%M:%fZ', requested_at) IS requested_at),
+        requested_offset INTEGER NOT NULL CHECK (
+            requested_offset BETWEEN -1439 AND 1439),
+        through INTEGER NOT NULL REFERENCES messages (id),
+        after INTEGER REFERENCES messages (id) CHECK (after <= through),
+        started_at TEXT NOT NULL CHECK (
+            strftime('%Y-%m-%dT%H:%M:%fZ', started_at) IS started_at),
+        started_offset INTEGER NOT NULL CHECK (
+            started_offset BETWEEN -1439 AND 1439),
+        ended_at TEXT CHECK (
+            strftime('%Y-%m-%dT%H:%M:%fZ', ended_at) IS ended_at),
+        ended_offset INTEGER CHECK (
+            ended_offset BETWEEN -1439 AND 1439),
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT NOT NULL CHECK (model <> ''),
+        last_model TEXT CHECK (last_model <> ''),
+        usage TEXT CHECK (
+            json_valid(usage) AND json_type(usage) = 'object'),
+        function TEXT CHECK (function <> ''),
+        count INTEGER NOT NULL CHECK (count >= 0),
+        counted_by TEXT NOT NULL CHECK (counted_by <> ''),
+        failure TEXT CHECK (failure IN (
+            'provider_unavailable', 'model_unavailable', 'provider_limited',
+            'output_refused', 'settings_unreadable', 'storage_failed',
+            'service_fault')),
+        failure_message TEXT CHECK (failure_message <> ''),
+        failure_until TEXT CHECK (
+            strftime('%Y-%m-%dT%H:%M:%fZ', failure_until) IS failure_until),
+        failure_until_offset INTEGER CHECK (
+            failure_until_offset BETWEEN -1439 AND 1439),
+        day_start_hour INTEGER NOT NULL CHECK (
+            day_start_hour BETWEEN 0 AND 23),
+        CHECK ((state = 'working') = (ended_at IS NULL)),
+        CHECK ((ended_at IS NULL) = (ended_offset IS NULL)),
+        CHECK ((state = 'failed') = (failure IS NOT NULL)),
+        CHECK ((failure IS NULL) = (failure_message IS NULL)),
+        CHECK (failure IS NOT NULL OR failure_until IS NULL),
+        CHECK ((failure_until IS NULL) = (failure_until_offset IS NULL))
+    ) STRICT""",
+    """CREATE UNIQUE INDEX runs_one_working ON runs (state)
+    WHERE state = 'working'""",
+    """CREATE TRIGGER runs_not_deleted BEFORE DELETE ON runs
+    BEGIN SELECT RAISE(ABORT, 'a run is never deleted'); END""",
+    """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
+        id, task, state, requested_by, requested_at, requested_offset,
+        through, after, started_at, started_offset, ended_at, ended_offset,
+        provider, model, last_model, usage, function, failure,
+        failure_message, failure_until, failure_until_offset, day_start_hour
+    ON runs WHEN OLD.state <> 'working'
+    BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
+    """CREATE TRIGGER runs_count_cleared BEFORE UPDATE OF count, counted_by
+    ON runs WHEN OLD.state = 'completed'
+        OR OLD.state = 'failed' AND NEW.count <> 0
+    BEGIN SELECT RAISE(ABORT, 'the count of a failed run is only cleared');
+    END""",
+    """CREATE TABLE steps (
+        id INTEGER PRIMARY KEY,
+        run INTEGER NOT NULL REFERENCES runs (id),
+        function TEXT NOT NULL CHECK (function <> ''),
+        first_message INTEGER REFERENCES messages (id),
+        last_message INTEGER REFERENCES messages (id),
+        part INTEGER CHECK (part > 0),
+        answer TEXT NOT NULL CHECK (json_valid(answer)),
+        CHECK ((first_message IS NULL) = (last_message IS NULL)),
+        CHECK (first_message <= last_message),
+        CHECK (part IS NULL OR first_message IS NOT NULL
+            AND first_message = last_message)
+    ) STRICT""",
+    """CREATE INDEX steps_of_a_run ON steps (run)""",
+    """CREATE TRIGGER steps_not_deleted
+    BEFORE DELETE ON steps
+    BEGIN SELECT RAISE(ABORT, 'a step is never deleted'); END""",
+    """CREATE TRIGGER steps_not_changed
+    BEFORE UPDATE ON steps
+    BEGIN SELECT RAISE(ABORT, 'a step is never changed'); END""",
+    """CREATE TABLE set_aside (
+        message INTEGER NOT NULL REFERENCES messages (id),
+        part INTEGER CHECK (part > 0),
+        run INTEGER NOT NULL REFERENCES runs (id),
+        tries INTEGER NOT NULL CHECK (tries > 0),
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT NOT NULL CHECK (model <> '')
+    ) STRICT""",
+    """CREATE UNIQUE INDEX set_aside_once
+    ON set_aside (message, ifnull(part, 0))""",
+    """CREATE TABLE day_start (
+        one INTEGER PRIMARY KEY CHECK (one = 1),
+        hour INTEGER NOT NULL CHECK (
+            hour BETWEEN 0 AND 23),
+        set_by TEXT NOT NULL CHECK (set_by IN ('default', 'file', 'variable'))
+    ) STRICT""",
+    """CREATE TRIGGER day_start_not_deleted
+    BEFORE DELETE ON day_start
+    BEGIN SELECT RAISE(ABORT, 'the hour kept is never deleted'); END""",
+    """CREATE TRIGGER day_start_not_changed
+    BEFORE UPDATE ON day_start
+    BEGIN SELECT RAISE(ABORT, 'the hour kept is never changed'); END""",
+    """CREATE TABLE episodes (
+        id INTEGER PRIMARY KEY,
+        run INTEGER NOT NULL REFERENCES runs (id),
+        first_message INTEGER NOT NULL REFERENCES messages (id),
+        day TEXT NOT NULL CHECK (date(day) IS day),
+        kind TEXT NOT NULL CHECK (kind IN ('happened', 'said', 'asked')),
+        lasting INTEGER NOT NULL CHECK (lasting IN (0, 1)),
+        said_by TEXT NOT NULL CHECK (said_by IN ('user', 'agent')),
+        text TEXT NOT NULL CHECK (
+            text <> '' AND length(text) <= 500
+            AND text NOT GLOB '*[' || char(10) || '-' || char(13) ||
+                char(28) || '-' || char(30) || char(133, 8232, 8233) || ']*'
+            AND text NOT GLOB '*[' || char(1) || '-' || char(31) ||
+                char(127) || '-' || char(159) || ']*'
+            AND instr(text, char(0)) = 0),
+        other_phrasings TEXT NOT NULL DEFAULT '[]' CHECK (
+            other_phrasings = '[]'),
+        told_from TEXT CHECK (
+            length(told_from) IN (4, 7, 10, 16) AND told_from >= '0001'
+            AND strftime('%Y-%m-%dT%H:%M',
+            told_from || substr('0001-01-01T00:00', length(told_from) + 1)) IS
+            told_from || substr('0001-01-01T00:00', length(told_from) + 1)),
+        told_to TEXT CHECK (
+            length(told_to) IN (4, 7, 10, 16) AND told_to >= '0001'
+            AND strftime('%Y-%m-%dT%H:%M',
+            told_to || substr('0001-01-01T00:00', length(told_to) + 1)) IS
+            told_to || substr('0001-01-01T00:00', length(told_to) + 1)),
+        told_first_day TEXT CHECK (date(told_first_day) IS told_first_day),
+        told_last_day TEXT CHECK (date(told_last_day) IS told_last_day),
+        CHECK ((told_first_day IS NULL)
+            = (told_from IS NULL AND told_to IS NULL)),
+        CHECK ((told_first_day IS NULL) = (told_last_day IS NULL)),
+        CHECK (told_first_day <= told_last_day)
+    ) STRICT""",
+    """CREATE INDEX episodes_in_the_log ON episodes (first_message, id)""",
+    """CREATE TRIGGER episodes_not_deleted
+    BEFORE DELETE ON episodes
+    BEGIN SELECT RAISE(ABORT, 'an episode is never deleted'); END""",
+    """CREATE TRIGGER episodes_not_changed
+    BEFORE UPDATE ON episodes
+    BEGIN SELECT RAISE(ABORT, 'an episode is never changed'); END""",
+    """CREATE TABLE episode_messages (
+        episode INTEGER NOT NULL
+            REFERENCES episodes (id) DEFERRABLE INITIALLY DEFERRED,
+        message INTEGER NOT NULL REFERENCES messages (id),
+        PRIMARY KEY (episode, message)
+    ) STRICT, WITHOUT ROWID""",
+    """CREATE TABLE episode_entities (
+        episode INTEGER NOT NULL
+            REFERENCES episodes (id) DEFERRABLE INITIALLY DEFERRED,
+        entity INTEGER NOT NULL REFERENCES entities (id),
+        subject INTEGER NOT NULL CHECK (subject IN (0, 1)),
+        PRIMARY KEY (episode, entity)
+    ) STRICT, WITHOUT ROWID""",
+    """CREATE INDEX episode_entities_by_entity
+    ON episode_entities (entity, episode)""",
+    """CREATE TABLE episode_mentions (
+        episode INTEGER NOT NULL
+            REFERENCES episodes (id) DEFERRABLE INITIALLY DEFERRED,
+        place INTEGER NOT NULL CHECK (place > 0),
+        name TEXT NOT NULL CHECK (
+            name <> '' AND length(name) <= 200
+            AND name NOT GLOB '*[' || char(10) || '-' || char(13) ||
+                char(28) || '-' || char(30) || char(133, 8232, 8233) || ']*'
+            AND name NOT GLOB '*[' || char(1) || '-' || char(31) ||
+                char(127) || '-' || char(159) || ']*'
+            AND instr(name, char(0)) = 0),
+        alike TEXT NOT NULL CHECK (alike <> ''),
+        subject INTEGER NOT NULL CHECK (subject IN (0, 1)),
+        PRIMARY KEY (episode, place)
+    ) STRICT, WITHOUT ROWID""",
+    """CREATE UNIQUE INDEX episode_mentions_by_name
+    ON episode_mentions (alike, episode)""",
+    """CREATE TRIGGER episode_messages_not_deleted
+    BEFORE DELETE ON episode_messages
+    BEGIN SELECT RAISE(ABORT, 'an episode is never deleted'); END""",
+    """CREATE TRIGGER episode_messages_not_changed
+    BEFORE UPDATE ON episode_messages
+    BEGIN SELECT RAISE(ABORT, 'an episode is never changed'); END""",
+    """CREATE TRIGGER episode_messages_before_it
+    BEFORE INSERT ON episode_messages
+    WHEN EXISTS (SELECT 1 FROM episodes WHERE id = NEW.episode)
+    BEGIN SELECT RAISE(ABORT, 'an episode is written whole'); END""",
+    """CREATE TRIGGER episode_entities_not_deleted
+    BEFORE DELETE ON episode_entities
+    BEGIN SELECT RAISE(ABORT, 'an episode is never deleted'); END""",
+    """CREATE TRIGGER episode_entities_not_changed
+    BEFORE UPDATE ON episode_entities
+    BEGIN SELECT RAISE(ABORT, 'an episode is never changed'); END""",
+    """CREATE TRIGGER episode_entities_before_it
+    BEFORE INSERT ON episode_entities
+    WHEN EXISTS (SELECT 1 FROM episodes WHERE id = NEW.episode)
+    BEGIN SELECT RAISE(ABORT, 'an episode is written whole'); END""",
+    """CREATE TRIGGER episode_mentions_not_deleted
+    BEFORE DELETE ON episode_mentions
+    BEGIN SELECT RAISE(ABORT, 'an episode is never deleted'); END""",
+    """CREATE TRIGGER episode_mentions_not_changed
+    BEFORE UPDATE ON episode_mentions
+    BEGIN SELECT RAISE(ABORT, 'an episode is never changed'); END""",
+    """CREATE TRIGGER episode_mentions_before_it
+    BEFORE INSERT ON episode_mentions
+    WHEN EXISTS (SELECT 1 FROM episodes WHERE id = NEW.episode)
+    BEGIN SELECT RAISE(ABORT, 'an episode is written whole'); END""",
+    """CREATE TRIGGER episodes_whole BEFORE INSERT ON episodes BEGIN
+        SELECT RAISE(ABORT, 'an episode needs the hour a day starts')
+            WHERE NOT EXISTS (SELECT 1 FROM day_start);
+        SELECT RAISE(ABORT, 'an episode stands at the first of its messages')
+            WHERE NEW.first_message IS NOT (SELECT min(message)
+                FROM episode_messages WHERE episode = NEW.id);
+        SELECT RAISE(ABORT, 'an episode is about something it names')
+            WHERE NOT EXISTS (SELECT 1 FROM episode_entities
+                    WHERE episode = NEW.id AND subject)
+                AND NOT EXISTS (SELECT 1 FROM episode_mentions
+                    WHERE episode = NEW.id AND subject);
+        SELECT RAISE(ABORT, 'an episode names at most twelve')
+            WHERE (SELECT count(*) FROM episode_entities
+                    WHERE episode = NEW.id)
+                + (SELECT count(*) FROM episode_mentions
+                    WHERE episode = NEW.id) > 12;
+    END""",
+    """CREATE VIEW episode_texts AS
+    SELECT id, text, (
+        SELECT coalesce(group_concat(name, ' \ue000 '
+            ORDER BY place), '')
+        FROM episode_mentions WHERE episode = episodes.id) AS mentions
+    FROM episodes""",
+    """CREATE VIRTUAL TABLE episodes_text USING fts5 (
+        text, mentions, content = 'episode_texts', content_rowid = 'id',
+        tokenize = 'porter unicode61 remove_diacritics 2')""",
+    """CREATE VIRTUAL TABLE episodes_characters USING fts5 (
+        text, mentions, content = '', contentless_delete = 1,
+        tokenize = "porter unicode61 remove_diacritics 2 categories """
+    """'L* N* Co M*'")""",
+    """CREATE TRIGGER episodes_indexed AFTER INSERT ON episodes BEGIN
+        INSERT INTO episodes_text (rowid, text, mentions)
+            SELECT id, text, mentions FROM episode_texts WHERE id = NEW.id;
+        INSERT INTO episodes_characters (rowid, text, mentions)
+            SELECT id, by_character(CAST(text AS BLOB)),
+                by_character(CAST(mentions AS BLOB))
+            FROM episode_texts WHERE id = NEW.id;
+    END""",
+    """INSERT INTO entities (id, role)
+    SELECT row_number() OVER (ORDER BY min(id)), sender
+    FROM messages GROUP BY sender""",
+    """INSERT INTO entity_profile_versions (entity, version, made_at,
+        made_offset, made_by, name, other_names, line, facts, state, essence)
+    SELECT id, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), (
+            SELECT utc_offset FROM messages ORDER BY id DESC LIMIT 1),
+        'upgrade', (
+            SELECT name FROM messages WHERE sender = role
+            ORDER BY id DESC LIMIT 1), (
+            SELECT former_names(CAST(name AS BLOB) ORDER BY id)
+            FROM messages WHERE sender = role),
+        CASE role WHEN 'user' THEN 'The user.' ELSE 'The agent.' END,
+        '', '', ''
+    FROM entities""",
+    """INSERT INTO relationships (id, first, second)
+    SELECT 1, min(id), max(id) FROM entities HAVING count(*) = 2""",
+    """INSERT INTO relationship_profile_versions (relationship, version,
+        made_at, made_offset, made_by, line, facts, state, essence,
+        for_each_other)
+    SELECT relationships.id, 1, made_at, made_offset, made_by,
+        'The user and the agent.', '', '', '', ''
+    FROM relationships JOIN entity_profile_versions ON entity = first""")
+
 TEXTS = ("The harbour at noon", "She walked to the caf\xe9",
          "\u6628\u65e5\u306f\u6771\u4eac\u99c5\u3067\u4f1a\u3063\u305f")
+
+TOKYO = "\u6771\u4eac"
 
 COPY = "memory.before-upgrade.db"
 
 
-def make_first(folder, *texts):
-    """A memory of version 1 in a folder, that holds these messages."""
+def make_older(folder, version, *messages):
+    """A memory of an earlier version in a folder, that holds these messages,
+    each a sender, a name and a text. One that is only a text is the
+    user's."""
     connection = driver.connect(folder / "memory.db", MEMORY_KEY)
     (folder / "memory.db").chmod(0o600)
-    connection.execute("PRAGMA journal_mode = WAL").fetchall()
-    for statement in VERSION_1:
-        connection.execute(statement)
+    sqlite._configure(connection)
+    for step in (VERSION_1, VERSION_2)[:version]:
+        for statement in step:
+            connection.execute(statement)
+    if version > 1:
+        connection.execute("INSERT INTO characters_rules VALUES (1, ?, ?)",
+                           characters.RULES)
     connection.execute("PRAGMA application_id = 0x50414C43")
-    connection.execute("PRAGMA user_version = 1")
+    connection.execute(f"PRAGMA user_version = {version}")
     connection.execute("BEGIN")
     connection.executemany(
         "INSERT INTO messages (key, time, utc_offset, sender, name, text, "
-        "attachments) VALUES (?, '2026-12-07T10:15:00.000Z', 480, 'user', "
-        "'Ines', ?, '[]')", [(f"k{place}", text) for place, text in
-                             enumerate(texts, 1)])
+        "attachments) VALUES (?, '2026-12-07T10:15:00.000Z', 480, ?, ?, ?, "
+        "'[]')", [(f"k{place}", *(("user", "Ines", message) if
+                                  isinstance(message, str) else message))
+                  for place, message in enumerate(messages, 1)])
     connection.execute("COMMIT")
     connection.close()
+
+
+def make_first(folder, *texts):
+    """A memory of version 1 in a folder, that holds these messages."""
+    make_older(folder, 1, *texts)
 
 
 def _database(folder):
@@ -220,7 +640,7 @@ def _keeps_every_message(folder):
 
 def test_the_messages_of_an_older_memory_are_found_and_read_as_before(first):
     _keeps_every_message(first)
-    assert _version(first / "memory.db") == schema.VERSION == 2
+    assert _version(first / "memory.db") == schema.VERSION == 3
     assert _names(first) == [COPY, "memory.db"]
 
 
@@ -235,9 +655,10 @@ def test_the_whole_of_an_older_message_is_found_by_character(tmp_path):
 
 def test_the_statements_of_a_version_are_never_edited():
     """What a release has made of a file is not changed by an edit of what
-    made it. A change is a step of its own. Until version 2 is in a release,
-    its statements may change here and in the code together."""
-    assert schema.STEPS[:2] == (VERSION_1, VERSION_2)
+    made it. A change is a step of its own. Until version 3 is in a release,
+    its statements may change here and in the code together, and so may those
+    of version 2."""
+    assert schema.STEPS[:3] == (VERSION_1, VERSION_2, VERSION_3)
 
 
 @pytest.mark.parametrize("text, form", [
@@ -283,12 +704,13 @@ def test_what_by_character_makes_of_a_text_has_its_number(first, text, form):
 
 
 def test_an_older_memory_ends_with_the_schema_of_a_new_one(tmp_path):
+    """Whichever version it is of."""
     held = []
-    for name in ("old", "new"):
-        folder = tmp_path / name
+    for version in (0, 1, 2):
+        folder = tmp_path / str(version)
         folder.mkdir()
-        if name == "old":
-            make_first(folder, *TEXTS)
+        if version:
+            make_older(folder, version, *TEXTS)
         database = _opened(folder)
         held.append((
             set(database._connection.execute(
@@ -299,7 +721,7 @@ def test_an_older_memory_ends_with_the_schema_of_a_new_one(tmp_path):
               for each in ("application_id", "user_version",
                            "journal_mode"))))
         database.close()
-    assert held[0] == held[1] and len(held[0][0]) > 10
+    assert held[0] == held[1] == held[2] and len(held[0][0]) > 60
 
 
 def test_the_copy_is_the_memory_as_it_was_and_opens_with_its_key(first):
@@ -388,10 +810,26 @@ def _index(database):
         connection.execute(f"CREATE VIRTUAL TABLE temp.held USING fts5vocab "
                            f"(main, {table}, instance)")
         held[table] = connection.execute(
-            "SELECT doc, offset, term FROM temp.held ORDER BY doc, offset"
-            ).fetchall()
+            "SELECT doc, col, offset, term FROM temp.held "
+            "ORDER BY doc, col, offset").fetchall()
         connection.execute("DROP TABLE temp.held")
     return held
+
+
+def _told(database, text, *mentions):
+    """Write an episode of the first message, which is about these
+    mentions."""
+    with database.writing() as unit:
+        unit.add_episode(NewEpisode(
+            1, "said", False, "user", text, None, None, (1,), {},
+            dict.fromkeys(mentions, True)), date(2026, 12, 7), None)
+
+
+def _told_of(database, word):
+    """The numbers of the episodes that a search for a word finds."""
+    with database.reading(60, lambda: False) as unit:
+        return [each.number for each in unit.search_episodes(
+            [word], newest=9, skip=0, most=9)]
 
 
 def _made_by(folder, monkeypatch, rules):
@@ -413,6 +851,11 @@ def _made_by(folder, monkeypatch, rules):
         memory.keep_moment("A boat \u4eac", "Why")
         memory.keep_moment("\u6771\u4eac", "Why", "moment:1")
         memory.keep_moment("\u6771", "\u4eac")
+        with database.writing() as unit:
+            unit.add_run(RUN)
+            unit.keep_day_start(DayStart(4, "default"))
+        _told(database, TOKYO, "\u4eac", "a", TOKYO)
+        _told(database, "A boat", "\u6771", "\u4eac")
         held = _index(database)
         database.close()
     return held
@@ -439,9 +882,14 @@ def test_an_index_made_by_other_rules_is_made_anew(tmp_path, monkeypatch,
     memory = Memory(database, lambda: 4)
     assert {row["id"] for row in memory.search_text("\u6771\u4eac")["rows"]} \
         == {"message:3", "message:5", "moment:1"}
+    # Of the names too, of which none runs into the next.
+    assert _told_of(database, TOKYO) == [1]
+    assert _told_of(database, "\u4eac") == [1, 2]
     # What is written next is found too, and the next start changes nothing.
     memory.record_message(**said("next", "\u6771\u4eac"))
     assert len(memory.search_text("\u6771\u4eac")["rows"]) == 4
+    _told(database, "A boat", TOKYO)
+    assert sorted(_told_of(database, TOKYO)) == [1, 3]
     database.close()
     # No record was changed, and no copy is made.
     assert _names(folder) == ["memory.db"]
@@ -506,10 +954,10 @@ KILLED = {
             os._exit(9)
         SqliteDatabase._keep_copy = killed""",
     "in the upgrade": """
-        schema.STEPS = (schema.STEPS[0], (*schema.STEPS[1][:-1],
-                        "SELECT killed()", schema.STEPS[1][-1]))""",
+        schema.STEPS = (*schema.STEPS[:-1], (*schema.STEPS[-1][:-1],
+                        "SELECT killed()", schema.STEPS[-1][-1]))""",
     "at its end": """
-        schema.STEPS = (schema.STEPS[0], (*schema.STEPS[1],
+        schema.STEPS = (*schema.STEPS[:-1], (*schema.STEPS[-1],
                         "SELECT killed()"))"""}
 
 
