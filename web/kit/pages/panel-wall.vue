@@ -36,8 +36,8 @@ function take(wall: (typeof walls)[number], order: readonly string[]) {
   <div class="mx-auto flex max-w-[77rem] flex-col gap-10 px-4 py-8 max-[22rem]:px-2.5">
     <h2 class="text-xl font-semibold">panel, tiles on the wall</h2>
     <div v-for="wall in walls" :key="wall.count" :data-testid="`kit-tiles-${wall.count}`" :data-pressed="wall.pressed.join(' ')">
-      <Wall v-slot="{ id, held }" :things="wall.things" :rest="250" by-mouse @drop="(order) => take(wall, order)">
-        <PanelTile :data-panel="id" :data-rows="THINGS.get(id)!.down" :panel="PANELS.get(id)!" :now="NOW" :agent="AGENT" takes-replies :inert="held" @press="wall.pressed.push(id)" @reply="(number) => wall.pressed.push(`${id}-reply-${number}`)" />
+      <Wall v-slot="{ id, held, across }" :things="wall.things" :rest="250" by-mouse @drop="(order) => take(wall, order)">
+        <PanelTile :data-panel="id" :data-rows="THINGS.get(id)!.down" :panel="PANELS.get(id)!" :now="NOW" :agent="AGENT" :across="across" takes-replies :inert="held" @press="wall.pressed.push(id)" @reply="(number) => wall.pressed.push(`${id}-reply-${number}`)" />
       </Wall>
     </div>
   </div>

@@ -1,5 +1,5 @@
 // Where each thing of a wall stands (lib/place.ts): held over 60,000 walls
-// drawn at random from a seed, of two to six columns, to leave no hole, to
+// drawn at random from a seed, of one to six columns, to leave no hole, to
 // lay none over another, to lose nothing and to give them in the order they
 // are read in; that a thing that fits is never passed over; and the orders
 // that single presses make, each the order given with one thing moved.
@@ -33,7 +33,7 @@ describe('where things stand', () => {
     const next = numbers(11)
     const found = { walls: 0, things: 0, holes: 0, overlaps: 0, lost: 0, outside: 0, 'read out of order': 0 }
     for (let time = 0; time < 60000; time += 1) {
-      const columns = 2 + Math.floor(next() * 5)
+      const columns = 1 + Math.floor(next() * 6)
       const things = anyWall(next)
       const placed = place(things, columns)
       const { holes, overlaps } = cells(placed, columns)
@@ -80,7 +80,7 @@ describe('the orders that single presses make', () => {
     const next = numbers(7)
     const found = { asked: 0, 'the wrong way': 0, lost: 0, 'not first': 0, 'none though it is not first': 0, 'given though it is at the end': 0 }
     for (let time = 0; time < 4000; time += 1) {
-      const columns = 2 + Math.floor(next() * 5)
+      const columns = 1 + Math.floor(next() * 6)
       const things = anyWall(next)
       const sizes = new Map(things.map((thing) => [thing.id, thing]))
       const as = (order: readonly string[]) => drawn(order.map((id) => sizes.get(id)!), columns)

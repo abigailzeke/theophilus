@@ -9,8 +9,10 @@ import { useWall } from '@/lib/wall'
 
 // Things of different sizes on a grid with no hole between them, written in
 // the order they are read in, each drawn by the caller's slot, which is given
-// its ID and whether it is in the user's hand. A row grows with what stands
-// in it, so that larger text makes the wall taller and cuts nothing.
+// its ID, whether it is in the user's hand, and how many columns it stands
+// across, which is fewer than it asks for where the wall has no more. A row
+// grows with what stands in it, so that larger text makes the wall taller and
+// cuts nothing.
 //
 // One can be lifted and carried to another place (lib/drag.ts): by a finger
 // that rests on it for `rest` milliseconds, or by none where that is null;
@@ -50,7 +52,7 @@ const emit = defineEmits<{
   drop: [order: readonly string[]]
   'put-back': []
 }>()
-defineSlots<{ default: (props: { id: string, held: boolean }) => unknown }>()
+defineSlots<{ default: (props: { id: string, held: boolean, across: number }) => unknown }>()
 
 const list = useTemplateRef<HTMLElement>('list')
 const items = new Map<string, HTMLElement>()
@@ -144,7 +146,7 @@ onUpdated(() => {
           id === held && 'rounded-panel shadow-xl',
         ]"
       >
-        <slot :id="id" :held="id === held" />
+        <slot :id="id" :held="id === held" :across="across" />
       </div>
     </li>
   </ul>

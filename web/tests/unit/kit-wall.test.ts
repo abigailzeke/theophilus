@@ -127,6 +127,25 @@ describe('the wall', () => {
   })
 })
 
+describe('how many columns a thing stands across', () => {
+  it('is said to its caller: as many as it asks for, more where it is grown over a hole, and one of each on a wall of one', async () => {
+    vi.useRealTimers()
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ gridAutoRows: '', rowGap: '12px', columnGap: '12px', fontSize: '16px' } as CSSStyleDeclaration)
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+    const seen: string[][] = []
+    // Of two columns nothing fits beside b, which grows over the place there.
+    for (const wide of [358, 240]) {
+      width.mockReturnValue(wide)
+      const made = await mount(() => h(Wall, { things: [thing('a', 2), thing('b'), thing('c', 2)] }, { default: ({ id, across }: { id: string; across: number }) => `${id}, ${across}` }))
+      await nextTick()
+      seen.push([...made.root.querySelectorAll('[data-slot=wall-item]')].map((item) => item.textContent!))
+      made.unmount()
+    }
+    vi.restoreAllMocks()
+    expect(seen).toEqual([['a, 2', 'b, 2', 'c, 2'], ['a, 1', 'b, 1', 'c, 1']])
+  })
+})
+
 describe('a thing that is carried', () => {
   it('is marked as held, with the place it would take, and is neither once it is dropped', async () => {
     const seen = () => [words(), [...root.querySelectorAll('[data-slot=wall-place]')].map((place) => [place.parentElement!.textContent, place.getAttribute('aria-hidden')])]

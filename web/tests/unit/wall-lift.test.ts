@@ -14,8 +14,8 @@ import { anyWall, numbers } from './any-wall'
 import { mount } from './kit-mount'
 
 const [ROW, GAP] = [60, 12]
-// Two columns, and on up to the six there are at the most.
-const WIDTHS = [358, 600, 780, 980, 1232]
+// One column, and on up to the six there are at the most.
+const WIDTHS = [240, 358, 600, 780, 980, 1232]
 // Where the wall begins on the screen.
 const [LEFT, TOP] = [16, 70]
 
@@ -49,7 +49,7 @@ beforeEach(() => {
   Object.assign(Element.prototype, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn(), hasPointerCapture: () => true })
   // Less motion is asked for, so that no glide is worked out.
   vi.stubGlobal('matchMedia', () => ({ matches: true }))
-  vi.spyOn(window, 'getComputedStyle').mockReturnValue({ gridAutoRows: `minmax(${ROW}px, auto)`, rowGap: `${GAP}px`, columnGap: `${GAP}px`, overflowY: 'visible' } as CSSStyleDeclaration)
+  vi.spyOn(window, 'getComputedStyle').mockReturnValue({ gridAutoRows: `minmax(${ROW}px, auto)`, rowGap: `${GAP}px`, columnGap: `${GAP}px`, overflowY: 'visible', fontSize: '16px' } as CSSStyleDeclaration)
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
     return heights.get(idOf(this))!

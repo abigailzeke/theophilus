@@ -29,6 +29,10 @@
 // A panel with no more to say than that its tool is there, or than a line,
 // is half as high, unless it is tall: its mark, its title and that line.
 //
+// `across` is how many columns the tile stands across, where whoever stands
+// it has fewer than its size spans, as a wall of one column has where the
+// text is very large: a wide one is then drawn as a small one.
+//
 // The failure's mark, in its head, says one thing: that the last read of the
 // panel failed. Where it was read before, what it showed stays, on the ground
 // it has of its own accord, and the mark stands before its age; why is heard
@@ -43,13 +47,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import type { HeldPanel, PanelSize } from '../lib/dashboard'
 import type { Ground } from '../lib/glance'
-import { heightOf, usePanelGlance, type TileHeight } from '../lib/panel-glance'
+import { acrossOf, heightOf, usePanelGlance, type TileHeight } from '../lib/panel-glance'
 import { W } from '../lib/words'
 import DashboardBlock from './DashboardBlock.vue'
 import PanelMark from './PanelMark.vue'
 import TileLead from './TileLead.vue'
 
-const props = withDefaults(defineProps<{ panel: HeldPanel; now: Date; agent?: string; takesReplies?: boolean; quoted?: readonly number[]; told?: boolean }>(), { agent: '', quoted: () => [] })
+const props = withDefaults(defineProps<{ panel: HeldPanel; now: Date; agent?: string; takesReplies?: boolean; quoted?: readonly number[]; told?: boolean; across?: number }>(), { agent: '', quoted: () => [] })
 const emit = defineEmits<{ press: []; reply: [number: number] }>()
 
 const { glance, isFirstRead, name, short, status } = usePanelGlance(props)
@@ -67,8 +71,9 @@ const height = computed(() => heightOf(glance.value, props.panel.size))
 const isBrief = computed(() => height.value === 1)
 const rows = computed(() => (height.value === 'content' ? glance.value.rows : null))
 // One with no more to say than a brief one, made tall, is drawn as any
-// other's small one.
-const drawn = computed<PanelSize>(() => (glance.value.brief ? 'small' : props.panel.size))
+// other's small one, and so is one with fewer columns than its size spans.
+const isNarrow = computed(() => props.across !== undefined && props.across < acrossOf(props.panel.size))
+const drawn = computed<PanelSize>(() => (glance.value.brief || isNarrow.value ? 'small' : props.panel.size))
 // Whether a picture has the tile's right half, and its words the left.
 const isBeside = computed(() => drawn.value === 'wide' && rows.value === null && glance.value.lead.kind === 'item' && glance.value.lead.by === 'picture')
 

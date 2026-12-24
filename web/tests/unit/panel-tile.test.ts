@@ -26,7 +26,7 @@ afterEach(() => {
   made = null
 })
 
-async function tile(given: Parameters<typeof heldPanel>[0], size?: PanelSize, more: { agent?: string; takesReplies?: boolean; quoted?: number[]; told?: boolean } = {}) {
+async function tile(given: Parameters<typeof heldPanel>[0], size?: PanelSize, more: { agent?: string; takesReplies?: boolean; quoted?: number[]; told?: boolean; across?: number } = {}) {
   made?.unmount()
   const held = (one: Parameters<typeof heldPanel>[0]) => heldPanel({ ...(size ? { size } : {}), ...one })
   const panel = shallowRef<HeldPanel>(held(given))
@@ -112,6 +112,18 @@ describe('how high a tile stands', () => {
 describe('how many columns a tile spans', () => {
   it('is two where it is wide, and one where it is not', () => {
     expect(PANEL_SIZES.map((size) => [size, acrossOf(size)])).toEqual([['small', 1], ['wide', 2], ['tall', 1]])
+  })
+})
+
+describe('a tile with fewer columns than its size spans', () => {
+  it('is a wide one drawn as a small one, on a wall of one column, though it is still wide, and shows its rows as before', async () => {
+    const drawn = async (size: PanelSize, across?: number) => {
+      const { lead, part } = await tile(list('picture', MAP), size, { across })
+      return [part('panel-tile')!.dataset.size, lead()]
+    }
+    expect([await drawn('wide'), await drawn('wide', 2), await drawn('wide', 1), await drawn('small', 1)]).toEqual([['wide', ['map.png', 'Today 08:10']], ['wide', ['map.png', 'Today 08:10']], ['wide', ['map.png']], ['small', ['map.png']]])
+    const { part } = await tile({ rows: 2, ...list('time', ...EVENTS) }, 'wide', { across: 1 })
+    expect([part('tile-lead'), part('tile-rows')!.querySelectorAll('li').length]).toEqual([null, 2])
   })
 })
 
