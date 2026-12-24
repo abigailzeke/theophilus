@@ -23,8 +23,8 @@ the files of a page, and those found is asked about, are read, and only as
 far as their type needs: a PDF to its head, any other file whole. What a
 file's bytes are is then kept in the process, by its path, its size and when
 it was changed, so that one version of a file is read for it once, however
-often it is listed or served: for at most VERDICTS_KEPT files, the one asked
-for longest ago let go of first. Nothing else is kept, and nothing is read
+often it is listed or served, by whatever is given the same Outputs: for at
+most VERDICTS_KEPT files, the one asked for longest ago let go of first. Nothing else is kept, and nothing is read
 but through the port."""
 
 import hashlib

@@ -16,6 +16,7 @@ from fakes import FakeLog, FakeMemory, FakeNotices
 from test_tool_server import Server
 from test_tool_server_present import PHOTOS
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
+from theophilus.outputs import Outputs
 from theophilus.ports.log import WORD
 from theophilus.queue_tools import (
     ENTRIES,
@@ -72,9 +73,10 @@ class World:
         self.own = {OWN: True, SUBAGENTS: False}
         self.at = AT
         self.notices, self.log = FakeNotices(), FakeLog()
+        files = WorkspaceFiles(self.workspace)
         self.tools = QueueTools(
             self.queue, turn=lambda: self.turn, agents_own=self.own.get,
-            shown=lambda: self.shown, files=WorkspaceFiles(self.workspace),
+            shown=lambda: self.shown, files=files, outputs=Outputs(files),
             notices=self.notices, clock=lambda: self.at)
         self.served = Server(FakeMemory(), queue=self.tools, log=self.log)
 

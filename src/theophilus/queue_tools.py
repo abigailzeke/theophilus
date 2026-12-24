@@ -236,6 +236,8 @@ class QueueTools:
         for a subagent's, and None where it cannot be told, as for no ID.
     shown: returns whether the queue's panel is shown.
     files: the Files port, over the Workspace.
+    outputs: the files under OUTPUTS, which says of one whether the user can
+        open it.
     notices: the Notices port, which hears each change.
     clock: the time, an aware datetime."""
 
@@ -243,14 +245,14 @@ class QueueTools:
 
     def __init__(self, queue: WorkQueue, *, turn: Callable[[], str | None],
                  agents_own: Callable[[str | None], bool | None],
-                 shown: Callable[[], bool], files: Files, notices: Notices,
-                 clock: Callable[[], datetime]) -> None:
+                 shown: Callable[[], bool], files: Files, outputs: Outputs,
+                 notices: Notices, clock: Callable[[], datetime]) -> None:
         self._queue = queue
         self._turn = turn
         self._agents_own = agents_own
         self._shown = shown
         self._files = files
-        self._outputs = Outputs(files)
+        self._outputs = outputs
         self._notices = notices
         self._clock = clock
         self._tools: Mapping[

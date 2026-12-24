@@ -34,7 +34,9 @@ from test_log_whole_path import entries
 from test_present_whole_path import tool_call
 from test_recording_ports import members
 from test_wrap_up_whole_path import ModelRunner
+from theophilus import outputs
 from theophilus.composition import PERMISSION_TOOL
+from theophilus.file_types import found_in
 from theophilus.guardrails import Waiting
 from theophilus.ports.log import COMPONENTS, FIELDS
 from theophilus.quotes import Row
@@ -258,6 +260,29 @@ def test_a_question_about_a_picture_shows_it_while_it_is_there(world):
     assert left == {key: value for key, value in item.items()
                     if key not in ("media_type", "bytes", "picture",
                                    "changed")}
+
+
+def test_each_version_of_a_file_is_read_once_whoever_comes_to_it(
+        world, monkeypatch):
+    read = []
+    monkeypatch.setattr(outputs, "found_in", lambda name, *given: (
+        read.append(name), found_in(name, *given))[1])
+    path = world.places.workspace / MAP["file"]
+
+    def looks():
+        """The agent asks about it, and the user sees it in the dashboard,
+        in the Files view and opened."""
+        world.message(("queue_item", MAP))
+        assert "media_type" in world.asked()[0]
+        status, listed = request(world.theophilus, "GET", "/api/outputs")
+        assert (status, [each["name"] for each in listed["files"]]) == (
+            200, [path.name])
+        assert served(world, path.name) == (200, path.read_bytes())
+    looks()
+    assert read == [path.name]
+    path.write_text("# The map, made again")
+    looks()
+    assert read == [path.name] * 2
 
 
 # What the user answers, by a message that quotes it.

@@ -631,6 +631,9 @@ class ApiServer:
         Workspace and lists, opens and removes those under outputs/, or
         None, as for a server that keeps none. With None, the routes of
         both are 404, as an unknown route is.
+    outputs: the files under outputs/ as the App lists and opens them, one
+        with whatever else reads them, so that what a file is, is found once
+        for all. With None, one of its own over files, if it has any.
     record_attachment, attachment: the memory's, which record a file
         received before its message names it, and read one by its ID.
     clock: the time, an aware datetime, at which a file is received.
@@ -691,6 +694,7 @@ class ApiServer:
                  socket_timeout: float = SOCKET_TIMEOUT,
                  keep_alive: float = KEEP_ALIVE,
                  files: Files | None = None,
+                 outputs: Outputs | None = None,
                  record_attachment:
                  Callable[[Attachment], Attachment] | None = None,
                  attachment:
@@ -707,7 +711,8 @@ class ApiServer:
         self.features = features
         self.board = board if board is not None else FileBoard()
         self.files = files
-        self.outputs = None if files is None else Outputs(files)
+        self.outputs = outputs if outputs is not None or files is None \
+            else Outputs(files)
         self.record_attachment = record_attachment
         self.attachment = attachment
         self.clock = clock

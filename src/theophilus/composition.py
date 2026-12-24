@@ -93,8 +93,10 @@ What the parts share:
   table comes before the servers seen, so that the agent's tools of it are
   the table's, whatever a run lists. The own data is read through proxies
   of the dashboard's own, so the log has what it reads under "dashboard",
-  but for the context's two numbers: the API server holds them, and reads
-  the open session for them as it does for GET /api/messages.
+  but for two things: the context's two numbers, which the API server holds,
+  reading the open session for them as it does for GET /api/messages; and
+  the files under outputs/, which one Outputs reads for the dashboard, the
+  Files view and the queue's tools alike, under "theophilus".
   What fills a panel is bound to its sources here, each by its word in a
   definition, and no source is the provider's: no run is started for a
   panel.
@@ -561,13 +563,18 @@ class Theophilus:
 
         # A message's files, in the Workspace, behind a proxy for each
         # caller: the API server, which stores and serves them, the
-        # Scheduler, which forgets them, the Tool server, which presents
-        # the agent's, and the dashboard, which lists the newest under
-        # outputs/.
+        # Scheduler, which forgets them, and the Tool server, which presents
+        # the agent's.
         files = WorkspaceFiles(configuration.workspace)
         self._files_of = {caller: recorder.proxy(files, caller, "files")
                           for caller in ("api_server", "scheduler",
-                                         "tool_server", "dashboard")}
+                                         "tool_server", "theophilus")}
+        # The files under outputs/, one read model for whatever lists or
+        # opens them: the API server for the Files view, the dashboard and
+        # the queue's tools. So each version of a file is read once,
+        # whichever of the three comes to it first; and what is read for
+        # them is nobody's own in the log, but Theophilus's.
+        self.outputs = Outputs(self._files_of["theophilus"])
         # The file board: each file the agent presents, published by the
         # Tool server and watched by the stream of the reply it goes with.
         self.board = FileBoard()
@@ -695,7 +702,7 @@ class Theophilus:
             self._queue_of["tool_server"],
             turn=lambda: self.api.answering,
             agents_own=self.callers.agents_own, shown=queue_shown,
-            files=self._files_of["tool_server"],
+            files=self._files_of["tool_server"], outputs=self.outputs,
             notices=recorder.proxy(self.notices, "tool_server", "notices"),
             clock=clock)
         # What hears that a message quotes a thing of a panel, by the panel's
@@ -837,6 +844,7 @@ class Theophilus:
             address=self.configuration.address,
             port=self.configuration.port, hosts=self.configuration.hosts,
             notices=self.notices, files=self._files_of["api_server"],
+            outputs=self.outputs,
             record_attachment=api.record_attachment,
             attachment=api.attachment, clock=self._clock, board=self.board,
             features=_features_of(self._api_settings),
@@ -961,7 +969,6 @@ class Theophilus:
                 server["name"] for server in self.connections.servers()),
             servers_seen,
             lambda: tool_sources.built_in(TOOLS)))
-        outputs = Outputs(self._files_of["dashboard"])
         reads = SimpleNamespace(
             open_session=memory.open_session,
             read_messages=memory.read_messages,
@@ -978,7 +985,8 @@ class Theophilus:
             context=lambda: self.api.read_open_session().context,
             next_update=partial(next_update_at, reads),
             usage=self.usage_shown,
-            newest=outputs.newest, file_at=outputs.at, found=outputs.found)
+            newest=self.outputs.newest, file_at=self.outputs.at,
+            found=self.outputs.found)
         sources = {
             panel_definitions.OWN:
                 lambda definition, tool: data.read(definition.id),
