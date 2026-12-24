@@ -1,22 +1,24 @@
-"""The Secret store port's adapter for the Memory key's file.
+"""The Secret store port's adapter for the keys' files: the Memory key's,
+and the Conversation key's.
 
-The key is kept in a file of its own, on which no account but its owner
-holds any permission. The Memory key is 32 random bytes written as 64
-hexadecimal digits. The file holds those digits, alone or followed by
-one line feed, which is dropped.
+Each key is kept in a file of its own, on which no account but its owner
+holds any permission. A key is 32 random bytes written as 64 hexadecimal
+digits. The file holds those digits, alone or followed by one line feed,
+which is dropped.
 
-KeyFileSecretStore reads the key from the file at its path, afresh at
+KeyFileSecretStore reads each key from the file at its path, afresh at
 each read. It raises KeyFileRefused, a kind of the port's
-MemoryKeyUnavailable, for a file that is missing, cannot be read, is not
-a regular file, grants the group or others any permission, or does not
+MemoryKeyUnavailable, or ConversationKeyFileRefused, a kind of its
+ConversationKeyUnavailable, for a file that is missing, cannot be read, is
+not a regular file, grants the group or others any permission, or does not
 hold exactly a key. Its open never blocks, so a FIFO at the path is
 refused too.
 
-create_memory_key, beside the adapter and not on the port, is for
-installation. It writes a new key, the 64 digits alone, readable by its
-owner only. It raises KeyExists when the key's file exists or a memory
-database exists, since a key is never made for a memory that already has
-one.
+create_memory_key and create_conversation_key, beside the adapter and not
+on the port, are for installation. Each writes a new key, the 64 digits
+alone, readable by its owner only. Each raises KeyExists when the key's
+file exists or the database the key is for exists, since a key is never
+made for a database that already has one.
 
 No message or repr holds the key or any part of the file, and no frame
 of a refusal's traceback keeps the file's content among its locals. No
@@ -27,11 +29,17 @@ import os
 import re
 import secrets
 import stat
+from collections.abc import Callable
 from pathlib import Path
 
-from theophilus.ports.secret_store import MemoryKey, MemoryKeyUnavailable
+from theophilus.ports.secret_store import (
+    ConversationKey,
+    ConversationKeyUnavailable,
+    MemoryKey,
+    MemoryKeyUnavailable,
+)
 
-# The Memory key's random bytes, each written as two hexadecimal digits.
+# A key's random bytes, each written as two hexadecimal digits.
 KEY_BYTES = 32
 
 _DIGITS = 2 * KEY_BYTES
@@ -57,50 +65,75 @@ class KeyFileRefused(MemoryKeyUnavailable):
     message names the file and the rule, and holds nothing of the file."""
 
 
+class ConversationKeyFileRefused(ConversationKeyUnavailable):
+    """The Conversation key's file was refused, as KeyFileRefused is for
+    the Memory key's, with the port's reason."""
+
+
 class KeyExists(Exception):
-    """No new Memory key was made: the key's file exists, or a memory
-    database exists, which already has its key."""
+    """No new key was made: the key's file exists, or the database it is
+    for exists, which already has its key."""
 
 
 class KeyFileSecretStore:
-    """The Secret store port, with the Memory key in the file at path."""
+    """The Secret store port, with the Memory key in the file at path, and
+    the Conversation key in the file at conversation."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, conversation: Path | None = None) -> None:
         self.path = Path(path)
+        self.conversation = None if conversation is None else \
+            Path(conversation)
 
     def read_memory_key(self) -> MemoryKey:
-        try:
-            descriptor = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK)
-        except FileNotFoundError as error:
-            raise KeyFileRefused(
-                f"{self.path}: there is no Memory key's file") from error
-        except OSError as error:
-            raise KeyFileRefused(
-                f"{self.path}: the Memory key's file cannot be opened "
-                f"({error.strerror})") from error
-        try:
-            status = os.fstat(descriptor)
-            if not stat.S_ISREG(status.st_mode):
-                raise KeyFileRefused(
-                    f"{self.path}: the Memory key's file is not a regular "
-                    f"file")
-            if status.st_mode & _OPEN_TO_OTHERS:
-                raise KeyFileRefused(
-                    f"{self.path}: accounts other than its owner hold "
-                    f"permissions on the Memory key's file (mode "
-                    f"{stat.S_IMODE(status.st_mode):04o})")
-            key = _key_in(_read(descriptor, _READ))
-        except OSError as error:
-            raise KeyFileRefused(
-                f"{self.path}: the Memory key's file cannot be read "
-                f"({error.strerror})") from error
-        finally:
-            os.close(descriptor)
-        if key is None:
-            raise KeyFileRefused(
-                f"{self.path}: the file does not hold exactly a Memory key, "
-                f"64 hexadecimal digits, alone or followed by one line feed")
-        return MemoryKey(key)
+        return MemoryKey(_key_at(
+            self.path, "Memory key",
+            lambda message, reason: KeyFileRefused(message)))
+
+    def read_conversation_key(self) -> ConversationKey:
+        if self.conversation is None:
+            raise ConversationKeyFileRefused(
+                "no file is named for the Conversation key",
+                reason="key_missing")
+        return ConversationKey(_key_at(
+            self.conversation, "Conversation key",
+            lambda message, reason: ConversationKeyFileRefused(
+                message, reason=reason)))
+
+
+def _key_at(path: Path, what: str,
+            refused: Callable[[str, str], Exception]) -> str:
+    """Return the key the file at path holds, or raise what refused makes
+    of a message and a reason; what names the key in the message."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except FileNotFoundError as error:
+        raise refused(f"{path}: there is no {what}'s file",
+                      "key_missing") from error
+    except OSError as error:
+        raise refused(f"{path}: the {what}'s file cannot be opened "
+                      f"({error.strerror})", "key_refused") from error
+    try:
+        status = os.fstat(descriptor)
+        if not stat.S_ISREG(status.st_mode):
+            raise refused(f"{path}: the {what}'s file is not a regular file",
+                          "key_refused")
+        if status.st_mode & _OPEN_TO_OTHERS:
+            raise refused(
+                f"{path}: accounts other than its owner hold permissions on "
+                f"the {what}'s file (mode "
+                f"{stat.S_IMODE(status.st_mode):04o})", "key_refused")
+        key = _key_in(_read(descriptor, _READ))
+    except OSError as error:
+        raise refused(f"{path}: the {what}'s file cannot be read "
+                      f"({error.strerror})", "key_refused") from error
+    finally:
+        os.close(descriptor)
+    if key is None:
+        raise refused(
+            f"{path}: the file does not hold exactly a {what}, 64 "
+            f"hexadecimal digits, alone or followed by one line feed",
+            "key_refused")
+    return key
 
 
 def create_memory_key(path: Path, *, database: Path) -> None:
@@ -111,17 +144,30 @@ def create_memory_key(path: Path, *, database: Path) -> None:
     lowercase hexadecimal digits and nothing else. database is the path of
     the memory database the key is for. If a file is at path, or anything
     at database, raises KeyExists and writes nothing."""
+    _create(path, database, "Memory key", "memory database")
+
+
+def create_conversation_key(path: Path, *, database: Path) -> None:
+    """Write a new Conversation key to the file at path, as
+    create_memory_key does the Memory key; database is the path of the
+    conversation record the key is for."""
+    _create(path, database, "Conversation key", "conversation record")
+
+
+def _create(path: Path, database: Path, what: str, of: str) -> None:
+    """Write a new key to the file at path, for the database there; what
+    and of name the two in a refusal."""
     path, database = Path(path), Path(database)
     if os.path.lexists(database):
         raise KeyExists(
-            f"{database}: a memory database is there, which has its key "
-            f"already, so no new key is made")
+            f"{database}: a {of} is there, which has its key already, so no "
+            f"new key is made")
     try:
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
                              0o600)
     except FileExistsError as error:
         raise KeyExists(
-            f"{path}: a Memory key's file is there already") from error
+            f"{path}: a {what}'s file is there already") from error
     try:
         try:
             os.fchmod(descriptor, 0o600)

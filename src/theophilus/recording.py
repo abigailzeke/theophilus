@@ -65,6 +65,7 @@ from theophilus.file_types import FileRefused
 from theophilus.guardrails import Decided, Settled, Waiting
 from theophilus.http_guard import BodyRefused
 from theophilus.panel_blocks import NotFilled
+from theophilus.ports.conversation import Conversation
 from theophilus.ports.files import Files
 from theophilus.ports.log import (
     MARK_CLOSE,
@@ -413,6 +414,35 @@ MEMORY = Table(Memory, "memory", (
     "close": Member(),
 })
 
+
+def _failed_alone(call: Call) -> bool:
+    """For a call of no interest once it succeeds."""
+    return not _ok(call)
+
+
+# The conversation record, and what keeps it level with the memory. The
+# App's reads of it are described as the memory's of the same names. What
+# is written to it follows a call of the memory's that has an entry of its
+# own, so a write is recorded only when it fails, but for the fill. Catching
+# up is recorded when it did something: created for a record filled, and how
+# many messages it added.
+CONVERSATION = Table(Conversation, "conversation", (), {
+    **{name: MEMORY.members[name] for name in (
+        "read_messages", "open_session", "attachment", "consolidation_state",
+        "consolidation_begun", "consolidation_requested_by")},
+    "fill": Member(
+        "debug", lambda call: {"count": call.result} if _ok(call) else {}),
+    **{name: Member(recorded=_failed_alone) for name in (
+        "filled", "add_message", "holds", "count_at", "waiting",
+        "add_waiting", "forget_attachment", "unfinished", "save_update",
+        "shows_a_conversation", "close", "close_record")},
+    "catch_up": Member(
+        "info", lambda call: {"created": call.result.filled,
+                              "count": call.result.added},
+        recorded=lambda call: _ok(call) and call.result is not None and
+        (call.result.filled or call.result.added > 0)),
+})
+
 PROVIDER = Table(Provider, "provider", (Unavailable,), {
     "submit": Member(
         "info",
@@ -432,6 +462,7 @@ PROVIDER = Table(Provider, "provider", (Unavailable,), {
 
 SECRET_STORE = Table(SecretStore, "secret_store", (), {
     "read_memory_key": Member(),
+    "read_conversation_key": Member(),
 })
 
 
@@ -617,8 +648,8 @@ USAGE_STORE = Table(UsageStore, "usage_store", (UsageUnavailable,), {
 
 # Every table, by the part's name.
 TABLES: Mapping[str, Table] = {table.part: table for table in (
-    MEMORY, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO, DASHBOARD,
-    NOTICES, FILES, USAGE_STORE)}
+    MEMORY, CONVERSATION, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO,
+    DASHBOARD, NOTICES, FILES, USAGE_STORE)}
 
 # What last_reply reads: the entry a reply's provider call leaves, under the
 # part that made the reply, with the context bar's two numbers in its
@@ -1064,6 +1095,16 @@ class Recorder:
                         fields={"ran": bool(ran)}, held=held)
             return ran
         return _mark(recorded_memory_task)
+
+    def conversation_lost(self, error: Exception) -> None:
+        """Record that the conversation record is shown no more, until the
+        next start, and why, by the error's reason, its class and where it
+        happened."""
+        self.record("theophilus", "conversation_unavailable", "error",
+                    outcome=_class(error), stamp="context",
+                    fields={"reason": _word(getattr(error, "reason", None)),
+                            "error": _class(error),
+                            "trace": trace_of(error)})
 
     def passing(self, function: Callable[..., Any]) -> Callable[..., Any]:
         """Mark function as recorded: it records nothing of its own and

@@ -1,18 +1,26 @@
-"""The conversation read back: a read model over the Memory port.
+"""The conversation read back: a read model over the Conversation port's
+reads, which the Memory port has too.
 
 It builds a page of earlier messages, where each session on it stands in
 the memory, and how the memory's latest update stands; and an attachment as
 the App reads a file, file_shown. Each read is given
-an object with the Memory port's reads, and returns plain data in the
+an object with those reads, and returns plain data in the
 shape the App reads. The API server's handlers document the wire
 shapes."""
 
+import contextlib
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from typing import Any, Protocol
 
 from theophilus.file_types import file_object
-from theophilus.ports.memory import Attachment, FailedConsolidation, Message
+from theophilus.ports.memory import (
+    Attachment,
+    FailedConsolidation,
+    MemoryUnavailable,
+    Message,
+)
+from theophilus.ports.secret_store import MemoryKeyUnavailable
 
 # How many of the newest messages are read for the open session's: the
 # most the memory returns at once.
@@ -34,9 +42,10 @@ UPDATES_READ = 50
 
 
 class Reads(Protocol):
-    """What the read model reads: the Memory port's operations of these
-    names, and next_day_start, which returns the next start of a day after
-    now for the hour a day starts."""
+    """What the read model reads: the Conversation port's reads; the Memory
+    port's failed_consolidations and day_start_hour; and next_day_start,
+    which returns the next start of a day after now for the hour a day
+    starts."""
 
     open_session: Callable[[], str | None]
     read_messages: Callable[..., tuple[Message, ...]]
@@ -136,7 +145,8 @@ def _sessions(reads: Reads,
     That is its consolidation state, as the memory gives it, or None
     before its wrap-up has begun. Once the wrap-up has begun, also when it
     was wrapped up, as the memory gives it; a failed session with no time
-    from the memory gets the time the unsaved sessions list. And who
+    from the memory gets the time the unsaved sessions list, and none while
+    the memory cannot be used. And who
     requested it, as the memory keeps it."""
     states: dict[str, str | None] = {}
     for message in page:
@@ -153,9 +163,10 @@ def _sessions(reads: Reads,
     failed = {session for session, state in states.items()
               if state == "failed" and session not in when}
     if failed:
-        when.update({each.session: unsaved(each)["wrapped_up_at"]
-                     for each in reads.failed_consolidations()
-                     if each.session in failed})
+        with contextlib.suppress(MemoryUnavailable, MemoryKeyUnavailable):
+            when.update({each.session: unsaved(each)["wrapped_up_at"]
+                         for each in reads.failed_consolidations()
+                         if each.session in failed})
     by = {session: _requester(reads.consolidation_requested_by(session))
           for session, state in states.items() if state is not None}
     return {session: {"consolidation": state,

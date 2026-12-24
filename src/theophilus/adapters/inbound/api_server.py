@@ -609,8 +609,12 @@ class ApiServer:
         Workspace and lists, opens and removes those under outputs/, or
         None, as for a server that keeps none. With None, the routes of
         both are 404, as an unknown route is.
-    record_attachment, attachment: the memory's, which record a file
-        received before its message names it, and read one by its ID.
+    record_attachment, attachment: record a file received before its
+        message names it, as the memory does, and read one by its ID, as the
+        App reads the conversation.
+    record_problem: returns why the conversation is read from the memory
+        and not from its own record, a word of the Conversation port's, or
+        None.
     clock: the time, an aware datetime, at which a file is received.
     board: the file board, which the reply's stream of each message
         watches for the files presented in its turn. With None, a board of
@@ -672,9 +676,12 @@ class ApiServer:
                  lambda: datetime.now().astimezone(),
                  board: FileBoard | None = None,
                  features: Callable[[], tuple[str, ...]] =
-                 lambda: ()) -> None:
+                 lambda: (),
+                 record_problem: Callable[[], str | None] =
+                 lambda: None) -> None:
         self.chat = chat
         self.features = features
+        self.record_problem = record_problem
         self.board = board if board is not None else FileBoard()
         self.files = files
         self.outputs = None if files is None else Outputs(files)
@@ -950,7 +957,9 @@ class _Handler(BaseHTTPRequestHandler):
           421  Host refused
           422  a picture that cannot be read whole, or of too many pixels
           500  "settings_unreadable", or anything unexpected ("failed")
-          503  memory unavailable
+          503  memory unavailable, with "reason" beside its kind: the
+               MemoryUnavailable's, "key_unavailable" for a Memory key that
+               cannot be read, or null
 
         A 200 of a route in NOTICED_READS carries NOTICE_HEADER: the number
         of the last notice announced as the read began, so the read holds
@@ -988,9 +997,14 @@ class _Handler(BaseHTTPRequestHandler):
         except SettingsUnreadable:
             self._refuse(500, "settings_unreadable",
                          "The settings file cannot be read.")
-        except (MemoryUnavailable, MemoryKeyUnavailable):
-            self._refuse(503, "memory_unavailable",
-                         TOLD["memory_unavailable"])
+        except (MemoryUnavailable, MemoryKeyUnavailable) as error:
+            # Why, in a word, beside the kind.
+            self._kind = "memory_unavailable"
+            self._json(503, {"error": "memory_unavailable",
+                             "message": TOLD["memory_unavailable"],
+                             "reason": "key_unavailable" if isinstance(
+                                 error, MemoryKeyUnavailable) else
+                             error.reason})
         except Exception as error:
             _failed(api, error)
             self._refuse(500, "failed", "Something went wrong.")
@@ -1362,13 +1376,19 @@ class _Handler(BaseHTTPRequestHandler):
         """GET /api/messages: the open session's messages.
 
         Returns {"session", "messages", "context_tokens", "context_window",
-        "answering", "earlier", "first_words"}. Each message is {"id",
-        "sender", "text", "time", "files"}: "files" its files in their
-        order, each as POST /api/files gives one (see _receive_file), and
-        empty when it has none. "earlier" is the first page of earlier
-        messages (see _earlier_page), "answering" is described in _route,
-        and "first_words" in _watch_first_words. With ?before=, returns an
-        earlier page instead.
+        "answering", "earlier", "first_words", "record_problem"}. Each
+        message is {"id", "sender", "text", "time", "files"}: "files" its
+        files in their order, each as POST /api/files gives one (see
+        _receive_file), and empty when it has none. "earlier" is the first
+        page of earlier messages (see _earlier_page), "answering" is
+        described in _route, and "first_words" in _watch_first_words. With
+        ?before=, returns an earlier page instead.
+
+        The conversation is read from its own record, so it is given whether
+        or not the memory can be used. "record_problem" is null, or, while
+        that record cannot be used and the conversation is read from the
+        memory, why: "key_missing", "key_refused", "wrong_key",
+        "newer_version" or "failed".
 
         context_tokens and context_window are the two numbers of the open
         session's last reply, or null when it has had none or its reply
@@ -1410,7 +1430,8 @@ class _Handler(BaseHTTPRequestHandler):
             "earlier": first_page(api, messages),
             # With no message: start the first words if due, and say
             # whether they are being written.
-            "first_words": not messages and api.first.start()})
+            "first_words": not messages and api.first.start(),
+            "record_problem": api.record_problem()})
 
     def _earlier_page(self, api: ApiServer, cursors: list[str]) -> None:
         """GET /api/messages?before=<cursor>: the page before a cursor.

@@ -21,5 +21,5 @@ def running_from(start):
 def holding_memory(theophilus, clock):
     """Holds the memory of a Theophilus that has not started on clock,
     through the memory's own seam for tests, and gives the Theophilus."""
-    theophilus.memory._memory()._clock = clock
+    theophilus.memory.inner._inner._memory()._clock = clock
     return theophilus
