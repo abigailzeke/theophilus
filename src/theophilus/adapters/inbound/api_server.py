@@ -158,6 +158,7 @@ from theophilus.ports.provider import (
     Usage,
 )
 from theophilus.ports.secret_store import MemoryKeyUnavailable
+from theophilus.quotes import WHAT_THEY_ARE, Quote, Quotes
 from theophilus.use_cases.chat_turn import (
     AlreadySent,
     MessageRefused,
@@ -554,9 +555,10 @@ class ApiServer:
     start serves it on a thread of its own, and stop ends it.
 
     chat: the Chat turn. Called with the text, the conversation ID,
-        on_text and recorded, which it tells once the message is recorded,
-        and files, the IDs of a message's files, only when it names any;
-        returns the Reply.
+        on_text and recorded, which it tells once the message is recorded;
+        files, the IDs of a message's files, only when it names any; and
+        quotes, those read_quotes returned, only when it quotes any; returns
+        the Reply.
     naming: Naming, which confirms the two names.
     names: returns the confirmed names, or None.
     default_agent_name: the agent's label until the names are confirmed.
@@ -638,6 +640,9 @@ class ApiServer:
     features: returns the names of the features on trial that the settings
         file turns on, which the App is told with the names. None by
         default.
+    read_quotes: Quotes.read. Given the quotes of a message's body, returns
+        them as chat takes them, or None for what is not of their form. By
+        default that of a table with no row, which only holds them to it.
     """
 
     def __init__(self, *,
@@ -694,8 +699,11 @@ class ApiServer:
                  lambda: datetime.now().astimezone(),
                  board: FileBoard | None = None,
                  features: Callable[[], tuple[str, ...]] =
-                 lambda: ()) -> None:
+                 lambda: (),
+                 read_quotes: Callable[[Any], tuple[Quote, ...] | None] =
+                 Quotes({}, {}).read) -> None:
         self.chat = chat
+        self.read_quotes = read_quotes
         self.features = features
         self.board = board if board is not None else FileBoard()
         self.files = files
@@ -1565,11 +1573,30 @@ class _Handler(BaseHTTPRequestHandler):
     def _send_message(self, api: ApiServer) -> None:
         """POST /api/messages: send a message, and stream its reply.
 
-        Takes {"id", "text"}, each a string, or {"id", "text", "files"},
-        files a list of one to MOST_FILES distinct strings, the IDs POST
-        /api/files gave; any other body is 400 "bad_request". With files,
-        text may be empty or white space alone, and is kept as the empty
-        text. Responds with server-sent events: "recorded", {}, once the
+        Takes {"id", "text"}, each a string, and with them, where the
+        message has any, "files", a list of one to MOST_FILES distinct
+        strings, the IDs POST /api/files gave, and "quotes"; any other body
+        is 400 "bad_request". With files, text may be empty or white space
+        alone, and is kept as the empty text.
+
+        "quotes" are the things of the dashboard's panels that the message
+        answers or speaks of, a list of one to MOST_QUOTES objects of
+        theophilus.quotes, no two of one panel and number: {"panel": <the
+        panel's ID>, "number": <the thing's number there>, "revision": <the
+        thing's own, as the user was shown it>}, each number a whole number
+        from 1. A question of the work queue's needs its revision, as any
+        thing that can be answered does; a thing that has none, or of a panel
+        that hears no quotes, needs none, and one given is not read. Quotes
+        of any other shape are the same 400. Those of the form never cost
+        the user the message: it is recorded and sent as it came, a question
+        quoted at the revision it still has is marked as answered, and the
+        agent is told what is quoted, and which of it has changed since;
+        one of a thing that is gone is passed over. The text holds the words
+        of what is quoted, each line after "> ", for whoever reads the
+        message: the server reads none of them, and GET /api/messages gives
+        no quotes, so a message sent again brings its quotes again.
+
+        Responds with server-sent events: "recorded", {}, once the
         message is recorded, before the reply begins, so that the App knows
         that the server has it; "text" for each piece as it comes; then one
         "reply", {"text", "context_tokens", "context_window"}, or one
@@ -1635,7 +1662,10 @@ class _Handler(BaseHTTPRequestHandler):
                                 "object with exactly id and text, each a "
                                 "string, and files if it has any, a list "
                                 f"of 1 to {file_types.MOST_FILES} distinct "
-                                "file IDs.")
+                                "file IDs, and quotes if it has any.")
+        quotes = api.read_quotes(body["quotes"]) if "quotes" in body else ()
+        if quotes is None:
+            return self._refuse(400, "bad_request", WHAT_THEY_ARE)
         if _message_id(body["id"]):
             self._message_id = _unmarked(body["id"])
         events = _Events(self, api.keep_alive)
@@ -1654,11 +1684,13 @@ class _Handler(BaseHTTPRequestHandler):
                 events.send("error", {"error": "busy",
                                       "message": TOLD["busy"]})
                 return
-        self._answer_message(api, body, events)
+        self._answer_message(api, body, quotes, events)
 
     def _answer_message(self, api: ApiServer, body: dict[str, Any],
+                        quotes: tuple[Quote, ...],
                         events: "_Events") -> None:
-        """Answer a message through the Chat turn; the caller holds the turn.
+        """Answer a message, whose quotes are quotes, through the Chat turn;
+        the caller holds the turn.
 
         Releases the turn once answered. Meanwhile GET /api/messages names
         the message in "answering", and each permission event of the turn
@@ -1677,13 +1709,15 @@ class _Handler(BaseHTTPRequestHandler):
                     body["id"], _recorded_failure(api, events.file))
                 if not events.begun:
                     events.begin()
-                # files is passed only when the message names any, so a
-                # Chat turn of before files is called as it always was.
+                # files and quotes are each passed only when the message
+                # has any, so a Chat turn of before them is called as it
+                # always was.
                 reply = api.chat(body["text"], body["id"],
                                  on_text=events.text,
                                  recorded=events.recorded,
                                  **({"files": tuple(body["files"])}
-                                    if "files" in body else {}))
+                                    if "files" in body else {}),
+                                 **({"quotes": quotes} if quotes else {}))
                 # Hold the numbers before the permission events are drained,
                 # so the reply, already recorded, is never listed with the
                 # previous reply's numbers.
@@ -1822,7 +1856,7 @@ class _Handler(BaseHTTPRequestHandler):
           panels       a panel of the dashboard shown or hidden, or the
                        panels put in another order
           queue        an item of the work queue added, changed or settled
-                       by the agent
+                       by the agent, or answered by the user
 
         A change is announced where it is made, once it is made, by the use
         case or by this server, so a read begun once its notice is heard
@@ -2895,7 +2929,9 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
       blocks   what it holds, each of a kind of theophilus.panel_blocks and
                of plain text alone, read now, the first the one a glance at
                the panel shows; [] for a panel that is hidden, that has
-               nothing to say, or that could not be filled
+               nothing to say, or that could not be filled. A question is
+               answered by a message that quotes it, by its number and its
+               revision (POST /api/messages)
 
     No model is called for it, and nothing of a panel is logged but its ID.
     An open App reads it again on the "panels" notice, and on those of what
@@ -3102,13 +3138,17 @@ def _served_as(media_type: str) -> tuple[str, str]:
 
 
 def _message_shaped(body: Any) -> bool:
-    """Whether body is a message's: {"id", "text"}, each a string, or with
-    "files" too, a list of 1 to MOST_FILES distinct strings."""
-    if not isinstance(body, dict) or "files" not in body:
-        return _shaped(body, {"id", "text"})
+    """Whether body is a message's, whatever its quotes hold: {"id",
+    "text"}, each a string, and with them, or not, "files", a list of 1 to
+    MOST_FILES distinct strings, and "quotes"."""
+    if not isinstance(body, dict) or \
+            not _shaped({key: body[key] for key in body
+                         if key not in ("files", "quotes")}, {"id", "text"}):
+        return False
+    if "files" not in body:
+        return True
     files = body["files"]
-    return _shaped({key: body[key] for key in body if key != "files"},
-                   {"id", "text"}) and isinstance(files, list) and \
+    return isinstance(files, list) and \
         1 <= len(files) <= file_types.MOST_FILES and \
         all(isinstance(file, str) for file in files) and \
         len(set(files)) == len(files)

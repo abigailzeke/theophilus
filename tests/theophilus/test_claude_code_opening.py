@@ -1,9 +1,11 @@
-"""The Provider port's adapter for Claude Code, for what a submission opens
-a conversation with: it follows the message's words and its files after a
-blank line, in the run that begins the session's conversation and in no
-other. A run Claude Code found no conversation for is the one it began, and
-a message sent again is told it again only where the run before made none.
-Replayed through the fake runner of test_claude_code.py."""
+"""The Provider port's adapter for Claude Code, for what the agent is told
+beside a message: what is told of the things it quotes, which follows the
+message's words and its files after a blank line in every run of it; and what
+a submission opens a conversation with, which follows both, in the run that
+begins the session's conversation and in no other. A run Claude Code found no
+conversation for is the one it began, and a message sent again is told it
+again only where the run before made none. Replayed through the fake runner
+of test_claude_code.py."""
 
 from dataclasses import replace
 
@@ -11,7 +13,7 @@ import pytest
 
 from test_claude_code import LATER, FakeRunner, provider, recorded
 from test_claude_code_files import PIER
-from theophilus.adapters.outbound.claude_code import as_message, opened
+from theophilus.adapters.outbound.claude_code import as_message, followed
 from theophilus.ports.provider import CallFailed, Submission, Unavailable
 
 OPENING = ("Added by Theophilus, not written by the user. These are "
@@ -20,6 +22,8 @@ OPENING = ("Added by Theophilus, not written by the user. These are "
            'Item 2, for the user to review: "Is this map ready to print?"\n'
            'Item 3, for the user to answer: "Which night?"')
 FIRST = replace(LATER, opening=OPENING)
+QUOTING = ("Added by Theophilus, not written by the user. This message "
+           "quotes:\nWork queue, item 4")
 MISSING = "message-resume-not-found"
 
 # A run of Claude Code that ended before it started, so that it made no
@@ -56,10 +60,29 @@ def test_it_comes_after_the_files_the_message_carries():
     assert begun == f"{tried}\n\n{OPENING}"
 
 
-def test_with_nothing_to_open_with_the_message_is_as_it_is():
-    assert Submission("s", "", "Words.").opening == ""
+def test_what_is_quoted_is_told_in_both_runs_and_before_the_opening():
+    quoting = replace(FIRST, quoting=QUOTING)
+    tried, begun = given(quoting, MISSING, "message-resumed")
+    assert tried == f"{LATER.text}\n\n{QUOTING}"
+    assert begun == f"{LATER.text}\n\n{QUOTING}\n\n{OPENING}"
+    # As in the one run of a conversation that is found.
+    assert given(quoting, "message-resumed") == [tried]
+
+
+def test_what_is_quoted_comes_after_the_files_the_message_carries():
+    carrying = replace(FIRST, attachments=(PIER,))
+    listed, _ = given(carrying, MISSING, "message-resumed")
+    tried, begun = given(replace(carrying, quoting=QUOTING), MISSING,
+                         "message-resumed")
+    assert tried == f"{listed}\n\n{QUOTING}"
+    assert begun == f"{listed}\n\n{QUOTING}\n\n{OPENING}"
+
+
+def test_with_nothing_to_tell_the_message_is_as_it_is():
+    bare = Submission("s", "", "Words.")
+    assert bare.opening == bare.quoting == ""
     assert given(LATER, MISSING, "message-resumed") == [LATER.text] * 2
-    assert opened("Words.\n", "") == "Words.\n"
+    assert followed("Words.\n", "") == "Words.\n"
 
 
 def test_words_that_read_as_a_command_are_still_marked_as_a_message():

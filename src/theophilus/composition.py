@@ -104,8 +104,14 @@ What the parts share:
   the agent's own call alone, and are told by the dashboard whether its
   panel is shown; the dashboard, whose panel shows it; and the Chat turn,
   which gives the provider the open items to open a conversation with,
-  while that panel is shown. The tools announce each change to the notice
-  board.
+  while that panel is shown, and by whose messages the user answers. Each
+  change is announced to the notice board by whoever made it.
+- What a message quotes: the table of what hears it, a row for each panel
+  whose things may be quoted, the work queue's alone today. The API server
+  reads a message's quotes by it before the message is recorded, and the
+  Chat turn has each heard once it is, before the message is submitted.
+  Neither knows what a quote is of. The panels' definitions, made once here,
+  give the dashboard its panels and the agent the title of each quoted.
 - Whose a tool call is: the Chat turn's provider reports each call of a
   message's run by its ID, with the subagent that made it, if one did.
   Callers is told first, and then the log; and the present tool and the
@@ -260,6 +266,7 @@ from theophilus.ports.notices import SERVERS
 from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS, Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.ports.usage_store import UsageStore, UsageUnavailable
+from theophilus.quotes import Quotes, Row
 from theophilus.recording import CHAT_TURN_PART, FIRST_WORDS_PART, Recorder
 from theophilus.subagents import LatestSubagents
 from theophilus.tool_server import (
@@ -681,13 +688,23 @@ class Theophilus:
             files=self._files_of["tool_server"],
             notices=recorder.proxy(self.notices, "tool_server", "notices"),
             clock=clock)
+        # What hears that a message quotes a thing of a panel, by the panel's
+        # ID: a tool whose things are quoted has its row here. The agent is
+        # told of each by its panel's title.
+        definitions = panel_definitions.shipped(tool_registry.kind_and_name)
+        self.quotes = Quotes({
+            own_data.QUEUE: Row(
+                partial(queue_tools.heard,
+                        self._queue_of["chat_turn"].answer,
+                        notices_of["chat_turn"]), revised=True)},
+            titles={panel.id: panel.title for panel in definitions.panels})
         self.chat = recorder.chat(_in_turn(
             partial(chat_turn, memory=memory_of["chat_turn"],
                     provider=self.provider,
                     names=_names_of(settings_of["chat_turn"]),
                     new_session=new_session, clock=clock,
                     notices=notices_of["chat_turn"],
-                    written=self.board.close,
+                    written=self.board.close, hear=self.quotes.hear,
                     opening=partial(queue_tools.opening, self._queue_of[
                         "chat_turn"].unsettled, queue_shown)),
             self.guardrails))
@@ -716,7 +733,8 @@ class Theophilus:
             settings_of["api_server"],
             found=None if offer is None else ClaudeCodeServers(offer).read,
             deployment=configuration.connectors)
-        self.dashboard = self._dashboard(settings_of["dashboard"])
+        self.dashboard = self._dashboard(settings_of["dashboard"],
+                                         definitions)
         self._theophilus_names = _names_of(settings_of["theophilus"])
         self.worker = Worker(
             recorder.memory_task(partial(
@@ -803,7 +821,8 @@ class Theophilus:
             notices=self.notices, files=self._files_of["api_server"],
             record_attachment=api.record_attachment,
             attachment=api.attachment, clock=self._clock, board=self.board,
-            features=_features_of(self._api_settings))
+            features=_features_of(self._api_settings),
+            read_quotes=self.quotes.read)
         self._lock_file = _locked(self.configuration.memory_dir)
             # Run files a killed process left, cleared once no other start
             # holds this memory.
@@ -889,10 +908,11 @@ class Theophilus:
         self.recorder.record("theophilus", "stopping",
                              fields={"signal": name})
 
-    def _dashboard(self, settings: Any) -> Dashboard:
-        """Wire the dashboard: the registry over its sources, the server's
-        own data, and the user's choices, in a file beside the Settings
-        file, behind a recording proxy.
+    def _dashboard(self, settings: Any,
+                   definitions: panel_definitions.Definitions) -> Dashboard:
+        """Wire the dashboard: the panels' definitions, the registry over
+        its sources, the server's own data, and the user's choices, in a file
+        beside the Settings file, behind a recording proxy.
 
         settings is a User settings, read for whether the account's
         connectors are on."""
@@ -945,7 +965,7 @@ class Theophilus:
             panel_definitions.TOOL:
                 lambda definition, tool: own_data.tool_given(tool)}
         return Dashboard(
-            panel_definitions.shipped(tool_registry.kind_and_name),
+            definitions,
             registry=registry.read,
             unseen=lambda id: tool_sources.unseen(id, off()),
             choices=recorder.proxy(

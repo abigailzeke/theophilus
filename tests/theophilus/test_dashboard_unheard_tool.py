@@ -3,7 +3,8 @@ tool and a source all made up here, with an ID and a title drawn at random,
 give a panel that is read off the wire whole, with its mark, its lead, its
 size, its rows, where its tool comes from, how many things in it wait for
 the user, and its blocks; and a tool with no definition has the generic
-one. And no part of the dashboard names a panel that ships, and the join
+one. And no part of the dashboard names a panel that ships, nor does what
+reads and hears a message's quotes of their things; and the join
 passes on a panel's mark, its lead, its size and its rows and reads none of
 them, so that none is drawn, filled or ordered by a case of its own."""
 
@@ -57,8 +58,8 @@ BLOCKS = [
          "question": "Is this the pier?", "suggestion": "Yes",
          "why": "It is the only one with a light.",
          "file": "trips/pier 7.png", "file_name": "pier 7.png",
-         "picture": "trips/pier 7.png",
          "media_type": "image/png", "bytes": 48213,
+         "picture": "trips/pier 7.png",
          "changed": "2026-12-24T01:12:44.123456789+00:00",
          "time": AT, "answered": True}]},
     {"kind": "text", "text": "No delay is known of."}]
@@ -179,7 +180,7 @@ def named(source, table=None):
 
 
 @pytest.mark.parametrize("module, table", [
-    ("dashboard", None), ("panel_blocks", None),
+    ("dashboard", None), ("panel_blocks", None), ("quotes", None),
     ("panel_definitions", "MARKS")])
 def test_no_part_names_a_panel_that_ships_but_in_the_table_of_marks(module,
                                                                     table):

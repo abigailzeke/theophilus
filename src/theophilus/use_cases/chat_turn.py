@@ -42,10 +42,18 @@ presented from then on reaches the App through the record alone. The
 reply is recorded with the presented attachments of its turn, with or
 without words; a reply with neither is not recorded.
 
-The provider is given, with each message, what opening returns: what the
-agent is told, and the user did not write, when the message begins the
-provider's conversation for its session. The message is recorded without
-it.
+A message may quote things, which quotes holds as whoever calls has them:
+the Chat turn reads nothing of them, and passes them on. Once the message is
+recorded, and before the rest of the submission is made, hear is given them,
+with the message's time as the memory holds it, and returns what the agent
+is told of them. So whatever is quoted has been heard as opening is read. A
+message that is refused or was answered already is never heard, and one
+submitted again is heard again.
+
+The provider is given, with each message, what hear returned, and what
+opening returns: what the agent is told, and the user did not write, when
+the message begins the provider's conversation for its session. The message
+is recorded without either.
 
 A message sent again, whose conversation ID the memory holds with the
 same text, is never recorded again. It is submitted again when the
@@ -90,6 +98,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from importlib import resources
+from typing import Any
 
 from theophilus.ports.files import is_id
 from theophilus.ports.memory import (
@@ -154,7 +163,8 @@ class AlreadySent(Exception):
 
 
 def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
-              *, on_text: Callable[[str], None] | None = None,
+              quotes: Sequence[Any] = (), *,
+              on_text: Callable[[str], None] | None = None,
               memory: Memory, provider: Provider,
               names: Callable[[], Parties | None],
               new_session: Callable[[], str],
@@ -162,19 +172,23 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
               notices: Notices = UNHEARD,
               recorded: Callable[[], None] = lambda: None,
               written: Callable[[str], None] = lambda turn: None,
+              hear: Callable[[Sequence[Any], datetime], str] =
+              lambda quotes, at: "",
               opening: Callable[[], str] = lambda: "") -> Reply:
     """Answer the user's message in the open session or a new one, and
     return the reply.
 
-    conversation_id is the message's conversation ID, and files the IDs of
-    the attachments it carries, in order. names returns the confirmed
-    names, or None; new_session returns a new session's ID; clock returns
-    the time, an aware datetime; notices is the Notices port, which hears
-    each change; recorded is told once the message is recorded, before it
-    is submitted; written is told the conversation ID once the reply is
-    written, before the files presented in its turn are read; opening
-    returns what the agent is told as the provider's conversation begins,
-    or the empty text."""
+    conversation_id is the message's conversation ID, files the IDs of the
+    attachments it carries, in order, and quotes the things it quotes, which
+    hear understands. names returns the confirmed names, or None;
+    new_session returns a new session's ID; clock returns the time, an aware
+    datetime; notices is the Notices port, which hears each change; recorded
+    is told once the message is recorded, before it is submitted; written is
+    told the conversation ID once the reply is written, before the files
+    presented in its turn are read; hear is given quotes and the message's
+    time, and returns what the agent is told of them, or the empty text; and
+    opening returns what the agent is told as the provider's conversation
+    begins, or the empty text."""
     if names() is None:
         raise NoNames("the user's name and the agent's are not both "
                       "confirmed yet")
@@ -203,10 +217,11 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     for left in memory.turn_attachments(conversation_id):
         memory.forget_attachment(left.id)
     notices.announce(REPLY_BEGUN)
+    quoting = hear(quotes, held.message.time)
     reply = provider.submit(
         Submission(session, _joined(description, context), text,
                    attachments=_attached(held.message.attachments),
-                   opening=opening()),
+                   quoting=quoting, opening=opening()),
         on_text)
     written(conversation_id)
     presented = memory.turn_attachments(conversation_id)

@@ -6,7 +6,11 @@ panel of the dashboard and is announced; a subagent's call changes nothing;
 it outlasts a memory update and a restart, and is told to the agent as each
 conversation of its own begins; a hidden panel sends the agent to the
 conversation; what an item recommends decides no permission; and no word of
-an item reaches the memory or the log. Every item is made up."""
+an item reaches the memory or the log. What the user answers, by a message
+that quotes an item, marks it as answered, on every device and after a
+restart, and is told to the agent; what has changed since it was quoted, or
+is gone, is not; and no quote costs the user the message. Every item is made
+up."""
 
 import json
 import os
@@ -130,13 +134,14 @@ class World:
     def file(self):
         return self.places.settings_dir / FILE_NAME
 
-    def message(self, *calls, text="Good morning."):
-        """Send a message whose run calls the tools of calls, and give what
-        each returned."""
+    def message(self, *calls, text="Good morning.", quotes=()):
+        """Send a message that quotes quotes, whose run calls the tools of
+        calls, and give what each returned."""
         self.count += 1
         self.runner.calls = list(calls)
         status, stream = request(self.theophilus, "POST", "/api/messages", {
-            "id": f"m-{self.count}", "text": text})
+            "id": f"m-{self.count}", "text": text,
+            **({"quotes": list(quotes)} if quotes else {})})
         assert (status, stream[-1][0]) == (200, "reply"), stream
         return self.runner.said if calls else []
 
@@ -234,6 +239,201 @@ def test_a_question_about_a_picture_shows_it_while_it_is_there(world):
     assert left == {key: value for key, value in item.items()
                     if key not in ("media_type", "bytes", "picture",
                                    "changed")}
+
+
+# What the user answers, by a message that quotes it.
+
+
+def quoted(item, **changed):
+    """An item of the queue's panel as a message quotes it."""
+    return {"panel": "queue", "number": item["number"],
+            "revision": item["revision"], **changed}
+
+
+ANSWER = (f"> {DINNER['question']}\nTuesday at 20:00\n\n"
+          f"> {MAP['question']}\nYes, but with larger street names")
+QUOTING = ("Added by Theophilus, not written by the user. This message "
+           "quotes:\n")
+
+
+def how(world):
+    """Of each item of the queue's panel: its number, its revision, and
+    whether it was answered; and how many wait."""
+    return ([(item["number"], item["revision"], item.get("answered"))
+             for item in world.asked()],
+            panels(world.theophilus)["queue"]["count"])
+
+
+def test_two_questions_quoted_in_one_message_are_answered(world):
+    world.message(("queue_item", DINNER), ("queue_item", MAP))
+    assert how(world) == ([(1, 1, None), (2, 1, None)], 2)
+    shown, stream = world.asked(), world.theophilus.notices.listen()
+    world.message(text=ANSWER, quotes=[quoted(item) for item in shown])
+    # What the run was given, to the letter.
+    assert world.inputs()[-1] == (f"{ANSWER}\n\n{QUOTING}"
+                                  "Work queue, item 1\nWork queue, item 2")
+    heard = kinds(stream)
+    assert heard.count("queue") == 1
+    # Once the message is recorded, and before the reply has ended.
+    assert heard.index("message") < heard.index("queue") < \
+        heard.index("reply_ended")
+    # Both are still there, in their order, and nothing waits.
+    assert how(world) == ([(1, 1, True), (2, 1, True)], None)
+    assert world.asked() == [{**item, "answered": True} for item in shown]
+    # The memory holds the text as it came, and nothing of the quotes.
+    [kept] = [message.text for message in
+              world.theophilus.memory.read_messages(20)
+              if message.conversation_id == "m-2"]
+    assert kept == ANSWER
+    # And another device reads the same after a restart.
+    world.theophilus.stop()
+    world.restart()
+    assert how(world) == ([(1, 1, True), (2, 1, True)], None)
+    # Only the agent settles them.
+    world.message(("settle_item", {"item": 1, "outcome": "Booked."}))
+    assert how(world) == ([(2, 1, True)], None)
+
+
+@pytest.mark.parametrize("changed", [
+    {"question": "Is the quillmoss map ready for A3?"},
+    {"file": "outputs/oltrarno-map-2.md"}], ids=["question", "file"])
+def test_an_answer_to_what_the_agent_replaced_meanwhile_leaves_it_waiting(
+        world, changed):
+    (world.places.workspace / "outputs/oltrarno-map-2.md").write_text("# 2")
+    world.message(("queue_item", DINNER), ("queue_item", MAP))
+    shown = world.asked()
+    # Read by the user, and replaced before the answer to it comes.
+    world.message(("queue_item", {**MAP, **changed, "item": 2}))
+    before = world.asked()
+    assert how(world) == ([(1, 1, None), (2, 2, None)], 2)
+    world.message(text=ANSWER, quotes=[quoted(item) for item in shown])
+    assert world.inputs()[-1] == (
+        f"{ANSWER}\n\n{QUOTING}Work queue, item 1\nWork queue, item 2, which "
+        "changed after it was quoted")
+    # It waits as it now is, and the other does not.
+    assert how(world) == ([(1, 1, True), (2, 2, None)], 1)
+    assert world.asked() == [{**before[0], "answered": True}, before[1]]
+    assert ANSWER in {message.text for message in
+                      world.theophilus.memory.read_messages(20)}
+    # Its answer is taken once it is given on what it asks now.
+    world.message(text="Yes.", quotes=[quoted(before[1])])
+    assert how(world) == ([(1, 1, True), (2, 2, True)], None)
+
+
+def test_what_is_gone_or_heard_by_nobody_is_passed_over(world):
+    world.message(("queue_item", DINNER), ("queue_item", MAP))
+    dinner, map = world.asked()
+    world.message(("settle_item", {"item": 2, "outcome": "Printed."}))
+    before, stream = world.file.read_bytes(), world.theophilus.notices.listen()
+    gone = [quoted(map), quoted(dinner, number=9),
+            {"panel": "files", "number": 1},
+            {"panel": "connection:quillmoss", "number": 1, "revision": 1}]
+    world.message(text="Tuesday.", quotes=gone)
+    # The reply was given, and the agent is told of nothing.
+    assert world.inputs()[-1] == "Tuesday."
+    assert world.file.read_bytes() == before
+    assert "queue" not in kinds(stream)
+    # Beside one that is there, that one alone is told.
+    world.message(text="Tuesday.", quotes=[*gone, quoted(dinner)])
+    assert world.inputs()[-1] == f"Tuesday.\n\n{QUOTING}Work queue, item 1"
+    assert how(world) == ([(1, 1, True)], None)
+    assert "quillmoss" not in json.dumps(
+        [dict(each.entry.fields) for each in entries(world.theophilus)])
+
+
+def test_a_queue_that_cannot_be_read_or_written_costs_no_message(
+        world, monkeypatch):
+    world.message(("queue_item", DINNER))
+    [dinner] = world.asked()
+    before = world.file.read_bytes()
+    replaced = os.replace
+
+    def full(source, target):
+        if Path(target) == world.file:
+            raise OSError(28, "No space left on device")
+        replaced(source, target)
+    monkeypatch.setattr(os, "replace", full)
+    world.message(text="Tuesday.", quotes=[quoted(dinner)])
+    monkeypatch.undo()
+    assert world.file.read_bytes() == before
+    world.file.write_bytes(b"broken")
+    world.message(text="Wednesday.", quotes=[quoted(dinner)])
+    assert world.file.read_bytes() == b"broken"
+    assert world.inputs()[-2:] == ["Tuesday.", "Wednesday."]
+    kept = {message.text for message in
+            world.theophilus.memory.read_messages(20)}
+    assert {"Tuesday.", "Wednesday."} <= kept
+    # Each is logged with its reason, once, and with no number.
+    assert [(entry.level, entry.outcome, entry.message_id,
+             dict(entry.fields)) for entry in
+            named(world.theophilus, "work_queue", "work_queue.answer")] == [
+        ("error", "OSError", "m-2", {"caller": "chat_turn",
+                                     "reason": "cannot_write",
+                                     "errno": "ENOSPC"}),
+        ("warning", "QueueUnread", "m-3", {"caller": "chat_turn",
+                                           "reason": "not_a_queue"})]
+
+
+def test_an_answer_that_begins_a_conversation_is_heard_before_it_is_opened(
+        world):
+    world.message(("queue_item", DINNER), ("queue_item", MAP))
+    dinner, _ = world.asked()
+    assert request(world.theophilus, "POST", "/api/new-session", {})[0] == 200
+    world.message(text="Tuesday.", quotes=[quoted(dinner)])
+    told = f"Tuesday.\n\n{QUOTING}Work queue, item 1"
+    assert world.inputs()[-2:] == [told, (
+        f"{told}\n\n"
+        "Added by Theophilus, not written by the user. These are questions "
+        "you asked, which wait for the user's answer. Do nothing about them "
+        "until the user answers:\n"
+        f'Item 2, for the user to review: "{MAP["question"]}"\n\n'
+        "Added by Theophilus, not written by the user. These are questions "
+        "you asked, which the user has answered in the conversation, and "
+        "which you have not settled. Do what is still to be done about each, "
+        f'and settle it:\nItem 1: "{DINNER["question"]}"')]
+
+
+def test_an_answer_is_heard_while_the_queues_panel_is_hidden(world):
+    world.message(("queue_item", DINNER))
+    [dinner] = world.asked()
+    show(world.theophilus, "queue", False)
+    world.message(text="Tuesday.", quotes=[quoted(dinner)])
+    assert world.inputs()[-1] == f"Tuesday.\n\n{QUOTING}Work queue, item 1"
+    show(world.theophilus, "queue", True)
+    assert how(world) == ([(1, 1, True)], None)
+
+
+def test_a_quote_not_of_the_form_records_sends_and_answers_nothing(world):
+    world.message(("queue_item", DINNER))
+    [dinner] = world.asked()
+    ran = len(world.inputs())
+    for wrong in ([{"panel": "queue", "number": 1}],
+                  [quoted(dinner, revision=0)], [quoted(dinner)] * 2, []):
+        status, body = request(world.theophilus, "POST", "/api/messages", {
+            "id": "m-9", "text": "Tuesday.", "quotes": wrong})
+        assert (status, body["error"]) == (400, "bad_request")
+        assert body["message"].startswith("quotes, if the message has any, is")
+    assert len(world.inputs()) == ran
+    assert how(world) == ([(1, 1, None)], 1)
+    assert "m-9" not in {message.conversation_id for message in
+                         world.theophilus.memory.read_messages(20)}
+
+
+def test_the_log_keeps_the_number_of_each_item_newly_answered_and_no_word(
+        world):
+    world.message(("queue_item", DINNER), ("queue_item", MAP))
+    dinner, map = world.asked()
+    world.message(text=ANSWER, quotes=[quoted(map), quoted(dinner)])
+    world.message(text=ANSWER, quotes=[quoted(map), quoted(dinner)])
+    kept = named(world.theophilus, "work_queue", "work_queue.answer")
+    assert [(entry.level, entry.outcome, entry.message_id,
+             dict(entry.fields)) for entry in kept] == [
+        ("info", "ok", "m-2", {"caller": "chat_turn", "item": item})
+        for item in (1, 2)]
+    logged = json.dumps([[each.entry.name, dict(each.entry.fields)]
+                         for each in entries(world.theophilus)], default=str)
+    for word in ("Zanzibar", "quillmoss", "Tuesday", "larger street"):
+        assert word not in logged, word
 
 
 def test_only_the_agent_changes_it_and_a_subagent_may_read_it(world):
@@ -382,21 +582,36 @@ def test_a_hidden_panel_sends_the_agent_to_the_conversation(world):
     assert error is False and len(world.asked()) == 2
 
 
-def test_an_action_an_open_item_recommends_still_asks_for_permission(world):
-    item = {"kind": "answer", "question": "May I run git push?",
-            "recommendation": "Yes, run git push"}
+PUSH = {"kind": "answer", "question": "May I run git push?",
+        "recommendation": "Yes, run git push"}
+
+
+@pytest.mark.parametrize("answered", [False, True],
+                         ids=["recommended", "answered"])
+def test_an_action_an_open_item_recommends_still_asks_for_permission(
+        world, answered):
+    item, sent = PUSH, {}
     push = {"tool_name": "Bash", "input": {"command": "git push"},
             "tool_use_id": "toolu_01LqzjPPNSAsbCsthYAnYwqM"}
+    asking = [("queue_item", item)]
+    if answered:
+        # As the user answers it, in the words that it suggests.
+        world.message(*asking)
+        asking = []
+        sent = {"text": f"> {item['question']}\n{item['recommendation']}",
+                "quotes": [quoted(world.asked()[0])]}
     guardrails, waits = world.theophilus.guardrails, threading.Event()
     guardrails.watch(
         lambda event: waits.set() if isinstance(event, Waiting) else None)
-    # One run puts the item in the queue, and then asks to do what it
-    # recommends, by the permission tool, as Claude Code asks.
+    # One run puts the item in the queue, or is told that it is answered,
+    # and then asks to do what it recommends, by the permission tool, as
+    # Claude Code asks.
     reply = threading.Thread(target=world.message, args=(
-        ("queue_item", item), (PERMISSION_TOOL, push)))
+        *asking, (PERMISSION_TOOL, push)), kwargs=sent)
     reply.start()
     assert waits.wait(10)
-    assert [item["suggestion"] for item in world.asked()] == [item["recommendation"]]
+    assert [(each["suggestion"], each.get("answered", False))
+            for each in world.asked()] == [(item["recommendation"], answered)]
     [asked] = request(world.theophilus, "GET", "/api/permissions")[1][
         "permissions"]
     assert (asked["tool"], asked["input"]) == ("Bash", push["input"])
@@ -405,7 +620,7 @@ def test_an_action_an_open_item_recommends_still_asks_for_permission(world):
                    f"/api/permissions/{asked['id']}",
                    {"answer": "deny"})[0] == 200
     reply.join(20)
-    [_, (text, _)] = world.runner.said
+    *_, (text, _) = world.runner.said
     assert json.loads(text)["behavior"] == "deny"
     assert guardrails.grants() == ()
 

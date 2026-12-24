@@ -1,6 +1,6 @@
 """The Chat turn, against the fakes of the Memory and Provider ports: the
 order of its calls, the session it chooses, names first, the clock, the
-conversation ID, the stream, and each failure."""
+conversation ID, what a message quotes, the stream, and each failure."""
 
 from datetime import datetime, timedelta, timezone
 from functools import partial
@@ -9,6 +9,7 @@ import pytest
 
 from fakes import FakeMemory, FakeProvider
 from theophilus.ports.memory import (
+    AttachmentRefused,
     ContextPart,
     ConversationIdTaken,
     MemoryUnavailable,
@@ -174,6 +175,87 @@ def test_what_opens_a_conversation_goes_with_each_message_and_no_record(
     # the session, nor of what is recorded.
     assert {each.context for each in answered} == {JOINED}
     assert not any("item 1" in message.text for message in memory.messages)
+
+
+# What the message quotes.
+
+
+class Heard:
+    """What hears a message's quotes, and what is told as a conversation
+    begins, each logged as it is asked."""
+
+    def __init__(self, log=None):
+        self.log = [] if log is None else log
+        self.given = []
+
+    def hear(self, quotes, at):
+        self.log.append("hear")
+        self.given.append((quotes, at))
+        return f"Quoted: {len(quotes)}." if quotes else ""
+
+    def opening(self):
+        self.log.append("opening")
+        return "Open: item 1."
+
+
+def test_what_is_quoted_is_heard_after_the_record_and_before_the_opening(
+        memory):
+    log, provider = [], FakeProvider([REPLY])
+    heard = Heard(log)
+    # Whatever a quote is, it is passed on as it came.
+    quotes = (object(), "another")
+    turn(Logged(memory, "memory", log), Logged(provider, "provider", log))(
+        "Tuesday.", "m-1", quotes=quotes, hear=heard.hear,
+        opening=heard.opening, recorded=lambda: log.append("recorded"))
+    assert [each for each in log if each in (
+        "memory.record_message", "recorded", "hear", "opening",
+        "provider.submit")] == [
+        "memory.record_message", "recorded", "hear", "opening",
+        "provider.submit", "memory.record_message"]
+    assert heard.given == [(quotes, AT)]
+    [submitted] = provider.submissions
+    assert (submitted.text, submitted.quoting, submitted.opening) == (
+        "Tuesday.", "Quoted: 2.", "Open: item 1.")
+    # It is no part of the context, nor of what is recorded.
+    assert submitted.context == JOINED
+    assert [message.text for message in memory.messages] == ["Tuesday.",
+                                                             REPLY.text]
+
+
+def test_a_message_that_quotes_nothing_is_submitted_as_it_always_was(memory):
+    provider = FakeProvider([REPLY])
+    turn(memory, provider)("Tuesday.", "m-1", hear=Heard().hear)
+    assert provider.submissions == [Submission("new-1", JOINED, "Tuesday.")]
+
+
+def test_a_message_refused_or_answered_already_is_not_heard(memory):
+    heard = Heard()
+    answer = partial(turn(memory, FakeProvider([REPLY])), quotes=("one",),
+                     hear=heard.hear)
+    for text, id in ((" ", "m-1"), ("Tuesday.", "")):
+        with pytest.raises(MessageRefused):
+            answer(text, id)
+    with pytest.raises(AttachmentRefused):
+        answer("Tuesday.", "m-1", ("0123456789abcdef",))
+    assert heard.given == []
+    answer("Tuesday.", "m-1")
+    with pytest.raises(AlreadySent):
+        answer("Tuesday.", "m-1")
+    with pytest.raises(ConversationIdTaken):
+        answer("Wednesday.", "m-1")
+    assert len(heard.given) == 1
+
+
+def test_a_message_submitted_again_is_heard_again_at_its_own_time(memory):
+    heard = Heard()
+    answer = partial(turn(memory, FakeProvider([CallFailed("exit code 1"),
+                                                REPLY])),
+                     quotes=("one",), hear=heard.hear)
+    with pytest.raises(CallFailed):
+        answer("Tuesday.", "m-1")
+    # The memory's time of it, which is when it was first recorded.
+    answer("Tuesday.", "m-1")
+    assert heard.given == [(("one",), AT)] * 2
 
 
 def test_an_empty_context_is_submitted_as_the_self_description_alone():
