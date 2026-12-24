@@ -101,7 +101,7 @@ const NAMED = 'min-w-0 shrink justify-start gap-1.25 pr-3 pl-1 text-left font-no
       <div data-testid="kit-scroll-edge" class="flex flex-col gap-2 p-2">
         <div class="relative h-32 overflow-hidden rounded-card bg-user-tile">
           <p data-testid="passing" class="px-4 text-base/6 text-user-tile-foreground">
-            Words that pass beneath the edge of a view, of as many lines as fill it from its first point to its last and past it, so that a line of them lies at every height as they are moved, and each can be read below the foot of the edge and none of them can be read above it, wherever they stand, on a phone as on a wide screen, for as many lines as there are.
+            Words that pass beneath the edge of a view, of as many lines as fill it from its first point to its last and past it, so that a line of them lies at every height as they are moved, and each is seen whole below the foot of the edge and evenly less the higher it stands above it, down to nothing, on a phone as on a wide screen, for as many lines as there are.
           </p>
           <div data-testid="edge" class="absolute inset-x-0 top-0 isolate h-16"><ScrollEdge /></div>
         </div>
