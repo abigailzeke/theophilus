@@ -132,7 +132,7 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     database = SqliteDatabase(folder.database, lambda: _memory_key(folder))
     # The hour a day starts is read each time it is needed, since it takes
     # effect at once.
-    memory = Memory(database, lambda: settings.read().day_start_hour)
+    memory = Memory(database, lambda: settings.read().day_start_hour, log)
     stopping = threading.Event()
     for each in (signal.SIGTERM, signal.SIGINT):
         signal.signal(each, lambda *_: stopping.set())

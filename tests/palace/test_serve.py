@@ -18,7 +18,8 @@ from palace import composition
 from palace.names import release
 from palace.outbound.sqlite import driver
 from palace.ports.db import REASONS, StorageUnavailable
-from support import MEMORY_KEY, Client, message, said
+from support import MEMORY_KEY, Client, added, message, said
+from test_upgrade import COPY, TEXTS, make_first
 
 
 def _free_port():
@@ -135,6 +136,89 @@ def test_a_message_whose_result_was_given_is_on_disk(service):
         assert service.host.call("record_message", **given).held == {
             "message_id": f"message:{count}", "created": False}
         assert service.end() == (0, "")
+
+
+def test_what_the_agent_writes_is_on_disk_once_its_result_is_given(service):
+    """Killed outright after the result of each write, the service has it
+    when it is started again, and the call sent again makes no other."""
+    writes = [
+        ("edit_instructions", {"version": 0, "edits": added("Be brief.")},
+         1),
+        ("edit_instructions", {"version": 1, "edits": added("Be kind.")},
+         2)]
+    for tool, given, version in writes:
+        service.start()
+        made = service.agent.call(tool, **given).held
+        assert service.end(signal.SIGKILL)[0] == -signal.SIGKILL
+        service.start()
+        assert made["version"] == version
+        assert service.agent.call(tool, **given).held == made
+        assert service.end() == (0, "")
+    service.start()
+    agent = service.agent
+    assert agent.call("read_instructions").held["instructions"] == {
+        "version": 2, "text": "Be brief.\n\nBe kind."}
+
+
+def test_the_log_tells_of_what_was_written_and_of_nothing_in_it(service):
+    """A line for each version, once it is there, and none for a call that
+    wrote nothing."""
+    service.start()
+    agent = service.agent
+    for version in (0, 0, 7):
+        agent.call("edit_instructions", version=version,
+                   edits=added("Zelda"))
+    service.end()
+    assert [(line["kind"], line["facts"])
+            for line in service.lines()[1:-1]] == [
+        ("instructions_edited", {"version": 1, "settled": 0})]
+    assert "Zelda" not in (service.folder / "log.jsonl").read_text()
+
+
+def _an_older_memory(service):
+    """A folder with a memory of version 1, and its key."""
+    service.folder.mkdir(mode=0o700)
+    (service.folder / "keys").mkdir(mode=0o700)
+    key = service.folder / "keys" / "memory.key"
+    key.write_text(MEMORY_KEY)
+    key.chmod(0o600)
+    make_first(service.folder, *TEXTS)
+
+
+def test_an_older_memory_is_upgraded_by_a_start(service):
+    _an_older_memory(service)
+    service.start()
+    for words in ("harbour", "\u6771\u4eac"):
+        assert service.agent.call("search_text", words=words).held["rows"]
+    assert service.end() == (0, "")
+    assert (service.folder / COPY).exists()
+
+
+def test_a_memory_that_cannot_be_upgraded_leaves_an_answer_that_says_so(
+        service):
+    """Every tool that needs it says why, the endpoint answers all the
+    same, and with the cause gone the next start upgrades it."""
+    _an_older_memory(service)
+    (service.folder / f".{COPY}.new").mkdir()
+    before = (service.folder / "memory.db").read_bytes()
+    service.start()
+    assert len(service.agent.ask("tools/list").result["tools"]) == 4
+    told = json.loads(service.host.call("record_message",
+                                        **said("k", "a")).failure)
+    assert (told["kind"], told["reason"]) == ("storage_unavailable",
+                                              "no_access")
+    for tool, given in (("read_instructions", {}),
+                        ("search_text", {"words": "a"}),
+                        ("read_message", {"id": "message:1"}),
+                        ("edit_instructions", {"version": 0,
+                                               "edits": added("a")})):
+        assert "unavailable" in service.agent.call(tool, **given).failure
+    code, errors = service.end()
+    assert code == 0 and "the copy that is kept of it" in errors
+    assert (service.folder / "memory.db").read_bytes() == before
+    (service.folder / f".{COPY}.new").rmdir()
+    service.start()
+    assert service.agent.call("search_text", words="harbour").held["rows"]
 
 
 def test_a_second_service_on_the_folder_ends_at_once(service):

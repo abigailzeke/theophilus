@@ -7,6 +7,8 @@ next. No message holds a value it was given."""
 INVALID_ARGUMENT = "invalid_argument"
 KEY_CONFLICT = "key_conflict"
 UNKNOWN_MESSAGE = "unknown_message"
+VERSION_CONFLICT = "version_conflict"
+LIMIT_REACHED = "limit_reached"
 OUT_OF_TIME = "out_of_time"
 STORAGE_UNAVAILABLE = "storage_unavailable"
 

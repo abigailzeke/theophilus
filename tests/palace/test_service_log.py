@@ -1,6 +1,7 @@
 """The service's log: numbered lines that are never used again, and what is
 dropped as it opens."""
 
+import inspect
 import json
 import stat
 from datetime import UTC, datetime, timedelta
@@ -8,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from palace import service_log
+from palace.ports.log import Log
 from palace.service_log import ServiceLog
 
 NOW = datetime(2026, 12, 24, 2, 30, 0, 123456, tzinfo=UTC)
@@ -166,6 +168,11 @@ def test_what_is_still_met_once_its_line_was_dropped_is_written_again(path):
         log.add_once("key_refused", "started", why="missing")
     assert _told(path) == [(3, "settings_refused", "damaged"),
                            (4, "key_refused", "missing")]
+
+
+def test_it_is_the_cores_log_by_its_shape():
+    """It imports no port, so this alone holds the two to each other."""
+    assert inspect.signature(ServiceLog.add) == inspect.signature(Log.add)
 
 
 def test_a_log_that_cannot_be_written_stops_nothing(tmp_path, capfd):

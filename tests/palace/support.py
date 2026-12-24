@@ -170,6 +170,42 @@ SLOW_WORDS = " ".join("-".join(
     for place in range(50))
 
 
+class Lines:
+    """A log that keeps the lines it is told."""
+
+    def __init__(self):
+        self.lines = []
+
+    def add(self, kind, **facts):
+        self.lines.append((kind, facts))
+
+
+def at_once(calls):
+    """Make each of the calls on a thread of its own, all at the same time,
+    and return what each returned or raised, in their order."""
+    ready, ended = threading.Barrier(len(calls)), [None] * len(calls)
+
+    def make(place, call):
+        ready.wait()
+        try:
+            ended[place] = call()
+        except Exception as error:
+            ended[place] = error
+
+    threads = [threading.Thread(target=make, args=each)
+               for each in enumerate(calls)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return ended
+
+
+def added(text):
+    """The edits that add a text to the instructions."""
+    return [{"find": "", "replace": text}]
+
+
 def record(memory, *texts, **shared):
     """Record each text as a message, and return their IDs."""
     return [memory.record_message(**said(f"{text[:150]}#{place}", text,

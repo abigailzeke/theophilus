@@ -16,6 +16,12 @@ MEDIA_TYPE = 100
 WORDS = 1_000
 WORD_PARTS = 8
 
+# The instructions, and a find and a replace of an edit of them, in
+# characters, and the edits of one call. A longer find is in no text of
+# theirs, and a longer replace leaves none.
+INSTRUCTIONS = 2_000 * TOKEN
+EDITS = 20
+
 # How long a tool may read the database, and how long it may then look for
 # the words in what it found, in seconds.
 READING = 3.0

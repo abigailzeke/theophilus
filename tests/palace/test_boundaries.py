@@ -115,8 +115,8 @@ def reads_the_environment(source):
 
 def test_the_parts_the_rules_name_are_there():
     assert {*MAY, DRIVER, "palace.composition", "palace.__main__",
-            "palace.names", "palace.ports.db", "palace.ports.words",
-            "palace.core.memory",
+            "palace.names", "palace.ports.db", "palace.ports.log",
+            "palace.ports.words", "palace.core.memory",
             "palace.inbound.mcp_server"} <= set(PALACE)
 
 
@@ -184,6 +184,7 @@ def test_the_products_name_comes_from_one_constant():
     ("palace.outbound.sqlite", "from palace.core.words import words"),
     ("palace.outbound.sqlite", "from palace.keys import read_key"),
     ("palace.ports.words", "from palace.core import words"),
+    ("palace.service_log", "from palace.ports.log import Log"),
     ("palace.core.memory", "import sqlcipher3"),
     ("palace.core.memory", "import sqlite3"),
     ("palace.core.memory", "import yaml"),

@@ -7,25 +7,35 @@ cannot say of an argument is checked here.
 A function that reads is also given gone, which says whether its caller has
 gone, and is ended when it has. It has READING seconds from when it asks for
 its turn to read, and is OUT_OF_TIME after them, with a sentence of its own
-on what to do then."""
+on what to do then.
+
+A function that writes reads what it rests on in the unit that writes, so
+that a call sent twice, one after the other or at once, writes once. The log
+is told of a version once it is on disk, and of nothing that was not
+written."""
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 from palace.core import limits
-from palace.core.cursors import LONGEST, cursor_of, places_of
+from palace.core.cursors import cursor_of, longest, places_of
+from palace.core.edits import edited
 from palace.core.excerpts import excerpt
 from palace.core.failures import (
     KEY_CONFLICT,
+    LIMIT_REACHED,
     OUT_OF_TIME,
     STORAGE_UNAVAILABLE,
     UNKNOWN_MESSAGE,
+    VERSION_CONFLICT,
     Failure,
     invalid,
 )
 from palace.core.ids import MESSAGE, number_of, shown_id
 from palace.core.json_text import size
+from palace.core.texts import kept_text, with_line_feeds
 from palace.core.times import (
     day_ends,
     day_of,
@@ -34,16 +44,20 @@ from palace.core.times import (
     given_time,
     shown_time,
 )
+from palace.core.versions import Clock, made_now
 from palace.core.words import words as words_of
 from palace.ports.db import (
     Attachment,
     Database,
+    Edit,
     Gone,
+    Instructions,
     Message,
     NewMessage,
     OutOfTime,
     StorageUnavailable,
 )
+from palace.ports.log import Log
 
 # The kinds of record a search covers.
 KINDS = (MESSAGE,)
@@ -52,9 +66,14 @@ KINDS = (MESSAGE,)
 _GO_ON = (" Go on without it, tell the user that the memory cannot be read "
           "at present, and try again later.")
 
+# The same for what the model itself wrote.
+_NOT_KEPT = (" Nothing was kept. Tell the user that the memory cannot be "
+             "written at present, and try again later.")
+
 # What each function that reads says when its time ran out. Fewer words help
 # a search that was slow, and not one whose time went in waiting for others.
-# A message is found by its number at once, so that only its wait is long.
+# Every other read finds what it gives at once, so that only its wait is
+# long.
 _SEARCH_LATE = ("The search took too long, and was stopped. Give fewer words, "
                 "or words that fewer messages hold.")
 _SEARCH_WAITED = ("The search could not be made in time, because the memory "
@@ -62,6 +81,11 @@ _SEARCH_WAITED = ("The search could not be made in time, because the memory "
                   "same words.")
 _MESSAGE_LATE = ("The message could not be read in time, because the memory "
                  "was at work on something else. Ask for it again.")
+_KEPT_LATE = ("They could not be read in time, because the memory was at "
+              "work on something else. Ask for them again.")
+
+# What the instructions are before their first version.
+_NO_INSTRUCTIONS = Instructions(0, "", (), None)
 
 
 def _waiting() -> bool:
@@ -69,14 +93,25 @@ def _waiting() -> bool:
     return False
 
 
+class _Unheard:
+    """A log that nobody reads."""
+
+    def add(self, kind: str, **facts: Any) -> None:
+        pass
+
+
 class Memory:
     """The memory in database. day_start_hour gives the hour a day starts,
-    and is asked each time it is needed."""
+    and is asked each time it is needed. log is told of what the agent
+    writes, and clock gives the time, an aware one."""
 
-    def __init__(self, database: Database,
-                 day_start_hour: Callable[[], int]) -> None:
+    def __init__(self, database: Database, day_start_hour: Callable[[], int],
+                 log: Log = _Unheard(),
+                 clock: Clock = lambda: datetime.now(UTC)) -> None:
         self._database = database
         self._day_start_hour = day_start_hour
+        self._log = log
+        self._clock = clock
 
     def record_message(self, key: str, time: str, sender: str, name: str,
                        text: str, attachments: Sequence[dict[str, str]] = ()
@@ -134,7 +169,7 @@ class Memory:
         # Nothing is held up while the parts to give are looked for.
         rows = _fitting(
             self._matches(found[:limits.PAGE], looked_for, hour, gone),
-            limits.RESULT - LONGEST - size({"rows": [], "next": None}))
+            kinds)
         more = len(rows) < len(found)
         return {"rows": rows, "next": cursor_of(
             search, {MESSAGE: (newest, given + len(rows))}) if more else None}
@@ -187,6 +222,66 @@ class Memory:
                           f"{len(parts)}.")
         return _part(message, parts[part - 1], part, len(parts))
 
+    def read_instructions(self, version: int | None = None, *,
+                          gone: Gone = _waiting) -> dict[str, Any]:
+        """The instructions as they are, or as that version has them, and
+        the requests that wait to be kept in them, of which there are none
+        yet."""
+        with _read(_KEPT_LATE), self._database.reading(limits.READING,
+                                                       gone) as unit:
+            held = unit.instructions() or _NO_INSTRUCTIONS
+            if version is not None and version > held.version:
+                raise invalid(f"version is past the last, which is "
+                              f"{held.version}. Leave it out for the "
+                              f"instructions as they are now.")
+            if version is not None and version < held.version:
+                held = unit.instructions(version) or _NO_INSTRUCTIONS
+        return {"instructions": {"version": held.version, "text": held.text},
+                "pending": {"rows": [], "next": None}}
+
+    def edit_instructions(self, version: int, edits: Sequence[dict[str, str]]
+                          ) -> dict[str, Any]:
+        """Make edits of the current version of the instructions, which is
+        version, and write what they make of it as the next. The same edits
+        sent again return the version they made, as long as it is the
+        current one. Edits that change nothing write nothing."""
+        given = tuple(Edit(with_line_feeds(each["find"]), kept_text(
+            each["replace"], f"edits[{place}].replace"))
+            for place, each in enumerate(edits))
+        with _stored(_NOT_KEPT), self._database.writing() as unit:
+            held = unit.instructions() or _NO_INSTRUCTIONS
+            written = False
+            if version == held.version:
+                text = edited(held.text, given)
+                over = len(text) - limits.INSTRUCTIONS
+                if over > 0:
+                    raise Failure(
+                        LIMIT_REACHED,
+                        f"The instructions would be {len(text):,} characters "
+                        f"long, which is {over:,} more than they may be. "
+                        f"Nothing was kept. Shorten or remove what matters "
+                        f"least in them by an edit more, and send them all "
+                        f"again.")
+                if text != held.text:
+                    making = made_now(unit, self._clock, "edit_instructions",
+                                      held.version or None)
+                    held = Instructions(held.version + 1, text, given,
+                                        making.source)
+                    unit.add_instructions(held.version, text, given, making)
+                    written = True
+            elif (version, given) != (held.source or 0, held.edits):
+                raise Failure(
+                    VERSION_CONFLICT,
+                    f"The version given is not the current one, which is "
+                    f"{held.version}. Nothing was changed. Read the "
+                    f"instructions as they are now with read_instructions, "
+                    f"and make the edits on that version.")
+        if written:
+            self._log.add("instructions_edited", version=held.version,
+                          settled=0)
+        return {"version": held.version, "characters": len(held.text),
+                "limit": limits.INSTRUCTIONS}
+
 
 @contextmanager
 def _stored(then: str = "") -> Iterator[None]:
@@ -223,8 +318,10 @@ def _content(message: NewMessage) -> tuple:
 
 
 def _fitting(rows: Sequence[dict[str, Any]],
-             room: int) -> list[dict[str, Any]]:
-    """The rows, up to the one that would take more than room is left."""
+             kinds: Sequence[str]) -> list[dict[str, Any]]:
+    """The rows of a page of these kinds of record, up to the one that would
+    pass a result's limit, with room for its cursor."""
+    room = limits.RESULT - size({"rows": [], "next": None}) - longest(kinds)
     kept: list[dict[str, Any]] = []
     for row in rows:
         room -= size(row) + 1

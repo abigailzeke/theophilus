@@ -15,7 +15,13 @@ import pytest  # noqa: E402
 from palace.core.memory import Memory  # noqa: E402
 from palace.inbound.mcp_server import McpServer  # noqa: E402
 from palace.outbound.sqlite import SqliteDatabase  # noqa: E402
-from support import AGENT_KEY, HOST_KEY, MEMORY_KEY, Client  # noqa: E402
+from support import (  # noqa: E402
+    AGENT_KEY,
+    HOST_KEY,
+    MEMORY_KEY,
+    Client,
+    Lines,
+)
 
 
 @pytest.fixture
@@ -28,8 +34,14 @@ def database(tmp_path):
 
 
 @pytest.fixture
-def memory(database):
-    return Memory(database, lambda: 4)
+def log():
+    """What the service's log is told, as (kind, facts), in log.lines."""
+    return Lines()
+
+
+@pytest.fixture
+def memory(database, log):
+    return Memory(database, lambda: 4, log)
 
 
 @pytest.fixture

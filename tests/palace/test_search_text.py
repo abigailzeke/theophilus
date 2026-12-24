@@ -10,12 +10,16 @@ import time
 import pytest
 
 from palace.core import cursors, limits
-from palace.core.cursors import LONGEST
+from palace.core.cursors import longest
 from palace.core.failures import Failure
-from palace.core.memory import Memory
+from palace.core.memory import KINDS, Memory
 from palace.outbound.sqlite import characters, driver, search
 from palace.ports.words import is_mark
 from support import LONG_TEXT, SLOW_WORDS, begun, record, said
+
+
+# The most characters a cursor of a search takes.
+LONGEST = longest(KINDS)
 
 
 def _texts(page):

@@ -34,14 +34,15 @@ def send(server):
     return send
 
 
-def test_it_opens_and_finds_the_two_tools(send):
+def test_it_opens_and_finds_the_agents_tools(send):
     status, held = send("discover")
     assert status == 200
     assert held["result"]["supportedVersions"] == ["2026-07-28"]
     status, held = send("list")
     assert status == 200
     assert [tool["name"] for tool in held["result"]["tools"]] == \
-        ["search_text", "read_message"]
+        ["search_text", "read_message", "read_instructions",
+         "edit_instructions"]
 
 
 def test_its_search_finds_a_message_and_its_read_opens_it(send, memory):
