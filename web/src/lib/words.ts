@@ -460,6 +460,9 @@ const BY_PART: Record<string, Record<string, Say>> = {
       if (f.outcome !== null) return [t('Stopped replying to your message: '), failure(f.outcome), t('.')]
       return [t(f.succeeded ? 'Replied to your message.' : 'Ended the reply to your message, outcome unknown.')]
     },
+    // What hears a panel's quotes failed, by the panel's ID: the message
+    // was sent all the same.
+    quotes_failed: (f) => [t('Could not pass on what your message quotes to the dashboard panel'), ...panelOf(f), ...(f.outcome !== null ? [t(': '), failure(f.outcome)] : []), t('.')],
   },
   first_words: {
     began: () => [t('Started the agent’s first message.')],
@@ -710,7 +713,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
 
 // Entries whose sentence states their own outcome. Any other entry with an
 // outcome other than "ok" has the outcome appended.
-const SAYS_OUTCOME: readonly string[] = ['theophilus start_refused', 'chat_turn ended', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request', 'provider run_ended', 'dashboard panel_filled']
+const SAYS_OUTCOME: readonly string[] = ['theophilus start_refused', 'chat_turn ended', 'chat_turn quotes_failed', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request', 'provider run_ended', 'dashboard panel_filled']
 
 interface Call {
   // What was done, without its full stop.
@@ -1072,6 +1075,13 @@ const CALLS: Record<string, Call> = {
     done: (f) => [t(`Marked ${itemOf(f)} of the work queue as answered`)],
     doing: (f) => [t(`Marking ${itemOf(f)} of the work queue as answered`)],
     failed: (f) => [t('Could not mark the quoted items of the work queue as answered'), ...queueRefused(f)],
+  },
+  // An entry for each item that waits again, by its number; and one where
+  // that could not be kept, which has none.
+  'work_queue.wait_again': {
+    done: (f) => [t(`Set ${itemOf(f)} of the work queue waiting again, as the message that answered it has no reply`)],
+    doing: (f) => [t(`Setting ${itemOf(f)} of the work queue waiting again`)],
+    failed: (f) => [t('Could not set the items of the work queue waiting again whose answers have no reply'), ...queueRefused(f)],
   },
   // Recorded only where the queue could not be read.
   'work_queue.unsettled': {
