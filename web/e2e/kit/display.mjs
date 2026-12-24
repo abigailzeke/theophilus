@@ -201,7 +201,9 @@ export default async function display(kit) {
   // The sections that open and close: a card, named by its heading, whose
   // button is described by the line under it; opened and closed by a press
   // anywhere on its head, by Enter and by Space, its focus drawn as the
-  // theme's ring round the whole head.
+  // theme's ring round the whole head; closed by a press that moves no
+  // focus, as Safari's does, the focus on its head all the same; and moving
+  // as it opens and closes, but not under reduced motion.
   for (const { state: each, open, level, groups } of SECTIONS) {
     const root = `${state(each)} [data-slot=collapsible]`
     const spoken = await page.accessibility.snapshot({ root: await page.$(root), interestingOnly: false })
@@ -236,6 +238,18 @@ export default async function display(kit) {
     const spaced = await openness(page, state(each))
     check(`${each}: Enter ${open ? 'closes' : 'opens'} it and Space ${open ? 'opens' : 'closes'} it again, the focus kept on it`,
       drawnAs(entered, !open) && drawnAs(spaced, open) && entered.focused && spaced.focused, JSON.stringify({ entered, spaced }))
+    await page.evaluate(() => document.activeElement?.blur())
+
+    const moved = {}
+    for (const motion of ['no-preference', 'reduce']) {
+      await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: kit.mode.scheme }, { name: 'prefers-reduced-motion', value: motion }])
+      moved[motion] = await page.$eval(state(each), pressedTwice)
+    }
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: kit.mode.scheme }])
+    const closing = moved['no-preference'].find((press) => !press.open)
+    check(`${each}: closed by a press that moves no focus, it has the focus on its head, with no ring`, closing.focused && !closing.ringed, JSON.stringify(closing))
+    check(`${each}: it moves as it opens and closes, and under reduced motion nothing of it does`,
+      moved['no-preference'].every((press) => press.moving > 0) && moved.reduce.every((press) => press.moving === 0), JSON.stringify(moved))
     await page.evaluate(() => document.activeElement?.blur())
   }
 
@@ -416,6 +430,27 @@ function drawnAs(seen, open) {
   return open
     ? seen.expanded === 'true' && seen.shown && seen.turned === '180deg'
     : seen.expanded === 'false' && !seen.shown && seen.turned === 'none'
+}
+
+// Runs in the page, on a section's state: its head pressed twice with no
+// pointer and no key, so that the browser moves no focus; and after each
+// press whether it is open, how much of it is moving, and, once it has come
+// to rest, whether its head has the focus and draws a ring for it.
+async function pressedTwice(state) {
+  const section = state.querySelector('[data-slot=collapsible]')
+  const head = section.querySelector('[data-slot=collapsible-trigger]')
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+  const presses = []
+  for (let press = 0; press < 2; press += 1) {
+    document.activeElement?.blur()
+    head.click()
+    await frame()
+    await frame()
+    const moving = section.getAnimations({ subtree: true }).length
+    await window.kit.settle()
+    presses.push({ open: head.getAttribute('aria-expanded') === 'true', moving, focused: document.activeElement === head, ringed: getComputedStyle(head, '::after').outlineStyle !== 'none' })
+  }
+  return presses
 }
 
 // Runs in the page, on a collapsible's state: its chevron's size and

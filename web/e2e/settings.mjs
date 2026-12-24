@@ -22,7 +22,8 @@
 // and, in a browser that refuses the page its storage, that a line under
 // Appearance says the choice lasts until the page is closed, and Settings
 // shows the look the page has. Back from the Log, Settings has its Log
-// section open, and it alone, with the focus on "View log". It searches the
+// section open, and it alone, with the focus on "View log"; and opened anew
+// after that, it has every section closed once more. It searches the
 // built App's own text, and the Log's sentences of the memory's calls as
 // drawn, for save, saved or saving beside memory or session.
 //
@@ -501,6 +502,12 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     )
     assert.deepEqual(await opened(page), ['log'], 'back from the Log, the Log alone is open')
     await screen('08b-back-from-log', 'Settings, back from the Log')
+    // Settings opened anew, once the user has left it from there.
+    await page.click('#back-to-conversation')
+    await page.waitForSelector('#open-settings')
+    await page.click('#open-settings')
+    await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
+    assert.deepEqual(await opened(page), [], 'opened anew after a visit to the Log, Settings has every section closed')
     return lowest
   } finally {
     await page.close().catch(() => undefined)
