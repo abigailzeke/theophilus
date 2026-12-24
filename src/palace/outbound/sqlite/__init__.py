@@ -507,14 +507,15 @@ class SqliteUnit(Unit):
             "episodes", words, newest, skip, most, _BY_ITS_DAYS,
             first=_day(first), last=_day(last))]
 
-    def mentioned(self) -> list[Mentioned]:
+    def mentioned(self, before: int) -> list[Mentioned]:
         return [Mentioned(name, Place(message, episode), text)
                 for name, message, episode, text in self._execute(
                     f"""SELECT name, first_message, id, text FROM (
                 SELECT name, first_message, id, text, row_number() OVER (
                     PARTITION BY alike ORDER BY {_LAST_FIRST}) AS place
-                FROM episode_mentions JOIN episodes ON id = episode)
-            WHERE place = 1""")]
+                FROM episode_mentions JOIN episodes ON id = episode
+                WHERE first_message < ?)
+            WHERE place = 1""", (before,))]
 
     def _found(self, table: str, words: Sequence[str], newest: int,
                skip: int, most: int, within: str, **bounds: str | None

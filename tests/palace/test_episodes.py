@@ -705,9 +705,9 @@ def test_the_days_of_the_time_an_episode_tells_of(told_from, told_to, first,
 
 # What a run reads.
 
-def _read(database, name):
+def _read(database, name, *given):
     with database.reading(60, lambda: False) as unit:
-        return getattr(unit, name)()
+        return getattr(unit, name)(*given)
 
 
 def test_every_person_is_read_with_what_last_named_them(memory, database):
@@ -736,13 +736,37 @@ def test_every_name_mentioned_is_read_once_as_it_last_was(memory, database):
     told(database, "Third.", messages=(3,), mentions_only=("the  Petrel",))
     told(database, "Second.", messages=(2,), mentions=("The Petrel",))
     assert sorted((each.name, each.last, each.text) for each in
-                  _read(database, "mentioned")) == [
+                  _read(database, "mentioned", 4)) == [
         ("Oslo", Place(1, 1), "First."), ("the  Petrel", Place(3, 2),
                                           "Third.")]
     # Of two from one message the later is the last.
     told(database, "Fourth.", messages=(3,), mentions=("OSLO", "the petrel"))
-    assert {each.name: each.last for each in _read(database, "mentioned")} \
-        == {"OSLO": Place(3, 4), "the petrel": Place(3, 4)}
+    assert {each.name: each.last for each in
+            _read(database, "mentioned", 4)} == {
+        "OSLO": Place(3, 4), "the petrel": Place(3, 4)}
+
+
+def test_the_names_mentioned_before_a_message_are_the_same_whenever_asked(
+        memory, database):
+    """So that a message that was set aside, and is tried again after others
+    were read, is given what it would have been given at first: no name that
+    a later message brought, and no later line or spelling of an earlier
+    one."""
+    record(memory, "1", "2", "3", "4")
+
+    def before(message):
+        return sorted((each.name, each.last, each.text) for each in
+                      _read(database, "mentioned", message))
+
+    told(database, "First.", messages=(1,), mentions=("Oslo", "The Petrel"))
+    first = [("Oslo", Place(1, 1), "First."),
+             ("The Petrel", Place(1, 1), "First.")]
+    assert before(1) == [] and before(2) == first
+    told(database, "Third.", messages=(4, 3), mentions=("the petrel",
+                                                        "Bergen"))
+    assert before(1) == [] and before(2) == first == before(3)
+    assert before(4) == [("Bergen", Place(3, 2), "Third."), first[0],
+                         ("the petrel", Place(3, 2), "Third.")]
 
 
 # The indexes.

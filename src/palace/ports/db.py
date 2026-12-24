@@ -451,8 +451,11 @@ class Unit(Protocol):
         found that begins in one name and ends in the next."""
         ...
 
-    def mentioned(self) -> list[Mentioned]:
-        """Every name that episodes mention, each once."""
+    def mentioned(self, before: int) -> list[Mentioned]:
+        """Every name that is mentioned by the episodes whose first message
+        stands before the one of this number in the log, each once. They are
+        the same whenever they are asked for, once all that stands before
+        that message was read."""
         ...
 
 
