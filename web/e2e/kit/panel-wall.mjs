@@ -14,7 +14,7 @@
 // the focus in it has it again once it is let go, dropped or put back.
 
 import { fixtures } from './panel-look.mjs'
-import { WIDTHS, handOf, standing, wait } from './wall-look.mjs'
+import { WIDTHS, gridOf, handOf, highOf, standing, wait } from './wall-look.mjs'
 
 export { fixtures }
 
@@ -36,10 +36,11 @@ export default async function panelWall(kit) {
   // What is wrong with how the tiles stand, on each of the walls.
   const wrong = async () => {
     const problems = []
+    const grid = await gridOf(page)
     for (const count of COUNTS) {
-      const { tiles, width, columns, row, gap } = await look(count)
+      const { tiles, width, columns } = await look(count)
       if (tiles.length !== count) problems.push(`${count}: ${tiles.length} tiles`)
-      problems.push(...[...standing(tiles, width, columns, gap), ...fitting(tiles, row, gap)].map((problem) => `${count}: ${problem}`))
+      problems.push(...[...standing(tiles, width, columns, grid.gap), ...fitting(tiles, grid)].map((problem) => `${count}: ${problem}`))
     }
     return problems
   }
@@ -117,12 +118,12 @@ export default async function panelWall(kit) {
   await page.evaluate(() => document.activeElement.blur())
 }
 
-// What is wrong with how high tiles stand on rows of `row` at the least. One
-// that the wall was told is as high as what it holds has no number of rows to
+// What is wrong with how high tiles stand on the rows of `grid`. One that
+// the wall was told is as high as what it holds has no number of rows to
 // be held to, and any may be given more than its own, to close a hole.
-function fitting(tiles, row, gap) {
+function fitting(tiles, grid) {
   const problems = []
-  const high = (rows) => rows * (row + gap) - gap
+  const high = (rows) => highOf(rows, grid)
   const needing = tiles.filter(({ rows, own }) => own > high(rows) + 0.5)
   for (const { id, above, height, filled, rows, told, least } of tiles) {
     if (Math.abs(filled - height) > 0.5) problems.push(`${id} is ${filled} high in a place of ${height}`)
@@ -142,9 +143,9 @@ function theme(tokens) {
 // A wall as it stands: its tiles, in the order they are written, each with
 // its place, how many rows that is and how many the wall was told, how high it
 // is by itself and what it is at the least; the least of a row and the gap, as
-// the theme has them and as the wall does; the one in the hand, with how many
-// controls it holds and those of them that would answer; what has the focus,
-// and whether it is seen to; and what was pressed.
+// the wall has them; the one in the hand, with how many controls it holds and
+// those of them that would answer; what has the focus, and whether it is seen
+// to; and what was pressed.
 function wallNow(root) {
   const wall = root.querySelector('[data-slot=wall]')
   const corner = wall.getBoundingClientRect()
@@ -175,8 +176,6 @@ function wallNow(root) {
     order: tiles.map(({ id }) => id).join(),
     width: corner.width,
     columns: getComputedStyle(wall).gridTemplateColumns.split(' ').length,
-    row: parseFloat(window.e2e.themed('min-height', '--min-height-panel-row')),
-    gap: parseFloat(window.e2e.themed('row-gap', '--gap-panel')),
     grid: `${getComputedStyle(wall).gridAutoRows} ${getComputedStyle(wall).rowGap}`,
     held: held?.dataset.panel ?? null,
     controls: controls.length,

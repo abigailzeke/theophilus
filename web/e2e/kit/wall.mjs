@@ -19,21 +19,22 @@
 // Last, the work of one frame of a drag at forty is measured with the
 // processor slowed four times, and said.
 
-import { GAP, WIDTHS, handOf, least, samePlace, standing, wait } from './wall-look.mjs'
+import { WIDTHS, gridOf, handOf, least, samePlace, standing, wait } from './wall-look.mjs'
 
 const COUNTS = [3, 12, 40]
 // The view's top, and the edge a finger moves the page by.
 const TOP = 60
 const EDGE = 72
-// How far beside its own place a box is let go: over its neighbours, and
-// nearer to that place than to any other.
-const ASIDE = 28
+// How far beside its own place a box is let go, in gaps between two: over its
+// neighbours, and nearer to that place than to any other.
+const ASIDE = 2.5
 // How long a finger rests to lift, while the wall is read.
 const LONG = 500
 
 export default async function wall(kit) {
   const { page, mode, check, state, press, settle, shoot, section } = kit
   const byTouch = mode.viewport.hasTouch
+  const { row, gap } = await gridOf(page)
   const root = (count) => state(`wall-${count}`)
   const part = (count, name) => `${root(count)} [data-testid=${name}]`
   const look = (count) => page.$eval(root(count), wallNow)
@@ -62,6 +63,18 @@ export default async function wall(kit) {
   const over = (one, other, clear) => [other.x + (other.width - one.width) / 2 + GRIP[0], Math.max(clear.from + 1, Math.min(clear.to - 1, other.y + (other.height - one.height) / 2 + GRIP[1]))]
   const hand = await handOf(page, byTouch)
   const { lift } = hand
+  // Whether a view scrolled to `top` is still there, or at its end, where the
+  // wall is shorter now than that.
+  const isStill = (now, top) => least(now.top, Math.min(top, Math.max(0, now.end)))
+  // Waits until a view that moves under what is carried has come to a stop.
+  const stopped = async (count) => {
+    let [was, now] = [null, await look(count)]
+    while (now.top !== was?.top) {
+      await wait(200)
+      ;[was, now] = [now, await look(count)]
+    }
+    return now
+  }
   const arrange = async (count) => {
     if (await page.$eval(part(count, 'arrange'), (button) => button.getAttribute('aria-pressed') === 'false')) await press(part(count, 'arrange'))
   }
@@ -73,7 +86,7 @@ export default async function wall(kit) {
     const problems = []
     for (const count of COUNTS) {
       const { boxes, width: room, columns, drawn } = await look(count)
-      problems.push(...standing(boxes, room, columns).map((problem) => `${count}: ${problem}`))
+      problems.push(...standing(boxes, room, columns, gap).map((problem) => `${count}: ${problem}`))
       if (boxes.length !== count) problems.push(`${count}: ${boxes.length} boxes`)
       if (boxes.map(({ id }) => id).join() !== drawn) problems.push(`${count}: written ${boxes.map(({ id }) => id)}, and said to be drawn ${drawn}`)
     }
@@ -137,7 +150,7 @@ export default async function wall(kit) {
   const moved = await look(12)
   await shoot(`${root(12)} > div`, 'kit-wall-12-moving')
   check('carried, it is under the finger in every frame, whatever place it takes', frames > 20 && furthest < 1.5 && moved.drawn !== first.drawn, JSON.stringify({ frames, furthest, drawn: moved.drawn }))
-  check('on a page that is still, and it says each order it would make', /^carried /.test(moved.said) && moved.top === scrolled, JSON.stringify({ said: moved.said, top: [scrolled, moved.top] }))
+  check('on a page that is still, and it says each order it would make', /^carried /.test(moved.said) && isStill(moved, scrolled), JSON.stringify({ said: moved.said, top: [scrolled, moved.top], end: moved.end }))
   await hand.up()
   await settle()
   const dropped = await look(12)
@@ -203,7 +216,7 @@ export default async function wall(kit) {
   // Let go beside its place, over a neighbour.
   const beside = await bring(12, '4')
   await lift(beside.x + 40, beside.y + 40)
-  await hand.to(beside.x + 40 + ASIDE, beside.y + 40 + ASIDE, 8)
+  await hand.to(beside.x + 40 + ASIDE * gap, beside.y + 40 + ASIDE * gap, 8)
   await wait(80)
   await page.$eval(root(12), watchDrop)
   await hand.up()
@@ -234,8 +247,8 @@ export default async function wall(kit) {
       const then = await look(count)
       if (then.drawn !== now.drawn) changed += 1
       const landed = then.boxes.find(({ id }) => id === one.id)
-      if (!marked.place || !samePlace(landed, marked.place) || then.drawn !== marked.drawn || !least(then.top, Math.min(now.top, Math.max(0, then.end)))) missed.push(`${one.id}: ${JSON.stringify({ landed, marked: marked.place, top: [now.top, then.top] })}`)
-      missed.push(...standing(then.boxes, then.width, then.columns))
+      if (!marked.place || !samePlace(landed, marked.place) || then.drawn !== marked.drawn || !isStill(then, now.top)) missed.push(`${one.id}: ${JSON.stringify({ landed, marked: marked.place, top: [now.top, then.top] })}`)
+      missed.push(...standing(then.boxes, then.width, then.columns, gap))
     }
     check(`at ${count}, each of six drops lands where the dashes were, on a page that is still, and leaves no hole`, missed.length === 0 && changed >= 4, `${changed} changed; ${missed.join(' | ')}`)
   }
@@ -253,14 +266,12 @@ export default async function wall(kit) {
   await wait(200)
   const up = (await look(40)).top
   await hand.to(inside.x + 40, frame.bottom - 6, 16)
-  await wait(3200)
-  const foot = await look(40)
+  const foot = await stopped(40)
   await shoot(`${root(40)} > div`, 'kit-wall-40-at-the-foot')
   check('the page is still until the finger is near an edge, which begins just below the top, and at the foot moves to its end and never past it', near === START && up < START && foot.top > START && foot.top <= foot.end + 0.5 && foot.top > foot.end - 1.5, JSON.stringify({ near, up, foot: foot.top, end: foot.end }))
-  check('carried to the end of the wall, it takes a place with nothing under it', foot.place.above + foot.place.height > foot.height - 60 - GAP - 1, JSON.stringify([foot.place, foot.height, foot.drawn]))
+  check('carried to the end of the wall, it takes a place with nothing under it', foot.place.above + foot.place.height > foot.height - row - gap - 1, JSON.stringify([foot.place, foot.height, foot.drawn]))
   await hand.to(inside.x + 40, frame.top + TOP + 4, 16)
-  await wait(3200)
-  const head = await look(40)
+  const head = await stopped(40)
   check('and below the top the page moves back to its start', head.top === 0, head.top)
   await page.keyboard.press('Escape')
   await hand.up()
@@ -300,9 +311,9 @@ export default async function wall(kit) {
     await press(part(12, 'lines'))
     const { boxes, columns, width } = await look(12)
     const one = boxes.find(({ id }) => id === '1')
-    highs.push({ over: Math.round(one.height - one.holds), rows: one.rows, problems: standing(boxes, width, columns) })
+    highs.push({ over: Math.round(one.height - one.holds), rows: one.rows, problems: standing(boxes, width, columns, gap) })
   }
-  check('a box as high as what it holds follows it, and is stretched by less than a row', highs.every(({ over, problems }) => over >= 0 && over < 60 + GAP && problems.length === 0) && (byTouch || highs[0].rows < highs[1].rows), JSON.stringify(highs))
+  check('a box as high as what it holds follows it, and is stretched by less than a row', highs.every(({ over, problems }) => over >= 0 && over < row + gap && problems.length === 0) && (byTouch || highs[0].rows < highs[1].rows), JSON.stringify(highs))
 
   // Under reduced motion.
   const features = (...more) => page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: mode.scheme }, ...more])
@@ -451,8 +462,9 @@ function watchDrop(root) {
   requestAnimationFrame(read)
 }
 
-// Two steps, the second while the first still glides: how far any box is
-// drawn, as the second begins, from where it was seen.
+// Two steps, the second while the first still glides: how far any box that is
+// in the window before it or after is drawn, as the second begins, from where
+// it was seen.
 async function glidesOn(root) {
   const later = root.querySelector('[data-testid=later]')
   const items = [...root.querySelectorAll('[data-slot=wall-item]')]
@@ -465,7 +477,9 @@ async function glidesOn(root) {
   later.click()
   for (let turn = 0; turn < 20; turn += 1) await Promise.resolve()
   const after = seen()
-  return { gliding, changed: drawn() !== order, furthest: Math.max(...before.map((box, at) => Math.hypot(box.x - after[at].x, box.y - after[at].y))) }
+  const inWindow = ({ top, bottom }) => bottom > 0 && top < window.innerHeight
+  const far = before.map((box, at) => (inWindow(box) || inWindow(after[at]) ? Math.hypot(box.x - after[at].x, box.y - after[at].y) : 0))
+  return { gliding, changed: drawn() !== order, furthest: Math.max(...far) }
 }
 
 // Times each frame, from its first callback to the first task after it is

@@ -14,6 +14,7 @@
 // phone, its controls and its sides at each width.
 import { rowRing } from './block-look.mjs'
 import { atWidths, fixtures, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
+import { gridOf, highOf } from './wall-look.mjs'
 
 export { fixtures }
 
@@ -43,14 +44,19 @@ const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', '
 export default async function panelTile(kit) {
   const { page, mode, check, state, section, press, tabTo, settle, shoot } = kit
   await page.waitForFunction((where) => [...document.querySelectorAll(`${where} [data-slot=picture] img`)].every((img) => img.complete), {}, section)
+  // How high so many rows of the wall are, which a tile is by its size: four
+  // where it is tall, and two where it is not.
+  const grid = await gridOf(page)
+  const high = (rows) => highOf(rows, grid)
+  const leastOf = (size) => high(size === 'tall' ? 4 : 2)
 
   for (const each of EACH) {
-    const problems = [...await page.$eval(state(each.state), tileLook, each), ...await page.$eval(state(each.state), leadLook, each), ...await page.$eval(state(each.state), wholeWords)]
+    const problems = [...await page.$eval(state(each.state), tileLook, { ...each, least: leastOf(each.size) }), ...await page.$eval(state(each.state), leadLook, each), ...await page.$eval(state(each.state), wholeWords)]
     check(`${each.state}: the panel's corner, padded 16, on its ground, its mark, its title and the sign that it opens small over what leads it, which is drawn as its kind is, no word of it cut or broken`, problems.length === 0, problems.join(' | '))
   }
   for (const [each, ground] of Object.entries(STATES)) {
     const size = /tall/.test(each) ? 'tall' : WIDE.includes(each) ? 'wide' : 'small'
-    const problems = [...await page.$eval(state(`tile-${each}`), tileLook, { size, ground, faint: FAINT.includes(each), least: each === 'connected-tall' ? 1 : undefined }), ...await page.$eval(state(`tile-${each}`), wholeWords)]
+    const problems = [...await page.$eval(state(`tile-${each}`), tileLook, { size, ground, faint: FAINT.includes(each), least: each === 'connected-tall' ? high(2) : leastOf(size) }), ...await page.$eval(state(`tile-${each}`), wholeWords)]
     check(`tile-${each}: a tile as any other, on its ground, no word of it cut or broken`, problems.length === 0, problems.join(' | '))
   }
   for (const [each, says] of Object.entries(BRIEF)) {
@@ -95,7 +101,7 @@ export default async function panelTile(kit) {
     root.style.removeProperty('align-self')
     return Math.round(height)
   }), ...['tile-connected', 'tile-empty', 'tile-connected-first', 'tile-long-brief', 'tile-connected-tall', 'tile-nothing', 'tile-never-connected'].map(state))
-  check('one with no more to say than that it is there is 60 high by itself, whatever it says and while it is read, so that two of them and the room between are one small tile, which it is where it is tall, and where nothing of it could be loaded', JSON.stringify(heights) === JSON.stringify([60, 60, 60, 60, 132, 132, 132]), JSON.stringify(heights))
+  check('one with no more to say than that it is there is one row of the wall high by itself, whatever it says and while it is read, so that two of them and the room between are one small tile, which it is where it is tall, and where nothing of it could be loaded', JSON.stringify(heights) === JSON.stringify([1, 1, 1, 1, 2, 2, 2].map((rows) => Math.round(high(rows)))), JSON.stringify(heights))
 
   const heads = []
   for (const [each, meant] of Object.entries(AGES)) heads.push(...(await page.$eval(state(`tile-${each}`), headLook, meant)).map((problem) => `${each}: ${problem}`))
@@ -230,19 +236,19 @@ export default async function panelTile(kit) {
   check('at 320, 360, 390 and 430 wide, every control of a tile is 44 by 44 at least, nothing runs past the side, no word is cut or broken, its age stands clear of its title, and why nothing could be loaded is there to be read', narrow.length === 0, narrow.join(' | '))
 }
 
-// Runs in the page, on a tile's state: the tile itself and its head.
-function tileLook(root, { size, ground, faint, least: times = size === 'tall' ? 2 : 1 }) {
+// Runs in the page, on a tile's state: the tile itself, no lower than `least`
+// wherever it stands, and its head.
+function tileLook(root, { size, ground, faint, least }) {
   const { colour, themed } = window.e2e
   const problems = []
   const tile = root.querySelector('[data-testid=panel-tile]')
   const style = getComputedStyle(tile)
   const box = tile.getBoundingClientRect()
-  const least = parseFloat(themed('min-height', '--min-height-panel')) * times
   const GROUNDS = { plain: { fill: 'agent-tile', words: 'agent-tile-foreground', head: 'muted-foreground' }, wanting: { fill: 'warning-subtle', words: 'warning', head: 'warning' }, wrong: { fill: 'destructive-subtle', words: 'destructive', head: 'destructive' }, well: { words: 'niche-foreground', head: 'niche-foreground' } }
   const meant = GROUNDS[ground]
   if (tile.dataset.size !== size || tile.dataset.ground !== ground) problems.push(`${tile.dataset.size} on ${tile.dataset.ground}`)
   if (style.borderTopLeftRadius !== themed('border-top-left-radius', '--radius-panel') || style.padding !== '16px' || style.overflow !== 'hidden') problems.push(`corner ${style.borderTopLeftRadius}, padded ${style.padding}, ${style.overflow}`)
-  if (box.height < least - 0.5 || !(least > 100)) problems.push(`${box.height} tall, where ${least} is its least`)
+  if (Math.abs(parseFloat(style.minHeight) - least) > 0.5 || box.height < least - 0.5) problems.push(`${box.height} tall and ${style.minHeight} at the least, where ${least} is its least`)
   if (ground === 'well' ? !style.backgroundImage.startsWith('linear-gradient') || ![colour('niche-top'), colour('niche-bottom')].every((each) => style.backgroundImage.includes(each)) : style.backgroundColor !== colour(meant.fill) || style.backgroundImage !== 'none') problems.push(`its ground ${style.backgroundColor} ${style.backgroundImage}`)
   if (style.color !== colour(meant.words)) problems.push(`its words ${style.color}`)
   const head = getComputedStyle(tile.querySelector('[data-testid=tile-head]'))

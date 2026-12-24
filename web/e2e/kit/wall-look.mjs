@@ -1,11 +1,21 @@
 // What the drives of the kit's wall share, of its boxes (wall.mjs) and of the
-// dashboard's tiles on it (panel-wall.mjs): the hand that carries a thing,
-// and how things stand on it.
+// dashboard's tiles on it (panel-wall.mjs): the wall's grid, which the drive
+// of a tile by itself reads too (panel-tile.mjs); the hand that carries a
+// thing; and how things stand on it.
 
-// The widths a wall is seen at, of a phone and of a laptop, and the gap
-// between two things on it.
+// The widths a wall is seen at, of a phone and of a laptop.
 export const WIDTHS = { phone: [320, 360, 390, 430], laptop: [700, 1000, 1280] }
-export const GAP = 12
+
+// The grid of a wall, in points, as the theme has it on the page: the least
+// height of a row, and the gap between two things. And how high so many of
+// its rows are, with the gaps between them.
+export async function gridOf(page) {
+  const grid = await page.evaluate(() => ({ row: parseFloat(window.e2e.themed('min-height', '--min-height-panel-row')), gap: parseFloat(window.e2e.themed('row-gap', '--gap-panel')) }))
+  if (!(grid.row > 0 && grid.gap > 0)) throw new Error(`the theme has a row of ${grid.row} and a gap of ${grid.gap}`)
+  return grid
+}
+export const highOf = (rows, { row, gap }) => rows * (row + gap) - gap
+
 // How long a finger rests to lift, while a wall is arranged.
 const SHORT = 250
 export const wait = (time) => new Promise((resolve) => setTimeout(resolve, time))
@@ -72,7 +82,7 @@ export const samePlace = (one, other) => ['x', 'y', 'width', 'height'].every((si
 // What is wrong with how boxes stand: down each column, from the wall's own
 // top, each begins a gap below the last; and they are written in the order
 // they are read in.
-export function standing(boxes, room, columns, gap = GAP) {
+export function standing(boxes, room, columns, gap) {
   const problems = []
   const column = (room + gap) / columns
   for (let at = 0; at < columns; at += 1) {
