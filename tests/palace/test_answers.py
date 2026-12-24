@@ -628,7 +628,7 @@ def test_more_than_the_rate_in_a_second_is_refused_for_that_key(memory,
 def test_a_body_that_is_not_json_is_a_parse_error(agent, body):
     answer = agent.send(DISCOVER, body=body)
     assert (answer.status, answer.code) == (400, -32700)
-    assert "id" not in answer.json
+    assert answer.json["id"] is None
 
 
 @pytest.mark.parametrize("held", [
@@ -755,6 +755,15 @@ def test_a_notification_is_taken_with_no_body(agent):
     answer = agent.send(message("notifications/cancelled", id=None,
                                 meta=None))
     assert (answer.status, answer.body) == (202, b"")
+
+
+def test_a_notification_that_is_refused_is_told_so_with_no_id(agent):
+    """It has none to give back, and JSON-RPC has an answer hold one, which
+    is then null."""
+    answer = agent.send(message("notifications/cancelled", id=None,
+                                meta=None), mcp_method="tools/list")
+    assert (answer.status, answer.code) == (400, -32020)
+    assert answer.json["id"] is None
 
 
 @pytest.mark.parametrize("method", [
@@ -899,6 +908,9 @@ def test_the_first_check_that_fails_answers(memory, serve, place):
     sent, changed = _wrong(names)
     answer = Client(server.port, AGENT_KEY).send(sent, **changed)
     assert (answer.status, answer.code) == (status, code), name
+    # The ID, once the body has been read as a message, and null before that.
+    read = [each[0] for each in ORDER].index("message")
+    assert answer.json["id"] == (1 if place > read else None)
     told = answer.failure if code is None else \
         answer.json["error"]["message"]
     assert words in told, name
@@ -988,8 +1000,12 @@ def _asking(server, **names):
 def test_no_go_ahead_is_given_to_what_the_headers_already_refuse(
         server, names, told):
     """Whatever the body is, so that the caller is told why at once and sends
-    none, as RFC 9110, 10.1.1, has it."""
-    assert _told(server, _asking(server, **names)) == told
+    none, as RFC 9110, 10.1.1, has it. Its ID, which the body would tell, is
+    null."""
+    status, body = _answered(server, _asking(server, **names))
+    answer = json.loads(body)
+    assert (status, answer["error"]["code"]) == told
+    assert answer["id"] is None
 
 
 @pytest.mark.parametrize("names", [

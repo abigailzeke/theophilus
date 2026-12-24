@@ -15,9 +15,9 @@ arguments. A caller that waits to be told to send its body is told so only
 where what its headers say of the message passes these last checks too, but
 for a tool that there is not, whose error is an answer of status 200 and is
 given to the whole message alone. Every refusal is a JSON-RPC error, with the
-request's ID once that is known. One that comes before the body was read
-never reads it: what the caller is still sending is dropped for LINGER
-seconds, so that the refusal reaches it.
+request's ID once that is known, and null before. One that comes before the
+body was read never reads it: what the caller is still sending is dropped for
+LINGER seconds, so that the refusal reaches it.
 
 A connection carries one request, on a thread of its own, and is closed.
 At most CONNECTIONS are served at once. When no place is free, one whose key
