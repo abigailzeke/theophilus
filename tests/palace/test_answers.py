@@ -848,6 +848,57 @@ def test_a_caller_that_waits_to_be_told_sends_no_body_that_is_refused(
                 assert caller.recv(65536).startswith(b"HTTP/1.1 200 OK")
 
 
+def _asking(server, **names):
+    """The head of a request whose caller waits to be told to send its body,
+    with these headers in place of its own, each with every value that it is
+    sent with."""
+    given = {"Host": [f"localhost:{server.port}"],
+             "Authorization": [f"Bearer {AGENT_KEY}"],
+             "Content-Type": ["application/json"], "Content-Length": ["100"],
+             "Expect": ["100-continue"], "Mcp-Method": ["server/discover"],
+             "MCP-Protocol-Version": [REVISION],
+             **{name.replace("_", "-"): each for name, each in names.items()}}
+    return "\r\n".join(["POST /mcp HTTP/1.1", *(
+        f"{name}: {value}" for name, values in given.items()
+        for value in values), "\r\n"]).encode()
+
+
+@pytest.mark.parametrize("names, told", [
+    ({"MCP_Protocol_Version": []}, (400, -32020)),
+    ({"MCP_Protocol_Version": [REVISION] * 2}, (400, -32020)),
+    ({"MCP_Protocol_Version": ["2025-11-25"]}, (400, -32022)),
+    ({"Mcp_Method": []}, (400, -32020)),
+    ({"Mcp_Method": ["tools/list"] * 2}, (400, -32020)),
+    ({"Mcp_Method": ["tools/none"]}, (404, -32601)),
+    ({"Mcp_Method": ["tools/call"]}, (400, -32020)),
+    ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["search_text"] * 2},
+     (400, -32020)),
+    ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["=?base64?!?="]},
+     (400, -32020)),
+    ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["none"]}, (200, -32602)),
+    ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["record_message"]},
+     (403, -32602)),
+    ({"Content_Length": ["0"]}, (400, -32700))])
+def test_no_go_ahead_is_given_to_what_the_headers_already_refuse(
+        server, names, told):
+    """Whatever the body is, so that the caller is told why at once and sends
+    none, as RFC 9110, 10.1.1, has it."""
+    assert _told(server, _asking(server, **names)) == told
+
+
+@pytest.mark.parametrize("names", [
+    {}, {"Mcp_Method": ["tools/list"]},
+    {"Mcp_Method": ["tools/call"], "Mcp_Name": ["search_text"]},
+    {"Mcp_Method": ["tools/call"], "Mcp_Name": [
+        f"=?base64?{base64.b64encode(b'search_text').decode()}?="]},
+    {"Mcp_Method": ["notifications/cancelled"]}])
+def test_a_go_ahead_is_given_to_what_may_yet_be_right(server, names):
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=5) as caller:
+        caller.sendall(_asking(server, **names))
+        assert caller.recv(65536) == b"HTTP/1.1 100 Continue\r\n\r\n"
+
+
 # The connections.
 
 def test_a_caller_waits_where_the_key_of_every_connection_has_passed(

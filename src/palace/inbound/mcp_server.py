@@ -10,10 +10,12 @@ A request is held to these checks in this order, and the first that fails
 answers it: its first line, as the standard library reads it, and its
 headers, as HTTP has them; its path, Host, Origin, HTTP method, key and rate;
 its body's type, length, size and arrival; then the message, its headers, its
-_meta, its revision, its method, its tool and the tool's arguments. Every
-refusal is a JSON-RPC error, with the request's ID once that is known. One
-that comes before the body was read never reads it: what the caller is still
-sending is dropped for LINGER seconds, so that the refusal reaches it.
+_meta, its revision, its method, its tool and the tool's arguments. A caller
+that waits to be told to send its body is told so only where what its headers
+say of the message passes these last checks too. Every refusal is a JSON-RPC
+error, with the request's ID once that is known. One that comes before the
+body was read never reads it: what the caller is still sending is dropped for
+LINGER seconds, so that the refusal reaches it.
 
 A connection carries one request, on a thread of its own, and is closed.
 At most CONNECTIONS are served at once. When no place is free, one whose key
@@ -168,21 +170,31 @@ class McpServer:
                gone: Callable[[], bool]) -> dict[str, Any]:
         """The result of a request that passed every check before its
         method. gone says whether its caller has gone."""
+        tool = called(message, key)
+        if tool is not None:
+            return call(tool, self.memory, message.params.get("arguments"),
+                        gone)
         if message.method == mcp.DISCOVER:
             told = {"instructions": INSTRUCTIONS} if key == AGENT else {}
             return {"supportedVersions": [mcp.REVISION],
                     "capabilities": {"tools": {}}, **told, **_KEPT}
-        if message.method == mcp.LIST_TOOLS:
-            if message.params.get("cursor") is not None:
-                raise Refusal(200, mcp.INVALID_PARAMS,
-                              "The list of tools is one page, and has no "
-                              "cursor.")
-            return {"tools": [tool.listed() for tool in TOOLS
-                              if tool.key == key], **_KEPT}
-        if message.method == mcp.CALL_TOOL:
-            return call(_tool(message.params["name"], key), self.memory,
-                        message.params.get("arguments"), gone)
+        if message.params.get("cursor") is not None:
+            raise Refusal(200, mcp.INVALID_PARAMS,
+                          "The list of tools is one page, and has no "
+                          "cursor.")
+        return {"tools": [tool.listed() for tool in TOOLS
+                          if tool.key == key], **_KEPT}
+
+
+def called(message: Message, key: str) -> Tool | None:
+    """The tool that a request calls, or None where its method calls none.
+    Raises Refusal for a method there is not, and for a tool there is not or
+    that is not for this key."""
+    if message.method == mcp.CALL_TOOL:
+        return _tool(message.params["name"], key)
+    if message.method not in (mcp.DISCOVER, mcp.LIST_TOOLS):
         raise mcp.no_method()
+    return None
 
 
 def _tool(name: str, key: str) -> Tool:
@@ -397,9 +409,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.headers = self.incoming.headers()
         key = self._sender()
         self.arriving.deadline = self.taken + self.mcp_server.deadline
-        message = mcp.read(self._body())
+        message = mcp.read(self._body(key))
         self.id = message.id
-        mcp.check(message, {name: self._given(name) for name in mcp.HEADERS})
+        mcp.check(message, self._repeated())
         return message, key
 
     def _result(self, message: Message, key: str) -> dict[str, Any]:
@@ -429,6 +441,11 @@ class _Handler(BaseHTTPRequestHandler):
     def _given(self, name: str) -> list[str]:
         """What a header was sent with, each time that it was."""
         return self.headers.get(name.lower(), [])
+
+    def _repeated(self) -> dict[str, list[str]]:
+        """What each header that repeats a field of the message was sent
+        with."""
+        return {name: self._given(name) for name in mcp.HEADERS}
 
     def _sender(self) -> str:
         """Hold the request to every check before its body, and return whose
@@ -470,9 +487,10 @@ class _Handler(BaseHTTPRequestHandler):
         return key.strip().encode("latin-1", "replace") \
             if scheme.lower() == "bearer" else b""
 
-    def _body(self) -> bytes:
-        """Hold the body to its type, its length and its size, and read
-        it."""
+    def _body(self, key: str) -> bytes:
+        """Hold the body to its type, its length and its size, and read it,
+        once its caller, whose key is given, has been told to send it where
+        it waits for that."""
         types = self._given("Content-Type")
         if len(types) != 1 or \
                 types[0].partition(";")[0].strip().lower() != _JSON:
@@ -492,17 +510,26 @@ class _Handler(BaseHTTPRequestHandler):
             raise Refusal(413, mcp.INVALID_REQUEST,
                           f"A body has at most {BODY:,} bytes.")
         # HTTP/1.0 has no such answer: what asks for one there is ignored, as
-        # RFC 9110, 10.1.1, has it. The versions sort as text.
-        if self.request_version >= "HTTP/1.1" and \
+        # RFC 9110, 10.1.1, has it. The versions sort as text. And nothing is
+        # waited for where there is no body to come.
+        if int(length) and self.request_version >= "HTTP/1.1" and \
                 "100-continue" in map(str.lower, self._given("Expect")):
-            self.send_response_only(100)
-            self.end_headers()
+            self._go_ahead(key)
         body = self.incoming.read(int(length))
         self.whole = True
         if len(body) < int(length):
             raise Refusal(400, mcp.INVALID_REQUEST,
                           "The body is shorter than its length.")
         return body
+
+    def _go_ahead(self, key: str) -> None:
+        """Tell the caller to send its body, or refuse it at once where its
+        headers alone tell that the message will be."""
+        promised = mcp.promised(self._repeated())
+        if promised.id is not None:
+            called(promised, key)
+        self.send_response_only(100)
+        self.end_headers()
 
     def send_error(self, code: int, message: str | None = None,
                    explain: str | None = None) -> None:
