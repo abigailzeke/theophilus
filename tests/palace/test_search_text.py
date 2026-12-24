@@ -317,6 +317,8 @@ def test_a_word_is_found_inside_a_sentence_without_spaces(memory, text,
     ("\u304b\u3099\u3063\u3053\u3046", "\u304c\u3063\u3053\u3046"),
     ("\u0e19\u0e49\u0e4d\u0e32", WATER), ("\uf900", "\u8c48"),
     ("\ufb01nd", "find"),
+    # A subscript, and a number of Rome's.
+    ("CO\u2082", "CO2"), ("\u2163", "IV"),
     (unicodedata.normalize("NFD", "\uc11c\uc6b8"), "\uc11c\uc6b8")])
 @pytest.mark.parametrize("around", ["{}", "Yesterday, {}, she said",
                                     "\u6628\u65e5{}\u3067\u4f1a\u3063\u305f"])
@@ -326,6 +328,41 @@ def test_the_forms_of_one_word_find_each_other(memory, around, one, other):
     record(memory, *texts, "Something else")
     for word in (one, other):
         assert sorted(_texts(memory.search_text(word))) == sorted(texts)
+
+
+@pytest.mark.parametrize("text, itself, others", [
+    # One and a half; three and a quarter; ten and two to a power; a year
+    # with the number of a footnote; a half by itself.
+    ("1\xbd cups", "1\xbd", ["11", "11/2", "112", "12", "1"]),
+    ("3\xbc inches", "3\xbc", ["31", "31/4", "314"]),
+    ("10\xb2 metres", "10\xb2", ["102", "10"]), ("2\u2075", "2\u2075", ["25"]),
+    ("1945\xb3", "1945\xb3", ["19453"]), ("a \xbd", "\xbd", ["1", "2", "12"]),
+    ("Items 1, 2 and 3, 11/2, 11 2, 102, 25 and 19453", "Items", [
+        "1\xbd", "10\xb2", "2\u2075", "1945\xb3", "\xbd", "\xb2"]),
+    # Beside what is brought to its plain form, and in a run.
+    ("\uff11\xbd", "1\xbd", ["11", "11/2"]),
+    ("\u5e4510\xb2\u5e73", "\u5e4510\xb2", ["102", "\u5e45102"]),
+    # A superscript letter, and a square metre.
+    ("5\u1d57\u02b0", "5\u1d57\u02b0", ["5th"]), ("m\xb2", "m\xb2", ["m2"])])
+def test_a_number_is_not_joined_to_a_fraction_or_a_power(memory, text, itself,
+                                                         others):
+    record(memory, text)
+    assert _texts(memory.search_text(itself)) == [text]
+    for each in others:
+        assert memory.search_text(each)["rows"] == [], each
+
+
+def test_what_is_left_as_it_is_is_what_unicode_says():
+    """And every other character has the form that NFKC gives it."""
+    left = {code for code in range(sys.maxunicode + 1) if
+            unicodedata.decomposition(chr(code)).startswith(("<fraction>",
+                                                             "<super>"))}
+    for code in range(sys.maxunicode + 1):
+        character = chr(code)
+        assert characters.plain(character) == (
+            character if code in left else unicodedata.normalize(
+                "NFKC", UNSEEN.sub("", character))), hex(code)
+    assert len(left) > 200
 
 
 @pytest.mark.parametrize("word, asked", [

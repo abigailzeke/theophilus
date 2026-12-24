@@ -239,6 +239,7 @@ def test_the_statements_of_a_version_are_never_edited():
      "2026 \u5e74 \u306b iPhone | J-POP \u304c |"),
     ("\uff12\uff10\uff12\uff16 \uff97\uff70\uff92\uff9d",
      "2026 | \u30e9 \u30fc \u30e1 \u30f3 |"), ("\u304b\u3099", "\u304c |"),
+    ("1\xbd 10\xb2 \uff12\u2075 CO\u2082", "2\u2075 | CO2 |"),
     ("\u6771\n\u4eac\r\n\u99c5\n\n\u3067", "\u6771 \u4eac \u99c5 | \u3067 |"),
     ("\u1781\u17d2\u200b\u1798", "\u1781 \u17d2 \u1798 |"),
     ("har\xadbour", "harbour |"), ("a \u0926\u093f\u0928",

@@ -22,7 +22,8 @@ choice of how a character is drawn. The second index holds a word in its
 plain form, which stands for them all, and a search word is brought to it for
 both indexes. The first index holds a text as it is written, so the second
 holds each word that is in another form than its plain one too, whatever its
-script.
+script. A fraction and a superscript stay as they are in it, since a number
+beside one would be joined to it, and 102 would find ten to the second power.
 
 A single line break between two characters of these scripts is passed over,
 since a line that is wrapped there is broken inside a word as well as after
@@ -95,6 +96,29 @@ _WRAPPED = re.compile(f"([{_OWN}]{UNSEEN.pattern}*)(\r\n|[\n\r\x85\u2028])"
                       f"(?={UNSEEN.pattern}*[{_OWN}])")
 
 
+# What Unicode says of a character that is not brought to its plain form.
+_LEFT = ("<fraction>", "<super>")
+
+
+class _Forms(dict):
+    """What stands for each character in a plain form, by its code point: a
+    table for str.translate, filled as characters are met."""
+
+    def __missing__(self, code: int) -> str:
+        character = chr(code)
+        if UNSEEN.match(character):
+            form = ""
+        elif unicodedata.decomposition(character).startswith(_LEFT):
+            form = character
+        else:
+            form = unicodedata.normalize("NFKD", character)
+        self[code] = form
+        return form
+
+
+_FORMS = _Forms()
+
+
 def served(text: str) -> bool:
     """Whether a character of these scripts, written without spaces or with
     marks for vowels, is in the text: this index alone then holds it as it
@@ -103,8 +127,9 @@ def served(text: str) -> bool:
 
 
 def plain(word: str) -> str:
-    """The plain form of a word: Unicode's NFKC of what it shows."""
-    return unicodedata.normalize("NFKC", UNSEEN.sub("", word))
+    """The plain form of a word: Unicode's NFKC of what it shows, but for a
+    fraction and a superscript."""
+    return unicodedata.normalize("NFC", word.translate(_FORMS))
 
 
 def indexed(text: str) -> str:
