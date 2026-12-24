@@ -36,9 +36,9 @@ const PYTHON = python()
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const MAC = { width: 1100, height: 800, deviceScaleFactor: 1 }
 const REPLY_END = 'a few more words to end it.'
-// How long, in milliseconds, a page loads nothing under /api/ but its
-// stream of notices before it counts as settled: well past the 50 ms the
-// App gathers notices for before it reads.
+// How long, in milliseconds, a page whose stream of notices is open loads
+// nothing else under /api/ before it counts as settled: well past the 50 ms
+// the App gathers notices for before it reads.
 const SETTLED = 300
 // How far, in milliseconds, the Mac's clock is behind the server's: more
 // than the minute a time is shown to.
@@ -91,17 +91,17 @@ async function step(name, run, after) {
 }
 
 // A device: a page in a browser context of its own, its requests counted,
-// its loads under /api/ in flight but its stream of notices, and when one
-// last began or ended; its clock, `behind` the server's by that many
-// milliseconds; its tick every three seconds to be held off while a check
-// needs it, and a mark that a reload would wipe.
+// its loads under /api/ in flight but its stream of notices, that stream
+// while it is open, and when one last began or ended; its clock, `behind`
+// the server's by that many milliseconds; its tick every three seconds to be
+// held off while a check needs it, and a mark that a reload would wipe.
 async function device(name, viewport, behind = 0) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   const requests = []
   const loading = new Set()
-  const one = { name, page, context, requests, loading, lastLoad: Date.now() }
+  const one = { name, page, context, requests, loading, stream: null, lastLoad: Date.now() }
   page.on('request', (request) => {
     const where = new URL(request.url())
     if (!where.pathname.startsWith('/api/')) return
@@ -109,7 +109,13 @@ async function device(name, viewport, behind = 0) {
     if (where.pathname !== '/api/notices') loading.add(request)
     one.lastLoad = Date.now()
   })
+  page.on('response', (response) => {
+    if (new URL(response.url()).pathname !== '/api/notices') return
+    one.stream = response.request()
+    one.lastLoad = Date.now()
+  })
   const ended = (request) => {
+    if (one.stream === request) one.stream = null
     if (loading.delete(request)) one.lastLoad = Date.now()
   }
   page.on('requestfinished', ended)
@@ -142,11 +148,14 @@ async function device(name, viewport, behind = 0) {
 }
 
 // Waits until a device has settled: what an earlier step set going has
-// ended, and so has any read a notice it heard asked for.
+// ended, and so has any read a notice it heard asked for. One whose stream
+// of notices is closed is not: the App reads again as it opens another. The
+// server closes the oldest stream past the most it keeps, which can be the
+// phone's when the Mac's is opened again.
 async function settled(one, timeout = 5000) {
   const until = Date.now() + timeout
-  while (one.loading.size || Date.now() - one.lastLoad < SETTLED) {
-    if (Date.now() > until) throw new Error(`${one.name} was still loading ${[...one.loading].map((request) => new URL(request.url()).pathname).join(', ')}`)
+  while (one.stream === null || one.loading.size || Date.now() - one.lastLoad < SETTLED) {
+    if (Date.now() > until) throw new Error(`${one.name} ${one.stream ? 'was' : 'had no stream of notices, and was'} still loading ${[...one.loading].map((request) => new URL(request.url()).pathname).join(', ')}`)
     await sleep(25)
   }
 }
