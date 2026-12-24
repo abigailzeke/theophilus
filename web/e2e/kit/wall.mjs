@@ -150,8 +150,11 @@ export default async function wall(kit) {
   // Escape, and a gesture the system takes.
   const away = async () => {
     const at = await bring(12, '4')
+    const clear = await page.$eval(part(12, 'view'), edges, TOP, EDGE)
+    const far = (each) => Math.hypot(each.x - at.x, each.y - at.y)
+    const [other] = holdable((await look(12)).boxes, clear).toSorted((a, b) => far(b) - far(a))
     await lift(at.x + 40, at.y + 40)
-    await hand.to(at.x + 60, at.y + 260, 12)
+    await hand.to(...over(at, other, clear), 12)
     await wait(120)
     return at
   }
@@ -383,8 +386,8 @@ function edges(view, top, edge) {
   return { left: box.left, top: box.top, bottom: box.bottom, from: box.top + top + edge, to: box.bottom - edge }
 }
 
-// A wall as it stands: its boxes, in the order they
-// are written; the one in the hand; and what the page says of it.
+// A wall as it stands: its boxes, in the order they are written; the one in
+// the hand; and what the page says of it.
 function wallNow(root) {
   const wall = root.querySelector('[data-slot=wall]')
   const corner = wall.getBoundingClientRect()

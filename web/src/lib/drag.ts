@@ -6,7 +6,7 @@
 // A finger that rests on a thing for as long as it is asked to, within SLACK
 // points of where it came down, lifts it, and from then on the page is still
 // and the thing follows. A finger that goes sooner is a press, and the
-// thing's own; so is a second one, which makes no rest of two. A mouse has no
+// thing's own, and a second finger beside it ends the rest. A mouse has no
 // page to scroll by, and lifts a thing once it has moved PULL points with it.
 //
 // Near the upper or the lower edge of what scrolls, the page moves under the

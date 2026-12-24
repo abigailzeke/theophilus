@@ -15,8 +15,10 @@ import { Wall, type Thing } from '@/components/ui/wall'
 const LONG = 500
 const SHORT = 250
 
-// How many columns and rows each box is, by its number; past these, one row.
-const SIZES: [across: number, down: Thing['down']][] = [[2, 'content'], [1, 4], [1, 2], [1, 2], [2, 2], [1, 2], [1, 2], [2, 2], [1, 2], [1, 2], [1, 1], [1, 1], [1, 2], [1, 1], [1, 1], [1, 1], [1, 1], [1, 2]]
+// How many columns and rows each box is, by its number; past these, one of
+// each. Among twelve, the tenth has to grow at most widths, or a hole would
+// be left before the wide ones that follow it.
+const SIZES: [across: number, down: Thing['down']][] = [[2, 'content'], [1, 4], [1, 2], [1, 2], [2, 2], [1, 2], [2, 2], [2, 2], [1, 2], [1, 1], [2, 2], [2, 2]]
 const boxes = (count: number): Thing[] => Array.from({ length: count }, (_, at) => {
   const [across, down] = SIZES[at] ?? [1, 1]
   return { id: String(at + 1), across, down }
@@ -29,8 +31,10 @@ function put(wall: Shown, order: readonly string[]) {
   wall.things = order.map((id) => wall.things.find((thing) => thing.id === id)!)
 }
 // A single press, for the box picked, and none where no order takes it there.
-function step(wall: Shown, order: readonly string[] | null | undefined) {
-  if (wall.picked && order) put(wall, order)
+function step(at: number, asked: (part: InstanceType<typeof Wall>, id: string) => readonly string[] | null) {
+  const { picked } = walls[at]
+  const order = picked ? asked(parts.value![at], picked) : null
+  if (order) put(walls[at], order)
 }
 function drop(wall: Shown, order: readonly string[]) {
   put(wall, order)
@@ -58,9 +62,9 @@ function drop(wall: Shown, order: readonly string[]) {
       </div>
       <div class="flex flex-wrap gap-2 px-4">
         <Button data-testid="arrange" variant="outline" :aria-pressed="wall.arranging" @click="wall.arranging = !wall.arranging">Arrange</Button>
-        <Button data-testid="earlier" variant="outline" @click="step(wall, parts?.[at]?.stepped(wall.picked, -1))">Earlier</Button>
-        <Button data-testid="later" variant="outline" @click="step(wall, parts?.[at]?.stepped(wall.picked, 1))">Later</Button>
-        <Button data-testid="first" variant="outline" @click="step(wall, parts?.[at]?.first(wall.picked))">First</Button>
+        <Button data-testid="earlier" variant="outline" @click="step(at, (part, id) => part.stepped(id, -1))">Earlier</Button>
+        <Button data-testid="later" variant="outline" @click="step(at, (part, id) => part.stepped(id, 1))">Later</Button>
+        <Button data-testid="first" variant="outline" @click="step(at, (part, id) => part.first(id))">First</Button>
         <Button data-testid="lines" variant="outline" @click="wall.lines = wall.lines > 2 ? 2 : 6">{{ wall.lines > 2 ? 'Fewer lines' : 'More lines' }}</Button>
       </div>
       <p class="px-4 text-xs wrap-anywhere text-muted-foreground">In the hand: <span data-testid="held">{{ parts?.[at]?.held ?? 'none' }}</span>. Last said: <span data-testid="said">{{ wall.said || 'nothing' }}</span>. Drawn: <span data-testid="drawn">{{ parts?.[at]?.drawn.join() }}</span>.</p>
