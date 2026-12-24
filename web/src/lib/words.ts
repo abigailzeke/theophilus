@@ -1133,6 +1133,14 @@ export const W = {
     call_failed: 'The agent failed before replying, so this message has no reply.',
     memory_unavailable: 'The memory is unavailable, so this message was not answered.',
     conversation_unavailable: 'The conversation cannot be opened, so this message was not sent.',
+    // Where the conversation may still be read, and takes no message, by
+    // the reason the server gives.
+    conversationNotSaved: {
+      disk_full: 'The disk is full, so this message was not sent. Free up disk space, then resend.',
+      in_use: 'Another program is using the conversation file, so this message was not sent. Close that program, then resend.',
+      no_access: 'The server cannot write to the conversation file, so this message was not sent. Check the file’s permissions, then resend.',
+      failed: 'The conversation could not be updated, so this message was not sent.',
+    } as Record<string, string>,
     already_sent: 'This message was already sent, so it is not sent again.',
     id_taken: 'This message’s ID is already in use, so it was not sent.',
     failed: 'Something went wrong. This message has no reply.',

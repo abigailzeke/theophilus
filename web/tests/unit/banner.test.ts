@@ -114,9 +114,20 @@ describe('the banner', () => {
 })
 
 describe('a message refused for the conversation', () => {
+  const says = (reason?: string) => failureFor({ kind: 'error', error: 'conversation_unavailable', message: '', ...(reason === undefined ? {} : { reason }) })
+
   it('says that it was not sent, and offers to send it again', () => {
-    const says = { sentence: 'The conversation cannot be opened, so this message was not sent.', action: 'send_again' }
-    expect(failureFor({ kind: 'error', error: 'conversation_unavailable', message: '' })).toEqual(says)
-    expect(failureFor({ kind: 'refused', status: 503, error: 'conversation_unavailable', message: '' })).toEqual(says)
+    const sentence = 'The conversation cannot be opened, so this message was not sent.'
+    for (const reason of [undefined, 'key_missing', 'key_refused', 'key_or_file', 'other_version', 'other_program', 'toString']) expect(says(reason)).toEqual({ sentence, action: 'send_again' })
+    expect(failureFor({ kind: 'refused', status: 503, error: 'conversation_unavailable', message: '', reason: 'key_missing' })).toEqual({ sentence, action: 'send_again' })
+  })
+
+  it.each([
+    ['disk_full', 'The disk is full, so this message was not sent. Free up disk space, then resend.'],
+    ['in_use', 'Another program is using the conversation file, so this message was not sent. Close that program, then resend.'],
+    ['no_access', 'The server cannot write to the conversation file, so this message was not sent. Check the file’s permissions, then resend.'],
+    ['failed', 'The conversation could not be updated, so this message was not sent.'],
+  ])('never says that it cannot be opened where it may still be read: %s', (reason, sentence) => {
+    expect(says(reason)).toEqual({ sentence, action: 'send_again' })
   })
 })

@@ -175,11 +175,12 @@ export type Result<T> = { ok: true; data: T; notice?: number } | Refusal | Unrea
 
 export type Answer = 'allow' | 'always' | 'deny'
 
-// How a sent message ended.
+// How a sent message ended. One that failed or was refused for the
+// conversation also has `reason`, why in the server's word.
 export type Outcome =
   | { kind: 'reply'; text: string; contextTokens: number | null; contextWindow: number | null }
-  | { kind: 'error'; error: string; message: string }
-  | { kind: 'refused'; status: number; error: string; message: string }
+  | { kind: 'error'; error: string; message: string; reason?: string }
+  | { kind: 'refused'; status: number; error: string; message: string; reason?: string }
   | { kind: 'unreachable' }
   | { kind: 'broken' }
 
@@ -374,8 +375,13 @@ function refusal(status: number, body: unknown): Refusal {
     error: typeof shaped.error === 'string' ? shaped.error : 'unreadable',
     message: typeof shaped.message === 'string' ? shaped.message : '',
     ...(typeof shaped.field === 'string' ? { field: shaped.field } : {}),
-    ...(typeof shaped.reason === 'string' ? { reason: shaped.reason } : {}),
+    ...reasonOf(shaped),
   }
+}
+
+// The reason an answer carries, where it carries one.
+function reasonOf(shaped: { reason?: unknown }): { reason?: string } {
+  return typeof shaped.reason === 'string' ? { reason: shaped.reason } : {}
 }
 
 // Sends a message and reads the reply stream: `recorded`, `text` pieces and
@@ -500,7 +506,7 @@ async function streamed(fetcher: Fetch, path: string, init: RequestInit, handler
     const result = await read<unknown>(response)
     if (result.ok) return { kind: 'refused', status: response.status, error: 'unreadable', message: '' }
     if (result.kind === 'unreachable') return { kind: 'unreachable' }
-    return { kind: 'refused', status: result.status, error: result.error, message: result.message }
+    return { kind: 'refused', status: result.status, error: result.error, message: result.message, ...reasonOf(result) }
   }
   handlers.heard?.()
   const turn = noticeOf(response)
@@ -548,6 +554,7 @@ async function streamed(fetcher: Fetch, path: string, init: RequestInit, handler
           kind: 'error',
           error: typeof shaped.error === 'string' ? shaped.error : 'failed',
           message: typeof shaped.message === 'string' ? shaped.message : '',
+          ...reasonOf(shaped),
         }
         return true
       case 'none':

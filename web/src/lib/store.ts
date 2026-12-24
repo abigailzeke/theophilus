@@ -329,7 +329,6 @@ export function failureFor(outcome: Outcome, models: ModelRole | null = null): F
     case 'provider_unavailable':
     case 'call_failed':
     case 'memory_unavailable':
-    case 'conversation_unavailable':
     case 'failed':
     case 'busy':
     case 'bad_request':
@@ -339,6 +338,10 @@ export function failureFor(outcome: Outcome, models: ModelRole | null = null): F
     case 'unsupported_media_type':
     case 'unreadable':
       return { sentence: W.failure[kind], action: 'send_again' }
+    case 'conversation_unavailable': {
+      const { reason = '' } = outcome
+      return { sentence: Object.hasOwn(W.failure.conversationNotSaved, reason) ? W.failure.conversationNotSaved[reason] : W.failure.conversation_unavailable, action: 'send_again' }
+    }
     case 'already_sent':
       return { sentence: W.failure.already_sent, action: 'send_as_new' }
     case 'id_taken':
