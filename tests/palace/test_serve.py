@@ -791,10 +791,34 @@ def test_an_address_that_others_can_reach_is_told_of_once(tmp_path, capfd,
             signal.signal(each, handler)
 
 
-def test_the_calls_of_a_model_are_ended_before_the_server_is(tmp_path,
-                                                             monkeypatch):
-    """What the server waits for at a stop may itself wait for a model."""
+def test_a_stop_ends_the_run_the_calls_of_a_model_and_the_server_in_turn(
+        tmp_path, monkeypatch):
+    """A run hears of it before its call is ended, and is over before the
+    database is closed. What the server waits for at a stop may itself wait
+    for a model."""
     ended = []
+
+    class Consolidation:
+        def __init__(self, *given):
+            pass
+
+        def start(self):
+            ended.append("the run is begun")
+
+        def stop(self):
+            ended.append("the run hears of it")
+
+        def join(self):
+            ended.append("the run")
+
+    closing = SqliteDatabase.close
+
+    def close(database):
+        ended.append("the database")
+        closing(database)
+
+    monkeypatch.setattr(SqliteDatabase, "close", close)
+    monkeypatch.setattr(composition, "Consolidation", Consolidation)
 
     class Server:
         def __init__(self, core, **given):
@@ -821,7 +845,9 @@ def test_the_calls_of_a_model_are_ended_before_the_server_is(tmp_path,
     finally:
         for each, handler in before.items():
             signal.signal(each, handler)
-    assert ended == ["the provider", "the server"]
+    # The stop came before the memory was opened, so that no run was begun.
+    assert ended == ["the run hears of it", "the provider", "the run",
+                     "the server", "the database"]
 
 
 def test_the_providers_are_those_that_the_settings_name(tmp_path):

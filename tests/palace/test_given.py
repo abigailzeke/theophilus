@@ -267,6 +267,8 @@ def test_nothing_stored_passes_for_the_prompt_round_it(runs, database):
     assert asked.prompt.count("\n# Your answer") == 1
     assert asked.prompt.count("{{reasons}}") >= 1
     assert asked.numbers == [2]
+    # Its own breaks are all that divide the lines of a message.
+    assert len(asked.part("messages")) == len(HOSTILE.splitlines())
     assert len(asked.part("entities")) == 2
     assert len(asked.part("mentions")) == 2
     assert [line for line in asked.part("messages")
@@ -421,6 +423,16 @@ def test_the_room_is_filled_in_one_order(monkeypatch):
                                  {name.split(",")[0]
                                   for name in order[:count]}}
     assert _names(given)[:5] == order[:5]
+
+
+def test_the_first_that_does_not_fit_ends_the_list(monkeypatch):
+    """Though one after it would."""
+    things = [Mentioned("Oslo", Place(9, 9), "x" * 100),
+              Mentioned("Rex", Place(8, 8), "x")]
+    monkeypatch.setattr(limits, "KNOWN", 20)
+    assert known([], things, [_message(20, "")]).mentions == ()
+    monkeypatch.setattr(limits, "KNOWN", 30)
+    assert len(known([], things, [_message(20, "")]).mentions) == 2
 
 
 @pytest.mark.parametrize("name, text, there", [

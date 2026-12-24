@@ -272,6 +272,41 @@ def test_a_stop_between_two_tries_ends_the_wait_and_not_the_run(runs):
     assert first.read() == [1]
 
 
+def test_a_stop_in_the_last_try_of_a_call_is_no_failure(runs):
+    first = runs(Model(*[CallFailed("It ended.")] * 3)).start()
+    first.model.otherwise = first.model.waits
+    first.say("One")
+    given = first.ask()
+    for _ in range(4):
+        first.model.begun()
+    first.stop()
+    assert first.status(given)["state"] == "working"
+    assert runs().start().ended(given)["state"] == "completed"
+
+
+def test_a_stop_while_another_process_holds_the_memory_ends_the_wait(
+        runs, database, monkeypatch):
+    run = runs(Model(gate := Gate())).start()
+    run.say("One")
+    given, writing, met = run.ask(), database.writing, threading.Event()
+    gate.wait()
+
+    def held():
+        if threading.current_thread() is run.itself._thread:
+            met.set()
+            raise StorageUnavailable("in_use", "another process holds it")
+        return writing()
+
+    monkeypatch.setattr(database, "writing", held)
+    gate.opened.set()
+    assert met.wait(30)
+    run.stop()
+    assert not run.itself._thread.is_alive()
+    monkeypatch.undo()
+    assert run.status(given)["state"] == "working" and run.read() == []
+    assert runs().start().ended(given)["state"] == "completed"
+
+
 def test_a_stop_in_a_halving_reads_every_message_once(runs):
     """What was stored of the halves stays, and what was not is cut anew."""
     first = runs(Model(BAD, BAD, BAD, each_told)).start()
@@ -361,6 +396,8 @@ def test_an_end_at_any_point_of_what_stores_a_step_loses_and_doubles_nothing(
             people = [every.profile.name for every in unit.entities()]
             assert people == (["Ines", "Mara"] if episodes else ["Ines"])
             assert (unit.last_run().done == 1) == bool(episodes)
+            # What is stored is counted no more, whatever ends it then.
+            assert not episodes or unit.last_run().count == 0
         if episodes:
             break
         assert ended and place < 80
@@ -845,6 +882,62 @@ def test_the_step_that_is_counted_is_the_first_that_the_next_run_takes_up(
     assert last.read() == [1, 2]
 
 
+def test_a_part_of_a_message_is_a_step_by_itself(killer):
+    """And its count is its own, and not that of another part."""
+    each = killer.start(*[each_told] * 2, otherwise=BAD)
+    each.say("x" * 9_000)
+    each.model.answers.extend([BAD] * 3)
+    given = each.ask()
+    each.model.answers.append(Ended())
+    each.itself._thread.join(30)
+    assert [asked.numbers for asked in each.model.asked] == [
+        [1], [2], [3], [3], [3], [3]]
+    fails = killer.start(otherwise=Fault(SECRET))
+    fails.ended(given)
+    assert killer.count() == 2
+    last = killer.start()
+    last.model.otherwise = last.model.waits
+    last.ask()
+    last.model.begun()
+    assert "part 2 of 2" in last.model.asked[0].part("messages")[0]
+
+
+def test_a_step_that_nobody_asks_for_any_more_takes_its_count_with_it(killer):
+    """Where a request begins after it."""
+    killer.ends(request=True)
+    killer.ends()
+    fails = killer.start(otherwise=ModelUnavailable("Gone."))
+    fails.itself._begun.wait(30)
+    with killer.database.reading(60, lambda: False) as unit:
+        task = unit.last_run().task
+    fails.ended({"task_id": task})
+    assert killer.count() == 2
+    each = killer.start()
+    each.ask(after="message:1")
+    each.itself._thread.join(30)
+    assert [asked.numbers for asked in each.model.asked] == [[2]]
+    assert killer.count() == 1
+
+
+def test_what_a_run_does_before_its_first_step_is_counted_too(
+        runs, killer, monkeypatch):
+    def ends(*given):
+        raise Ended
+
+    given = None
+    with monkeypatch.context() as patch:
+        patch.setattr("palace.core.extract.Read", ends)
+        for count in (1, 2, 3):
+            each = killer.start()
+            given = given or each.ask()
+            each.itself._thread.join(30)
+            assert killer.count() == count
+    last = killer.start(otherwise=each_told)
+    failure = last.ended(given)["failure"]
+    assert (failure["kind"], failure["retryable"]) == ("service_fault", False)
+    assert last.run()["state"] == "completed"
+
+
 # The settings during a run.
 
 def test_a_run_keeps_the_model_that_it_started_with(runs):
@@ -869,6 +962,8 @@ def test_a_run_keeps_the_model_that_it_started_with(runs):
     last = runs().start()
     last.ended(given)
     assert [each.model for each in last.model.asked] == ["small-2"]
+    with last.database.reading(60, lambda: False) as unit:
+        assert unit.last_run().model == "small-2"
 
 
 def test_a_damaged_file_refuses_the_run_that_would_be_made_and_no_other(

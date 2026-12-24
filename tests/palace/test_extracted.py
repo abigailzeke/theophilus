@@ -133,6 +133,14 @@ def test_a_name_is_a_person_in_one_episode_and_a_mention_in_the_next():
     assert "both as a new entity and as a mention" in said
 
 
+def test_the_time_of_an_episode_is_that_of_the_first_of_its_messages():
+    """In the log, in whatever order they are given."""
+    later = MESSAGES[1].__class__(**{**MESSAGES[1].__dict__, "time": MESSAGES[
+        1].time.replace(day=9)})
+    assert wrong(answered(told_in([12, 11], to="2026-12-07")),
+                 messages=[MESSAGES[0], later]) == []
+
+
 def test_a_day_is_that_of_the_hour_it_starts_at():
     """Of a message at half past two, the day before is today."""
     late = [_message(11, "a")]
@@ -267,6 +275,17 @@ def test_a_segment_refused_three_times_is_halved_down_to_one_message(runs):
     assert ("messages_set_aside", {"count": 1}) in run.log.lines
 
 
+def test_a_first_half_that_is_refused_is_tried_once_too(runs):
+    def reads(asked):
+        return BAD if 1 in asked.numbers else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say(*"abcde")
+    run.run()
+    assert [each.numbers for each in run.model.asked[3:]] == [
+        [1, 2], [1], [2], [3, 4, 5]]
+
+
 LONG_ANSWER = answered(*[told_in(1, "x" * 400)] * 60)
 
 
@@ -310,7 +329,8 @@ def test_an_answer_is_stored_as_it_is_with_its_people(runs, database):
                 named_subjects=["Mara", "the petrel"], subjects=[],
                 other_phrasings=["Another way"], **{"from": "2026-11"}),
         told_in([2, 1], "Rex slept.", entities=[], subjects=[],
-                mentions=["Rex"], named_subjects=["rex"]),
+                new_entities=["Mara"], mentions=["Rex"],
+                named_subjects=["rex"]),
         people=[new("Mara", "M.", "mara", "m.", line="A friend.")])
     run = runs(Model(answer)).start()
     run.say("One", "Two")
@@ -324,7 +344,7 @@ def test_an_answer_is_stored_as_it_is_with_its_people(runs, database):
     assert (first.told_from, first.told_to) == ("2026-11", None)
     # An episode whose only subject is a mention is as good as any.
     assert (second.entities, second.mentions, second.messages) == (
-        {}, {"Rex": True}, (1, 2))
+        {2: False}, {"Rex": True}, (1, 2))
     with database.reading(60, lambda: False) as unit:
         [_, mara] = unit.entities()
         assert mara.profile == Profile("Mara", ("m.",), "A friend.")
@@ -465,6 +485,22 @@ def test_a_message_set_aside_is_tried_at_the_next_run_and_at_each_new_model(
     assert asked("f") == [[6]]
     assert asked(model="small-2") == [[2]]
     assert aside(database) == [] and run.read() == [1, 2, 3, 4, 5, 6]
+
+
+def test_what_is_tried_again_comes_in_the_order_it_was_said(runs):
+    """What a completed run set aside, then what the failed one did, and then
+    the rest."""
+    run = runs(Model(BAD, BAD, BAD, otherwise=BAD)).start()
+    run.say("a")
+    assert run.run()["set_aside"] == 1
+    run.say(*"bcdefg")
+    assert run.run()["state"] == "failed"
+    run.choices.change_settings({"model": "large"})
+    run.model.otherwise = each_told
+    count = len(run.model.asked)
+    assert run.run()["state"] == "completed"
+    assert [each.numbers for each in run.model.asked[count:]] == [
+        [1], [2], [3], [4], [5], [6, 7]]
 
 
 def test_a_part_that_was_set_aside_is_read_later_by_the_cut_it_had(

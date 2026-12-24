@@ -263,10 +263,8 @@ class Consolidation:
         """See to the run that a start finds. A count that another release
         left is cleared. A run that was cut off goes on, with what is chosen
         now, unless its step has ended the service too often."""
-        run = self._access.read(lambda unit: unit.last_run())
-        if run is None or run.state == COMPLETED:
-            return
-        self._guarded(run, lambda: self._goes_on(run))
+        if run := self._access.read(lambda unit: unit.last_run()):
+            self._guarded(run, lambda: self._goes_on(run))
 
     def _goes_on(self, run: Run) -> None:
         if run.count and run.release != self._release:
