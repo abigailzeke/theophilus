@@ -72,6 +72,102 @@ def test_a_keeper_outside_a_session_of_its_own_starts_nothing(
         assert did == []
 
 
+class Hung:
+    """A program that has not exited in its time, as Popen has it, and what
+    the keeper that ends it did: each signal, by what it went to, and what
+    it told the server. No signal is sent: os.kill and os.killpg are
+    replaced. ps gives each of listings in turn, and the last again: its
+    output, or what running it raises. With exits, it exits just as its time
+    has run out."""
+
+    PID = 500
+    SERVER = 4242
+
+    def __init__(self, monkeypatch, *listings, exits=False):
+        self.did = []
+        self.exits = exits
+        self.listed = 0
+        self.pid, self.returncode = self.PID, None
+        self.own = os.getpgrp()
+
+        def lists(command, **given):
+            assert command == run_keeper.PS
+            listing = listings[min(self.listed, len(listings) - 1)]
+            self.listed += 1
+            if isinstance(listing, Exception):
+                raise listing
+            return subprocess.CompletedProcess(command, 0, listing)
+
+        monkeypatch.setattr(subprocess, "run", lists)
+        monkeypatch.setattr(os, "kill", lambda process, number:
+                            self.did.append((process, number)))
+        monkeypatch.setattr(os, "killpg", lambda group, number:
+                            self.did.append((-group, number)))
+        report, told = os.pipe()
+        run_keeper._end(self, 0, self.SERVER, told)
+        os.close(told)
+        self.told = os.read(report, 16)
+        os.close(report)
+
+    def wait(self, seconds):
+        raise subprocess.TimeoutExpired("claude", seconds)
+
+    def send_signal(self, number):
+        # Popen looks first, and sends nothing to a program that has exited.
+        if self.exits:
+            self.returncode = -signal.SIGTERM
+        else:
+            os.kill(self.pid, number)
+
+    def kill(self):
+        self.send_signal(signal.SIGKILL)
+
+    def killed(self):
+        """What was sent SIGKILL, in order, a group below 0, but for the
+        program and the keeper's own group, which always are, last."""
+        killed = [to for to, number in self.did if number == signal.SIGKILL]
+        assert killed[-2:] == [self.PID, -self.own]
+        return killed[:-2]
+
+
+# What ps lists of a run: the keeper, the program in its group, and a shell
+# command in a group of its own.
+OWN = os.getpgrp()
+LISTED = f"  400     1 {OWN}\n  500   400 {OWN}\n 7001   500  7001\n".encode()
+
+
+def test_a_whole_listing_is_told_as_one(monkeypatch):
+    hung = Hung(monkeypatch, LISTED)
+    assert hung.killed() == [-7001]
+    assert hung.told == bytes([128 + signal.SIGKILL])
+
+
+def test_a_program_that_exits_at_the_last_moment_is_not_looked_below(
+        monkeypatch):
+    # Its process's ID may be another's by then.
+    hung = Hung(monkeypatch, LISTED, exits=True)
+    assert hung.listed == 0
+    assert hung.did == [(-hung.own, signal.SIGTERM),
+                        (-hung.own, signal.SIGKILL)]
+    assert hung.told == bytes([128 + signal.SIGTERM])
+
+
+@pytest.mark.parametrize("listing", [
+    # 7001 would be read as 70.
+    LISTED[:-3], LISTED[:-1], b"", b"\n", LISTED.replace(b" 7001\n", b"\n"),
+    b"  PID  PPID  PGID\n" + LISTED, LISTED.replace(b"  500 ", b"  501 "),
+    subprocess.CalledProcessError(1, "ps"),
+    subprocess.TimeoutExpired("ps", 2), FileNotFoundError("ps")],
+    ids=["cut in a number", "with no last line end", "empty", "a line end",
+         "short of a column", "with a header", "without the program",
+         "failed", "too slow", "no ps"])
+def test_a_listing_that_cannot_be_trusted_ends_the_keepers_group_and_is_told(
+        monkeypatch, listing):
+    hung = Hung(monkeypatch, listing)
+    assert hung.killed() == []
+    assert hung.told == bytes([128 + signal.SIGKILL, 1])
+
+
 # Ending a run.
 
 
@@ -148,8 +244,8 @@ import importlib.util, sys
 spec = importlib.util.spec_from_file_location("run_keeper", {keeper!r})
 keeper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(keeper)
-def fails(*_):
-    raise RuntimeError
+def fails(*_, **given):
+    raise {error}
 keeper.{step} = fails
 keeper.main(sys.argv[1:])
 """
@@ -158,7 +254,8 @@ keeper.main(sys.argv[1:])
 @pytest.mark.parametrize("step", ["_let_go", "_ends_by_itself"])
 def test_a_keeper_that_fails_ends_its_run_first(folder, monkeypatch, step):
     failing = folder / "failing_keeper.py"
-    failing.write_text(FAILING.format(keeper=run_keeper.__file__, step=step))
+    failing.write_text(FAILING.format(keeper=run_keeper.__file__, step=step,
+                                      error="RuntimeError"))
     monkeypatch.setattr(child_process, "KEEPER", failing)
     run = started(folder, "with_a_deaf_child")
     assert run.wait() == 128 + signal.SIGTERM
@@ -174,9 +271,27 @@ def test_a_run_whose_keeper_is_killed_is_lost_and_not_ended(folder):
     for _ in range(2):
         with pytest.raises(ChildProcessError, match="^keeper_lost$"):
             run.wait()
-    # A known limit: nobody is left to end it.
+    # A known limit: nobody is left to end it, and the server signals no run.
     run.stop()
     assert len(at_work(folder)) == 1
+
+
+def test_the_server_is_told_that_not_all_of_a_run_could_be_listed(
+        folder, monkeypatch):
+    unlisted = folder / "unlisted_keeper.py"
+    unlisted.write_text(FAILING.format(keeper=run_keeper.__file__,
+                                       step="subprocess.run",
+                                       error="OSError"))
+    monkeypatch.setattr(child_process, "KEEPER", unlisted)
+    run = started(folder, "deaf_with_a_tree", grace=0.3)
+    lines = run.output()
+    assert [next(lines) for _ in range(3)] == ["here"] * 3
+    run.stop()
+    assert list(lines) == []
+    with pytest.raises(ChildProcessError, match="^not_listed$"):
+        run.wait()
+    # The two in groups of their own are left, and no other.
+    assert eventually(lambda: len(at_work(folder)) == 2)
 
 
 def test_a_second_stop_closes_nothing_that_is_somebody_elses(folder):

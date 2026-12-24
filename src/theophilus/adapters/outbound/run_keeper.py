@@ -10,9 +10,11 @@ of its own, so that it leads its process group:
   LIFELINE  the descriptor of a pipe's reading end, whose other end the
             server alone holds. It closes by the server's choice or by its
             death, whatever killed it, and the run is then ended
-  REPORT    the descriptor of a pipe's writing end, which takes two bytes: 0
+  REPORT    the descriptor of a pipe's writing end, which takes a few bytes: 0
             once the program has started, or the number of the error that
-            kept it from starting; then its exit code, once it has ended
+            kept it from starting; then its exit code, once it has ended;
+            and then UNLISTED, where not all that it had started could be
+            listed, so that some of it may be left
   GRACE     the seconds the program has to exit after SIGTERM
   SERVER    the server's own process group, which is never signalled
   LOCK      a file that the keeper holds a shared lock on for its whole
@@ -51,6 +53,12 @@ import sys
 # -o of its own, since ps takes what follows an = for that column's header,
 # a comma among it (POSIX, ps). The = gives the column no header.
 PS = ("/bin/ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=")
+
+# Seconds a listing may take before it counts as failed.
+LISTED_WITHIN = 2
+
+# What the report ends with where a listing failed.
+UNLISTED = 1
 
 
 def main(arguments: list[str]) -> None:
@@ -98,10 +106,10 @@ def _caught(*numbers: int) -> int:
     return woken
 
 
-def _tell(report: int, number: int) -> None:
-    """Give the server one number, if there is still a server."""
+def _tell(report: int, *numbers: int) -> None:
+    """Give the server each number, if there is still a server."""
     with contextlib.suppress(BrokenPipeError):
-        os.write(report, bytes([number]))
+        os.write(report, bytes(numbers))
 
 
 def _let_go() -> None:
@@ -138,33 +146,52 @@ def _end(program: subprocess.Popen, grace: float, server: int,
     own = os.getpgrp()
     try:
         _signal_group(own, signal.SIGTERM, server)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            program.wait(grace)
+        # Sends nothing to a program that has exited after all.
+        program.send_signal(signal.SIGSTOP)
+        if program.returncode is not None:
+            _tell(report, _exit_code(program.returncode))
+            return
         try:
-            code = program.wait(grace)
-        except subprocess.TimeoutExpired:
-            program.send_signal(signal.SIGSTOP)
-            for group in _groups_below(program.pid) - {own}:
-                _signal_group(group, signal.SIGKILL, server)
-            code = -signal.SIGKILL
-        _tell(report, _exit_code(code))
+            groups, left = set(_tree(program.pid).values()), ()
+        except (OSError, subprocess.SubprocessError, ValueError):
+            groups, left = set(), (UNLISTED,)
+        for group in groups - {own}:
+            _signal_group(group, signal.SIGKILL, server)
+        _tell(report, _exit_code(-signal.SIGKILL), *left)
     finally:
         # The program too, which may have left the group.
         program.kill()
         _signal_group(own, signal.SIGKILL, server)
 
 
-def _groups_below(ancestor: int) -> set[int]:
-    """The process group of every descendant of the process ancestor."""
-    children: dict[int, list[tuple[int, int]]] = {}
-    listed = subprocess.run(PS, stdout=subprocess.PIPE, check=True).stdout
+def _tree(ancestor: int) -> dict[int, int]:
+    """The process ancestor and every one below it, as ps lists them now,
+    each after its parent, with its process group.
+
+    Raises OSError or SubprocessError where the listing fails, and
+    ValueError for one that cannot be trusted: one with a line that is not
+    three whole numbers; one whose last line has no end, since a number cut
+    short is another's; and one without ancestor, which is there."""
+    listed = subprocess.run(PS, stdout=subprocess.PIPE, check=True,
+                            timeout=LISTED_WITHIN).stdout
+    if not listed.endswith(b"\n"):
+        raise ValueError("the listing is cut short")
+    groups: dict[int, int] = {}
+    children: dict[int, list[int]] = {}
     for line in listed.splitlines():
         process, parent, group = map(int, line.split())
-        children.setdefault(parent, []).append((process, group))
-    groups, parents = set(), [ancestor]
-    while parents:
-        for process, group in children.get(parents.pop(), ()):
-            groups.add(group)
-            parents.append(process)
-    return groups
+        groups[process] = group
+        children.setdefault(parent, []).append(process)
+    if ancestor not in groups:
+        raise ValueError("the listing is not whole")
+    tree, waiting = {}, [ancestor]
+    while waiting:
+        process = waiting.pop()
+        tree[process] = groups[process]
+        waiting += children.get(process, ())
+    return tree
 
 
 def _signal_group(group: int, number: int, server: int) -> None:

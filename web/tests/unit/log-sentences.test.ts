@@ -398,6 +398,10 @@ describe('a sentence for every entry of the design', () => {
     expect(says('provider', 'run_ended', { exit_code: 137 }, 'CallFailed')).toBe('The agent finished, exit code 137. Outcome: the agent stopped with an error.')
   })
 
+  it('says that some of what a run started may still be running, where not all of it could be listed', () => {
+    expect(says('provider', 'run_ended', { timed_out_after: 600, reason: 'not_listed' }, 'TimedOut')).toBe('The agent timed out after 600 seconds. Some of what it started may still be running.')
+  })
+
   it('says when the agent finished with work unfinished, or with a subagent that failed', () => {
     const ended = { subtype: 'success', turns: 3, denials: 0, exit_code: 0, subagents: 2 }
     expect(says('provider', 'run_ended', ended, 'ok')).toBe('The agent finished after 3 turns, exit code 0.')

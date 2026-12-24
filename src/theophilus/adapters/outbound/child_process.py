@@ -37,8 +37,11 @@ KEEPER = Path(__file__).with_name("run_keeper.py")
 # process groups of their own.
 GRACE = 10
 
-# Why the end of a run is not known: its keeper ended without telling of it.
+# Why something of a run may be at work still: its keeper ended without
+# telling of its end, or not all that a program which had to be killed had
+# started could be listed.
 KEEPER_LOST = "keeper_lost"
+NOT_LISTED = "not_listed"
 
 # The most read of a pipe at once: what a pipe holds on either system.
 PIPE_HOLDS = 65536
@@ -147,7 +150,10 @@ class _ChildRun:
                 pipe.close()
         if not self._told:
             raise ChildProcessError(KEEPER_LOST)
-        return self._told[0]
+        code, *unlisted = self._told
+        if unlisted:
+            raise ChildProcessError(NOT_LISTED)
+        return code
 
     def errors(self) -> str:
         return self._errors.decode("utf-8", "replace")

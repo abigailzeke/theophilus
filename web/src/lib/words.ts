@@ -648,6 +648,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
         t('.'),
         ...(failed ? [t(` ${counted(failed, 'subagent', 'subagents')} failed.`)] : []),
         ...(f.flag('unfinished') === true ? [t(' Some work was left unfinished.')] : []),
+        ...(f.text('reason') === 'not_listed' ? [t(' Some of what it started may still be running.')] : []),
         // The time limit, once named, is the outcome.
         ...(f.outcome !== null && after === null ? outcomeSaid(f.outcome) : []),
       ]
