@@ -46,8 +46,11 @@ message and each file of the user's is taken:
   the repair  A record behind takes what the memory holds and it lacks: the
               messages, the files and the updates of the writes that were
               stopped or failed between the two, and whatever a version of
-              before the record wrote meanwhile. The memory's messages are
-              read back until LOOK_BACK in a row are in the record.
+              before the record wrote meanwhile. The first since the start
+              looks at every message the memory holds. A later one reads
+              them back until LOOK_BACK in a row are in the record, since
+              one with an earlier time than those, as after the clock was
+              set back, is found at the next start.
 
 A record that is filled and cannot be brought level raises, so that whoever
 called takes no message. What is under way is not stopped by it: a write
@@ -86,7 +89,7 @@ from theophilus.ports.secret_store import MemoryKeyUnavailable
 PAGE = 1000
 
 # How many messages in a row the record has before the memory's older ones
-# are taken to be there too.
+# are taken to be there too, once every one was looked at since the start.
 LOOK_BACK = 500
 
 # Later than every attachment, so that each that waits is listed.
@@ -124,6 +127,8 @@ class KeptMemory:
         # Which opening of the record is level with the memory, by its
         # number: any later one is behind until it is brought level.
         self._level: int | None = None
+        # Whether every message was looked at since the start.
+        self._all_looked_at = False
         self._fill_failed = False
 
     # The writes the record follows.
@@ -232,6 +237,7 @@ class KeptMemory:
             self._fill_failed = True
             return None
         self._level = self._record.openings
+        self._all_looked_at = True
         return Levelled(True, added)
 
     def _repair(self) -> Levelled | None:
@@ -248,7 +254,7 @@ class KeptMemory:
                 else:
                     had = 0
                     missing.append(message)
-            if had >= LOOK_BACK:
+            if had >= LOOK_BACK and self._all_looked_at:
                 break
         if missing:
             self._record.add_messages(missing)
@@ -261,6 +267,7 @@ class KeptMemory:
             self._record.forget_attachment(id)
         self._save_updates()
         self._level = opening
+        self._all_looked_at = True
         return Levelled(False, len(missing))
 
     # What the memory holds, as the record keeps it.

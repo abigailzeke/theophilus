@@ -257,7 +257,11 @@ def user_message(memory):
 
 
 def reply(memory):
-    memory.record_message(said("s-open", 801, "Gladly.", sender="agent"))
+    reply_at(memory, 801)
+
+
+def reply_at(memory, minutes):
+    memory.record_message(said("s-open", minutes, "Gladly.", sender="agent"))
 
 
 def first_words(memory):
@@ -501,12 +505,30 @@ def test_a_repair_reads_back_no_further_than_it_needs(kept, monkeypatch):
 
     monkeypatch.setattr(kept.palace, "read_messages", counted)
     reply(kept.palace)
-    # Another opening of the file, behind until it is looked at.
+    # The first since a start reads every message.
     again = KeptMemory(kept.palace, kept.record, names=lambda: NAMES)
+    assert again.bring_level().added == 1
+    assert len(read) > 10
+    read.clear()
+    # Another opening of the file, behind until it is looked at.
+    reply_at(kept.palace, 805)
+    kept.record._drop()
     assert again.bring_level().added == 1
     assert len(read) == 2
     monkeypatch.undo()
     assert level(kept)
+
+
+def test_an_exchange_said_under_a_clock_set_back_is_found_at_the_next_start(
+        kept, monkeypatch):
+    """One stopped between the two writes, with a time before that of more
+    messages than a repair reads back."""
+    monkeypatch.setattr(conversation_record, "LOOK_BACK", 12)
+    exchanged(kept.palace, "s-back", 130, "Is it still November?")
+    again = kept.again()
+    assert again.memory.bring_level() == Levelled(False, 2)
+    assert level(again)
+    again.close()
 
 
 def test_a_file_that_waited_and_was_sent_or_forgotten_no_longer_waits(kept):
