@@ -45,7 +45,7 @@ const open = defineModel<boolean>('open', { default: false })
             </button>
           </CollapsibleTrigger>
         </component>
-        <p :id="`${titleId}-says`" data-slot="collapsible-section-says" class="-mt-1.5 pr-8 text-sm text-muted-foreground"><slot name="says" /></p>
+        <p :id="`${titleId}-says`" data-slot="collapsible-section-says" class="-mt-1.5 pr-8 text-sm text-muted-foreground wrap-anywhere"><slot name="says" /></p>
       </div>
       <CollapsibleContent class="overflow-clip motion-safe:data-closed:animate-collapsible-up motion-safe:data-open:animate-collapsible-down">
         <div class="flex flex-col divide-y divide-border-subtle border-t border-border-subtle">

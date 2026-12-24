@@ -179,6 +179,10 @@ function measures() {
     ...['button', 'switch', 'checkbox', 'radio', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'option', 'tab'].map((role) => `[role=${role}]`),
   ].join(', ')
   const CHOICES = 'input[type=checkbox], input[type=radio], [role=checkbox], [role=radio]'
+  // The parts made to slide sideways in a box of their own: a table and a
+  // block of code of a Markdown text, and the files of a message being
+  // written.
+  const SIDEWAYS = '[data-testid=reply-table], [data-testid=document-table], pre:has(> code), [data-testid=file-tray] > ul'
 
   // Whether an element is drawn nowhere: not displayed, hidden, wholly
   // transparent, or cut away whole by a clip, as text kept only for a
@@ -324,13 +328,17 @@ function measures() {
   }
 
   // Each of `elements` drawn past the window's side, less what an ancestor
-  // that does not let its content overflow cuts away.
+  // that does not let its content overflow cuts away; and each that scrolls
+  // down and holds what is wider than itself, which its own side then cuts,
+  // or which slides all of it sideways, but for the parts made to.
   function pastTheSide(elements = document.querySelectorAll('body *')) {
     const problems = []
     for (const element of elements) {
       if (unseen(element)) continue
       const box = element.getBoundingClientRect()
       if (!box.width || !box.height) continue
+      const over = element.scrollWidth - element.clientWidth
+      if (over > 0 && /auto|scroll/.test(getComputedStyle(element).overflowY) && !element.matches(SIDEWAYS)) problems.push(`past the side: what ${named(element)} holds, by ${over}`)
       let left = box.left
       let right = box.right
       for (let at = element.parentElement; at; at = at.parentElement) {
