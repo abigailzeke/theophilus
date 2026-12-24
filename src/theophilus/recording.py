@@ -942,14 +942,15 @@ class Recorder:
         """Return the conversation ID and context numbers of session's last
         reply, as the log keeps them, or None.
 
-        messages are the session's, newest first. The log is read for the
-        turns of the newest RECALL_LOOKS that hold a conversation ID. The
-        first with a REPLY_ENTRY of REPLY_PARTS that succeeded, in this
-        session, gives the numbers; a failed turn is passed over. A number
-        that is not whole reads as None. Raises LogUnavailable when the log
-        cannot be read."""
+        messages are the session's, as the memory gives them. The log is read
+        for the turns of the RECALL_LOOKS recorded last, by their places and
+        never by their times, that hold a conversation ID. The first with a
+        REPLY_ENTRY of REPLY_PARTS that succeeded, in this session, gives the
+        numbers; a failed turn is passed over. A number that is not whole
+        reads as None. Raises LogUnavailable when the log cannot be read."""
         looked = 0
-        for message in messages:
+        for message in sorted(messages, key=lambda message: message.place,
+                              reverse=True):
             conversation_id = message.conversation_id
             if not _identifier(conversation_id):
                 continue
