@@ -172,7 +172,7 @@ def test_a_request_that_may_be_read_in_two_ways_is_refused(server, name,
 
 
 def test_a_length_that_is_no_number_is_refused(agent):
-    for length in ("-5", "0x10", "1.5", ""):
+    for length in ("-5", "+5", "0x10", "1.5", ""):
         answer = agent.send(DISCOVER, content_length=length)
         assert (answer.status, answer.code) == (400, -32600)
 
@@ -360,7 +360,8 @@ def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
     ("a:\r" * 5_000, 400),
     # A line that is no header of HTTP's, whatever comes after it.
     ("no colon", 400), (": no name", 400), ("\xff\0: \xfe\0", 400),
-    ("X-More : a blank before the colon", 400), ("X-More: a\r\n b", 400),
+    ("X-More : a blank before the colon", 400), ("X-More\t: and a tab", 400),
+    ("X-More: a\r\n b", 400),
     (" X-More: a", 400), ("From here: to there", 400),
     ("no colon\r\nOrigin: http://example.com", 400),
     # A hundred with the Host, and one more.
@@ -400,8 +401,9 @@ def test_what_a_header_holds_is_read_without_what_is_round_it(server):
 def test_a_head_that_its_caller_ends_is_not_taken_for_a_whole_one(server,
                                                                   before):
     """After its first line, in a header, after one, and before the end of
-    the last and of the empty line."""
-    head = HEAD % server.port
+    the last and of the empty line. Taken for whole, one that carries no key
+    would be told so, or be refused for the Host it lacks."""
+    head = (HEAD % server.port).replace("Bearer", "Basic")
     assert _told(server, head[:head.rindex(before)].encode()) == (
         400, -32600)
 
