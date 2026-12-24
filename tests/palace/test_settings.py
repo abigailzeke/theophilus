@@ -344,11 +344,19 @@ def test_a_slip_inside_the_providers_is_told_with_its_own_line(
 @pytest.mark.parametrize("text, line", [
     ('{"claude_program":\n"/\\"port\\": 1",\n"port": 0}', 3),
     ('{"p\\u006frt":\n 9000,\n\n "port"\n:\n "x"}', 4),
-    ('{"hosts": ["port",\n "a"],\n "port": 0}', 3)])
+    ('{"hosts": ["port",\n "a"],\n "port": 0}', 3),
+    ('{"hosts": [],\n "p\\u006frt": 0}', 2)])
 def test_a_line_is_that_of_the_name_and_of_nothing_that_looks_like_it(
         read, text, line):
     [fault] = read(text).faults
     assert (fault.line, fault.setting) == (line, "port")
+
+
+def test_a_line_is_not_that_of_the_same_name_with_a_provider(read):
+    """Which stands after it."""
+    [fault] = read('{"address": "zelda",\n"providers": {"claude_code":\n'
+                   '{"address": "http://a"}}}').faults
+    assert (fault.line, fault.setting) == (1, "address")
 
 
 def test_a_slip_leaves_each_provider_the_model_it_had(tmp_path,
@@ -446,6 +454,9 @@ def test_a_change_sent_twice_changes_nothing_the_second_time(written):
     other.path.unlink()
     assert other.change({"model": None, "provider": None}) == []
     assert other.change({}) == [] and not other.path.exists()
+    # Nor beside what is made.
+    other.change({"model": None, "day_start_hour": 5})
+    assert other.held() == {"day_start_hour": 5}
 
 
 def test_a_provider_keeps_its_model_through_a_change_to_another(

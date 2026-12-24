@@ -5,6 +5,8 @@ is left once it is over. A program of the tests' own stands in its place."""
 import json
 import os
 import shutil
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -275,7 +277,7 @@ AT_ITS_LIMIT = {"status": "rejected", "resetsAt": ENDS,
     # A program that never got so far.
     ([], 0, ProviderUnavailable, "before it had started"),
     ([], 1, ProviderUnavailable, "exit code 1"),
-    (["Zelda", "", "[]", "5", "null", "{", "[" * 5_000, '"type"'], 1,
+    (["Zelda", "", "[]", "5", "null", "{", "[" * 200_000, '"type"'], 1,
      ProviderUnavailable, "before it had started"),
     ([{**FAILED, "startup_failure_reason": "resume_target_not_found"}], 1,
      ProviderUnavailable, "refused to start"),
@@ -355,6 +357,22 @@ def test_a_limit_is_the_one_told_last():
     for event in _refused("rate_limit"):
         told.line(json.dumps(event).encode())
     with pytest.raises(ProviderLimited, match="did not say when"):
+        told.completion(1)
+
+
+def test_a_request_refused_again_is_what_it_was_last():
+    told = Told()
+    for error in ("overloaded", "authentication_failed"):
+        for event in _refused(error):
+            told.line(json.dumps(event).encode())
+    with pytest.raises(ProviderLimited, match="signed out"):
+        told.completion(1)
+
+
+def test_an_event_with_a_byte_that_is_no_text_is_read_all_the_same():
+    told = Told()
+    told.line(b'{"type": "system", "subtype": "init", "cwd": "/caf\xe9"}')
+    with pytest.raises(CallFailed, match="no result"):
         told.completion(1)
 
 
@@ -547,11 +565,29 @@ def test_what_it_started_neither_outlives_an_answer_nor_holds_it_up(
     assert held.asked == [60]
 
 
-def test_one_that_leaves_its_prompt_unread_holds_nothing_up(adapter, program,
-                                                            tmp_path):
+def test_what_was_printed_is_read_before_the_call_is_over(program, tmp_path):
+    """However slowly it is taken."""
+    program.does(*["a line"] * 5)
+    woken, read = threading.Event(), []
+    started = child.Child([str(program.path)], tmp_path, {}, "", lambda line: (
+        time.sleep(0.1), read.append(line)), woken)
+    assert woken.wait(30)
+    started.end(threading.Event.wait)
+    assert read == [b"a line\n"] * 5 and started.code == 0
+
+
+def test_one_that_leaves_its_prompt_unread_holds_nothing_up(
+        adapter, program, tmp_path, monkeypatch):
+    """And is no fault of the thread's that writes it."""
+    faults = []
+    monkeypatch.setattr(threading, "excepthook", faults.append)
     program.does(INIT, ANSWER, unread=True)
     assert _call(adapter, prompt="a" * 2_000_000).output == {"word": "yes"}
     assert _nothing_left(tmp_path)
+    for thread in threading.enumerate():
+        if thread.name == "palace-child":
+            thread.join(30)
+    assert faults == []
 
 
 def test_a_stop_ends_what_passes_over_its_request_too(adapter, program, held,

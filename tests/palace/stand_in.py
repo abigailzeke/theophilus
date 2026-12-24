@@ -1,5 +1,7 @@
 """A program that stands in the place of claude: it prints what a test tells
-it to, and ends, or does not, as the test says. No model is called.
+it to, and ends, or does not, as the test says. No model is called. The system
+ends one that no adapter has ended after some minutes, so that a test that
+fails leaves nothing running for long.
 
 StandIn is the test's side of it. Run as a program, this file is the other
 side: it does what the plan it is given says, each time that it is started,
@@ -111,14 +113,18 @@ def gone(process):
     return True
 
 
-_CHILD = {"waits": "import signal; print('', end='', flush=True); "
-                   "signal.pause()",
-          "deaf": "import signal; signal.signal(signal.SIGTERM, "
-                  "signal.SIG_IGN); print('begun', file=__import__('sys')"
-                  ".stderr, flush=True); signal.pause()"}
+# Seconds after which the system ends a program, or a child, that is left.
+_LEFT = 180
+
+_CHILD = {"waits": f"import signal; signal.alarm({_LEFT}); signal.pause()",
+          "deaf": f"import signal; signal.alarm({_LEFT}); "
+                  f"signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                  f"print('begun', file=__import__('sys').stderr, "
+                  f"flush=True); signal.pause()"}
 
 
 def _run(folder, arguments):
+    signal.alarm(_LEFT)
     plan = json.loads((folder / "plan.json").read_text())
     if plan.get("deaf"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)

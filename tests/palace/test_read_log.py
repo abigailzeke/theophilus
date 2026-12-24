@@ -69,7 +69,7 @@ def test_a_log_is_read_from_its_first_line_to_its_last(host, fill):
     """More of them than one call gives."""
     fill(limits.LOG_ENTRIES * 2 + 50)
     found, after, calls = [], 0, 0
-    while after is not None:
+    while after is not None and calls < 9:
         numbers, after = _read(host, after)
         found += numbers
         calls += 1

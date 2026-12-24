@@ -494,8 +494,9 @@ def _put(held: dict[str, Any], place: tuple[str, ...], value: Any) -> bool:
     return changed
 
 
-# What a JSON text is made of, but for its numbers, its words and its blanks.
-_MARK = re.compile(r'"(?:[^"\\]|\\.)*"|[][{}:,]')
+# What tells where a name of a JSON text stands: its strings, what holds others
+# and what ends that, and the colon after a name.
+_MARK = re.compile(r'"(?:[^"\\]|\\.)*"|[][{}:]')
 
 
 def _line_of(place: tuple[str, ...], text: str) -> int:
@@ -509,11 +510,8 @@ def _line_of(place: tuple[str, ...], text: str) -> int:
         elif found == ":":
             if (*inside[1:], name) == place:
                 line = text.count("\n", 0, start) + 1
-        elif found == ",":
-            name = None
         elif found in "[{":
             inside.append(name)
-            name = None
         else:
             inside.pop()
     return line
