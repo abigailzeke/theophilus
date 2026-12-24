@@ -47,6 +47,95 @@ VERSION_1 = (
     BEGIN INSERT INTO messages_text (rowid, text)
         VALUES (NEW.id, NEW.text); END""")
 
+# Version 2's, in the same way.
+VERSION_2 = (
+    """CREATE TABLE moment_versions (
+        moment INTEGER NOT NULL CHECK (moment > 0),
+        version INTEGER NOT NULL,
+        made_at TEXT NOT NULL CHECK (
+            strftime('%Y-%m-%dT%H:%M:%fZ', made_at) IS made_at),
+        made_offset INTEGER NOT NULL CHECK (
+            made_offset BETWEEN -1439 AND 1439),
+        made_by TEXT NOT NULL CHECK (made_by <> ''),
+        made_from INTEGER CHECK (made_from < version),
+        what TEXT NOT NULL CHECK (what <> ''),
+        note TEXT NOT NULL CHECK (note <> ''),
+        kept_at TEXT NOT NULL CHECK (
+            strftime('%Y-%m-%dT%H:%M:%fZ', kept_at) IS kept_at),
+        kept_offset INTEGER NOT NULL CHECK (
+            kept_offset BETWEEN -1439 AND 1439),
+        last_message INTEGER REFERENCES messages (id),
+        PRIMARY KEY (moment, version),
+        FOREIGN KEY (moment, made_from)
+            REFERENCES moment_versions (moment, version),
+        CHECK ((made_from IS NULL) = (version = 1))
+    ) STRICT""",
+    """CREATE TRIGGER moment_versions_not_deleted
+    BEFORE DELETE ON moment_versions
+    BEGIN SELECT RAISE(ABORT, 'a version is never deleted'); END""",
+    """CREATE TRIGGER moment_versions_not_changed
+    BEFORE UPDATE ON moment_versions
+    BEGIN SELECT RAISE(ABORT, 'a version is never changed'); END""",
+    """CREATE TRIGGER moment_versions_in_order
+    BEFORE INSERT ON moment_versions
+    WHEN NEW.version IS NOT (
+        SELECT coalesce(max(version), 0) + 1 FROM moment_versions
+        WHERE moment = NEW.moment)
+    BEGIN SELECT RAISE(ABORT, 'a version is one more than the last'); END""",
+    """CREATE VIEW moments AS
+    SELECT moment AS id, version, what, note, kept_at AS time,
+        kept_offset AS utc_offset, last_message
+    FROM moment_versions
+    WHERE version = (SELECT max(version) FROM moment_versions AS every
+        WHERE every.moment = moment_versions.moment)""",
+    """CREATE VIRTUAL TABLE moments_text USING fts5 (
+        text, content = '', contentless_delete = 1, """
+    """tokenize = 'porter unicode61 remove_diacritics 2')""",
+    """CREATE VIRTUAL TABLE moments_characters USING fts5 (
+        text, content = '', contentless_delete = 1, """
+    """tokenize = "porter unicode61 remove_diacritics 2 categories """
+    """'L* N* Co M*'")""",
+    """CREATE TRIGGER moments_indexed AFTER INSERT ON moment_versions BEGIN
+        REPLACE INTO moments_text (rowid, text)
+            VALUES (NEW.moment, NEW.what || char(10, 10) || NEW.note);
+        REPLACE INTO moments_characters (rowid, text) VALUES (NEW.moment,
+            by_character(CAST(NEW.what || char(10, 10) || NEW.note AS BLOB)));
+    END""",
+    """CREATE TABLE instructions_versions (
+        version INTEGER PRIMARY KEY,
+        made_at TEXT NOT NULL CHECK (
+            strftime('%Y-%m-%dT%H:%M:%fZ', made_at) IS made_at),
+        made_offset INTEGER NOT NULL CHECK (
+            made_offset BETWEEN -1439 AND 1439),
+        made_by TEXT NOT NULL CHECK (made_by <> ''),
+        made_from INTEGER REFERENCES instructions_versions (version)
+            CHECK (made_from < version),
+        text TEXT NOT NULL,
+        edits TEXT NOT NULL CHECK (
+            json_valid(edits) AND json_type(edits) = 'array'),
+        CHECK ((made_from IS NULL) = (version = 1))
+    ) STRICT""",
+    """CREATE TRIGGER instructions_versions_not_deleted
+    BEFORE DELETE ON instructions_versions
+    BEGIN SELECT RAISE(ABORT, 'a version is never deleted'); END""",
+    """CREATE TRIGGER instructions_versions_not_changed
+    BEFORE UPDATE ON instructions_versions
+    BEGIN SELECT RAISE(ABORT, 'a version is never changed'); END""",
+    """CREATE TRIGGER instructions_versions_in_order
+    BEFORE INSERT ON instructions_versions
+    WHEN NEW.version IS NOT (
+        SELECT coalesce(max(version), 0) + 1 FROM instructions_versions)
+    BEGIN SELECT RAISE(ABORT, 'a version is one more than the last'); END""",
+    """CREATE VIRTUAL TABLE messages_characters USING fts5 (
+        text, content = '', contentless_delete = 1, """
+    """tokenize = "porter unicode61 remove_diacritics 2 categories """
+    """'L* N* Co M*'")""",
+    """INSERT INTO messages_characters (rowid, text)
+        SELECT id, by_character(CAST(text AS BLOB)) FROM messages""",
+    """CREATE TRIGGER messages_indexed_by_character AFTER INSERT ON messages
+    BEGIN INSERT INTO messages_characters (rowid, text)
+        VALUES (NEW.id, by_character(CAST(NEW.text AS BLOB))); END""")
+
 TEXTS = ("The harbour at noon", "She walked to the caf\xe9",
          "\u6628\u65e5\u306f\u6771\u4eac\u99c5\u3067\u4f1a\u3063\u305f")
 
@@ -133,6 +222,36 @@ def test_the_whole_of_an_older_message_is_found_by_character(tmp_path):
     database.close()
 
 
+def test_the_statements_of_a_version_are_never_edited():
+    """What a release has made of a file is not changed by an edit of what
+    made it. A change is a step of its own. Until version 2 is in a release,
+    its statements may change here and in the code together, and so may what
+    by_character makes of a text."""
+    assert schema.STEPS[:2] == (VERSION_1, VERSION_2)
+
+
+@pytest.mark.parametrize("text, form", [
+    ("The harbour, 3.5 km, caf\xe9", ""), ("", ""), ("\x00", ""),
+    ("\u6771\u4eac\u99c5\u3001\u5927\u962a-\u57ce",
+     "\u6771 \u4eac \u99c5 | \u5927 \u962a | \u57ce |"),
+    ("a\x00 \u0e19\u0e49\u0e33", "\u0e19 \u0e49 \u0e4d \u0e32 |"),
+    ("2026\u5e74\u306biPhone J-POP\u304c",
+     "2026 \u5e74 \u306b iPhone | J-POP \u304c |"),
+    ("\uff12\uff10\uff12\uff16 \uff97\uff70\uff92\uff9d",
+     "2026 | \u30e9 \u30fc \u30e1 \u30f3 |"), ("\u304b\u3099", "\u304c |"),
+    ("\u6771\n\u4eac\r\n\u99c5\n\n\u3067", "\u6771 \u4eac \u99c5 | \u3067 |"),
+    ("\u1781\u17d2\u200b\u1798", "\u1781 \u17d2 \u1798 |"),
+    ("har\xadbour", "harbour |")])
+def test_nor_is_what_by_character_makes_of_a_text(first, text, form):
+    """The index of every message that is there was filled with it, so that
+    a change of it is a step that fills the index again."""
+    database = _opened(first)
+    [held] = database._connection.execute(
+        "SELECT by_character(CAST(? AS BLOB))", (text,)).fetchone()
+    database.close()
+    assert held == form.replace("|", "\ue000")
+
+
 def test_an_older_memory_ends_with_the_schema_of_a_new_one(tmp_path):
     held = []
     for name in ("old", "new"):
@@ -199,6 +318,25 @@ def test_nothing_is_upgraded_that_the_copy_does_not_hold(first, monkeypatch):
     monkeypatch.setattr(driver, "copied", written_to)
     _opened(first).close()
     assert len(refused) == 1
+
+
+def test_an_upgrade_that_another_made_meanwhile_is_not_made_again(first):
+    """After the version was read, and before the file was this one's to
+    write: it is read again then."""
+    connection = driver.connect(first / "memory.db", MEMORY_KEY)
+    sqlite._configure(connection)
+
+    class Late:
+        in_transaction = property(lambda self: connection.in_transaction)
+
+        def execute(self, statement):
+            if statement == "BEGIN IMMEDIATE":
+                _opened(first).close()
+            return connection.execute(statement)
+
+    schema.upgrade(Late(), lambda: None)
+    connection.close()
+    _keeps_every_message(first)
 
 
 # A stop, and a disk with no room.
