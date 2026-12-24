@@ -368,6 +368,27 @@ def test_a_file_put_in_the_place_of_the_open_one_is_opened(kept, tmp_path):
     assert kept.record.openings == opened + 1
 
 
+def test_a_file_written_over_by_another_program_is_opened_again(kept,
+                                                                tmp_path):
+    copy = tmp_path / "copy.db"
+    shutil.copy(kept.file, copy)
+    for message in messages(3):
+        kept.record.add_messages((message,))
+    opened = kept.record.openings
+    kept.record.add_waiting(file(9))
+    kept.record.forget_attachment(file(9).id)
+    assert kept.record.read_messages(1)[0].id == "n-1002"
+    # Its own writes are no other program's.
+    assert kept.record.openings == opened
+    # The same place on the disk, with what an older copy holds.
+    shutil.copy(copy, kept.file)
+    assert kept.record.read_messages(1)[0].id != "n-1002"
+    assert kept.record.openings == opened + 1
+    # And so a damage done to it while it is open.
+    last_page_damaged(kept)
+    assert refusal(kept).reason == "key_or_file"
+
+
 def test_a_file_taken_away_is_no_record_and_asking_makes_none(kept):
     kept.record.filled()
     kept.file.unlink()

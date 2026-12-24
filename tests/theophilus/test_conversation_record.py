@@ -561,8 +561,7 @@ def test_a_record_that_does_not_open_takes_no_message_and_shows_none(
 
 def test_a_file_taken_away_while_the_server_runs_is_filled_again(kept):
     kept.memory.bring_level()
-    for beside in kept.root.glob("conversation.db*"):
-        beside.unlink()
+    kept.file.unlink()
     # Until the next message, all is as before there was a record.
     assert by_the_app(kept) == by_the_memory(kept)
     reply(kept.memory)
@@ -573,18 +572,13 @@ def test_a_file_taken_away_while_the_server_runs_is_filled_again(kept):
     assert level(kept)
 
 
+@pytest.mark.parametrize("put", [shutil.copy, shutil.move])
 def test_an_older_copy_put_back_is_behind_until_it_is_brought_level(
-        kept, tmp_path):
-    kept.memory.bring_level()
-    kept.record.close()
-    copy = tmp_path / "copy.db"
-    shutil.copy(kept.file, copy)
-    kept = kept.again()
-    kept.memory.bring_level()
+        kept, tmp_path, put):
+    """Written over the file that is open, or moved to its place."""
+    copy = shutil.copy(kept.file, tmp_path / "copy.db")
     user_message(kept.memory)
-    for beside in kept.root.glob("conversation.db*"):
-        beside.unlink()
-    shutil.copy(copy, kept.file)
+    put(copy, kept.file)
     assert kept.shown.read_messages(1)[0].text == "Reply to: Question 19."
     assert kept.memory.bring_level() == Levelled(False, 1)
     assert level(kept)

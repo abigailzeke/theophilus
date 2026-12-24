@@ -9,7 +9,8 @@ there is no record, and a file that holds nothing yet is none either. The
 key, the file's version and that the file can be read whole are proved on a
 connection that only reads, so a file that is refused is left as it was, and
 none is read in part. After any failure, and once another file lies at its
-path, or none, the next use opens it again.
+path, or none, or another program has written over it, the next use opens it
+again.
 
 The file:
 
@@ -169,8 +170,9 @@ class SqliteConversation:
         self._secret_store = secret_store
         self._lock = threading.RLock()
         self._connection: Any = None
-        # Which file the connection is to, by its place on the disk.
-        self._file: tuple[int, int] | None = None
+        # Which file the connection is to, by its place on the disk, and how
+        # the last write of this connection left it.
+        self._file: tuple[tuple[int, int], tuple[int, int]] | None = None
         self._openings = 0
 
     # The writes.
@@ -328,12 +330,18 @@ class SqliteConversation:
         """Give the open connection for one read of several statements."""
         return self._transaction("BEGIN")
 
-    def _writing(self,
-                 making: bool = False) -> AbstractContextManager[Any]:
+    @contextmanager
+    def _writing(self, making: bool = False) -> Iterator[Any]:
         """Give the open connection for one write: all of it is kept, or,
         when anything is raised, none. With making, the file is made where
         there is none."""
-        return self._transaction("BEGIN IMMEDIATE", making)
+        with self._using():
+            with self._transaction("BEGIN IMMEDIATE", making) as db:
+                yield db
+            there = _place(self.path)
+            if there is not None:
+                # Another file in its place is still told by where it lies.
+                self._file = self._file[0], there[1]
 
     @contextmanager
     def _transaction(self, begin: str, making: bool = False) -> Iterator[Any]:
@@ -365,8 +373,8 @@ class SqliteConversation:
 
     def _opened(self, making: bool = False) -> Any:
         """Return the connection, opened anew where the file it is to is not
-        the one at the path; or None where there is no record and none is to
-        be made."""
+        the one at the path, or is not as its last write left it; or None
+        where there is no record and none is to be made."""
         if self._connection is _CLOSED:
             raise ConversationUnavailable("the record is closed",
                                           reason="closed")
@@ -393,17 +401,18 @@ class SqliteConversation:
                 connection.close()
 
 
-def _place(path: Path) -> tuple[int, int] | None:
-    """Return which file lies at path, by its place on the disk, or None
-    where none does. Raises for a folder that cannot be looked into, since
-    nobody can tell whether one does."""
+def _place(path: Path) -> tuple[tuple[int, int], tuple[int, int]] | None:
+    """Return which file lies at path, by its place on the disk, and its
+    size and the time it was last written, or None where none does. Raises
+    for a folder that cannot be looked into, since nobody can tell whether
+    one does."""
     try:
         found = os.stat(path)
     except (FileNotFoundError, NotADirectoryError):
         return None
     except OSError as error:
         raise _refused(path, error) from error
-    return found.st_dev, found.st_ino
+    return (found.st_dev, found.st_ino), (found.st_size, found.st_mtime_ns)
 
 
 def _refused(path: Path, error: OSError) -> ConversationUnavailable:

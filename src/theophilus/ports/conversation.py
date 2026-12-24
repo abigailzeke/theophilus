@@ -159,8 +159,9 @@ class Conversation(ConversationReads, Protocol):
     @property
     def openings(self) -> int:
         """How many times the record has been opened. It is opened again
-        after any failure, and where another file was put in its place, so
-        whoever knew what it held knows it only while this number stands."""
+        after any failure, and where another file was put in its place or
+        written over it, so whoever knew what it held knows it only while
+        this number stands."""
         ...
 
     def filled(self) -> bool:
