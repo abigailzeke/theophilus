@@ -22,7 +22,12 @@ from typing import Any
 from palace.core import limits
 from palace.core.cursors import cursor_of, longest, places_of
 from palace.core.edits import edited
-from palace.core.episodes import episode_row, start_hour
+from palace.core.episodes import (
+    episode_number,
+    episode_row,
+    no_episode,
+    start_hour,
+)
 from palace.core.excerpts import excerpt
 from palace.core.failures import (
     KEY_CONFLICT,
@@ -272,6 +277,31 @@ class Memory:
             EPISODE: (newest, found[len(rows) - 1].number)})
             if len(rows) < len(found) else None}
 
+    def read_episode(self, id: str, cursor: str | None = None, *,
+                     gone: Gone = _waiting) -> dict[str, Any]:
+        """One episode, and a page of the messages it came from, in the order
+        of the log. A long message is cut, and is read by read_message."""
+        number = episode_number(id)
+        asked = ["read_episode", id]
+        before = None if cursor is None else \
+            places_of(asked, (MESSAGE,), cursor)[MESSAGE]
+        with _read(_KEPT_LATE), self._database.reading(limits.READING,
+                                                       gone) as unit:
+            episode = unit.episode(number)
+            if episode is None:
+                raise no_episode()
+            newest, given = before or (episode.messages[-1], 0)
+            messages = [unit.message(each) for each in
+                        episode.messages[given:given + limits.PAGE]]
+        held = {"episode": episode_row(episode),
+                "messages": {"rows": [], "next": None}}
+        rows = _quoted(messages, limits.RESULT - size(held)
+                       - longest((MESSAGE,)))
+        given += len(rows)
+        return {**held, "messages": {"rows": rows, "next": cursor_of(
+            asked, {MESSAGE: (newest, given)})
+            if given < len(episode.messages) else None}}
+
     def read_instructions(self, version: int | None = None, *,
                           gone: Gone = _waiting) -> dict[str, Any]:
         """The instructions as they are, or as that version has them, and
@@ -469,6 +499,25 @@ def _message_row(message: Message, text: str, cut: bool) -> dict[str, Any]:
         "name": message.name, "text": text, "cut": cut,
         "attachments": [{"name": each.name, "media_type": each.media_type}
                         for each in message.attachments]}
+
+
+def _quoted(messages: Sequence[Message], room: int) -> list[dict[str, Any]]:
+    """The rows of the messages, each with its text up to QUOTED, up to the
+    one that would pass room. The first is given all the same, with as much
+    of its text as there is room for, so that every page goes on: beside the
+    largest row of an episode there is some for the largest message."""
+    rows: list[dict[str, Any]] = []
+    for message in messages:
+        text = message.text[:limits.QUOTED]
+        if not rows:
+            text = _within(text, room - size(_message_row(
+                message, "", False)) - 1)
+        row = _message_row(message, text, len(text) < len(message.text))
+        room -= size(row) + 1
+        if room < 0:
+            break
+        rows.append(row)
+    return rows
 
 
 def _parts(text: str, most: int, room: int) -> list[str]:

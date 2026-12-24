@@ -339,7 +339,8 @@ def test_a_cursor_goes_on_with_its_own_list_alone(listed):
     assert _refused(listed.list_episodes, cursor=foreign)[0] == \
         "invalid_argument"
     for call, given in ((listed.search_text, {"words": "harbour"}),
-                        (listed.read_moments, {"id": "moment:1"})):
+                        (listed.read_moments, {"id": "moment:1"}),
+                        (listed.read_episode, {"id": "episode:1"})):
         assert _refused(call, **given, cursor=cursor)[0] == \
             "invalid_argument"
 

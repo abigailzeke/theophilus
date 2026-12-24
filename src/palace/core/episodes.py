@@ -4,7 +4,8 @@ it is given; and the hour a day starts, which is kept with the first."""
 from dataclasses import replace
 from typing import Any
 
-from palace.core.ids import ENTITY, EPISODE, shown_id
+from palace.core.failures import UNKNOWN_RECORD, Failure, invalid
+from palace.core.ids import ENTITY, EPISODE, number_of, shown_id
 from palace.core.times import day_of, days_told_of, shown_time
 from palace.ports.db import DayStart, Episode, NewEpisode, Unit
 from palace.ports.names import alike
@@ -43,6 +44,21 @@ def _with_each_name_once(episode: NewEpisode) -> NewEpisode:
         name: any(subject for other, subject in episode.mentions.items()
                   if alike(other) == each)
         for each, name in held.items()})
+
+
+def episode_number(id: str) -> int:
+    number = number_of(EPISODE, id)
+    if number is None:
+        raise invalid(f"id is the ID of an episode, such as "
+                      f"{shown_id(EPISODE, 31)}, as list_episodes and "
+                      f"search_text give it.")
+    return number
+
+
+def no_episode() -> Failure:
+    return Failure(UNKNOWN_RECORD, "There is no episode with this ID. Find "
+                                   "it with list_episodes or search_text, "
+                                   "and take its ID from there.")
 
 
 def episode_row(episode: Episode) -> dict[str, Any]:
