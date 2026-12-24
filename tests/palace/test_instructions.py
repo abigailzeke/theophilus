@@ -152,8 +152,77 @@ def test_a_control_character_is_refused(memory, character):
     assert told.startswith("edits[1].replace holds a control character")
     # A carriage return before a line break is none, twice in a row it is.
     _refused(memory, 0, _edit("", "a\r\r\nb"))
-    memory.edit_instructions(0, added("a\r\n\tb \u2028\u200b"))
-    assert _text(memory) == "a\n\tb \u2028\u200b"
+    memory.edit_instructions(0, added("a\r\n\tb"))
+    assert _text(memory) == "a\n\tb"
+
+
+# What the user is asked to approve is what they see.
+
+def _flag(letters, end="\U000e007f"):
+    """A black flag, and letters that show nothing."""
+    return "\U0001f3f4" + "".join(
+        chr(0xE0000 + ord(each)) for each in letters) + end
+
+
+@pytest.mark.parametrize("hidden", [
+    # A letter, a joiner, a space and a mark that show nothing; an order of
+    # writing; the fillers of Korean; the two line breaks few programs show.
+    "\U000e0041", "\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u00ad",
+    "\u034f", "\u200e", "\u202e", "\u2066", "\u3164", "\u115f", "\uffa0",
+    "\u180b", "\u2028", "\u2029",
+    # The choice of how a character is drawn, where there is no emoji.
+    "\ufe0f", "\u845b\U000e0100", "1\ufe0f", "a\ufe0f",
+    # What is no whole emoji, or is more than one.
+    "\U0001f469\u200d", "\u200d\U0001f680", "a\u200d\U0001f680",
+    "\U0001f469\u200d\u200d\U0001f680", "\u2600\ufe0f\ufe0f", "\u2600\ufe0e",
+    # A flag whose letters say something else, and one with no end.
+    _flag("obey"), _flag("usca"), _flag("gbeng", ""),
+    _flag("gbeng") + "\U000e0061", "\U0001f600" + _flag("gbeng")[1:]])
+@pytest.mark.parametrize("name", ["find", "replace"])
+def test_a_character_that_shows_nothing_is_refused(memory, log, name,
+                                                   hidden):
+    _written(memory, "Be brief.")
+    del log.lines[:]
+    kind, told = _refused(memory, 1, _edit("", "Be kind."), {
+        "find": "brief", "replace": "kind", name: f"brief{hidden}"})
+    assert kind == "invalid_argument" and log.lines == []
+    assert told.startswith(f"edits[1].{name} holds a character that shows "
+                           f"nothing")
+    assert "Give the same words without it" in told
+
+
+@pytest.mark.parametrize("shown", [
+    # A sun, a heart on fire, a rainbow flag, a family, a pilot with a
+    # colour of skin, two keys, three flags of letters and one of two.
+    "\u2600\ufe0f", "\u2764\ufe0f\u200d\U0001f525",
+    "\U0001f3f3\ufe0f\u200d\U0001f308",
+    "\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466",
+    "\U0001f469\U0001f3fd\u200d\u2708\ufe0f", "1\ufe0f\u20e3#\ufe0f\u20e3",
+    _flag("gbeng") + _flag("gbsct") + _flag("gbwls"),
+    "\U0001f1f8\U0001f1ec", "\u2600\ufe0f\u2764\ufe0f",
+    # Every script, its marks among them, and blanks of other widths.
+    "\u0e19\u0e49\u0e33", "\u0939\u093f\u0928\u094d\u0926\u0940",
+    "\u0645\u0631\u062d\u0628\u0627", "e\u0301", "\u6771\u4eac\u3000\u99c5",
+    "a\xa0b", "a\t\nb"])
+def test_what_the_user_sees_is_kept(memory, shown):
+    memory.edit_instructions(0, added(f"Say {shown} at dawn."))
+    assert _text(memory) == f"Say {shown} at dawn."
+    memory.edit_instructions(1, [_edit(shown, "it")])
+    assert _text(memory) == "Say it at dawn."
+
+
+@pytest.mark.parametrize("edits", [
+    [_edit("\u2764", "")], [_edit("\u2764", "love")],
+    [_edit("\u2764", "x"), _edit("x", "")]])
+def test_an_edit_leaves_no_part_of_an_emoji_that_shows_nothing(memory,
+                                                               edits):
+    _written(memory, "I \u2764\ufe0f tea.")
+    kind, told = _refused(memory, 1, *edits)
+    assert kind == "invalid_argument"
+    assert "Find the whole of the emoji. None of the edits" in told
+    # Unless a later edit puts it together again.
+    memory.edit_instructions(1, [_edit("\u2764", "x"), _edit("x", "\u2600")])
+    assert _text(memory) == "I \u2600\ufe0f tea."
 
 
 # The limit.

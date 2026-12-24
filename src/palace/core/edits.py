@@ -4,11 +4,13 @@ Each puts its replace in the place of its find, a passage that is in the
 text exactly once: two places that overlap are two. An empty replace removes
 the passage, and an empty find adds the replace at the end of the text, as a
 paragraph of its own. The edits are made in their order, each on what the
-one before it left, and one that cannot be made refuses them all."""
+one before it left, and one that cannot be made refuses them all. So does a
+part of an emoji that they leave and that shows nothing."""
 
 from collections.abc import Sequence
 
 from palace.core.failures import invalid
+from palace.core.texts import hides
 from palace.ports.db import Edit
 
 _NONE_MADE = "None of the edits was made."
@@ -35,6 +37,10 @@ def edited(text: str, edits: Sequence[Edit]) -> str:
                           f"more of the words round it, so that it is there "
                           f"once. {_NONE_MADE}")
         text = text[:start] + edit.replace + text[start + len(edit.find):]
+    if hides(text):
+        raise invalid(f"The edits take an emoji apart, and leave a part of "
+                      f"it that shows nothing. Find the whole of the emoji. "
+                      f"{_NONE_MADE}")
     return text
 
 

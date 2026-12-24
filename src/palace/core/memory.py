@@ -49,7 +49,7 @@ from palace.core.moments import (
     row_of,
     said,
 )
-from palace.core.texts import kept_text, with_line_feeds
+from palace.core.texts import kept_text, seen_text, with_line_feeds
 from palace.core.times import (
     day_ends,
     day_of,
@@ -265,9 +265,8 @@ class Memory:
         version, and write what they make of it as the next. The same edits
         sent again return the version they made, as long as it is the
         current one. Edits that change nothing write nothing."""
-        given = tuple(Edit(with_line_feeds(each["find"]), kept_text(
-            each["replace"], f"edits[{place}].replace"))
-            for place, each in enumerate(edits))
+        given = tuple(_given(each, f"edits[{place}]")
+                      for place, each in enumerate(edits))
         with _stored(_NOT_KEPT), self._database.writing() as unit:
             held = unit.instructions() or _NO_INSTRUCTIONS
             written = False
@@ -392,6 +391,14 @@ def _read(late: str, waited: str | None = None) -> Iterator[None]:
     except OutOfTime as error:
         raise Failure(OUT_OF_TIME, waited if waited and error.waited
                       else late) from error
+
+
+def _given(edit: dict[str, str], name: str) -> Edit:
+    """An edit of the instructions as it is made, all of which the user sees
+    who is asked to approve it."""
+    find, replace = f"{name}.find", f"{name}.replace"
+    return Edit(seen_text(with_line_feeds(edit["find"]), find),
+                seen_text(kept_text(edit["replace"], replace), replace))
 
 
 def _one_line(text: str, name: str) -> None:
