@@ -329,10 +329,6 @@ class _Handler(BaseHTTPRequestHandler):
     """One connection, and the one request it carries."""
 
     protocol_version = "HTTP/1.1"
-    # What a first line that cannot be read is taken for. By the standard
-    # library's own, HTTP/0.9, some Pythons answer it with no status and no
-    # headers.
-    default_request_version = protocol_version
     # The head and the body of an answer are two writes, and neither waits.
     disable_nagle_algorithm = True
     server: _Server
@@ -345,7 +341,6 @@ class _Handler(BaseHTTPRequestHandler):
         self.whole = False
         # What an answer looks at, until the first line has been read.
         self.command, self.requestline = "", ""
-        self.request_version = self.protocol_version
         super().setup()
         self.taken = time.monotonic()
         self.arriving = _Arriving(
@@ -501,6 +496,15 @@ class _Handler(BaseHTTPRequestHandler):
         read, in the form of every other."""
         said = self.responses.get(code, ("The request cannot be read",))[0]
         self._refuse(Refusal(int(code), mcp.INVALID_REQUEST, f"{said}."))
+
+    def send_response_only(self, code: int,
+                           message: str | None = None) -> None:
+        """Begin each answer with a status, and go on with headers, whatever
+        version a first line names or leaves out: to HTTP/0.9, for which it
+        takes one that it could not read too, the standard library gives
+        neither."""
+        self.request_version = self.protocol_version
+        super().send_response_only(code, message)
 
     def _refuse(self, refusal: Refusal) -> None:
         self._answer(refusal)

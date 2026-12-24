@@ -254,11 +254,23 @@ def _told(server, sent):
     # With no version at all, which HTTP/0.9 answers with no status, and for
     # which some Pythons read no headers.
     (b"POST /mcp", 400), (b"GET /", 404), (b"GET /mcp", 403),
-    (b"GET //mcp?a", 403), (b"\x1c GET\xa0/mcp", 403)])
+    (b"GET //mcp?a", 403), (b"\x1c GET\xa0/mcp", 403),
+    # And with that very version.
+    (b"GET /mcp HTTP/0.9", 403)])
 def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
         server, capsys, line, status):
     assert _told(server, line + b"\r\n\r\n") == (status, -32600)
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("version", ["0.9", "1.0", "1.1", "1.9"])
+def test_an_answer_has_a_status_whatever_version_is_named(server, version):
+    body = json.dumps(DISCOVER).encode()
+    head = (HEAD.replace("HTTP/1.1", f"HTTP/{version}").replace(
+        "100\r\n\r\n", f"{len(body)}\r\n") % server.port)
+    assert _told(server, (f"{head}Mcp-Method: server/discover\r\n"
+                          f"MCP-Protocol-Version: {REVISION}\r\n\r\n"
+                          ).encode() + body) == (200, None)
 
 
 def test_more_than_the_rate_in_a_second_is_refused_for_that_key(memory,
