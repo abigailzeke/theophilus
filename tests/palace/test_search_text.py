@@ -37,7 +37,7 @@ def test_a_match_is_a_row_with_the_day_and_who_said_it(memory):
     assert memory.search_text("harbour") == {
         "rows": [{"id": "message:1", "day": "2026-12-07",
                   "said_by": "agent", "text": "The harbour at noon",
-                  "cut": False, "stale": False}],
+                  "cut": False, "beginning": False, "stale": False}],
         "next": None}
 
 
@@ -154,7 +154,8 @@ def test_a_text_of_two_hundred_tokens_is_given_whole(memory):
 def test_the_part_given_is_the_one_round_the_word(memory, before, after):
     row, text = _long(memory, before, after)
     part = row["text"]
-    assert row["cut"] is True
+    # What holds the word is not said to be the beginning, though it is.
+    assert row["cut"] is True and row["beginning"] is False
     assert part in text and "harbour" in part
     assert 700 < len(part) <= 800
     # As much on one side as on the other, but at an end of the text.
@@ -200,7 +201,8 @@ def test_a_phrase_longer_than_a_part_still_gives_a_part(memory):
     word = "ab" * 450
     record(memory, f"{'x ' * 600}{word}")
     [row] = memory.search_text(word)["rows"]
-    assert row["cut"] and row["text"].startswith("x x")
+    assert row["cut"] and row["beginning"]
+    assert row["text"].startswith("x x")
 
 
 # The days.
@@ -828,7 +830,7 @@ def test_a_moment_is_a_row_with_the_day_it_was_kept(database):
     memory.keep_moment("The harbour at noon", "She laughed")
     row = {"id": "moment:1", "day": "2026-12-24", "said_by": None,
            "text": "The harbour at noon\nShe laughed", "cut": False,
-           "stale": False}
+           "beginning": False, "stale": False}
     for words in ("harbour", "laughing", "noon she"):
         assert memory.search_text(words) == {"rows": [row], "next": None}
     # 03:59 of the 25th by the newest message's clock is of the 24th.
@@ -902,7 +904,7 @@ def test_a_page_takes_one_of_each_kind_in_turn(memory, messages, moments):
 def test_a_page_goes_on_with_the_kind_whose_turn_it_is(memory):
     """Though the page before it ended in the middle of a turn, since its
     rows are long."""
-    record(memory, *["harbour " + '"' * 760] * 50)
+    record(memory, *["harbour " + '"' * 740] * 50)
     for place in range(30):
         memory.keep_moment(f"harbour {place:03}", '"' * 299)
     pages = _pages(memory, "harbour")
@@ -1081,7 +1083,8 @@ def test_with_no_time_for_the_parts_each_text_is_given_by_its_beginning(
     assert given[3] == "The harbour"
     for text, whole in zip(given, long, strict=False):
         assert whole.startswith(text) and 700 < len(text) <= 800
-    assert [row["cut"] for row in page["rows"]].count(True) == 3
+    for row in page["rows"]:
+        assert row["cut"] is row["beginning"] is (row["text"] != given[3])
 
 
 def test_but_whoever_has_gone_meanwhile_is_given_nothing(memory, database,

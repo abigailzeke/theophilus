@@ -186,20 +186,25 @@ class Memory:
     def _matches(self, found: Sequence[Match], words: Sequence[str],
                  hour: int, gone: Gone) -> list[dict[str, Any]]:
         """The row of each match: the record's text, or when it is long
-        the part of it round the words found."""
+        the part of it round the words found, or its beginning, which the row
+        then says, when none was."""
         long = [match.text for match in found
                 if len(match.text) > limits.MATCH]
         places = iter(self._places(long, words, gone) if long else ())
         rows = []
         for match in found:
             text, start, end = match.text, 0, len(match.text)
+            beginning = False
             if end > limits.MATCH:
-                start, end = excerpt(text, next(places), limits.MATCH)
+                where = next(places)
+                start, end = excerpt(text, where, limits.MATCH)
+                beginning = not where
             rows.append({
                 "id": shown_id(match.kind, match.number),
                 "day": day_of(match.time, hour).isoformat(),
                 "said_by": match.said_by, "text": text[start:end],
-                "cut": end - start < len(text), "stale": False})
+                "cut": end - start < len(text), "beginning": beginning,
+                "stale": False})
         return rows
 
     def _places(self, texts: Sequence[str], words: Sequence[str], gone: Gone

@@ -137,11 +137,12 @@ TOOLS = (
          "In a script written without spaces, such as Chinese, Japanese or "
          "Thai, a word is found inside a sentence: give words, and not a "
          "sentence. Each match has its ID, its day, who said it, which is "
-         "null for a moment, and its text, or when cut is true the part of "
-         "it round the words found, or its beginning when that part took too "
-         "long to find: read_message then gives the whole message. next is "
-         "null when there are no more matches. One search that answers the "
-         "question is enough.",
+         "null for a moment, and its text. When cut is true the text is a "
+         "part of the whole, the one round the words found. When beginning "
+         "is true as well, that part was not found in time, and the text is "
+         "the beginning of the whole, which may not hold the words. "
+         "read_message gives a message whole. next is null when there are no "
+         "more matches. One search that answers the question is enough.",
          _object({
              "words": _text("The words to look for.", 1, limits.WORDS),
              "kinds": {"type": "array", "minItems": 1, "uniqueItems": True,
@@ -160,6 +161,7 @@ TOOLS = (
              "id": _ID, "day": {"type": ["string", "null"]},
              "said_by": {"type": ["string", "null"]},
              "text": {"type": "string"}, "cut": {"type": "boolean"},
+             "beginning": {"type": "boolean"},
              "stale": {"type": "boolean"}}), "matches"),
          Memory.search_text, reads=True,
          names={"from": "first_day", "to": "last_day"}),
