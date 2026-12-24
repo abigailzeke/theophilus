@@ -113,6 +113,15 @@ def test_claude_code_is_pinned_and_its_key_is_checked():
         in DOCKERFILE
 
 
+def test_claude_code_is_a_version_seen_to_print_the_weeks_usage():
+    # The App shows the week's usage from an event Claude Code prints. The
+    # earliest version a recording shows printing it is 2.1.346, in
+    # tests/theophilus/recordings/message-read-file.json.
+    [version] = re.findall(r"^ARG CLAUDE_CODE_VERSION=(\S+)$", DOCKERFILE,
+                           re.M)
+    assert tuple(map(int, version.split("."))) >= (2, 1, 346)
+
+
 def test_the_build_refuses_a_sqlite_too_old_for_a_page_of_messages():
     # The program's own check after its install runs, at build, the
     # ordered aggregate a page of messages is read with.
