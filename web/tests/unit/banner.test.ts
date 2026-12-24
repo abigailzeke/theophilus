@@ -49,9 +49,9 @@ describe('the banner', () => {
     ['key_refused', `${SHUT} Its key file cannot be used.`],
     ['key_or_file', `${SHUT} Its key does not match it, or its file is damaged.`],
     ['other_version', `${SHUT} A newer version of Theophilus wrote it.`],
+    ['in_use', `${SHUT} Close the program that is using its file.`],
+    ['no_access', `${SHUT} Check the permissions of its file and folder.`],
     ['other_program', SHUT],
-    ['in_use', SHUT],
-    ['no_access', SHUT],
     ['disk_full', SHUT],
     ['failed', SHUT],
     ['toString', SHUT],
@@ -269,7 +269,7 @@ describe('a message refused for the conversation', () => {
   it.each([
     ['disk_full', 'The disk is full, so this message was not sent. Free up disk space, then resend.'],
     ['in_use', 'Another program is using the conversation file, so this message was not sent. Close that program, then resend.'],
-    ['no_access', 'The server cannot write to the conversation file, so this message was not sent. Check the file’s permissions, then resend.'],
+    ['no_access', 'Theophilus cannot access the conversation file, so this message was not sent. Check the permissions of the file and its folder, then resend.'],
     ['failed', 'The conversation could not be updated, so this message was not sent.'],
   ])('never says that it cannot be opened where it may still be read: %s', (reason, sentence) => {
     expect(says(reason)).toEqual({ sentence, action: 'send_again' })

@@ -909,6 +909,8 @@ export const W = {
     key_refused: 'The conversation cannot be opened. Its key file cannot be used.',
     key_or_file: 'The conversation cannot be opened. Its key does not match it, or its file is damaged.',
     other_version: 'The conversation cannot be opened. A newer version of Theophilus wrote it.',
+    in_use: 'The conversation cannot be opened. Close the program that is using its file.',
+    no_access: 'The conversation cannot be opened. Check the permissions of its file and folder.',
   } as Record<string, string>,
   conversationShutOther: 'The conversation cannot be opened.',
   openHost: 'Theophilus does not accept this address. Open it at an address it is set up for.',
@@ -1146,7 +1148,7 @@ export const W = {
     conversationNotSaved: {
       disk_full: 'The disk is full, so this message was not sent. Free up disk space, then resend.',
       in_use: 'Another program is using the conversation file, so this message was not sent. Close that program, then resend.',
-      no_access: 'The server cannot write to the conversation file, so this message was not sent. Check the file’s permissions, then resend.',
+      no_access: 'Theophilus cannot access the conversation file, so this message was not sent. Check the permissions of the file and its folder, then resend.',
       failed: 'The conversation could not be updated, so this message was not sent.',
     } as Record<string, string>,
     already_sent: 'This message was already sent, so it is not sent again.',
