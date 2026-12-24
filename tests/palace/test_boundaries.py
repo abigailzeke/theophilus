@@ -6,7 +6,8 @@
   core                     the standard library, the core and the ports
   inbound                  the standard library, itself, the core and the
                            names
-  outbound                 the standard library, itself and the ports
+  outbound                 the standard library, itself, the ports, and
+                           whole_file, for the copy of a memory
   the smaller parts        the standard library, and of the package only
                            whole_file, for keys and the service's log
   composition              imported by the entry point alone, and the one
@@ -114,7 +115,8 @@ def reads_the_environment(source):
 
 def test_the_parts_the_rules_name_are_there():
     assert {*MAY, DRIVER, "palace.composition", "palace.__main__",
-            "palace.names", "palace.ports.db", "palace.core.memory",
+            "palace.names", "palace.ports.db", "palace.ports.words",
+            "palace.core.memory",
             "palace.inbound.mcp_server"} <= set(PALACE)
 
 
@@ -177,6 +179,11 @@ def test_the_products_name_comes_from_one_constant():
     ("palace.core.memory", "from palace.inbound import tools"),
     ("palace.core.memory", "from ..inbound import tools"),
     ("palace.core.memory", "import palace.names"),
+    ("palace.core.memory", "from palace.service_log import ServiceLog"),
+    ("palace.core.memory", "from palace.whole_file import write_whole"),
+    ("palace.outbound.sqlite", "from palace.core.words import words"),
+    ("palace.outbound.sqlite", "from palace.keys import read_key"),
+    ("palace.ports.words", "from palace.core import words"),
     ("palace.core.memory", "import sqlcipher3"),
     ("palace.core.memory", "import sqlite3"),
     ("palace.core.memory", "import yaml"),
