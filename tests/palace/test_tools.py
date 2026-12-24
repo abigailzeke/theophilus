@@ -163,8 +163,8 @@ def test_what_the_search_says_of_itself_is_true(host, agent):
         assert row["text"] == text
     assert "When cut is true the text is a part of the whole, the one round " \
         "the words found. When beginning is true as well, that part was not " \
-        "found in time, and the text is the beginning of the whole, which " \
-        "may not hold the words." in told
+        "found, and the text is the beginning of the whole, which may not " \
+        "hold the words." in told
     # And what it says of a moment.
     assert "a message and a moment in turn" in told
     agent.call("keep_moment", what="They walked home", note="A good end")

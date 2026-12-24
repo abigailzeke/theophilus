@@ -139,8 +139,8 @@ TOOLS = (
          "sentence. Each match has its ID, its day, who said it, which is "
          "null for a moment, and its text. When cut is true the text is a "
          "part of the whole, the one round the words found. When beginning "
-         "is true as well, that part was not found in time, and the text is "
-         "the beginning of the whole, which may not hold the words. "
+         "is true as well, that part was not found, and the text is the "
+         "beginning of the whole, which may not hold the words. "
          "read_message gives a message whole. next is null when there are no "
          "more matches. One search that answers the question is enough.",
          _object({
