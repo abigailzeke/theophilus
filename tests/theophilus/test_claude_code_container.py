@@ -16,10 +16,8 @@ import uuid
 
 import pytest
 
-from theophilus.adapters.outbound.claude_code import (
-    ChildProcessRunner,
-    ClaudeCodeProvider,
-)
+from theophilus.adapters.outbound.child_process import ChildProcessRunner
+from theophilus.adapters.outbound.claude_code import ClaudeCodeProvider
 from theophilus.ports.provider import Submission
 
 CONTAINER = os.environ.get("THEOPHILUS_PROOF_CONTAINER")

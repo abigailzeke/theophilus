@@ -8,10 +8,8 @@ import time
 
 import pytest
 
-from theophilus.adapters.outbound.claude_code import (
-    ChildProcessRunner,
-    ClaudeCodeProvider,
-)
+from theophilus.adapters.outbound.child_process import ChildProcessRunner
+from theophilus.adapters.outbound.claude_code import ClaudeCodeProvider
 from theophilus.ports.provider import Submission, Unavailable
 
 
@@ -102,8 +100,8 @@ def test_stop_ends_the_run_and_its_children():
 
 
 def test_a_run_that_ignores_sigterm_is_killed(monkeypatch):
-    from theophilus.adapters.outbound import claude_code
-    monkeypatch.setattr(claude_code._ChildRun, "GRACE", 0.2)
+    from theophilus.adapters.outbound import child_process
+    monkeypatch.setattr(child_process._ChildRun, "GRACE", 0.2)
     run = program("import signal, time\n"
                   "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
                   "print('ready', flush=True)\n"

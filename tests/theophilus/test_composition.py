@@ -40,7 +40,7 @@ from test_claude_code import (
     value,
 )
 from theophilus.adapters.inbound.api_server import TOLD
-from theophilus.adapters.outbound.claude_code import ChildProcessRunner
+from theophilus.adapters.outbound.child_process import ChildProcessRunner
 from theophilus.composition import (
     CHAT_TIMEOUT,
     Configuration,

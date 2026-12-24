@@ -233,13 +233,13 @@ from theophilus import (
 from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.adapters.inbound.scheduler import Scheduler, next_start
 from theophilus.adapters.inbound.worker import Worker
+from theophilus.adapters.outbound.child_process import ChildProcessRunner
 from theophilus.adapters.outbound.claude_code import (
     FROM_ACCOUNT,
     FROM_SERVER_LIST,
     FROM_TOOL_SERVER,
     TOOLS,
     Activity,
-    ChildProcessRunner,
     ClaudeCodeProvider,
     Run,
     Runner,
