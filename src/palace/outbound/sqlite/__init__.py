@@ -82,7 +82,8 @@ _ENTITY = ("id, role, version, name, other_names, line, facts, state, "
 # that each has in _run. The messages that it could not read are those of its
 # own alone, and not those that a run before it had set aside.
 _BEGINS_AFTER = ("coalesce((SELECT max(through) FROM runs AS other WHERE "
-                 "other.state = 'completed' AND other.id < runs.id), runs.after, 0)")
+                 "other.state = 'completed' AND other.id < runs.id), "
+                 "runs.after, 0)")
 _OF_A_RUN = {
     **{name: name for name in (
         "id", "task", "state", "requested_by", "requested_at",

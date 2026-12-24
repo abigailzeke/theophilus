@@ -205,8 +205,11 @@ class Consolidation:
             requested=requested, through=max(reaches, begins_after),
             after=begins, started=self._now(requested.tzinfo),
             provider=chosen.name, model=chosen.model,
-            at=failed and failed.at, count=failed.count if failed else 0,
-            release=self._release,
+            at=failed and failed.at,
+            # One that another release counted is cleared by this one's first
+            # start, even where that could not write it.
+            count=failed.count if failed and failed.release == self._release
+            else 0, release=self._release,
             day_start=unit.day_start() or self._choices.day_start()), chosen
 
     def consolidation_status(self, task_id: str, *,
@@ -263,8 +266,17 @@ class Consolidation:
         """See to the run that a start finds. A count that another release
         left is cleared. A run that was cut off goes on, with what is chosen
         now, unless its step has ended the service too often."""
-        if run := self._access.read(lambda unit: unit.last_run()):
-            self._guarded(run, lambda: self._goes_on(run))
+        while True:
+            try:
+                run = self._access.read(lambda unit: unit.last_run())
+                break
+            except StorageUnavailable:
+                # Nobody else will work at a run that was cut off.
+                self._access.pause(limits.RUN_AGAIN)
+        if run:
+            # What goes wrong here is no failure of one that has ended.
+            self._guarded(run if run.state == WORKING else None,
+                          lambda: self._goes_on(run))
 
     def _goes_on(self, run: Run) -> None:
         if run.count and run.release != self._release:

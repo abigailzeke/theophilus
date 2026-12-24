@@ -1066,3 +1066,46 @@ def test_the_log_has_the_facts_of_a_run_and_no_word_of_what_was_said(runs):
         ("consolidation_started", task), ("consolidation_ended", {
             **task, "state": "failed", "failure": "model_unavailable"})]
     assert SECRET not in json.dumps(run.log.lines)
+
+
+def test_a_count_that_cannot_be_cleared_is_no_failure_of_the_ended_run(
+        killer, database):
+    """On a disk with no room as another release starts: the run that failed
+    stays as it is, and the run that finishes it once there is room begins
+    with nothing counted."""
+    given = spent(killer)
+    killer.release = "0.6.0"
+    whole = database._connection
+    database._connection = Full(whole)
+    each = killer.start(otherwise=ModelUnavailable("Gone."))
+    assert each.itself._begun.wait(30)
+    database._connection = whole
+    assert each.status(given)["failure"]["retryable"] is False
+    assert each.told == []
+    failure = each.run()["failure"]
+    assert (failure["kind"], failure["retryable"]) == ("model_unavailable",
+                                                       True)
+    assert killer.count() == 0
+
+
+def test_a_start_that_cannot_read_what_it_finds_asks_again(runs, database,
+                                                           monkeypatch):
+    """So that a run which was cut off is not left with nobody at it."""
+    first = runs().start()
+    first.model.otherwise = first.model.waits
+    first.say("One")
+    given = first.ask()
+    first.model.begun()
+    first.stop()
+    second, reading = runs(), database.reading
+    fails = [StorageUnavailable("failed", "it could not be read")] * 2
+
+    def failing(*given):
+        if threading.current_thread() is second.itself._thread and fails:
+            raise fails.pop()
+        return reading(*given)
+
+    monkeypatch.setattr(database, "reading", failing)
+    second.start()
+    assert second.ended(given)["state"] == "completed"
+    assert second.waits.asked == [1.0, 1.0]
