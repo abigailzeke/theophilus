@@ -130,6 +130,7 @@ const LISTED: Array<[string, string]> = [
   ['work_queue', 'work_queue.add'],
   ['work_queue', 'work_queue.change'],
   ['work_queue', 'work_queue.settle'],
+  ['work_queue', 'work_queue.answer'],
   ['work_queue', 'work_queue.unsettled'],
   ['work_queue', 'work_queue.settled'],
   ['scheduler', 'at_start'],
@@ -252,6 +253,9 @@ describe('a sentence for every entry of the design', () => {
     expect(says('work_queue', 'work_queue.add', { ...agent, reason: 'full' }, 'QueueRefused')).toBe('Could not add an item to the work queue: it holds as many open items as it can.')
     expect(says('work_queue', 'work_queue.change', { ...agent, item: 9, reason: 'no_item' }, 'QueueRefused')).toBe('Could not change item 9 of the work queue: no open item has that number.')
     expect(says('work_queue', 'work_queue.settle', { ...agent, item: 9, reason: 'no_item' }, 'QueueRefused')).toBe('Could not settle item 9 of the work queue: no open item has that number.')
+    expect(says('work_queue', 'work_queue.answer', { caller: 'chat_turn', item: 14 }, 'ok')).toBe('The Chat turn marked item 14 of the work queue as answered.')
+    expect(says('work_queue', 'work_queue.answer', { caller: 'chat_turn', reason: 'not_a_queue' }, 'QueueUnread')).toBe('Could not mark the quoted items of the work queue as answered: its file is damaged.')
+    expect(says('work_queue', 'work_queue.answer', { caller: 'chat_turn', reason: 'cannot_write', errno: 'ENOSPC' }, 'OSError')).toBe('Could not mark the quoted items of the work queue as answered: its file could not be saved.')
     expect(says('work_queue', 'work_queue.unsettled', { caller: 'dashboard', reason: 'newer_version' }, 'QueueUnread')).toBe('Could not read the open items of the work queue: its file was saved by a newer version of Theophilus.')
     expect(says('work_queue', 'work_queue.settled', { ...agent, reason: 'constructor' }, 'QueueUnread')).toBe('Could not read the settled items of the work queue: constructor.')
     // A change that could not be written, as on a full disk.

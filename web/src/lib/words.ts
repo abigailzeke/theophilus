@@ -1066,6 +1066,13 @@ const CALLS: Record<string, Call> = {
     doing: (f) => [t(`Settling ${itemOf(f)} of the work queue`)],
     failed: (f) => [t(`Could not settle ${itemOf(f)} of the work queue`), ...queueRefused(f)],
   },
+  // An entry for each item the user answered for the first time, by its
+  // number; and one for answers that could not be kept, which has none.
+  'work_queue.answer': {
+    done: (f) => [t(`Marked ${itemOf(f)} of the work queue as answered`)],
+    doing: (f) => [t(`Marking ${itemOf(f)} of the work queue as answered`)],
+    failed: (f) => [t('Could not mark the quoted items of the work queue as answered'), ...queueRefused(f)],
+  },
   // Recorded only where the queue could not be read.
   'work_queue.unsettled': {
     ...plainCall('Read the open items of the work queue', 'Reading the open items of the work queue'),
