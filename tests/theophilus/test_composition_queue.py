@@ -25,11 +25,10 @@ import pytest
 
 from files_support import png
 from first_words_support import WordsRefused
-from log_support import eventually
 from test_claude_code import value
 from test_composition import placed, request, started  # noqa: F401
 from test_composition_dashboard import panels, show
-from test_log_whole_path import entries, named
+from test_log_whole_path import entries
 from test_present_whole_path import tool_call
 from test_recording_ports import members
 from test_wrap_up_whole_path import ModelRunner
@@ -202,6 +201,23 @@ def test_what_the_agent_asks_is_in_the_first_panel_and_is_announced(world):
     assert kinds(stream).count("queue") == 1
 
 
+def log_of(world, name=None):
+    """The log's entries, or those of a name alone, oldest first, once its
+    writer, a thread of its own that may be behind the reply, has written
+    them all."""
+    assert world.theophilus.log.idle(10)
+    return [each.entry for each in entries(world.theophilus)
+            if name in (None, each.entry.name)]
+
+
+def answers_logged(world):
+    """Of each entry of an answer: how it came out, whose it is, and what
+    it keeps."""
+    return [(entry.level, entry.outcome, entry.message_id,
+             dict(entry.fields))
+            for entry in log_of(world, "work_queue.answer")]
+
+
 def served(world, path):
     """What the API server serves of the file at path under outputs/: the
     status and the bytes."""
@@ -338,7 +354,7 @@ def test_what_is_gone_or_heard_by_nobody_is_passed_over(world):
     assert world.inputs()[-1] == f"Tuesday.\n\n{QUOTING}Work queue, item 1"
     assert how(world) == ([(1, 1, True)], None)
     assert "quillmoss" not in json.dumps(
-        [dict(each.entry.fields) for each in entries(world.theophilus)])
+        [dict(entry.fields) for entry in log_of(world)])
 
 
 def test_a_queue_that_cannot_be_read_or_written_costs_no_message(
@@ -364,9 +380,7 @@ def test_a_queue_that_cannot_be_read_or_written_costs_no_message(
             world.theophilus.memory.read_messages(20)}
     assert {"Tuesday.", "Wednesday."} <= kept
     # Each is logged with its reason, once, and with no number.
-    assert [(entry.level, entry.outcome, entry.message_id,
-             dict(entry.fields)) for entry in
-            named(world.theophilus, "work_queue", "work_queue.answer")] == [
+    assert answers_logged(world) == [
         ("error", "OSError", "m-2", {"caller": "chat_turn",
                                      "reason": "cannot_write",
                                      "errno": "ENOSPC"}),
@@ -425,15 +439,13 @@ def test_the_log_keeps_the_number_of_each_item_newly_answered_and_no_word(
     dinner, map = world.asked()
     world.message(text=ANSWER, quotes=[quoted(map), quoted(dinner)])
     world.message(text=ANSWER, quotes=[quoted(map), quoted(dinner)])
-    kept = named(world.theophilus, "work_queue", "work_queue.answer")
-    assert [(entry.level, entry.outcome, entry.message_id,
-             dict(entry.fields)) for entry in kept] == [
+    assert answers_logged(world) == [
         ("info", "ok", "m-2", {"caller": "chat_turn", "item": item})
         for item in (1, 2)]
-    logged = json.dumps([[each.entry.name, dict(each.entry.fields)]
-                         for each in entries(world.theophilus)], default=str)
+    kept = json.dumps([[entry.name, dict(entry.fields)]
+                       for entry in log_of(world)], default=str)
     for word in ("Zanzibar", "quillmoss", "Tuesday", "larger street"):
-        assert word not in logged, word
+        assert word not in kept, word
 
 
 def test_only_the_agent_changes_it_and_a_subagent_may_read_it(world):
@@ -447,7 +459,7 @@ def test_only_the_agent_changes_it_and_a_subagent_may_read_it(world):
     assert DINNER["question"] in said[4][0]
     assert [item["question"] for item in world.asked()] == [DINNER["question"]]
     # The log says whose each was, and why it came to nothing.
-    logged = [each.entry for each in entries(world.theophilus)]
+    logged = log_of(world)
     assert [entry.fields.get("subagent") for entry in logged
             if entry.name == "tool_called"] == [None, *[SUBAGENT] * 4]
     assert [entry.fields["result"] for entry in logged
@@ -535,7 +547,7 @@ def test_a_broken_queue_keeps_no_message_from_being_answered(world):
     assert [item["question"] for item in world.asked()] == [DINNER["question"]]
     assert world.file.with_name(f"{FILE_NAME}.broken-1").read_bytes() == \
         b"broken"
-    [entry] = named(world.theophilus, "work_queue", "work_queue.add")
+    [entry] = log_of(world, "work_queue.add")
     assert (entry.level, dict(entry.fields)) == ("warning", {
         "caller": "tool_server", "item": 1, "reason": "not_a_queue"})
 
@@ -557,9 +569,9 @@ def test_a_change_that_cannot_be_written_is_logged_with_the_reason(
     world.file.write_bytes(b"broken")
     [(_, error)] = world.message(("queue_item", MAP))
     assert error and world.file.read_bytes() == b"broken"
-    kept = [each.entry for each in entries(world.theophilus)
-            if each.entry.component == "work_queue" and
-            each.entry.name != "work_queue.unsettled"][1:]
+    kept = [entry for entry in log_of(world)
+            if entry.component == "work_queue" and
+            entry.name != "work_queue.unsettled"][1:]
     why = {"caller": "tool_server", "reason": "cannot_write",
            "errno": "ENOSPC"}
     assert [(entry.name, entry.level, entry.outcome, dict(entry.fields))
@@ -640,9 +652,8 @@ def test_the_log_keeps_an_items_number_and_what_was_done_and_no_word_of_it(
                   ("settle_item", {"item": 1, "outcome": "Quayside, then."}),
                   ("settle_item", {"item": 1, "outcome": "Quayside, then."}))
     panels(world.theophilus)
-    kept = eventually(lambda: [
-        each.entry for each in entries(world.theophilus)
-        if each.entry.component == "work_queue"] or None)
+    kept = [entry for entry in log_of(world)
+            if entry.component == "work_queue"]
     assert [(entry.name, entry.level, entry.outcome, dict(entry.fields))
             for entry in kept] == [
         (f"work_queue.{name}", level, outcome,
@@ -655,14 +666,14 @@ def test_the_log_keeps_an_items_number_and_what_was_done_and_no_word_of_it(
             ("settle", "warning", "QueueRefused", 1, {"reason": "no_item"}))]
     # Each is the message's, whose turn it was.
     assert {entry.message_id for entry in kept} == {"m-1"}
-    calls = [entry for entry in named(world.theophilus, "tool_server",
-                                      "request")
-             if entry.fields.get("tool") in UNASKED]
+    calls = [entry for entry in log_of(world, "request")
+             if entry.component == "tool_server" and
+             entry.fields.get("tool") in UNASKED]
     assert [entry.fields["result"] for entry in calls] == [
         "queued", "queued", "changed", "no_item", "read", "settled",
         "no_item"]
-    logged = json.dumps([[each.entry.name, dict(each.entry.fields)]
-                         for each in entries(world.theophilus)], default=str)
+    logged = json.dumps([[entry.name, dict(entry.fields)]
+                         for entry in log_of(world)], default=str)
     for word in ("Zanzibar", "quillmoss", "Tuesday", "early train",
                  "Quayside", "oltrarno"):
         assert word not in logged, word
