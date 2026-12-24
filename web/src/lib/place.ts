@@ -13,9 +13,11 @@
 // fits, the things above the place grow down over it, or, where they are
 // wider than it, the thing beside it grows across.
 //
-// An order as it is drawn, given back, may be drawn otherwise, since what
-// had come forward then stands for itself. So the orders worked out here are
-// the ones to give, and not what they are drawn as.
+// The orders worked out here are the order given with one thing moved, and
+// every other in the place it was given, so that a press on a phone moves no
+// other thing in the order that a laptop draws from. An order as it is drawn
+// is none of them: it is of one width alone, and given back it may be drawn
+// otherwise, since what had come forward then stands for itself.
 
 // How many columns a thing is across, and how many rows down.
 export interface Sized {
@@ -69,25 +71,37 @@ export function place(things: readonly Sized[], columns: number): Placed[] {
   return placed.sort((one, other) => one.row - other.row || one.column - other.column)
 }
 
-// The IDs of the things, in the order they are drawn and read in.
-export const drawn = (things: readonly Sized[], columns: number): string[] => place(things, columns).map(({ id }) => id)
+export const idsOf = (things: readonly { id: string }[]): string[] => things.map(({ id }) => id)
 
-// The order that brings the thing `id` before all the others.
-export const first = (things: readonly Sized[], columns: number, id: string): string[] => [id, ...drawn(things, columns).filter((each) => each !== id)]
+// The IDs of the things, in the order they are drawn and read in.
+export const drawn = (things: readonly Sized[], columns: number): string[] => idsOf(place(things, columns))
+
+// The things with `id` in the place that `to` has among them, and the others
+// in the order they are given: all of them as they are given where either is
+// not there.
+export function moved<T extends { id: string }>(things: readonly T[], id: string, to: string): T[] {
+  const [from, at] = [id, to].map((one) => things.findIndex((thing) => thing.id === one))
+  const order = [...things]
+  if (from >= 0 && at >= 0) order.splice(at, 0, ...order.splice(from, 1))
+  return order
+}
+
+// The order that brings the thing `id` before all the others, which is the
+// one given where it is first already. Null where it is not among them.
+export const first = (things: readonly { id: string }[], id: string): string[] | null => (things.some((thing) => thing.id === id) ? idsOf(moved(things, id, things[0].id)) : null)
 
 // The order that takes the thing `id` one step earlier, by -1, or later, by
-// 1: before or after the one drawn next to it, and on past as many as it
-// takes for it to be drawn further that way, since the grid may close a hole
-// with it. Null where no order does.
+// 1: past the one given next to it, and on past as many as it takes for it
+// to be drawn further that way, since the grid may close a hole with it.
+// Null where no order does, which may be so of one that is not drawn last,
+// and where it is not among them.
 export function stepped(things: readonly Sized[], columns: number, id: string, by: -1 | 1): string[] | null {
-  const sizes = new Map(things.map((thing) => [thing.id, thing]))
-  const now = drawn(things, columns)
-  const at = now.indexOf(id)
-  const others = now.filter((each) => each !== id)
-  for (let to = at + by; to >= 0 && to < now.length; to += by) {
-    const order = [...others.slice(0, to), id, ...others.slice(to)]
-    const then = drawn(order.map((each) => sizes.get(each)!), columns).indexOf(id)
-    if ((then - at) * by > 0) return order
+  const from = things.findIndex((thing) => thing.id === id)
+  const at = (order: readonly Sized[]) => drawn(order, columns).indexOf(id)
+  const now = at(things)
+  for (let to = from + by; to >= 0 && to < things.length; to += by) {
+    const order = moved(things, id, things[to].id)
+    if ((at(order) - now) * by > 0) return idsOf(order)
   }
   return null
 }

@@ -30,10 +30,10 @@ const parts = useTemplateRef<InstanceType<typeof Wall>[]>('parts')
 function put(wall: Shown, order: readonly string[]) {
   wall.things = order.map((id) => wall.things.find((thing) => thing.id === id)!)
 }
-// A single press, for the box picked, and none where no order takes it there.
+// A single press, for the box picked, which does nothing where none is or no
+// order takes it there.
 function step(at: number, asked: (part: InstanceType<typeof Wall>, id: string) => readonly string[] | null) {
-  const { picked } = walls[at]
-  const order = picked ? asked(parts.value![at], picked) : null
+  const order = asked(parts.value![at], walls[at].picked)
   if (order) put(walls[at], order)
 }
 function drop(wall: Shown, order: readonly string[]) {

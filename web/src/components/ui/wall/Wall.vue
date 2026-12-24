@@ -16,17 +16,22 @@ import { useWall } from '@/lib/wall'
 // that rests on it for `rest` milliseconds, or by none where that is null;
 // and, with `by-mouse`, by a mouse without a rest. While it is in the hand it
 // stands over the others, the place it would take is marked, and those that
-// make way for it glide there, unless less motion is asked for. What the
-// finger came down on stays in the page until it lets go, since a touch is
-// heard no more once its element has left.
+// make way for it glide there, unless less motion is asked for.
+// What the finger came down on stays in the page until it lets go, since a
+// touch is heard no more once its element has left.
 //
 // It says that a thing was lifted; each order it would make as it goes; the
 // order it was dropped in, which may be the one it came from; and that it was
-// put back. The order is the caller's: it is drawn as `things` has it once a
-// thing is let go, so one that is not taken goes back. For a page's own
-// controls it gives which one is in the hand, the order the things are drawn
-// in, and the orders that single presses make: one step earlier or later,
-// null where there is none, or first.
+// put back, as it is at once when it goes from `things`. The order is the
+// caller's: each one said is the one it gave with that one thing moved, and
+// it is drawn as `things` has it once a thing is let go, so one that is not
+// taken goes back.
+//
+// For a page's own controls it gives which one is in the hand, the order the
+// things are drawn in, which is of this width alone and not one to keep, and
+// the orders that single presses make: `stepped`, one step earlier or later,
+// and `first`. Both give null for an ID that is not on the wall. `stepped`
+// gives null too where no order takes the thing that way.
 const props = withDefaults(defineProps<{
   things: readonly Thing[]
   rest?: number | null
@@ -48,7 +53,7 @@ function keep(id: string, item: HTMLElement | null) {
   else items.delete(id)
 }
 
-const { columns, placed, held, given, heightOf, lift, carry, letGo, drawn, first, stepped } = useWall(() => props.things, list, items)
+const { columns, placed, held, order, heightOf, lift, carry, letGo, drawn, first, stepped } = useWall(() => props.things, list, items)
 defineExpose({ held, drawn, first, stepped })
 
 function thingAt(target: Node) {
@@ -75,14 +80,15 @@ const { putBack } = useDrag({
     emit('put-back')
   },
 })
-// One that goes while it is in the hand leaves nothing to carry.
-watch(() => props.things, (things) => {
-  if (held.value !== null && !things.some(({ id }) => id === held.value)) putBack()
+// One that goes from the wall while it is in the hand leaves nothing to
+// carry.
+watch(held, (id) => {
+  if (id === null) putBack()
 })
 
 // What changes its place glides there, but for the one in the hand, or just
 // let go of, which is drawn from the hand.
-watch([given, held], ([, now], [, was]) => {
+watch([order, held], ([, now], [, was]) => {
   const others = [...items].filter(([id]) => id !== now && id !== was)
   void glideAll(others.map(([, item]) => item), nextTick)
 })

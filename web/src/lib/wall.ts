@@ -7,16 +7,18 @@
 // grows with it; and where others stand beside it, as many rows as it needs,
 // by its height as it is drawn, so that it stretches none of them.
 //
-// While a thing is in the hand, the order it would make is the wall's own,
-// and whoever holds the wall has theirs until it is dropped. What is slow is
-// done once: the sizes are read as it is lifted, and where it would stand in
-// every order it could make is worked out as that order changes, so that a
-// frame in which it only moves compares points.
+// The order belongs to whoever holds the wall. While a thing is in the hand,
+// the wall keeps only whose place in that order the thing has taken, so that
+// what it says is the order it was given with that one thing moved, and the
+// very order it was given once the thing is brought back to its own place.
+// What is slow is done once, as it is lifted: the sizes are read, and where
+// it would stand in every place it could take is worked out, so that a frame
+// only compares points.
 import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 import { computed, onMounted, type Ref, shallowRef, watch } from 'vue'
 import { useColumns } from './columns'
 import type { Point } from './drag'
-import { first, place, type Placed, type Sized, stepped } from './place'
+import { first, idsOf, moved, place, type Placed, type Sized, stepped } from './place'
 
 // What stands on the wall: how many columns it is across, and how many rows
 // down, or as high as what it holds.
@@ -41,6 +43,7 @@ function gridOf(list: HTMLElement): Grid {
 // How much nearer another place has to be before a thing in the hand takes
 // it, so that between two it does not go to and fro.
 const NEARER = 12
+const apart = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - other.y)
 
 // Where the middle of the thing `id` would be among `placed`, from the
 // grid's corner: the grid's rows as the browser makes them, each its least,
@@ -64,29 +67,29 @@ export function useWall(things: () => readonly Thing[], list: Ref<HTMLElement | 
   const grid = shallowRef<Grid>({ width: 0, row: 0, gap: 0 })
   // The height each thing has by itself, by its ID.
   const heights = shallowRef<ReadonlyMap<string, number>>(new Map())
-  // The one in the hand, and the order it would make.
-  const carried = shallowRef<{ id: string; order: readonly string[] } | null>(null)
-  const held = computed(() => carried.value?.id ?? null)
+  // The one that was lifted, and the one whose place in the order it has
+  // taken, itself at first.
+  const carried = shallowRef<{ id: string; to: string } | null>(null)
 
-  const sizes = computed(() => {
+  // The things in the order they are given, each with the rows it needs.
+  const given = computed<readonly Sized[]>(() => {
     const { row, gap } = grid.value
     const rowsFor = (height: number) => Math.max(1, row ? Math.ceil((height + gap) / (row + gap)) : 1)
     const down = (thing: Thing) => (thing.down !== 'content' ? thing.down : thing.across >= columns.value ? 1 : rowsFor(heights.value.get(thing.id) ?? 0))
-    return new Map(things().map((thing) => [thing.id, { id: thing.id, across: thing.across, down: down(thing) }]))
+    return things().map((thing) => ({ id: thing.id, across: thing.across, down: down(thing) }))
   })
-  // The things in their order, one that came while another was carried last.
-  const given = computed<readonly Sized[]>(() => {
-    const ids = [...new Set([...(carried.value?.order ?? []), ...sizes.value.keys()])]
-    return ids.flatMap((id) => sizes.value.get(id) ?? [])
-  })
-  const placed = computed(() => place(given.value, columns.value))
+  // The one in the hand, which is none once it has gone from the wall.
+  const held = computed(() => given.value.find((thing) => thing.id === carried.value?.id)?.id ?? null)
+  // The order as it would be were that one let go.
+  const order = computed<readonly Sized[]>(() => (carried.value ? moved(given.value, carried.value.id, carried.value.to) : given.value))
+  const placed = computed(() => place(order.value, columns.value))
 
   // Reads the grid and the heights, each thing let stand at its own for the
   // reading: as the wall's width, its columns or what stands on it changes,
   // and as a thing is lifted, after which they stay as they were read until
   // it is let go.
   function measure() {
-    if (!list.value || carried.value) return
+    if (!list.value || held.value !== null) return
     for (const item of items.values()) item.style.alignSelf = 'start'
     const read = new Map([...items].map(([id, item]) => [id, item.offsetHeight]))
     for (const item of items.values()) item.style.alignSelf = ''
@@ -98,15 +101,16 @@ export function useWall(things: () => readonly Thing[], list: Ref<HTMLElement | 
   useResizeObserver(list, measure)
   useMutationObserver(list, measure, { childList: true, characterData: true, subtree: true })
 
-  // Every order the one in the hand could make, with where its middle would
-  // then be: among the others as they are drawn, in each place there is.
+  // Every place in the order that the one in the hand could take, each by
+  // the thing that has it, with where its middle would then be. One that a
+  // hand could not tell from its own place is not among them: the others may
+  // stand otherwise there, and one brought home has to leave them as they
+  // were given.
   const offers = computed(() => {
     const id = held.value!
-    const others = placed.value.filter((thing) => thing.id !== id).map((thing) => sizes.value.get(thing.id)!)
-    return Array.from({ length: others.length + 1 }, (_, to) => {
-      const order = [...others.slice(0, to), sizes.value.get(id)!, ...others.slice(to)]
-      return { order: order.map((thing) => thing.id), middle: middleOf(place(order, columns.value), id, columns.value, grid.value, heights.value) }
-    })
+    const all = given.value.map(({ id: to }) => ({ to, middle: middleOf(place(moved(given.value, id, to), columns.value), id, columns.value, grid.value, heights.value) }))
+    const own = all.find(({ to }) => to === id)!
+    return all.filter((offer) => offer === own || apart(offer.middle, own.middle) > NEARER)
   })
   const here = computed(() => middleOf(placed.value, held.value!, columns.value, grid.value, heights.value))
 
@@ -114,42 +118,42 @@ export function useWall(things: () => readonly Thing[], list: Ref<HTMLElement | 
   // what it holds where that is more.
   function heightOf(id: string): number {
     const { row, gap } = grid.value
-    return Math.max(heights.value.get(id) ?? 0, (sizes.value.get(id)?.down ?? 0) * (row + gap) - gap)
+    return Math.max(heights.value.get(id) ?? 0, (given.value.find((thing) => thing.id === id)?.down ?? 0) * (row + gap) - gap)
   }
 
   function lift(id: string) {
     measure()
-    carried.value = { id, order: given.value.map((thing) => thing.id) }
+    carried.value = { id, to: id }
   }
   // Takes the place nearest to `middle`, that of the thing in the hand, from
   // the grid's corner, and gives the order it makes, or null where that is
   // the place it has.
   function carry(middle: Point): readonly string[] | null {
-    const away = ({ x, y }: Point) => Math.hypot(x - middle.x, y - middle.y)
-    const nearest = offers.value.reduce((one, other) => (away(other.middle) < away(one.middle) ? other : one))
-    if (away(nearest.middle) >= away(here.value) - NEARER) return null
-    carried.value = { id: held.value!, order: nearest.order }
-    return nearest.order
+    const nearest = offers.value.reduce((one, other) => (apart(other.middle, middle) < apart(one.middle, middle) ? other : one))
+    if (apart(nearest.middle, middle) >= apart(here.value, middle) - NEARER) return null
+    carried.value = { id: held.value!, to: nearest.to }
+    return idsOf(order.value)
   }
   // Lets go of the one in the hand, and gives the order it was dropped in.
   function letGo(): readonly string[] {
-    const order = given.value.map((thing) => thing.id)
+    const dropped = idsOf(order.value)
     carried.value = null
-    return order
+    return dropped
   }
 
   return {
     columns,
     placed,
     held,
-    given,
+    order,
     heightOf,
     lift,
     carry,
     letGo,
-    // The order the things are drawn in, and those that single presses make.
-    drawn: computed(() => placed.value.map(({ id }) => id)),
-    first: (id: string) => first(given.value, columns.value, id),
+    // The order the things are drawn in, and those that single presses make
+    // of the one given.
+    drawn: computed(() => idsOf(placed.value)),
+    first: (id: string) => first(given.value, id),
     stepped: (id: string, by: -1 | 1) => stepped(given.value, columns.value, id, by),
   }
 }

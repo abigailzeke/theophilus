@@ -2,25 +2,11 @@
 // drawn at random from a seed, of two to six columns, to leave no hole, to
 // lay none over another, to lose nothing and to give them in the order they
 // are read in; that a thing that fits is never passed over; and the orders
-// that single presses make.
+// that single presses make, each the order given with one thing moved.
 
 import { describe, expect, it } from 'vitest'
-import { drawn, first, place, type Placed, type Sized, stepped } from '../../src/lib/place'
-
-// Numbers from 0 up to 1, the same in every run.
-function numbers(seed: number) {
-  let at = seed
-  return () => (at = (at * 1103515245 + 12345) % 2147483648) / 2147483648
-}
-
-// A wall of one to 24 things: a quarter of them two columns across, some of
-// those as high as a long list, and the others one, two or four rows.
-function anyWall(next: () => number): Sized[] {
-  return Array.from({ length: 1 + Math.floor(next() * 24) }, (_, at) => {
-    const across = next() < 0.25 ? 2 : 1
-    return { id: String(at), across, down: across === 2 && next() < 0.3 ? 3 + Math.floor(next() * 8) : [1, 2, 2, 4][Math.floor(next() * 4)]! }
-  })
-}
+import { drawn, first, moved, place, type Placed, type Sized, stepped } from '../../src/lib/place'
+import { anyWall, numbers, without } from './any-wall'
 
 // How many cells are free with a thing somewhere under them, and how many
 // are taken twice.
@@ -112,7 +98,7 @@ describe('the orders that single presses make', () => {
         if ((as(order).indexOf(id) - at) * by <= 0) found['the wrong way'] += 1
         if (new Set(order).size !== things.length) found.lost += 1
       }
-      if (as(first(things, columns, id))[0] !== id) found['not first'] += 1
+      if (as(first(things, id)!)[0] !== id) found['not first'] += 1
     }
     expect(found).toEqual({ asked: 8000, 'the wrong way': 0, lost: 0, 'not first': 0, 'none though it is not first': 0, 'given though it is at the end': 0 })
   })
@@ -123,5 +109,41 @@ describe('the orders that single presses make', () => {
     const things = [row(1, 2, 'a'), row(2, 2, 'b'), row(1, 2, 'c'), row(1, 2, 'd'), row(1, 2, 'e')]
     expect(drawn(things, 2)).toEqual(['a', 'c', 'b', 'd', 'e'])
     expect(stepped(things, 2, 'c', 1)).toEqual(['a', 'b', 'd', 'c', 'e'])
+  })
+
+  it('are the order given, whatever is drawn, with the one thing moved and every other where it was, over 6,000 walls of one to six columns', () => {
+    const next = numbers(23)
+    const found = { orders: 0, 'drawn otherwise than given': 0, 'another moved': 0, 'first, and changed': 0 }
+    for (let time = 0; time < 6000; time += 1) {
+      const columns = 1 + (time % 6)
+      const things = anyWall(next)
+      const given = things.map(({ id }) => id)
+      const id = given[Math.floor(next() * given.length)]!
+      const to = given[Math.floor(next() * given.length)]!
+      if (drawn(things, columns).join() !== given.join()) found['drawn otherwise than given'] += 1
+      for (const order of [stepped(things, columns, id, -1), stepped(things, columns, id, 1), first(things, id), moved(things, id, to).map((thing) => thing.id)]) {
+        if (!order) continue
+        found.orders += 1
+        if (without(order, id).join() !== without(given, id).join()) found['another moved'] += 1
+      }
+      if (first(things, given[0]!)!.join() !== given.join()) found['first, and changed'] += 1
+    }
+    expect(found.orders).toBeGreaterThan(18000)
+    expect(found['drawn otherwise than given']).toBeGreaterThan(1500)
+    expect(found).toMatchObject({ 'another moved': 0, 'first, and changed': 0 })
+  })
+
+  it('move nothing else on a laptop for a step made on a phone, which draws the things otherwise', () => {
+    const things = [row(2, 2, 'a'), row(1, 2, 'b'), row(2, 1, 'c'), row(1, 1, 'd')]
+    const later = stepped(things, 2, 'a', 1)!
+    const onLaptop = (order: readonly string[]) => drawn(order.map((id) => things.find((thing) => thing.id === id)!), 3)
+    expect({ phone: drawn(things, 2), laptop: drawn(things, 3), later, then: onLaptop(later) })
+      .toEqual({ phone: ['a', 'b', 'd', 'c'], laptop: ['a', 'b', 'c', 'd'], later: ['b', 'a', 'c', 'd'], then: ['b', 'a', 'c', 'd'] })
+  })
+
+  it('are none for a thing that is not on the wall, and a move of one or past one that is not there changes nothing', () => {
+    const things = [row(1, 1, 'a'), row(1, 1, 'b')]
+    expect([first(things, 'gone'), stepped(things, 2, 'gone', 1), stepped(things, 2, 'gone', -1), first([], 'gone'), stepped([], 2, 'gone', 1)]).toEqual([null, null, null, null, null])
+    expect([moved(things, 'gone', 'a'), moved(things, 'a', 'gone')]).toEqual([things, things])
   })
 })

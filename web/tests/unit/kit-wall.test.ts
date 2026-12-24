@@ -62,7 +62,7 @@ describe('the wall', () => {
   it('gives which one is in the hand, the order the things are drawn in, and those of single presses', async () => {
     const { drawn, held, stepped, first } = wall.value!
     await lift('b')
-    expect({ held, drawn, later: stepped('a', 1), none: stepped('a', -1), first: first('c'), then: wall.value!.held }).toEqual({ held: null, drawn: ['a', 'b', 'wide', 'c'], later: ['b', 'a', 'wide', 'c'], none: null, first: ['c', 'a', 'b', 'wide'], then: 'b' })
+    expect({ held, drawn, later: stepped('a', 1), none: stepped('a', -1), first: first('c'), then: wall.value!.held }).toEqual({ held: null, drawn: ['a', 'b', 'wide', 'c'], later: ['wide', 'a', 'b', 'c'], none: null, first: ['c', 'a', 'wide', 'b'], then: 'b' })
   })
 })
 
@@ -88,13 +88,17 @@ describe('a thing that is carried', () => {
     expect([said.at(-1), words()]).toEqual(['drop a,wide,b,c,new', ['a', 'b', 'wide', 'c', 'new']])
   })
 
-  it('is put back, and said to be, when it goes from the wall while it is in the hand', async () => {
+  it.each([
+    ['in a new array', () => void (shown.things = shown.things.filter(({ id }) => id !== 'b'))],
+    ['out of the same one', () => void shown.things.splice(2, 1)],
+  ])('is put back, and said to be, as soon as it goes from the wall while it is in the hand, %s', async (_how, go) => {
     await lift('b')
-    shown.things = shown.things.filter(({ id }) => id !== 'b')
+    go()
     await nextTick()
+    const at = [wall.value!.held, ...said]
     await vi.advanceTimersByTimeAsync(100)
     on('a', 'pointerup')
-    expect([said, words(), wall.value!.held]).toEqual([['lift b', 'put back'], ['a', 'c', 'wide'], null])
+    expect([at, said, words()]).toEqual([[null, 'lift b', 'put back'], ['lift b', 'put back'], ['a', 'c', 'wide']])
   })
 
   it('is lifted by no finger where the caller asks no rest, and by a mouse where it says so; and only a wall that lifts keeps its words from being selected', async () => {

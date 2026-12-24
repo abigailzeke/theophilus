@@ -9,10 +9,11 @@
 // the page is still under a box that is carried, wherever it was scrolled
 // to, and moves near the foot and just below the top, never past its own
 // end; in every frame the box is under the finger; each of a dozen drops
-// lands where the dashes were; Escape, and a gesture the system takes, put
-// it back; what lifted a box presses nothing; and under reduced motion
-// nothing glides. By single presses a box goes later, earlier and first. A
-// box as high as what it holds follows it, and stretches none beside it.
+// lands where the dashes were; one brought back to its own place leaves the order as it was; Escape,
+// and a gesture the system takes, put it back; what lifted a box presses
+// nothing; and under reduced motion nothing glides. By single presses a box
+// goes later, earlier and first. A box
+// as high as what it holds follows it, and stretches none beside it.
 //
 // Last, the work of one frame of a drag at forty is measured with the
 // processor slowed four times, and said.
@@ -147,7 +148,7 @@ export default async function wall(kit) {
   await shoot(`${root(12)} > div`, 'kit-wall-12-dropped')
   check('dropped, it lands where the dashes were, says the order, and is not pressed', dropped.held === 'none' && dropped.drawn === moved.drawn && dropped.said === moved.said.replace('carried', 'dropped') && dropped.picked === '4' && samePlace(dropped.boxes.find(({ id }) => id === '3'), moved.place), JSON.stringify({ said: dropped.said, drawn: dropped.drawn, picked: dropped.picked }))
 
-  // Escape, and a gesture the system takes.
+  // Away from its place, over the furthest box it can reach.
   const away = async () => {
     const at = await bring(12, '4')
     const clear = await page.$eval(part(12, 'view'), edges, TOP, EDGE)
@@ -158,6 +159,16 @@ export default async function wall(kit) {
     await wait(120)
     return at
   }
+  const own = await away()
+  const out = await look(12)
+  await hand.to(own.x + 40, own.y + 40, 12)
+  await wait(120)
+  await hand.up()
+  await settle()
+  const home = await look(12)
+  check('carried over others and home again, it says the very order it was taken from', out.drawn !== dropped.drawn && home.said === dropped.said && home.drawn === dropped.drawn, JSON.stringify([dropped.said, out.said, home.said]))
+
+  // Escape, and a gesture the system takes.
   const at = await away()
   const gone = await look(12)
   await page.keyboard.press('Escape')
