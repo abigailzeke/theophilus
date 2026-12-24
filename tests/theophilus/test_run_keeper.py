@@ -333,6 +333,7 @@ def test_a_signal_to_the_keeper_alone_leaves_it_at_its_post(folder, number):
 # A keeper of which one step fails, once the program has started.
 FAILING = """
 import importlib.util, sys
+sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("run_keeper", {keeper!r})
 keeper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(keeper)
