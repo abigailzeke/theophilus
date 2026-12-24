@@ -9,6 +9,7 @@ the MCP server does, and the command restore. They know the ports alone.
   emoji       the emoji made with characters that show nothing
   versions    how a version is made, and an earlier one restored
   choices     what the user chooses: the provider, its model and the hour
+  log_entries the service's log, as a host reads it
   failures    the failures a function ends in, each of a kind
   limits      the limits, in one place
   json_text   JSON as every answer is written, by which a result is measured

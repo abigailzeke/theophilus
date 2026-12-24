@@ -43,6 +43,7 @@ from palace import keys
 from palace.core import versions
 from palace.core.choices import Choices
 from palace.core.failures import Failure
+from palace.core.log_entries import LogEntries
 from palace.core.memory import Memory
 from palace.folder import Folder, FolderRefused
 from palace.inbound.mcp_check import answers
@@ -211,8 +212,9 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
         signal.signal(each, lambda *_: threading.Thread(
             target=stopping.set, name="palace-stop").start())
     try:
-        server = McpServer(Core(memory, choices), host_key=host_key,
-                           agent_key=agent_key, address=read.address, port=read.port,
+        server = McpServer(Core(memory, choices, LogEntries(log)),
+                           host_key=host_key, agent_key=agent_key,
+                           address=read.address, port=read.port,
                            hosts=read.hosts, release=release())
     except OSError as error:
         return _ended(f"{read.address}, port {read.port}: the endpoint "

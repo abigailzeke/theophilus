@@ -15,6 +15,7 @@ from palace.core import limits
 from palace.core.choices import CHOICES, SET_BY, Choices
 from palace.core.failures import Failure, invalid
 from palace.core.json_text import written
+from palace.core.log_entries import LogEntries
 from palace.core.matches import KINDS
 from palace.core.memory import Memory
 from palace.core.schemas import fault
@@ -50,6 +51,7 @@ class Core:
 
     memory: Memory
     choices: Choices
+    log_entries: LogEntries
 
 
 @dataclass(frozen=True)
@@ -178,6 +180,26 @@ TOOLS = (
                          "default."},
          }), _SETTINGS, Choices.change_settings, destroys=True,
          of="choices"),
+    Tool("read_log", HOST,
+         "Gives the service's log of its own work, the oldest entry first, "
+         "also while the memory does not open. It holds nothing of what the "
+         "memory holds.",
+         _object({
+             "after": {"type": ["integer", "null"], "minimum": 0,
+                       "description": "The number of the entry after which "
+                                      "to begin, 0 for the first there is, "
+                                      "or null for the newest."},
+             "limit": {"type": "integer", "minimum": 1,
+                       "maximum": limits.LOG_ENTRIES, "description":
+                       "The most entries to give."}}),
+         _object({
+             "entries": {"type": "array", "items": _object({
+                 "number": {"type": "integer"}, "time": {"type": "string"},
+                 "kind": {"type": "string"}, "facts": {"type": "object"}})},
+             "next": {"type": ["integer", "null"], "description":
+                      "What to give as after for the entries that follow, "
+                      "or null while there are none."}}),
+         LogEntries.read_log, only_tells=True, of="log_entries"),
     Tool("search_text", AGENT,
          "Searches every message of the conversation, and your moments as "
          "they are now, for any of the words given, and returns those that "

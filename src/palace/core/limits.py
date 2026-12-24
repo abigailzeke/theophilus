@@ -37,6 +37,9 @@ RESULT = 8_000 * TOKEN
 # The rows of a page.
 PAGE = 30
 
+# The entries of the service's log that one call gives.
+LOG_ENTRIES = 200
+
 # The part of a record's text that a match gives, and a part of a message,
 # in characters.
 MATCH = 200 * TOKEN

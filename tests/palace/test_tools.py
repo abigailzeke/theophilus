@@ -24,7 +24,8 @@ def test_each_key_is_listed_its_own_tools_in_a_fixed_order(agent, host):
             ["search_text", "read_message", "read_moments",
              "read_instructions", "keep_moment", "edit_instructions"]
         assert [tool["name"] for tool in _listed(host)] == \
-            ["record_message", "read_settings", "change_settings"]
+            ["record_message", "read_settings", "change_settings",
+             "read_log"]
 
 
 def test_each_tool_says_whether_it_reads_and_whether_it_may_replace(agent,
@@ -40,7 +41,7 @@ def test_each_tool_says_whether_it_reads_and_whether_it_may_replace(agent,
         "search_text": reads, "read_message": reads, "read_moments": reads,
         "read_instructions": reads, "keep_moment": replaces,
         "edit_instructions": replaces, "read_settings": reads,
-        "change_settings": replaces,
+        "change_settings": replaces, "read_log": reads,
         "record_message": {"readOnlyHint": False,
                            "destructiveHint": False}}.items()}
 
@@ -146,6 +147,7 @@ def test_the_tools_that_need_no_memory_answer_without_one(serve, tmp_path):
             "storage_unavailable"
         assert host.call("change_settings", changes={
             "day_start_hour": 5}).held == host.call("read_settings").held
+        assert host.call("read_log", after=None, limit=1).held
         if why == "opening":
             with pytest.raises(ValueError):
                 database.open()
@@ -192,7 +194,8 @@ def test_what_the_search_says_of_itself_is_true(host, agent):
     assert rows[1]["said_by"] is None
 
 
-def test_each_result_holds_to_its_schema_and_is_told_twice(agent, host):
+def test_each_result_holds_to_its_schema_and_is_told_twice(agent, host,
+                                                           service_log):
     """structuredContent, and the same JSON as one block of text, with no
     character escaped that JSON does not require."""
     schema = {tool.name: tool.result for tool in TOOLS}
@@ -213,6 +216,8 @@ def test_each_result_holds_to_its_schema_and_is_told_twice(agent, host):
         "read_settings": host.call("read_settings"),
         "change_settings": host.call("change_settings", changes={
             "model": "haiku", "day_start_hour": 5})}
+    service_log.add("settings_changed", settings=["model"])
+    answers["read_log"] = host.call("read_log", after=0, limit=1)
     assert set(answers) == set(NAMES)
     for name, answer in answers.items():
         jsonschema.validate(answer.held, schema[name])

@@ -230,6 +230,8 @@ def test_the_products_name_comes_from_one_constant():
      "from palace.whole_file import write_whole"),
     ("palace.core.choices", "from palace.settings import SettingsReader"),
     ("palace.core.choices", "from palace.outbound import claude_code"),
+    ("palace.core.log_entries",
+     "from palace.service_log import ServiceLog"),
     ("palace.ports.provider", "from palace.settings import MODEL_NAME"),
     ("palace.outbound.sqlite.driver", "import palace.whole_file"),
     ("palace.outbound.provider", "from palace.whole_file import write_whole"),

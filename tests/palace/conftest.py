@@ -13,11 +13,13 @@ if sys.path[:1] != [SOURCE]:
 import pytest  # noqa: E402
 
 from palace.core.choices import Choices  # noqa: E402
+from palace.core.log_entries import LogEntries  # noqa: E402
 from palace.core.memory import Memory  # noqa: E402
 from palace.inbound.mcp_server import McpServer  # noqa: E402
 from palace.inbound.tools import Core  # noqa: E402
 from palace.outbound.claude_code import ClaudeCode  # noqa: E402
 from palace.outbound.sqlite import SqliteDatabase  # noqa: E402
+from palace.service_log import ServiceLog  # noqa: E402
 from palace.settings import SettingsReader  # noqa: E402
 from support import (  # noqa: E402
     AGENT_KEY,
@@ -31,7 +33,7 @@ from support import (  # noqa: E402
 def alone(memory):
     """A core whose memory is all of it, for a server that is asked for
     nothing else."""
-    return Core(memory, None)
+    return Core(memory, None, None)
 
 
 @pytest.fixture
@@ -69,7 +71,13 @@ def providers(tmp_path):
 
 
 @pytest.fixture
-def serve(settings_file, providers, log):
+def service_log(tmp_path):
+    """The service's own log, in its file, which a server reads."""
+    return ServiceLog(tmp_path / "log.jsonl")
+
+
+@pytest.fixture
+def serve(settings_file, providers, log, service_log):
     """Starts servers over a memory, each on a port of its own, and stops
     them once the test has ended. choices takes the place of those over the
     settings' file."""
@@ -77,7 +85,8 @@ def serve(settings_file, providers, log):
 
     def start(memory, choices=None, **options):
         core = Core(memory, choices or Choices(
-            SettingsReader(settings_file, {}), providers, log, lambda: True))
+            SettingsReader(settings_file, {}), providers, log, lambda: True),
+            LogEntries(service_log))
         server = McpServer(core, host_key=HOST_KEY, agent_key=AGENT_KEY,
                            address="127.0.0.1", port=0, release="0.0.0",
                            **options)
