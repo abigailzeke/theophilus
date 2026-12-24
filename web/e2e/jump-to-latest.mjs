@@ -12,7 +12,10 @@
 // box as the box grows and as a phone's keyboard takes the window's foot,
 // and inside a phone's safe areas on its side; the order the keyboard
 // reaches it in, its name, and no announcement. A reply arriving while the user is scrolled up
-// moves nothing. A press travels, through more than one place, to the
+// moves nothing, however little they scrolled, by a finger, a wheel or a
+// key, whether it arrives in pieces or its messages are paced, and also as
+// they scroll in the moment its words are drawn; back at the end, they are
+// taken along again. A press travels, through more than one place, to the
 // end, while a reply goes on arriving, and the conversation follows it
 // again; the button goes, and the focus is left on the latest message's
 // own control, never the body or the box. A scroll of the user's own
@@ -47,6 +50,7 @@ const MODES = [
 const BUTTON = '[data-testid=jump-to-latest-button]'
 const GLASS = '[data-testid=jump-to-latest]'
 const SCROLLER = 'main[data-testid=conversation-view]'
+const TILE = '[data-testid=reply-tile]'
 // The kit's transition, and a little more.
 const SETTLED = 350
 
@@ -82,10 +86,11 @@ function conversation(count) {
 
 // The App on a conversation of `count` messages, at its end, with a note
 // in the page of whether the button was ever there since it opened.
-async function open({ viewport, theme, reduced = false, count = 60 }) {
+async function open({ viewport, theme, reduced = false, count = 60, paced = false }) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
   stub.state.messages = conversation(count)
+  stub.state.paced.on = paced
   const url = await stub.start()
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
@@ -253,6 +258,67 @@ function slowReply(stub, { pieces = 60, every = 120 } = {}) {
     turn.reply(text)
   })
   return control
+}
+
+// A reply of short messages that lands at once and is not ended until it is
+// told to be, so that the App, with the pause between messages on, draws
+// one a second.
+function pacedReply(stub, { messages = 30 } = {}) {
+  const control = { ended: false }
+  stub.script(async (turn) => {
+    turn.record()
+    const text = Array.from({ length: messages }, (_, message) => `Stop ${message}.`).join('\n\n')
+    turn.piece(`${text}\n\n`)
+    while (!control.ended) await turn.wait(50)
+    turn.reply(text)
+  })
+  return control
+}
+
+// The middle of what the conversation shows.
+const middle = (page) =>
+  page.$eval(SCROLLER, (scroller) => {
+    const drawn = scroller.getBoundingClientRect()
+    return { x: drawn.left + drawn.width / 2, y: drawn.top + drawn.height / 2 }
+  })
+
+// How a user scrolls the conversation a little up from its end, by less than
+// a hundred points, and back down past it: a finger, which rests before it
+// lifts so that nothing glides on; a wheel; and the keyboard, from the latest
+// message's own control.
+const drag = async (page, by) => {
+  const cdp = await page.createCDPSession()
+  const { x, y } = await middle(page)
+  const finger = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+  await finger('touchStart', { x, y: y - by / 2 })
+  for (let step = 1; step <= 6; step += 1) await finger('touchMove', { x, y: y - by / 2 + (by * step) / 6 })
+  await sleep(150)
+  await finger('touchEnd')
+  await cdp.detach()
+}
+const wheel = async (page, by) => {
+  const { x, y } = await middle(page)
+  await page.mouse.move(x, y)
+  await page.mouse.wheel({ deltaY: -by })
+}
+const key = async (page, name) => {
+  await page.$$eval('[data-testid=message-more]', (controls) => controls.at(-1).focus({ preventScroll: true }))
+  await page.keyboard.press(name)
+}
+const WAYS = {
+  'a finger': {
+    up: (page) => drag(page, 60),
+    back: async (page) => {
+      for (let swipe = 0; swipe < 4; swipe += 1) await drag(page, -500)
+    },
+  },
+  'a wheel': { up: (page) => wheel(page, 40), back: (page) => wheel(page, -2000) },
+  'a key': { up: (page) => key(page, 'ArrowUp'), back: (page) => key(page, 'End') },
+}
+// Waits until `more` tiles of the reply arriving have been drawn from now.
+async function drawn(page, more) {
+  const now = await page.$$eval(TILE, (tiles) => tiles.length)
+  await page.waitForFunction((tile, wanted) => document.querySelectorAll(tile).length >= wanted, { timeout: 20000 }, TILE, now + more)
 }
 
 async function send(page, text) {
@@ -538,6 +604,64 @@ try {
         travel.between > 1 && travel.down && travel.endedBelow < 1 && travel.took !== null && travel.took < 1000, JSON.stringify({ screens: Math.round(from.below / from.height), ...travel }))
     } catch (error) {
       record(`${size}: 1,000 messages, the walk`, false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+
+  // 8. Scrolled up by a little while a reply arrives, by each way, the
+  // conversation stays where the user left it, with the reply going on under
+  // it; scrolled back to its end, it follows the reply again. Then a scroll
+  // the browser has yet to tell the App of, made in the page as the reply's
+  // next words are drawn, which is the moment the App follows them in.
+  for (const viewport of [PHONE, DESKTOP]) {
+    const size = viewport === PHONE ? 'phone' : 'desktop'
+    for (const way of viewport.hasTouch ? ['a finger'] : ['a wheel', 'a key']) {
+      for (const paced of [false, true]) {
+        const how = `${size}, scrolled up a little by ${way} while a reply ${paced ? 'is drawn one message at a time' : 'arrives in pieces'}`
+        const { page, stub, close } = await open({ viewport, theme: 'light', paced })
+        try {
+          const reply = paced ? pacedReply(stub) : slowReply(stub, { pieces: 200 })
+          await send(page, 'Could you write out the whole day?')
+          await drawn(page, 2)
+          await WAYS[way].up(page)
+          await drawn(page, 2)
+          const left = await view(page)
+          await drawn(page, 2)
+          const later = await view(page)
+          record(`${how}: the conversation stays where it was left`, left.below > 1 && later.top === left.top && later.below > left.below, JSON.stringify({ left, later }))
+          await WAYS[way].back(page)
+          await drawn(page, 2)
+          const back = await view(page)
+          record(`${how}: back at the end, the conversation follows it again`, back.below < 1 && back.top > later.top, JSON.stringify({ later, back }))
+          reply.ended = true
+        } catch (error) {
+          record(`${how}: the walk`, false, error.message.split('\n')[0])
+        } finally {
+          await close()
+        }
+      }
+    }
+
+    const { page, stub, close } = await open({ viewport, theme: 'light' })
+    try {
+      const reply = slowReply(stub, { pieces: 200 })
+      await send(page, 'Could you write out the whole day?')
+      await drawn(page, 2)
+      const put = await page.$eval(SCROLLER, (scroller) => new Promise((resolve) => {
+        const observer = new MutationObserver(() => {
+          observer.disconnect()
+          scroller.scrollTop -= 1500
+          resolve(scroller.scrollTop)
+        })
+        observer.observe(scroller, { childList: true, subtree: true })
+      }))
+      await drawn(page, 2)
+      const later = await view(page)
+      record(`${size}: scrolled up in the moment a reply's words are drawn, the conversation stays where it was put`, later.top === put && later.below > later.height, JSON.stringify({ put, later }))
+      reply.ended = true
+    } catch (error) {
+      record(`${size}: scrolled up in the moment a reply's words are drawn, the walk`, false, error.message.split('\n')[0])
     } finally {
       await close()
     }
