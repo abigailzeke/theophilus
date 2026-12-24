@@ -31,7 +31,10 @@ class StandIn:
     child    a child it starts first, in its own group, which holds its
              output open: "waits", or "deaf", which also passes over the
              request to end
-    litter   whether it leaves files in its folder"""
+    litter   whether it leaves files in its folder
+    extracts whether it answers what extract asks, in place of the events:
+             with an episode for each message that it is given, which says
+             its number"""
 
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -123,6 +126,30 @@ _CHILD = {"waits": f"import signal; signal.alarm({_LEFT}); signal.pause()",
                   f"flush=True); signal.pause()"}
 
 
+def _extracted(prompt):
+    """The events of a run of Claude Code that extracts an episode from each
+    message of the prompt."""
+    held = prompt.rsplit("<messages>\n", 1)[1].split("\n</messages>")[0]
+    known = prompt.rsplit("<entities>\n", 1)[1].split("\n</entities>")[0]
+    entity = int(known[1:known.index("]")])
+    episodes = []
+    for line in held.splitlines():
+        if line.startswith("["):
+            number = int(line[1:line.index("]")])
+            episodes.append({
+                "text": f"Message {number} told of the harbour.",
+                "other_phrasings": [], "kind": "said", "lasting": False,
+                "said_by": line.split(", ")[1], "from": None, "to": None,
+                "entities": [entity], "new_entities": [],
+                "mentions": ["the harbour"], "subjects": [entity],
+                "named_subjects": [], "messages": [number]})
+    return [{"type": "system", "subtype": "init", "model": "small"},
+            {"type": "result", "subtype": "success", "is_error": False,
+             "num_turns": 2, "structured_output": {
+                 "new_entities": [], "episodes": episodes},
+             "usage": {"input_tokens": 10, "output_tokens": 4}}]
+
+
 def _run(folder, arguments):
     signal.alarm(_LEFT)
     plan = json.loads((folder / "plan.json").read_text())
@@ -144,7 +171,8 @@ def _run(folder, arguments):
     seen = {"arguments": arguments, "environ": dict(os.environ),
             "folder": os.getcwd(), "inside": os.listdir(), "input": given,
             "process": os.getpid(), "child": child}
-    for event in plan["events"]:
+    for event in _extracted(given) if plan.get("extracts") else \
+            plan["events"]:
         print(event if isinstance(event, str) else json.dumps(event),
               flush=True)
     new = folder / "seen" / f"{os.getpid()}.new"
