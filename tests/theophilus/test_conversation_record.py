@@ -207,10 +207,10 @@ def test_a_fill_that_fails_keeps_nothing_and_waits_for_the_next_start(
     assert unfilled.memory.bring_level() is None
     assert by_the_app(unfilled) == before
     # Messages go on as before there was a record, with no other try.
-    for _ in range(3):
+    for number in range(3):
         assert unfilled.memory.bring_level() is None
-        exchanged(unfilled.memory, "s-open", 700, "All the same.") \
-            if len(record.tried) < 1 else None
+        exchanged(unfilled.memory, "s-open", 700 + number, "All the same.")
+    assert by_the_app(unfilled) == by_the_memory(unfilled) != before
     assert record.tried == ["fill"]
     assert not unfilled.file.exists()
     again = unfilled.again()

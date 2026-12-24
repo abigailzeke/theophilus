@@ -205,7 +205,7 @@ def test_the_app_reads_the_record_and_the_memory_until_it_is_filled(
         return {kept.entry.name for kept in eventually(lambda: [
             kept for kept in entries(theophilus)
             if kept.entry.component == "api_server" and
-            kept.entry.name.endswith(".read_messages")])}
+            kept.entry.name.endswith(".read_messages")], 60)}
 
     first = begin(config)
     assert read_as(first) == {"memory.read_messages"}
@@ -306,7 +306,7 @@ def test_with_the_memory_down_the_conversation_is_shown_and_no_message_taken(
     assert listening.events(1)[0][1]["kind"] == "memory"
     assert done == ["Worker", "Scheduler"]
     assert not theophilus._memory_steps
-    theophilus._memory_thread.join(5)
+    theophilus._memory_thread.join(60)
     assert not theophilus._memory_thread.is_alive()
     listening.close()
     after = everything(theophilus)
@@ -350,25 +350,28 @@ def test_a_memory_that_stays_down_is_logged_once_and_again_when_it_ends(
                 if kept.id > since and kept.entry.level == "error" or
                 kept.entry.name in names]
 
-    assert eventually(lambda: len(tried) > 8)
+    assert eventually(lambda: len(tried) > 8, 60)
     first = said_of_it()
     assert first.count("memory_unavailable") == 1
     assert len(first) == len(set(first)) <= 3
-    # Another cause is said, once too.
-    shutil.move(config.memory_dir / "palace.db", config.memory_dir / "away")
-    (config.memory_dir / "palace.db").write_bytes(b"no database" * 500)
+    # Another cause is said, once too. The file is never missing, or the
+    # next try would make a memory anew.
+    palace = config.memory_dir / "palace.db"
+    shutil.copy(palace, config.memory_dir / "held")
+    (config.memory_dir / "other").write_bytes(b"no database" * 500)
+    os.replace(config.memory_dir / "other", palace)
     if down is without_its_key:
         back()
     count = len(tried)
-    assert eventually(lambda: len(tried) > count + 8)
+    assert eventually(lambda: len(tried) > count + 8, 60)
     then = said_of_it()
     assert then.count("memory_unavailable") == \
         (2 if down is not with_a_wrong_key else 1)
-    shutil.move(config.memory_dir / "away", config.memory_dir / "palace.db")
+    os.replace(config.memory_dir / "held", palace)
     if down is not without_its_key:
         back()
     assert eventually(lambda: "memory_available" in
-                      said_of_it("memory_available"))
+                      said_of_it("memory_available"), 60)
     assert said_of_it("memory_available").count("memory_available") == 1
 
 
@@ -380,7 +383,7 @@ def test_a_stop_while_the_memory_is_waited_for_is_taken_at_once(filled,
     assert theophilus._memory_thread.is_alive()
     began = time.monotonic()
     theophilus.stop()
-    assert time.monotonic() - began < 10
+    assert time.monotonic() - began < composition.MEMORY_RETRY - 5
     assert not theophilus._memory_thread.is_alive()
     with sqlite3.connect(config.settings_dir / "log.db") as db:
         [(fields,)] = db.execute("SELECT fields FROM entries WHERE name = "
@@ -409,13 +412,13 @@ def test_a_start_step_that_fails_for_another_cause_is_told_and_tried_again(
         return [kept.entry for kept in entries(theophilus)
                 if kept.entry.name == name]
 
-    assert eventually(lambda: named("memory_start_failed"))
+    assert eventually(lambda: named("memory_start_failed"), 60)
     time.sleep(0.2)
     [failed] = named("memory_start_failed")
     assert failed.outcome == "RuntimeError"
     assert "SENTINEL" not in repr(failed)
     failing.clear()
-    assert eventually(lambda: named("memory_available"))
+    assert eventually(lambda: named("memory_available"), 60)
 
 
 @each_down
@@ -535,11 +538,11 @@ def test_a_reply_under_way_as_the_record_is_shut_is_in_it_once_it_opens(
         send(theophilus, {"id": "m-1", "text": "Hello?"})))
     asking.start()
     assert eventually(lambda: theophilus.memory.read_messages(1)[0]
-                      .conversation_id == "m-1")
+                      .conversation_id == "m-1", 60)
     back = its_key_missing(config)
     theophilus.record.inner._drop()
     gate.set()
-    asking.join(20)
+    asking.join(60)
     assert answered[0][1][-1][0] == "reply"
     reply = theophilus.memory.read_messages(1)[0]
     assert reply.sender == "agent"

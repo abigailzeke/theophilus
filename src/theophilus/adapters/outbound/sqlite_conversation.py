@@ -389,10 +389,11 @@ class SqliteConversation:
 
 def _place(path: Path) -> tuple[int, int] | None:
     """Return which file lies at path, by its place on the disk, or None
-    where none does."""
+    where none does. Raises for a folder that cannot be looked into, since
+    nobody can tell whether one does."""
     try:
         found = os.stat(path)
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return None
     except OSError as error:
         raise _refused(path, error) from error

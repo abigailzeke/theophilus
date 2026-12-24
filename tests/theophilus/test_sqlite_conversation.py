@@ -342,6 +342,28 @@ def test_a_folder_that_takes_no_file_leaves_no_record(tmp_path):
         made.root.chmod(0o700)
 
 
+def test_a_folder_that_cannot_be_looked_into_may_hold_a_record(kept):
+    kept.record.close()
+    reopened(kept)
+    kept.root.chmod(0)
+    try:
+        assert refusal(kept).reason == "no_access"
+    finally:
+        kept.root.chmod(0o700)
+    assert kept.record.filled()
+
+
+def test_a_file_in_the_folders_place_holds_no_record(tmp_path):
+    (tmp_path / "taken").write_text("a file")
+    made = Kept(tmp_path / "theo")
+    record = adapter.SqliteConversation(tmp_path / "taken", made.keys)
+    assert record.filled() is False
+    with pytest.raises(ConversationUnavailable) as raised:
+        record.fill((), (), ())
+    assert raised.value.reason == "no_access"
+    made.close()
+
+
 def test_what_a_stop_left_in_the_log_beside_the_file_is_read(kept):
     """A process killed after a write, with the log's index gone too, as it
     is where the two files alone are copied back."""
