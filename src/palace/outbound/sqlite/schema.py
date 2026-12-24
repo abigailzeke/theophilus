@@ -101,23 +101,28 @@ at a time:
   last_model, usage
                the model its last call ran on, and the JSON object that the
                last call to report the account's usage told of it
-  function     the function it is at
+  total        how many calls it is known to need
+  function, at_message, at_part
+               the step it is at: the function, the first of the messages that
+               are given, and the part, from 1, of one that is read in parts
   count, counted_by
-               how often the step it is at has ended the service, or ended in
-               a fault of the service's own, and the release that counted it
+               how often that step has ended the service, or ended in a fault
+               of the service's own, and the release that counted it
   failure, failure_message, failure_until, failure_until_offset
                its failure's kind, the sentence that says it, and when a limit
                ends, where that was told
-  day_start_hour
-               the hour a day started as it began
+  day_start_hour, day_start_set_by
+               the hour a day started as it began, and what gave it
 
 Once it has ended it is not changed, but that the count of a failed one is
 cleared. steps has a row for each thing a run has stored: the function; the
-first and the last of the messages it was given, and the part, from 1, of one
-that was read in parts; and the model's answer. set_aside has the messages
-that could not be read, each with the part, where it was read in parts, the
-run that set it aside, how often it was tried, and the provider and the model
-of the last time, as the run has them.
+first and the last of the messages it was given; of one that was read in parts
+the part, from 1, and cut_by, the most tokens of a part that it was cut by, so
+that a part is the same part whatever a segment may hold later; and the model's
+answer, which is null where the messages could not be read. set_aside has the
+messages that could not be, each with the part and cut_by, where it was read in
+parts, the run that set it aside, how often it was tried, and the provider and
+the model of the last time, as the run has them.
 
 day_start holds, in its one row, the hour a day starts and what gave it, as it
 was with the first episode, which is refused without it. Until that row is
@@ -286,13 +291,14 @@ _VERSION_2 = (
 )
 
 # What the tables of version 3 say alike. A time as two columns hold it, the
-# hour of a day, and how a version was made.
+# hour of a day, what gave it, and how a version was made.
 _TIME = """{0} TEXT{2} CHECK (
             strftime('%Y-%m-%dT%H:%M:%fZ', {0}) IS {0}),
         {1} INTEGER{2} CHECK (
             {1} BETWEEN -1439 AND 1439)"""
 _HOUR = """INTEGER NOT NULL CHECK (
             {0} BETWEEN 0 AND 23)"""
+_SET_BY = "TEXT NOT NULL CHECK ({0} IN ('default', 'file', 'variable'))"
 _MADE = f"""{_TIME.format('made_at', 'made_offset', ' NOT NULL')},
         made_by TEXT NOT NULL CHECK (made_by <> ''),
         made_from INTEGER CHECK (made_from < version)"""
@@ -437,7 +443,10 @@ _VERSION_3 = (
         last_model TEXT CHECK (last_model <> ''),
         usage TEXT CHECK (
             json_valid(usage) AND json_type(usage) = 'object'),
+        total INTEGER NOT NULL DEFAULT 0 CHECK (total >= 0),
         function TEXT CHECK (function <> ''),
+        at_message INTEGER REFERENCES messages (id),
+        at_part INTEGER CHECK (at_part > 0),
         count INTEGER NOT NULL CHECK (count >= 0),
         counted_by TEXT NOT NULL CHECK (counted_by <> ''),
         failure TEXT CHECK (failure IN (
@@ -447,6 +456,9 @@ _VERSION_3 = (
         failure_message TEXT CHECK (failure_message <> ''),
         {_TIME.format('failure_until', 'failure_until_offset', '')},
         day_start_hour {_HOUR.format('day_start_hour')},
+        day_start_set_by {_SET_BY.format('day_start_set_by')},
+        CHECK (at_message IS NULL OR function IS NOT NULL),
+        CHECK (at_part IS NULL OR at_message IS NOT NULL),
         CHECK ((state = 'working') = (ended_at IS NULL)),
         CHECK ((ended_at IS NULL) = (ended_offset IS NULL)),
         CHECK ((state = 'failed') = (failure IS NOT NULL)),
@@ -461,8 +473,9 @@ _VERSION_3 = (
     """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
         id, task, state, requested_by, requested_at, requested_offset,
         through, after, started_at, started_offset, ended_at, ended_offset,
-        provider, model, last_model, usage, function, failure,
-        failure_message, failure_until, failure_until_offset, day_start_hour
+        provider, model, last_model, usage, total, function, at_message,
+        at_part, failure, failure_message, failure_until,
+        failure_until_offset, day_start_hour, day_start_set_by
     ON runs WHEN OLD.state <> 'working'
     BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
     """CREATE TRIGGER runs_count_cleared BEFORE UPDATE OF count, counted_by
@@ -477,7 +490,9 @@ _VERSION_3 = (
         first_message INTEGER REFERENCES messages (id),
         last_message INTEGER REFERENCES messages (id),
         part INTEGER CHECK (part > 0),
+        cut_by INTEGER CHECK (cut_by > 0),
         answer TEXT NOT NULL CHECK (json_valid(answer)),
+        CHECK ((part IS NULL) = (cut_by IS NULL)),
         CHECK ((first_message IS NULL) = (last_message IS NULL)),
         CHECK (first_message <= last_message),
         CHECK (part IS NULL OR first_message IS NOT NULL
@@ -488,17 +503,19 @@ _VERSION_3 = (
     """CREATE TABLE set_aside (
         message INTEGER NOT NULL REFERENCES messages (id),
         part INTEGER CHECK (part > 0),
+        cut_by INTEGER CHECK (cut_by > 0),
         run INTEGER NOT NULL REFERENCES runs (id),
         tries INTEGER NOT NULL CHECK (tries > 0),
         provider TEXT NOT NULL CHECK (provider <> ''),
-        model TEXT CHECK (model <> '')
+        model TEXT CHECK (model <> ''),
+        CHECK ((part IS NULL) = (cut_by IS NULL))
     ) STRICT""",
     """CREATE UNIQUE INDEX set_aside_once
     ON set_aside (message, ifnull(part, 0))""",
     f"""CREATE TABLE day_start (
         one INTEGER PRIMARY KEY CHECK (one = 1),
         hour {_HOUR.format('hour')},
-        set_by TEXT NOT NULL CHECK (set_by IN ('default', 'file', 'variable'))
+        set_by {_SET_BY.format('set_by')}
     ) STRICT""",
     *_unchanged("day_start", "the hour kept"),
     f"""CREATE TABLE episodes (

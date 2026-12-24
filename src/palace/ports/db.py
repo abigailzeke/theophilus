@@ -16,7 +16,9 @@ from collections.abc import (
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol
+
+from palace.ports.provider import Usage
 
 # Why the database could not be read or written, each in one word that a
 # host can act on.
@@ -197,17 +199,38 @@ class Mentioned:
 
 
 @dataclass(frozen=True)
+class DayStart:
+    """The hour a day starts, and what gave it: default, file or
+    variable."""
+
+    hour: int
+    set_by: str
+
+
+@dataclass(frozen=True)
+class At:
+    """A step of a run, by where it is: the function; the first of the
+    messages it is given, None for one that is given none; and of a message
+    that is read in parts the number of the part, from 1."""
+
+    function: str
+    message: int | None = None
+    part: int | None = None
+
+
+@dataclass(frozen=True)
 class NewRun:
     """A run as it starts. task is its ID to the host, 32 hexadecimal digits.
     requested_by is user, share, clock or full, and requested the time of the
     request. It takes in the messages up to through, and none up to after,
-    where that is given. count is how often the step that it takes up has
-    ended the service or failed by a fault of the service's own, which a run
-    that finishes a failed one has from that one, and release the one of the
-    service that counted it. provider and model are what it is to call, the
-    first by the name that the settings have it by, and the second None for
-    the provider's own. day_start_hour is the hour a day starts as the
-    run does. Every time is an aware one, as Making has it."""
+    where that is given. at is the step that it takes up, and count how often
+    that step has ended the service or failed by a fault of the service's
+    own: both are those of the failed run that it finishes, and None and 0
+    for any other. release is the one of the service that counted it.
+    provider and model are what it is to call, the first by the name that the
+    settings have it by, and the second None for the provider's own.
+    day_start is the hour a day starts as the run does. Every time is an
+    aware one, as Making has it."""
 
     task: str
     requested_by: str
@@ -217,18 +240,90 @@ class NewRun:
     started: datetime
     provider: str
     model: str | None
+    at: At | None
     count: int
     release: str
-    day_start_hour: int
+    day_start: DayStart
 
 
 @dataclass(frozen=True)
-class DayStart:
-    """The hour a day starts, and what gave it: default, file or
-    variable."""
+class RunFailure:
+    """Why a run failed: the kind, in one word; the sentence that says it;
+    and when a limit ends, where that was told."""
 
-    hour: int
-    set_by: str
+    kind: str
+    message: str
+    until: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Run(NewRun):
+    """A run as it stands. state is working, completed or failed. begins_after
+    is the last message that it need not take in: the last one that the last
+    completed run before it took in, or where none has completed the one that
+    after names, or 0. done is how many calls it has stored, and total how
+    many it is known to need. set_aside counts the messages of its own that it
+    could not read. last_model and usage are what its last call that told of
+    each told."""
+
+    number: int
+    state: str
+    begins_after: int
+    done: int
+    total: int
+    set_aside: int
+    last_model: str | None
+    usage: Usage | None
+    ended: datetime | None
+    failure: RunFailure | None
+
+    @property
+    def messages(self) -> int:
+        """How many messages, up to through, no completed run had taken
+        in."""
+        return max(0, self.through - self.begins_after)
+
+
+@dataclass(frozen=True)
+class NewStep:
+    """What a run has stored of one step: the first and the last of the
+    messages it was given, and of a message that is read in parts the number
+    of the part, with cut_by, the most tokens of a part that the message was
+    cut by. answer is the model's, a JSON value, and None where the messages
+    could not be read and were set aside."""
+
+    function: str
+    first: int
+    last: int
+    part: int | None
+    cut_by: int | None
+    answer: Any
+
+
+class Covered(NamedTuple):
+    """The messages of a step that a run has stored, as NewStep has them, and
+    whether they were read, and not set aside."""
+
+    run: int
+    first: int
+    last: int
+    part: int | None
+    cut_by: int | None
+    read: bool
+
+
+@dataclass(frozen=True)
+class Aside:
+    """A message that could not be read, or the part of it, as NewStep has
+    one; how often it was tried; and the provider and the model of the last
+    time, as a run has them."""
+
+    message: int
+    part: int | None
+    cut_by: int | None
+    tries: int
+    provider: str
+    model: str | None
 
 
 @dataclass(frozen=True)
@@ -274,8 +369,8 @@ class Unit(Protocol):
     """One transaction."""
 
     def add_message(self, message: NewMessage) -> int:
-        """Append a message to the log, and return its number, which is
-        above every other's. No message holds its key."""
+        """Append a message to the log, and return its number, which is one
+        above the last, and 1 for the first. No message holds its key."""
         ...
 
     def message_of_key(self, key: str) -> Message | None:
@@ -288,6 +383,11 @@ class Unit(Protocol):
 
     def newest_message(self) -> int:
         """The number of the newest message, or 0 for an empty log."""
+        ...
+
+    def messages(self, after: int, through: int, most: int) -> list[Message]:
+        """The messages that follow the one of the number after, up to the
+        one of the number through, and at most `most` of them."""
         ...
 
     def search_messages(self, words: Sequence[str], *, newest: int,
@@ -402,6 +502,79 @@ class Unit(Protocol):
 
     def run_is_working(self) -> bool:
         """Whether a run is working, one that a stop cut off among them."""
+        ...
+
+    def last_run(self) -> Run | None:
+        """The run that was added last, which is the one that works, where
+        one does."""
+        ...
+
+    def run(self, task: str) -> Run | None:
+        """The run of this ID to the host."""
+        ...
+
+    def consolidated(self) -> int | None:
+        """The last message that a completed run took in, or None while no run
+        has completed."""
+        ...
+
+    def choose(self, run: int, provider: str, model: str | None) -> None:
+        """Have a run that is working call this provider and this model from
+        then on, each as NewRun has it."""
+        ...
+
+    def begin_step(self, run: int, at: At | None, count: int, release: str,
+                   total: int) -> None:
+        """Have a run that is working be at this step, which is counted so
+        often, by this release, with so many calls in all known to be
+        needed. at is None before its first."""
+        ...
+
+    def clear_count(self, run: int, release: str) -> None:
+        """Count nothing any more of the step that a run is at, or failed at.
+        It is this release that does so."""
+        ...
+
+    def tell_call(self, run: int, model: str | None,
+                  usage: Usage | None) -> None:
+        """Keep what a call of a run told, each but where it is None."""
+        ...
+
+    def add_step(self, run: int, step: NewStep) -> None:
+        """Add what a run has stored of a step, which is done from then on,
+        and counted no more."""
+        ...
+
+    def covered(self, run: int, function: str) -> list[Covered]:
+        """The messages of each step of this function that the run has
+        stored, and the failed runs that it finishes, in their order."""
+        ...
+
+    def put_aside(self, run: int, aside: Aside) -> None:
+        """Set a message aside, or a part of one, that this run could not
+        read, in the place of what is said of it already."""
+        ...
+
+    def tried_again(self, aside: Aside) -> None:
+        """Say of a message that is set aside, or of the part of one, how
+        often it was tried by now, and with what."""
+        ...
+
+    def take_back(self, message: int, part: int | None) -> None:
+        """Say no more that a message is set aside, or a part of one, where
+        it is."""
+        ...
+
+    def left_aside(self) -> list[Aside]:
+        """What the runs that have completed set aside and none has read
+        since, in the order of the log."""
+        ...
+
+    def end_run(self, run: int, ended: datetime, failure: RunFailure | None,
+                count: int) -> None:
+        """End a run that is working, as one that has completed or for this
+        failure. count is that of the step it failed at, and 0 for one that
+        has completed."""
         ...
 
     def day_start(self) -> DayStart | None:

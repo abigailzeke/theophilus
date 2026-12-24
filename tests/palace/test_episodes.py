@@ -370,9 +370,11 @@ def test_a_run_is_added_as_it_starts(connection, database):
         "started_at": "2026-12-07T12:00:00.000Z", "started_offset": 480,
         "ended_at": None, "ended_offset": None, "provider": "claude_code",
         "model": "a-model", "last_model": None, "usage": None,
-        "function": None, "count": 0, "counted_by": "0.5.0", "failure": None,
+        "total": 0, "function": None, "at_message": None, "at_part": None,
+        "count": 0, "counted_by": "0.5.0", "failure": None,
         "failure_message": None, "failure_until": None,
-        "failure_until_offset": None, "day_start_hour": 4}
+        "failure_until_offset": None, "day_start_hour": 4,
+        "day_start_set_by": "default"}
 
 
 def test_one_run_works_at_a_time(connection, database):
@@ -461,6 +463,11 @@ def test_a_failure_has_one_of_seven_kinds_and_its_sentence(connection, kind):
     {"last_model": "''"}, {"usage": "'none'"}, {"usage": "'[]'"},
     {"function": "''"}, {"count": -1}, {"count": "NULL"},
     {"counted_by": "''"}, {"day_start_hour": 24}, {"day_start_hour": -1},
+    {"day_start_set_by": "'user'"}, {"day_start_set_by": "NULL"},
+    {"total": -1}, {"total": "NULL"}, {"at_message": 1},
+    {"function": "'extract'", "at_message": 9},
+    {"function": "'extract'", "at_part": 1},
+    {"function": "'extract'", "at_message": 1, "at_part": 0},
     # One that works has not ended, and one that has says when.
     {"ended_at": AT, "ended_offset": 480}, {"state": "'completed'"},
     {"state": "'completed'", "ended_at": AT},
@@ -481,12 +488,16 @@ def test_a_step_is_kept_as_it_was_stored(connection):
     good = {"run": 1, "function": "'extract'", "first_message": 1,
             "last_message": 3, "answer": "'{}'"}
     _row(connection, "steps", **good)
-    _row(connection, "steps", **{**good, "last_message": 1, "part": 2})
+    _row(connection, "steps", **{**good, "last_message": 1, "part": 2,
+                                 "cut_by": 1880})
     for changed in ({"run": 9}, {"function": "''"}, {"first_message": 9},
                     {"last_message": "NULL"}, {"first_message": 4},
                     {"last_message": 2, "first_message": 3},
-                    {"answer": "'none'"}, {"answer": "NULL"}, {"part": 1},
-                    {"part": 0, "last_message": 1}):
+                    {"answer": "'none'"}, {"answer": "NULL"},
+                    {"part": 1, "cut_by": 1880}, {"cut_by": 1880},
+                    {"part": 1, "last_message": 1},
+                    {"part": 1, "cut_by": 0, "last_message": 1},
+                    {"part": 0, "cut_by": 1880, "last_message": 1}):
         with pytest.raises(driver.Error, match="CHECK|NOT NULL|FOREIGN"):
             _row(connection, "steps", **{**good, **changed})
     with pytest.raises(driver.Error, match="a step is never changed"):
@@ -499,13 +510,18 @@ def test_a_step_is_kept_as_it_was_stored(connection):
 def test_a_message_is_set_aside_once_and_so_is_each_part_of_one(connection):
     """And is tried again, and taken out once it was read. The model is none
     where the provider's own was meant."""
-    good = {"message": 1, "part": "NULL", "run": 1, "tries": 1,
+    good = {"message": 1, "part": "NULL", "cut_by": "NULL", "run": 1,
+            "tries": 1,
             "provider": "'claude_code'", "model": "'a-model'"}
     for part in ("NULL", 1, 2):
-        _row(connection, "set_aside", **{**good, "part": part})
+        given = {**good, "part": part, "cut_by": "NULL" if part == "NULL"
+                 else 1880}
+        _row(connection, "set_aside", **given)
         with pytest.raises(driver.Error, match="UNIQUE"):
-            _row(connection, "set_aside", **{**good, "part": part})
-    for changed in ({"message": 9}, {"part": 0}, {"run": 9}, {"tries": 0},
+            _row(connection, "set_aside", **given)
+    for changed in ({"message": 9}, {"part": 0, "cut_by": 1880}, {"run": 9},
+                    {"tries": 0}, {"part": 1}, {"cut_by": 1880},
+                    {"part": 1, "cut_by": 0},
                     {"provider": "''"}, {"model": "''"}):
         with pytest.raises(driver.Error, match="CHECK|NOT NULL|FOREIGN"):
             _row(connection, "set_aside", **{**good, "message": 2,

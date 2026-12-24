@@ -230,9 +230,10 @@ def added(text):
     return [{"find": "", "replace": text}]
 
 
-def record(memory, *texts, **shared):
-    """Record each text as a message, and return their IDs."""
-    return [memory.record_message(**said(f"{text[:150]}#{place}", text,
+def record(memory, *texts, key=None, **shared):
+    """Record each text as a message, and return their IDs. key is the host's
+    own ID of one, which is made of its text where none is given."""
+    return [memory.record_message(**said(key or f"{text[:150]}#{place}", text,
                                          **shared))["message_id"]
             for place, text in enumerate(texts)]
 
@@ -241,7 +242,7 @@ def record(memory, *texts, **shared):
 MADE = datetime.fromisoformat("2026-12-07T20:00:00.000+08:00")
 MAKING = Making(MADE, "extract", None)
 RUN = NewRun("0" * 32, "user", MADE, 1, None, MADE, "claude_code", "a-model",
-             0, "0.5.0", 4)
+             None, 0, "0.5.0", DayStart(4, "default"))
 
 
 def person(database, name, *others, line="Someone."):

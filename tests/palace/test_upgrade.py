@@ -309,7 +309,10 @@ VERSION_3 = (
         last_model TEXT CHECK (last_model <> ''),
         usage TEXT CHECK (
             json_valid(usage) AND json_type(usage) = 'object'),
+        total INTEGER NOT NULL DEFAULT 0 CHECK (total >= 0),
         function TEXT CHECK (function <> ''),
+        at_message INTEGER REFERENCES messages (id),
+        at_part INTEGER CHECK (at_part > 0),
         count INTEGER NOT NULL CHECK (count >= 0),
         counted_by TEXT NOT NULL CHECK (counted_by <> ''),
         failure TEXT CHECK (failure IN (
@@ -323,6 +326,9 @@ VERSION_3 = (
             failure_until_offset BETWEEN -1439 AND 1439),
         day_start_hour INTEGER NOT NULL CHECK (
             day_start_hour BETWEEN 0 AND 23),
+        day_start_set_by TEXT NOT NULL CHECK (day_start_set_by IN ('default', 'file', 'variable')),
+        CHECK (at_message IS NULL OR function IS NOT NULL),
+        CHECK (at_part IS NULL OR at_message IS NOT NULL),
         CHECK ((state = 'working') = (ended_at IS NULL)),
         CHECK ((ended_at IS NULL) = (ended_offset IS NULL)),
         CHECK ((state = 'failed') = (failure IS NOT NULL)),
@@ -337,8 +343,9 @@ VERSION_3 = (
     """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
         id, task, state, requested_by, requested_at, requested_offset,
         through, after, started_at, started_offset, ended_at, ended_offset,
-        provider, model, last_model, usage, function, failure,
-        failure_message, failure_until, failure_until_offset, day_start_hour
+        provider, model, last_model, usage, total, function, at_message,
+        at_part, failure, failure_message, failure_until,
+        failure_until_offset, day_start_hour, day_start_set_by
     ON runs WHEN OLD.state <> 'working'
     BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
     """CREATE TRIGGER runs_count_cleared BEFORE UPDATE OF count, counted_by
@@ -353,7 +360,9 @@ VERSION_3 = (
         first_message INTEGER REFERENCES messages (id),
         last_message INTEGER REFERENCES messages (id),
         part INTEGER CHECK (part > 0),
+        cut_by INTEGER CHECK (cut_by > 0),
         answer TEXT NOT NULL CHECK (json_valid(answer)),
+        CHECK ((part IS NULL) = (cut_by IS NULL)),
         CHECK ((first_message IS NULL) = (last_message IS NULL)),
         CHECK (first_message <= last_message),
         CHECK (part IS NULL OR first_message IS NOT NULL
@@ -369,10 +378,12 @@ VERSION_3 = (
     """CREATE TABLE set_aside (
         message INTEGER NOT NULL REFERENCES messages (id),
         part INTEGER CHECK (part > 0),
+        cut_by INTEGER CHECK (cut_by > 0),
         run INTEGER NOT NULL REFERENCES runs (id),
         tries INTEGER NOT NULL CHECK (tries > 0),
         provider TEXT NOT NULL CHECK (provider <> ''),
-        model TEXT CHECK (model <> '')
+        model TEXT CHECK (model <> ''),
+        CHECK ((part IS NULL) = (cut_by IS NULL))
     ) STRICT""",
     """CREATE UNIQUE INDEX set_aside_once
     ON set_aside (message, ifnull(part, 0))""",

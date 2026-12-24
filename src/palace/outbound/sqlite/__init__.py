@@ -32,7 +32,10 @@ from palace.ports.db import (
     OPENING,
     OTHER_VERSION,
     STOPPING,
+    Aside,
+    At,
     Attachment,
+    Covered,
     Database,
     DayStart,
     Edit,
@@ -48,14 +51,18 @@ from palace.ports.db import (
     NewMessage,
     NewMoment,
     NewRun,
+    NewStep,
     OutOfTime,
     Person,
     Place,
     Profile,
+    Run,
+    RunFailure,
     StorageUnavailable,
     Unit,
 )
 from palace.ports.names import alike, in_turn
+from palace.ports.provider import Usage
 from palace.whole_file import replaced_whole
 
 _OPENING = (OPENING, "it is still being opened")
@@ -70,6 +77,27 @@ _CURRENT_MOMENT = "what, note, time, utc_offset, last_message, id, version"
 
 _ENTITY = ("id, role, version, name, other_names, line, facts, state, "
            "essence")
+
+# A run, with what is worked out of the others and of its steps, by the names
+# that each has in _run. The messages that it could not read are those of its
+# own alone, and not those that a run before it had set aside.
+_BEGINS_AFTER = ("coalesce((SELECT max(through) FROM runs AS other WHERE "
+                 "other.state = 'completed' AND other.id < runs.id), runs.after, 0)")
+_OF_A_RUN = {
+    **{name: name for name in (
+        "id", "task", "state", "requested_by", "requested_at",
+        "requested_offset", "through", "after", "started_at",
+        "started_offset", "ended_at", "ended_offset", "provider", "model",
+        "last_model", "usage", "total", "function", "at_message", "at_part",
+        "count", "counted_by", "failure", "failure_message",
+        "day_start_hour", "day_start_set_by")},
+    "until_at": "failure_until", "until_offset": "failure_until_offset",
+    "begins_after": _BEGINS_AFTER,
+    "done": "(SELECT count(*) FROM steps WHERE run = runs.id)",
+    "set_aside": f"(SELECT count(DISTINCT first_message) FROM steps WHERE "
+                 f"run = runs.id AND first_message > {_BEGINS_AFTER} "
+                 f"AND substr(answer, 1, 4) = 'null')"}
+_RUN = f"SELECT {', '.join(_OF_A_RUN.values())} FROM runs"
 
 # What a record's own clock showed, in the form _local gives.
 _LOCAL = "strftime('%Y-%m-%dT%H:%M:%f', time, utc_offset || ' minutes')"
@@ -256,6 +284,11 @@ class SqliteUnit(Unit):
         return self._execute(
             "SELECT coalesce(max(id), 0) FROM messages").fetchone()[0]
 
+    def messages(self, after: int, through: int, most: int) -> list[Message]:
+        return [_read(row) for row in self._execute(
+            f"SELECT {_COLUMNS} FROM messages WHERE id > ? AND id <= ? "
+            f"ORDER BY id LIMIT ?", (after, through, most))]
+
     def search_messages(self, words: Sequence[str], *, newest: int,
                         skip: int, most: int,
                         since: datetime | None = None,
@@ -400,17 +433,111 @@ class SqliteUnit(Unit):
         return self._execute(
             "INSERT INTO runs (task, state, requested_by, requested_at, "
             "requested_offset, through, after, started_at, started_offset, "
-            "provider, model, count, counted_by, day_start_hour) "
-            "VALUES (?, 'working', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-            "RETURNING id",
+            "provider, model, function, at_message, at_part, count, "
+            "counted_by, day_start_hour, day_start_set_by) "
+            "VALUES (?, 'working', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+            "?, ?) RETURNING id",
             (run.task, run.requested_by, *_columns(run.requested),
              run.through, run.after, *_columns(run.started), run.provider,
-             run.model, run.count, run.release, run.day_start_hour)
-        ).fetchall()[0][0]
+             run.model, *_at(run.at), run.count, run.release,
+             run.day_start.hour, run.day_start.set_by)).fetchall()[0][0]
 
     def run_is_working(self) -> bool:
         return bool(self._execute("SELECT count(*) FROM runs WHERE state = "
                                   "'working'").fetchone()[0])
+
+    def last_run(self) -> Run | None:
+        return self._run("id = (SELECT max(id) FROM runs)")
+
+    def run(self, task: str) -> Run | None:
+        return self._run("task = ?", task)
+
+    def consolidated(self) -> int | None:
+        return self._execute("SELECT max(through) FROM runs WHERE state = "
+                             "'completed'").fetchone()[0]
+
+    def choose(self, run: int, provider: str, model: str | None) -> None:
+        self._execute("UPDATE runs SET provider = ?, model = ? WHERE id = ?",
+                      (provider, model, run))
+
+    def begin_step(self, run: int, at: At | None, count: int, release: str,
+                   total: int) -> None:
+        self._execute(
+            "UPDATE runs SET function = ?, at_message = ?, at_part = ?, "
+            "count = ?, counted_by = ?, total = ? WHERE id = ?",
+            (*_at(at), count, release, total, run))
+
+    def clear_count(self, run: int, release: str) -> None:
+        self._execute("UPDATE runs SET count = 0, counted_by = ? "
+                      "WHERE id = ?", (release, run))
+
+    def tell_call(self, run: int, model: str | None,
+                  usage: Usage | None) -> None:
+        self._execute(
+            "UPDATE runs SET last_model = coalesce(?, last_model), "
+            "usage = coalesce(?, usage) WHERE id = ?",
+            (model, None if usage is None else _json({
+                **asdict(usage), "resets_at": usage.resets_at.isoformat()}),
+             run))
+
+    def add_step(self, run: int, step: NewStep) -> None:
+        self._execute(
+            "INSERT INTO steps (run, function, first_message, last_message, "
+            "part, cut_by, answer) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (run, step.function, step.first, step.last, step.part,
+             step.cut_by, _json(step.answer)))
+        self._execute("UPDATE runs SET count = 0 WHERE id = ?", (run,))
+
+    def covered(self, run: int, function: str) -> list[Covered]:
+        return [Covered(*held, read != "null") for *held, read in
+                self._execute(
+                    "SELECT run, first_message, last_message, part, cut_by, "
+                    "substr(answer, 1, 4) FROM steps "
+                    "WHERE run <= :run AND run > (SELECT coalesce(max(id), 0) "
+                    "FROM runs WHERE state = 'completed' AND id < :run) "
+                    "AND function = :function ORDER BY id",
+                    {"run": run, "function": function})]
+
+    def put_aside(self, run: int, aside: Aside) -> None:
+        self.take_back(aside.message, aside.part)
+        self._execute(
+            "INSERT INTO set_aside (message, part, cut_by, run, tries, "
+            "provider, model) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (aside.message, aside.part, aside.cut_by, run, aside.tries,
+             aside.provider, aside.model))
+
+    def tried_again(self, aside: Aside) -> None:
+        self._execute(
+            "UPDATE set_aside SET tries = ?, provider = ?, model = ? "
+            "WHERE message = ? AND part IS ?",
+            (aside.tries, aside.provider, aside.model, aside.message,
+             aside.part))
+
+    def take_back(self, message: int, part: int | None) -> None:
+        self._execute("DELETE FROM set_aside WHERE message = ? AND part IS ?",
+                      (message, part))
+
+    def left_aside(self) -> list[Aside]:
+        return [Aside(*row) for row in self._execute(
+            "SELECT message, part, cut_by, tries, set_aside.provider, "
+            "set_aside.model FROM set_aside JOIN runs ON runs.id = run "
+            "WHERE state = 'completed' ORDER BY message, part")]
+
+    def end_run(self, run: int, ended: datetime, failure: RunFailure | None,
+                count: int) -> None:
+        until = (None, None) if failure is None or failure.until is None \
+            else _columns(failure.until)
+        if failure is None:
+            # It is at no step any more.
+            self._execute("UPDATE runs SET function = NULL, at_message = "
+                          "NULL, at_part = NULL WHERE id = ?", (run,))
+        self._execute(
+            "UPDATE runs SET state = ?, ended_at = ?, ended_offset = ?, "
+            "failure = ?, failure_message = ?, failure_until = ?, "
+            "failure_until_offset = ?, count = ? WHERE id = ?",
+            ("failed" if failure else "completed", *_columns(ended),
+             failure and failure.kind, failure and failure.message, *until,
+             count, run))
 
     def day_start(self) -> DayStart | None:
         row = self._execute("SELECT hour, set_by FROM day_start").fetchone()
@@ -541,6 +668,10 @@ class SqliteUnit(Unit):
                 for what, note, time, offset, last, number, version
                 in self._execute(statement, values)]
 
+    def _run(self, where: str, *values: str) -> Run | None:
+        row = self._execute(f"{_RUN} WHERE {where}", values).fetchone()
+        return None if row is None else _run(row)
+
     def _message(self, where: str, value: str | int) -> Message | None:
         row = self._execute(f"SELECT {_COLUMNS} FROM messages WHERE {where}",
                             (value,)).fetchone()
@@ -552,6 +683,40 @@ def _read(row: tuple) -> Message:
     number, key, time, offset, sender, name, text, attachments = row
     return Message(key, _time(time, offset), sender, name, text, tuple(
         Attachment(**each) for each in json.loads(attachments)), number)
+
+
+def _run(row: Sequence[Any]) -> Run:
+    """A run from its row, by the columns of _RUN."""
+    held = dict(zip(_OF_A_RUN, row, strict=True))
+
+    def time(name: str) -> datetime | None:
+        at, offset = held[f"{name}_at"], held[f"{name}_offset"]
+        return None if at is None else _time(at, offset)
+
+    usage = held["usage"] and json.loads(held["usage"])
+    return Run(
+        task=held["task"], requested_by=held["requested_by"],
+        requested=time("requested"), through=held["through"],
+        after=held["after"], started=time("started"),
+        provider=held["provider"], model=held["model"],
+        at=None if held["function"] is None else At(
+            held["function"], held["at_message"], held["at_part"]),
+        count=held["count"], release=held["counted_by"],
+        day_start=DayStart(held["day_start_hour"], held["day_start_set_by"]),
+        number=held["id"], state=held["state"],
+        begins_after=held["begins_after"], done=held["done"],
+        total=held["total"], set_aside=held["set_aside"],
+        last_model=held["last_model"], usage=usage and Usage(**{
+            **usage, "resets_at": datetime.fromisoformat(
+                usage["resets_at"])}),
+        ended=time("ended"), failure=None if held["failure"] is None else
+        RunFailure(held["failure"], held["failure_message"], time("until")))
+
+
+def _at(at: At | None) -> tuple[str | None, int | None, int | None]:
+    """Where a run is as three columns hold it."""
+    return (None, None, None) if at is None else \
+        (at.function, at.message, at.part)
 
 
 def _entity(row: Sequence[Any]) -> Entity:
