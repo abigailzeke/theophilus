@@ -19,7 +19,8 @@
 // line is drawn; and so it falls where the page is drawn beneath a phone's
 // status area, from the screen's own edge, behind the clock, which holds 4.5
 // to 1 over whatever passes beneath it, while no word and no control of the
-// top stands in that area, over any view. Over a view all black and all white
+// top stands in that area, over any view; and a picture opened over the App,
+// fitted or zoomed, never reaches that area, nor does a control over it. Over a view all black and all white
 // each word of the top holds 4.5 to 1, and each mark and the circle of the
 // agent's initial 3 to 1. The words and marks hold it too, taken off, against
 // the least favourable pixel of their boxes while his text, her tile, and a
@@ -80,6 +81,7 @@ const CONVERSATION = 'main[data-testid=conversation-view]'
 const LOG = '[data-testid=log-screen]'
 const SETTINGS = '[data-testid=settings-page]'
 const TOP = '[data-testid=top]'
+const VIEWER = '[data-testid=picture-viewer]'
 // Past the kit's transitions, the longest of which is the theme's base.
 const SETTLED = 350
 
@@ -90,6 +92,9 @@ const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-under-the-top-'))
 const pictures = await mkdtemp(path.join(tmpdir(), 'theophilus-under-the-top-pictures-'))
 const PICTURE = { light: path.join(pictures, 'black.png'), dark: path.join(pictures, 'white.png') }
 const SIDES = [768, 576]
+// One in the proportions of the phone's screen, which it fills opened.
+const WHOLE = { light: path.join(pictures, 'whole-black.png'), dark: path.join(pictures, 'whole-white.png') }
+const WHOLE_SIDES = [PHONE.width, PHONE.height]
 // A document, which the Files view lists and the reader draws.
 const DOCUMENT = path.join(pictures, 'plan.md')
 await writeFile(DOCUMENT, '# The plan\n\nThe first train leaves at 8:15.\n')
@@ -102,7 +107,10 @@ const browser = await puppeteer.launch({
     '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions'],
 })
 
-for (const [theme, colour] of [['light', 'black'], ['dark', 'white']]) await writeFile(PICTURE[theme], await pictureOf(browser, colour, ...SIDES))
+for (const [theme, colour] of [['light', 'black'], ['dark', 'white']]) {
+  await writeFile(PICTURE[theme], await pictureOf(browser, colour, ...SIDES))
+  await writeFile(WHOLE[theme], await pictureOf(browser, colour, ...WHOLE_SIDES))
+}
 
 const results = []
 function record(name, ok, detail) {
@@ -463,17 +471,26 @@ async function bannerShown(page) {
 const STATUS_AREA = 62
 const CLOCK = { y: 25, height: 15 }
 const CLOCK_INK = { light: { colour: 'black', ink: [0, 0, 0, 1] }, dark: { colour: 'white', ink: [255, 255, 255, 1] } }
-// The words, the controls, the glasses and the band of an alert that the top
-// holds, how many they are, and those that begin above the area's foot.
-const heldInTheTop = (page) =>
-  page.$eval(TOP, (top, foot) => {
-    const parts = [...top.querySelectorAll('button, a, [data-slot=glass], [data-slot=alert]'), ...window.e2e.texts(top)]
+// The least contrast of the clock and the signs, in `ink`, on what is drawn
+// where they stand, across the page.
+async function clockRead(page, { width }, ink) {
+  const [clock] = await leastUnder(page, [{ ...CLOCK, x: 0, width, ink }])
+  return clock.ratio
+}
+// The words, the controls, the glasses and the band of an alert that `holder`
+// holds, the top or what is over it, how many they are, and those that begin
+// above the area's foot.
+const heldClear = (page, holder) =>
+  page.$eval(holder, (holder, foot) => {
+    const parts = [...holder.querySelectorAll('button, a, [data-slot=glass], [data-slot=alert]'), ...window.e2e.texts(holder)]
     const above = parts.filter((part) => part.getBoundingClientRect().top < foot).map((part) => part.id || part.dataset.testid || part.textContent.trim())
     return { parts: parts.length, above }
   }, STATUS_AREA)
 async function beneathTheStatusArea({ size, viewport, theme }) {
   const mode = `${size}, ${theme}`
-  const { page, stub, close } = await open({ viewport, theme }, { withEarlier: false })
+  const messages = conversation(20)
+  messages.at(-1).files = [fileObject('0123456789abcdef', 'whole.png', 'image/png', 1000, WHOLE_SIDES, 'sent')]
+  const { page, stub, close } = await open({ viewport, theme }, { messages, withEarlier: false, picture: WHOLE[theme] })
   stub.state.outputs = [{ path: 'plan.md', at: DOCUMENT, changed: Date.now() }]
   try {
     const session = await page.createCDPSession()
@@ -485,16 +502,16 @@ async function beneathTheStatusArea({ size, viewport, theme }) {
     record(`${mode}: where the page is drawn beneath the phone's status area, the top's ground is whole at the screen's own edge, and falls evenly from there to nothing at the top's foot`,
       furthest.off <= 0.02, JSON.stringify({ rows: alpha.length, ...furthest }))
     const { colour, ink } = CLOCK_INK[theme]
-    const [clock] = await overColour(page, CONVERSATION, colour, () => leastUnder(page, [{ ...CLOCK, x: 0, width: viewport.width, ink }]))
-    console.log(`  ${mode}: the phone's clock and signs, ${colour}, ${clock.ratio.toFixed(2)} to 1 at the least over a view all ${colour}`)
-    record(`${mode}: with the page beneath the phone's status area, the clock and the signs that the phone draws there, in ${colour}, hold 4.5 to 1 over the least favourable that can pass beneath them, a view all ${colour}`, clock.ratio >= 4.5, `${clock.ratio.toFixed(2)} to 1`)
+    const clock = await overColour(page, CONVERSATION, colour, () => clockRead(page, viewport, ink))
+    console.log(`  ${mode}: the phone's clock and signs, ${colour}, ${clock.toFixed(2)} to 1 at the least over a view all ${colour}`)
+    record(`${mode}: with the page beneath the phone's status area, the clock and the signs that the phone draws there, in ${colour}, hold 4.5 to 1 over the least favourable that can pass beneath them, a view all ${colour}`, clock >= 4.5, `${clock.toFixed(2)} to 1`)
 
     // Every view, by way of one another, and last the conversation with the
     // banner under its row.
     const held = {}
     const read = async (view) => {
       await sleep(SETTLED)
-      held[view] = await heldInTheTop(page)
+      held[view] = await heldClear(page, TOP)
     }
     await read('the conversation')
     await page.click('#open-files')
@@ -522,6 +539,22 @@ async function beneathTheStatusArea({ size, viewport, theme }) {
     await answered()
     record(`${mode}: with the page beneath the phone's status area, no word, control, glass or band of the top's own stands in that area, over every view and with the banner`,
       Object.values(held).every(({ parts, above }) => parts >= 3 && above.length === 0), JSON.stringify(held))
+
+    // A picture opened, which fills the room it has, and then zoomed by a
+    // trackpad's pinch until it is larger than that on every side.
+    await page.click('[data-testid=file-picture]')
+    await page.waitForFunction((viewer) => document.querySelector(viewer).open && document.querySelector('[data-testid=viewer-picture]').complete, {}, VIEWER)
+    await sleep(SETTLED)
+    const opened = { fitted: await clockRead(page, viewport, ink), ...(await heldClear(page, VIEWER)) }
+    await page.$eval('[data-testid=viewer-frame]', (frame) => {
+      const { left, top, width, height } = frame.getBoundingClientRect()
+      frame.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, clientX: left + width / 2, clientY: top + height / 2, bubbles: true, cancelable: true }))
+    })
+    await sleep(SETTLED)
+    opened.zoomed = await clockRead(page, viewport, ink)
+    opened.reach = await page.$eval('[data-testid=viewer-picture]', (picture) => Math.round(picture.getBoundingClientRect().top))
+    record(`${mode}: with the page beneath the phone's status area, a picture opened, all ${colour} and as tall as the screen, leaves that area to the clock and the signs, which hold 4.5 to 1, fitted and zoomed past it, and no control over the picture stands there`,
+      opened.fitted >= 4.5 && opened.zoomed >= 4.5 && opened.reach < 0 && opened.parts >= 2 && opened.above.length === 0, JSON.stringify(opened))
   } catch (error) {
     record(`${mode}: beneath the phone's status area, the walk`, false, error.message.split('\n')[0])
   } finally {

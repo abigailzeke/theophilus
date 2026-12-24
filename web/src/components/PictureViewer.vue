@@ -12,14 +12,16 @@
 // read as the tap begins, or in a new tab; where its bytes could not be
 // read, a band at the foot says so.
 //
-// The picture is fitted to the screen on the page's own ground, and
-// zooms, as lib/zoom.ts reckons it: by a pinch, two fingers apart or
-// together about where they are; by a double tap, to two and a half times
-// about the tap and back; and by a pinch on a trackpad, which a browser
-// gives as a wheel with Control held. Zoomed, a drag moves it. The
-// browser's own pinch and scroll are kept off it. A double tap's zoom is
-// drawn over the theme's base time, at once under reduced motion; a
-// pinch's and a drag's follow the fingers.
+// The picture is fitted to the screen on the page's own ground, below a
+// phone's status area, which it never enters, so that the clock can be read
+// whatever the picture and however large it is zoomed. It zooms, as
+// lib/zoom.ts reckons it: by a pinch, two fingers apart or together about
+// where they are; by a double tap, to two and a half times about the tap
+// and back; and by a pinch on a trackpad, which a browser gives as a wheel
+// with Control held. Zoomed, a drag moves it. The browser's own pinch and
+// scroll are kept off it. A double tap's zoom is drawn over the theme's
+// base time, at once under reduced motion; a pinch's and a drag's follow
+// the fingers.
 import { CircleAlertIcon, XIcon } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -34,8 +36,9 @@ const props = defineProps<{ file: AttachedFile | null }>()
 const emit = defineEmits<{ close: [] }>()
 
 // The browser's modal dialog sits in the middle of the window by its own
-// styles: here it is the whole window.
-const PLACE = 'm-0 size-full max-h-none max-w-none overflow-hidden bg-background p-0 text-foreground outline-none backdrop:bg-background'
+// styles: here it is the whole window, and the picture's frame all of it
+// below a phone's status area.
+const PLACE = 'm-0 size-full max-h-none max-w-none overflow-hidden bg-background p-0 pt-[env(safe-area-inset-top)] text-foreground outline-none backdrop:bg-background'
 // A tap: at most this long and this far, and a double tap two of them at
 // most this far apart in time and place.
 const TAP_MS = 300
