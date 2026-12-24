@@ -3,10 +3,11 @@
 // file turns it on, every tile is drawn the moment it is sure, the reply's
 // time stands under it at its end, and no wait is ever begun. With it on,
 // each tile after the first waits behind the dots, and the reply's time
-// with them; and never anything but words, nor a reply that is read back,
-// told to another device, or that comes while the App is hidden or motion
-// is reduced; and what is held is drawn at once, before hers, as she sends
-// another, from this device or from another.
+// with them, whether or not reduced motion is asked for, since a wait
+// moves nothing; and never anything but words, nor a reply that is read
+// back, told to another device, or that comes while the App is hidden; and
+// what is held is drawn at once, before hers, as she sends another, from
+// this device or from another.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -194,6 +195,22 @@ describe('with the feature on', () => {
     expect([his().tiles.length, said()]).toEqual([3, ['']])
   })
 
+  it('has each tile wait as long while reduced motion is asked for', async () => {
+    media(REDUCED)
+    await conversation(ON)
+    const turn = await ask()
+    await turn.end(reply(WHOLE))
+    const waiting = { dots: 1, timed: false, busy: 'true' }
+    await pass(2029)
+    expect(his()).toEqual({ tiles: [FIRST], ...waiting })
+    await pass(1)
+    expect(his()).toEqual({ tiles: [FIRST, SECOND], ...waiting })
+    await pass(1504)
+    expect(his()).toEqual({ tiles: [FIRST, SECOND], ...waiting })
+    await pass(1)
+    expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
+  })
+
   it('goes on where it was when the conversation is read again', async () => {
     const fake = await conversation(ON)
     const turn = await ask()
@@ -272,16 +289,19 @@ describe('what is held, with the feature on', () => {
     expect(his().tiles).toEqual([FIRST, SECOND])
   })
 
-  it('is drawn at once as reduced motion is turned on', async () => {
+  it('is held on as reduced motion is turned on', async () => {
     const change = media(() => false)
     await conversation(ON)
     const turn = await ask()
     await turn.end(reply(WHOLE))
-    expect(his()).toMatchObject({ tiles: [FIRST], dots: 1 })
+    await pass(1000)
     change(REDUCED)
-    await drawnNow()
+    await pass(1029)
+    expect(his()).toMatchObject({ tiles: [FIRST], dots: 1 })
+    await pass(1)
+    expect(his()).toMatchObject({ tiles: [FIRST, SECOND], dots: 1 })
+    await pass(1505)
     expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
-    expect(vi.getTimerCount()).toBe(0)
   })
 })
 
@@ -330,14 +350,6 @@ describe('never paced, with the feature on', () => {
     await tell(away, `${FIRST}\n\n`)
     await hide('visible')
     await away.end(reply(WHOLE))
-    expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
-  })
-
-  it('a reply while reduced motion is asked for', async () => {
-    media(REDUCED)
-    await conversation(ON)
-    const turn = await ask()
-    await turn.end(reply(WHOLE))
     expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
   })
 
