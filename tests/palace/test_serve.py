@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -34,7 +35,9 @@ class Service:
         self.folder = folder
         self.port = _free_port()
         self.environ = {"PYTHONPATH": SOURCE, "PALACE_DIR": str(folder),
-                        "PALACE_PORT": str(self.port)}
+                        "PALACE_PORT": str(self.port),
+                        "PYTHONPYCACHEPREFIX": sys.pycache_prefix or
+                        str(folder.parent / "pycache")}
         self.process = None
 
     def _command(self, *arguments):
@@ -107,6 +110,19 @@ def service(tmp_path):
     service = Service(tmp_path / "palace")
     yield service
     service.end(signal.SIGKILL)
+
+
+def test_it_leaves_no_compiled_file_beside_its_source(service):
+    """Neither a service that a test starts nor any other command."""
+    def compiled():
+        return {path: path.stat().st_mtime_ns
+                for path in Path(SOURCE, "palace").rglob("*.pyc")}
+
+    before = compiled()
+    assert service.run("check").returncode == 1
+    service.start()
+    assert service.end() == (0, "")
+    assert compiled() == before
 
 
 def test_a_message_is_recorded_found_and_read(service):
