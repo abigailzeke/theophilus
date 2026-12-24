@@ -10,7 +10,10 @@ import http.client
 import json
 import os
 import shutil
+import signal
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 from datetime import timedelta
@@ -19,13 +22,14 @@ from urllib.parse import quote
 import pytest
 from sqlcipher3 import dbapi2 as sqlcipher
 
+import theophilus.adapters.outbound.mind_palace as mind_palace
 import theophilus.adapters.outbound.sqlite_conversation as adapter
 import theophilus.composition as composition
 from clocks import palace_of, running_from
 from conversation_support import AT, NAMES, WORDS, converse
 from files_support import MARKDOWN
 from log_support import eventually
-from test_composition import environment, placed
+from test_composition import SOURCE, environment, placed
 from test_composition import started  # noqa: F401
 from test_composition_files import call, send, upload
 from test_composition_notices import Listening, Served
@@ -222,6 +226,45 @@ def test_the_app_reads_the_record_and_the_memory_until_it_is_filled(
     assert "Nougat, then." in str(everything(second))
 
 
+def named(theophilus, *names):
+    """The entries of those names the log holds, oldest first."""
+    return [kept.entry for kept in entries(theophilus)
+            if kept.entry.name in names]
+
+
+def test_the_record_is_filled_before_anything_else_is_done_with_the_memory(
+        config, begin):
+    theophilus = begin(config)
+    after = {"memory.set_parties", "memory.recover_tasks",
+             "memory.request_rollup"}
+
+    def order():
+        return [entry.name for entry in named(
+            theophilus, "conversation.bring_level", *after)]
+
+    assert eventually(lambda: after <= set(order()), 60)
+    assert order()[0] == "conversation.bring_level"
+
+
+def test_a_key_is_logged_as_made_only_when_it_was(config, begin, tmp_path):
+    config = apart(config, tmp_path)
+    folder = config.conversation_key.parent
+    folder.mkdir(mode=0o500, exist_ok=True)
+    folder.chmod(0o500)
+    try:
+        first = begin(config)
+        assert not config.conversation_key.exists()
+        first.stop()
+    finally:
+        folder.chmod(0o700)
+    begin(config).stop()
+    assert config.conversation_key.exists()
+    third = begin(config)
+    # By three starts, of which the second made it.
+    assert len(named(third, "starting")) == 3
+    assert len(named(third, "conversation_key_made")) == 1
+
+
 # A start without the memory.
 
 
@@ -383,6 +426,44 @@ def test_an_upload_under_way_as_the_memory_comes_back_arrives(
     arriving.close()
     assert answer.status == 201, received
     assert get(theophilus, f"/api/files/{received['id']}")[2] == plan
+
+
+def test_a_start_without_the_memory_says_so_on_standard_error(filled,
+                                                              tmp_path):
+    config, _ = filled
+    without_its_key(config)
+    process = subprocess.Popen(
+        [sys.executable, "-m", "theophilus"],
+        env={**os.environ, **environment(tmp_path / "theo"),
+             "PYTHONPATH": str(SOURCE),
+             "THEOPHILUS_PROVIDER_COMMAND": str(tmp_path / "no-program")},
+        stderr=subprocess.PIPE, text=True)
+    try:
+        assert "listening" in process.stderr.readline()
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(60) == 0
+        said_aloud = process.stderr.read()
+    finally:
+        process.kill()
+        process.wait()
+        process.stderr.close()
+    assert "\ntheophilus: started without the memory, which is tried again " \
+        "every 30 seconds: " in said_aloud
+
+
+def test_a_failed_session_with_no_time_is_shown_with_the_memory_down(
+        config, begin, monkeypatch):
+    """Its time is asked of the memory where the record has none, and the
+    page is given without it."""
+    monkeypatch.setattr(mind_palace, "TASK_LIMIT", 1)
+    begin(config).stop()
+    without_its_key(config)
+    theophilus = begin(config)
+    status, _, body = get(theophilus, "/api/messages")
+    assert status == 200
+    assert json.loads(body)["earlier"]["sessions"]["s-failed"] == {
+        "consolidation": "failed", "wrapped_up_at": None,
+        "wrapped_up_by": "schedule"}
 
 
 @pytest.mark.parametrize("record", ["read", "shut"])
@@ -684,6 +765,13 @@ def test_a_record_that_does_not_open_never_refuses_a_start_and_says_why(
         if panel["id"] == "memory"]
     assert (panel["failure"], panel["blocks"]) == \
         ("conversation_unavailable", [])
+
+    asked = eventually(lambda: [
+        entry for entry in named(theophilus, "request")
+        if (entry.fields["route"], entry.fields["status"]) ==
+        ("/api/messages", 503)], 60)
+    assert {entry.fields.get("kind") for entry in asked} == \
+        {"conversation_unavailable"}
 
     # A message and a file are refused with nothing written anywhere.
     assert send(theophilus, {"id": "m-1", "text": "Hello?"}) == \

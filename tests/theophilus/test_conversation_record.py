@@ -5,6 +5,7 @@ with a record that fails where a test arranges it."""
 
 import shutil
 import sys
+import threading
 from datetime import timedelta
 from pathlib import Path
 
@@ -249,6 +250,33 @@ def test_a_memory_that_cannot_be_reached_fills_nothing_and_is_tried_again(
     assert unfilled.memory.bring_level().filled
 
 
+def test_a_read_of_the_apps_fills_nothing_and_waits_for_no_write(unfilled):
+    assert unfilled.memory.bring_level(fill=False) is None
+    assert not unfilled.file.exists()
+    unfilled.memory.bring_level()
+    held, let_go = threading.Event(), threading.Event()
+
+    def under_way(message):
+        held.set()
+        let_go.wait(60)
+        raise MemoryUnavailable("away")
+
+    unfilled.palace.record_message = under_way
+    writing = threading.Thread(target=lambda: pytest.raises(
+        MemoryUnavailable, reply, unfilled.memory))
+    writing.start()
+    assert held.wait(60)
+    done = []
+    reading = threading.Thread(target=lambda: done.append(
+        unfilled.memory.bring_level(fill=False)))
+    reading.start()
+    reading.join(5)
+    assert done == [None]
+    let_go.set()
+    writing.join(60)
+    reading.join(60)
+
+
 # The writes that follow the memory's.
 
 
@@ -382,6 +410,64 @@ def test_a_reply_under_way_as_the_record_fails_is_in_it_with_the_next_write(
     record.failing.clear()
     upload(kept.memory)
     assert kept.shown.read_messages(1)[0].text == "Gladly."
+    assert level(kept)
+
+
+def test_a_message_sent_again_leaves_the_record_level(kept):
+    kept.memory.bring_level()
+    again = kept.memory.record_message(
+        said("s-open", 991, "Question 3.", "s-open-203"))
+    assert again.created is False
+    # A second write of it would have failed, and left the record behind.
+    assert kept.memory.bring_level() is None
+
+
+def test_an_update_is_written_only_as_it_moves_and_its_time_asked_once(
+        kept, monkeypatch):
+    """The time is the memory's dearest read, and never changes."""
+    record = Failing(kept.record)
+    kept.memory = KeptMemory(kept.palace, record, names=lambda: NAMES)
+    kept.memory.bring_level()
+    asked = []
+    for name in ("consolidation_begun", "consolidation_requested_by"):
+        real = getattr(kept.palace, name)
+        monkeypatch.setattr(
+            kept.palace, name, lambda session, real=real, name=name:
+            asked.append((name, session)) or real(session))
+    wrap_up(kept.memory)
+    assert asked == [("consolidation_begun", "s-open"),
+                     ("consolidation_requested_by", "s-open")]
+    # Two sessions wait behind the failed one: nothing of them moves.
+    record.failing.add("save_update")
+    task = kept.memory.next_task()
+    kept.memory.fail_task(task.id, "again")
+    assert record.tried == []
+    assert len(asked) == 2
+    assert kept.memory.bring_level() is None
+
+
+def test_two_messages_at_once_are_in_the_record_in_the_memorys_order(kept):
+    """Of one instant, so that their order is their place: the second waits
+    for the first to be in both, however long that takes."""
+    between, second = threading.Event(), threading.Event()
+    real = kept.record.count_at
+
+    def count_at(instant):
+        if not between.is_set():
+            between.set()
+            second.wait(0.5)
+        return real(instant)
+
+    kept.record.count_at = count_at
+    first = threading.Thread(target=lambda: kept.memory.record_message(
+        said("s-open", 900, "First.", sender="agent")))
+    first.start()
+    assert between.wait(60)
+    kept.memory.record_message(said("s-open", 900, "Second.",
+                                    sender="agent"))
+    second.set()
+    first.join(60)
+    assert [text for *_, text in ids(kept)[:2]] == ["Second.", "First."]
     assert level(kept)
 
 
@@ -611,6 +697,52 @@ def test_a_repair_reads_back_no_further_than_it_needs(kept, monkeypatch):
     assert again.bring_level().added == 1
     assert len(read) == 2
     monkeypatch.undo()
+    assert level(kept)
+
+
+def test_a_repair_reads_on_past_a_message_that_was_missing(kept,
+                                                           monkeypatch):
+    """Two were missed, with fewer between them than a repair reads back
+    without a gap, and more in all."""
+    kept.memory.bring_level()
+    monkeypatch.setattr(conversation_record, "LOOK_BACK", 12)
+    # Ten messages newer than the first, and ten more before the second.
+    for minutes in (214.7, 209.7):
+        reply_at(kept.palace, minutes)
+    kept.record._drop()
+    assert kept.memory.bring_level() == Levelled(False, 2)
+    assert level(kept)
+
+
+def test_a_repair_finds_a_message_behind_a_few_hundred_newer_ones(tmp_path):
+    made = Kept(tmp_path / "theo")
+    converse(made.palace, more=480)
+    made.memory.bring_level()
+    reply_at(made.palace, 299)
+    made.record._drop()
+    assert made.memory.bring_level() == Levelled(False, 1)
+    assert level(made)
+    made.close()
+
+
+def test_a_record_opened_again_during_its_repair_is_repaired_again(
+        kept, tmp_path):
+    """Another copy put in its place part-way: what was added is in the
+    first."""
+    copy = shutil.copy(kept.file, tmp_path / "copy.db")
+    reply(kept.palace)
+    real = kept.palace.unattached_attachments
+
+    def moved(older_than):
+        if (tmp_path / "copy.db").exists():
+            shutil.move(copy, kept.file)
+        return real(older_than)
+
+    kept.palace.unattached_attachments = moved
+    kept.record._drop()
+    assert kept.memory.bring_level() == Levelled(False, 1)
+    assert not level(kept)
+    assert kept.memory.bring_level() == Levelled(False, 1)
     assert level(kept)
 
 

@@ -224,16 +224,17 @@ def test_the_shutdown_goes_in_order_and_closes_the_two_files_last(tmp_path):
                        (theophilus.memory, "close"),
                        (theophilus.record, "close")]:
         operation = getattr(part, name)
+        # The two files are told apart by what a proxy stands before.
+        kind = type(getattr(part, "inner", part)).__name__
 
-        def logged(*arguments, operation=operation,
-                   label=f"{type(part).__name__}.{name}"):
+        def logged(*arguments, operation=operation, label=f"{kind}.{name}"):
             log.append(label)
             return operation(*arguments)
         setattr(part, name, logged)
     theophilus.stop()
     assert log == ["ApiServer.stop", "_Runs.stop", "ApiServer.wait_for_turn",
-                   "Scheduler.stop", "Worker.stop", "Recorded.close",
-                   "Recorded.close"]
+                   "Scheduler.stop", "Worker.stop", "KeptMemory.close",
+                   "SqliteConversation.close"]
     # The Worker's stop stopped its call's runs, which start no more.
     with pytest.raises(OSError, match="stopping"):
         theophilus.memory_runs.start(["-p"], "", None)

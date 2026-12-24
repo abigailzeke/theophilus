@@ -8,6 +8,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 from dataclasses import replace
 
 import pytest
@@ -323,6 +324,37 @@ def test_a_file_another_process_holds_is_in_use(kept, monkeypatch):
     assert kept.record.read_messages(1)
     holding.execute("ROLLBACK")
     kept.record.add_waiting(file(8))
+
+
+def test_a_write_waits_for_another_process_to_be_done_with_the_file(kept):
+    assert adapter.BUSY_TIMEOUT == 5
+    holding = raw(kept)
+    holding.execute("BEGIN IMMEDIATE")
+    raised = []
+
+    def write():
+        try:
+            kept.record.add_waiting(file(8))
+        except ConversationUnavailable as error:
+            raised.append(error)
+
+    writing = threading.Thread(target=write)
+    writing.start()
+    writing.join(0.3)
+    holding.execute("ROLLBACK")
+    writing.join(60)
+    assert raised == []
+    assert kept.record.attachment(file(8).id) is not None
+
+
+def test_a_file_that_can_only_be_read_takes_no_write_and_says_why(kept):
+    kept.record.close()
+    kept.file.chmod(0o400)
+    reopened(kept)
+    assert kept.record.read_messages(1)
+    with pytest.raises(ConversationUnavailable) as raised:
+        kept.record.add_waiting(file(8))
+    assert raised.value.reason == "no_access"
 
 
 def test_a_full_disk_is_told_and_the_reads_go_on(kept):
