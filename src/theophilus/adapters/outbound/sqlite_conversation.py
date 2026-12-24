@@ -58,8 +58,10 @@ import errno
 import fcntl
 import json
 import os
+import re
 import secrets
 import shutil
+import stat
 import tempfile
 import threading
 import time
@@ -87,6 +89,10 @@ FILE_NAME = "conversation.db"
 
 # Beside it: a journal that was not the file's own, the last one found.
 SET_ASIDE = f"{FILE_NAME}-journal.set-aside"
+
+# Beside it, for a moment: an empty file made to learn from the system why
+# SQLite could not make its own, under a name with random digits.
+_TRIAL = re.compile(re.escape(FILE_NAME) + r"\.[0-9a-f]{32}\.trial")
 
 # The mark that the file is this record's: "TcoR" in ASCII.
 APPLICATION_ID = 0x54636F52
@@ -537,7 +543,8 @@ def _not_opened(path: Path) -> str:
     does not let be opened.
 
     It is made only where nothing lies, under a name nobody can have given,
-    so that what is then removed is the one just made."""
+    so that what is then removed is the one just made. One that a stop just
+    then leaves goes by _clear_trials."""
     trial = path.with_name(f"{path.name}.{secrets.token_hex(16)}.trial")
     try:
         _made(trial)
@@ -547,12 +554,26 @@ def _not_opened(path: Path) -> str:
     return "no_access"
 
 
+def _clear_trials(folder: Path) -> None:
+    """Remove from folder each trial file that a stop left there. It is
+    known by all that _not_opened makes it: its name, a file and no link,
+    empty, for its owner alone and under no other name. Anything else is
+    left, and so is one the system does not let go."""
+    with suppress(OSError):
+        for name in filter(_TRIAL.fullmatch, os.listdir(folder)):
+            held = os.lstat(folder / name)
+            if held.st_mode == stat.S_IFREG | 0o600 and \
+                    held.st_size == 0 and held.st_nlink == 1:
+                os.unlink(folder / name)
+
+
 def _open(path: Path, key: str, making: bool,
           set_aside: Callable[[], None]) -> Any:
     """Open the record at path with key, and return its connection; or None
     for a file that holds nothing, unless making, which makes the file where
     there is none, and its tables. A file refused is left as it was, with
     the journal beside it. set_aside is told of a journal set aside."""
+    _clear_trials(path.parent)
     try:
         if making:
             with suppress(FileExistsError):

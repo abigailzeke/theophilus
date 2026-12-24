@@ -561,6 +561,59 @@ def test_what_lies_beside_the_record_is_never_removed_to_ask_the_system_why(
     assert kept.record.filled() and held() == before
 
 
+def test_an_empty_file_that_a_kill_left_is_cleared_as_the_record_is_opened(
+        kept):
+    """One made to ask the system why, and never removed."""
+    before = kept.record.read_messages(1000)
+    kept.close()
+    kept.file.chmod(0)
+    killed(kept, "asking_why(kept)")
+    [_, left] = lying(kept)
+    assert left.endswith(".trial")
+    assert (kept.root / left).stat().st_size == 0
+    kept.file.chmod(0o600)
+    again = Kept(kept.root)
+    assert again.record.read_messages(1000) == before
+    assert lying(kept) == ["conversation.db"]
+    again.close()
+
+
+def written_in(path):
+    path.write_text("The user's own.")
+
+
+def open_to_others(path):
+    path.chmod(0o644)
+
+
+def under_two_names(path):
+    os.link(path, path.with_name("conversation.db.kept"))
+
+
+def under_another_name(path):
+    path.rename(path.with_name("conversation.db.notes.trial"))
+
+
+def behind_a_link(path):
+    path.rename(path.with_name("elsewhere"))
+    path.symlink_to(path.with_name("elsewhere"))
+
+
+@pytest.mark.parametrize("change", [
+    written_in, open_to_others, under_two_names, under_another_name,
+    behind_a_link], ids=lambda change: change.__name__)
+def test_an_empty_file_is_cleared_only_as_the_server_makes_one(kept, change):
+    kept.close()
+    left = kept.root / TRIALS[1]
+    left.touch(0o600)
+    change(left)
+    before = lying(kept)
+    assert len(before) > 1
+    again = Kept(kept.root)
+    assert again.record.filled() and lying(kept) == before
+    again.close()
+
+
 def test_a_process_with_no_file_more_to_open_blames_no_permission(kept):
     kept.record.filled()
     with no_file_more(), pytest.raises(ConversationUnavailable) as raised:
@@ -1026,6 +1079,19 @@ def cut_off(kept, count):
         os.kill(os.getpid(), 9)
 
     kept.record.add_messages(until())
+
+
+def asking_why(kept):
+    """Kill the process as the file that asks the system why the record
+    cannot be opened is made."""
+    made = adapter._made
+
+    def and_killed(path):
+        made(path)
+        os.kill(os.getpid(), 9)
+
+    adapter._made = and_killed
+    kept.record.filled()
 
 
 def cut_off_as_it_grows(kept):
