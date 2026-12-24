@@ -19,7 +19,7 @@ import { h, nextTick, shallowRef } from 'vue'
 import { afterEach, expect, it } from 'vitest'
 import DashboardBlock from '../../src/components/DashboardBlock.vue'
 import PanelTile from '../../src/components/PanelTile.vue'
-import { drawnBlocks, type HeldPanel } from '../../src/lib/dashboard'
+import { PANEL_SIZES, drawnBlocks, type HeldPanel } from '../../src/lib/dashboard'
 import { glanceOf, type Glance } from '../../src/lib/glance'
 import { isolated } from '../../src/lib/words'
 import { drawnRuns, heldPanel } from './held-panel'
@@ -32,7 +32,6 @@ afterEach(() => {
   made = null
 })
 
-const SIZES = ['small', 'wide', 'tall'] as const
 const OPENED = 'opened'
 const AGENT = 'Lark'
 // What the App says beside a panel's own words: an opened status's name; why
@@ -65,7 +64,7 @@ function asked({ blocks }: Given): string[] {
 it('is drawn as a tile at every size, and opened by its blocks, in its own words and the joining words alone', { timeout: 420_000 }, async () => {
   const panel = shallowRef<HeldPanel>(heldPanel({}))
   made = await mount(() => [
-    ...SIZES.map((size) => h('div', { 'data-as': `tile ${size}` }, h(PanelTile, { panel: panel.value, now: NOW, size, agent: AGENT, takesReplies: true }))),
+    ...PANEL_SIZES.map((size) => h('div', { 'data-as': `tile ${size}` }, h(PanelTile, { panel: { ...panel.value, size }, now: NOW, agent: AGENT, takesReplies: true }))),
     h('div', { 'data-as': OPENED }, drawnBlocks(panel.value).map((block) => h(DashboardBlock, { block, now: NOW, agent: AGENT }))),
   ])
   const surfaces = [...made.root.querySelectorAll<HTMLElement>('[data-as]')]

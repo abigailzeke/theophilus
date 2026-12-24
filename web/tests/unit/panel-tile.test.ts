@@ -10,7 +10,9 @@
 import { h, nextTick, shallowRef } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
 import PanelTile from '../../src/components/PanelTile.vue'
-import type { HeldPanel } from '../../src/lib/dashboard'
+import type { HeldPanel, PanelSize } from '../../src/lib/dashboard'
+import { glanceOf } from '../../src/lib/glance'
+import { heightOf } from '../../src/lib/panel-glance'
 import { isolated } from '../../src/lib/words'
 import { drawnRuns, heldPanel } from './held-panel'
 import { mount } from './kit-mount'
@@ -24,12 +26,12 @@ afterEach(() => {
   made = null
 })
 
-type Size = 'small' | 'wide' | 'tall'
-async function tile(given: Parameters<typeof heldPanel>[0], size?: Size, more: { agent?: string; takesReplies?: boolean; quoted?: number[]; told?: boolean } = {}) {
+async function tile(given: Parameters<typeof heldPanel>[0], size?: PanelSize, more: { agent?: string; takesReplies?: boolean; quoted?: number[]; told?: boolean } = {}) {
   made?.unmount()
-  const panel = shallowRef<HeldPanel>(heldPanel(given))
+  const held = (one: Parameters<typeof heldPanel>[0]) => heldPanel({ ...(size ? { size } : {}), ...one })
+  const panel = shallowRef<HeldPanel>(held(given))
   const said: string[] = []
-  made = await mount(() => h(PanelTile, { panel: panel.value, now: NOW, ...(size ? { size } : {}), ...more, onPress: () => said.push('press'), onReply: (number: number) => said.push(`reply ${number}`) }))
+  made = await mount(() => h(PanelTile, { panel: panel.value, now: NOW, ...more, onPress: () => said.push('press'), onReply: (number: number) => said.push(`reply ${number}`) }))
   const root = made.root
   const part = (name: string) => root.querySelector<HTMLElement>(`[data-testid=${name}]`)
   return {
@@ -38,7 +40,7 @@ async function tile(given: Parameters<typeof heldPanel>[0], size?: Size, more: {
     said,
     lead: () => drawnRuns(part('tile-lead')!),
     async becomes(next: Parameters<typeof heldPanel>[0]) {
-      panel.value = heldPanel(next)
+      panel.value = held(next)
       await nextTick()
       await nextTick()
     },
@@ -62,8 +64,9 @@ describe('a tile', () => {
     expect(part('tile-lead')!.closest('[aria-hidden=true]')).not.toBeNull()
   })
 
-  it('is small unless it is given a size, and wears its glance’s ground', async () => {
+  it('is of its panel’s size, small where the panel names none, and wears its glance’s ground', async () => {
     expect((await tile({})).part('panel-tile')!.dataset.size).toBe('small')
+    for (const size of ['small', 'wide', 'tall']) expect((await tile({ size })).part('panel-tile')!.dataset.size).toBe(size)
     const status = (tone: string) => ({ blocks: [{ kind: 'status', tone, text: 'So' }] })
     const grounds = []
     for (const given of [status('good'), { tool: 'a', state: 'needs sign-in' }, { tool: 'a', state: 'failed' }, status('wrong'), status('waiting'), { tool: 'a', state: 'connected' }]) grounds.push((await tile(given)).part('panel-tile')!.dataset.ground)
@@ -71,6 +74,38 @@ describe('a tile', () => {
     // While it is read for the first time it has no ground of its own.
     const never = { failure: 'failed', at: null }
     expect([(await tile(never)).part('panel-tile')!.dataset.ground, (await tile({ ...never, refreshing: true })).part('panel-tile')!.dataset.ground]).toEqual(['plain', 'plain'])
+  })
+})
+
+// What a wall is told of a tile it holds, by the one owner of it, and what
+// the tile then is.
+describe('how high a tile stands', () => {
+  const HELD: Record<string, Given> = {
+    'a list whose rows are asked for': { rows: 2, ...list('time', ...EVENTS) },
+    'a list alone': list('time', ...EVENTS),
+    'one line': { blocks: [{ kind: 'text', text: 'No files yet.' }] },
+    'a connected tool': { tool: 'a', state: 'connected', blocks: [{ kind: 'text', text: '7 tools' }] },
+    'one of which nothing could be loaded': { tool: 'a', state: 'connected', failure: 'failed', at: null },
+    'one that wants the user, over rows': { tool: 'a', state: 'needs sign-in', rows: 2, ...list('time', ...EVENTS) },
+  }
+  const HEIGHTS: Record<string, Record<PanelSize, number | string>> = {
+    'a list whose rows are asked for': { small: 2, wide: 'content', tall: 4 },
+    'a list alone': { small: 2, wide: 2, tall: 4 },
+    'one line': { small: 1, wide: 1, tall: 2 },
+    'a connected tool': { small: 1, wide: 1, tall: 2 },
+    'one of which nothing could be loaded': { small: 2, wide: 2, tall: 4 },
+    'one that wants the user, over rows': { small: 2, wide: 2, tall: 4 },
+  }
+  const LEAST = { 1: 'min-h-panel-row', 2: 'min-h-panel', 4: 'min-h-[calc(var(--min-height-panel)*2)]', content: 'min-h-panel' } as Record<string, string>
+
+  it.each(Object.keys(HELD))('is, of %s, half a small tile, one, two, or as high as its rows, and the tile is as the wall is told', async (held) => {
+    for (const size of ['small', 'wide', 'tall'] as const) {
+      const height = heightOf(glanceOf(heldPanel(HELD[held]), NOW), size)
+      expect([size, height]).toEqual([size, HEIGHTS[held][size]])
+      const { part } = await tile(HELD[held], size)
+      const { classList, dataset } = part('panel-tile')!
+      expect([[...classList].filter((name) => name.startsWith('min-h-')), dataset.brief === '', part('tile-rows') !== null]).toEqual([[LEAST[height]], height === 1, height === 'content'])
+    }
   })
 })
 
@@ -324,7 +359,7 @@ describe('a tile’s failure', () => {
   })
 
   it('leaves the state that came with it as large as any, on its ground and with its mark behind it, and makes one of before no larger than the words round it', async () => {
-    const looks = async (given: Given, size?: Size) => {
+    const looks = async (given: Given, size?: PanelSize) => {
       const { root, part } = await tile({ tool: 'a', failure: 'failed', at: READ, ...given }, size)
       return [part('panel-tile')!.dataset.ground, root.querySelector('[data-testid=tile-lead] p')!.classList.contains('text-lead'), root.querySelectorAll('[data-testid=panel-mark]').length]
     }

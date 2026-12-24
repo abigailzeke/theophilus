@@ -9,9 +9,11 @@
 // its end, how old what it shows is, where that is not now, and an arrow,
 // since every tile opens. The title is the tile's one control and covers the
 // whole of it. A press is said by `press`, and what it does is for whoever
-// holds the tile, as is where the tile stands and how far it spans: `size`
-// says only how it is drawn. A tile is as tall as what it holds, and never
-// less than its size's least, and the grid it stands in may make it taller.
+// holds the tile, as is where the tile stands and how far it spans: the
+// panel's own size says how it is drawn, and, with its glance, how high it is
+// at the least, by heightOf(), which whoever stands it among others reads
+// too. A tile is as tall as what it holds, and never less than that, and the
+// grid it stands in may make it taller.
 //
 // Under its head is what leads the panel, for the eye alone: the title is
 // heard with the glance's whole sentence. But where the panel asks for rows,
@@ -39,18 +41,18 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import type { HeldPanel, PanelSize } from '../lib/dashboard'
 import type { Ground } from '../lib/glance'
-import { usePanelGlance } from '../lib/panel-glance'
+import { heightOf, usePanelGlance, type TileHeight } from '../lib/panel-glance'
 import { W } from '../lib/words'
 import DashboardBlock from './DashboardBlock.vue'
 import PanelMark from './PanelMark.vue'
 import TileLead from './TileLead.vue'
 
-const props = withDefaults(defineProps<{ panel: HeldPanel; now: Date; size?: PanelSize; agent?: string; takesReplies?: boolean; quoted?: readonly number[]; told?: boolean }>(), { size: 'small', agent: '', quoted: () => [] })
+const props = withDefaults(defineProps<{ panel: HeldPanel; now: Date; agent?: string; takesReplies?: boolean; quoted?: readonly number[]; told?: boolean }>(), { agent: '', quoted: () => [] })
 const emit = defineEmits<{ press: []; reply: [number: number] }>()
 
 const { glance, isFirstRead, name, short, status } = usePanelGlance(props)
 
-const LEAST: Record<PanelSize, string> = { small: 'min-h-panel', wide: 'min-h-panel', tall: 'min-h-[calc(var(--min-height-panel)*2)]' }
+const LEAST: Record<TileHeight, string> = { 1: 'min-h-panel-row', 2: 'min-h-panel', 4: 'min-h-[calc(var(--min-height-panel)*2)]', content: 'min-h-panel' }
 const GROUNDS: Record<Ground, string> = {
   well: 'bg-linear-to-b from-niche-top to-niche-bottom text-niche-foreground',
   wanting: 'bg-warning-subtle text-warning',
@@ -59,11 +61,12 @@ const GROUNDS: Record<Ground, string> = {
 }
 const ground = computed(() => (isFirstRead.value ? 'plain' : glance.value.ground))
 
-const isBrief = computed(() => glance.value.brief && props.size !== 'tall')
+const height = computed(() => heightOf(glance.value, props.panel.size))
+const isBrief = computed(() => height.value === 1)
+const rows = computed(() => (height.value === 'content' ? glance.value.rows : null))
 // One with no more to say than a brief one, made tall, is drawn as any
 // other's small one.
-const drawn = computed<PanelSize>(() => (glance.value.brief ? 'small' : props.size))
-const rows = computed(() => (props.size === 'wide' && !isFirstRead.value ? glance.value.rows : null))
+const drawn = computed<PanelSize>(() => (glance.value.brief ? 'small' : props.panel.size))
 // Whether a picture has the tile's right half, and its words the left.
 const isBeside = computed(() => drawn.value === 'wide' && rows.value === null && glance.value.lead.kind === 'item' && glance.value.lead.by === 'picture')
 
@@ -74,7 +77,7 @@ const isFailed = computed(() => glance.value.failure !== null && !props.told && 
 // A brief tile's line, and what goes beside it where the tile is wide.
 const line = computed(() => {
   const { lead } = glance.value
-  if (lead.kind === 'status') return { says: lead.text, beside: props.size === 'wide' ? lead.note : null }
+  if (lead.kind === 'status') return { says: lead.text, beside: props.panel.size === 'wide' ? lead.note : null }
   return { says: lead.kind === 'line' ? lead.text : '', beside: null }
 })
 </script>
@@ -82,13 +85,14 @@ const line = computed(() => {
 <template>
   <section
     data-testid="panel-tile"
-    :data-size="size"
+    :data-size="panel.size"
     :data-brief="isBrief ? '' : undefined"
     :data-ground="ground"
     :class="[
       'group/tile @container relative isolate flex min-w-0 flex-col overflow-hidden rounded-panel transition-transform duration-fast has-[h2_button:active]:scale-98 motion-reduce:transition-none motion-reduce:has-[h2_button:active]:scale-100',
       GROUNDS[ground],
-      isBrief ? 'min-h-panel-row justify-center px-4 py-2.5 max-[22rem]:px-3' : ['p-4', LEAST[drawn]],
+      LEAST[height],
+      isBrief ? 'justify-center px-4 py-2.5 max-[22rem]:px-3' : 'p-4',
     ]"
   >
     <div :class="['flex flex-col', !isBrief && 'flex-1', isBeside && 'w-[calc(50%-var(--spacing)*2)]']">

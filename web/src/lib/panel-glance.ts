@@ -1,6 +1,10 @@
 // What a small surface, as a tile, takes of a panel as the dashboard holds it
 // (lib/dashboard.ts), so that every one says one thing of it: its glance
-// (lib/glance.ts), and what a screen reader hears.
+// (lib/glance.ts), how high it stands, and what a screen reader hears.
+//
+// How high a tile stands is heightOf()'s to say, to the tile and to whoever
+// stands it among others: in rows of a grid, two of which are a small tile,
+// or as high as what it holds.
 //
 // A panel never read is being read for the first time while no failure is
 // known of it, or while it is asked for again; but not where its tool's
@@ -15,9 +19,19 @@
 // or the panel is filled. One that nobody asked for says nothing.
 
 import { computed, ref, watch } from 'vue'
-import type { HeldPanel } from './dashboard'
-import { glanceOf } from './glance'
+import type { HeldPanel, PanelSize } from './dashboard'
+import { glanceOf, type Glance } from './glance'
 import { W, isolated } from './words'
+
+// One row for a panel with no more to say than that it is there, two for any
+// other, and twice as many where it is tall; and, where it is wide and shows
+// rows, as high as those are.
+export type TileHeight = 1 | 2 | 4 | 'content'
+export function heightOf({ brief, rows }: Glance, size: PanelSize): TileHeight {
+  if (size === 'wide' && rows !== null) return 'content'
+  if (size === 'tall') return brief ? 2 : 4
+  return brief ? 1 : 2
+}
 
 export function usePanelGlance(props: { panel: HeldPanel; now: Date }) {
   const glance = computed(() => glanceOf(props.panel, props.now))

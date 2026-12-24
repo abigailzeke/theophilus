@@ -10,7 +10,7 @@ import type { HeldPanel, PanelSize } from '@/lib/dashboard'
 import { AGENT, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, shareAlone, tenAsked, threeAsked } from '../panels'
 
 const SPANS: Record<PanelSize, string> = { small: '', wide: 'col-span-2', tall: 'row-span-2' }
-const shown = (name: string, panel: HeldPanel, size: PanelSize = 'small', more: { takesReplies?: boolean; quoted?: number[]; told?: boolean } = {}) => ({ name, panel, size, more })
+const shown = (name: string, panel: HeldPanel, size: PanelSize = 'small', more: { takesReplies?: boolean; quoted?: number[]; told?: boolean } = {}) => ({ name, panel: { ...panel, size }, more })
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
 
 const kinds = (['small', 'wide', 'tall'] as const).map((size) => Object.entries(KINDS).map(([kind, panel]) => shown(`${kind}-${size}`, panel, size)))
@@ -35,20 +35,20 @@ const BOARD = [shown('questions', threeAsked, 'wide', { takesReplies: true }), s
 // drive says, by an event on what holds it, that a panel of another state is
 // what was read.
 const pressed = reactive<string[]>([])
-const read = reactive({ panel: STATES.kept as HeldPanel })
-const READ: Record<string, HeldPanel> = { kept: STATES.kept, again: STATES.again, filled: KINDS.who }
+const READ: Record<string, HeldPanel> = Object.fromEntries(Object.entries({ kept: STATES.kept, again: STATES.again, filled: KINDS.who }).map(([which, panel]) => [which, { ...panel, size: 'wide' }]))
+const read = reactive({ panel: READ.kept })
 </script>
 
 <template>
   <div class="mx-auto flex max-w-column flex-col gap-3 px-3 py-8 max-[22rem]:px-2.5">
     <h2 class="text-xl font-semibold">panel, tile</h2>
     <div v-for="(group, index) in GROUPS" :key="index" class="grid grid-flow-dense grid-cols-2 gap-3 md:grid-cols-4">
-      <div v-for="{ name, panel, size, more } in group" :key="name" :data-testid="`kit-tile-${name}`" :class="['grid min-w-0', SPANS[size]]"><PanelTile :panel="panel" :now="NOW" :agent="AGENT" :size="size" v-bind="more" /></div>
+      <div v-for="{ name, panel, more } in group" :key="name" :data-testid="`kit-tile-${name}`" :class="['grid min-w-0', SPANS[panel.size]]"><PanelTile :panel="panel" :now="NOW" :agent="AGENT" v-bind="more" /></div>
     </div>
-    <div data-testid="kit-tile-pressed" class="grid" :data-pressed="pressed.join(' ')"><PanelTile :panel="tenAsked" :now="NOW" :agent="AGENT" size="wide" takes-replies @press="pressed.push('press')" @reply="(number) => pressed.push(`reply-${number}`)" /></div>
-    <div data-testid="kit-tile-read" class="grid" @kit-read="read.panel = READ[($event as CustomEvent<string>).detail]"><PanelTile :panel="read.panel" :now="NOW" :agent="AGENT" size="wide" /></div>
+    <div data-testid="kit-tile-pressed" class="grid" :data-pressed="pressed.join(' ')"><PanelTile :panel="tenAsked" :now="NOW" :agent="AGENT" takes-replies @press="pressed.push('press')" @reply="(number) => pressed.push(`reply-${number}`)" /></div>
+    <div data-testid="kit-tile-read" class="grid" @kit-read="read.panel = READ[($event as CustomEvent<string>).detail]"><PanelTile :panel="read.panel" :now="NOW" :agent="AGENT" /></div>
     <div data-testid="kit-tile-board" class="grid grid-flow-dense grid-cols-2 gap-3">
-      <PanelTile v-for="{ name, panel, size, more } in BOARD" :key="name" :panel="panel" :now="NOW" :agent="AGENT" :size="size" v-bind="more" :class="SPANS[size]" />
+      <PanelTile v-for="{ name, panel, more } in BOARD" :key="name" :panel="panel" :now="NOW" :agent="AGENT" v-bind="more" :class="SPANS[panel.size]" />
     </div>
   </div>
 </template>
