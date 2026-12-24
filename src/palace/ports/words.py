@@ -7,7 +7,12 @@ nothing by itself, as a joiner or a zero-width space. A mark of punctuation
 that stands between two of them, as in don't, well-known, 3.5 or
 name@example.com, is inside the word too, and divides it into parts. In a
 script written without spaces a word so read is as long as the writer's
-sentence, up to its punctuation."""
+sentence, up to its punctuation.
+
+A mark that encloses what it is written after, as that of a keycap does its
+digit, ends a word, and is no part of it. A keycap is a sign, and no part of a
+word on either side of it, so that the number a mark encloses is a word by
+itself, whatever letters stand before it, and so are letters after a number."""
 
 import re
 import unicodedata
@@ -36,6 +41,11 @@ def words_in(text: str) -> Iterator[tuple[int, str]]:
                 start = place
         elif start is not None and not is_mark(character) and not (
                 character in INSIDE and text[place + 1:place + 2].isalnum()):
+            if unicodedata.category(character) == "Me":
+                enclosed = _enclosed(text, start, place)
+                if start < enclosed:
+                    yield start, text[start:enclosed].rstrip(INSIDE)
+                start = enclosed
             yield start, text[start:place]
             start = None
     if start is not None:
@@ -43,6 +53,20 @@ def words_in(text: str) -> Iterator[tuple[int, str]]:
 
 
 def is_mark(character: str) -> bool:
-    """Whether a character only goes on with the one before it."""
-    return unicodedata.category(character).startswith("M") or \
+    """Whether a character only goes on with the one before it, inside a
+    word. A mark that encloses it does not."""
+    return unicodedata.category(character) in ("Mn", "Mc") or \
         UNSEEN.match(character) is not None
+
+
+def _enclosed(text: str, start: int, end: int) -> int:
+    """Where what is enclosed by the mark at end begins, in the word that goes
+    from start to it: the number that the word ends in, or the letters."""
+    begins = end
+    for place in range(end - 1, start - 1, -1):
+        if text[place].isalnum() and not is_mark(text[place]):
+            if begins < end and \
+                    text[place].isalpha() != text[begins].isalpha():
+                break
+            begins = place
+    return begins

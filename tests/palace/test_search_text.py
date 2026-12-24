@@ -595,7 +595,25 @@ def test_where_a_character_stands_is_known_after_any_other():
     ("Mac\uf8ff", ["mac"]), ("then\U0001fbff", ["then"]),
     # In every script, and with punctuation in the word.
     (f"{TOKYO}\U0001f923", [TOKYO]), ("\uc11c\uc6b8\U0001f923", [
-        "\uc11c\uc6b8"]), ("well-known\U0001f923", ["well-known"])])
+        "\uc11c\uc6b8"]), ("well-known\U0001f923", ["well-known"]),
+    # A keycap before a word, after it, after its hyphen, one after another,
+    # between two words with no selector, and beside words of other scripts.
+    ("1\ufe0f\u20e3thanks\U0001f923", ["thanks"]),
+    ("1\ufe0f\u20e3\u0939\u093f\u0902\u0926\u0940", [
+        "\u0939\u093f\u0902\u0926\u0940"]),
+    ("thanks1\ufe0f\u20e3", ["thanks"]), ("well-1\u20e3", ["well"]),
+    ("boat1\ufe0f\u20e32\ufe0f\u20e3", ["boat"]),
+    ("yes1\u20e3no", ["yes", "1", "no"]),
+    (f"{TOKYO}1\ufe0f\u20e3\u99c5", [TOKYO, "\u99c5"]),
+    # A digit of Hindi in a square, a letter in a circle, with its accent, and
+    # such a mark after a number, a word and a word of Hindi.
+    ("boat\u0967\u20de", ["boat", "\u0967"]),
+    ("5E\u0301\u20ddshape", ["5", "e", "shape"]),
+    ("yes12\u20e3", ["yes", "12"]), ("boat\u20ddyard", ["boat", "yard"]),
+    ("\u0939\u093f\u0902\u0926\u0940\u20dd", [
+        "\u0939\u093f\u0902\u0926\u0940"]),
+    # A letter that shows nothing, as Korean's fillers do.
+    ("\u3164boat", ["boat"])])
 def test_a_sign_against_a_word_is_no_part_of_it(memory, database, text,
                                                 words):
     record(memory, text, "Something else")
@@ -638,6 +656,21 @@ def test_so_it_is_with_every_sign_that_the_first_index_takes_for_a_letter(
     assert characters.indexed("\u201cboat\u201d\u2014\u20ac5\u2026") == ""
     assert characters.indexed("A boat \U0001f923 then a harbour\U0001f923"
                               ) == "harbour \ue000"
+
+
+def test_so_it_is_with_every_mark_that_encloses(memory):
+    """By Unicode, and not the keycap's alone. The digit is read as one, and
+    what is on either side of it is no part of it, nor of each other."""
+    marks = [chr(code) for code in range(sys.maxunicode + 1)
+             if unicodedata.category(chr(code)) == "Me"]
+    assert len(marks) == 13
+    texts = [f"port5{each}{mark}star" for mark in marks
+             for each in ("", "\ufe0f")]
+    record(memory, *texts)
+    for word in ("port", "5", "star"):
+        assert sorted(_texts(memory.search_text(word))) == sorted(texts)
+    for word in ("port5star", "5star", "portstar"):
+        assert memory.search_text(word)["rows"] == []
 
 
 def test_what_stands_after_a_nul_is_found_in_every_script(memory):

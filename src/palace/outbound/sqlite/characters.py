@@ -29,7 +29,8 @@ beside one would be joined to it, and 102 would find ten to the second power.
 The first index is made by SQLite's own table of characters, which is an old
 one, and takes every sign it does not know for a letter: a word with one of
 them against it, as an emoji or the sign of a rouble, is another word there.
-The second holds such a word too, by itself.
+So is one that the digit of a keycap stands after, which is a digit there as
+any other. The second holds such a word too, by itself.
 
 A single line break between two characters of these scripts is passed over,
 since a line that is wrapped there is broken inside a word as well as after
@@ -107,8 +108,9 @@ _DIVIDER = "\ue000"
 # The categories, in Unicode 3.2, of what the first index may take for a
 # letter though it is none: what that version did not have, and what is for
 # private use. Python carries that version beside its own, and it is older than
-# SQLite's, which has all that was in it.
-_UNKNOWN = ("Cn", "Co")
+# SQLite's, which has all that was in it. And that of a mark that encloses, to
+# which the digit before it belongs, and not to a word, as it does there.
+_SIGNS = ("Cn", "Co", "Me")
 
 _OWN, _WHOLE = ("".join(f"{chr(first)}-{chr(last)}" for first, last, _ in
                         table) for table in (SCRIPTS, MARKED))
@@ -183,15 +185,17 @@ def spans(text: str) -> Iterator[tuple[int, int]]:
 def _held(text: str) -> Iterator[tuple[int, str]]:
     """The words of a text that the second index holds, each with where it
     begins. One that a line break is in has as many zero-width spaces in its
-    place."""
-    unknown = {character for character in set(text)
-               if unicodedata.ucd_3_2_0.category(character) in _UNKNOWN}
-    if unknown or _holds(text):
+    place. A letter or a digit that stands against a word, and is no part of
+    it, is enclosed or shows nothing, and is a part of it in the first."""
+    signs = {character for character in set(text)
+             if unicodedata.ucd_3_2_0.category(character) in _SIGNS}
+    if signs or _holds(text):
         for start, word in words_in(_WRAPPED.sub(
                 lambda wrapped: wrapped[1] + "\u200b" * len(wrapped[2]),
                 text)):
             end = start + len(word)
-            if _holds(word) or not unknown.isdisjoint(
+            if _holds(word) or any(
+                    each in signs or each.isalnum() for each in
                     (text[max(start - 1, 0):start], text[end:end + 1])):
                 yield start, word
 

@@ -258,6 +258,7 @@ def test_the_statements_of_a_version_are_never_edited():
     ("\u0939\u093f\u0928\u094d\u0926\u0940",
      "\u0939\u093f\u0902\u0926\u0940 |"),
     ("boat, thanks\U0001f923 500\u20bd", "thanks | 500 |"),
+    ("boat, 1\ufe0f\u20e3yes no2\u20e3", "1 | yes | no | 2 |"),
     ("\u0987\u09a8\u09cd\u09b8 \u0935\u0928\u094d\u0938 "
      "\u09b0\u0999\u09c7\u09b0 \u09b0\u0999 \u09b8\u09ce",
      "\u0987\u09a8\u09cd\u09b8 | \u0935\u0902\u0938 | "
