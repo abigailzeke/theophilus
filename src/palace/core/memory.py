@@ -49,6 +49,7 @@ from palace.core.moments import (
     row_of,
     said,
 )
+from palace.core.parties import named
 from palace.core.texts import kept_text, seen_text, with_line_feeds
 from palace.core.times import (
     day_ends,
@@ -128,9 +129,11 @@ class Memory:
     def record_message(self, key: str, time: str, sender: str, name: str,
                        text: str, attachments: Sequence[dict[str, str]] = ()
                        ) -> dict[str, Any]:
-        """Append one message to the log. A key that is held already returns
-        the message as it was first recorded, when it is the same message
-        whatever its time and its sender's name, and is refused otherwise."""
+        """Append one message to the log, with what it makes of the party
+        that it is of. A key that is held already returns the message as it
+        was first recorded, when it is the same message whatever its time and
+        its sender's name, and is refused otherwise: neither names
+        anybody."""
         moment = given_time(time, "time")
         _one_line(name, "name")
         for place, each in enumerate(attachments):
@@ -145,6 +148,7 @@ class Memory:
             held = unit.message_of_key(key)
             if held is None:
                 number, created = unit.add_message(given), True
+                named(unit, self._clock, sender, name)
             elif _content(held) == _content(given):
                 number, created = held.number, False
             else:
