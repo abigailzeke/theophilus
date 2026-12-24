@@ -41,11 +41,13 @@ from pathlib import Path
 
 from palace import keys
 from palace.core import versions
+from palace.core.choices import Choices
 from palace.core.failures import Failure
 from palace.core.memory import Memory
 from palace.folder import Folder, FolderRefused
 from palace.inbound.mcp_check import answers
 from palace.inbound.mcp_server import PATH, McpServer
+from palace.inbound.tools import Core
 from palace.names import CODE, PRODUCT, release
 from palace.outbound.claude_code import ClaudeCode
 from palace.outbound.sqlite import SqliteDatabase
@@ -200,6 +202,8 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     # effect at once.
     memory = Memory(database, lambda: settings.read().day_start_hour, log)
     providers = _providers(folder, environ, read)
+    # Nothing keeps the hour a day starts yet, so it may always change.
+    choices = Choices(settings, providers, log, lambda: True)
     stopping = threading.Event()
     # A signal is met by this thread, which may be half-way into its wait and
     # then holds the event's own lock. So another thread sets it.
@@ -207,8 +211,8 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
         signal.signal(each, lambda *_: threading.Thread(
             target=stopping.set, name="palace-stop").start())
     try:
-        server = McpServer(memory, host_key=host_key, agent_key=agent_key,
-                           address=read.address, port=read.port,
+        server = McpServer(Core(memory, choices), host_key=host_key,
+                           agent_key=agent_key, address=read.address, port=read.port,
                            hosts=read.hosts, release=release())
     except OSError as error:
         return _ended(f"{read.address}, port {read.port}: the endpoint "

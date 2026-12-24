@@ -56,10 +56,17 @@ from pathlib import PurePath
 from typing import Any
 
 from palace.core.json_text import written
-from palace.core.memory import Memory
 from palace.inbound import mcp_messages as mcp
 from palace.inbound.mcp_messages import Message, Refusal
-from palace.inbound.tools import AGENT, HOST, INSTRUCTIONS, TOOLS, Tool, call
+from palace.inbound.tools import (
+    AGENT,
+    HOST,
+    INSTRUCTIONS,
+    TOOLS,
+    Core,
+    Tool,
+    call,
+)
 from palace.names import CODE, PRODUCT
 
 PATH = "/mcp"
@@ -119,21 +126,22 @@ _LOOK = 0.1
 
 
 class McpServer:
-    """The server over memory. It is bound to address and port as it is
-    made, start serves it on a thread of its own, and stop ends it.
+    """The server of the tools, whose functions are the core's. It is bound
+    to address and port as it is made, start serves it on a thread of its
+    own, and stop ends it.
 
     host_key and agent_key are the two keys. hosts are the values of Host it
     answers to beside the loopback names at its port. release is the version
     it names itself with."""
 
-    def __init__(self, memory: Memory, *, host_key: str, agent_key: str,
+    def __init__(self, core: Core, *, host_key: str, agent_key: str,
                  address: str, port: int, release: str,
                  hosts: Iterable[str] = (),
                  head_deadline: float = HEAD_DEADLINE,
                  deadline: float = DEADLINE, linger: float = LINGER,
                  rate: int = RATE, connections: int = CONNECTIONS,
                  clock: Callable[[], float] = time.monotonic) -> None:
-        self.memory = memory
+        self.core = core
         self.keys = {HOST: host_key.encode("ascii"),
                      AGENT: agent_key.encode("ascii")}
         self.rates = {key: _Rate(rate, clock) for key in self.keys}
@@ -178,7 +186,7 @@ class McpServer:
         method. gone says whether its caller has gone."""
         tool = called(message, key)
         if tool is not None:
-            return call(tool, self.memory, message.params.get("arguments"),
+            return call(tool, self.core, message.params.get("arguments"),
                         gone)
         if message.method == mcp.DISCOVER:
             told = {"instructions": INSTRUCTIONS} if key == AGENT else {}

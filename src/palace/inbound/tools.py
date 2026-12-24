@@ -1,5 +1,5 @@
 """The tools of the MCP server, each with the one key it is listed to, what
-the client is told of it, and the memory's function it calls.
+the client is told of it, and the core's function it calls.
 
 The tools of a release are those built in it. A tool's arguments are held to
 its schema before its function is called, by the schema that is listed, and
@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from palace.core import limits
+from palace.core.choices import CHOICES, SET_BY, Choices
 from palace.core.failures import Failure, invalid
 from palace.core.json_text import written
 from palace.core.matches import KINDS
@@ -43,6 +44,15 @@ INSTRUCTIONS = (
 
 
 @dataclass(frozen=True)
+class Core:
+    """The parts of the core whose functions the tools are, each under the
+    name by which a tool says that it is of it."""
+
+    memory: Memory
+    choices: Choices
+
+
+@dataclass(frozen=True)
 class Tool:
     name: str
     key: str
@@ -50,18 +60,25 @@ class Tool:
     arguments: dict[str, Any]
     result: dict[str, Any]
     call: Callable[..., dict[str, Any]]
+    # Whether it reads the database, as it then does for no longer than its
+    # caller waits.
     reads: bool = False
+    # Whether it changes nothing, though it does not read the database.
+    only_tells: bool = False
     # Whether it can remove or replace what was there.
     destroys: bool = False
     # What the function calls an argument that the wire calls otherwise.
     names: Mapping[str, str] = field(default_factory=dict)
+    # The part of the Core that its function is of.
+    of: str = "memory"
 
     def listed(self) -> dict[str, Any]:
         """The tool as tools/list gives it. None reaches beyond the
-        memory."""
+        service."""
         return {"name": self.name, "description": self.description,
                 "inputSchema": self.arguments, "outputSchema": self.result,
-                "annotations": {"readOnlyHint": self.reads,
+                "annotations": {"readOnlyHint": self.reads or
+                                self.only_tells,
                                 "destructiveHint": self.destroys,
                                 "openWorldHint": False}}
 
@@ -101,6 +118,20 @@ _VERSION = {"type": "integer", "minimum": 0}
 
 _ID = {"type": "string"}
 
+_NAMED = {"name": {"type": "string"}, "label": {"type": "string"}}
+
+_VALUE = {"type": ["string", "integer", "null"]}
+
+_SETTINGS = _object({
+    "settings": {"type": "array", "items": _object({
+        "name": {"type": "string", "enum": list(CHOICES)}, "value": _VALUE,
+        "default": _VALUE,
+        "set_by": {"type": "string", "enum": list(SET_BY)},
+        "changeable": {"type": "boolean"}})},
+    "providers": {"type": "array", "items": _object({
+        **_NAMED, "ready": {"type": "boolean"},
+        "models": {"type": "array", "items": _object(_NAMED)}})}})
+
 TOOLS = (
     Tool("record_message", HOST,
          "Appends one message to the session log, on disk before the result. "
@@ -125,6 +156,28 @@ TOOLS = (
          _object({"message_id": {"type": "string"},
                   "created": {"type": "boolean"}}),
          Memory.record_message),
+    Tool("read_settings", HOST,
+         "Gives the settings that change_settings changes, each with the "
+         "value that holds, its default, what set it, and whether it can "
+         "change now; and the providers to choose from, each with whether it "
+         "is ready and the models it offers. A model that is null is the "
+         "provider's own. Any other name of a model may be given too, and "
+         "where models is empty one is typed.",
+         _object({}), _SETTINGS, Choices.read_settings, only_tells=True,
+         of="choices"),
+    Tool("change_settings", HOST,
+         "Changes provider, model and day_start_hour, all that are named or "
+         "none, and gives the settings as read_settings does. A change holds "
+         "from the next consolidation and the next question on, and the hour "
+         "at once. Each provider keeps its own model: a model given with a "
+         "provider is that provider's. No model is called, so one that the "
+         "provider does not have is told by the next call of it.",
+         _object({
+             "changes": {"type": "object", "description":
+                         "The new values by the settings' names, null for a "
+                         "default."},
+         }), _SETTINGS, Choices.change_settings, destroys=True,
+         of="choices"),
     Tool("search_text", AGENT,
          "Searches every message of the conversation, and your moments as "
          "they are now, for any of the words given, and returns those that "
@@ -284,7 +337,7 @@ TOOLS = (
 )
 
 
-def call(tool: Tool, memory: Memory, arguments: Any,
+def call(tool: Tool, core: Core, arguments: Any,
          gone: Callable[[], bool]) -> dict[str, Any]:
     """Call a tool, and return its result as the protocol gives it: the
     result as structuredContent and as the same JSON in one block of text,
@@ -297,8 +350,9 @@ def call(tool: Tool, memory: Memory, arguments: Any,
         if wrong:
             raise invalid(f"{wrong} Correct that, and call {tool.name} "
                           f"again." if tool.key == AGENT else wrong)
-        held = tool.call(memory, **{tool.names.get(name, name): value
-                                    for name, value in given.items()},
+        held = tool.call(getattr(core, tool.of),
+                         **{tool.names.get(name, name): value
+                            for name, value in given.items()},
                          **({"gone": gone} if tool.reads else {}))
     except Failure as failure:
         told = failure.message if tool.key == AGENT else written(

@@ -6,8 +6,10 @@ import re
 import jsonschema
 import pytest
 
+from palace.core.memory import Memory
 from palace.inbound.tools import INSTRUCTIONS, TOOLS
-from support import record, said
+from palace.outbound.sqlite import SqliteDatabase
+from support import HOST_KEY, Client, record, said
 
 NAMES = [tool.name for tool in TOOLS]
 
@@ -21,13 +23,14 @@ def test_each_key_is_listed_its_own_tools_in_a_fixed_order(agent, host):
         assert [tool["name"] for tool in _listed(agent)] == \
             ["search_text", "read_message", "read_moments",
              "read_instructions", "keep_moment", "edit_instructions"]
-        assert [tool["name"] for tool in _listed(host)] == ["record_message"]
+        assert [tool["name"] for tool in _listed(host)] == \
+            ["record_message", "read_settings", "change_settings"]
 
 
 def test_each_tool_says_whether_it_reads_and_whether_it_may_replace(agent,
                                                                     host):
-    """Reading changes nothing, a message is only added, and a moment and
-    the instructions can take the place of what was there."""
+    """Reading changes nothing, a message is only added, and a moment, the
+    instructions and a setting can take the place of what was there."""
     hints = {tool["name"]: tool["annotations"]
              for tool in _listed(agent) + _listed(host)}
     reads = {"readOnlyHint": True, "destructiveHint": False}
@@ -36,7 +39,8 @@ def test_each_tool_says_whether_it_reads_and_whether_it_may_replace(agent,
                      for name, held in {
         "search_text": reads, "read_message": reads, "read_moments": reads,
         "read_instructions": reads, "keep_moment": replaces,
-        "edit_instructions": replaces,
+        "edit_instructions": replaces, "read_settings": reads,
+        "change_settings": replaces,
         "record_message": {"readOnlyHint": False,
                            "destructiveHint": False}}.items()}
 
@@ -132,6 +136,21 @@ def test_each_read_has_three_seconds_and_ends_with_its_caller(
         assert asked.pop() == (3, stays) and asked == []
 
 
+def test_the_tools_that_need_no_memory_answer_without_one(serve, tmp_path):
+    """While it is still being opened, and when it did not open."""
+    database = SqliteDatabase(tmp_path / "memory.db", lambda: "no key")
+    host = Client(serve(Memory(database, lambda: 4)).port, HOST_KEY)
+    for why in ("opening", "failed"):
+        assert json.loads(host.call("record_message", **said("k", "a")
+                                    ).failure)["kind"] == \
+            "storage_unavailable"
+        assert host.call("change_settings", changes={
+            "day_start_hour": 5}).held == host.call("read_settings").held
+        if why == "opening":
+            with pytest.raises(ValueError):
+                database.open()
+
+
 def test_what_the_search_says_of_itself_is_true(host, agent):
     """The examples its description gives, tried."""
     [told] = [tool["description"] for tool in _listed(agent)
@@ -190,7 +209,10 @@ def test_each_result_holds_to_its_schema_and_is_told_twice(agent, host):
         "edit_instructions": agent.call(
             "edit_instructions", version=0,
             edits=[{"find": "", "replace": "Be brief."}]),
-        "read_instructions": agent.call("read_instructions")}
+        "read_instructions": agent.call("read_instructions"),
+        "read_settings": host.call("read_settings"),
+        "change_settings": host.call("change_settings", changes={
+            "model": "haiku", "day_start_hour": 5})}
     assert set(answers) == set(NAMES)
     for name, answer in answers.items():
         jsonschema.validate(answer.held, schema[name])

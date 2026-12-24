@@ -16,6 +16,7 @@ from email.feedparser import FeedParser
 
 import pytest
 
+from conftest import alone
 from palace.core import limits
 from palace.core.memory import Memory
 from palace.inbound import mcp_server
@@ -1151,9 +1152,9 @@ def test_silent_connections_shut_nobody_out(memory, serve, many_files):
 
 
 def test_a_stop_waits_for_nobody_who_sends_nothing(memory):
-    server = McpServer(memory, host_key=HOST_KEY, agent_key=AGENT_KEY,
-                       address="127.0.0.1", port=0, release="0",
-                       connections=2)
+    server = McpServer(alone(memory), host_key=HOST_KEY,
+                       agent_key=AGENT_KEY, address="127.0.0.1", port=0,
+                       release="0", connections=2)
     server.start()
     callers = [socket.create_connection(("127.0.0.1", server.port))
                for _ in range(4)]
@@ -1177,7 +1178,7 @@ class _Stopped:
     the reading side of its connection, as a caller that goes does."""
 
     def __init__(self, memory):
-        self.server = McpServer(memory, host_key=HOST_KEY,
+        self.server = McpServer(alone(memory), host_key=HOST_KEY,
                                 agent_key=AGENT_KEY, address="127.0.0.1",
                                 port=0, release="0")
         self.under_way = threading.Event()
@@ -1264,9 +1265,9 @@ def test_a_read_is_told_whether_its_caller_has_gone(leaves):
             ended.set()
             raise OutOfTime
 
-    server = McpServer(Memory(Watching(), lambda: 4), host_key=HOST_KEY,
-                       agent_key=AGENT_KEY, address="127.0.0.1", port=0,
-                       release="0")
+    server = McpServer(alone(Memory(Watching(), lambda: 4)),
+                       host_key=HOST_KEY, agent_key=AGENT_KEY,
+                       address="127.0.0.1", port=0, release="0")
     server.start()
     body = json.dumps(SEARCH).encode()
     head = HEAD.replace("100\r\n\r\n", f"{len(body)}\r\n") % server.port
