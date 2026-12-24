@@ -33,8 +33,10 @@ nobody can tell. Every read of the conversation then says why, and tries it
 again.
 
 bring_level takes the record from the first and the third to the second.
-It is called at the start, before the App is served, and before each
-message and each file of the user's is taken:
+It is called at the start, before the App is served, before each message
+and each file of the user's is taken, and, for a record behind alone, before
+the App reads the messages, which are then read without what the record
+lacks only while it cannot take it:
 
   the fill    A record not filled takes all that the memory holds, in one
               write: every message in its order with its files, the files
@@ -215,26 +217,30 @@ class KeptMemory:
 
     # Bringing it level.
 
-    def bring_level(self) -> Levelled | None:
+    def bring_level(self, fill: bool = True) -> Levelled | None:
         """Bring the record level with the memory, and return what was done,
-        or None when nothing was.
+        or None when nothing was. With fill False, as before a read of the
+        App's, a record not filled is left so, and one that is level waits
+        for no write under way.
 
         A fill that fails raises nothing, since all is then as before there
         was a record. Raises ConversationUnavailable where a record that is
         filled, or cannot be opened, is not brought level, and what the
         memory or the names raise when they cannot be read."""
-        with self._lock:
-            try:
+        try:
+            if not fill and (not self._record.filled() or self._is_level()):
+                return None
+            with self._lock:
                 if not self._record.filled():
                     return self._fill()
                 return None if self._is_level() else self._repair()
-            except _KNOWN:
-                raise
-            except Exception as error:
-                self._behind(error)
-                raise ConversationUnavailable(
-                    f"the record was not brought level: "
-                    f"{type(error).__name__}") from error
+        except _KNOWN:
+            raise
+        except Exception as error:
+            self._behind(error)
+            raise ConversationUnavailable(
+                f"the record was not brought level: "
+                f"{type(error).__name__}") from error
 
     def _is_level(self) -> bool:
         return self._level == self._record.openings

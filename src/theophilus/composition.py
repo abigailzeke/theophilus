@@ -34,9 +34,11 @@ What the parts share:
   the record level with the memory before anything else is done with it, and
   so does each message and each file of the user's before it is taken, in
   front of the Chat turn and of the API server's recording of a file: where
-  that cannot be done it is refused, with nothing written. What the record
-  then takes that it had lacked is announced as a message, so that every
-  open App reads it (see theophilus.conversation_record).
+  that cannot be done it is refused, with nothing written. A record that is
+  behind is brought level before the App reads the messages too, where it
+  can be. What the record then takes that it had lacked is announced as a
+  message, so that every open App reads it (see
+  theophilus.conversation_record).
 - The turn: one lock. A message's turn holds it from before its session
   is chosen until its reply is recorded, First words while its words are
   written, and every wrap-up. "Update now" during a reply is refused with
@@ -831,6 +833,8 @@ class Theophilus:
         # memory cannot be used.
         self._memory_steps: list[Callable[[], Any]] = []
         self._memory_tries = Tries()
+        # What the App's reads record as the record cannot be brought level.
+        self._read_tries = Tries()
         self._memory_wait = threading.Event()
         self._memory_thread: threading.Thread | None = None
         # What the memory raised, when the start went on without it.
@@ -855,7 +859,9 @@ class Theophilus:
         self.api = ApiServer(
             chat=self.chat, naming=self.naming, names=self._api_names,
             default_agent_name=DEFAULT_AGENT_NAME,
-            open_session=recorder.passing(shown.open_session),
+            # What the App asks first of the conversation.
+            open_session=recorder.passing(
+                _first(self._catch_up, shown.open_session)),
             read_messages=recorder.passing(shown.read_messages),
             new_session=recorder.passing(self._new_session),
             permissions=recorder.answering(self.guardrails), turn=self.turn,
@@ -938,6 +944,14 @@ class Theophilus:
         that cannot be used is logged by its proxy and stops nothing."""
         with contextlib.suppress(ConversationUnavailable):
             self._bring_level()
+
+    def _catch_up(self) -> None:
+        """Bring a record that is behind level before the App reads it, so
+        that nothing it lacks is missing for longer than what kept it from
+        the record. Where it cannot be, the record is read as it is, and why
+        is recorded once for the reads in a row that meet it."""
+        with self._read_tries.one(), contextlib.suppress(Exception):
+            self._bring_level(fill=False)
 
     def _name_parties(self) -> None:
         """Give the memory the saved names, if any."""

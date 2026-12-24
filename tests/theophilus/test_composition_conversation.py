@@ -825,8 +825,42 @@ def test_first_words_the_record_did_not_take_are_not_asked_for_again(
     assert read()["first_words"] is True
     assert eventually(lambda: theophilus.memory.read_messages(1), 60)
     assert eventually(lambda: theophilus.api.first.writing() is None, 60)
+    # Until it is let go, the record is read as it is.
+    assert (read()["messages"], read()["first_words"]) == ([], False)
     let_go()
-    assert [read()["first_words"] for _ in range(3)] == [False] * 3
+    [greeting] = theophilus.memory.read_messages(2)
+    assert [[message["text"] for message in read()["messages"]]
+            for _ in range(2)] == [[greeting.text]] * 2
+
+
+def test_a_reply_the_record_did_not_take_is_read_once_it_can_be(
+        filled, begin, monkeypatch):
+    """With no other message sent, and why it was missing recorded once."""
+    monkeypatch.setattr(adapter, "BUSY_TIMEOUT", 0.05)
+    config, _ = filled
+    theophilus = begin(config)
+    let_go = writing_elsewhere(config)
+    theophilus.memory.record_message(Message(
+        "s-open", LATER, "agent", "Nougat, by all means."))
+
+    def texts():
+        return [message["text"] for message in json.loads(
+            get(theophilus, "/api/messages")[2])["messages"]]
+
+    assert [texts()[0] for _ in range(4)] == ["Reply to: Question 19."] * 4
+    let_go()
+    assert texts()[:2] == ["Nougat, by all means.", "Reply to: Question 19."]
+    assert eventually(lambda: [
+        kept for kept in entries(theophilus)
+        if kept.entry.name == "conversation.bring_level" and
+        kept.entry.level == "info" and not kept.entry.fields["created"]], 60)
+    failed = [kept.entry.name for kept in entries(theophilus)
+              if kept.entry.level == "error" and
+              kept.entry.name.startswith("conversation.")]
+    # As it was recorded, and as the first of the reads met it.
+    assert sorted(failed) == ["conversation.add_messages",
+                              "conversation.add_messages",
+                              "conversation.bring_level"]
 
 
 # The uploads.
