@@ -4,9 +4,13 @@
 
 // The blocks of a card, or of what holds one: each a group of the card as
 // wide as it is, padded 12 above and below its words and 16 beside them,
-// and closed by the card's hairline but for the last. Those of a list and of
-// questions are its rows, and those of a meter and of a status the thing itself and what
-// stands under it. Each block's own room is read from what holds its words.
+// and closed by the card's hairline but for the last. Those of a meter and
+// of a status are the thing itself and what stands under it. A list and
+// questions are padded 16 beside them once, for all their rows, so that the
+// hairlines between those, and over the row that counts the rest, run from
+// the start of the words to their end; and each row has its room above and
+// below, 14 for a question that is drawn whole. Each block's own room is
+// read from what holds its words.
 export function blocksLook(root) {
   const { colour } = window.e2e
   const problems = []
@@ -14,7 +18,8 @@ export function blocksLook(root) {
   const inner = card.getBoundingClientRect()
   const blocks = [...card.children]
   const parted = ['block-meter', 'block-status']
-  const inRows = ['block-list', 'block-questions']
+  // Each by what holds a row's words.
+  const inRows = { 'block-list': '[data-slot=item-link]', 'block-questions': '[data-slot=block-question] > div' }
   if (!blocks.length || blocks.some((block) => !/^block-/.test(block.dataset.slot ?? ''))) problems.push(`the card holds ${blocks.map((block) => block.dataset.slot ?? block.localName).join(', ') || 'nothing'}`)
   const lines = (group) => [...group.children].forEach((each, at, all) => {
     const style = getComputedStyle(each)
@@ -25,20 +30,34 @@ export function blocksLook(root) {
   for (const block of blocks) {
     const box = block.getBoundingClientRect()
     if (Math.abs(box.left - inner.left - 1) > 0.5 || Math.abs(inner.right - 1 - box.right) > 0.5) problems.push(`${block.dataset.slot} from ${box.left} to ${box.right}, in a card from ${inner.left} to ${inner.right}`)
-    if ([...inRows, ...parted].includes(block.dataset.slot)) lines(block)
-    const rooms = inRows.includes(block.dataset.slot) ? [...block.querySelectorAll('[data-slot=item-link]')] : parted.includes(block.dataset.slot) ? [...block.children] : [block]
-    for (const room of rooms) {
+    const paddedOf = (room) => {
       const style = getComputedStyle(room)
-      const padded = [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].join(' ')
-      if (padded !== '12px 16px 12px 16px') problems.push(`${block.dataset.slot} padded ${padded}`)
+      return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].join(' ')
     }
+    const said = (padded, meant) => padded === meant || problems.push(`${block.dataset.slot} padded ${padded}, not ${meant}`)
+    if (block.dataset.slot in inRows) {
+      const [group] = block.children
+      lines(block)
+      lines(group)
+      said(paddedOf(block), '0px 16px 0px 16px')
+      const isShort = Boolean(block.querySelector('[data-slot=block-line]'))
+      const above = block.dataset.slot === 'block-questions' && !isShort ? 14 : 12
+      const rooms = [...group.querySelectorAll(inRows[block.dataset.slot])]
+      if (rooms.length !== group.children.length) problems.push(`${rooms.length} rows of ${group.children.length} with room`)
+      for (const room of rooms) said(paddedOf(room), `${above}px 0px ${above}px 0px`)
+      continue
+    }
+    if (parted.includes(block.dataset.slot)) lines(block)
+    for (const room of parted.includes(block.dataset.slot) ? block.children : [block]) said(paddedOf(room), '12px 16px 12px 16px')
   }
   return problems
 }
 
 // The words of a card's blocks: a title in the control's size and semibold,
-// as a question is, a note, a value and a line of text in the text's colour, facts and names
-// in grey, each of these in the small size.
+// as a question is, but for one that is answered, in grey and lighter; a
+// note, a value and a line of text in the text's colour, facts and names and
+// what stands under a question in grey, each of these in the small size; and
+// what says that a question is in the message in the primary's colour.
 export function wordsLook(root) {
   const { colour, themed } = window.e2e
   const problems = []
@@ -54,11 +73,47 @@ export function wordsLook(root) {
   want('[data-slot=block-list] [data-slot=item-title]', { size: themed('font-size', '--text-control'), weight: '600', colour: colour('foreground') })
   want('[data-slot=block-list] [data-slot=item-text]', { size: small, weight: '400', colour: colour('foreground') })
   want('[data-slot=block-list] [data-slot=item-description]', { size: small, weight: '400', colour: colour('muted-foreground') })
-  want('[data-slot=block-questions] [data-slot=item-title]', { size: themed('font-size', '--text-control'), weight: '600', colour: colour('foreground') })
-  want('[data-slot=block-questions] [data-slot=item-description]', { size: small, weight: '400', colour: colour('muted-foreground') })
+  want('[data-slot=block-question]:not([data-state=answered]) h3 bdi', { size: themed('font-size', '--text-control'), weight: '600', colour: colour('foreground') })
+  want('[data-slot=block-question][data-state=answered] h3 bdi', { size: themed('font-size', '--text-control'), weight: '500', colour: colour('muted-foreground') })
+  want('[data-slot=block-question] :is([data-slot=block-line], [data-slot=block-suggestion], [data-slot=block-reason], [data-slot=block-file])', { size: small, weight: '400', colour: colour('muted-foreground') })
+  want('[data-slot=block-question][data-state=answered] [data-slot=block-stands]', { size: small, weight: '400', colour: colour('muted-foreground') })
+  want('[data-slot=block-question][data-state=quoted] [data-slot=block-stands]', { size: small, weight: '500', colour: colour('primary-text') })
+  want('[data-slot=block-more]', { size: themed('font-size', '--text-control'), weight: '500', colour: colour('foreground') })
   want('[data-slot=block-pairs] dt', { size: small, weight: '400', colour: colour('muted-foreground') })
   want('[data-slot=block-pairs] dd', { size: small, weight: '400', colour: colour('foreground') })
-  want('[data-slot=block-status] > dl:first-child dt', { size: small, weight: '400', colour: colour('muted-foreground') })
+  want('[data-slot=block-status] > dl:first-child :is(dt, [data-slot=block-line])', { size: small, weight: '400', colour: colour('muted-foreground') })
+  return problems
+}
+
+// The row that counts the rest of a block shown in part: as wide as the
+// rows over it and 48 tall at the least, its words from the row's start and
+// an arrow in grey at its end; and its ring, inside its own edge, drawn round
+// more than its words.
+export function moreLook(control) {
+  const { colour } = window.e2e
+  const problems = []
+  const near = (found, meant) => Math.abs(found - meant) <= 0.5
+  const [box, group] = [control, control.previousElementSibling].map((each) => each.getBoundingClientRect())
+  const arrow = control.querySelector('svg')
+  const mark = arrow.getBoundingClientRect()
+  if (!near(box.left, group.left) || !near(box.right, group.right) || box.height < 47.5) problems.push(`${box.width} by ${box.height}, under rows ${group.width} wide`)
+  if (!near(mark.width, 20) || !near(mark.right, box.right - 8) || arrow.getAttribute('aria-hidden') !== 'true' || getComputedStyle(arrow).color !== colour('muted-foreground')) problems.push(`its arrow ${mark.width} wide, ${box.right - mark.right} from its end, in ${getComputedStyle(arrow).color}`)
+  return problems
+}
+
+// The ring a row's control draws on its ::after, over the whole of its row,
+// where it is focused: the theme's, of 3, inside its own edge, and 3 to 1 or
+// more against what is behind it.
+export function rowRing(control) {
+  const { colour } = window.e2e
+  const problems = []
+  const ring = getComputedStyle(control, '::after')
+  if (document.activeElement !== control) problems.push('not focused')
+  if (ring.outlineStyle !== 'solid' || ring.outlineWidth !== '3px' || ring.outlineOffset !== '-3px' || ring.outlineColor !== colour('ring')) problems.push(`its ring ${ring.outlineStyle} ${ring.outlineWidth} ${ring.outlineOffset} ${ring.outlineColor}`)
+  const row = (control.closest('li') ?? control).getBoundingClientRect()
+  if (Math.abs(parseFloat(ring.width) - row.width - 20) > 0.5 || Math.abs(parseFloat(ring.height) - Math.floor(row.height) + 4) > 1.5) problems.push(`its ring round ${ring.width} by ${ring.height}, its row ${row.width} by ${row.height}`)
+  const against = window.kit.ratio(window.kit.parse(ring.outlineColor), window.kit.ground(control))
+  if (against < 3) problems.push(`its ring ${against.toFixed(2)} to 1`)
   return problems
 }
 

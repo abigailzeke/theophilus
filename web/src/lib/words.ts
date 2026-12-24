@@ -1406,15 +1406,25 @@ export const W = {
     yesterday: 'Yesterday',
     tomorrow: 'Tomorrow',
     at: (day: string, time: string) => `${day} at ${time}`,
+    // How old what a panel shows is, by the time it is of.
+    asOf: (time: string) => `As of ${time}`,
     // A row's facts, in one line.
     between: ' · ',
     // What the agent asks: how many questions wait for the user; what each
     // asks for, as a screen reader hears it where a mark is drawn; whose the
     // answer suggested under one is; and whose a reason with no answer is.
+    // Then how one is heard as the control that answers it; that it stands
+    // in the message being written; that the user has answered it, which the
+    // agent has yet to read; and how many are answered.
     forYou: (count: number) => `${figure(count)} for you`,
     asks: { answer: 'To answer:', review: 'To review:', comment: 'To comment:' },
     suggests: (agent: string) => (agent ? `${isolated(agent)} suggests:` : 'The agent suggests:'),
     says: (agent: string) => (agent ? `${isolated(agent)} says:` : 'The agent says:'),
+    reply: (question: string) => `Reply: ${isolated(question)}`,
+    quoted: 'In your message',
+    answered: 'Answered',
+    waitingFor: (agent: string) => (agent ? `Waiting for ${isolated(agent)}` : 'Waiting for the agent'),
+    answeredCount: (count: number) => `${figure(count)} answered`,
     // The words that join a panel's own in the sentence a screen reader
     // hears of it at a glance (lib/glance.ts). They say nothing of what the
     // panel is about, so that they fit any tool's.

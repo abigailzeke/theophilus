@@ -1,26 +1,38 @@
 <script setup lang="ts">
-// DashboardBlock: one block of an opened panel, given to the kit's part for
-// its kind, whole and in words: its times by this device's clock and
-// calendar from `now`, its share in percent, and what is suggested in a
-// question, or a reason given alone, as `agent`'s, the agent's name, or ""
-// where it is not known. It knows the block, and not whose it is.
+// DashboardBlock: one block of a panel, given to the kit's part for its
+// kind, in words: its times by this device's clock and calendar from `now`,
+// its share in percent, and what is suggested in a question, or a reason
+// given alone, as `agent`'s, the agent's name, or "" where it is not known.
+// It knows the block, and not whose it is.
+//
+// An opened panel draws each of its blocks whole. A tile draws one in part:
+// of a list or of questions, the first `most`, each question in short, and
+// a row that says how many more there are, and by `more` that it was
+// pressed.
+//
+// With `takesReplies`, for whoever does something with one, a question can
+// be pressed, which `reply` says with its number; without it, nothing in a
+// question is a control. `quoted` is the numbers of those that stand in the
+// message being written. `old` is of a panel that could not be read again,
+// whose status is then in grey, since it is a claim about now.
 import { computed } from 'vue'
 import { BlockList, BlockMeter, BlockPairs, BlockQuestions, BlockStatus, BlockText, type BlockItem, type BlockQuestion } from '@/components/ui/block'
 import { shareReading } from '../lib/context'
-import type { Block, ListedItem, Question } from '../lib/dashboard'
+import { inTurn, type Block, type ListedItem, type Question } from '../lib/dashboard'
 import { momentWords, type Moment } from '../lib/moments'
 import { W, endsSentence, isolated } from '../lib/words'
 
-const props = defineProps<{ block: Block; now: Date; agent: string }>()
+const props = withDefaults(defineProps<{ block: Block; now: Date; agent: string; most?: number; takesReplies?: boolean; quoted?: readonly number[]; old?: boolean }>(), { quoted: () => [] })
+const emit = defineEmits<{ reply: [number: number]; more: [] }>()
 
 const when = (moment: Moment) => momentWords(moment, props.now, W.dashboard)
 
 // A row's last line: when it is, and its detail; or, where it has a note
 // alone, that note, either isolated from the time before it. A note beside
 // a detail is a line of its own.
-function row({ title, note, detail, time, picture }: ListedItem): BlockItem {
+function row({ title, note, detail, time, picture, tone }: ListedItem): BlockItem {
   const last = detail ?? note
-  return { title, picture, note: detail === null ? null : note, facts: time && last !== null ? [when(time), isolated(last)].join(W.dashboard.between) : time ? when(time) : last }
+  return { title, picture, tone, note: detail === null ? null : note, facts: time && last !== null ? [when(time), isolated(last)].join(W.dashboard.between) : time ? when(time) : last }
 }
 
 // A list's rows: the same as before, and not a copy of them, while the
@@ -31,16 +43,31 @@ const rows = computed<{ of: Block, items: BlockItem[] }>((before) => {
   return before?.of === props.block && JSON.stringify(before.items) === JSON.stringify(items) ? before : { of: props.block, items }
 })
 
-// A question in words, with the name of the file it is about.
-function asked({ number, asks, question, suggestion, why, fileName, picture }: Question): BlockQuestion {
+// A question in words, with the name of the file it is about, and how it
+// stands.
+function asked({ number, asks, question, suggestion, why, fileName, picture, answered }: Question): BlockQuestion {
   const suggested = suggestion === null ? null : { by: W.dashboard.suggests(props.agent), words: suggestion, stop: endsSentence(suggestion) ? '' : '.', why }
   const reason = suggestion === null && why !== null ? { by: W.dashboard.says(props.agent), words: why } : null
-  return { number, asks, says: W.dashboard.asks[asks], question, suggestion: suggested, reason, file: fileName, picture }
+  const state = answered ? 'answered' : props.quoted.includes(number) ? 'quoted' : 'asked'
+  const stands = { asked: null, quoted: W.dashboard.quoted, answered: [W.dashboard.answered, W.dashboard.waitingFor(props.agent)].join(W.dashboard.between) }[state]
+  return { number, says: W.dashboard.asks[asks], question, suggestion: suggested, reason, file: fileName, picture, state, stands, reply: props.takesReplies ? W.dashboard.reply(question) : null }
 }
 
-// Worked out from the block and the name alone, so that these too are the
-// same as time passes.
-const questions = computed<BlockQuestion[]>(() => (props.block.kind === 'questions' ? props.block.items.map(asked) : []))
+// The questions, those that wait before those answered. Worked out with no
+// time in it, so that these too are the same as time passes.
+const inOrder = computed(() => (props.block.kind === 'questions' ? inTurn(props.block.items) : []))
+const questions = computed<BlockQuestion[]>(() => inOrder.value.map(asked))
+
+// What a block shown in part is given besides: how many of its rows are
+// shown, and what the row under them says: how many more there are, and how
+// many of the rest are answered.
+const part = computed(() => {
+  const { most, block } = props
+  if (most === undefined || (block.kind !== 'list' && block.kind !== 'questions')) return {}
+  const answered = inOrder.value.slice(most).filter((item) => item.answered).length
+  const more = block.items.length - most - answered
+  return { most, rest: [more > 0 && W.dashboard.spoken.more(more), answered > 0 && W.dashboard.answeredCount(answered)].filter(Boolean).join(W.dashboard.between), onMore: () => emit('more') }
+})
 
 // A status's second line: a row of what is said of a time and the time; or,
 // where it has only one of them, that one as a line.
@@ -53,15 +80,15 @@ const drawn = computed(() => {
     case 'text':
       return { part: BlockText, with: { text: block.text } }
     case 'list':
-      return { part: BlockList, with: { items: rows.value.items } }
+      return { part: BlockList, with: { items: rows.value.items, ...part.value } }
     case 'questions':
-      return { part: BlockQuestions, with: { items: questions.value } }
+      return { part: BlockQuestions, with: { items: questions.value, ...part.value, short: props.most !== undefined, onReply: (number: number) => emit('reply', number) } }
     case 'pairs':
       return { part: BlockPairs, with: { pairs: block.pairs.map(({ name, value }) => ({ name, value: typeof value === 'string' ? value : when(value) })) } }
     case 'meter':
       return { part: BlockMeter, with: { label: block.label, ...shareReading(block.share), pairs: block.resetsAt ? [{ name: W.dashboard.resets, value: when(block.resetsAt) }] : [] } }
     case 'status':
-      return { part: BlockStatus, with: { label: W.dashboard.status, tone: block.tone, text: block.text, ...second(block.note, block.time) } }
+      return { part: BlockStatus, with: { label: W.dashboard.status, tone: props.old ? ('waiting' as const) : block.tone, text: block.text, ...second(block.note, block.time) } }
   }
 })
 </script>
