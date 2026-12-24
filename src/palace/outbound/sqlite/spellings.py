@@ -1,15 +1,24 @@
 """What is one word in two spellings, in the scripts of India and their like.
 
-A spelling is brought to another only in a script where no two words are told
-apart by it, and each script is asked by itself. That one is so is read from
-Lucene's published normalisers, and from public word lists of the languages,
-where the words that differ in it alone are one word.
+A spelling is brought to another only in a script where the words that differ
+in it alone are one word, but for a few, and each script is asked by itself.
+That one is so is read from Lucene's published normalisers, from public word
+lists of the languages, and from counts in their Wikipedias. Of the few that
+are two words a search for either finds both, since it had better find one word
+too many than miss the one that was meant.
 
-A sign that makes no other word. The second sign of a nasal is the first, and
-the dot below a letter is none: in Devanagari and Telugu by Lucene, in the
-others by the lists. In Bengali, Assamese and Odia the two signs of a nasal
-are two sounds, and there and in Punjabi a letter with a dot below is another
-letter, so that both stay as they are.
+A sign that makes no other word. The second sign of a nasal is the first: in
+Devanagari and Telugu by Lucene, and in Punjabi, Gujarati and Tibetan by the
+lists. In Bengali, Assamese and Odia the two are two sounds, and stay as they
+are.
+
+The dot below a letter is none: in Devanagari by Lucene, in Gujarati and
+Kannada by the lists, and in Punjabi by the counts, where writers leave it out
+as often as they write it, and it parts two words in one pair of sixteen, as in
+Hindi in one of nineteen. So generous is also friend there. But Punjabi's s
+with the dot is sh, and half of its pairs are two words, as a shawl and a year
+are: it keeps its dot, which some write after the vowel. In Bengali and
+Assamese a letter with a dot below is another letter, and stays as it is.
 
 A nasal consonant that has lost its vowel. Before a consonant of its own row
 it is written as the letter or as the sign of a nasal alike, in Devanagari,
@@ -29,6 +38,7 @@ letter and the two characters are one spelling."""
 import re
 
 # What stands for a sign that makes no other word, and for Bengali's last t.
+# Punjabi's dot below has a rule of its own.
 SIGNS = str.maketrans({
     "\u0901": "\u0902", "\u093c": "",         # Devanagari
     "\u09ce": "\u09a4\u09cd",                 # Bengali
@@ -63,6 +73,10 @@ _BESIDE = {
     "\u0db1": "\u0d9a-\u0d9d\u0da0-\u0da3\u0da7-\u0daa\u0db4-\u0db7"
               "\u0dbb-\u0dc6"}
 
+# Punjabi's dot below, with the s that it is written to, if it is one, and the
+# signs of a vowel and of a nasal that were typed between the two.
+_DOT = re.compile("(?:(\u0a38)([\u0a02\u0a3e-\u0a4c]*))?\u0a3c")
+
 _SIGN = {nasal: sign for sign, _, nasals in _NASALS for nasal in nasals}
 
 _BEFORE_ITS_ROW = re.compile("|".join(
@@ -93,6 +107,8 @@ def in_one_spelling(word: str) -> str:
     """A word in the one of its spellings that stands for the others. It is
     given in Unicode's composed form, once SIGNS were brought to each other in
     it and what shows nothing was left out."""
+    word = _DOT.sub(lambda found: f"{found[1]}\u0a3c{found[2]}"
+                    if found[1] else "", word)
     word = _NOT_LAST.sub(lambda found: f"{_CONSONANT[found[1]]}\u0d4d", word)
     word = _BEFORE_ITS_ROW.sub(lambda found: _SIGN[found[0][0]], word)
     return _NG.sub("\u0982", word)

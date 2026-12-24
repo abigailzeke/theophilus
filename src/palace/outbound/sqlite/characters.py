@@ -49,7 +49,7 @@ from palace.ports.words import INSIDE, UNSEEN, is_mark, words_in
 # What the forms are made by: the number of this code's own rules, which goes
 # up by one with every change of what any text is made into, and the version of
 # Unicode that says what is a letter, a digit or a mark.
-RULES = (1, unicodedata.unidata_version)
+RULES = (2, unicodedata.unidata_version)
 
 # Han, Hiragana, Katakana, Bopomofo and Yi, and the scripts of Unicode's
 # line-breaking class SA, by the blocks they are in: the first and the last

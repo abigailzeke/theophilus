@@ -262,15 +262,17 @@ def test_the_statements_of_a_version_are_never_edited():
      "\u09b0\u0999\u09c7\u09b0 \u09b0\u0999 \u09b8\u09ce",
      "\u0987\u09a8\u09cd\u09b8 | \u0935\u0902\u0938 | "
      "\u09b0\u0999\u09c7\u09b0 | \u09b0\u0982 | \u09b8\u09a4\u09cd |"),
+    ("\u0a2b\u0a3c\u0a3f\u0a32\u0a2e \u0a38\u0a3e\u0a3c\u0a32",
+     "\u0a2b\u0a3f\u0a32\u0a2e | \u0a38\u0a3c\u0a3e\u0a32 |"),
     ("\u0d05\u0d35\u0d28\u0d4d\u200d \u0d05\u0d35\u0d28\u0d4d "
      "\u0d05\u0d35\u0d7b\u0d31\u0d46", "\u0d05\u0d35\u0d7b | "
      "\u0d05\u0d35\u0d28\u0d4d | \u0d05\u0d35\u0d28\u0d4d\u0d31\u0d46 |")])
 def test_what_by_character_makes_of_a_text_has_its_number(first, text, form):
     """The index of every record that is there was filled with it, so that a
-    change of it takes the next number, and the index is filled again. Until
-    version 2 is in a release, the first may change here and in the code
-    together."""
-    assert characters.RULES == (1, unicodedata.unidata_version)
+    change of it takes the next number, and the index is filled again. The
+    number costs no step, so that it goes up before a release too: a memory
+    that this code made at any time says by which rules."""
+    assert characters.RULES == (2, unicodedata.unidata_version)
     database = _opened(first)
     [held] = database._connection.execute(
         "SELECT by_character(CAST(? AS BLOB))", (text,)).fetchone()

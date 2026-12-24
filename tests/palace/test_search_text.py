@@ -405,6 +405,16 @@ def test_a_word_is_found_inside_a_sentence_without_spaces(memory, text,
     ("\u0a85\u0a82\u0a97\u0acd\u0ab0\u0ac7\u0a9c\u0abc\u0ac0",
      "\u0a85\u0a82\u0a97\u0acd\u0ab0\u0ac7\u0a9c\u0ac0"),
     ("\u0c86\u0cab\u0cbc\u0ccd", "\u0c86\u0cab\u0ccd"),
+    # And in Punjabi: a film, by the letter in one character too; quick and
+    # splendour, one who is generous and a friend, which are two words each;
+    # and Shiva, with the dot of the sh before its vowel and after it.
+    ("\u0a2b\u0a3c\u0a3f\u0a32\u0a2e", "\u0a2b\u0a3f\u0a32\u0a2e"),
+    ("\u0a5e\u0a3f\u0a32\u0a2e", "\u0a2b\u0a3f\u0a32\u0a2e"),
+    ("\u0a24\u0a47\u0a1c\u0a3c", "\u0a24\u0a47\u0a1c"),
+    ("\u0a38\u0a16\u0a3c\u0a40", "\u0a38\u0a16\u0a40"),
+    ("\u0a38\u0a3c\u0a3f\u0a35", "\u0a38\u0a3f\u0a3c\u0a35"),
+    ("\u0a36\u0a3f\u0a70\u0a17\u0a3e\u0a30",
+     "\u0a38\u0a3f\u0a70\u0a3c\u0a17\u0a3e\u0a30"),
     (unicodedata.normalize("NFD", "\uc11c\uc6b8"), "\uc11c\uc6b8")])
 @pytest.mark.parametrize("around", ["{}", "Yesterday, {}, she said",
                                     "\u6628\u65e5{}\u3067\u4f1a\u3063\u305f"])
@@ -679,8 +689,9 @@ def test_characters_that_do_not_stand_side_by_side_are_not_found(
     ("\u09a6\u09bf\u09a8", ["\u09a6\u09be\u09a8"]),
     # The two signs of a nasal in Bengali, a ring and a bundle, and the dot
     # below there: a body and a pill, Canada and a raga. In Assamese, good and
-    # molasses; in Odia, a body and a dumpling; in Punjabi a breath and a
-    # king, a friend and one who is generous, splendour and quick.
+    # molasses; in Odia, a body and a dumpling. In Punjabi the dot that makes
+    # an s a sh: a breath and a king, and a year and a shawl, with the dot
+    # after its vowel too.
     ("\u0986\u0982\u099f\u09bf", ["\u0986\u0981\u099f\u09bf"]),
     ("\u09ac\u09a1\u09bf", ["\u09ac\u09a1\u09bc\u09bf"]),
     ("\u0995\u09be\u09a8\u09be\u09a1\u09be",
@@ -688,8 +699,8 @@ def test_characters_that_do_not_stand_side_by_side_are_not_found(
     ("\u0997\u09c1\u09a1", ["\u0997\u09c1\u09a1\u09bc"]),
     ("\u0b2c\u0b21\u0b3f", ["\u0b2c\u0b21\u0b3c\u0b3f"]),
     ("\u0a38\u0a3e\u0a39", ["\u0a38\u0a3c\u0a3e\u0a39"]),
-    ("\u0a38\u0a16\u0a40", ["\u0a38\u0a16\u0a3c\u0a40"]),
-    ("\u0a24\u0a47\u0a1c", ["\u0a24\u0a47\u0a1c\u0a3c"]),
+    ("\u0a38\u0a3e\u0a32", ["\u0a38\u0a3c\u0a3e\u0a32",
+                            "\u0a38\u0a3e\u0a3c\u0a32"]),
     ("\u0bae\u0bc0\u0ba9\u0bcd", ["\u0bae\u0bbe\u0ba9\u0bcd"])])
 def test_two_words_that_differ_in_their_marks_alone_are_not_one(
         memory, database, word, others):
@@ -709,8 +720,8 @@ def test_two_words_that_differ_in_their_marks_alone_are_not_one(
 def test_no_other_sign_of_these_scripts_is_taken_for_another():
     """By the names that Unicode gives them: in each script the second sign of
     a nasal is the first, or the dot below is none, as its table has it, and
-    in none beside, and Bengali's ng by itself is its sign. Every other
-    character is itself."""
+    in none beside, but for Punjabi's sh, which has the dot; and Bengali's ng
+    by itself is its sign. Every other character is itself."""
     first = {"BENGALI LETTER NGA": "BENGALI SIGN ANUSVARA",
              "DEVANAGARI SIGN CANDRABINDU": "DEVANAGARI SIGN ANUSVARA",
              "GURMUKHI TIPPI": "GURMUKHI SIGN BINDI",
@@ -719,8 +730,8 @@ def test_no_other_sign_of_these_scripts_is_taken_for_another():
              "TELUGU SIGN COMBINING CANDRABINDU ABOVE":
                  "TELUGU SIGN ANUSVARA",
              "TIBETAN SIGN SNA LDAN": "TIBETAN SIGN RJES SU NGA RO"}
-    none = {"DEVANAGARI SIGN NUKTA", "GUJARATI SIGN NUKTA",
-            "KANNADA SIGN NUKTA"}
+    none = {"DEVANAGARI SIGN NUKTA", "GURMUKHI SIGN NUKTA",
+            "GUJARATI SIGN NUKTA", "KANNADA SIGN NUKTA"}
     met = set()
     for code in (code for start, end, _ in characters.MARKED
                  for code in range(start, end + 1)):
@@ -729,8 +740,9 @@ def test_no_other_sign_of_these_scripts_is_taken_for_another():
                 "", chr(code))).replace("\u09ce", "\u09a4\u09cd"):
             name = unicodedata.name(each, "")
             met.add(name)
-            letters.append("" if name in none else unicodedata.lookup(
-                first[name]) if name in first else each)
+            letters.append("" if name in none and code != 0x0A36 else
+                           unicodedata.lookup(first[name]) if name in first
+                           else each)
         assert characters.plain(chr(code)) == unicodedata.normalize(
             "NFC", "".join(letters)), hex(code)
     assert {*first, *none} <= met
@@ -839,7 +851,8 @@ def test_the_plain_form_of_a_plain_form_is_itself():
     characters, with what shows nothing among them."""
     for held in ("\u0999\u09a4\u09cd\u09ce\u0995\u0982\u200d",
                  "\u0d15\u0d19\u0d28\u0d4d\u0d7b\u0d7f\u0d7c\u0d31\u200d",
-                 "\u0928\u092e\u094d\u0926\u092c\u0901\u0902\u093c\u200c"):
+                 "\u0928\u092e\u094d\u0926\u092c\u0901\u0902\u093c\u200c",
+                 "\u0a38\u0a36\u0a16\u0a3f\u0a70\u0a3c\u0a4d\u200d"):
         for word in map("".join, product(held, repeat=5)):
             form = characters.plain(word)
             assert characters.plain(form) == form, ascii(word)
