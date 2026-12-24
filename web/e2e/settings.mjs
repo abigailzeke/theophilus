@@ -76,7 +76,7 @@ const MINUTE = 60 * 1000
 
 const SECTIONS = [
   { key: 'agent', heading: 'Agent', says: 'Who the agent is, how it replies, its models and its connections.' },
-  { key: 'session', heading: 'Session', says: 'How full this session’s context is.' },
+  { key: 'session', heading: 'Session', says: 'How full this session’s context is, and your weekly usage.' },
   { key: 'you', heading: 'You', says: 'Your name, how the App looks, and what the agent may do without asking.' },
   { key: 'log', heading: 'Log', says: (agent) => `Everything ${agent} and Theophilus did, kept for 30 days.` },
 ]
@@ -373,7 +373,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     // reports it.
     const settingsText = await page.$eval('[data-testid=settings-panel]', (settings) => settings.textContent.replace(/\s+/g, ' '))
     assert.ok(!settingsText.includes('New session'), 'the words "New session" are nowhere in Settings')
-    assert.deepEqual(settingsText.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g), ['Weekly'], 'the account’s usage is the week’s alone')
+    assert.deepEqual(settingsText.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g), ['weekly', 'Weekly'], 'the account’s usage is the week’s alone')
     assert.deepEqual(
       await page.$eval('#settings-section-session [data-testid=usage-bar]', (bar) => [
         bar.querySelector('[data-testid=meter-bar-label]').textContent,

@@ -2,8 +2,9 @@
 // heading and its line, all closed as Settings opens, and each opened and
 // closed by itself; back from the log, with the Log open; "New session"
 // nowhere in Settings, and the account's usage wherever the provider
-// reports one, empty while there is no reading; the choice of
-// appearance in You; and Models' two roles, word for word.
+// reports one, empty while there is no reading, and named by Session's
+// line; the choice of appearance in You; and Models' two roles, word for
+// word.
 
 import { createApp, h, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -155,6 +156,7 @@ describe('Settings, in four sections', () => {
         // An account usage: its heading, its bars and when each resets.
         // The shell warning's "your account" is no usage.
         usage: all.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g),
+        says: text(root.querySelector('#settings-section-session [data-slot=collapsible-section-says]')),
         week: week && [text(week.querySelector('[data-testid=meter-bar-label]')), text(week.querySelector('[data-testid=meter-bar-says]')), week.querySelector('[role=meter]')?.getAttribute('aria-valuenow'), week.querySelector('[data-testid=meter-bar-fill]')?.getAttribute('width')],
       }
       app.unmount()
@@ -170,9 +172,10 @@ describe('Settings, in four sections', () => {
     state.usage = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() - 1000).toISOString() }
     const past = await shown()
     Object.assign(state, { reportsUsage: false, usage: null })
-    expect(none).toEqual({ control: null, words: [], usage: null, week: null })
-    expect(notYet).toEqual({ control: null, words: [], usage: ['Weekly'], week: ['Weekly usage', 'No reading yet', undefined, undefined] })
-    expect(reported).toEqual({ control: null, words: [], usage: ['Weekly'], week: ['Weekly usage', '24%', '24', '24'] })
+    const says = 'How full this session’s context is, and your weekly usage.'
+    expect(none).toEqual({ control: null, words: [], usage: null, says: 'How full this session’s context is.', week: null })
+    expect(notYet).toEqual({ control: null, words: [], usage: ['weekly', 'Weekly'], says, week: ['Weekly usage', 'No reading yet', undefined, undefined] })
+    expect(reported).toEqual({ control: null, words: [], usage: ['weekly', 'Weekly'], says, week: ['Weekly usage', '24%', '24', '24'] })
     expect(past).toEqual(notYet)
   })
 

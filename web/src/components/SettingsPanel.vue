@@ -5,7 +5,8 @@
 // opened:
 // - Agent: the agent's portrait and name, then PauseSwitch, ModelsGroup
 //   and ConnectionsGroup;
-// - Session: the open session's context usage;
+// - Session: the open session's context usage, and the week's usage of the
+//   account, where the provider reports it, which its line then names;
 // - You: the user's name, this device's appearance, and the permissions.
 //   Each saved permission is described in the words "Always allow" used,
 //   with a control that removes it. The "Allow all shell commands" switch
@@ -183,7 +184,7 @@ const agent = computed(() => props.names?.agent ?? '')
 
       <CollapsibleSection id="settings-section-session" v-model:open="open.session" data-testid="settings-section" title-id="settings-session">
         <template #title>{{ W.settings.sessionHeading }}</template>
-        <template #says>{{ W.settings.sessionSays }}</template>
+        <template #says>{{ store.state.reportsUsage ? W.settings.sessionSaysUsage : W.settings.sessionSays }}</template>
         <CardContent data-testid="settings-context">
           <MeterBar data-testid="context-bar" :label="W.context.label" v-bind="context" :warn="half" />
           <p data-testid="settings-says" class="text-sm text-muted-foreground">{{ W.settings.contextResets }}</p>
