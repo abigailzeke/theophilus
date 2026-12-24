@@ -242,7 +242,7 @@ class MemoryUnavailable(Exception):
     """The memory cannot be opened or used.
 
     Its key is malformed or does not open it, its database is of another
-    version, has failed or is missing, or it has been closed. Any operation
+    version, has failed or is gone, or it has been closed. Any operation
     may raise it, with the memory's own error as its cause, where it has
     one. The message says which, and never holds the key. reason says it in
     a word, which the log keeps instead of the message: "key_malformed",

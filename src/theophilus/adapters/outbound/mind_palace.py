@@ -156,8 +156,8 @@ _REASONS = {
 class MindPalaceMemory:
     """The Memory port, with Mind Palace opened on directory at first use,
     with the key from secret_store. may_open returns whether it may be,
-    which is False where a memory should be there and would be made anew.
-    Safe to call from several threads, as Mind Palace is."""
+    which is False where one should be there and would be made anew. Safe to
+    call from several threads, as Mind Palace is."""
 
     def __init__(self, directory: Path, secret_store: SecretStore, *,
                  store: str = STORE,
@@ -428,8 +428,8 @@ class MindPalaceMemory:
         # Asked with no lock held, since whoever answers may hold its own.
         if self._palace is None and not self._may_open():
             raise MemoryUnavailable(
-                f"{self._directory}: the memory's database is missing",
-                reason="missing")
+                f"{self._directory}: the memory's database is missing or "
+                f"empty", reason="missing")
         with self._opening:
             if self._palace is _CLOSED:
                 raise ClosedError("the memory is closed")
