@@ -139,7 +139,21 @@ Stop the container and keep the volumes:
 docker compose -f deploy/docker/compose.yaml down
 ```
 
-To start it again, run the same command with `up -d` in place of `down`. While the container is not stopped, Docker restarts it whenever Docker starts. To update, run `git pull`, then step 2. An update keeps the volumes. From an earlier version, it upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `theophilus-data`: `memory/palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. It also does not start while `settings/settings.json`, in `theophilus-data`, holds `paced_bubbles`, which is written once "Pause between messages" has been turned on or off in Settings, or `features`, so remove either key before going back. To uninstall, sign out and remove the container, the image and all three volumes:
+To start it again, run the same command with `up -d` in place of `down`. While the container is not stopped, Docker restarts it whenever Docker starts. To update, run `git pull`, then step 2. An update keeps the volumes. From an earlier version, it upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `theophilus-data`: `memory/palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5.
+
+Version 0.2.5 does not start on a settings file with a key that it does not know, and this version adds one, `paced_bubbles`, once "Pause between messages" has been turned on or off in Settings. Before going back to 0.2.5, run this command. It removes from the file what 0.2.5 does not know, and keeps the rest. Run it last, and while this version is still running: a container of 0.2.5 that does not start is restarted over and over, and no command reaches it.
+
+```sh
+docker compose -f deploy/docker/compose.yaml exec theophilus python3 -c '
+import json, os, pathlib
+known = ("version", "names", "mcp_servers", "grants", "every_shell_command", "models", "connectors")
+file = pathlib.Path(os.environ["THEOPHILUS_SETTINGS_DIR"], "settings.json")
+settings = json.loads(file.read_bytes())
+file.write_text(json.dumps({key: settings[key] for key in known if key in settings}, indent=2) + "\n")
+'
+```
+
+To uninstall, sign out and remove the container, the image and all three volumes:
 
 ```sh
 docker compose -f deploy/docker/compose.yaml exec theophilus claude auth logout
@@ -196,7 +210,21 @@ launchctl bootout gui/$(id -u)/local.theophilus
 launchctl bootout gui/$(id -u)/local.theophilus.awake
 ```
 
-To start Theophilus again, or to update it from a newer copy of the repository, run the installer again. It keeps the memory, the settings and the sign-in. It leaves the Workspace and its files as they are. From an earlier version, the update upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `Memory`: `palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. It also does not start while `settings.json`, in `Settings`, holds `paced_bubbles`, which is written once "Pause between messages" has been turned on or off in Settings, or `features`, so remove either key before going back. After an update of the Python that runs Theophilus, run the installer with `--consents`. To uninstall:
+To start Theophilus again, or to update it from a newer copy of the repository, run the installer again. It keeps the memory, the settings and the sign-in. It leaves the Workspace and its files as they are. From an earlier version, the update upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `Memory`: `palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. After an update of the Python that runs Theophilus, run the installer with `--consents`.
+
+Version 0.2.5 does not start on a settings file with a key that it does not know, and this version adds one, `paced_bubbles`, once "Pause between messages" has been turned on or off in Settings. Before going back to 0.2.5, run this command, and then the installer of 0.2.5. The command removes from the file what 0.2.5 does not know, and keeps the rest.
+
+```sh
+python3 -c '
+import json, pathlib
+known = ("version", "names", "mcp_servers", "grants", "every_shell_command", "models", "connectors")
+file = pathlib.Path.home() / "Library/Application Support/Theophilus/Settings/settings.json"
+settings = json.loads(file.read_bytes())
+file.write_text(json.dumps({key: settings[key] for key in known if key in settings}, indent=2) + "\n")
+'
+```
+
+To uninstall:
 
 ```sh
 python3 deploy/mac/remove.py
