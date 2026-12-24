@@ -1,11 +1,12 @@
 // The banner at the top of the conversation: what it says from each answer
 // to the reads that meet a silent server, a conversation that cannot be
 // opened and a memory that is down; that it goes when its cause does, and
-// gives way to a graver one; what of the conversation an open App then
-// shows; and a message refused for the conversation.
+// gives way to a graver one; what the answer to a message says of each;
+// what of the conversation an open App then shows; and a message refused
+// for the conversation.
 
 import { describe, expect, it } from 'vitest'
-import type { Refusal, Unreachable } from '../../src/lib/api'
+import type { Outcome, Refusal, Unreachable } from '../../src/lib/api'
 import { bannerFor, failureFor, type Causes } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
 import { fake, settle } from './fake'
@@ -119,6 +120,49 @@ describe('the banner', () => {
     for (const down of [false, true]) expect(says(false, '', down)).toBe(SHUT)
     expect(says(false, null, true)).toBe(DOWN)
     expect(says(false, null, false)).toBe(null)
+  })
+})
+
+describe('the banner, by the answer to a message', () => {
+  const answered: Outcome = { kind: 'reply', text: 'Fine.', contextTokens: 1, contextWindow: 10 }
+  const sending = async (one: Awaited<ReturnType<typeof opened>>, outcome: Outcome) => {
+    one.world.steps.push(() => outcome)
+    expect(one.store.send('And the tickets?')).toBe(true)
+    await settle()
+    return one.store.state.banner
+  }
+
+  it('goes once a message is answered, since the memory took it', async () => {
+    const one = await opened()
+    expect(await one.read({ memory: refused('memory_unavailable') })).toBe(DOWN)
+    expect(await sending(one, answered)).toBe(null)
+  })
+
+  it('says that the memory is down once a message is refused for it', async () => {
+    const one = await opened()
+    expect(await sending(one, { kind: 'error', error: 'memory_unavailable', message: '' })).toBe(DOWN)
+    expect(await sending(one, { kind: 'error', error: 'call_failed', message: '' })).toBe(DOWN)
+    expect(await one.read({})).toBe(null)
+  })
+
+  it('says why the conversation cannot be read once a message is refused for it, and nothing where it can be', async () => {
+    const one = await opened()
+    const conversation = (reason: string): Outcome => ({ kind: 'error', error: 'conversation_unavailable', message: '', reason })
+    // Full, or held by another program: the conversation is read as ever.
+    expect(await sending(one, conversation('disk_full'))).toBe(null)
+    one.answers.messages = refused('conversation_unavailable', 'key_missing')
+    expect(await sending(one, conversation('key_missing'))).toBe(`${SHUT} Its key is missing.`)
+  })
+
+  it('goes, and the conversation is read again, once a message is answered in one that could not be read', async () => {
+    const one = await opened()
+    await one.read({ messages: refused('conversation_unavailable', 'key_missing') })
+    one.answers.messages = null
+    const before = one.calls.messages
+    one.world.messages = { session: 's1', messages: [{ id: null, sender: 'agent', text: 'Fine.', time: AT }, { id: 'm-1', sender: 'user', text: 'Hello.', time: AT }] }
+    expect(await sending(one, answered)).toBe(null)
+    expect(one.calls.messages).toBeGreaterThan(before)
+    expect(one.store.state.server.map((message) => message.text)).toEqual(['Hello.', 'Fine.'])
   })
 })
 

@@ -701,10 +701,11 @@ export function createStore(deps: Deps) {
     state.names.photo = data.photo
   }
 
-  // What the banner tells of, from the reads that meet it: a server that
-  // is silent, a conversation that cannot be read, which is state.shut,
-  // and a memory that is down. The banner is written here alone, and says
-  // the gravest. A good read of each clears its own.
+  // What the banner tells of, from the reads and the messages that meet it:
+  // a server that is silent, a conversation that cannot be read, which is
+  // state.shut, and a memory that is down. The banner is written here
+  // alone, and says the gravest. A good read of each clears its own, and a
+  // message that is answered the memory's.
   const causes = { silent: false, memoryDown: false }
   function met({ shut = state.shut, ...change }: Partial<Causes>): void {
     Object.assign(causes, change)
@@ -1249,12 +1250,15 @@ export function createStore(deps: Deps) {
 
   async function settleMessage(pending: Pending, outcome: Outcome): Promise<void> {
     if (outcome.kind === 'reply') {
+      // The memory took it, and so can be used.
+      met({ silent: false, memoryDown: false })
       pending.status = 'answered'
       pending.reply = outcome.text
       pending.failure = null
       pending.waits = 0
-      if (pending.afterWrapUp) {
-        // Resent after a wrap-up: read the new session's messages.
+      if (pending.afterWrapUp || state.shut !== null) {
+        // Resent after a wrap-up: read the new session's messages. Or the
+        // conversation could not be read, and can be by now.
         pending.afterWrapUp = false
         await readMessages()
       }
@@ -1302,7 +1306,10 @@ export function createStore(deps: Deps) {
     pending.failure = failureFor(outcome, state.models)
     pending.waits = 0
     pending.taken = (outcome.kind === 'error' || outcome.kind === 'refused') && outcome.error === 'id_taken'
-    if (outcome.kind === 'error' && outcome.error === 'already_sent') {
+    const why = outcome.kind === 'error' || outcome.kind === 'refused' ? outcome.error : null
+    if (why === 'memory_unavailable') met({ silent: false, memoryDown: true })
+    // A conversation that takes no message may still be read, or not.
+    if (why === 'already_sent' || why === 'conversation_unavailable') {
       pending.afterWrapUp = false
       await readMessages()
       return
