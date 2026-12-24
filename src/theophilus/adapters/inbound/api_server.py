@@ -1419,9 +1419,12 @@ class _Handler(BaseHTTPRequestHandler):
         if cursors:
             return self._earlier_page(api, cursors)
         session = api.open_session()
-        messages = [] if session is None else [
-            message for message in api.read_messages(READ_LIMIT)
-            if message.session == session]
+        # The newest in a row. Other sessions lie between them and any more
+        # of its messages where an older memory was put back, or the clock
+        # was set back: those are among the earlier messages with the rest.
+        messages = [] if session is None else list(itertools.takewhile(
+            lambda message: message.session == session,
+            api.read_messages(READ_LIMIT)))
         tokens, window = api.last_context.of(
             {message.conversation_id for message in messages},
             None if session is None else
@@ -1473,7 +1476,9 @@ class _Handler(BaseHTTPRequestHandler):
         CURSOR_SKIP), one whose conversation ID no message holds, or more
         than one before= is 400 "bad_request". Each page reads one message
         more than it returns, so "before" is null exactly when none is
-        older. An earlier message is never one of the open session's.
+        older. An earlier message is one of the open session's only where
+        another session's lies between, as after an older memory was put
+        back.
         "earlier" is null only after a run of more than CURSOR_SKIP
         messages without a conversation ID, which no conversation of
         version 1 holds."""

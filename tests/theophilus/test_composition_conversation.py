@@ -97,9 +97,9 @@ def holding(**given):
 def begin(started):  # noqa: F811
     """Starts a Theophilus on config, a few hours after the conversation,
     with a Model that holds every prompt of the memory's."""
-    def begin(config, **given):
+    def begin(config, at=LATER, **given):
         given.setdefault("runner", holding())
-        return started(config, held=None, clock=running_from(LATER), **given)
+        return started(config, held=None, clock=running_from(at), **given)
     return begin
 
 
@@ -482,6 +482,62 @@ def test_a_start_step_that_fails_for_another_cause_is_told_and_tried_again(
     assert "SENTINEL" not in repr(failed)
     failing.clear()
     assert eventually(lambda: named("memory_available"), 60)
+
+
+def test_an_older_memory_put_back_hides_no_message_and_shows_none_twice(
+        config, begin, tmp_path):
+    """Its open session goes on after another came between, which the memory
+    knows nothing of."""
+    texts = [f"Said {number}." for number in range(5)]
+    theophilus = begin(config)
+    said(theophilus, "m-0", texts[0])
+    theophilus.stop()
+    older = shutil.copytree(config.memory_dir, tmp_path / "older")
+    theophilus = begin(config, at=LATER + timedelta(minutes=10))
+    said(theophilus, "m-1", texts[1])
+    assert call(theophilus, "POST", "/api/new-session", b"{}",
+                {"Content-Type": "application/json"})[0] == 200
+    said(theophilus, "m-2", texts[2])
+    said(theophilus, "m-3", texts[3])
+    theophilus.stop()
+    shutil.rmtree(config.memory_dir)
+    shutil.copytree(older, config.memory_dir)
+    theophilus = begin(config, at=LATER + timedelta(minutes=20))
+    said(theophilus, "m-4", texts[4])
+    read, shown = every_text(theophilus)
+    assert [message["text"] for message in read["messages"]][1:] == \
+        [texts[4]]
+    assert read["context_tokens"] is not None
+    assert [text for text in shown if text in texts] == texts[::-1]
+    # The session that goes on is not one whose memory is being updated.
+    assert read["earlier"]["sessions"][read["session"]][
+        "consolidation"] is None
+
+
+def every_text(theophilus):
+    """What GET /api/messages gives, and the text of every message that it
+    and the pages before it give, newest first."""
+    answers = everything(theophilus)
+    read = json.loads(answers["/api/messages"][2])
+    pages = [read["earlier"], *(json.loads(answer[2]) for path, answer
+                                in answers.items() if "before=" in path)]
+    return read, [message["text"] for page in ({"messages": read["messages"]},
+                                               *pages)
+                  for message in page["messages"]]
+
+
+def test_a_message_said_under_a_clock_set_back_hides_none_after_it(config,
+                                                                   begin):
+    """It is of the open session, and has the time of an earlier one."""
+    theophilus = begin(config)
+    _, before = every_text(theophilus)
+    theophilus.stop()
+    theophilus = begin(config, at=AT + timedelta(minutes=100))
+    said(theophilus, "m-1", "Is it still morning?")
+    _, shown = every_text(theophilus)
+    for text in before:
+        shown.remove(text)
+    assert shown[1:] == ["Is it still morning?"]
 
 
 @each_down
