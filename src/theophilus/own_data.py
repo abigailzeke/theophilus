@@ -36,6 +36,7 @@ from theophilus.panel_blocks import (
     one_line,
 )
 from theophilus.ports.files import Output
+from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.memory import MemoryUnavailable
 from theophilus.ports.provider import Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
@@ -72,8 +73,10 @@ NO_USAGE = "No reading yet"
 NO_FILES = "No files yet."
 TOOLS = "Tools"
 
-# Why a panel could not be filled, for a memory that is unavailable.
+# Why a panel could not be filled, for a memory that is unavailable, and
+# for a conversation record that is.
 MEMORY_UNAVAILABLE = "memory_unavailable"
+CONVERSATION_UNAVAILABLE = "conversation_unavailable"
 
 # What fills a panel: its blocks, each a JSON object.
 Blocks = list[dict[str, Any]]
@@ -106,6 +109,8 @@ class OwnData:
             update = self._update()
         except (MemoryUnavailable, MemoryKeyUnavailable) as error:
             raise NotFilled(MEMORY_UNAVAILABLE) from error
+        except ConversationUnavailable as error:
+            raise NotFilled(CONVERSATION_UNAVAILABLE) from error
         tone, text = STANDINGS[update["latest"]]
         times = ((LAST_UPDATE, update["updated_at"]),
                  (NEXT_UPDATE, update["next_update_at"]))

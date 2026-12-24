@@ -21,7 +21,8 @@ MAY_KNOW = {
                                   "theophilus.whole_file"},
     "theophilus.tool_sources": {REGISTRY, "theophilus.claude_code_tools"},
     "theophilus.own_data": {
-        BLOCKS, REGISTRY, "theophilus.outputs", "theophilus.ports.files",
+        BLOCKS, REGISTRY, "theophilus.outputs",
+        "theophilus.ports.conversation", "theophilus.ports.files",
         "theophilus.ports.memory", "theophilus.ports.provider",
         "theophilus.ports.secret_store"},
     "theophilus.dashboard": {BLOCKS, DEFINITIONS, REGISTRY},
