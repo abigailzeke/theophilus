@@ -256,6 +256,10 @@ const BY_PART: Record<string, Record<string, Say>> = {
   theophilus: {
     starting: (f) => [t('Startup began'), ...(f.text('version') !== null ? [t(', version '), s(f.text('version') ?? '')] : []), t('.')],
     memory_key_made: () => [t('Created the memory key on first start.')],
+    conversation_key_made: () => [t('Created the conversation key on first start.')],
+    memory_unavailable: () => [t('The memory is unavailable, and Theophilus runs without it.')],
+    memory_start_failed: () => [t('The memory could not be started. It is tried again.')],
+    memory_available: () => [t('The memory is available again.')],
     start_refused: (f) => [t('Theophilus did not start'), ...error(f), ...(f.text('errno') !== null ? [t(', '), s(f.text('errno') ?? '')] : []), t('.')],
     started: (f) => [t(f.count('port') !== null ? `Theophilus started, listening on port ${f.count('port')}.` : 'Theophilus started.')],
     stopping: (f) => [t('Shutdown began'), ...(f.text('signal') !== null ? [t(' on '), s(f.text('signal') ?? '')] : []), t('.')],
@@ -744,6 +748,31 @@ const CALLS: Record<string, Call> = {
     failed: providerFailed('Sending a memory task’s prompt to the agent failed'),
   },
   'secret_store.read_memory_key': plainCall('Read the memory key', 'Reading the memory key'),
+  'secret_store.read_conversation_key': plainCall('Read the conversation key', 'Reading the conversation key'),
+  // The conversation's own record. All but the first two are logged only
+  // when they fail.
+  'conversation.fill': {
+    done: (f) => [t('Copied the conversation from the memory'), ...(f.count('count') !== null ? [t(`: ${counted(f.count('count') ?? 0, 'message', 'messages')}`)] : [])],
+    doing: () => [t('Copying the conversation from the memory')],
+  },
+  'conversation.bring_level': {
+    done: (f) => [
+      t(f.flag('created') === true ? 'Created the conversation’s own record' : 'Added what the conversation’s record lacked'),
+      ...(f.count('count') !== null ? [t(`: ${counted(f.count('count') ?? 0, 'message', 'messages')}`)] : []),
+    ],
+    doing: () => [t('Bringing the conversation’s record up to date')],
+  },
+  'conversation.filled': plainCall('Opened the conversation', 'Opening the conversation'),
+  'conversation.add_messages': plainCall('Added messages to the conversation', 'Adding a message to the conversation'),
+  'conversation.holds': plainCall('Looked for a message in the conversation', 'Looking for a message in the conversation'),
+  'conversation.count_at': plainCall('Counted messages in the conversation', 'Counting messages in the conversation'),
+  'conversation.waiting': plainCall('Read the conversation’s files not yet sent', 'Reading the conversation’s files not yet sent'),
+  'conversation.add_waiting': plainCall('Added a file to the conversation', 'Adding a file to the conversation'),
+  'conversation.forget_attachment': plainCall('Removed a file from the conversation', 'Removing a file from the conversation'),
+  'conversation.unfinished': plainCall('Read the conversation’s memory updates', 'Reading the conversation’s memory updates'),
+  'conversation.save_update': plainCall('Recorded a memory update in the conversation', 'Recording a memory update in the conversation'),
+  'conversation.attachment': plainCall('Read a file of the conversation', 'Reading a file of the conversation'),
+  'conversation.close': plainCall('Closed the conversation', 'Closing the conversation'),
   'usage_store.read': plainCall('Read the latest weekly usage', 'Reading the latest weekly usage'),
   'usage_store.save': plainCall('Saved the latest weekly usage', 'Saving the latest weekly usage'),
   'user_settings.read': plainCall('Read the settings', 'Reading the settings'),
@@ -848,11 +877,27 @@ const CALLS: Record<string, Call> = {
   },
 }
 
+// The App's reads of the conversation, from its own record, are worded as
+// the memory's of the same names.
+for (const read of ['read_messages', 'open_session', 'consolidation_state', 'consolidation_begun', 'consolidation_requested_by']) {
+  CALLS[`conversation.${read}`] = CALLS[`memory.${read}`]
+}
+
 export const W = {
   // The product's name, beside the App's seal at the first start.
   product: 'Theophilus',
   opening: 'Loading…',
   serverSilent: 'The server is not responding.',
+  memoryDown: 'The memory is unavailable. You can read the conversation, but not send a message.',
+  // Why the conversation cannot be read, by the reason the server gives,
+  // and for any other.
+  conversationShut: {
+    key_missing: 'The conversation cannot be opened. Its key is missing.',
+    key_refused: 'The conversation cannot be opened. Its key file cannot be used.',
+    key_or_file: 'The conversation cannot be opened. Its key does not match it, or its file is damaged.',
+    other_version: 'The conversation cannot be opened. A newer version of Theophilus wrote it.',
+  } as Record<string, string>,
+  conversationShutOther: 'The conversation cannot be opened.',
   openHost: 'Theophilus does not accept this address. Open it at an address it is set up for.',
   openRefused: 'The server refused to open the conversation.',
   tryAgain: 'Retry',
@@ -1082,6 +1127,7 @@ export const W = {
     provider_unavailable: 'The agent is unavailable, so this message has no reply.',
     call_failed: 'The agent failed before replying, so this message has no reply.',
     memory_unavailable: 'The memory is unavailable, so this message was not answered.',
+    conversation_unavailable: 'The conversation cannot be opened, so this message was not sent.',
     already_sent: 'This message was already sent, so it is not sent again.',
     id_taken: 'This message’s ID is already in use, so it was not sent.',
     failed: 'Something went wrong. This message has no reply.',

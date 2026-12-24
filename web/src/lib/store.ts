@@ -295,6 +295,26 @@ export function newMessageId(): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+// The kinds of a refused read of the messages that leave the conversation
+// unread: its own record cannot be opened, or, while it is still read from
+// the memory, the memory cannot.
+const UNREADABLE: ReadonlySet<string> = new Set(['conversation_unavailable', 'memory_unavailable'])
+
+// Why the banner is shown. `shut` is the server's reason for a conversation
+// that cannot be read, '' where it gave none, or null for one that can.
+export interface Causes {
+  silent: boolean
+  shut: string | null
+  memoryDown: boolean
+}
+
+// The banner's sentence, for the gravest cause there is, or null for none.
+export function bannerFor(causes: Causes): string | null {
+  if (causes.silent) return W.serverSilent
+  if (causes.shut !== null) return Object.hasOwn(W.conversationShut, causes.shut) ? W.conversationShut[causes.shut] : W.conversationShutOther
+  return causes.memoryDown ? W.memoryDown : null
+}
+
 // Maps a send's outcome to the sentence shown and the action offered.
 // `models`, the conversation's row of the models while it is known, names
 // a model refused as the composer's menu does.
@@ -309,6 +329,7 @@ export function failureFor(outcome: Outcome, models: ModelRole | null = null): F
     case 'provider_unavailable':
     case 'call_failed':
     case 'memory_unavailable':
+    case 'conversation_unavailable':
     case 'failed':
     case 'busy':
     case 'bad_request':
@@ -674,6 +695,16 @@ export function createStore(deps: Deps) {
     state.names.photo = data.photo
   }
 
+  // What the banner tells of, from the reads that meet it: a server that
+  // is silent, a conversation that cannot be read, by its reason, and a
+  // memory that is down. The banner is written here alone, and says the
+  // gravest. A good read of each clears its own.
+  const causes: Causes = { silent: false, shut: null, memoryDown: false }
+  function met(change: Partial<Causes>): void {
+    Object.assign(causes, change)
+    state.banner = bannerFor(causes)
+  }
+
   async function readMessages(): Promise<void> {
     const from = notices.began('messages')
     const mine = ++readings
@@ -682,10 +713,11 @@ export function createStore(deps: Deps) {
     const result = await api.messages()
     if (mine !== readings) return notices.ended('messages', from, 'passed')
     if (!result.ok) {
-      if (result.kind === 'unreachable') state.banner = W.serverSilent
+      if (result.kind === 'unreachable') met({ silent: true })
+      else if (UNREADABLE.has(result.error)) met({ silent: false, shut: result.reason ?? '' })
       return notices.ended('messages', from, 'failed')
     }
-    state.banner = null
+    met({ silent: false, shut: null })
     if (ended === turnsEnded) state.answering = result.data.answering
     const list: ServerMessage[] = [...result.data.messages].reverse().map(withFiles)
     const held = (id: string) => list.some((message) => message.sender === 'user' && message.id === id)
@@ -917,7 +949,11 @@ export function createStore(deps: Deps) {
     const mine = ++memoryReadings
     const result = await api.memory()
     if (mine !== memoryReadings) return notices.ended('updates', from, 'passed')
-    if (!result.ok) return notices.ended('updates', from, 'failed')
+    if (!result.ok) {
+      if (result.kind === 'refused' && result.error === 'memory_unavailable') met({ memoryDown: true })
+      return notices.ended('updates', from, 'failed')
+    }
+    met({ memoryDown: false })
     state.memory = memoryOf(result.data)
     notices.ended('updates', from, 'shown', result.notice)
   }

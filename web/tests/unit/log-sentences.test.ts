@@ -32,6 +32,12 @@ const UNKNOWN = 'Unknown entry: '
 const LISTED: Array<[string, string]> = [
   ['theophilus', 'starting'],
   ['theophilus', 'memory_key_made'],
+  ['theophilus', 'conversation_key_made'],
+  ['theophilus', 'memory_unavailable'],
+  ['theophilus', 'memory_start_failed'],
+  ['theophilus', 'memory_available'],
+  ['theophilus', 'conversation.bring_level'],
+  ['theophilus', 'conversation.close'],
   ['theophilus', 'start_refused'],
   ['theophilus', 'memory.set_parties'],
   ['theophilus', 'started'],
@@ -47,6 +53,13 @@ const LISTED: Array<[string, string]> = [
   ['api_server', 'user_settings.read'],
   ['api_server', 'memory.open_session'],
   ['api_server', 'memory.read_messages'],
+  ['api_server', 'conversation.filled'],
+  ['api_server', 'conversation.open_session'],
+  ['api_server', 'conversation.read_messages'],
+  ['api_server', 'conversation.attachment'],
+  ['api_server', 'conversation.consolidation_state'],
+  ['api_server', 'conversation.consolidation_begun'],
+  ['api_server', 'conversation.consolidation_requested_by'],
   ['api_server', 'memory.failed_consolidations'],
   ['api_server', 'memory.retry_consolidation'],
   ['chat_turn', 'began'],
@@ -123,6 +136,16 @@ const LISTED: Array<[string, string]> = [
   ['agent', 'tool_called'],
   ['agent', 'tool_returned'],
   ['memory', 'secret_store.read_memory_key'],
+  ['memory', 'secret_store.read_conversation_key'],
+  ['memory', 'conversation.fill'],
+  ['memory', 'conversation.add_messages'],
+  ['memory', 'conversation.holds'],
+  ['memory', 'conversation.count_at'],
+  ['memory', 'conversation.waiting'],
+  ['memory', 'conversation.add_waiting'],
+  ['memory', 'conversation.forget_attachment'],
+  ['memory', 'conversation.unfinished'],
+  ['memory', 'conversation.save_update'],
   ['theophilus', 'usage_store.read'],
   ['theophilus', 'usage_store.save'],
   ['log', 'opened'],
@@ -168,6 +191,14 @@ describe('a sentence for every entry of the design', () => {
     expect(says('guardrails', 'user_settings.add_grants', { saved: 1, grant_tool: 'Bash', subject: 'git' }, 'ok')).toBe('Saved a permission: every command that runs git, with any arguments.')
     expect(says('api_server', 'request', { method: 'POST', route: '/api/messages', status: 409, kind: 'busy' })).toBe('Answered the App’s request POST /api/messages: 409 (busy).')
     expect(says('log', 'dropped', { count: 3 })).toBe('Dropped 3 entries.')
+  })
+
+  it('says what was done to the conversation’s own record, and the App’s reads of it as the memory’s', () => {
+    expect(says('memory', 'conversation.fill', { count: 1240 }, 'ok')).toBe('Copied the conversation from the memory: 1,240 messages.')
+    expect(says('theophilus', 'conversation.bring_level', { created: true, count: 1240 }, 'ok')).toBe('Created the conversation’s own record: 1,240 messages.')
+    expect(says('theophilus', 'conversation.bring_level', { created: false, count: 1 }, 'ok')).toBe('Added what the conversation’s record lacked: 1 message.')
+    expect(says('memory', 'conversation.add_messages', { reason: 'disk_full' }, 'ConversationUnavailable')).toBe('Adding a message to the conversation failed: ConversationUnavailable.')
+    expect(says('api_server', 'conversation.read_messages', { count: 12 }, 'ok')).toBe(says('api_server', 'memory.read_messages', { count: 12 }, 'ok'))
   })
 
   it('says a file received from the App by its type, its pixels where it is a picture, and its size, and never its name', () => {

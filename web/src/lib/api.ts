@@ -166,7 +166,7 @@ export type NewConnection = { name: string; command: string; args: string[]; env
 
 // A refusal: HTTP status, error code and message. A refusal of the names
 // that is about one name also has `field`, "user" or "agent".
-export type Refusal = { ok: false; kind: 'refused'; status: number; error: string; message: string; field?: string }
+export type Refusal = { ok: false; kind: 'refused'; status: number; error: string; message: string; field?: string; reason?: string }
 export type Unreachable = { ok: false; kind: 'unreachable' }
 // `notice`, on reads that carry one, is the number of the last notice the
 // server had announced when the read began. The data reflects every change
@@ -374,6 +374,7 @@ function refusal(status: number, body: unknown): Refusal {
     error: typeof shaped.error === 'string' ? shaped.error : 'unreadable',
     message: typeof shaped.message === 'string' ? shaped.message : '',
     ...(typeof shaped.field === 'string' ? { field: shaped.field } : {}),
+    ...(typeof shaped.reason === 'string' ? { reason: shaped.reason } : {}),
   }
 }
 
