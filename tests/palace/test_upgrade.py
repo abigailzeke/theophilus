@@ -415,7 +415,7 @@ def _made_by(folder, monkeypatch, rules):
 
 
 @pytest.mark.parametrize("rules", [
-    (NOW[0], "14.0.0"), (NOW[0], "99.0.0"), (NOW[0] - 1, NOW[1]),
+    (NOW[0], "1.0.0"), (NOW[0], "99.0.0"), (NOW[0] - 1, NOW[1]),
     (NOW[0] + 1, NOW[1])])
 def test_an_index_made_by_other_rules_is_made_anew(tmp_path, monkeypatch,
                                                    rules):

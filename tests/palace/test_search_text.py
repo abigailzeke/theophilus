@@ -835,8 +835,8 @@ def test_which_nasal_is_the_sign_of_one_and_before_what():
 
 
 def test_the_plain_form_of_a_plain_form_is_itself():
-    """Though one rule makes what another looks for: of every three of these
-    characters, and of what shows nothing among them."""
+    """Though one rule makes what another looks for: of every five of these
+    characters, with what shows nothing among them."""
     for held in ("\u0999\u09a4\u09cd\u09ce\u0995\u0982\u200d",
                  "\u0d15\u0d19\u0d28\u0d4d\u0d7b\u0d7f\u0d7c\u0d31\u200d",
                  "\u0928\u092e\u094d\u0926\u092c\u0901\u0902\u093c\u200c"):

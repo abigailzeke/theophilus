@@ -91,7 +91,8 @@ def with_last_letters(word: str) -> str:
 
 def in_one_spelling(word: str) -> str:
     """A word in the one of its spellings that stands for the others. It is
-    in Unicode's composed form, with SIGNS and nothing that shows nothing."""
+    given in Unicode's composed form, once SIGNS were brought to each other in
+    it and what shows nothing was left out."""
     word = _NOT_LAST.sub(lambda found: f"{_CONSONANT[found[1]]}\u0d4d", word)
     word = _BEFORE_ITS_ROW.sub(lambda found: _SIGN[found[0][0]], word)
     return _NG.sub("\u0982", word)
