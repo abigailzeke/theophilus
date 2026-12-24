@@ -21,6 +21,7 @@ from palace.core import limits
 from palace.core.memory import Memory
 from palace.inbound import mcp_server
 from palace.inbound.mcp_server import McpServer
+from palace.inbound.tools import TOOLS
 from palace.outbound.sqlite import SqliteDatabase, driver
 from palace.ports.db import OutOfTime, StorageUnavailable
 from support import (
@@ -790,11 +791,9 @@ def test_an_unknown_tool_is_an_error_of_the_protocol(agent, host):
             assert (answer.status, answer.code) == (200, -32602)
 
 
-@pytest.mark.parametrize("key, name", [
-    (AGENT_KEY, "record_message"), (HOST_KEY, "search_text"),
-    (HOST_KEY, "read_message")])
-def test_a_tool_of_the_other_key_is_forbidden_and_says_so(server, key, name):
-    answer = Client(server.port, key).call(name)
+@pytest.mark.parametrize("tool", TOOLS, ids=[tool.name for tool in TOOLS])
+def test_a_tool_of_the_other_key_is_forbidden_and_says_so(host, agent, tool):
+    answer = {"host": agent, "agent": host}[tool.key].call(tool.name)
     assert (answer.status, answer.code) == (403, -32602)
     assert "not for this key" in answer.json["error"]["message"]
 
