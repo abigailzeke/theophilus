@@ -202,6 +202,8 @@ class Memory:
                 "id": shown_id(match.kind, match.number),
                 "day": match.day.isoformat(), "said_by": match.said_by,
                 "text": text[start:end],
+                "mentions": None if match.mentions is None else
+                list(match.mentions),
                 "cut": end - start < len(text), "beginning": beginning,
                 "stale": False})
         return rows

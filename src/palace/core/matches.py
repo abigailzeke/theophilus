@@ -12,21 +12,22 @@ from typing import Any, NamedTuple
 
 from palace.core import limits
 from palace.core.cursors import Places
-from palace.core.ids import MESSAGE, MOMENT
+from palace.core.ids import EPISODE, MESSAGE, MOMENT
 from palace.core.times import Days, day_of
-from palace.ports.db import Message, Moment, Unit
+from palace.ports.db import Episode, Message, Moment, Unit
 
 
 @dataclass(frozen=True)
 class Match:
     """A record that a search found, its text whole. said_by is None for a
-    kind that nobody says."""
+    kind that nobody says, and mentions for one that has none."""
 
     kind: str
     number: int
     day: date
     said_by: str | None
     text: str
+    mentions: tuple[str, ...] | None = None
 
 
 def _message(found: Message, start_hour: int) -> Match:
@@ -39,20 +40,39 @@ def _moment(found: Moment, start_hour: int) -> Match:
                  f"{found.what}\n{found.note}")
 
 
+def _episode(found: Episode, start_hour: int) -> Match:
+    """Its day is stored with it."""
+    return Match(EPISODE, found.number, found.day, found.said_by, found.text,
+                 tuple(found.mentions))
+
+
+def _by_the_clock(days: Days) -> dict[str, Any]:
+    return {"since": days.since, "before": days.before}
+
+
+def _by_the_day(days: Days) -> dict[str, Any]:
+    return {"first": days.first, "last": days.last}
+
+
 class _Kind(NamedTuple):
-    """How a kind of record is searched, by a unit's own operations, and
-    what one that is found is as a match, by the hour a day starts."""
+    """How a kind of record is searched, by a unit's own operations; what
+    bounds that to the days looked in; and what one that is found is as a
+    match, by the hour a day starts."""
 
     newest: Callable[[Unit], int]
     search: Callable[[Unit], Callable[..., Sequence[Any]]]
+    bounds: Callable[[Days], dict[str, Any]]
     match: Callable[[Any, int], Match]
 
 
 _KINDS = {
     MESSAGE: _Kind(lambda unit: unit.newest_message(),
-                   lambda unit: unit.search_messages, _message),
+                   lambda unit: unit.search_messages, _by_the_clock,
+                   _message),
     MOMENT: _Kind(lambda unit: unit.newest_moment(),
-                  lambda unit: unit.search_moments, _moment)}
+                  lambda unit: unit.search_moments, _by_the_clock, _moment),
+    EPISODE: _Kind(lambda unit: unit.newest_episode(),
+                   lambda unit: unit.search_episodes, _by_the_day, _episode)}
 
 # The kinds of record a search covers.
 KINDS = tuple(_KINDS)
@@ -74,7 +94,7 @@ def found_in_turn(unit: Unit, places: Places, words: Sequence[str],
         held = _KINDS[kind]
         found = held.search(unit)(
             words, newest=newest, skip=given, most=limits.PAGE + 1,
-            since=days.since, before=days.before)
+            **held.bounds(days))
         turns += [((place, order), held.match(each, days.start_hour))
                   for place, each in enumerate(found, given)]
     return [match for _, match in sorted(turns, key=lambda turn: turn[0])]

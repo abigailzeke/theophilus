@@ -17,9 +17,9 @@ import pytest
 from conftest import SOURCE
 from palace import composition
 from palace.names import release
-from palace.outbound.sqlite import driver
-from palace.ports.db import REASONS, StorageUnavailable
-from support import MEMORY_KEY, Client, added, message, said
+from palace.outbound.sqlite import SqliteDatabase, driver
+from palace.ports.db import REASONS, DayStart, StorageUnavailable
+from support import MEMORY_KEY, Client, added, message, said, told
 from test_upgrade import COPY, TEXTS, make_first
 
 
@@ -203,6 +203,68 @@ def test_the_log_tells_of_what_was_written_and_of_nothing_in_it(service):
         ("moment_replaced", {"moment": "moment:1", "version": 2}),
         ("instructions_edited", {"version": 1, "settled": 0})]
     assert "Zelda" not in (service.folder / "log.jsonl").read_text()
+
+
+def _beside(service):
+    """The memory of a service that is not running, opened by this
+    process."""
+    key = (service.folder / "keys" / "memory.key").read_text()
+    database = SqliteDatabase(service.folder / "memory.db", lambda: key)
+    database.open()
+    return database
+
+
+def test_the_parties_are_as_they_were_after_a_stop(service):
+    """Of messages of both, one of whom took a new name just before the
+    service was killed; and the episodes that are written while it is stopped
+    are listed, read and found once it runs."""
+    service.start()
+    for key, sender, name in (("1", "user", "Ines"), ("2", "agent", "Leo"),
+                              ("3", "user", "Zoe")):
+        assert service.host.call("record_message", **said(
+            key, "The harbour", sender=sender, name=name)).held["created"]
+    assert service.end(signal.SIGKILL)[0] == -signal.SIGKILL
+    database = _beside(service)
+    told(database, "The two met at the pier.", messages=(1, 3), about=(1, 2),
+         mentions=("the Petrel",), start=DayStart(4, "default"))
+    database.close()
+    service.start()
+    agent = service.agent
+    for name in ("ines", "ZOE", "leo", "entity:1"):
+        [row] = agent.call("list_episodes", about=[name]).held["rows"]
+        assert row["entities"] == [{"id": "entity:1", "name": "Zoe"},
+                                   {"id": "entity:2", "name": "Leo"}]
+    [found] = agent.call("search_text", words="petrel").held["rows"]
+    read = agent.call("read_episode", id=found["id"]).held
+    assert [each["name"] for each in read["messages"]["rows"]] == ["Ines",
+                                                                   "Zoe"]
+    assert "Zoe" in agent.call("list_episodes", about=["Zo"]).failure
+
+
+def test_the_hour_that_the_memory_keeps_holds_over_the_settings(service):
+    """Over the file, and over the variable, from the first episode on."""
+    service.start()
+    service.host.call("record_message", **said(
+        "k", "The harbour", time="2026-12-07T03:30:00Z"))
+
+    def days():
+        return {row["day"] for row in service.agent.call(
+            "search_text", words="harbour").held["rows"]}
+
+    assert days() == {"2026-12-06"}
+    (service.folder / "settings.json").write_text('{"day_start_hour": 3}')
+    assert days() == {"2026-12-07"}
+    service.end()
+    database = _beside(service)
+    told(database, "The harbour", start=DayStart(3, "file"))
+    database.close()
+    (service.folder / "settings.json").write_text('{"day_start_hour": 9}')
+    service.start()
+    assert days() == {"2026-12-07"}
+    service.end()
+    service.environ["PALACE_DAY_START_HOUR"] = "9"
+    service.start()
+    assert days() == {"2026-12-07"}
 
 
 def _an_older_memory(service):

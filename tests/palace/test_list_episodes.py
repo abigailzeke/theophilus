@@ -148,10 +148,12 @@ def test_the_nearest_names_are_five_at_most_the_nearest_first(known,
     assert names[0] == "Rosa Lind" and len(names) == 5
 
 
-def test_a_thing_is_nobody_and_is_left_to_a_search(known):
+def test_a_thing_is_nobody_and_is_found_by_a_search(known):
     kind, message = _refused(known.list_episodes, about=["the Petrel"])
     assert kind == "unknown_name" and "nearest" not in message
     assert message.endswith("give its name to search_text, which finds it.")
+    [row] = known.search_text("petrel")["rows"]
+    assert row["id"] == "episode:5"
 
 
 @pytest.mark.parametrize("id, kind", [
@@ -190,10 +192,12 @@ TOLD = [
 @pytest.mark.parametrize("told_from, told_to, found", TOLD)
 def test_an_episode_is_of_the_days_of_the_time_it_tells_of(
         memory, database, told_from, told_to, found):
+    """In a list and in a search alike."""
     _on(memory, "2026-12-01T12:00:00Z")
     told(database, "The harbour", told_from=told_from, told_to=told_to)
     asked = {"first_day": "2026-12-10", "last_day": "2026-12-10"}
     assert bool(memory.list_episodes(**asked)["rows"]) is found
+    assert bool(memory.search_text("harbour", **asked)["rows"]) is found
 
 
 def test_an_episode_is_of_the_day_it_was_said_on_too(memory, database):
@@ -335,9 +339,10 @@ def test_a_cursor_goes_on_with_its_own_list_alone(listed):
         for given in ({**asked, "cursor": cursor}, {"cursor": own}):
             kind, message = _refused(listed.list_episodes, **given)
             assert kind == "invalid_argument" and "cursor" in message
-    foreign = listed.read_moments("moment:1")["next"]
-    assert _refused(listed.list_episodes, cursor=foreign)[0] == \
-        "invalid_argument"
+    for foreign in (listed.search_text("harbour")["next"],
+                    listed.read_moments("moment:1")["next"]):
+        assert _refused(listed.list_episodes, cursor=foreign)[0] == \
+            "invalid_argument"
     for call, given in ((listed.search_text, {"words": "harbour"}),
                         (listed.read_moments, {"id": "moment:1"}),
                         (listed.read_episode, {"id": "episode:1"})):

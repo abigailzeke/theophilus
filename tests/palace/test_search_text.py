@@ -1,6 +1,6 @@
 """search_text: what it finds, in scripts written with spaces and without,
-the part of a text it gives, the days it looks in, the moments among the
-messages, and its pages."""
+the part of a text it gives, the days it looks in, the moments and the
+episodes among the messages, and its pages."""
 
 import base64
 import json
@@ -23,7 +23,16 @@ from palace.core.memory import Memory
 from palace.outbound.sqlite import characters, driver, schema, search
 from palace.ports.db import OutOfTime
 from palace.ports.words import UNSEEN, is_mark
-from support import LONG_TEXT, SLOW_WORDS, begun, record, said
+from support import (
+    LONG_TEXT,
+    SLOW_WORDS,
+    begun,
+    person,
+    record,
+    said,
+    size_of,
+    told,
+)
 
 
 # The most characters a cursor of a search takes.
@@ -39,7 +48,8 @@ def test_a_match_is_a_row_with_the_day_and_who_said_it(memory):
     assert memory.search_text("harbour") == {
         "rows": [{"id": "message:1", "day": "2026-12-07",
                   "said_by": "agent", "text": "The harbour at noon",
-                  "cut": False, "beginning": False, "stale": False}],
+                  "mentions": None, "cut": False, "beginning": False,
+                  "stale": False}],
         "next": None}
 
 
@@ -1136,6 +1146,159 @@ def test_but_a_word_in_another_form_than_its_plain_one():
     assert characters.indexed("\u7b2c\u3220\u7ae0").split(" ")[2] == "\u4e00"
 
 
+# The episodes, by their text and by the names that they mention.
+
+def test_an_episode_is_a_row_with_its_day_and_what_it_mentions(memory,
+                                                               database):
+    record(memory, "a", time="2026-12-07T02:00:00.000+08:00")
+    told(database, "The user took the ferry.", said_by="agent",
+         mentions=("the Petrel",), mentions_only=("Lisbon",))
+    told(database, "The user slept.")
+    row = {"id": "episode:1", "day": "2026-12-06", "said_by": "agent",
+           "text": "The user took the ferry.",
+           "mentions": ["the Petrel", "Lisbon"], "cut": False,
+           "beginning": False, "stale": False}
+    for words in ("ferries", "PETREL", "the-petrel", "lisbon ferry"):
+        assert memory.search_text(words) == {"rows": [row], "next": None}
+    [slept] = memory.search_text("slept")["rows"]
+    assert slept["mentions"] == []
+
+
+@pytest.mark.parametrize("text, mention, words", [
+    ("The user took the ferry.", "the Petrel", ["petrel", "Petrel's"]),
+    ("The user read the book.", "Caf\xe9 Lumi\xe8re", ["lumiere", "CAFE"]),
+    ("Boku wa hon o yonda.", MET_AT_TOKYO, [TOKYO, "\u99c5"]),
+    (BRING_WATER, f"{TOKYO}\u99c5", [TOKYO, f"{TOKYO}\u99c5"]),
+    ("\u8239\u306b\u4e57\u3063\u305f", "\u30e9\u30fc\u30e1\u30f3\u4e8c\u90ce",
+     ["\u4e8c\u90ce", "\uff97\uff70\uff92\uff9d"])])
+def test_an_episode_is_found_by_a_mention_that_its_text_does_not_hold(
+        memory, database, text, mention, words):
+    """And its match gives the name, so that a reader sees why."""
+    record(memory, "a")
+    told(database, text, mentions=("Oslo", mention))
+    told(database, text, mentions=("Oslo",))
+    for word in words:
+        [row] = memory.search_text(word)["rows"]
+        assert (row["id"], row["mentions"]) == ("episode:1",
+                                                ["Oslo", mention])
+
+
+def test_an_episode_in_a_script_without_spaces_is_found_by_its_words(
+        memory, database):
+    record(memory, "a")
+    told(database, MET_AT_TOKYO)
+    told(database, BRING_WATER)
+    for word, number in ((TOKYO, 1), ("\u4f1a\u3063\u305f", 1), (WATER, 2)):
+        [row] = memory.search_text(word)["rows"]
+        assert row["id"] == f"episode:{number}"
+    assert memory.search_text(LEAD)["rows"] == []
+
+
+@pytest.mark.parametrize("text, mentions, across, within", [
+    ("They met.", ["Old Petrel", "harbour house"], "petrel-harbour",
+     "old-petrel"),
+    ("They met.", ["\u6771", "\u4eac\u90fd"], TOKYO, KYOTO),
+    ("They met.", ["\u65e5\u6771", "\u4eac"], TOKYO, "\u65e5\u6771"),
+    # Nor by one that begins in the text and ends in a name.
+    ("They saw the old", ["Petrel"], "old-petrel", "the-old"),
+    ("\u6628\u65e5\u306f\u6771", ["\u4eac"], TOKYO, "\u6628\u65e5")])
+def test_no_word_is_found_that_begins_in_one_name_and_ends_in_the_next(
+        memory, database, text, mentions, across, within):
+    record(memory, "a")
+    told(database, text, mentions=mentions)
+    assert memory.search_text(across)["rows"] == []
+    assert len(memory.search_text(within)["rows"]) == 1
+
+
+def test_the_best_episode_is_first_and_the_newest_among_equals(memory,
+                                                               database):
+    record(memory, "a")
+    for text in ("A harbour and a boat, a long way down the coast.",
+                 "A harbour.", "A harbour.", "Nothing."):
+        told(database, text)
+    told(database, "Nothing.", mentions=("harbour",))
+    assert [row["id"][-1] for row in memory.search_text("harbour")["rows"]
+            ] == ["5", "3", "2", "1"]
+
+
+def _of_three(memory, database, messages, moments, episodes):
+    """As many of each kind that a search for harbour finds, and the ID of
+    each in the order that its kind is ranked in."""
+    ranked = _both(memory, messages, moments)
+    for _ in range(episodes):
+        told(database, "harbour")
+    return (*ranked, [f"episode:{number}"
+                      for number in range(episodes, 0, -1)])
+
+
+@pytest.mark.parametrize("counts", [(40, 30, 35), (2, 3, 70), (70, 0, 2),
+                                    (10, 10, 10), (10, 10, 11)])
+def test_a_page_takes_one_of_three_kinds_in_turn(memory, database, counts):
+    """Over all the pages, each match once."""
+    ranked = _of_three(memory, database, *counts)
+    in_turn = [each for turn in zip_longest(*ranked) for each in turn if each]
+    pages = _pages(memory, "harbour")
+    assert [row["id"] for page in pages for row in page["rows"]] == in_turn
+    assert all(len(page["rows"]) == 30 for page in pages[:-1])
+    assert {row["id"].split(":")[0]: row["mentions"]
+            for page in pages for row in page["rows"]} == {
+        kind: value for (kind, value), count in zip(
+            (("message", None), ("moment", None), ("episode", [])), counts,
+            strict=True) if count}
+
+
+def test_an_episode_written_between_two_pages_is_not_given(memory, database):
+    ranked = _of_three(memory, database, 15, 5, 25)
+    first = memory.search_text("harbour")
+    told(database, "harbour harbour harbour")
+    second = memory.search_text("harbour", cursor=first["next"])
+    assert sorted(row["id"] for row in first["rows"] + second["rows"]) == \
+        sorted(sum(ranked, []))
+
+
+def test_the_episodes_move_nothing_of_a_search_of_messages(memory, database):
+    """Its order, its rows and its pages are as they were before there was
+    one."""
+    record(memory, "harbour and a boat, a long way down the coast",
+           "a harbour", "harbour harbour boat", "a harbour", "the boat")
+    asked = {"words": "harbour boat", "kinds": ["message"]}
+    before = memory.search_text(**asked)
+    for _ in range(40):
+        told(database, "harbour boat", mentions=("harbour", "boat"))
+    assert memory.search_text(**asked) == before
+    assert [row["id"][-1] for row in before["rows"]] == ["3", "5", "4", "2",
+                                                         "1"]
+
+
+def test_the_kinds_narrow_a_search_to_its_episodes(memory, database):
+    ranked = _of_three(memory, database, 3, 3, 3)
+    page = memory.search_text("harbour", ["episode"])
+    assert [row["id"] for row in page["rows"]] == ranked[2]
+    page = memory.search_text("harbour", ["episode", "message"])
+    assert [row["id"] for row in page["rows"]] == [
+        each for turn in zip(ranked[0], ranked[2], strict=True)
+        for each in turn]
+
+
+def test_the_largest_match_there_can_be_is_given_whole(memory, database):
+    """With twelve names of two hundred characters, each written with two."""
+    for sender in ("user", "agent"):
+        memory.record_message(**said(sender, "a", sender=sender,
+                                     name="\x01" * 200))
+    person(database, '"' * 200)
+    names = [f"{place:02}" + '"' * 198 for place in range(12)]
+    for _ in range(12):
+        told(database, "harbour " + "\\" * 492, about=(), mentions=names)
+    pages = _pages(memory, "harbour")
+    assert [len(page["rows"]) for page in pages] == [5, 5, 2]
+    assert size_of(pages[0]) > 28_000
+    for page in pages:
+        assert size_of(page) <= limits.RESULT
+        for row in page["rows"]:
+            assert row["mentions"] == names and row["cut"] is False
+            assert len(row["text"]) == 500
+
+
 # The moments among the messages.
 
 def test_a_moment_is_a_row_with_the_day_it_was_kept(database):
@@ -1144,8 +1307,8 @@ def test_a_moment_is_a_row_with_the_day_it_was_kept(database):
     record(memory, "a", time="2026-12-07T18:15:00.000+08:00")
     memory.keep_moment("The harbour at noon", "She laughed")
     row = {"id": "moment:1", "day": "2026-12-24", "said_by": None,
-           "text": "The harbour at noon\nShe laughed", "cut": False,
-           "beginning": False, "stale": False}
+           "text": "The harbour at noon\nShe laughed", "mentions": None,
+           "cut": False, "beginning": False, "stale": False}
     for words in ("harbour", "laughing", "noon she"):
         assert memory.search_text(words) == {"rows": [row], "next": None}
     # 03:59 of the 25th by the newest message's clock is of the 24th.
@@ -1219,7 +1382,7 @@ def test_a_page_takes_one_of_each_kind_in_turn(memory, messages, moments):
 def test_a_page_goes_on_with_the_kind_whose_turn_it_is(memory):
     """Though the page before it ended in the middle of a turn, since its
     rows are long."""
-    record(memory, *["harbour " + '"' * 740] * 50)
+    record(memory, *["harbour " + '"' * 720] * 50)
     for place in range(30):
         memory.keep_moment(f"harbour {place:03}", '"' * 299)
     pages = _pages(memory, "harbour")
@@ -1240,7 +1403,7 @@ def test_what_is_kept_between_two_pages_is_not_given(memory):
 
 
 def test_the_longest_cursor_of_each_search_has_its_room():
-    assert longest(["message"]) == 84 and longest(KINDS) == 152
+    assert longest(["message"]) == 84 and longest(KINDS) == 220
 
 
 def _pages(memory, words, **asked):
@@ -1340,8 +1503,10 @@ def test_a_forged_cursor_is_an_invalid_argument(memory, held):
 
 @pytest.mark.parametrize("held", [
     [["message", 1, 0]], [["moment", 1, 0]],
-    [["message", 1, 0], ["moment", 1, -1]]])
-def test_a_forged_cursor_of_two_kinds_holds_both_of_them(memory, held):
+    [["message", 1, 0], ["moment", 1, 0]],
+    [["message", 1, 0], ["moment", 1, 0], ["event", 1, 0]],
+    [["message", 1, 0], ["moment", 1, 0], ["episode", 1, -1]]])
+def test_a_forged_cursor_of_every_kind_holds_each_of_them(memory, held):
     record(memory, "harbour")
     with pytest.raises(Failure) as failure:
         memory.search_text("harbour", cursor=_forged(held, sorted(KINDS)))
@@ -1353,8 +1518,7 @@ def test_a_forged_cursor_that_fits_gives_nothing_that_is_not_there(memory):
     most = 2 ** 63 - 1
     for given, count in ((0, 1), (1, 0), (most, 0)):
         page = memory.search_text("harbour", cursor=_forged(
-            [["message", most, given], ["moment", most, given]],
-            sorted(KINDS)))
+            [[kind, most, given] for kind in KINDS], sorted(KINDS)))
         assert len(page["rows"]) == count and page["next"] is None
 
 

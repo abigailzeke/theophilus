@@ -79,14 +79,15 @@ def test_the_agent_is_told_what_instructs_it_and_what_does_not(agent):
 
 def test_the_agent_is_told_what_an_episode_is_and_how_to_find_one(agent):
     """That a model wrote it, and that what was said is what the messages
-    say; and what looks for a person."""
+    say; and what looks for a person, and what for anything else."""
     told = agent.ask("server/discover").result["instructions"]
     assert "the episodes, each one thing that happened, was said or was " \
         "asked, in a sentence with its day" in told
     assert "A model wrote the episodes from the messages, so the messages " \
         "themselves are the word on what was said." in told
-    assert "Look for a person with the argument about of list_episodes." in \
-        told
+    assert "Look for a person with the argument about of list_episodes, and " \
+        "for anything else, such as a place, an animal or a thing, by its " \
+        "name with search_text." in told
     tools = {tool["name"]: tool for tool in _listed(agent)}
     about = tools["list_episodes"]["inputSchema"]["properties"]["about"]
     assert "whether it is about them or only names them" in \
@@ -157,7 +158,7 @@ def test_each_read_has_three_seconds_and_ends_with_its_caller(
         assert asked.pop() == (3, stays) and asked == []
 
 
-def test_what_the_search_says_of_itself_is_true(host, agent):
+def test_what_the_search_says_of_itself_is_true(host, agent, database):
     """The examples its description gives, tried."""
     [told] = [tool["description"] for tool in _listed(agent)
               if tool["name"] == "search_text"]
@@ -190,12 +191,22 @@ def test_what_the_search_says_of_itself_is_true(host, agent):
         "the words found. When beginning is true as well, that part was not " \
         "found, and the text is the beginning of the whole, which may not " \
         "hold the words." in told
-    # And what it says of a moment.
-    assert "a message and a moment in turn" in told
+    # And what it says of a moment and of an episode.
+    assert "a message, a moment and an episode in turn" in told
     agent.call("keep_moment", what="They walked home", note="A good end")
+    told_of(database, "She took a walk to the shop.", mentions=("Abel's",))
     rows = agent.call("search_text", words="walk").held["rows"]
-    assert [row["id"] for row in rows] == ["message:1", "moment:1"]
+    assert [row["id"] for row in rows] == ["message:1", "moment:1",
+                                           "episode:1"]
     assert rows[1]["said_by"] is None
+    assert "mentions is null for a message and a moment. In an episode it " \
+        "has the names of what the episode speaks of beside people, such as " \
+        "a place, an animal, a thing or a book. An episode is found by " \
+        "these names as by its text, which may call the thing something " \
+        "else." in told
+    assert [row["mentions"] for row in rows] == [None, None, ["Abel's"]]
+    [row] = agent.call("search_text", words="abel").held["rows"]
+    assert row["id"] == "episode:1" and "Abel" not in row["text"]
 
 
 def test_each_result_holds_to_its_schema_and_is_told_twice(agent, host,
@@ -223,6 +234,7 @@ def test_each_result_holds_to_its_schema_and_is_told_twice(agent, host,
         "list_episodes": agent.call("list_episodes"),
         "read_episode": agent.call("read_episode", id="episode:1")}
     assert set(answers) == set(NAMES)
+    assert len(answers["search_text"].held["rows"]) == 3
     for name, answer in answers.items():
         jsonschema.validate(answer.held, schema[name])
         [block] = answer.result["content"]
@@ -238,7 +250,8 @@ def test_each_result_holds_to_its_schema_and_is_told_twice(agent, host,
     ("search_text", {"words": "a" * 1001}, "words"),
     ("search_text", {"words": "\ud800"}, "words"),
     ("search_text", {"words": "a", "kinds": []}, "kinds"),
-    ("search_text", {"words": "a", "kinds": ["episode"]}, "kinds[0]"),
+    ("search_text", {"words": "a", "kinds": ["event"]}, "kinds[0]"),
+    ("search_text", {"words": "a", "kinds": ["profile"]}, "kinds[0]"),
     ("search_text", {"words": "a", "kinds": ["message"] * 2}, "kinds"),
     ("search_text", {"words": "a", "limit": 5}, "words, kinds"),
     ("search_text", {"words": "a", "from": "7 December"}, "The first day"),
