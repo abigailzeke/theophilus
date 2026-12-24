@@ -7,6 +7,7 @@ import json
 import re
 import threading
 import time
+import unicodedata
 from datetime import UTC, datetime
 from itertools import zip_longest
 
@@ -318,21 +319,87 @@ def test_characters_that_do_not_stand_side_by_side_are_not_found(
         assert memory.search_text(each)["rows"] == [], each
 
 
+@pytest.mark.parametrize("word, others", [
+    # Thai: good and to look; wood and not; a tiger, a shirt and a mat.
+    ("\u0e14\u0e35", ["\u0e14\u0e39", "\u0e14\u0e39\u0e41\u0e25\u0e15"
+                      "\u0e31\u0e27\u0e40\u0e2d\u0e07\u0e14\u0e49\u0e27"
+                      "\u0e22"]),
+    ("\u0e44\u0e21\u0e49", ["\u0e44\u0e21\u0e48", "\u0e44\u0e21\u0e48"
+                            "\u0e40\u0e1b\u0e47\u0e19\u0e44\u0e23"]),
+    ("\u0e40\u0e2a\u0e37\u0e2d", ["\u0e40\u0e2a\u0e37\u0e49\u0e2d",
+                                  "\u0e40\u0e2a\u0e37\u0e48\u0e2d"]),
+    # Lao: a year and a crab. Khmer: a place and a cupboard. Myanmar: fire
+    # and dizzy.
+    ("\u0e9b\u0eb5", ["\u0e9b\u0eb9"]), ("\u1791\u17b8", ["\u1791\u17bc"]),
+    ("\u1019\u102e\u1038", ["\u1019\u1030\u1038"])])
+def test_two_words_that_differ_in_their_marks_alone_are_not_one(
+        memory, database, word, others):
+    """The first index cannot tell them apart, so it is not asked."""
+    ids = record(memory, word, *others)
+    asked = database._connection.execute(
+        "SELECT count(*) FROM messages_text WHERE messages_text MATCH ?",
+        (f'"{word}"',)).fetchone()[0]
+    assert asked == len(ids)
+    assert [row["id"] for row in memory.search_text(word)["rows"]] == ids[:1]
+    # Nor beside a word that it is asked for.
+    record(memory, "harbour")
+    assert sorted(_texts(memory.search_text(f"harbour {word}"))) == sorted(
+        ["harbour", word])
+
+
+def _marked(first, last):
+    """Two words of a script that differ in a mark alone, where it has marks
+    that SQLite drops."""
+    held = [chr(code) for code in range(first, last + 1)]
+    letters = [each for each in held if each.isalpha() and not is_mark(each)]
+    marks = [each for each in held if is_mark(each)
+             and unicodedata.normalize("NFKC", each) == each]
+    return [letters[0] + mark for mark in marks[:2]]
+
+
+@pytest.mark.parametrize("script", [
+    script for script in characters.SCRIPTS if len(_marked(*script[:2])) > 1],
+    ids=lambda script: script[2])
+def test_so_it_is_in_each_script_that_has_marks(memory, script):
+    one, other = _marked(*script[:2])
+    record(memory, one, other)
+    for word in (one, other):
+        assert _texts(memory.search_text(word)) == [word]
+
+
+def test_the_part_given_holds_the_word_and_not_one_like_it(memory):
+    """To look, early in a long text, and good, late in it."""
+    filler = "\u0e01" * 2_000
+    record(memory, f"{filler}\u0e14\u0e39{filler}\u0e14\u0e35{filler}")
+    [row] = memory.search_text("\u0e14\u0e35")["rows"]
+    assert "\u0e14\u0e35" in row["text"] and "\u0e14\u0e39" not in row["text"]
+
+
 def test_a_row_stands_at_the_better_of_its_two_places_and_once(memory):
-    """The first index finds the word by itself, the second inside a
-    sentence. The two rankings are taken in turn, the first index first."""
-    alone = [TOKYO, TOKYO + " a", TOKYO + " a b"]
-    inside = [TOKYO + "\u99c5" + "\u3067" * more for more in range(3)]
-    ids = dict(zip(alone + inside, record(memory, *alone, *inside),
-                   strict=True))
-    found = [row["id"] for row in memory.search_text(TOKYO)["rows"]]
-    assert sorted(found) == sorted(ids.values())
-    # Those of the first index are at its places 1 to 3. The second finds
-    # all six, the shortest first, and each keeps its better place.
-    assert found[0] == ids[TOKYO]
-    assert found.index(ids[alone[1]]) < found.index(ids[inside[2]])
-    assert [each for each in found if each in map(ids.get, inside)] == [
-        ids[each] for each in inside]
+    """Of a word that is looked for in both indexes: the first finds it by
+    itself, and the second inside a run. The two rankings are taken in turn,
+    the first index first."""
+    alone = ["boat", "boat a", "boat a b"]
+    inside = ["boat\u99c5" + "\u3067" * more for more in range(1, 4)]
+    # The last of the first index, and the best of the second.
+    both = "boat and a long way down the coast to boat\u99c5"
+    ids = dict(zip([*alone, *inside, both],
+                   record(memory, *alone, *inside, both), strict=True))
+    assert [row["id"] for row in memory.search_text("boat")["rows"]] == [
+        ids[each] for each in (alone[0], both, alone[1], inside[0], alone[2],
+                               inside[1], inside[2])]
+
+
+def test_a_word_of_such_a_script_is_ranked_by_the_second_index(memory,
+                                                               database):
+    """And by it alone, though the first holds the word by itself."""
+    record(memory, TOKYO, TOKYO + "\u99c5\u3067", TOKYO + " a b", TOKYO * 2,
+           "a boat")
+    ranked = [f"message:{number}" for number, in database._connection.execute(
+        "SELECT rowid FROM messages_characters WHERE messages_characters "
+        "MATCH ? ORDER BY rank, rowid DESC", (f'"{" ".join(TOKYO)}"',))]
+    assert [row["id"] for row in memory.search_text(TOKYO)["rows"]] == \
+        ranked and len(ranked) == 4
 
 
 @pytest.mark.parametrize("first, second, ranking", [

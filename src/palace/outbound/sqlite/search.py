@@ -4,7 +4,9 @@ the two find, and where the words stand in one text.
 
 The first index holds a text as it is. The second holds the form that
 characters.py gives it, which is empty for a text in a script that is
-written with spaces."""
+written with spaces. A word in a script written without them is looked for in
+the second alone, since the first drops the marks that tell two such words
+apart, and any other word in both."""
 
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing
@@ -27,8 +29,11 @@ _WHOLE, _BY_CHARACTER = "part_text", "part_characters"
 
 def expressions(words: Sequence[str]) -> tuple[str, str]:
     """The FTS5 expressions that match any of the words, in the first index
-    and in the second."""
-    return _any_of(words), _any_of(map(characters.looked_for, words))
+    and in the second. One that no word is looked for in has an empty one,
+    and is not searched."""
+    return (_any_of(word for word in words
+                    if not characters.written_without_spaces(word)),
+            _any_of(map(characters.looked_for, words)))
 
 
 def _any_of(words: Iterable[str]) -> str:
@@ -59,7 +64,9 @@ def places(texts: Sequence[str], words: Sequence[str], most: int,
     A text is cut into parts that overlap by half, and the parts are
     searched as records are, in a database in this process's memory alone,
     which is made for the one call and emptied after each text."""
-    whole, by_character = expressions(words)
+    searched = {index: expression for index, expression in zip(
+        (_WHOLE, _BY_CHARACTER), expressions(words), strict=True)
+        if expression}
     found = []
     with closing(driver.scratch()) as connection, driver.translated(), \
             driver.ended_after(connection, seconds, gone):
@@ -68,29 +75,24 @@ def places(texts: Sequence[str], words: Sequence[str], most: int,
             connection.execute(f"CREATE VIRTUAL TABLE {index} USING fts5 ("
                                f"text, {tokenize})")
         for text in texts:
-            text = text.translate(_SPACED)
-            searched = {_WHOLE: whole}
+            parts = dict(_parts(text.translate(_SPACED), most))
             connection.execute("BEGIN")
-            connection.executemany(
-                f"INSERT INTO {_WHOLE} (rowid, text) VALUES (?, ?)",
-                _parts(text, most))
-            if characters.written_without_spaces(text):
-                searched[_BY_CHARACTER] = by_character
+            for index in searched:
+                form = characters.indexed if index == _BY_CHARACTER else str
                 connection.executemany(
-                    f"INSERT INTO {_BY_CHARACTER} (rowid, text) "
-                    f"VALUES (?, ?)",
-                    ((start, characters.indexed(part))
-                     for start, part in _parts(text, most)))
-            found.append(_in_the_best_part(connection, searched))
+                    f"INSERT INTO {index} (rowid, text) VALUES (?, ?)",
+                    ((start, held) for start, part in parts.items()
+                     if (held := form(part))))
+            found.append(_in_the_best_part(connection, parts, searched))
             connection.execute("ROLLBACK")
     return found
 
 
-def _in_the_best_part(connection: driver.Connection,
+def _in_the_best_part(connection: driver.Connection, parts: dict[int, str],
                       searched: dict[str, str]) -> list[tuple[int, int]]:
-    """Where the words stand in the part that is ranked first, by the first
-    of the indexes searched, each with its expression, that finds one. None
-    when no part holds a word."""
+    """Where the words stand in the one of the parts that is ranked first, by
+    the first of the indexes searched, each with its expression, that finds
+    one. None when no part holds a word."""
     best = [start for index, expression in searched.items()
             for start, in connection.execute(
                 f"SELECT rowid FROM {index} WHERE {index} MATCH ? "
@@ -107,10 +109,7 @@ def _in_the_best_part(connection: driver.Connection,
             if index == _WHOLE:
                 marked.update(_marked(highlighted, lambda character: True))
                 continue
-            [part] = connection.execute(f"SELECT text FROM {_WHOLE} "
-                                        f"WHERE rowid = ?", (start,)
-                                        ).fetchone()
-            spans = list(characters.spans(part))
+            spans = list(characters.spans(parts[start]))
             marked.update(
                 (spans[first][0], spans[last][1]) for first, last in
                 _marked(highlighted, lambda character: character == " "))

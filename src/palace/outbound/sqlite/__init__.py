@@ -310,7 +310,7 @@ class SqliteUnit(Unit):
             ORDER BY bm25({index}), id DESC LIMIT :last""",
             {"words": expression, "newest": newest,
              "last": min(skip + most, sys.maxsize), "since": _local(since),
-             "before": _local(before)})]
+             "before": _local(before)})] if expression else []
             for index, expression in zip(
                 (f"{table}_text", f"{table}_characters"),
                 search.expressions(words), strict=True)]
