@@ -1,6 +1,7 @@
 """The agent's tools for the work queue, as the Tool server serves them:
 their entries in its tool list, what each does with the arguments it is
-called with, and every word the Model reads of the queue.
+called with, and every word the Model reads of the queue; and heard, by
+which the queue hears that the user answered.
 
   queue_item   adds an item for the user, or replaces what an open one asks,
                and returns the open items, so that nothing is asked twice
@@ -22,7 +23,11 @@ permission is asked of Guardrails, which reads nothing of the queue.
 
 A call comes to a Said: a word of RESULTS, which the log keeps, and the text
 the Model reads. opening is what the agent is told of the queue as a
-conversation of its own begins."""
+conversation of its own begins: the items that wait for the user, and those
+the user has answered and the agent has not settled. The user answers in the
+conversation, by a message that quotes the items, and heard marks each as
+answered, and announces it, whether the queue's panel is shown or hidden. It
+settles none: that is the agent's alone."""
 
 import json
 from collections.abc import Callable, Iterable, Mapping
@@ -45,6 +50,7 @@ from theophilus.work_queue import (
     REVIEW,
     SETTLED_KEPT,
     TIMES,
+    Answered,
     Asked,
     Item,
     QueueRefused,
@@ -75,10 +81,11 @@ ENTRIES = (
     _tool(QUEUE_TOOL,
           "Adds one question to the user's work queue, on the dashboard, "
           "which the user reads in their own time and answers in the "
-          "conversation; or, given item, replaces an open one. Use it for "
-          "what can wait, and ask in the conversation what you cannot go on "
-          "without. Word it to be answered without reading anything else. An "
-          "answer is never a permission. Returns the open items.",
+          "conversation; or, given item, replaces an open one, which then "
+          "waits for the user again. Use it for what can wait, and ask in "
+          "the conversation what you cannot go on without. Word it to be "
+          "answered without reading anything else. An answer is never a "
+          "permission. Returns the open items.",
           {"item": {**_NUMBER, "description": "The number of the open item "
                     "to replace, whole. Leave it out to add one."},
            "kind": {"type": "string", "enum": list(KINDS), "description":
@@ -170,20 +177,27 @@ WHAT_IT_IS = {
        for name in ("question", "recommendation", "why", "outcome")},
 }
 
-# What an item is listed by: its fields but its number, in their order; and
-# the open ones after a change, in short.
+# What an item is listed by: its fields but its number and its revision,
+# which is the server's own, in their order; and the open ones after a
+# change, in short.
 FIELDS = ("kind", "question", "recommendation", "why", "file", "outcome")
-IN_SHORT = ("item", "kind", "question")
+IN_SHORT = ("item", "kind", "question", "answered")
 
 # What the agent is told of the open items, as a conversation of its own
-# begins: who wrote the lines, since they stand under the user's words, and
-# that they ask nothing of the agent; and a line for each item, with what it
-# waits for, by its kind, and its question as a JSON string, so that it reads
-# as quoted.
+# begins: of those that wait, who wrote the lines, since they stand under the
+# user's words, and that they ask nothing of the agent; of those answered,
+# the same, and that they are the agent's to settle; and a line for each
+# item, with its question as a JSON string, so that it reads as quoted, and
+# for one that waits, what it waits for, by its kind.
 OPENING = ("Added by Theophilus, not written by the user. These are "
            "questions you asked, which wait for the user's answer. Do "
            "nothing about them until the user answers:")
 OPENING_LINE = "Item {id}, {waits}: {question}"
+OPENING_ANSWERED = ("Added by Theophilus, not written by the user. These are "
+                    "questions you asked, which the user has answered in the "
+                    "conversation, and which you have not settled. Do what "
+                    "is still to be done about each, and settle it:")
+OPENING_ANSWERED_LINE = "Item {id}: {question}"
 WAITS = {ANSWER: "for the user to answer", REVIEW: "for the user to review",
          COMMENT: "for the user to comment on"}
 
@@ -316,20 +330,53 @@ class QueueTools:
 def opening(unsettled: Callable[[], Iterable[Item]],
             shown: Callable[[], bool]) -> str:
     """What the agent is told of the queue as a conversation of its own
-    begins: OPENING, and a line for each item unsettled returns, by its
-    number, its kind and its question. "" with none; while the queue's panel
-    is hidden, as shown says; and for a queue that cannot be read, which
-    keeps no message from being answered."""
+    begins, of the items unsettled returns: OPENING, and a line for each that
+    waits, by its number, its kind and its question; and OPENING_ANSWERED,
+    and a line for each that was answered, by its number and its question;
+    with a blank line between the two, and either alone where the other has
+    no item. "" with none; while the queue's panel is hidden, as shown says;
+    and for a queue that cannot be read, which keeps no message from being
+    answered."""
     if not shown():
         return ""
     try:
-        lines = [OPENING_LINE.format(
-            id=item.id, waits=WAITS[item.kind],
-            question=json.dumps(item.question, ensure_ascii=False))
-            for item in unsettled()]
+        items = tuple(unsettled())
     except QueueUnread:
         return ""
-    return "\n".join([OPENING, *lines]) if lines else ""
+    told = (_told(OPENING, OPENING_LINE,
+                  [item for item in items if item.answered is None]),
+            _told(OPENING_ANSWERED, OPENING_ANSWERED_LINE,
+                  [item for item in items if item.answered is not None]))
+    return "\n\n".join(part for part in told if part)
+
+
+def heard(answer: Callable[[Mapping[int, int], datetime], Answered],
+          notices: Notices, quoted: Mapping[int, int],
+          at: datetime) -> Mapping[int, bool]:
+    """Hear that the user answered, at at, the items that quoted holds, each
+    number with the revision the user was shown. Returns, for each that the
+    queue has open, whether it was taken, or had changed since.
+
+    answer is the queue's own, WorkQueue.answer, and notices hears a change
+    once it is made, where an item was newly answered. A queue that cannot
+    be read, or written, hears none."""
+    try:
+        answered = answer(quoted, at)
+    except (QueueUnread, OSError):
+        return {}
+    if answered.newly:
+        notices.announce(QUEUE)
+    return answered.taken
+
+
+def _told(what: str, line: str, items: Iterable[Item]) -> str:
+    """what the agent is told of items, and line for each of them; or "" for
+    none."""
+    lines = [line.format(id=item.id, waits=WAITS[item.kind],
+                         question=json.dumps(item.question,
+                                             ensure_ascii=False))
+             for item in items]
+    return "\n".join([what, *lines]) if lines else ""
 
 
 def _checked(tool: str, given: Mapping[str, Any]) -> None:
