@@ -329,6 +329,10 @@ class _Handler(BaseHTTPRequestHandler):
     """One connection, and the one request it carries."""
 
     protocol_version = "HTTP/1.1"
+    # What a first line that cannot be read is taken for. By the standard
+    # library's own, HTTP/0.9, some Pythons answer it with no status and no
+    # headers.
+    default_request_version = protocol_version
     # The head and the body of an answer are two writes, and neither waits.
     disable_nagle_algorithm = True
     server: _Server

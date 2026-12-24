@@ -238,7 +238,9 @@ def test_a_head_over_sixteen_kibibytes_in_all_is_refused(agent, sent,
 
 @pytest.mark.parametrize("line, status", [
     (b"POST /" + b"a" * 20_000 + b" HTTP/1.1", 414), (b"nothing", 400),
-    (b"POST /mcp HTTP/9.0", 505)])
+    (b"POST /mcp HTTP/9.0", 505),
+    # With no version at all, which HTTP/0.9 answers with no status.
+    (b"POST /mcp", 400), (b"GET /", 404)])
 def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
         server, line, status):
     with socket.create_connection(("127.0.0.1", server.port),
