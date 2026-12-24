@@ -531,11 +531,11 @@ def test_the_hour_is_kept_with_the_first_episode_and_not_before(memory,
     held, database._connection = database._connection, Uncommitted(
         database._connection)
     with pytest.raises(Exception, match="disk is full"):
-        told(database, start=DayStart(3, "file"))
+        told(database, start=lambda: DayStart(3, "file"))
     database._connection = held
     assert _start(database) is None
-    told(database, start=DayStart(3, "file"))
-    told(database, start=DayStart(5, "variable"))
+    told(database, start=lambda: DayStart(3, "file"))
+    told(database, start=lambda: DayStart(5, "variable"))
     assert _start(database) == DayStart(3, "file")
 
 
@@ -577,10 +577,11 @@ def test_whatever_works_out_a_day_keeps_to_the_hour_that_was_kept(database):
     hour[0] = 3
     assert days() == "2026-12-07"
     hour[0] = 4
-    told(database, start=DayStart(4, "variable"))
+    told(database, start=lambda: DayStart(4, "variable"))
     hour[0] = 0
     assert days() == "2026-12-06"
-    told(database, start=DayStart(0, "file"), told_from="2026-12-07T03:30")
+    told(database, start=lambda: DayStart(0, "file"),
+         told_from="2026-12-07T03:30")
     assert _held(database, "episode:2").day == date(2026, 12, 6)
     assert database._connection.execute(
         "SELECT told_first_day, told_last_day FROM episodes WHERE id = 2"

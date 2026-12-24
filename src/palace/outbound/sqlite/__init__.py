@@ -408,6 +408,10 @@ class SqliteUnit(Unit):
              run.model, run.count, run.release, run.day_start_hour)
         ).fetchall()[0][0]
 
+    def run_is_working(self) -> bool:
+        return bool(self._execute("SELECT count(*) FROM runs WHERE state = "
+                                  "'working'").fetchone()[0])
+
     def day_start(self) -> DayStart | None:
         row = self._execute("SELECT hour, set_by FROM day_start").fetchone()
         return None if row is None else DayStart(*row)

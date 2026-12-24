@@ -85,7 +85,7 @@ def serve(settings_file, providers, log, service_log):
 
     def start(memory, choices=None, **options):
         core = Core(memory, choices or Choices(
-            SettingsReader(settings_file, {}), providers, log, lambda: True),
+            SettingsReader(settings_file, {}), providers, log, memory),
             LogEntries(service_log))
         server = McpServer(core, host_key=HOST_KEY, agent_key=AGENT_KEY,
                            address="127.0.0.1", port=0, release="0.0.0",

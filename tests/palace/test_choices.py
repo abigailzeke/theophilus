@@ -4,15 +4,19 @@ model is made with. Each is called through the endpoint, over a settings file
 of the test's own, and no provider is ever asked to complete anything."""
 
 import json
+import threading
+import time
 
 import pytest
 
 from palace import settings, whole_file
+from palace.core import limits
 from palace.core.choices import Choices
 from palace.core.failures import Failure
+from palace.ports.db import DayStart
 from palace.ports.provider import Model
 from palace.settings import SettingsReader
-from support import AGENT_KEY, HOST_KEY, Client, at_once
+from support import AGENT_KEY, HOST_KEY, RUN, Client, at_once, record, told
 
 MODELS = [{"name": "fable", "label": "Fable"},
           {"name": "sonnet", "label": "Sonnet"},
@@ -42,15 +46,15 @@ def held(settings_file):
 @pytest.fixture
 def two(serve, memory, settings_file, monkeypatch, log):
     """A host of a service with two providers, the second not ready, and
-    the variables and the hour that a test gives it."""
+    the variables that a test gives it."""
     monkeypatch.setitem(settings.PROVIDERS, "other",
                         settings.PROVIDERS["claude_code"])
     offered = {"claude_code": Offered("Claude Code", models=(
         Model("haiku", "Haiku"),)), "other": Offered("Other", ready=False)}
 
-    def two(may_change=lambda: True, **variables):
+    def two(**variables):
         choices = Choices(SettingsReader(settings_file, variables), offered,
-                          log, may_change)
+                          log, memory)
         host = Client(serve(memory, choices).port, HOST_KEY)
         host.choices, host.offered = choices, offered
         return host
@@ -249,21 +253,142 @@ def test_a_provider_that_is_not_ready_is_refused_until_it_is(two, held):
         "provider": None}))[1] == {"kind": "invalid_argument"}
 
 
-def test_the_hour_can_change_for_as_long_as_the_memory_says_so(two):
-    """Which is asked at each call."""
-    may = [True]
-    host = two(lambda: may[0])
+# The hour a day starts, of which the memory is asked at each call.
+
+def _changed_to(host, hour):
     assert _values(host.call("change_settings", changes={
-        "day_start_hour": 5}))["day_start_hour"] == 5
-    may[0] = False
+        "day_start_hour": hour}))["day_start_hour"] == hour
+
+
+def _fixed(host, settings_file):
+    """The hour as it is given, seen to be the one choice that cannot be
+    changed."""
+    before = settings_file.read_text()
     rows = host.call("read_settings").held["settings"]
     assert {row["name"]: row["changeable"] for row in rows} == {
         "provider": True, "model": True, "day_start_hour": False}
-    for hour in (6, None):
+    for hour in (7, None):
         said, told = _refusal(host.call("change_settings", changes={
             "model": "haiku", "day_start_hour": hour}))
-        assert told == {"kind": "setting_fixed"} and "episode" in said
-    assert host.call("change_settings", changes={"model": "haiku"}).held
+        assert told == {"kind": "setting_fixed"}
+        assert "until the memory holds its first episode, and not while a " \
+            "consolidation runs" in said
+    assert settings_file.read_text() == before
+    assert host.call("change_settings", changes={
+        "model": "haiku"}).held["settings"] == [
+        rows[0], {**rows[1], "value": "haiku", "set_by": "file"}, rows[2]]
+    return rows[2]
+
+
+def _run_ended(database):
+    database._connection.execute(
+        "UPDATE runs SET state = 'completed', ended_offset = 0, "
+        "ended_at = '2026-12-07T12:00:00.000Z'")
+
+
+def test_the_hour_can_change_until_the_first_episode_is_there(
+        two, memory, database, settings_file):
+    """From then on the one that the memory keeps is given, with what gave it
+    then, whatever the file or a variable says."""
+    record(memory, "harbour")
+    host = two()
+    _changed_to(host, 6)
+    told(database, start=lambda: DayStart(6, "file"))
+    _run_ended(database)
+    kept = {"name": "day_start_hour", "value": 6, "default": 4,
+            "set_by": "file", "changeable": False}
+    assert _fixed(host, settings_file) == kept
+    settings_file.write_text('{"day_start_hour": 9}')
+    assert _fixed(host, settings_file) == kept
+    assert _fixed(two(PALACE_DAY_START_HOUR="9"), settings_file) == kept
+
+
+def test_the_hour_cannot_change_while_a_run_works(two, memory, database,
+                                                  settings_file):
+    """And can again after one that wrote no episode."""
+    record(memory, "harbour")
+    host = two()
+    _changed_to(host, 5)
+    with database.writing() as unit:
+        unit.add_run(RUN)
+    row = _fixed(host, settings_file)
+    assert (row["value"], row["set_by"]) == (5, "file")
+    _run_ended(database)
+    _changed_to(host, 6)
+
+
+def _begun(database, call):
+    """The thread of a call, once it waits for its turn to write or has
+    ended."""
+    thread = threading.Thread(target=call, daemon=True)
+    thread.start()
+    until = time.monotonic() + 20
+    while thread.is_alive() and not database._turns._writes:
+        assert time.monotonic() < until
+        time.sleep(0.001)
+    return thread
+
+
+def test_the_first_episode_keeps_an_hour_that_is_just_being_changed(
+        host, memory, database, settings_file, monkeypatch):
+    """One that is to be stored between the asking whether the hour may change
+    and the writing of it waits for that, and asks for the hour then."""
+    record(memory, "harbour")
+    change, threads = SettingsReader.change, []
+
+    def by_settings():
+        hour = SettingsReader(settings_file, {}).read().setting(
+            "day_start_hour")
+        return DayStart(hour.value, hour.set_by)
+
+    def changing(self, changes):
+        threads.append(_begun(database, lambda: told(database,
+                                                     start=by_settings)))
+        return change(self, changes)
+
+    monkeypatch.setattr(SettingsReader, "change", changing)
+    _changed_to(host, 5)
+    threads[0].join(20)
+    with database.reading(60, lambda: False) as unit:
+        assert unit.day_start() == DayStart(5, "file")
+    monkeypatch.undo()
+    assert _fixed(host, settings_file)["value"] == 5
+
+
+def test_the_hour_is_not_changed_while_the_first_episode_is_being_stored(
+        host, memory, database, settings_file):
+    """The change waits for the episode, which has asked for the hour by
+    then, and is refused."""
+    record(memory, "harbour")
+    threads, answers = [], []
+
+    def by_settings():
+        threads.append(_begun(database, lambda: answers.append(host.call(
+            "change_settings", changes={"day_start_hour": 5}))))
+        return DayStart(4, "default")
+
+    told(database, start=by_settings)
+    threads[0].join(20)
+    [answer] = answers
+    assert _refusal(answer)[1] == {"kind": "setting_fixed"}
+    assert not settings_file.exists()
+
+
+def test_a_memory_at_work_on_something_else_is_told_of_in_time(
+        host, database, settings_file, monkeypatch):
+    """The hour it may keep is a part of either answer, so that neither is
+    given without it, and nothing is changed."""
+    monkeypatch.setattr(limits, "READING", 0.1)
+    with database.writing():
+        for tool, given in (("read_settings", {}), (
+                "change_settings", {"changes": {"model": "haiku"}})):
+            said, told = _refusal(host.call(tool, **given))
+            assert told == {"kind": "out_of_time"}
+            assert "Nothing was changed. Ask again." in said
+    assert not settings_file.exists()
+    monkeypatch.undo()
+    assert _values(host.call("change_settings", changes={
+        "model": "haiku"}))["model"] == "haiku"
 
 
 # A file that is damaged, and one that cannot be written.

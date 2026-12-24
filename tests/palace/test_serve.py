@@ -228,7 +228,7 @@ def test_the_parties_are_as_they_were_after_a_stop(service):
     assert service.end(signal.SIGKILL)[0] == -signal.SIGKILL
     database = _beside(service)
     told(database, "The two met at the pier.", messages=(1, 3), about=(1, 2),
-         mentions=("the Petrel",), start=DayStart(4, "default"))
+         mentions=("the Petrel",), start=lambda: DayStart(4, "default"))
     database.close()
     service.start()
     agent = service.agent
@@ -244,7 +244,9 @@ def test_the_parties_are_as_they_were_after_a_stop(service):
 
 
 def test_the_hour_that_the_memory_keeps_holds_over_the_settings(service):
-    """Over the file, and over the variable, from the first episode on."""
+    """Over the file, and over the variable, from the first episode on. It is
+    the one that the host is given, with what gave it then, and it can no
+    longer be changed."""
     service.start()
     service.host.call("record_message", **said(
         "k", "The harbour", time="2026-12-07T03:30:00Z"))
@@ -253,20 +255,32 @@ def test_the_hour_that_the_memory_keeps_holds_over_the_settings(service):
         return {row["day"] for row in service.agent.call(
             "search_text", words="harbour").held["rows"]}
 
+    def seen_to_be_kept():
+        assert days() == {"2026-12-07"}
+        assert service.host.call("read_settings").held["settings"][2] == {
+            "name": "day_start_hour", "value": 3, "default": 4,
+            "set_by": "file", "changeable": False}
+        told = json.loads(service.host.call("change_settings", changes={
+            "day_start_hour": 5}).failure)
+        assert told["kind"] == "setting_fixed"
+        assert "until the memory holds its first episode" in told["message"]
+
     assert days() == {"2026-12-06"}
     (service.folder / "settings.json").write_text('{"day_start_hour": 3}')
     assert days() == {"2026-12-07"}
     service.end()
     database = _beside(service)
-    told(database, "The harbour", start=DayStart(3, "file"))
+    told(database, "The harbour", start=lambda: DayStart(3, "file"))
     database.close()
     (service.folder / "settings.json").write_text('{"day_start_hour": 9}')
     service.start()
-    assert days() == {"2026-12-07"}
+    seen_to_be_kept()
     service.end()
     service.environ["PALACE_DAY_START_HOUR"] = "9"
     service.start()
-    assert days() == {"2026-12-07"}
+    seen_to_be_kept()
+    assert (service.folder / "settings.json").read_text() == \
+        '{"day_start_hour": 9}'
 
 
 def _an_older_memory(service):
@@ -464,7 +478,8 @@ def test_the_hour_that_is_chosen_is_the_memorys_at_once(service):
 
 
 def test_the_settings_and_the_log_answer_while_the_memory_is_shut(service):
-    """And the log says that it is."""
+    """And the log says that it is. The hour a day starts alone is not
+    changed then, since the memory may keep one."""
     service.start()
     service.end()
     (service.folder / "keys" / "memory.key").unlink()
@@ -472,8 +487,12 @@ def test_the_settings_and_the_log_answer_while_the_memory_is_shut(service):
     host = service.host
     assert json.loads(host.call("record_message", **said("k", "a")
                                 ).failure)["reason"] == "key_missing"
-    assert host.call("change_settings", changes={"day_start_hour": 5}).held
-    assert _hour(host) == 5
+    assert host.call("change_settings", changes={"model": "haiku"}).held
+    refused = json.loads(host.call("change_settings", changes={
+        "day_start_hour": 5}).failure)
+    assert (refused["kind"], refused["reason"]) == ("storage_unavailable",
+                                                    "key_missing")
+    assert _hour(host) == 4
     entries = host.call("read_log", after=None, limit=2).held["entries"]
     assert [entry["kind"] for entry in entries] == ["started",
                                                     "settings_changed"]

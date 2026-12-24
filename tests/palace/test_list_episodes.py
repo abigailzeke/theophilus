@@ -407,7 +407,7 @@ def test_a_name_changed_between_two_pages_gives_no_episode_twice(memory,
 def test_the_hour_a_day_starts_is_that_of_the_first_episode(memory,
                                                             database):
     _on(memory, "2026-12-07T03:30:00Z")
-    told(database, start=DayStart(3, "file"))
-    told(database, start=DayStart(9, "variable"))
+    told(database, start=lambda: DayStart(3, "file"))
+    told(database, start=lambda: DayStart(9, "variable"))
     assert {row["day"] for row in memory.list_episodes()["rows"]} == {
         "2026-12-07"}

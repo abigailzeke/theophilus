@@ -251,13 +251,13 @@ def person(database, name, *others, line="Someone."):
 
 
 def told(database, text="Something happened.", *, messages=(1,), about=(1,),
-         names=(), mentions=(), mentions_only=(), start=DayStart(4, "default"),
-         kind="happened", lasting=False, said_by="user", told_from=None,
-         told_to=None):
+         names=(), mentions=(), mentions_only=(),
+         start=lambda: DayStart(4, "default"), kind="happened",
+         lasting=False, said_by="user", told_from=None, told_to=None):
     """Write an episode of the one run there is, which is added with the
     first, and return its ID. It is about the entities in about and the
     mentions in mentions, and only names those in names and in
-    mentions_only."""
+    mentions_only. start gives the hour a day starts by the settings."""
     with database.writing() as unit:
         run = unit.connection.execute("SELECT max(id) FROM runs").fetchone(
             )[0] or unit.add_run(RUN)

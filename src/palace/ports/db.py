@@ -398,6 +398,10 @@ class Unit(Protocol):
         No other is working."""
         ...
 
+    def run_is_working(self) -> bool:
+        """Whether a run is working, one that a stop cut off among them."""
+        ...
+
     def day_start(self) -> DayStart | None:
         """The hour a day starts, as it was kept with the first episode, or
         None while there is no episode."""

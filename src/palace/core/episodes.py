@@ -1,14 +1,30 @@
 """An episode: how it is written, on the day it was said, and the row by which
 it is given; and the hour a day starts, which is kept with the first."""
 
+from collections.abc import Callable
 from dataclasses import replace
-from typing import Any
+from typing import Any, NamedTuple
 
 from palace.core.failures import UNKNOWN_RECORD, Failure, invalid
 from palace.core.ids import ENTITY, EPISODE, number_of, shown_id
 from palace.core.times import day_of, days_told_of, shown_time
 from palace.ports.db import DayStart, Episode, NewEpisode, Unit
 from palace.ports.names import alike
+
+
+class KeptHour(NamedTuple):
+    """What the memory says of the hour a day starts: the one it keeps, or
+    None while that of the settings holds, and whether the settings may still
+    be given another."""
+
+    start: DayStart | None
+    may_change: bool
+
+
+def kept_hour(unit: Unit) -> KeptHour:
+    """The hour may change until it is kept, and not while a run works."""
+    start = unit.day_start()
+    return KeptHour(start, start is None and not unit.run_is_working())
 
 
 def start_hour(unit: Unit, running: int) -> int:
@@ -19,21 +35,25 @@ def start_hour(unit: Unit, running: int) -> int:
     return running if kept is None else kept.hour
 
 
-def written(unit: Unit, episode: NewEpisode, running: DayStart) -> int:
+def written(unit: Unit, episode: NewEpisode,
+            by_settings: Callable[[], DayStart]) -> int:
     """Write an episode, and return its number. Its day, and those of the time
     it tells of, are worked out by the hour that was kept with the first. The
-    first keeps running, which is that of the settings and what gave it.
+    first keeps that of the settings, with what gave it, which by_settings
+    gives. It is asked within this unit, as the settings' hour is changed
+    within one that writes, so that none is kept that was just changed.
 
     Of mentions of one name the first is kept, and the episode is about it
     when it is about any of them."""
-    if unit.day_start() is None:
-        unit.keep_day_start(running)
-    hour = start_hour(unit, running.hour)
+    start = unit.day_start()
+    if start is None:
+        start = by_settings()
+        unit.keep_day_start(start)
     first = unit.message(min(episode.messages))
-    day = day_of(first.time, hour)
+    day = day_of(first.time, start.hour)
     return unit.add_episode(
         _with_each_name_once(episode), day,
-        days_told_of(episode.told_from, episode.told_to, day, hour))
+        days_told_of(episode.told_from, episode.told_to, day, start.hour))
 
 
 def _with_each_name_once(episode: NewEpisode) -> NewEpisode:

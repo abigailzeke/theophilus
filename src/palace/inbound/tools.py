@@ -189,16 +189,21 @@ TOOLS = (
          "change now; and the providers to choose from, each with whether it "
          "is ready and the models it offers. A model that is null is the "
          "provider's own. Any other name of a model may be given too, and "
-         "where models is empty one is typed.",
-         _object({}), _SETTINGS, Choices.read_settings, only_tells=True,
+         "where models is empty one is typed. day_start_hour is the one that "
+         "the memory keeps with its first episode, from then on. While the "
+         "memory does not open it is that of the settings, and cannot "
+         "change.",
+         _object({}), _SETTINGS, Choices.read_settings, reads=True,
          of="choices"),
     Tool("change_settings", HOST,
          "Changes provider, model and day_start_hour, all that are named or "
          "none, and gives the settings as read_settings does. A change holds "
          "from the next consolidation and the next question on, and the hour "
-         "at once. Each provider keeps its own model: a model given with a "
-         "provider is that provider's. No model is called, so one that the "
-         "provider does not have is told by the next call of it.",
+         "at once. The hour can change until the memory holds its first "
+         "episode, and not while a consolidation runs. Each provider keeps "
+         "its own model: a model given with a provider is that provider's. No "
+         "model is called, so one that the provider does not have is told by "
+         "the next call of it.",
          _object({
              "changes": {"type": "object", "description":
                          "The new values by the settings' names, null for a "

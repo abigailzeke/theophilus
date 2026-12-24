@@ -12,7 +12,10 @@ on what to do then.
 A function that writes reads what it rests on in the unit that writes, so
 that a call sent twice, one after the other or at once, writes once. The log
 is told of a version once it is on disk, and of nothing that was not
-written."""
+written.
+
+Of the hour a day starts the memory also answers whatever shows the settings
+or changes them, by read_kept_hour and hold_kept_hour."""
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -23,8 +26,10 @@ from palace.core import limits
 from palace.core.cursors import cursor_of, longest, places_of
 from palace.core.edits import edited
 from palace.core.episodes import (
+    KeptHour,
     episode_number,
     episode_row,
+    kept_hour,
     no_episode,
     start_hour,
 )
@@ -96,6 +101,11 @@ _MESSAGE_LATE = ("The message could not be read in time, because the memory "
                  "was at work on something else. Ask for it again.")
 _KEPT_LATE = ("They could not be read in time, because the memory was at "
               "work on something else. Ask for them again.")
+
+# The same for a host that asks for the settings, or to change them.
+_HOUR_LATE = ("The memory was at work on something else, and did not say in "
+              "time which hour a day starts at. Nothing was changed. Ask "
+              "again.")
 
 # What the instructions are before their first version.
 _NO_INSTRUCTIONS = Instructions(0, "", (), None)
@@ -429,6 +439,27 @@ class Memory:
                 "count": len(current) + (
                     1 if written and replaced is None else 0),
                 "limit": limits.MOMENTS}
+
+    def read_kept_hour(self, *, gone: Gone = _waiting) -> KeptHour:
+        """What the memory says of the hour a day starts. While it cannot be
+        read nobody can say whether it keeps one, so that the hour of the
+        settings is all there is, and may not change."""
+        try:
+            with self._database.reading(limits.READING, gone) as unit:
+                return kept_hour(unit)
+        except StorageUnavailable:
+            return KeptHour(None, False)
+        except OutOfTime as error:
+            raise Failure(OUT_OF_TIME, _HOUR_LATE) from error
+
+    @contextmanager
+    def hold_kept_hour(self) -> Iterator[KeptHour]:
+        """The same for whoever changes the hour of the settings, and does so
+        within the block: it stays as it is said until the block ends, since
+        no episode is written and no run begins meanwhile."""
+        with _stored(" Nothing was changed."), \
+                self._database.writing() as unit:
+            yield kept_hour(unit)
 
 
 @contextmanager

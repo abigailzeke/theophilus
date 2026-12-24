@@ -200,11 +200,10 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     database = SqliteDatabase(folder.database, lambda: _memory_key(
         folder, lambda path: keys.memory_key(path, folder.database)))
     # The hour a day starts is read each time it is needed, since it takes
-    # effect at once.
+    # effect at once, until the memory keeps one.
     memory = Memory(database, lambda: settings.read().day_start_hour, log)
     providers = _providers(folder, environ, read)
-    # Nothing keeps the hour a day starts yet, so it may always change.
-    choices = Choices(settings, providers, log, lambda: True)
+    choices = Choices(settings, providers, log, memory)
     stopping = threading.Event()
     # A signal is met by this thread, which may be half-way into its wait and
     # then holds the event's own lock. So another thread sets it.

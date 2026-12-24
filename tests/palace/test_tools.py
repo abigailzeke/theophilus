@@ -6,10 +6,12 @@ import re
 import jsonschema
 import pytest
 
+from palace.core.choices import Choices
 from palace.core.memory import Memory
-from palace.inbound.tools import INSTRUCTIONS, TOOLS
+from palace.inbound.tools import INSTRUCTIONS, TOOLS, Core
 from palace.outbound.sqlite import SqliteDatabase
 from palace.ports.db import StorageUnavailable
+from palace.settings import SettingsReader
 from support import HOST_KEY, Client, record, said
 from support import told as told_of
 
@@ -137,7 +139,7 @@ def test_a_moment_is_the_agents_own_to_choose(agent):
 
 
 def test_each_read_has_three_seconds_and_ends_with_its_caller(
-        memory, database, monkeypatch):
+        memory, database, settings_file, log, monkeypatch):
     """Every tool that reads asks for its turn with the same time, and with
     what says that its own caller has gone."""
     record(memory, "The harbour")
@@ -153,19 +155,24 @@ def test_each_read_has_three_seconds_and_ends_with_its_caller(
     calls = [("search_text", {"words": "harbour"}),
              ("read_message", {"id": "message:1"}), ("list_episodes", {}),
              ("read_episode", {"id": "episode:1"}), ("read_moments", {}),
-             ("read_moments", {"id": "moment:1"}), ("read_instructions", {})]
-    reads = {tool.name: tool.call for tool in TOOLS if tool.reads}
+             ("read_moments", {"id": "moment:1"}), ("read_instructions", {}),
+             ("read_settings", {})]
+    core = Core(memory, Choices(SettingsReader(settings_file, {}), {}, log,
+                                memory), None)
+    reads = {tool.name: tool for tool in TOOLS if tool.reads}
     assert {name for name, _ in calls} == set(reads)
     for name, given in calls:
         def stays():
             return False
 
-        reads[name](memory, **given, gone=stays)
+        reads[name].call(getattr(core, reads[name].of), **given, gone=stays)
         assert asked.pop() == (3, stays) and asked == []
 
 
-def test_the_tools_that_need_no_memory_answer_without_one(serve, tmp_path):
-    """While it is still being opened, and when it did not open."""
+def test_the_settings_and_the_log_answer_without_a_memory(serve, tmp_path):
+    """While it is still being opened, and when it did not open. The hour a
+    day starts alone cannot be changed then, since the memory may keep
+    one."""
     def key():
         raise StorageUnavailable("key_missing", "its key is missing")
 
@@ -174,8 +181,17 @@ def test_the_tools_that_need_no_memory_answer_without_one(serve, tmp_path):
     for why in ("opening", "key_missing"):
         assert json.loads(host.call("record_message", **said("k", "a")
                                     ).failure)["reason"] == why
-        assert host.call("change_settings", changes={
-            "day_start_hour": 5}).held == host.call("read_settings").held
+        given = host.call("change_settings", changes={"model": why}).held
+        assert given == host.call("read_settings").held
+        assert [(row["value"], row["changeable"]) for row in
+                given["settings"]] == [("claude_code", True), (why, True),
+                                       (4, False)]
+        refused = json.loads(host.call("change_settings", changes={
+            "model": "haiku", "day_start_hour": 5}).failure)
+        assert (refused["kind"], refused["reason"]) == \
+            ("storage_unavailable", why)
+        assert refused["message"].endswith("Nothing was changed.")
+        assert host.call("read_settings").held == given
         assert host.call("read_log", after=None, limit=1).held
         if why == "opening":
             with pytest.raises(StorageUnavailable):
