@@ -1,8 +1,9 @@
 // A panel of a tool the App has never heard of, drawn: every one of those
 // made-up-panels.ts makes, as a tile at each size (PanelTile) and opened, by
 // its blocks (DashboardBlock), with nothing written for it. A tile draws the
-// title, how many things in it wait and what leads, and is heard by the
-// title and the glance's sentence; or, where the panel asks for rows and the
+// title, how many things in it wait and what leads, with the failure's mark
+// where it could not be read, and why where nothing of it could be loaded,
+// and is heard by the title and the glance's sentence; or, where the panel asks for rows and the
 // tile is wide, it draws those rows and what the row under them says, and is
 // heard by the title and how the panel stands. Its controls are the title,
 // each question among its rows that waits, and the row that counts the rest,
@@ -100,8 +101,13 @@ it('is drawn as a tile at every size, and opened by its blocks, in its own words
         // How many things wait is drawn and heard, as its source counts them.
         expect([surface.querySelector('[data-testid=tile-count]')?.textContent ?? null, title.getAttribute('aria-label')!.includes(`${given.count} for you.`)], told).toEqual([given.count ? String(given.count) : null, Boolean(given.count)])
         expect(surface.querySelector<HTMLElement>('[data-testid=panel-tile]')!.dataset.brief === '', told).toBe(as !== 'tile tall' && isBrief(given))
-        // Why it is not newer is heard, and drawn only where it leads.
+        // Why it could not be read is heard, and drawn as the mark; and in
+        // words too where nothing of it could be loaded.
         expect(title.getAttribute('aria-label')!.split(why || '\0').length - 1, told).toBe(why ? 1 : 0)
+        expect(surface.querySelectorAll('[data-testid=tile-failed]').length, told).toBe(why ? 1 : 0)
+        // How old it is, but that one half as high has no room to draw it.
+        const isHalf = as !== 'tile tall' && isBrief(given)
+        expect([surface.querySelector('[data-testid=tile-age]') !== null, / As of [^.]+\.$/.test(title.getAttribute('aria-label')!)], told).toEqual([glance.age !== null && !isHalf, glance.age !== null])
         const rowsDrawn = [...surface.querySelectorAll('[data-testid=tile-rows] li')]
         expect(rowsDrawn.map((row) => drawnRuns(row)[0]), told).toEqual(rows?.rows ?? [])
         const rest = surface.querySelector('[data-testid=tile-rows] > button')
@@ -112,7 +118,8 @@ it('is drawn as a tile at every size, and opened by its blocks, in its own words
       }
       for (const lead of rows || (isOpened && (isCounted || isEmpty)) ? [] : leading(given, glance)) expect(words.toLowerCase(), told).toContain(lead.toLowerCase())
       if (leads.by === 'picture' && !rows) expect(surface.querySelector('img')?.getAttribute('src'), told).toMatch(/^\/api\/outputs\/x/)
-      expect(words.split(why || '\0').length - 1, told).toBe(why && !isOpened && isEmpty ? 1 : 0)
+      const isLost = given.at === null && leads.kind === 'status' && leads.note === why
+      expect(words.split(why || '\0').length - 1, told).toBe(why && !isOpened && (isEmpty || isLost) ? 1 : 0)
       const labels = [...surface.querySelectorAll('[aria-label]')].map((element) => element.getAttribute('aria-label')!)
       const hidden = [...surface.querySelectorAll('[data-testid^=block-] .sr-only, [data-testid=tile-rows] .sr-only')].map((element) => element.textContent!)
       expect(strangeWords(given, [words, ...labels, ...hidden].join('\n').replaceAll(why || '\0', ' '), isOpened ? OPENED_ITS_OWN : TILES_ITS_OWN), told).toEqual([])

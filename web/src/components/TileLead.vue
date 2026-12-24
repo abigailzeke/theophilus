@@ -10,9 +10,9 @@
 // - An item by its picture: over its name, or, on a wide tile, on its right
 //   half, to its edges.
 // - An item by its title, a pair, a status and a line of text: in words at
-//   the tile's foot. A status that could not be read again is no larger than
-//   the words round it, and in grey, but on a ground of its own: it is a
-//   claim about now, and what is so now is not known.
+//   the tile's foot. A status that is old is no larger than the words round
+//   it, and in grey, but on a ground of its own: it is a claim about now, and
+//   what is so now is not known.
 // - A share: its figure, its ring, and its second line, or its label. The
 //   time of a second line goes to the next one whole where it must.
 //
@@ -20,8 +20,8 @@
 // much of it as there is room for, each whole.
 //
 // A status on a ground of its own has the panel's mark behind it, large and
-// faint, at the tile's side and clear of its head, but where it could not be
-// read again. It steps back while the tile is under the pointer or pressed,
+// faint, at the tile's side and clear of its head, but where it is old. It
+// steps back while the tile is under the pointer or pressed,
 // so that the words hold over it with the shade that is then on the tile.
 //
 // Its words are in the text's own colours, whatever ground the tile gives
@@ -46,15 +46,12 @@ const wide = computed(() => props.size === 'wide')
 // under its head.
 const follows = computed(() => props.size === 'tall' && props.glance.after.length > 0)
 const place = computed(() => (follows.value ? 'mt-3' : 'mt-auto pt-3'))
-// Whether it is a status that could not be read again.
-const isOld = computed(() => props.glance.failure !== null && lead.value.kind === 'status')
-
 // The ground a status gives a tile of its own accord.
 const OWN: Record<Extract<Lead, { kind: 'status' }>['tone'], Ground> = { good: 'well', wanting: 'wanting', wrong: 'wrong', waiting: 'plain' }
 const inks = computed(() => {
-  const { lead, ground, quiet } = props.glance
+  const { lead, ground, quiet, old } = props.glance
   if (lead.kind === 'status' && ground !== 'plain' && OWN[lead.tone] === ground) return { words: '', small: '' }
-  const isGrey = quiet || isOld.value || lead.kind === 'nothing'
+  const isGrey = quiet || (old && lead.kind === 'status') || lead.kind === 'nothing'
   return { words: isGrey ? 'text-muted-foreground' : 'text-foreground', small: 'text-muted-foreground' }
 })
 
@@ -111,9 +108,9 @@ const under = (time: MomentParts | null) => [time && beside(time), props.glance.
   </div>
 
   <template v-else-if="lead.kind === 'status'">
-    <PanelMark v-if="glance.ground !== 'plain' && glance.failure === null" :mark="glance.mark" :kind="glance.kind" class="absolute top-8 -right-3 -z-1 size-[min(5.5rem,46cqw)] opacity-12 transition-opacity group-hover/tile:opacity-6 group-active/tile:opacity-6 motion-reduce:transition-none" />
+    <PanelMark v-if="glance.ground !== 'plain' && !glance.old" :mark="glance.mark" :kind="glance.kind" class="absolute top-8 -right-3 -z-1 size-[min(5.5rem,46cqw)] opacity-12 transition-opacity group-hover/tile:opacity-6 group-active/tile:opacity-6 motion-reduce:transition-none" />
     <div data-testid="tile-lead" :class="place">
-      <p :class="['line-clamp-3 font-heading font-semibold text-balance wrap-anywhere', isOld ? 'text-base' : 'text-lead', inks.words]"><bdi>{{ lead.text }}</bdi></p>
+      <p :class="['line-clamp-3 font-heading font-semibold text-balance wrap-anywhere', glance.old ? 'text-base' : 'text-lead', inks.words]"><bdi>{{ lead.text }}</bdi></p>
       <p v-if="lead.note !== null || lead.time" :class="['line-clamp-2 text-xs wrap-anywhere', inks.small]"><bdi v-if="lead.note !== null">{{ lead.note }}</bdi> <span v-if="lead.time" class="inline-block">{{ second(lead.note, lead.time) }}</span></p>
     </div>
   </template>

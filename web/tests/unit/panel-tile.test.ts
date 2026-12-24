@@ -3,8 +3,9 @@
 // was pressed; what it draws of each kind of thing that leads; its head,
 // with how many things wait and how old it is; its rows, and what a press on
 // one says; one with no more to say than that it is there; a panel being
-// read for the first time, and one that could not be read again. That any tool at all is drawn is held by
-// panel-unheard.test.ts, and how a tile looks in a browser, by e2e/kit.mjs.
+// read for the first time, one that could not be read again and one that
+// could not be loaded; and that the failure's mark is on those two alone.
+// That any tool at all is drawn is held by panel-unheard.test.ts, and how a tile looks in a browser, by e2e/kit.mjs.
 
 import { h, nextTick, shallowRef } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -173,7 +174,7 @@ describe('a tile whose panel is being read', () => {
     for (const given of [{ at: null }, { at: null, failure: 'memory_unavailable', refreshing: true }, { at: null, failure: 'failed', refreshing: true, count: 3 }]) {
       const { root, part } = await tile({ title: 'Calendar of mine', ...given })
       expect(root.querySelectorAll('[data-slot=skeleton]').length).toBeGreaterThan(2)
-      expect([part('tile-lead'), part('tile-stale'), part('tile-age'), part('tile-count'), part('panel-tile')!.dataset.ground]).toEqual([null, null, null, null, 'plain'])
+      expect([part('tile-lead'), part('tile-failed'), part('tile-age'), part('tile-count'), part('panel-tile')!.dataset.ground]).toEqual([null, null, null, null, 'plain'])
       expect(part('tile-title')!.getAttribute('aria-label')).toBe(isolated('Calendar of mine'))
       expect([...root.querySelectorAll('[role=status]')].map((each) => each.textContent)).toEqual([`${isolated('Calendar of mine')} is loading`])
     }
@@ -203,7 +204,7 @@ describe('a tile’s head', () => {
   it('has how old a reading is, where the server gives it with its time, and nothing of one of now', async () => {
     const week = { blocks: [{ kind: 'meter', label: 'Week', share: 0.12 }] }
     const { part } = await tile({ title: 'Mine', ...week, as_of: at(15, 6, 10) })
-    expect([part('tile-age')!.textContent!.trim(), part('tile-stale'), part('tile-head')!.contains(part('tile-age'))]).toEqual(['2h ago', null, true])
+    expect([part('tile-age')!.textContent!.trim(), part('tile-failed'), part('tile-head')!.contains(part('tile-age'))]).toEqual(['2h ago', null, true])
     expect(part('tile-title')!.getAttribute('aria-label')).toMatch(/As of 2 hours ago\.$/)
     expect((await tile(week)).part('tile-age')).toBeNull()
   })
@@ -239,10 +240,10 @@ describe('a tile of a panel with no more to say than that it is there', () => {
 
   it('has the failure’s mark where it could not be read again, and one shape while it is read for the first time', async () => {
     const kept = await tile({ ...drive, failure: 'failed' })
-    expect([isBrief(kept.part), Boolean(kept.part('tile-stale')), kept.part('tile-age')]).toEqual([true, true, null])
-    expect(kept.part('tile-title')!.getAttribute('aria-label')).toMatch(/Could not refresh\. As of just now\.$/)
-    const first = await tile({ ...drive, blocks: [], failure: 'failed', at: null, refreshing: true })
-    expect([isBrief(first.part), first.part('tile-line'), first.root.querySelectorAll('[data-slot=skeleton]').length, first.part('tile-stale')]).toEqual([true, null, 1, null])
+    expect([isBrief(kept.part), Boolean(kept.part('tile-failed')), kept.part('tile-age')]).toEqual([true, true, null])
+    expect(kept.part('tile-title')!.getAttribute('aria-label')).toMatch(/Could not refresh\.$/)
+    const first = await tile({ ...drive, blocks: [], at: null })
+    expect([isBrief(first.part), first.part('tile-line'), first.root.querySelectorAll('[data-slot=skeleton]').length, first.part('tile-failed')]).toEqual([true, null, 1, null])
   })
 })
 
@@ -287,6 +288,61 @@ describe('a tile that shows rows', () => {
   })
 })
 
+// How a tile stands: its failure's mark, its age, its words as they are drawn
+// under the title and as they are heard after it.
+describe('a tile’s failure', () => {
+  const stood = ({ root, part }: Awaited<ReturnType<typeof tile>>) => ({
+    mark: Boolean(part('tile-failed')),
+    age: part('tile-age')?.textContent!.trim() ?? null,
+    drawn: drawnRuns(part('tile-line') ?? part('tile-lead') ?? root),
+    heard: part('tile-title')!.getAttribute('aria-label')!.replace(/[\u2068\u2069]/g, '').replace(/^One: /, ''),
+  })
+  const READ = new Date(2027, 3, 15, 7, 56)
+  const LINE = { blocks: [{ kind: 'text', text: '7 tools' }] }
+  const [WHY, NOT_AGAIN, SILENT] = ['Could not load this panel.', 'Could not refresh.', 'The server is not responding.']
+
+  it('is its mark and its age where the panel was read before, and its mark and why, in the same words as are heard, where nothing of it could be loaded', async () => {
+    const status = { blocks: [{ kind: 'status', tone: 'good', text: 'Updated' }] }
+    expect(stood(await tile({ ...status, failure: 'failed', at: READ }))).toEqual({ mark: true, age: '20m ago', drawn: ['Updated'], heard: `Updated. ${NOT_AGAIN} As of 20 minutes ago.` })
+    expect(stood(await tile({ failure: 'failed', at: null }))).toEqual({ mark: true, age: null, drawn: [WHY], heard: WHY })
+    expect(stood(await tile(status))).toEqual({ mark: false, age: null, drawn: ['Updated'], heard: 'Updated.' })
+  })
+
+  // Each state a tool can be in, by the words of its tile; `isWhy` where that
+  // state is itself why a panel that came with it was not filled.
+  const STATES: [state: string, words: string, isWhy: boolean][] = [['connected', 'Connected', false], ['not seen', 'Not checked yet', false], ['a state of no version', 'a state of no version', false], ['needs sign-in', 'Needs sign-in', true], ['failed', 'Failed', true], ['pending', 'Still connecting', true], ['disabled', 'Turned off', true]]
+  it.each(STATES)('is, of a tool that is %s, what the server says of its panel beside that state, and that alone where the state is why', async (state, words, isWhy) => {
+    const given = { tool: 'a', state, failure: 'failed' }
+    const alone = { mark: false, age: null, drawn: [words], heard: `${words}.` }
+    expect(stood(await tile({ ...given, at: null }))).toEqual(isWhy ? alone : { mark: true, age: null, drawn: [words, WHY], heard: `${words}. ${WHY}` })
+    expect(stood(await tile({ ...given, at: READ }))).toEqual(isWhy ? alone : { mark: true, age: null, drawn: [words], heard: `${words}. ${NOT_AGAIN}` })
+    expect(stood(await tile({ ...given, failure: null }))).toEqual(alone)
+    // No state is why the server was not reached.
+    const silent = { ...given, failure: 'unreachable', unanswered: true }
+    expect(stood(await tile({ ...silent, at: READ }))).toEqual({ mark: true, age: null, drawn: [words], heard: `${words}. ${SILENT}` })
+    expect(stood(await tile({ ...silent, at: null }))).toEqual({ mark: true, age: null, drawn: [words, SILENT], heard: `${words}. ${SILENT}` })
+  })
+
+  it('leaves the state that came with it as large as any, on its ground and with its mark behind it, and makes one of before no larger than the words round it', async () => {
+    const looks = async (given: Given, size?: Size) => {
+      const { root, part } = await tile({ tool: 'a', failure: 'failed', at: READ, ...given }, size)
+      return [part('panel-tile')!.dataset.ground, root.querySelector('[data-testid=tile-lead] p')!.classList.contains('text-lead'), root.querySelectorAll('[data-testid=panel-mark]').length]
+    }
+    expect([await looks({ state: 'needs sign-in' }), await looks({ state: 'failed', at: null }), await looks({ state: 'connected', ...LINE }, 'tall')]).toEqual([['wanting', true, 2], ['wrong', true, 2], ['plain', true, 1]])
+    expect([await looks({ state: 'needs sign-in', unanswered: true }), await looks({ state: 'connected', unanswered: true, ...LINE }, 'tall')]).toEqual([['wanting', false, 1], ['plain', false, 1]])
+  })
+
+  it('has a spinner in the place of its mark while the panel is asked for again, beside its age or, where it has none, at its head’s end', async () => {
+    for (const given of [{ blocks: [{ kind: 'text', text: 'One' }, { kind: 'text', text: 'Two' }] }, { tool: 'a', state: 'needs sign-in', unanswered: true }, { tool: 'a', state: 'not seen', at: null }]) {
+      const { root, part, becomes } = await tile({ failure: 'failed', at: READ, ...given })
+      const signs = () => [Boolean(part('tile-failed')), root.querySelectorAll('[data-testid=tile-head] [data-slot=spinner]').length]
+      expect(signs()).toEqual([true, 0])
+      await becomes({ failure: 'failed', at: READ, ...given, refreshing: true })
+      expect(signs()).toEqual([false, 1])
+    }
+  })
+})
+
 describe('a tile whose panel could not be read again', () => {
   const kept = { title: 'Mail of mine', ...list('who', LETTER), failure: 'unreachable', at: new Date(2027, 3, 15, 7, 56) }
 
@@ -294,7 +350,7 @@ describe('a tile whose panel could not be read again', () => {
     const { root, part, lead } = await tile(kept)
     expect(lead()[0]).toBe('Casa Lucerna')
     expect(drawnRuns(part('tile-head')!)).toEqual(['Mail of mine', '20m ago'])
-    expect([part('tile-age')!.firstElementChild === part('tile-stale'), part('tile-age')!.getAttribute('aria-hidden')]).toEqual([true, 'true'])
+    expect([part('tile-age')!.firstElementChild === part('tile-failed'), part('tile-age')!.getAttribute('aria-hidden')]).toEqual([true, 'true'])
     expect(part('tile-title')!.getAttribute('aria-label')).toMatch(/The server is not responding\. As of 20 minutes ago\.$/)
     // What asks for it again is the opened panel's and the page's.
     expect([...root.querySelectorAll('button')]).toEqual([part('tile-title')])
@@ -302,7 +358,7 @@ describe('a tile whose panel could not be read again', () => {
 
   it('has that age and no mark on a page that says so once of every tile, and its name as before', async () => {
     const { part } = await tile(kept, 'small', { told: true })
-    expect([part('tile-age')!.textContent!.trim(), part('tile-stale')]).toEqual(['20m ago', null])
+    expect([part('tile-age')!.textContent!.trim(), part('tile-failed')]).toEqual(['20m ago', null])
     expect(part('tile-title')!.getAttribute('aria-label')).toMatch(/The server is not responding\. As of 20 minutes ago\.$/)
   })
 
@@ -317,15 +373,15 @@ describe('a tile whose panel could not be read again', () => {
 
   it('says why in place of what leads where it held nothing, and once, with the failure’s mark in its head and no age', async () => {
     const { root, part, lead } = await tile({ failure: 'memory_unavailable', at: null })
-    expect([lead(), Boolean(part('tile-stale')), part('tile-age')]).toEqual([['The memory is unavailable.'], true, null])
+    expect([lead(), Boolean(part('tile-failed')), part('tile-age')]).toEqual([['The memory is unavailable.'], true, null])
     expect(drawnRuns(root).filter((words) => words === 'The memory is unavailable.')).toHaveLength(1)
-    expect((await tile({ failure: 'memory_unavailable', at: null }, 'small', { told: true })).part('tile-stale')).toBeNull()
+    expect((await tile({ failure: 'memory_unavailable', at: null }, 'small', { told: true })).part('tile-failed')).toBeNull()
   })
 
   it('says that it is being read where that was asked for, a spinner in the place of its mark', async () => {
     const { part, becomes } = await tile(kept)
     await becomes({ ...kept, refreshing: true })
-    expect([part('tile-status')!.textContent, Boolean(part('tile-age')!.querySelector('[data-slot=spinner]')), part('tile-stale')]).toEqual(['Refreshing…', true, null])
+    expect([part('tile-status')!.textContent, Boolean(part('tile-age')!.querySelector('[data-slot=spinner]')), part('tile-failed')]).toEqual(['Refreshing…', true, null])
     await becomes({ ...kept, failure: null })
     expect([part('tile-status')!.textContent, part('tile-age')]).toEqual(['', null])
   })

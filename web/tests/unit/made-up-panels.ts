@@ -41,9 +41,14 @@ const WHOLE: Record<string, () => Given> = {
 }
 const FIELDS: Record<string, readonly string[]> = { none: [], text: ['text'], list: ['title', 'note', 'detail', 'time', 'picture', 'tone'], questions: ['number', 'asks', 'question', 'suggestion', 'why', 'file', 'file_name', 'picture', 'changed', 'time', 'answered'], pairs: ['name', 'value', 'time'], meter: ['label', 'share', 'resets_at'], status: ['tone', 'text', 'note', 'time'] }
 const OF_THE_PANEL = ['mark', 'lead', 'size', 'rows', 'tool', 'kind', 'state', 'count', 'as_of'] as const
+// The states that are themselves why a panel could not be filled.
+const NOT_READY = ['needs sign-in', 'failed', 'pending', 'disabled']
 const FAILURES: Record<string, string> = { memory_unavailable: 'The memory is unavailable.', queue_unread: 'The work queue cannot be read.', unreachable: 'The server is not responding.', settings_unreadable: 'The settings file cannot be read.' }
-// Why a panel is said not to have been filled, or null.
-export const failed = ({ failure, at = NOW }: Given) => (failure ? (FAILURES[failure as string] ?? (at ? 'Could not refresh.' : 'Could not load this panel.')) : null)
+// Why a panel is said not to have been filled, or null, as where how its tool
+// stands is why; and whether it is that nothing of it could be loaded.
+export const failed = ({ tool, state, failure, unanswered, at = NOW }: Given) =>
+  failure && !(tool && NOT_READY.includes(state as string) && !unanswered) ? (FAILURES[failure as string] ?? (at ? 'Could not refresh.' : 'Could not load this panel.')) : null
+const isLost = (panel: Given) => failed(panel) !== null && panel.at === null
 const STATES: Record<string, string> = { 'connected': 'Connected', 'needs sign-in': 'Needs sign-in', 'failed': 'Failed', 'pending': 'Still connecting', 'disabled': 'Turned off', 'not seen': 'Not checked yet' }
 
 export interface Unheard {
@@ -68,8 +73,8 @@ export function madeUp({ kind, lead, state, without }: Unheard): Given {
   }
   if (without && (OF_THE_PANEL as readonly string[]).includes(without)) delete panel[without]
   // One in four could not be filled, for a reason known or not, whether it
-  // was ever read or not.
-  if (!random(4)) Object.assign(panel, { failure: oneOf([...Object.keys(FAILURES), word()]), at: oneOf([NOW, null]) })
+  // was ever read or not, by itself or as every other.
+  if (!random(4)) Object.assign(panel, { failure: oneOf([...Object.keys(FAILURES), word()]), at: oneOf([NOW, null]), unanswered: oneOf([true, false]) })
   return panel
 }
 
@@ -93,8 +98,9 @@ export function rule(panel: Given): Given {
   const held = blocksOf(panel)
   const [first] = held
   const alone = isAlone(held)
-  if (tool && state && state !== 'connected') return { kind: 'status', text: STATES[state as string] ?? state, note: null }
-  if (tool && state && (alone || !first)) return { kind: 'status', tone: 'good', text: 'Connected', note: first?.text ?? null }
+  const lost = isLost(panel) ? failed(panel) : null
+  if (tool && state && state !== 'connected') return { kind: 'status', text: STATES[state as string] ?? state, note: lost }
+  if (tool && state && (alone || !first)) return { kind: 'status', tone: 'good', text: 'Connected', note: lost ?? first?.text ?? null }
   if (!first) return { kind: 'nothing', text: failed(panel) ?? 'Nothing to show.' }
   if (first.kind === 'text') return { kind: 'line', text: first.text }
   if (first.kind === 'questions') {
@@ -126,11 +132,11 @@ export function rowsOf(panel: Given): { rows: string[]; rest: string } | null {
 
 // Whether a panel's tile is half as high: nothing in it waits, and it says no
 // more than that its tool is there, or off, or not known, or, with no tool,
-// than one line.
+// than one line; and not that nothing of it could be loaded.
 export function isBrief(panel: Given): boolean {
   const { tool, state, count } = panel
   const held = blocksOf(panel)
-  if (count) return false
+  if (count || isLost(panel)) return false
   if (!tool) return isAlone(held)
   return Boolean(state) && !['needs sign-in', 'failed'].includes(state as string) && (state !== 'connected' || !held.length || isAlone(held))
 }

@@ -70,8 +70,13 @@ export const kept = held({ ...mail, failure: 'failed', blocks: [LETTERS] }, { at
 // A status that was good when it was read, and could not be read again.
 export const keptWell = held({ title: 'Memory', mark: 'memory', failure: 'memory_unavailable', blocks: [{ kind: 'status', tone: 'good', text: 'Up to date', note: 'Next update', time: at(16, 4) }] })
 export const again = { ...kept, refreshing: true }
+// Those of which nothing could be loaded: with no tool; with one that was
+// there to be asked; and with one that no one has asked yet.
 export const never = held({ title: 'Memory', mark: 'memory', failure: 'memory_unavailable' }, { at: null })
-// Never read either, and its tool has a state to show.
+export const neverConnected = held({ ...drive, state: 'connected', failure: 'failed' }, { at: null })
+export const neverSeen = held({ ...drive, state: 'not seen', failure: 'failed' }, { at: null })
+// Never read either, since its tool is not there to be asked, which its
+// state says by itself.
 export const neverPending = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'pending', failure: 'failed' }, { at: null })
 // Never read, which a read that is answered fills.
 export const unread = held({ title: 'Weekly usage', mark: 'usage', failure: 'unreachable' }, { at: null })
@@ -79,8 +84,11 @@ export const empty = held({ title: 'Recent files', mark: 'files', lead: 'picture
 export const nothing = held({ title: 'Reading list', mark: 'tool' })
 export const wanting = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'needs sign-in', blocks: [text('4 tools')] })
 export const wrong = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'failed', blocks: [text('4 tools')] })
+// The same, whose panels could not be filled for it; and one whose state is
+// as old as the rest, since the server was not reached.
 export const wantingKept = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'needs sign-in', failure: 'failed' })
 export const wrongKept = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'failed', failure: 'failed' })
+export const wantingSilent = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'needs sign-in', failure: 'unreachable' }, { unanswered: true })
 export const connected = held({ ...drive, state: 'connected', blocks: [text('7 tools')] })
 export const off = held({ ...drive, title: 'Example Board', state: 'disabled', blocks: [text('3 tools')] })
 export const unlit = held({ title: 'Backups', mark: 'tool', blocks: [{ kind: 'status', tone: 'wrong', text: 'Disk full', note: 'Last copy', time: at(12, 3) }] })
@@ -96,15 +104,17 @@ export const aged = held({ title: 'Weekly usage', mark: 'usage', as_of: at(15, 6
 export const counted = held({ ...mail, count: 4, blocks: [LETTERS] })
 // One line of the server's own, with something in it waiting all the same.
 export const countedLine = held({ title: 'Bills', mark: 'tool', count: 2, blocks: [text('Two are due by Friday.')] })
-// A tool with no more to say, whose panel could not be read again; and one
-// never read, being asked for again.
+// A tool with no more to say, whose panel could not be read again; one being
+// read for the first time; and one of which nothing could be loaded, being
+// asked for again.
 export const connectedKept = held({ ...drive, state: 'connected', failure: 'failed', blocks: [text('7 tools')] }, { at: new Date(2027, 3, 15, 7, 56) })
+export const connectedFirst = held({ ...drive, state: 'connected' }, { at: null })
 export const connectedAgain = held({ ...drive, state: 'connected', failure: 'failed' }, { at: null, refreshing: true })
 const TASKS = [['Compare hotels in Siena', 'Reading a page on opening dates', 'Working', 'waiting'], ['Check the museum’s hours', 'Searching for the hours in April', 'Working', 'waiting'], ['Find a table for two', 'The restaurant’s page did not load', 'Failed', 'wrong'], ['Price the train tickets', 'Three fares found', 'Finished', 'good']]
 const DONE = list(...TASKS.map(([title, note, detail, tone], index) => ({ title, note, detail, tone, time: at(15, 8, 12 - index) })))
 export const working = held({ title: 'Subagents', mark: 'subagents', blocks: [{ kind: 'status', tone: 'waiting', text: '2 working', note: '1 failed, 1 finished' }, DONE] })
 
-export const STATES = { loading, kept, keptWell, keptBelow, keptAgain, again, never, neverPending, empty, nothing, wanting, wrong, wantingKept, wrongKept, connected, connectedKept, connectedAgain, off, unlit, lost, aged, counted, countedLine, working }
+export const STATES = { loading, kept, keptWell, keptBelow, keptAgain, again, never, neverConnected, neverSeen, neverPending, empty, nothing, wanting, wrong, wantingKept, wrongKept, wantingSilent, connected, connectedKept, connectedFirst, connectedAgain, off, unlit, lost, aged, counted, countedLine, working }
 
 // A tool of each kind, and one of none this App knows.
 export const TOOLS = Object.fromEntries([['account', 'Google Drive'], ['connection', 'trains'], ['built-in', 'Web search'], ['own', 'Theophilus'], ['new', 'Later']].map(([kind, title]) => [kind, held({ title, mark: 'tool', tool: `${kind}:${title}`, kind, state: 'connected' })]))

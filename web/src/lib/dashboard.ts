@@ -270,6 +270,16 @@ const STATES: Record<string, { tone: Tone; text: string }> = {
   'not seen': { tone: 'waiting', text: W.dashboard.notSeen },
 }
 
+// The states in which a tool is not there to be asked, so that each is itself
+// why its panel could not be filled. Connected is none of them, nor is one
+// that says only that the tool's state is not known.
+const NOT_READY: ReadonlySet<string> = new Set(['needs sign-in', 'failed', 'pending', 'disabled'])
+
+// Whether how a panel's tool stands is why the panel could not be filled,
+// which its state then says by itself. It never is why the whole dashboard
+// could not be read.
+export const failsByState = ({ tool, state, failure, unanswered }: ReadPanel): boolean => failure !== null && !unanswered && tool !== null && state !== null && NOT_READY.has(state)
+
 // Questions as they are shown: those that wait for the user, and then those
 // answered, each in the order it was asked.
 export const inTurn = (items: readonly Question[]): Question[] => [...items.filter((item) => !item.answered), ...items.filter((item) => item.answered)]

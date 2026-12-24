@@ -25,10 +25,13 @@
 // A panel with no more to say than that its tool is there, or than a line,
 // is half as high, unless it is tall: its mark, its title and that line.
 //
-// Where the panel could not be read again, what it showed stays, on the
-// ground it has of its own accord, and its age has the failure's mark before
-// it; but not with `told`, for a page that says so once of every tile. Why
-// is heard in the title's name.
+// The failure's mark, in its head, says one thing: that the last read of the
+// panel failed. Where it was read before, what it showed stays, on the ground
+// it has of its own accord, and the mark stands before its age; why is heard
+// in the title's name. Where it never was, the mark stands alone, and why is
+// drawn, in what leads. A panel of which no failure is known has none, read
+// or not, and none has it with `told`, for a page that says so once of every
+// tile. Which of these a panel is, is its glance's to say.
 import { ChevronRightIcon, TriangleAlertIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { Badge } from '@/components/ui/badge'
@@ -37,7 +40,6 @@ import { Spinner } from '@/components/ui/spinner'
 import type { HeldPanel, PanelSize } from '../lib/dashboard'
 import type { Ground } from '../lib/glance'
 import { usePanelGlance } from '../lib/panel-glance'
-import { relativeTime } from '../lib/relative'
 import { W } from '../lib/words'
 import DashboardBlock from './DashboardBlock.vue'
 import PanelMark from './PanelMark.vue'
@@ -65,8 +67,9 @@ const rows = computed(() => (props.size === 'wide' && !isFirstRead.value ? glanc
 // Whether a picture has the tile's right half, and its words the left.
 const isBeside = computed(() => drawn.value === 'wide' && rows.value === null && glance.value.lead.kind === 'item' && glance.value.lead.by === 'picture')
 
-const age = computed(() => glance.value.asOf && relativeTime(glance.value.asOf, props.now, 'behind').short)
-const isStale = computed(() => props.panel.failure !== null && !props.told && !isFirstRead.value)
+// How old what leads is, where it is drawn: one half as high has no room.
+const age = computed(() => (isBrief.value || isFirstRead.value ? null : glance.value.age))
+const isFailed = computed(() => glance.value.failure !== null && !props.told && !isFirstRead.value)
 
 // A brief tile's line, and what goes beside it where the tile is wide.
 const line = computed(() => {
@@ -119,11 +122,14 @@ const line = computed(() => {
               <span v-if="line.beside" class="whitespace-pre">{{ W.dashboard.between }}<bdi>{{ line.beside }}</bdi></span>
             </p>
           </div>
-          <p v-if="age && !isFirstRead && !isBrief" data-testid="tile-age" class="flex shrink-0 items-center gap-0.75 font-normal whitespace-nowrap text-muted-foreground tabular-nums" aria-hidden="true">
-            <Spinner v-if="panel.refreshing" /><TriangleAlertIcon v-else-if="isStale" data-testid="tile-stale" class="size-3.5 text-destructive" />{{ age }}
+          <p v-if="age" data-testid="tile-age" class="flex shrink-0 items-center gap-0.75 font-normal whitespace-nowrap text-muted-foreground tabular-nums" aria-hidden="true">
+            <Spinner v-if="panel.refreshing" /><TriangleAlertIcon v-else-if="isFailed" data-testid="tile-failed" class="size-3.5 text-destructive" />{{ age }}
           </p>
         </div>
-        <TriangleAlertIcon v-if="isStale && (isBrief || !age)" data-testid="tile-stale" class="h-4 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
+        <template v-if="isFailed && !age">
+          <Spinner v-if="panel.refreshing && !isBrief" class="h-4" />
+          <TriangleAlertIcon v-else data-testid="tile-failed" class="h-4 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
+        </template>
         <!-- Over a picture it has a ground of its own, and a press on it is
              the title's. -->
         <span data-testid="tile-opens" :class="['shrink-0', isBeside ? 'pointer-events-none absolute top-3 right-3 z-1 grid size-6 place-items-center rounded-full bg-agent-tile' : isBrief ? '-mr-1 text-muted-foreground' : '-mx-0.5']" aria-hidden="true"><ChevronRightIcon class="h-4 w-3.5" /></span>

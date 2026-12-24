@@ -2,9 +2,9 @@
 // (lib/dashboard.ts), so that every one says one thing of it: its glance
 // (lib/glance.ts), and what a screen reader hears.
 //
-// A panel never read, or that could not be, is being read for the first
-// time while no failure is known of it, or while it is read again; but not
-// where its tool's state is news, which is known already. Its glance has
+// A panel never read is being read for the first time while no failure is
+// known of it, or while it is asked for again; but not where its tool's
+// state is news, which is known already. Its glance has
 // nothing to say then, and it is heard by its title, and that it is
 // loading by `status`. Any other is heard by its `name`, its title and its
 // glance's sentence; or, where the surface has its rows heard by themselves,
@@ -22,10 +22,9 @@ import { W, isolated } from './words'
 export function usePanelGlance(props: { panel: HeldPanel; now: Date }) {
   const glance = computed(() => glanceOf(props.panel, props.now))
   const isFirstRead = computed(() => {
-    const { at, failure, refreshing } = props.panel
-    const { lead } = glance.value
+    const { lead, failure, wasRead } = glance.value
     const isNews = lead.kind === 'status' && lead.tone !== 'good'
-    return at === null && (failure === null || refreshing) && !isNews
+    return !wasRead && (failure === null || props.panel.refreshing) && !isNews
   })
   const named = (said: string) => {
     const title = isolated(props.panel.title)
@@ -34,9 +33,9 @@ export function usePanelGlance(props: { panel: HeldPanel; now: Date }) {
   const name = computed(() => named(glance.value.sentence))
   const short = computed(() => named(glance.value.standing))
   const missed = ref<string | null>(null)
-  watch([() => props.panel.refreshing, () => props.panel.failure], ([isAsked, failure], [wasAsked]) => {
+  watch([() => props.panel.refreshing, () => glance.value.failure], ([isAsked, failure], [wasAsked]) => {
     if (isAsked || failure === null) missed.value = null
-    else if (wasAsked) missed.value = glance.value.failure
+    else if (wasAsked) missed.value = failure
   })
   const status = computed(() => {
     if (isFirstRead.value) return W.dashboard.loadingOf(props.panel.title)

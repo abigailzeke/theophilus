@@ -1,6 +1,6 @@
 // A panel at a glance (lib/glance.ts): what leads it, what follows that, its
-// rows, how many things in it wait, how old it is, its ground, whether it is
-// brief or quiet, its times, and the sentence a screen reader hears of it,
+// rows, how many things in it wait, whether it could be read and how old it
+// is, its ground, whether it is brief or quiet, its times, and the sentence a screen reader hears of it,
 // whole and without the panel's own words; each by what the panel holds and never by
 // which panel it is, which is held over panels made up as the test runs
 // (made-up-panels.ts), of tools the App has never heard of. That the code names none of the panels
@@ -99,9 +99,56 @@ describe('what leads a panel at a glance', () => {
     const since = { at: new Date(2027, 3, 15, 7, 56) }
     expect(says({ ...since, failure: 'memory_unavailable', blocks: [status({ note: 'Next update', time: at(16, 4) })] })).toBe('Updated. Next update tomorrow at 04:00. The memory is unavailable. As of 20 minutes ago.')
     expect(says({ ...since, failure: 'unreachable', blocks: [text('No files yet.')] })).toBe('No files yet. The server is not responding. As of 20 minutes ago.')
-    expect(says({ ...since, failure: 'failed', tool: 'connection:trains', state: 'needs sign-in' })).toBe('Needs sign-in. Could not refresh. As of 20 minutes ago.')
     // Read before, and holding nothing then.
     expect(says({ failure: 'failed' })).toBe('Could not refresh.')
+  })
+})
+
+describe('whether a panel could be read', () => {
+  const [READ, NEVER] = [new Date(2027, 3, 15, 7, 56), null]
+  const stood = ({ failure, wasRead, old, age, brief, sentence }: Glance) => ({ failure, wasRead, old, age, brief, says: plain(sentence) })
+  const drive = (state: string, given: Given = {}) => stood(glance({ tool: 'account:drive', state, failure: 'failed', at: READ, ...given }))
+
+  it('is that it could not be read again, where it was before: what it held leads, with its age, and is of then', () => {
+    const memory = { failure: 'memory_unavailable', at: READ, blocks: [status()] }
+    expect(stood(glance(memory))).toEqual({ failure: 'The memory is unavailable.', wasRead: true, old: true, age: '20m ago', brief: false, says: 'Updated. The memory is unavailable. As of 20 minutes ago.' })
+    expect(stood(glance({ ...memory, failure: null }))).toEqual({ failure: null, wasRead: true, old: false, age: null, brief: false, says: 'Updated.' })
+  })
+
+  it('is that nothing of it could be loaded, where it never was: that is what it says, by itself or under the state of a tool that was there to be asked, and is no brief thing to say', () => {
+    expect(stood(glance({ failure: 'failed', at: NEVER }))).toEqual({ failure: 'Could not load this panel.', wasRead: false, old: false, age: null, brief: false, says: 'Could not load this panel.' })
+    for (const [state, words] of [['connected', 'Connected'], ['not seen', 'Not checked yet'], ['constructor', 'constructor']]) {
+      expect(glance({ tool: 'account:drive', state, failure: 'failed', at: NEVER }).lead).toMatchObject({ kind: 'status', text: words, note: 'Could not load this panel.' })
+      expect(drive(state, { at: NEVER })).toEqual({ failure: 'Could not load this panel.', wasRead: false, old: false, age: null, brief: false, says: `${words}. Could not load this panel.` })
+    }
+  })
+
+  it('is no failure where none is known, read before or not', () => {
+    for (const at of [NOW, NEVER]) expect(stood(glance({ tool: 'account:drive', state: 'connected', at }))).toEqual({ failure: null, wasRead: at !== null, old: false, age: null, brief: true, says: 'Connected.' })
+  })
+
+  it('is none either where how its tool stands is why it was not filled, which the state says alone, whatever it held before', () => {
+    const list = { kind: 'list', items: CALENDAR }
+    for (const [state, words] of [['needs sign-in', 'Needs sign-in'], ['failed', 'Failed'], ['pending', 'Still connecting'], ['disabled', 'Turned off']]) {
+      for (const given of [{ at: NEVER }, {}, { blocks: [text('7 tools')] }, { blocks: [list] }]) expect(drive(state, given)).toMatchObject({ failure: null, old: false, age: null, says: `${words}.` })
+    }
+  })
+
+  it('is one all the same, under any state, where the whole dashboard could not be read: the state is then as old as the rest, and says why under it only where nothing else was ever read', () => {
+    for (const [state, words] of [['needs sign-in', 'Needs sign-in'], ['pending', 'Still connecting'], ['connected', 'Connected'], ['not seen', 'Not checked yet']]) {
+      const silent = { failure: 'unreachable', unanswered: true }
+      expect(drive(state, silent)).toMatchObject({ failure: 'The server is not responding.', wasRead: true, old: true, age: null, says: `${words}. The server is not responding.` })
+      expect(glance({ tool: 'account:drive', state, ...silent, at: NEVER })).toMatchObject({ lead: { text: words, note: 'The server is not responding.' }, old: true, brief: false })
+    }
+  })
+
+  it('leaves a state that came with the failure of now, with no age of its own: that is the blocks’, which they keep under it', () => {
+    const [line, list] = [text('7 tools'), { kind: 'list', items: CALENDAR }]
+    expect(drive('connected', { blocks: [line] })).toEqual({ failure: 'Could not refresh.', wasRead: true, old: false, age: null, brief: true, says: 'Connected. 7 tools. Could not refresh.' })
+    for (const state of ['needs sign-in', 'not seen']) expect(glance({ tool: 'account:calendar', state, failure: 'failed', at: READ, blocks: [list] })).toMatchObject({ asOf: READ, age: null, old: false })
+    expect(glance({ tool: 'account:calendar', state: 'needs sign-in', as_of: at(15, 6, 10), blocks: [list] })).toMatchObject({ asOf: new Date(at(15, 6, 10)), age: null, sentence: '\u2068Needs sign-in\u2069.' })
+    // Where the blocks lead, it is theirs.
+    expect(glance({ tool: 'account:calendar', state: 'connected', failure: 'failed', at: READ, lead: 'time', blocks: [list] })).toMatchObject({ asOf: READ, age: '20m ago' })
   })
 })
 
@@ -252,19 +299,20 @@ describe('a panel of a tool the App has never heard of', { timeout: 60_000 }, ()
       expect(found.lead, told).toMatchObject(rule(given))
       expect([found.title, found.mark, found.kind], told).toEqual([given.title, MARKS.find((mark) => mark === given.mark) ?? 'tool', KINDS.find((kind) => kind === given.kind) ?? null])
       expect([found.rows, found.count, found.brief], told).toEqual([rowsOf(given) ? given.rows : null, given.count ?? null, isBrief(given)])
+      expect([found.failure, found.wasRead], told).toEqual([failed(given), given.at !== null])
     }
   })
 
   it('is said in its own words and the joining words alone, and as whole sentences', () => {
     for (const each of UNHEARD) {
       const given = madeUp(each)
-      const { lead, count, asOf, sentence, standing } = glance(given)
+      const { lead, count, age: isAged, sentence, standing } = glance(given)
       const told = `${JSON.stringify(given)}: ${sentence}`
       // How many wait is its beginning, and, after the panel's own words, why
       // it is not newer and then how old it is are its end.
       const failure = lead.kind === 'nothing' ? null : failed(given)
       const begins = count === null ? '' : `${count} for you.`
-      const age = asOf ? sentence.slice(sentence.lastIndexOf('As of ')) : ''
+      const age = isAged ? sentence.slice(sentence.lastIndexOf('As of ')) : ''
       const ends = [failure, age].filter(Boolean).join(' ')
       expect([sentence.startsWith(begins), sentence.endsWith(ends), /^(?:As of [\w ]+\.)?$/.test(age)], told).toEqual([true, true, true])
       expect(standing, told).toBe([begins, ends].filter(Boolean).join(' '))
