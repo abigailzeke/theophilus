@@ -106,8 +106,10 @@ _JSON = "application/json"
 # An empty line of a head, whose lines may end without a carriage return.
 _EMPTY = (b"\r\n", b"\n")
 
-# The name of a header, a token of RFC 9110.
+# The name of a header, a token of RFC 9110, and the blanks that may stand
+# round what it holds and between its parts. Python knows more of them.
 _NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+_BLANKS = " \t"
 
 # How often a wait for a free place looks for a stop, in seconds.
 _LOOK = 0.1
@@ -489,7 +491,7 @@ class _Handler(BaseHTTPRequestHandler):
         given = self._given("Authorization")
         scheme, _, key = given[0].partition(" ") \
             if len(given) == 1 else ("", "", "")
-        return key.strip().encode("latin-1", "replace") \
+        return key.strip(_BLANKS).encode("latin-1", "replace") \
             if scheme.lower() == "bearer" else b""
 
     def _body(self, key: str) -> bytes:
@@ -498,7 +500,7 @@ class _Handler(BaseHTTPRequestHandler):
         it waits for that."""
         types = self._given("Content-Type")
         if len(types) != 1 or \
-                types[0].partition(";")[0].strip().lower() != _JSON:
+                types[0].partition(";")[0].strip(_BLANKS).lower() != _JSON:
             raise Refusal(415, mcp.INVALID_REQUEST,
                           f"The body is sent as {_JSON}.")
         lengths = self._given("Content-Length")
@@ -660,7 +662,7 @@ class _Request:
             if not _NAME.fullmatch(name) or "\r" in value or "\0" in value:
                 raise Refusal(400, mcp.INVALID_REQUEST,
                               "The request's headers cannot be read.")
-            headers.setdefault(name.lower(), []).append(value.strip(" \t"))
+            headers.setdefault(name.lower(), []).append(value.strip(_BLANKS))
         raise Refusal(431, mcp.INVALID_REQUEST,
                       f"A request has at most {HEADERS} headers.")
 

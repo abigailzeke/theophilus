@@ -396,6 +396,24 @@ def test_what_a_header_holds_is_read_without_what_is_round_it(server):
         assert _told(server, whole.replace(old, new)) == (200, None), new
 
 
+@pytest.mark.parametrize("name, told", [
+    ("Host", (403, -32600)), ("Authorization", (401, -32600)),
+    ("Content-Type", (415, -32600)), ("Content-Length", (400, -32600)),
+    ("Mcp-Method", (400, -32020)), ("MCP-Protocol-Version", (400, -32020))])
+def test_no_other_blank_is_left_out_of_what_a_header_holds(server, name,
+                                                           told):
+    """Python has more of them than HTTP, to which each is a character like
+    any other, and what holds one is not what was asked for."""
+    whole = _discover(server)
+    [line] = [each for each in whole.split(b"\r\n")
+              if each.startswith(name.encode())]
+    held = line.partition(b": ")[2]
+    for blank in (b"\v", b"\f", b"\x1c", b"\x85", b"\xa0"):
+        for other in (blank + held, held + blank):
+            sent = whole.replace(line, line.replace(held, other))
+            assert _told(server, sent) == told, other
+
+
 @pytest.mark.parametrize("before", ["Host", "calhost", "Content-Type",
                                     "\r\n\r\n", "\n"])
 def test_a_head_that_its_caller_ends_is_not_taken_for_a_whole_one(server,

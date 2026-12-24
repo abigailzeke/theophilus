@@ -174,7 +174,7 @@ def _header(headers: Mapping[str, Sequence[str]], name: str) -> str | None:
     """The one value a header was sent with, or None when there is none.
     Sent twice, it is as if missing, since it has no one value."""
     values = headers.get(name) or ()
-    return values[0].strip() if len(values) == 1 else None
+    return values[0] if len(values) == 1 else None
 
 
 def _decoded(value: str | None) -> str | None:
