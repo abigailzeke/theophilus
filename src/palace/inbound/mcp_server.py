@@ -103,10 +103,8 @@ _JSON = "application/json"
 # An empty line of a head, whose lines may end without a carriage return.
 _EMPTY = (b"\r\n", b"\n")
 
-# The name of a header, a token of RFC 9110, and what stands in its value for
-# a carriage return and a NUL, which by its section 5.5 no value holds.
+# The name of a header, a token of RFC 9110.
 _NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
-_BLANKS = str.maketrans("\r\0", "  ")
 
 # How often a wait for a free place looks for a stop, in seconds.
 _LOOK = 0.1
@@ -615,8 +613,10 @@ class _Request:
         small letters: what each was sent with, each time that it was. Raises
         Refusal when there are more than HEADERS, and for a line that is no
         name, colon and value, as RFC 9112 has them: so one with a blank
-        before its colon, one that goes on with the line before it, and the
-        end of what a caller sent of a head that is not whole."""
+        before its colon, one that goes on with the line before it, one whose
+        value holds a carriage return or a NUL, which RFC 9110, 5.5, lets a
+        server refuse, and the end of what a caller sent of a head that is
+        not whole."""
         headers: dict[str, list[str]] = {}
         for _ in range(HEADERS + 1):
             line = self._line()
@@ -624,11 +624,11 @@ class _Request:
                 return headers
             # With no colon the end of the line is in what is taken for a name.
             name, _, value = line.decode("latin-1").partition(":")
-            if not _NAME.fullmatch(name):
+            value = value.removesuffix("\n").removesuffix("\r")
+            if not _NAME.fullmatch(name) or "\r" in value or "\0" in value:
                 raise Refusal(400, mcp.INVALID_REQUEST,
                               "The request's headers cannot be read.")
-            headers.setdefault(name.lower(), []).append(
-                value.translate(_BLANKS).strip(" \t\n"))
+            headers.setdefault(name.lower(), []).append(value.strip(" \t"))
         raise Refusal(431, mcp.INVALID_REQUEST,
                       f"A request has at most {HEADERS} headers.")
 

@@ -324,14 +324,17 @@ def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
 
 @pytest.mark.parametrize("header, status", [
     # What an email says of its parts is nothing to HTTP: a boundary in two
-    # forms, one of more digits than Python reads, and one with a NUL. Python
-    # 3.11 met a fault in the first, and each Python in the two others.
+    # forms, and one of more digits than Python reads. Python 3.11 met a fault
+    # in the first, and each Python in the other.
     ("Content-Type: multipart/x;boundary*=a;boundary*0=b", 401),
     ("Content-Type: multipart/x; boundary*" + "5" * 5_000 + "=a", 401),
-    ("Content-Type: multipart/x; boundary*=\0'x'a", 401),
     ("Content-Type: multipart/x", 401), ("Content-Type: message/rfc822", 401),
-    # A carriage return alone ends no line, so that these are one header each.
-    ("X-More: a\rOrigin: http://example.com", 401), ("a:\r" * 5_000, 401),
+    # No value holds a NUL, or a carriage return, which alone ends no line:
+    # before what the value is, in it, and after it.
+    ("Content-Type: multipart/x; boundary*=\0'x'a", 400),
+    ("X-More:\0a", 400), ("X-More: a\0", 400), ("X-More:\ra", 400),
+    ("X-More: a\r", 400), ("X-More: a\rOrigin: http://example.com", 400),
+    ("a:\r" * 5_000, 400),
     # A line that is no header of HTTP's, whatever comes after it.
     ("no colon", 400), (": no name", 400), ("\xff\0: \xfe\0", 400),
     ("X-More : a blank before the colon", 400), ("X-More: a\r\n b", 400),
@@ -358,13 +361,11 @@ def _discover(server):
 
 def test_what_a_header_holds_is_read_without_what_is_round_it(server):
     """Blanks before it and after it, small letters and capitals in its name,
-    a line that ends in a line feed alone, bytes that are not ASCII, and a NUL
-    and a carriage return, which are blanks."""
+    a line that ends in a line feed alone, and bytes that are not ASCII."""
     whole = _discover(server)
     for old, new in ((b"Host: localhost", b"hOsT:localhost"),
                      (b"Bearer", b"\t  Bearer "),
                      (b"application/json", b"application/json \t "),
-                     (b"Bearer ", b"\0Bearer\r"),
                      (b"\r\nMcp", b" \nMcp"),
                      (b"\r\nMcp", b"\r\nX-More: caf\xe9\x80\r\nMcp")):
         assert old in whole
