@@ -32,10 +32,11 @@ nothing ended after it.
 
 A run is ended so: SIGTERM to the group, and GRACE seconds at most for the
 program to exit; then SIGKILL to what is left of the group, the keeper with
-it. A program that has not exited is suspended first, and the group of each
-of its descendants killed, since a signal to its own group reaches none that
-is in another; and it is killed itself, wherever it has gone. A process that
-has detached itself from the program's tree is out of reach.
+it. A program that has not exited is suspended first, with every process
+below it, and the group of each is killed, since a signal to its own group
+reaches none that is in another; and it is killed itself, wherever it has
+gone. A process that has detached itself from the program's tree is out of
+reach.
 
 It is a program of the standard library alone, and does nothing when it is
 imported. Outside a session of its own it starts nothing, and says why:
@@ -54,10 +55,12 @@ import sys
 # a comma among it (POSIX, ps). The = gives the column no header.
 PS = ("/bin/ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=")
 
-# Seconds a listing may take before it counts as failed.
+# Seconds a listing may take before it counts as failed, and how many may
+# be made of one run.
 LISTED_WITHIN = 2
+LISTINGS = 10
 
-# What the report ends with where a listing failed.
+# What the report ends with where not all of a run could be listed.
 UNLISTED = 1
 
 
@@ -153,17 +156,46 @@ def _end(program: subprocess.Popen, grace: float, server: int,
         if program.returncode is not None:
             _tell(report, _exit_code(program.returncode))
             return
-        try:
-            groups, left = set(_tree(program.pid).values()), ()
-        except (OSError, subprocess.SubprocessError, ValueError):
-            groups, left = set(), (UNLISTED,)
-        for group in groups - {own}:
-            _signal_group(group, signal.SIGKILL, server)
-        _tell(report, _exit_code(-signal.SIGKILL), *left)
+        tree, whole = _suspended(program.pid)
+        # The lowest first, since the system wakes a suspended group whose
+        # last parent in its session has ended (POSIX, _exit).
+        for group in dict.fromkeys(reversed(tree.values())):
+            if group != own:
+                _signal_group(group, signal.SIGKILL, server)
+        _tell(report, _exit_code(-signal.SIGKILL),
+              *(() if whole else (UNLISTED,)))
     finally:
         # The program too, which may have left the group.
         program.kill()
         _signal_group(own, signal.SIGKILL, server)
+
+
+def _suspended(program: int) -> tuple[dict[int, int], bool]:
+    """Suspend every process below program, which is suspended already, and
+    return its tree and whether that is all of it.
+
+    What starts others may do so while it is listed. So each process found is
+    suspended and the listing made again, until one finds nothing new: a
+    suspended process starts none and does not end, so that listing holds
+    until the tree is killed. One that an earlier listing found below program
+    and a later one does not is let go on: its ID has been used again since,
+    or its parent has ended, which puts it out of the tree."""
+    tree: dict[int, int] = {}
+    suspended = {program}
+    for _ in range(LISTINGS):
+        try:
+            tree = _tree(program)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            break
+        for process in suspended - tree.keys():
+            _signal_process(process, signal.SIGCONT)
+        new = [process for process in tree if process not in suspended]
+        if not new:
+            return tree, True
+        for process in new:
+            _signal_process(process, signal.SIGSTOP)
+        suspended = set(tree)
+    return tree, False
 
 
 def _tree(ancestor: int) -> dict[int, int]:
@@ -192,6 +224,16 @@ def _tree(ancestor: int) -> dict[int, int]:
         tree[process] = groups[process]
         waiting += children.get(process, ())
     return tree
+
+
+def _signal_process(process: int, number: int) -> None:
+    """Send a signal to one process of the run: never to 1, or to a number
+    below it, which stands for a group or for every process there is. One
+    that is gone already is passed over."""
+    if process <= 1:
+        return
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(process, number)
 
 
 def _signal_group(group: int, number: int, server: int) -> None:

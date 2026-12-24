@@ -168,6 +168,68 @@ def test_a_listing_that_cannot_be_trusted_ends_the_keepers_group_and_is_told(
     assert hung.told == bytes([128 + signal.SIGKILL, 1])
 
 
+def rows(*listed):
+    """A listing of rows, each a process, its parent and its group."""
+    return "".join(f"{process} {parent} {group}\n"
+                   for process, parent, group in listed).encode()
+
+
+KEPT = (400, 1, OWN), (500, 400, OWN)
+
+
+def test_what_is_started_while_a_listing_is_read_is_found_by_the_next(
+        monkeypatch):
+    first = rows(*KEPT, (600, 500, 600))
+    second = rows(*KEPT, (600, 500, 600), (700, 600, 700), (601, 500, OWN))
+    hung = Hung(monkeypatch, first, second)
+    # Each is suspended before the next listing, and none is killed before
+    # the last, which found nothing new.
+    assert hung.listed == 3
+    assert [each for each in hung.did if each[1] == signal.SIGSTOP] == [
+        (500, signal.SIGSTOP), (600, signal.SIGSTOP),
+        *sorted([(601, signal.SIGSTOP), (700, signal.SIGSTOP)])]
+    # A group below another first: the system wakes a suspended group whose
+    # last parent has ended.
+    assert hung.killed() == [-700, -600]
+    assert hung.told == bytes([128 + signal.SIGKILL])
+
+
+def test_an_id_that_was_used_again_is_let_go_on_and_not_killed(monkeypatch):
+    # 600 had ended, and is a stranger's by the second listing.
+    hung = Hung(monkeypatch, rows(*KEPT, (600, 500, 600), (700, 500, 700)),
+                rows(*KEPT, (600, 900, 600), (700, 500, 700)))
+    assert hung.killed() == [-700]
+    assert [number for to, number in hung.did if to == 600] == \
+        [signal.SIGSTOP, signal.SIGCONT]
+
+
+def test_the_listings_have_an_end_and_what_they_found_is_killed(monkeypatch):
+    # Each finds one more: whatever starts them is never suspended.
+    listings = [rows(*KEPT, *((process, 500, process)
+                              for process in range(600, 601 + count)))
+                for count in range(50)]
+    hung = Hung(monkeypatch, *listings)
+    assert hung.listed == run_keeper.LISTINGS
+    assert sorted(hung.killed(), reverse=True) == \
+        [-process for process in range(600, 600 + run_keeper.LISTINGS)]
+    assert hung.told == bytes([128 + signal.SIGKILL, 1])
+
+
+def test_a_later_listing_that_fails_leaves_nothing_suspended(monkeypatch):
+    hung = Hung(monkeypatch, rows(*KEPT, (600, 500, 600)), b"")
+    assert hung.killed() == [-600]
+    assert hung.told == bytes([128 + signal.SIGKILL, 1])
+
+
+@pytest.mark.parametrize("process", [0, 1, -1])
+def test_no_signal_is_ever_sent_to_a_process_that_is_not_a_runs(monkeypatch,
+                                                                process):
+    sent = []
+    monkeypatch.setattr(os, "kill", lambda *given: sent.append(given))
+    run_keeper._signal_process(process, signal.SIGSTOP)
+    assert sent == []
+
+
 # Ending a run.
 
 
@@ -185,6 +247,20 @@ def test_every_descendant_of_a_program_that_does_not_exit_is_gone(folder):
     run = started(folder, "deaf_with_a_tree", grace=0.3)
     lines = run.output()
     assert [next(lines) for _ in range(3)] == ["here"] * 3
+    run.stop()
+    assert list(lines) == []
+    assert run.wait() == 128 + signal.SIGKILL
+    assert gone(folder)
+
+
+@pytest.mark.parametrize("role", [
+    "starts_groups", "with_a_child_that_starts_groups",
+    "with_a_group_that_starts_groups"])
+def test_what_goes_on_starting_groups_as_it_is_ended_leaves_none(folder,
+                                                                 role):
+    run = started(folder, role, grace=0.3)
+    lines = run.output()
+    assert next(lines) == "here"
     run.stop()
     assert list(lines) == []
     assert run.wait() == 128 + signal.SIGKILL

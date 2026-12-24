@@ -8,6 +8,7 @@ of a test names it in its command line, so that run_support.py tells them
 from every other on the machine, and what a program starts is found again
 whatever became of the program. None of them lasts longer than a minute."""
 
+import contextlib
 import json
 import os
 import signal
@@ -63,6 +64,35 @@ def in_a_session_of_its_own():
 def with_a_child():
     child("stays", process_group=0)
     stays()
+
+
+def starts_groups():
+    """Ignores SIGTERM, and starts a child in a group of its own every ten
+    milliseconds, for as long as three seconds, and then stays."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    sleeps = FOLDER / "sleeps"
+    with contextlib.suppress(FileExistsError):
+        sleeps.symlink_to("/bin/sleep")
+    say("here")
+    for _ in range(300):
+        subprocess.Popen([str(sleeps), "60"], process_group=0,
+                         stdout=subprocess.DEVNULL)
+        time.sleep(0.01)
+    time.sleep(60)
+
+
+def with_a_child_that_starts_groups():
+    """Ignores SIGTERM, with a child in its own group that starts them."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    child("starts_groups")
+    time.sleep(60)
+
+
+def with_a_group_that_starts_groups():
+    """Ignores SIGTERM, with a child in another group that starts them."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    child("starts_groups", process_group=0)
+    time.sleep(60)
 
 
 def server():
