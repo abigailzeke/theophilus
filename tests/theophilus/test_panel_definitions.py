@@ -367,10 +367,27 @@ def test_a_tool_whose_id_the_registry_cannot_read_is_refused(tool):
     assert kind_and_name(TOOL_ID) == ("connection", "fares")
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_definition_has_a_tools_id_only_where_it_shows_that_tool(kind):
+    # The tool has a panel of its own by that ID, and an ID is one panel's.
+    id = tool_id(kind, "fares")
+    without = {key: value for key, value in EVENTS.items() if key != "tool"}
+    for data in (without, {**EVENTS, "tool": tool_id(kind, "trains")}):
+        with pytest.raises(DefinitionRefused) as raised:
+            definition_of({**data, "id": id}, read_tool=kind_and_name)
+        assert str(raised.value) == (
+            f"{id}: its ID is that of a tool which it does not show, and "
+            f"which has a panel of its own")
+    made = definition_of({**EVENTS, "id": id, "tool": id},
+                         read_tool=kind_and_name)
+    assert (made.id, made.tool) == (id, id)
+
+
 def test_what_a_tools_id_is_is_for_the_reader_given_to_say():
     # A definition knows nothing of the registry, nor of its kinds.
+    read_tool = {"a ferry": ("a boat", "")}.get
     assert definition_of({**EVENTS, "tool": "a ferry"},
-                         read_tool=lambda id: ("", id)).tool == "a ferry"
+                         read_tool=read_tool).tool == "a ferry"
     for read in (definition_of,
                  lambda data: definitions_of(altered(
                      lambda shipped: shipped["panels"].append(data)))):

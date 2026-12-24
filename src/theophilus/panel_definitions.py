@@ -11,7 +11,9 @@ user, and the ID of the tool it shows, where it shows one. It knows the
 blocks (theophilus.panel_blocks) and nothing of where a source finds its
 data, nor of the tool registry: what reads a tool's ID is given by whoever
 reads the definitions, and one whose tool has an ID that it cannot read is
-refused, so that where a panel's tool comes from is always known.
+refused, so that where a panel's tool comes from is always known. So is one
+whose own ID is a tool's that it does not show: that tool has a panel by
+the same ID, and an ID is one panel's.
 
 By its mark and its lead the App draws a panel small, by the one thing in
 it worth a glance, for a tool it has never heard of as for any other. The
@@ -206,6 +208,10 @@ def definition_of(data: Any, read_tool: ReadTool) -> Definition:
     if tool is not None and (not is_line(tool) or read_tool(tool) is None):
         raise DefinitionRefused(f"{id}: its tool is a tool's ID, its kind "
                                 f"and its name, as {TOOL_ID}")
+    if tool != id and read_tool(id) is not None:
+        raise DefinitionRefused(f"{id}: its ID is that of a tool which it "
+                                f"does not show, and which has a panel of "
+                                f"its own")
     if asks is not None and (source != PROVIDER or
                              not isinstance(asks, dict)):
         raise DefinitionRefused(f"{id}: asks is an object, of a definition "
