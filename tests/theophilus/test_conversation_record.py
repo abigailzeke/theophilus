@@ -592,12 +592,19 @@ def test_the_app_is_told_as_the_record_begins_to_lack_something_and_ends(
 
 
 def test_a_record_only_waiting_to_be_brought_level_gives_no_cause(kept):
-    """What is taken before that is lacked, and nothing has failed."""
+    """What is taken before that is lacked, and nothing has failed since the
+    record was last level."""
     told = []
-    kept.memory = KeptMemory(kept.palace, kept.record, names=lambda: NAMES,
+    record = Failing(kept.record, "add_messages")
+    kept.memory = KeptMemory(kept.palace, record, names=lambda: NAMES,
                              changed=lambda: told.append(
                                  kept.memory.behind()))
     kept.memory.bring_level()
+    user_message(kept.memory)
+    record.failing.clear()
+    kept.memory.bring_level()
+    assert told == ["disk_full", None]
+    told.clear()
     kept.record._drop()
     reply(kept.memory)
     assert told == ["pending"]
