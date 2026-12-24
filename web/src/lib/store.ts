@@ -574,12 +574,16 @@ export function createStore(deps: Deps) {
   // Reads the names again after a notice: both names and the photo
   // version. The photo version is not applied if this device changed the
   // photo while the read was in flight. If the names were confirmed on
-  // another device during the first start, the conversation opens.
-  async function readNames(): Promise<void> {
+  // another device during the first start, the conversation opens. Returns
+  // whether the read succeeded.
+  async function readNames(): Promise<boolean> {
     const from = notices.began('names')
     const photoBefore = photoChanges
     const result = await api.names()
-    if (!result.ok) return notices.ended('names', from, 'failed')
+    if (!result.ok) {
+      notices.ended('names', from, 'failed')
+      return false
+    }
     const known = state.names
     const photo = known && photoBefore !== photoChanges ? known.photo : result.data.photo
     state.names = { ...result.data, photo }
@@ -588,6 +592,14 @@ export function createStore(deps: Deps) {
       state.phase = 'ready'
       await refresh()
     }
+    return true
+  }
+
+  // Set when this device turns the pause between a reply's messages on or
+  // off. A read begun before the change may land after it, and is put right
+  // by the read that the change's own notice asks for.
+  function pacedChanged(on: boolean): void {
+    if (state.names) state.names.paced_bubbles = on
   }
 
   // On waking or being shown again: reopens the notices stream if it is
@@ -621,7 +633,7 @@ export function createStore(deps: Deps) {
     }
     // Already confirmed, for example on another device. Confirmed names
     // are final, so read them and continue.
-    if (result.error === 'names_confirmed') return readNames()
+    if (result.error === 'names_confirmed') return void (await readNames())
     // A refusal about one name is shown beside its field.
     const field = nameField(result.field)
     const fallback = result.error === 'name_taken' ? W.names.taken : W.names.failed
@@ -1474,6 +1486,7 @@ export function createStore(deps: Deps) {
     wake,
     hide,
     readNames,
+    pacedChanged,
     readMessages,
     readPermissions,
     checkStream,

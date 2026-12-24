@@ -88,7 +88,8 @@ def kept_files(world):
 
 def test_a_photo_set_is_kept_and_its_version_is_in_the_names(world):
     assert world.names() == {"confirmed": False, "agent": "Theo",
-                             "user": None, "photo": None}
+                             "user": None, "photo": None,
+                             "paced_bubbles": False}
     data = photo("small.jpg")
     assert world.put(data) == (200, {"photo": version_of(data)})
     assert world.names()["photo"] == version_of(data)
@@ -418,7 +419,8 @@ def test_a_photo_that_cannot_be_read_leaves_the_names_as_they_are(tmp_path):
         os.chmod(world.folder, 0o300)
         try:
             assert world.names() == {"confirmed": False, "agent": "Theo",
-                                     "user": None, "photo": None}
+                                     "user": None, "photo": None,
+                                     "paced_bubbles": False}
         finally:
             os.chmod(world.folder, 0o700)
     finally:

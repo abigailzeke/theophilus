@@ -125,6 +125,10 @@ def parts(**given: Any) -> dict[str, Any]:
         "first_words": lambda *, on_text: None,
         "agent_photo": NoPhoto(),
         "model_choices": {role: lambda: DEFAULT_ONLY for role in ROLES},
+        # No pause between a reply's messages, in every test and every
+        # drive of a server made of these, but where that is what it holds.
+        "paced_bubbles": lambda: False,
+        "pace_bubbles": lambda on: None,
         "chosen_models": dict,
         "choose_model": lambda role, model: None,
         "model_defaults": {},

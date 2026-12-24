@@ -12,6 +12,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Pending } from '../../src/lib/store'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -45,7 +46,7 @@ describe('the conversation brought back to a message from its log', () => {
   it('follows a reply that arrives afterwards, where the conversation was shown whole', async () => {
     await import('../../src/app')
     const fake = held.fake!
-    fake.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+    fake.store.state.names = named()
     fake.store.state.pending = [pending('The morning.\n\n')]
     const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
     const root = document.createElement('div')
@@ -84,7 +85,7 @@ describe('the way back to a message whose control is gone', () => {
   async function shown() {
     await import('../../src/app')
     const fake = held.fake!
-    fake.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+    fake.store.state.names = named()
     fake.store.state.pending = [pending('The morning.\n\n')]
     const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
     const root = document.createElement('div')

@@ -8,6 +8,7 @@ import { createApp, h, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APPEARANCE_KEY } from '../../src/lib/appearance'
 import { W } from '../../src/lib/words'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -59,7 +60,7 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-theme')
 })
 
-async function settings(names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: { tokens: number | null; window: number | null } | null = { tokens: 36000, window: 200000 }) {
+async function settings(names = named(), context: { tokens: number | null; window: number | null } | null = { tokens: 36000, window: 200000 }) {
   const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
   const root = document.createElement('div')
   document.body.append(root)
@@ -140,7 +141,7 @@ describe('Settings, in four sections', () => {
   })
 
   it('says the Log’s line without a name when there is none', async () => {
-    const { root, app } = await settings({ confirmed: false, agent: '', user: '', photo: null })
+    const { root, app } = await settings(named({ confirmed: false, agent: '', user: '' }))
     const says = text(root.querySelector('#settings-section-log [data-testid=settings-section-says]'))
     app.unmount()
     expect(says).toBe('Everything the agent and Theophilus did, kept for 30 days.')
@@ -156,7 +157,7 @@ describe('Settings, in four sections', () => {
       document.body.append(root)
       const app = createApp({
         render: () =>
-          h(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: { tokens: 36000, window: 200000 } }, { default: () => h('button', { id: 'update-now' }, W.top.updateNow) }),
+          h(SettingsPanel, { names: named(), context: { tokens: 36000, window: 200000 } }, { default: () => h('button', { id: 'update-now' }, W.top.updateNow) }),
       })
       app.mount(root)
       await flush()
@@ -295,7 +296,7 @@ describe('back from the log', () => {
       const root = document.createElement('div')
       document.body.append(root)
       const panel = ref<InstanceType<typeof SettingsPanel> | null>(null)
-      const app = createApp({ render: () => h(SettingsPanel, { ref: panel, names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: null }) })
+      const app = createApp({ render: () => h(SettingsPanel, { ref: panel, names: named(), context: null }) })
       app.mount(root)
       await flush()
       laidOut(root)

@@ -13,8 +13,9 @@ one source: the reads.
   session      a session wrapped up, by "Update now" or at the start of a
                day
   names        the names confirmed, or the agent's photo set or removed
-  settings     a grant saved or removed, every-shell-command turned on or
-               off, or a role's model chosen
+  settings     a grant saved or removed, every-shell-command or the pause
+               between a reply's messages turned on or off, or a role's
+               model chosen
   memory       where a session's consolidation stands, as a memory task
                ends or a session is retried
   servers      the MCP servers a message's run named as it started, kept

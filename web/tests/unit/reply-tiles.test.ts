@@ -8,6 +8,7 @@ import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StreamHandlers } from '../../src/lib/api'
 import type { Pending } from '../../src/lib/store'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -27,7 +28,7 @@ afterEach(() => {
 
 async function conversation() {
   const fake = await theFake()
-  fake.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  fake.store.state.names = named()
   const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
   const root = document.createElement('div')
   document.body.append(root)
@@ -174,7 +175,7 @@ describe('a portrait drawn later', () => {
   it('drawn after the photo failed to load in another portrait, shows the initial and asks for the photo no more until the next refresh', async () => {
     const fake = await theFake()
     fake.world.photo = 'd'.repeat(32)
-    fake.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: 'd'.repeat(32) }
+    fake.store.state.names = named({ photo: 'd'.repeat(32) })
     const { default: AgentPortrait } = await import('../../src/components/AgentPortrait.vue')
     const drawn = (size: string) => {
       const root = document.createElement('div')
@@ -201,7 +202,7 @@ describe('a portrait drawn later', () => {
 describe('a photo that failed to load', () => {
   it('is asked for again when this device sets the same file again', async () => {
     const fake = await theFake()
-    fake.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: 'e'.repeat(32) }
+    fake.store.state.names = named({ photo: 'e'.repeat(32) })
     const { default: AgentPortrait } = await import('../../src/components/AgentPortrait.vue')
     const root = document.createElement('div')
     document.body.append(root)

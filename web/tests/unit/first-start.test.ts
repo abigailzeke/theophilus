@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Names, Result } from '../../src/lib/api'
 import { cropOf } from '../../src/lib/photo'
 import { W } from '../../src/lib/words'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -35,12 +36,12 @@ async function form() {
   made.store.state.phase = 'names'
   // The server's own label for the agent, before any name is confirmed:
   // it is never put in the field.
-  made.store.state.names = { confirmed: false, agent: 'Theo', user: null, photo: null }
+  made.store.state.names = named({ confirmed: false, agent: 'Theo', user: null })
   made.store.state.form = { busy: false, user: null, agent: null, whole: null, missing: { agent: false, user: false } }
   const asked: Array<[string, string]> = []
   made.api.confirmNames = async (user, agent) => {
     asked.push([user, agent])
-    return { ok: true, data: { confirmed: true, agent, user, photo: null } }
+    return { ok: true, data: named({ agent, user }) }
   }
   const { default: NamesForm } = await import('../../src/components/NamesForm.vue')
   const root = document.createElement('div')
@@ -191,12 +192,12 @@ describe('names confirmed on another device first', () => {
   it('go on with the names that stand, which the server keeps for good', async () => {
     const { fake } = await import('./fake')
     const made = fake()
-    made.api.names = async () => ({ ok: true, data: { confirmed: false, agent: 'Theo', user: null, photo: null } })
+    made.api.names = async () => ({ ok: true, data: named({ confirmed: false, agent: 'Theo', user: null }) })
     await made.store.start()
     expect(made.store.state.phase).toBe('names')
     // Another device confirmed first: the server refuses a change.
     made.world.naming = { ok: false, kind: 'refused', status: 409, error: 'names_confirmed', message: 'The names are confirmed, and cannot be changed.' }
-    made.api.names = async () => ({ ok: true, data: { confirmed: true, agent: 'Lark', user: 'Ana', photo: null } })
+    made.api.names = async () => ({ ok: true, data: named({ agent: 'Lark', user: 'Ana' }) })
     await made.store.confirmNames('Ines', 'Rowan')
     expect(made.store.state.phase).toBe('ready')
     expect(made.store.state.names).toMatchObject({ confirmed: true, agent: 'Lark', user: 'Ana' })

@@ -493,6 +493,9 @@ USER_SETTINGS = Table(UserSettings, "user_settings", (), {
     "set_connectors": Member(
         "info", lambda call: {"on": call.arg(0, "on")}
         if isinstance(call.arg(0, "on"), bool) else {}),
+    "set_paced_bubbles": Member(
+        "info", lambda call: {"on": call.arg(0, "on")}
+        if isinstance(call.arg(0, "on"), bool) else {}),
 }, own=True)
 
 

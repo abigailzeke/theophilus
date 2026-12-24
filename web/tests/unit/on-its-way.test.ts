@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Outcome, StreamHandlers } from '../../src/lib/api'
 import { W } from '../../src/lib/words'
 import { attached } from './attached'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -57,7 +58,7 @@ async function sent() {
   await import('../../src/app')
   const fake = held.fake!
   const { settle } = await import('./fake')
-  fake.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  fake.store.state.names = named()
   const root = await view()
   vi.advanceTimersByTime(STOOD)
   vi.useRealTimers()

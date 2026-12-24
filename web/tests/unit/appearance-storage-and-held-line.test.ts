@@ -4,6 +4,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { W } from '../../src/lib/words'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -37,7 +38,7 @@ async function settings() {
   const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
   const root = document.createElement('div')
   document.body.append(root)
-  const app = createApp(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines' }, context: { tokens: 36000, window: 200000 } })
+  const app = createApp(SettingsPanel, { names: named(), context: { tokens: 36000, window: 200000 } })
   app.mount(root)
   await flush()
   return { root, app }

@@ -27,9 +27,9 @@ export interface Names {
   user: string | null
   // The version of the agent's photo, or null when there is none.
   photo: string | null
-  // The features on trial that are on, by name; left out when none is. Read
-  // by lib/features.ts.
-  features?: string[]
+  // Whether a reply's bubbles are drawn one at a time (lib/pace.ts): the
+  // user's choice, or on until there is one.
+  paced_bubbles: boolean
 }
 
 // A message of the open session. `files`, as the store keeps it, is
@@ -241,6 +241,7 @@ export interface Api {
   grants(): Promise<Result<Grants>>
   removeGrant(id: string): Promise<Result<{ removed: string }>>
   everyShellCommand(on: boolean): Promise<Result<{ every_shell_command: boolean }>>
+  pacedBubbles(on: boolean): Promise<Result<{ paced_bubbles: boolean }>>
   unsavedSessions(): Promise<Result<{ sessions: UnsavedSession[] }>>
   retryUnsaved(id: string): Promise<Result<{ id: string }>>
   // models() reads every role's models. setModel() sets one role's choice:
@@ -330,6 +331,7 @@ export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => 
     grants: () => call('GET', '/api/grants'),
     removeGrant: (grantId) => call('DELETE', pathOf`/api/grants/${grantId}`),
     everyShellCommand: (on) => call('PUT', '/api/every-shell-command', { on }),
+    pacedBubbles: (on) => call('PUT', '/api/paced-bubbles', { on }),
     unsavedSessions: () => call('GET', '/api/unsaved-sessions'),
     retryUnsaved: (sessionId) => call('POST', pathOf`/api/unsaved-sessions/${sessionId}/retry`, {}),
     models: () => call('GET', '/api/models'),

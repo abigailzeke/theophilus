@@ -5,6 +5,7 @@
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ on: false, sent: [] as boolean[], release: (() => undefined) as () => void }))
 
@@ -49,7 +50,7 @@ describe('the switch that allows every shell command, while it saves', () => {
     const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
     const root = document.createElement('div')
     document.body.append(root)
-    createApp(SettingsPanel, { names: { confirmed: true, agent: 'Agent', user: 'User' } }).mount(root)
+    createApp(SettingsPanel, { names: named({ agent: 'Agent', user: 'User' }) }).mount(root)
     await flush()
     const toggle = root.querySelector('[data-testid=every-shell-command]') as HTMLButtonElement
     expect(toggle.getAttribute('aria-disabled')).toBeNull()

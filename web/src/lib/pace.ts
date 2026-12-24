@@ -2,8 +2,8 @@
 // first is drawn as it comes, and each after it waits behind the three dots
 // for a time set by its own length, counted from when the one before it last
 // changed, as it was drawn or as it grew on screen, so that a tile that took
-// as long to write waits no more. On trial, off unless the feature is on
-// (lib/features.ts).
+// as long to write waits no more. A setting of the user's turns it on and
+// off (PauseSwitch).
 //
 // Only the drawing waits. The reply is in the store as it arrives, and what
 // is held is held here alone, as how many of its tiles may be drawn, never

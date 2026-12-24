@@ -21,14 +21,12 @@ grants.
 - connectors: the account's connectors as the user chose them, true or
   false. Written only once the user has chosen, so until then the
   deployment's value stands, and a file written before it still reads.
-- features: the feature flags of what is on trial, each by its name, true
-  or false, as {"paced_bubbles": true}. The user writes them in the file
-  by hand: no control of the App and nothing here sets one, and every save
-  keeps them as they are. A flag is on only when the file holds it as
-  true: one of another shape is off, as one it does not hold is, and the
-  rest of the file reads as it stands. A name this version does not know,
-  as one of a trial that has ended, is kept and turns nothing on. FEATURES
-  names those it knows.
+- paced_bubbles: whether the App pauses between a reply's messages, true
+  or false. Written only once the user has chosen; until then it is on,
+  and a file written before it still reads.
+- features: what a trial before version 0.2.6 had the user write in the
+  file by hand. Nothing reads it, and every save keeps it as it is, of
+  whatever shape.
 - The MCP server list, which the Provider port reads through User
   settings: a list of JSON objects, stored and returned as given. It is
   changed one server at a time, under the file's lock. add_mcp_server
@@ -109,16 +107,17 @@ MODEL_NAME = re.compile(rf"[!-,.-~][!-~]{{0,{MODEL_NAME_LENGTH - 1}}}")
 # once the user has chosen, and absent until then.
 CONNECTORS = "connectors"
 
-# The key of the feature flags, written only while the file holds one, and
-# the features on trial: the reply's bubbles drawn one at a time, at a
-# person's pace, by the App.
-FEATURES_KEY = "features"
+# The key of the pause between a reply's messages: written only once the
+# user has chosen, and on until then.
 PACED_BUBBLES = "paced_bubbles"
-FEATURES = (PACED_BUBBLES,)
+
+# The key a trial before version 0.2.6 wrote by hand, written only while
+# the file holds it.
+FEATURES = "features"
 
 # The keys written only while they hold something.
 OPTIONAL_KEYS = frozenset({EVERY_SHELL_COMMAND, MODELS, CONNECTORS,
-                           FEATURES_KEY})
+                           PACED_BUBBLES, FEATURES})
 
 # A grant's ID: 128 random bits, as 32 hexadecimal digits.
 GRANT_ID = re.compile(r"[0-9a-f]{32}")
@@ -166,23 +165,23 @@ class Settings:
     mcp_servers, grants: as JSON objects. every_shell_command: whether that
     setting is on. models: the user's chosen model for each role that has
     one, by role. connectors: whether the account's connectors are on, as
-    the user chose, or None until the user has chosen. features: the
-    feature flags as the file holds them, of whatever shape, or None when
-    it holds none."""
+    the user chose, or None until the user has chosen. paced_bubbles:
+    whether the App pauses between a reply's messages, the same. features:
+    what a trial left in the file, of whatever shape, or None."""
     names: Parties | None = None
     mcp_servers: list[dict[str, Any]] = field(default_factory=list)
     grants: list[dict[str, Any]] = field(default_factory=list)
     every_shell_command: bool = False
     models: dict[str, str] = field(default_factory=dict)
     connectors: bool | None = None
+    paced_bubbles: bool | None = None
     features: Any = None
 
     @property
-    def features_on(self) -> tuple[str, ...]:
-        """The names of the features on trial that are on, in the order of
-        FEATURES: those the file holds as true."""
-        held = self.features if isinstance(self.features, dict) else {}
-        return tuple(name for name in FEATURES if held.get(name) is True)
+    def paces_bubbles(self) -> bool:
+        """Whether the App pauses between a reply's messages: as the user
+        chose, and on until the user has chosen."""
+        return self.paced_bubbles is not False
 
     def model(self, role: str) -> str | None:
         """Return the user's chosen model's name for role, or None for
@@ -318,6 +317,13 @@ class UserSettings:
             raise TypeError("the connectors are on or off: True or False")
         self._change(connectors=on)
 
+    def set_paced_bubbles(self, on: bool) -> None:
+        """Turn the pause between a reply's messages on or off, as the
+        user's own choice."""
+        if not isinstance(on, bool):
+            raise TypeError("the pause is on or off: True or False")
+        self._change(paced_bubbles=on)
+
     def save_grants(self, grants: list[dict[str, Any]]) -> None:
         """Save the grants as given."""
         self._change(grants=_objects(grants, "the grants"))
@@ -410,8 +416,10 @@ class UserSettings:
             data[MODELS] = dict(settings.models)
         if settings.connectors is not None:
             data[CONNECTORS] = settings.connectors
+        if settings.paced_bubbles is not None:
+            data[PACED_BUBBLES] = settings.paced_bubbles
         if settings.features is not None:
-            data[FEATURES_KEY] = settings.features
+            data[FEATURES] = settings.features
         text = json.dumps(data, indent=2, allow_nan=False) + "\n"
         write_whole(self.path, text.encode("utf-8"))
 
@@ -431,18 +439,17 @@ def _settings(data: Any, path: Path) -> Settings:
         raise SettingsUnreadable(
             path, f"does not hold exactly the keys {', '.join(KEYS)}, and "
                   f"{EVERY_SHELL_COMMAND} when it is on, {MODELS} when "
-                  f"a model is chosen, {CONNECTORS} once they are chosen, "
-                  f"and {FEATURES_KEY} for what is on trial")
+                  f"a model is chosen, and {CONNECTORS} and "
+                  f"{PACED_BUBBLES} once they are chosen")
     every_shell_command = data.get(EVERY_SHELL_COMMAND, False)
     if type(every_shell_command) is not bool:
         raise SettingsUnreadable(
             path, f"holds {EVERY_SHELL_COMMAND} that is not true or false")
-    # Connectors held as null are the user's choice of none, as when the
-    # key is absent.
-    connectors = data.get(CONNECTORS)
-    if connectors is not None and type(connectors) is not bool:
-        raise SettingsUnreadable(
-            path, f"holds {CONNECTORS} that is not true or false")
+    # Either held as null is no choice made, as when the key is absent.
+    for key in (CONNECTORS, PACED_BUBBLES):
+        if data.get(key) is not None and type(data[key]) is not bool:
+            raise SettingsUnreadable(
+                path, f"holds {key} that is not true or false")
     models = data.get(MODELS, {})
     if isinstance(models, dict):
         # A role held as null is "Default", as a role the member does not
@@ -469,7 +476,8 @@ def _settings(data: Any, path: Path) -> Settings:
     return Settings(names, data["mcp_servers"], data["grants"],
                     every_shell_command,
                     {role: models[role] for role in ROLES if role in models},
-                    connectors, data.get(FEATURES_KEY))
+                    data.get(CONNECTORS), data.get(PACED_BUBBLES),
+                    data.get(FEATURES))
 
 
 def same_name(given: Any, name: str) -> bool:

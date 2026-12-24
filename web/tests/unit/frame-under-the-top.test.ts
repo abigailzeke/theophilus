@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AttachedFile } from '../../src/lib/files'
 import { attached } from './attached'
 import { desktop, media } from './media'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 // The log's store reads from a server that never answers, so the log
@@ -78,7 +79,7 @@ function report(selector: string, height: number) {
 async function app() {
   await import('../../src/app')
   const made = held.fake!
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   made.store.state.earlier = null
   made.world.messages = { session: 's1', messages: [{ id: 'a1', sender: 'user', text: 'Hello', time: '2026-12-13T21:14:00+08:00', files: [PLAN] }], first_words: false }
   media(desktop)

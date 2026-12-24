@@ -18,6 +18,7 @@ import type { AttachedFile } from '../../src/lib/files'
 import { openingOf, share } from '../../src/lib/open'
 import { isolated } from '../../src/lib/words'
 import { attached } from './attached'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -42,7 +43,7 @@ const at = (minute: number) => `2026-12-21T09:${String(minute).padStart(2, '0')}
 async function conversation(server: ServerMessage[]) {
   await import('../../src/app')
   const made = held.fake!
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   made.store.state.server = server
   const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
   const root = document.createElement('div')

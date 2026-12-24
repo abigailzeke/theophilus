@@ -12,6 +12,7 @@ import { plain } from '../../src/lib/grants'
 import { sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
 import type { Pending } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -51,7 +52,7 @@ const pending = (id: string, text: string, status: Pending['status'], reply = ''
 describe('a reply on its way', () => {
   it('is three dots in a tile of the agent’s, before any text and under it, unheard, and one status beside them that names the agent', async () => {
     const fake = await theFake()
-    fake.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+    fake.store.state.names = named()
     fake.store.state.pending = [pending('p1', 'When does the Uffizi open?', 'streaming')]
     const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
     const { root, app } = mounted(ConversationView)
@@ -90,7 +91,7 @@ describe('the context usage', () => {
   it('is its label, a bar and the percentage, in view, in Settings’ Session', async () => {
     await theFake()
     const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
-    const { root, app } = mounted(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: { tokens: 120000, window: 200000 } })
+    const { root, app } = mounted(SettingsPanel, { names: named(), context: { tokens: 120000, window: 200000 } })
     await nextTick()
     const bar = root.querySelector('#settings-section-session [data-testid=context-bar]')
     const seen = {

@@ -1,8 +1,9 @@
 // The conversation's timing: her message from the press to its time, the
-// agent's thinking drawn on his side, and, with its feature on, his reply's
-// bubbles paced, against each server of servers.mjs, the stub and then the
-// real server, in headless Chrome, at a phone's size in light and dark and
-// at a desktop's. Every journey reads what was drawn at every frame.
+// agent's thinking drawn on his side, and, with the pause between messages
+// on, his reply's bubbles paced, against each server of servers.mjs, the
+// stub and then the real server, in headless Chrome, at a phone's size in
+// light and dark and at a desktop's. Every journey reads what was drawn at
+// every frame.
 //
 // 1. A reply that says nothing at first: her message says that it is being
 //    sent until the server has it, and from then on, though the provider
@@ -16,7 +17,7 @@
 //    for as long as the reply is written, and its time once it has ended.
 // 4. The same, that asks for permission first: no dots stand under the
 //    request.
-// 5. With the feature on, a reply of three tiles that lands at once: the
+// 5. With the pause on, a reply of three tiles that lands at once: the
 //    first is drawn as it comes, and each after it once its time has passed
 //    behind the dots since the one before, the reply's time under the last
 //    alone, the conversation following its end, and the status with it.
@@ -29,7 +30,7 @@
 // 9. The same reply on another device, as it is read there: whole, at once.
 // 10. The same as 5 under reduced motion: paced as without it, its dots
 //     still.
-// 11. The same with the feature off, in a browser with no Intl.Segmenter:
+// 11. The same with the pause off, in a browser with no Intl.Segmenter:
 //     whole, at once.
 // 12. A reply whose stream falls quiet after its first words, as while a
 //     tool runs, in a conversation longer than the view: the words are
@@ -78,7 +79,7 @@ const SETTLED = 350
 const REPLY = ['The dome is free at 10:30 on Friday.', 'I would go up first, before the heat. Shall I book it?', 'The Baptistery is next door, and opens at 8:15.']
 const WAITS = [2590, 2345]
 // A reply of five tiles, and how long each after the first waits: with the
-// feature on, some of it is held for 12.6 s.
+// pause on, some of it is held for 12.6 s.
 const LONG = [
   REPLY[0],
   'Go up first. It is cool then. The queue is short. The light is good.',
@@ -87,7 +88,6 @@ const LONG = [
   'The train is at five. It is direct. Seats are free. Shall I book one?',
 ]
 const LONG_WAITS = [3080, 3255, 3150, 3115]
-const PACED = { paced_bubbles: true }
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-timing-e2e-'))
 const chrome = await launchChrome('theophilus-timing')
@@ -101,7 +101,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // The App over a short conversation, against a server of its own, or, given
 // `served`, against one already begun, as another device opens it.
-async function open(server, { size, viewport, theme }, { features = {}, reduced = false, segmenter = true, served: begun = null, before = 0, hearing = false } = {}) {
+async function open(server, { size, viewport, theme }, { paced = false, reduced = false, segmenter = true, served: begun = null, before = 0, hearing = false } = {}) {
   const t = Date.now()
   const served = begun ?? (await server.begin({
     messages: [
@@ -109,7 +109,7 @@ async function open(server, { size, viewport, theme }, { features = {}, reduced 
       { id: 'm0', sender: 'user', text: 'We land in Florence on Thursday.', time: new Date(t - 5 * 60000).toISOString() },
       { id: null, sender: 'agent', text: 'Noted. I will keep Friday for the Duomo.', time: new Date(t - 4 * 60000).toISOString() },
     ],
-    features,
+    paced,
   }))
   const context = await chrome.browser.createBrowserContext()
   const close = async () => {
@@ -419,10 +419,10 @@ async function givesWayToARequest(server, mode) {
   }
 }
 
-// 5 and 10. With the feature on, a reply of three tiles.
+// 5 and 10. With the pause on, a reply of three tiles.
 async function paced(server, mode, given = {}) {
   const where = `${whereOf(server, mode)}${given.reduced ? ', under reduced motion' : ''}`
-  const app = await open(server, mode, { features: PACED, ...given })
+  const app = await open(server, mode, { paced: true, ...given })
   const { page } = app
   try {
     await app.served.presenting({ words: REPLY.join('\n\n') })
@@ -466,7 +466,7 @@ const pacedStill = (server, mode) => paced(server, mode, { reduced: true })
 // 6. She sends another message while some of the reply is held.
 async function overtaken(server, mode) {
   const where = whereOf(server, mode)
-  const app = await open(server, mode, { features: PACED })
+  const app = await open(server, mode, { paced: true })
   const { page } = app
   try {
     await app.served.presenting({ words: LONG.join('\n\n') })
@@ -493,7 +493,7 @@ async function overtaken(server, mode) {
 // is held here.
 async function overtakenElsewhere(server, mode) {
   const where = whereOf(server, mode)
-  const app = await open(server, mode, { features: PACED })
+  const app = await open(server, mode, { paced: true })
   const other = await open(server, mode, { served: app.served }).catch(async (error) => {
     await app.close()
     throw error
@@ -528,7 +528,7 @@ async function overtakenElsewhere(server, mode) {
 // 8. Reduced motion turned on while some of the reply is held.
 async function stilled(server, mode) {
   const where = whereOf(server, mode)
-  const app = await open(server, mode, { features: PACED })
+  const app = await open(server, mode, { paced: true })
   const { page } = app
   try {
     await app.served.presenting({ words: LONG.join('\n\n') })
@@ -551,7 +551,7 @@ async function stilled(server, mode) {
 // comes back, so that it needs no notice, which the stub does not give.
 async function onAnotherDevice(server, mode) {
   const where = whereOf(server, mode)
-  const app = await open(server, mode, { features: PACED })
+  const app = await open(server, mode, { paced: true })
   const other = await open(server, mode, { served: app.served }).catch(async (error) => {
     await app.close()
     throw error
@@ -677,7 +677,7 @@ const JOURNEYS = [
   { run: stilled, sizes: ['desktop'] },
   { run: onAnotherDevice, sizes: ['desktop'] },
   { run: pacedStill, sizes: ['desktop'] },
-  { run: atOnce('with the feature off and no Intl.Segmenter', { segmenter: false }), sizes: ['desktop'] },
+  { run: atOnce('with the pause off and no Intl.Segmenter', { segmenter: false }), sizes: ['desktop'] },
   { run: fallsQuiet, sizes: ['phone'] },
   { run: comeBackTo, sizes: ['desktop'] },
 ]

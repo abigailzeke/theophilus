@@ -82,9 +82,11 @@ answered by one line of JSON:
                 {"speak": true}.
   land          Lets a reply held after its files be written. Answers
                 {"land": true}.
-  features      Given the feature flags, each by its name, true or false,
-                writes them in the settings file, as the user's hand does.
-                Answers {"features": <the names of those that are on>}.
+  paced         true or false: the pause between a reply's messages turned
+                on or off, as Settings does. The server begins with it off,
+                unlike a new install, so that no drive waits for a message
+                unless the pause is what it holds. Answers {"paced": <the
+                same>}.
   outputs       Given a list of {"path", "at", "changed", "unreadable"}:
                 each file written under OUTPUTS at its path there, as the
                 agent's Write leaves one, from the bytes at "at", and last
@@ -390,6 +392,7 @@ def main():
     (folder / "settings").mkdir(mode=0o700, exist_ok=True)
     (folder / "workspace").mkdir(mode=0o700, exist_ok=True)
     settings = UserSettings(folder / "settings")
+    settings.set_paced_bubbles(False)
     memory_fake = FakeMemory()
     # A wrap-up begins at the time it is made, as the memory's does.
     memory_fake.clock = lambda: datetime.now().astimezone()
@@ -477,11 +480,9 @@ def main():
         provider.landing.set()
         return {"land": True}
 
-    def features(given):
-        held = json.loads(settings.path.read_text(encoding="utf-8"))
-        settings.path.write_text(json.dumps({**held, "features": given}),
-                                 encoding="utf-8")
-        return {"features": list(settings.read().features_on)}
+    def paced(on):
+        settings.set_paced_bubbles(on)
+        return {"paced": on}
 
     def reads(id):
         # An ID of another form names no file, and is never looked up.
@@ -506,7 +507,7 @@ def main():
         "presented": lambda given: {"files": provider.presented},
         "speak": speak,
         "land": land,
-        "features": features,
+        "paced": paced,
         "outputs": lambda given: outputs(given, workspace),
         "output_gone": lambda given: output_gone(given, workspace),
     }
@@ -521,7 +522,6 @@ def main():
         attachment=memory.attachment,
         clock=lambda: datetime.now().astimezone(),
         board=board,
-        features=lambda: settings.read().features_on,
         **parts(
             # The connections over the same User settings, none
             # offered from Claude Code, and no run of a message yet.
@@ -543,6 +543,8 @@ def main():
                 new_session=lambda: str(uuid.uuid4()),
                 clock=lambda: datetime.now().astimezone(), notices=notices),
             model_choices={role: lambda: CHOICES for role in ROLES},
+            paced_bubbles=lambda: settings.read().paces_bubbles,
+            pace_bubbles=settings.set_paced_bubbles,
             chosen_models=lambda: settings.read().models,
             choose_model=settings.set_model,
             notices=notices))

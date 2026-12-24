@@ -16,6 +16,7 @@ import { marksAcross } from '../../src/lib/timeline'
 import { pageOf } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
 import { fake, request, settle, type GivenMessages, type GivenPage, type GivenSession } from './fake'
+import { named } from './named'
 
 // The store the conversation is drawn from: the fake API's, held here so
 // that each test can set what the server holds.
@@ -98,7 +99,7 @@ const TODAY: ServerMessage[] = [
 // A fake of its own, for a test of the store alone.
 function fresh() {
   const made = fake()
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   return made
 }
 
@@ -469,7 +470,7 @@ async function clean() {
   made.store.state.requests.splice(0)
   made.store.state.earlier = null
   made.store.state.renewing = false
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   return made
 }
 

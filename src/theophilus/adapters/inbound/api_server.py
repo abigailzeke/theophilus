@@ -21,6 +21,7 @@ gives its request and response.
   GET    /api/grants                        the saved grants
   DELETE /api/grants/<id>                   removes one
   PUT    /api/every-shell-command           allows every shell command, or not
+  PUT    /api/paced-bubbles                 pauses between messages, or not
   GET    /api/models                        each role's models
   PUT    /api/models                        chooses a role's model
   GET    /api/mcp-servers                   the latest run's MCP servers
@@ -192,6 +193,7 @@ PERMISSION = "/api/permissions/<id>"
 GRANTS = "/api/grants"
 GRANT = "/api/grants/<id>"
 EVERY_SHELL_COMMAND = "/api/every-shell-command"
+PACED_BUBBLES = "/api/paced-bubbles"
 UNSAVED_SESSIONS = "/api/unsaved-sessions"
 RETRY = "/api/unsaved-sessions/<id>/retry"
 FIRST_WORDS_ROUTE = "/api/first-words"
@@ -494,6 +496,10 @@ TOLD_MODEL_SHAPE = ("The body is a JSON object with exactly role and model: "
                     "the name of one of the role's choices, or null for "
                     "Default.")
 
+# Message for the body of a setting turned on or off, of the wrong shape.
+TOLD_SWITCH_SHAPE = ("The body is a JSON object with exactly on, which is "
+                     "true or false.")
+
 # Message for a POST /api/connections body of the wrong shape.
 TOLD_CONNECTION_SHAPE = ("The body is a JSON object with name and command, "
                          "and args and env if any, or with exactly name and "
@@ -571,6 +577,9 @@ class ApiServer:
     agent_photo: reads, checks and saves, and removes the agent's photo.
     model_choices: for each role, a function returning the provider's
         choices.
+    paced_bubbles: returns whether the App pauses between a reply's
+        messages, which it is told with the names.
+    pace_bubbles: turns that on or off, as the user's choice.
     chosen_models: returns the user's chosen model, by role.
     choose_model: sets a role's choice, a name or None for "Default".
     model_defaults: the deployment's model for "Default", by role; a role
@@ -615,9 +624,6 @@ class ApiServer:
     board: the file board, which the reply's stream of each message
         watches for the files presented in its turn. With None, a board of
         its own, to which nothing is published.
-    features: returns the names of the features on trial that the settings
-        file turns on, which the App is told with the names. None by
-        default.
     """
 
     def __init__(self, *,
@@ -643,6 +649,8 @@ class ApiServer:
                  agent_photo: Any,
                  model_choices: dict[str, Callable[[],
                                                    tuple[ModelChoice, ...]]],
+                 paced_bubbles: Callable[[], bool],
+                 pace_bubbles: Callable[[bool], None],
                  chosen_models: Callable[[], dict[str, str]],
                  choose_model: Callable[[str, str | None], None],
                  model_defaults: dict[str, str | None],
@@ -670,11 +678,8 @@ class ApiServer:
                  Callable[[str], Attachment | None] | None = None,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone(),
-                 board: FileBoard | None = None,
-                 features: Callable[[], tuple[str, ...]] =
-                 lambda: ()) -> None:
+                 board: FileBoard | None = None) -> None:
         self.chat = chat
-        self.features = features
         self.board = board if board is not None else FileBoard()
         self.files = files
         self.outputs = None if files is None else Outputs(files)
@@ -698,6 +703,8 @@ class ApiServer:
         self.first_words = first_words
         self.agent_photo = agent_photo
         self.model_choices = model_choices
+        self.paced_bubbles = paced_bubbles
+        self.pace_bubbles = pace_bubbles
         self.chosen_models = chosen_models
         self.choose_model = choose_model
         self.model_defaults = dict(model_defaults)
@@ -1097,15 +1104,27 @@ class _Handler(BaseHTTPRequestHandler):
         body = self._body()
         if body is None:
             return
-        if not isinstance(body, dict) or set(body) != {"on"} or \
-                not isinstance(body["on"], bool):
-            return self._refuse(400, "bad_request", "The body is a JSON "
-                                "object with exactly on, which is true or "
-                                "false.")
+        if not _switched(body):
+            return self._refuse(400, "bad_request", TOLD_SWITCH_SHAPE)
         api.permissions.set_every_shell_command(body["on"])
         api.announce(noticed.SETTINGS)
         self._json(200, {"every_shell_command":
                          api.permissions.every_shell_command()})
+
+    def _pace_bubbles(self, api: ApiServer) -> None:
+        """PUT /api/paced-bubbles: pause between a reply's messages, or not.
+
+        Takes {"on": true or false}, the user's choice, which every device
+        shows. Announces "settings", at which an open App reads the names
+        again, and returns {"paced_bubbles": <the same>}."""
+        body = self._body()
+        if body is None:
+            return
+        if not _switched(body):
+            return self._refuse(400, "bad_request", TOLD_SWITCH_SHAPE)
+        api.pace_bubbles(body["on"])
+        api.announce(noticed.SETTINGS)
+        self._json(200, {"paced_bubbles": api.paced_bubbles()})
 
     def _change_connections(self, api: ApiServer, path: str,
                             ident: str | None) -> None:
@@ -1144,11 +1163,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             try:
                 if path == ACCOUNT_CONNECTORS:
-                    if not isinstance(body, dict) or set(body) != {"on"} or \
-                            not isinstance(body["on"], bool):
-                        return self._refuse(
-                            400, "bad_request", "The body is a JSON object "
-                            "with exactly on, which is true or false.")
+                    if not _switched(body):
+                        return self._refuse(400, "bad_request",
+                                            TOLD_SWITCH_SHAPE)
                     connections.set_connectors(body["on"])
                 elif path == FOUND_CONNECTIONS:
                     if not _shaped(body, {"name"}):
@@ -1742,8 +1759,8 @@ class _Handler(BaseHTTPRequestHandler):
           names        the names confirmed, or the agent's photo set or
                        removed
           settings     a grant saved by "Always allow" or removed,
-                       every-shell-command turned on or off, or a role's
-                       model chosen
+                       every-shell-command or the pause between a reply's
+                       messages turned on or off, or a role's model chosen
           memory       a memory task's answer or failure recorded, or a
                        session retried
           servers      the MCP servers a message's run named as it
@@ -2235,6 +2252,8 @@ HANDLERS: dict[tuple[str, str], Route] = {
         handler._remove_grant(api, ident),
     (EVERY_SHELL_COMMAND, "PUT"): lambda handler, api, ident:
         handler._every_shell_command(api),
+    (PACED_BUBBLES, "PUT"): lambda handler, api, ident:
+        handler._pace_bubbles(api),
     (UNSAVED_SESSIONS, "GET"): lambda handler, api, ident:
         handler._json(200, _unsaved_sessions(api)),
     (RETRY, "POST"): lambda handler, api, ident: handler._retry(api, ident),
@@ -2887,22 +2906,21 @@ def _waited(api: ApiServer, writing: Writing | None) -> bool:
 
 
 def _names(api: ApiServer) -> dict[str, Any]:
-    """GET /api/names: {"confirmed", "agent", "user", "photo"}.
+    """GET /api/names: {"confirmed", "agent", "user", "photo",
+    "paced_bubbles"}.
 
     Before the names are confirmed, "agent" is the default label and
-    "user" null. "photo" is the photo's version, or null. While the
-    settings file turns on any feature on trial, "features" lists the names
-    of those that are on: the App reads this answer first of all as it
-    starts. With none on, the answer has no such member."""
+    "user" null. "photo" is the photo's version, or null. "paced_bubbles"
+    is whether the App pauses between a reply's messages, a setting that is
+    here because the App reads this answer first of all as it starts."""
     names = api.names()
     if names is None:
         read = {"confirmed": False, "agent": api.default_agent_name,
                 "user": None}
     else:
         read = {"confirmed": True, "agent": names.agent, "user": names.user}
-    features = api.features()
     return {**read, **_photo_member(api),
-            **({"features": list(features)} if features else {})}
+            "paced_bubbles": api.paced_bubbles()}
 
 
 def _photo_member(api: ApiServer) -> dict[str, str | None]:
@@ -2996,6 +3014,13 @@ def _cursor(given: str) -> tuple[str, int] | None:
             not 1 <= len(anchor) <= ID_LENGTH or "\x00" in anchor:
         return None
     return anchor, int(skip)
+
+
+def _switched(body: Any) -> bool:
+    """Whether body is a JSON object with exactly on, true or false, as a
+    setting turned on or off is sent."""
+    return isinstance(body, dict) and set(body) == {"on"} and \
+        isinstance(body["on"], bool)
 
 
 def _shaped(body: Any, keys: set[str]) -> bool:

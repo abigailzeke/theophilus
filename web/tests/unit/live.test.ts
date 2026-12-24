@@ -12,6 +12,7 @@ import { AFTER_OWN, GATHER, LIVED, NOTICE_WAITS, OWN, READS_FOR, createLive, typ
 import { STREAM_SILENCE } from '../../src/lib/store'
 import { device } from './device'
 import { fake, request, settle } from './fake'
+import { named } from './named'
 
 const user = (id: string, text = 'Plan Florence.') => ({ id, sender: 'user' as const, text, time: '2026-12-12T21:00:00.000+08:00' })
 const agent = (text = 'Five days, then.') => ({ id: null, sender: 'agent' as const, text, time: '2026-12-12T21:00:05.000+08:00' })
@@ -106,10 +107,20 @@ describe('a notice', () => {
     expect(one.calls.messages).toBe(before.messages)
   })
 
+  it('of the settings brings the pause between messages, turned off on another device', async () => {
+    const one = await opened()
+    one.store.pacedChanged(true)
+    one.api.names = async () => ({ ok: true, data: named({ paced_bubbles: false }), notice: one.server.number })
+    one.announce('settings')
+    one.advance(GATHER)
+    await settle()
+    expect(one.store.state.names?.paced_bubbles).toBe(false)
+  })
+
   it('of the names takes the first start on to the conversation, once confirmed elsewhere', async () => {
     const one = device()
     let confirmed = false
-    one.api.names = async () => ({ ok: true, data: { confirmed, agent: 'Lark', user: confirmed ? 'Ana' : null, photo: null }, notice: one.server.number })
+    one.api.names = async () => ({ ok: true, data: named({ confirmed, agent: 'Lark', user: confirmed ? 'Ana' : null }), notice: one.server.number })
     await one.store.start()
     await settle()
     one.open()
@@ -129,7 +140,7 @@ describe('a notice of the names', () => {
   it('shows a photo changed on another device, and never puts back an older one over this device’s change', async () => {
     const one = await opened()
     let photo: string | null = 'v2'
-    one.api.names = async () => ({ ok: true, data: { confirmed: true, agent: 'Lark', user: 'Ana', photo }, notice: one.server.number })
+    one.api.names = async () => ({ ok: true, data: named({ agent: 'Lark', user: 'Ana', photo }), notice: one.server.number })
     one.announce('names')
     one.advance(GATHER)
     await settle()
@@ -137,7 +148,7 @@ describe('a notice of the names', () => {
     let open: () => void = () => {}
     const gate = new Promise<void>((resolve) => (open = resolve))
     one.api.names = async () => {
-      const said = { ok: true as const, data: { confirmed: true, agent: 'Lark', user: 'Ana', photo }, notice: one.server.number }
+      const said = { ok: true as const, data: named({ agent: 'Lark', user: 'Ana', photo }), notice: one.server.number }
       await gate
       return said
     }

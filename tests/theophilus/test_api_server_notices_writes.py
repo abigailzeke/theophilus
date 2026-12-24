@@ -157,6 +157,10 @@ WRITES = {
         None, lambda w: w.http("PUT", "/api/every-shell-command",
                                {"on": True})[0],
         200, ["settings"]),
+    ("PUT", "/api/paced-bubbles"): (
+        None, lambda w: w.http("PUT", "/api/paced-bubbles",
+                               {"on": False})[0],
+        200, ["settings"]),
     ("POST", "/api/unsaved-sessions/<id>/retry"): (
         None, lambda w: w.http(
             "POST", "/api/unsaved-sessions/failed-session/retry", {})[0],

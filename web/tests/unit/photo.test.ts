@@ -12,6 +12,7 @@ import { plain } from '../../src/lib/grants'
 import { PARTS, sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
 import { W } from '../../src/lib/words'
 import { pastTheMountingMillisecond } from './kit-mount'
+import { named } from './named'
 
 // The store the controls tell of a change, and what the server answers:
 // the fake API's store, with the photo's two calls held here.
@@ -197,7 +198,7 @@ describe('the version the store holds', () => {
     let read = 0
     api.names = async () => {
       read += 1
-      return { ok: true, data: { confirmed: true, agent: 'Agent', user: 'User', photo: '4'.repeat(32) } }
+      return { ok: true, data: named({ agent: 'Agent', user: 'User', photo: '4'.repeat(32) }) }
     }
     api.permissions = waiting('5'.repeat(32))
     await store.readPermissions()

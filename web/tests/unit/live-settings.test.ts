@@ -3,6 +3,7 @@
 
 import { createApp, h, nextTick, ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
+import { named } from './named'
 
 const held = [{ id: 'g1', tool: 'Bash', family: 'git' }]
 let reads = 0
@@ -38,7 +39,7 @@ describe('Settings, as the settings change on another device', () => {
     const noticed = ref(0)
     const root = document.createElement('div')
     document.body.append(root)
-    const app = createApp({ render: () => h(SettingsPanel, { names: { confirmed: true, agent: 'Agent', user: 'User', photo: null }, noticed: noticed.value }) })
+    const app = createApp({ render: () => h(SettingsPanel, { names: named({ agent: 'Agent', user: 'User' }), noticed: noticed.value }) })
     app.mount(root)
     await flush()
     expect(reads).toBe(1)

@@ -191,6 +191,7 @@ const ROUTES = [
   [/^\/api\/files\/([^/]*)$/, ['GET'], ANSWERED],
   [/^\/api\/outputs$/, ['GET'], ANSWERED],
   [/^\/api\/outputs\/([^/]*)$/, ['GET', 'DELETE'], ANSWERED],
+  [/^\/api\/paced-bubbles$/, ['PUT']],
 ]
 
 // The most a file holds, and a picture; the most pixels on a picture's
@@ -390,6 +391,12 @@ export function createStub({ root, fixtures }) {
     context: { tokens: null, window: null },
     grants: structuredClone(fixtures.grants.grants),
     everyShell: false,
+    // Whether the App pauses between a reply's messages: off here, unlike a
+    // new install, so that no drive waits for a message unless the pause is
+    // what it holds and it turns it on. And how long a change of it takes,
+    // in milliseconds, and a refusal of it, {status, error, message}, or
+    // null.
+    paced: { on: false, delay: 0, refused: null },
     // Waiting requests, by ID, in the order they began to wait.
     waiting: new Map(),
     settled: new Map(),
@@ -1094,7 +1101,7 @@ export function createStub({ root, fixtures }) {
     const key = `${req.method} ${pattern.source}`
     switch (key) {
       case `GET ${ROUTES[0][0].source}`:
-        return json(res, 200, { photo: null, ...state.names })
+        return json(res, 200, { photo: null, paced_bubbles: state.paced.on, ...state.names })
       case `PUT ${ROUTES[0][0].source}`: {
         if (!body || typeof body.user !== 'string' || typeof body.agent !== 'string') {
           return refuse(res, 400, 'bad_request', 'The body is a JSON object with exactly agent and user, each a string.')
@@ -1118,7 +1125,7 @@ export function createStub({ root, fixtures }) {
         }
         state.names = { confirmed: true, agent: body.agent.trim(), user: body.user.trim() }
         startFirstWords()
-        return json(res, 200, { photo: null, ...state.names })
+        return json(res, 200, { photo: null, paced_bubbles: state.paced.on, ...state.names })
       }
       case `GET ${ROUTES[1][0].source}`: {
         const cursor = new URL(req.url, 'http://stub').searchParams.get('before')
@@ -1183,6 +1190,16 @@ export function createStub({ root, fixtures }) {
         // run, and settles no request waiting.
         state.everyShell = body.on
         return json(res, 200, { every_shell_command: state.everyShell })
+      }
+      case `PUT ${ROUTES.at(-1)[0].source}`: {
+        const { delay, refused } = state.paced
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+        if (refused) return refuse(res, refused.status, refused.error, refused.message)
+        if (!body || typeof body.on !== 'boolean' || Object.keys(body).length !== 1) {
+          return refuse(res, 400, 'bad_request', 'The body is a JSON object with exactly on, which is true or false.')
+        }
+        state.paced.on = body.on
+        return json(res, 200, { paced_bubbles: state.paced.on })
       }
       case `GET ${ROUTES[8][0].source}`:
         return json(res, 200, { sessions: state.unsaved })

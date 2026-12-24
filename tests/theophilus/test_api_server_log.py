@@ -27,6 +27,7 @@ BODIES = {"/api/names": {"agent": "Lark", "user": "Ana Lima"},
           "/api/new-session": {},
           "/api/permissions/<id>": {"answer": "allow"},
           "/api/every-shell-command": {"on": False},
+          "/api/paced-bubbles": {"on": False},
           "/api/unsaved-sessions/<id>/retry": {}}
 
 

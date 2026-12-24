@@ -40,7 +40,6 @@ import { TypingDots } from '@/components/ui/typing-dots'
 import { store } from '../app'
 import { useNow } from '../lib/clock'
 import { buildEntries, earlierRuns, entryTime, type CardStanding, type Entry, type EarlierRun, type OpenedFrom } from '../lib/conversation'
-import { featureOn, PACED_BUBBLES } from '../lib/features'
 import type { AttachedFile } from '../lib/files'
 import { RING, toneClasses, toneOf } from '../lib/tiles'
 import { useLatest } from '../lib/latest'
@@ -244,7 +243,8 @@ function aboutFiles(id: string): AttachedFile[] {
 // files alone has none.
 const worded = (entry: Extract<Entry, { type: 'user' | 'agent' }>) => entry.text.trim() !== '' || !entry.files
 
-// The pace of a reply's bubbles, on trial (lib/pace.ts): a reply told to
+// The pace of a reply's bubbles, while the user has it on in Settings
+// (PauseSwitch, lib/pace.ts): a reply told to
 // this device, to her last message from any, while the conversation is
 // seen and nothing of his that is not words is drawn, a card or a request.
 // Reduced motion has no say in it: a wait moves nothing, and the dots that
@@ -257,7 +257,7 @@ const lastSent = computed(() => entries.value.filter((entry) => entry.type === '
 const pace = usePace({
   asked: () => state.pending.find((each) => each.status === 'sending' || each.status === 'streaming')?.id ?? null,
   free: (id) =>
-    featureOn(state.names, PACED_BUBBLES) &&
+    state.names?.paced_bubbles === true &&
     visibility.value === 'visible' &&
     id === lastSent.value &&
     !state.requests.length &&

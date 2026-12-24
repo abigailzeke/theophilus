@@ -99,6 +99,7 @@ const LISTED: Array<[string, string]> = [
   ['user_settings', 'user_settings.add_grants'],
   ['user_settings', 'user_settings.remove_grant'],
   ['user_settings', 'user_settings.set_every_shell_command'],
+  ['user_settings', 'user_settings.set_paced_bubbles'],
   ['scheduler', 'at_start'],
   ['scheduler', 'at_day_start'],
   ['scheduler', 'waited_for_turn'],
@@ -263,6 +264,8 @@ describe('a call of User settings, as an entry of its own part with its caller',
   // entry of the component user_settings, with caller naming who made it.
   it('says who changed what', () => {
     expect(says('user_settings', 'user_settings.set_every_shell_command', { caller: 'guardrails', on: true }, 'ok')).toBe('Guardrails turned on “Allow all shell commands”.')
+    expect(says('user_settings', 'user_settings.set_paced_bubbles', { caller: 'api_server', on: false }, 'ok')).toBe('The API server turned off “Pause between messages”.')
+    expect(says('user_settings', 'user_settings.set_paced_bubbles', { caller: 'api_server', on: true }, 'ok')).toBe('The API server turned on “Pause between messages”.')
     expect(says('user_settings', 'user_settings.save_names', { caller: 'naming' }, 'ok')).toBe('Naming saved the names to the settings.')
     expect(says('user_settings', 'user_settings.add_grants', { caller: 'guardrails', saved: 1, grant_tool: 'Bash', subject: 'git' }, 'ok')).toBe(
       'Guardrails saved a permission: every command that runs git, with any arguments.',

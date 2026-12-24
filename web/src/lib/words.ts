@@ -94,6 +94,8 @@ const fileSaid = (f: Facts): Said => {
 const SHELL_SETTING = '“Allow all shell commands”'
 // The account connectors switch's name, as Settings labels it.
 const ACCOUNT_SETTING = '“Account connectors”'
+// The switch of the pause between a reply's messages, the same.
+const PAUSE_SETTING = '“Pause between messages”'
 
 // The App's words for a mask Theophilus wrote into a command, from the
 // token between U+E000 and U+E001.
@@ -816,6 +818,13 @@ const CALLS: Record<string, Call> = {
       return [t(on === true ? `Turned on ${SHELL_SETTING}` : on === false ? `Turned off ${SHELL_SETTING}` : `Changed ${SHELL_SETTING}`)]
     },
     doing: () => [t(`Changing ${SHELL_SETTING}`)],
+  },
+  'user_settings.set_paced_bubbles': {
+    done: (f) => {
+      const on = f.flag('on')
+      return [t(on === true ? `Turned on ${PAUSE_SETTING}` : on === false ? `Turned off ${PAUSE_SETTING}` : `Changed ${PAUSE_SETTING}`)]
+    },
+    doing: () => [t(`Changing ${PAUSE_SETTING}`)],
   },
   'provider.models': {
     done: (f) => [t('Read the model choices'), ...(f.count('count') !== null ? [t(`: ${counted(f.count('count') ?? 0, 'choice', 'choices')}`)] : [])],

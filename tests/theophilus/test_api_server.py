@@ -161,7 +161,7 @@ def test_before_the_names_are_confirmed_the_default_label_is_given():
     try:
         assert world.request("GET", "/api/names")[::2] == (200, {
             "confirmed": False, "agent": "Theo", "user": None,
-            "photo": None})
+            "photo": None, "paced_bubbles": False})
     finally:
         world.server.stop()
 
@@ -173,7 +173,8 @@ def test_the_names_confirmed_are_saved_given_and_given_to_the_memory():
                                         {"agent": " Lark ",
                                          "user": "Ana Lima"})
         assert (status, data) == (200, {"confirmed": True, "agent": "Lark",
-                                        "user": "Ana Lima", "photo": None})
+                                        "user": "Ana Lima", "photo": None,
+                                        "paced_bubbles": False})
         assert world.saved.names == world.memory.parties == LARK_AND_ANA
         assert world.request("GET", "/api/names")[2] == data
     finally:

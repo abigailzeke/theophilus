@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { NoticeHandlers, NoticesOutcome } from '../../src/lib/api'
 import { GATHER, NOTICE_WAITS } from '../../src/lib/live'
 import { fake, settle } from './fake'
+import { named } from './named'
 
 const user = (id: string, text = 'Plan Florence.') => ({ id, sender: 'user' as const, text, time: '2026-12-12T21:00:00.000+08:00' })
 const agent = (text = 'Five days, then.') => ({ id: null, sender: 'agent' as const, text, time: '2026-12-12T21:00:05.000+08:00' })
@@ -181,7 +182,7 @@ describe('a hidden page', () => {
 
   it('at the first start, shown again, reads the names and opens its stream', async () => {
     const one = device()
-    one.api.names = async () => ({ ok: true, data: { confirmed: false, agent: 'Theo', user: null, photo: null }, notice: one.server.number })
+    one.api.names = async () => ({ ok: true, data: named({ confirmed: false, agent: 'Theo', user: null }), notice: one.server.number })
     await one.store.start()
     await settle()
     expect(one.store.state.phase).toBe('names')
@@ -190,7 +191,7 @@ describe('a hidden page', () => {
     let names = 0
     one.api.names = async () => {
       names += 1
-      return { ok: true, data: { confirmed: true, agent: 'Theo', user: 'Ana', photo: null }, notice: one.server.number }
+      return { ok: true, data: named({ agent: 'Theo', user: 'Ana' }), notice: one.server.number }
     }
     await one.store.wake()
     await settle()

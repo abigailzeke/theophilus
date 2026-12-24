@@ -16,6 +16,7 @@ import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { W } from '../../src/lib/words'
 import { desktop, media } from './media'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -71,7 +72,7 @@ afterEach(() => {
 async function app() {
   await import('../../src/app')
   const made = held.fake!
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   made.store.state.earlier = null
   made.world.messages = { session: 's1', messages: [{ id: 'm1', sender: 'user', text: 'Write the week up.', time: '2026-12-21T09:00:00+08:00' }], first_words: false }
   made.world.outputs[''] = { files: [listed('plan.md', 'text/markdown'), listed('hill.png', 'image/png')], before: null }
