@@ -261,13 +261,15 @@ class SqliteUnit(Unit):
     def ready_for_moments(self) -> None:
         made, own = schema.rules_of(self.connection), characters.RULES
         if made != own:
+            by = "by rules that its file does not name" if made is None else \
+                f"with Unicode {made[1]} (rules {made[0]})"
             raise StorageUnavailable(
                 OTHER_VERSION,
-                "its index was made with Unicode {1} (rules {0}), and this "
-                "Python has Unicode {3} (rules {2}). The service makes its "
-                "index anew as it starts: start it again if it or its Python "
-                "was updated since, and run this with the service's Python "
-                "once that is done".format(*made, *own))
+                f"its index was made {by}, and this Python has Unicode "
+                f"{own[1]} (rules {own[0]}). The service makes its index anew "
+                f"when it first starts after an update, which can take a "
+                f"while. If it has not started since, start it. Then run "
+                f"this again with the service's Python")
 
     def moments(self) -> list[Moment]:
         return self._moments(f"SELECT {_CURRENT_MOMENT} FROM moments "

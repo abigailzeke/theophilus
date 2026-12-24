@@ -339,28 +339,33 @@ def test_a_memory_it_cannot_use_exits_with_1_and_is_left_as_it_was(service,
 def _made_by(path, key, rules):
     """Leave a memory as the code of these rules does, or a Python that has
     another Unicode, by which this one would write a moment that is not found
-    as the others are."""
+    as the others are. None leaves a file that does not say."""
     connection = driver.connect(path, key)
-    connection.execute("UPDATE characters_rules SET form = ?, unicode = ?",
-                       rules)
+    connection.execute("DELETE FROM characters_rules")
+    if rules:
+        connection.execute("INSERT INTO characters_rules VALUES (1, ?, ?)",
+                           rules)
     connection.close()
 
 
 @pytest.mark.parametrize("ended", [signal.SIGTERM, signal.SIGKILL, None])
-@pytest.mark.parametrize("form, unicode", [
-    (characters.RULES[0], "9.0.0"), (characters.RULES[0] - 1,
-                                     characters.RULES[1])])
+@pytest.mark.parametrize("rules, told", [
+    ((characters.RULES[0], "9.0.0"),
+     f"with Unicode 9.0.0 (rules {characters.RULES[0]})"),
+    ((characters.RULES[0] - 1, characters.RULES[1]),
+     f"with Unicode {characters.RULES[1]} (rules {characters.RULES[0] - 1})"),
+    (None, "by rules that its file does not name")])
 def test_a_moment_is_restored_by_the_rules_of_its_index_alone(
-        service, form, unicode, ended):
-    """Whichever of the two is another. It is told what to do, which is true
-    of another Python than the service's, and of a service that was updated
-    and has not started since, whether the old one still runs or not; and the
-    instructions, which no index holds, are restored whatever made it.
+        service, rules, told, ended):
+    """Whichever of the two is another, and where the file names none. It is
+    told what to do, which is true of another Python than the service's, and
+    of a service that was updated, whether it has not started since, the old
+    one still running or not, or has and is still at work on its index; and
+    the instructions, which no index holds, are restored whatever made it.
     Refused, it leaves even the log of a service that was killed."""
     _two_versions(service)
     _made_by(service.folder / "memory.db",
-             (service.folder / "keys" / "memory.key").read_text(),
-             (form, unicode))
+             (service.folder / "keys" / "memory.key").read_text(), rules)
     if ended is not None:
         service.end(ended)
     before = _files(service)
@@ -368,12 +373,12 @@ def test_a_moment_is_restored_by_the_rules_of_its_index_alone(
     refused = service.run("restore", "moment:1", "1")
     assert (refused.returncode, refused.stdout) == (1, "")
     assert refused.stderr == (
-        f"The memory is unavailable: its index was made with Unicode "
-        f"{unicode} (rules {form}), and this Python has Unicode "
-        f"{characters.RULES[1]} (rules {characters.RULES[0]}). The service "
-        f"makes its index anew as it starts: start it again if it or its "
-        f"Python was updated since, and run this with the service's Python "
-        f"once that is done. Nothing was restored.\n")
+        f"The memory is unavailable: its index was made {told}, and this "
+        f"Python has Unicode {characters.RULES[1]} (rules "
+        f"{characters.RULES[0]}). The service makes its index anew when it "
+        f"first starts after an update, which can take a while. If it has "
+        f"not started since, start it. Then run this again with the "
+        f"service's Python. Nothing was restored.\n")
     assert _files(service) == before
     restored = service.run("restore", "instructions", "1")
     assert (restored.returncode, restored.stderr) == (0, "")
