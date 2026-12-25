@@ -7,7 +7,7 @@ name: Whole
 
 on:
   push:
-    branches: [main, '**-main', ci-github]
+    branches: [main, '**-main']
   workflow_dispatch:
 
 # A newer push to a branch stops the older run of that branch.
@@ -55,7 +55,7 @@ jobs:
   python:
     name: Python ${{ matrix.python }}, ${{ matrix.sets }}
     needs: green
-    if: false
+    if: needs.green.outputs.run == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -105,7 +105,7 @@ jobs:
   web:
     name: Type check, unit tests and build
     needs: green
-    if: false
+    if: needs.green.outputs.run == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     # A zone that is neither UTC, a runner's own, nor its developers', in which
@@ -141,7 +141,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1]
+        part: [1, 2, 3, 4, 5]
     env:
       JOB: Drives, part ${{ matrix.part }}
       CHROME_PATH: ${{ github.workspace }}/.github/chrome.sh
@@ -162,35 +162,9 @@ jobs:
       - name: The drives
         working-directory: web
         run: |
-          ../.github/set.sh top npx --no-install -c 'vite build && node e2e/top.mjs'
+          steps=$(node e2e/part.mjs ${{ matrix.part }} ${{ strategy.job-total }})
+          while IFS=$'\t' read -r name command; do
+            ../.github/set.sh "$name" npx --no-install -c "$command"
+          done <<< "$steps"
       - *verdict
       - *keep
-
-  green-before:
-    name: Whether a commit is, that is green, a trial
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      actions: read
-    outputs:
-      run: ${{ steps.asked.outputs.run }}
-    steps:
-      - id: asked
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/whole.yml/runs?head_sha=fbcb11f45eaf8009f5b7d7603df01854987d6963&status=success" --jq '.workflow_runs[-1].html_url // empty')
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-          if [ -n "$run" ]; then
-            echo "Nothing is run: this commit is green already, by $run" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-
-  after-green:
-    name: What is not run after it, a trial
-    needs: green-before
-    if: needs.green-before.outputs.run == ''
-    runs-on: ubuntu-26.04
-    timeout-minutes: 1
-    steps:
-      - run: echo this is run, and must not be
