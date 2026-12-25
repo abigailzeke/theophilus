@@ -709,11 +709,11 @@ class Unit(Protocol):
     def episodes(self, *, newest: int, most: int, after: int | None = None,
                  about: Sequence[Collection[int]] = (),
                  first: date | None = None, last: date | None = None,
-                 kind: str | None = None, lasting: bool | None = None
-                 ) -> list[Episode]:
-        """At most `most` episodes of those numbered up to newest, the last
-        in the order of the log first, and only those that come after the one
-        of the number after in that.
+                 kind: str | None = None, lasting: bool | None = None,
+                 joined: bool = False) -> list[Episode]:
+        """At most `most` loose episodes, or with joined of all there are, of
+        those numbered up to newest, the last in the order of the log first,
+        and only those that come after the one of the number after in that.
 
         about has, for each of those that an episode is to name, the numbers
         of the entities any one of which will do. first and last bound an

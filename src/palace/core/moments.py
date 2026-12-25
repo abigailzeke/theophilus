@@ -10,7 +10,7 @@ from palace.core.failures import (
     Failure,
     invalid,
 )
-from palace.core.ids import MOMENT, number_of, shown_id
+from palace.core.ids import EPISODE, MOMENT, number_of, shown_id
 from palace.core.texts import kept_text
 from palace.core.times import shown_time
 from palace.ports.db import Moment
@@ -56,4 +56,5 @@ def no_room(moments: Sequence[Moment]) -> Failure:
 def row_of(moment: Moment) -> dict[str, Any]:
     return {"id": shown_id(MOMENT, moment.number), "version": moment.version,
             "kept_at": shown_time(moment.kept), "what": moment.what,
-            "note": moment.note, "episodes": []}
+            "note": moment.note, "episodes": [
+                shown_id(EPISODE, number) for number in moment.episodes]}

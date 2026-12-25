@@ -276,17 +276,20 @@ class Memory:
     def list_episodes(self, about: Sequence[str] = (),
                       first_day: str | None = None,
                       last_day: str | None = None, kind: str | None = None,
-                      lasting: bool | None = None, cursor: str | None = None,
-                      *, gone: Gone = waiting) -> dict[str, Any]:
-        """A page of the episodes, the last in the order of the log first: of
-        those that name everyone in about, that were said on a day from
-        first_day to last_day, both included, or tell of one, and that are of
-        the kind and lasting or not, as each of these is given."""
+                      lasting: bool | None = None, joined: bool = False,
+                      cursor: str | None = None, *, gone: Gone = waiting
+                      ) -> dict[str, Any]:
+        """A page of the loose episodes, or with joined of every one, the last
+        in the order of the log first: of those that name everyone in about,
+        that were said on a day from first_day to last_day, both included, or
+        tell of one, and that are of the kind and lasting or not, as each of
+        these is given."""
         first, last = given_days(first_day, last_day)
         return self._last_first(
-            ["list_episodes", about, first_day, last_day, kind, lasting],
-            cursor, gone, about, lambda unit: unit.episodes, first=first,
-            last=last, kind=kind, lasting=lasting)
+            ["list_episodes", about, first_day, last_day, kind, lasting,
+             joined], cursor, gone, about, lambda unit: unit.episodes,
+            first=first, last=last, kind=kind, lasting=lasting,
+            joined=joined)
 
     def list_what_happened(self, about: Sequence[str] = (),
                            first_day: str | None = None,

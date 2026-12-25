@@ -183,18 +183,14 @@ def test_a_cursor_goes_on_with_its_own_event_and_version_alone(long):
                ) == 11
     assert len(long.read_event("event:1", 1, of_the_first)["episodes"][
         "rows"]) == 10
-    listed = long.list_what_happened()
-    assert listed["next"] is None
+    listed = long.list_episodes(joined=True)["next"]
     for given in ({"id": "event:2", "cursor": cursor},
                   {"id": "event:1", "version": 1, "cursor": cursor},
                   {"id": "event:1", "version": 2, "cursor": cursor},
                   {"id": "event:1", "cursor": of_the_first},
                   {"id": "event:1", "cursor": "abc"},
                   {"id": "event:1", "cursor": "A" + cursor[1:]},
-                  {"id": "event:1", "cursor":
-                   long.list_episodes(joined=True)["next"]
-                   if "joined" in long.list_episodes.__code__.co_varnames
-                   else "abcd"}):
+                  {"id": "event:1", "cursor": listed}):
         kind, message = _refused(long.read_event, **given)
         assert kind == "invalid_argument" and "cursor" in message
 

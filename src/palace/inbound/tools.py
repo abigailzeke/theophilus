@@ -489,10 +489,14 @@ TOOLS = (
              "lasting": {"type": "boolean", "description":
                          "true for what still holds after its day, false for "
                          "what was only that day's."},
+             "joined": {"type": "boolean", "default": False, "description":
+                        "true for every episode, those that an event holds "
+                        "among them."},
              "cursor": _text("The next of the page before, for the page after "
                              "it. Give the other arguments as they were.", 1,
                              limits.WORDS),
-         }, optional=("about", "from", "to", "kind", "lasting", "cursor")),
+         }, optional=("about", "from", "to", "kind", "lasting", "joined",
+                      "cursor")),
          _page(_EPISODE, "episodes"),
          Memory.list_episodes, reads=True,
          names={"from": "first_day", "to": "last_day"}),

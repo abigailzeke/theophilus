@@ -11,7 +11,16 @@ import pytest
 from palace.core import cursors
 from palace.core.failures import Failure
 from palace.ports.db import DayStart, Profile
-from support import MAKING, pages_of, person, record, said, size_of, told
+from support import (
+    MAKING,
+    joined,
+    pages_of,
+    person,
+    record,
+    said,
+    size_of,
+    told,
+)
 
 
 def _ids(page):
@@ -82,6 +91,54 @@ def test_an_entity_has_the_name_it_has_now(memory, database):
     [row] = memory.list_episodes()["rows"]
     assert row["entities"] == [{"id": "entity:1", "name": "Zoe"}]
     assert row["text"] == "Ines came by."
+
+
+# Of which events.
+
+def test_an_episode_that_an_event_holds_is_listed_with_joined_alone(
+        agent, memory, database):
+    """With the event that holds it, as it has it when it is read. Without
+    joined, and with it false, the loose ones alone are listed."""
+    record(memory, "a", "b", "c")
+    for message in (1, 2, 3, 1):
+        told(database, messages=(message,))
+    joined(database, "episode:1", "episode:3")
+
+    def held(**asked):
+        rows = agent.call("list_episodes", **asked).held["rows"]
+        assert rows == [memory.read_episode(row["id"])["episode"]
+                        for row in rows]
+        return {row["id"]: row["event"] for row in rows}
+
+    assert held() == held(joined=False) == {"episode:2": None,
+                                            "episode:4": None}
+    assert held(joined=True) == {"episode:3": "event:1", "episode:2": None,
+                                 "episode:4": None, "episode:1": "event:1"}
+    # It narrows beside the others, and one that an event let go is loose.
+    joined(database, "episode:4", event="event:1")
+    assert held(kind="happened", about=["Ines"]) == {"episode:2": None}
+    with database.writing() as unit:
+        unit.add_event(1, 3, replace(unit.event(1), episodes=(1, 4)),
+                       replace(MAKING, source=2))
+    assert held() == {"episode:3": None, "episode:2": None}
+
+
+def test_the_pages_of_the_loose_and_of_all_have_cursors_of_their_own(
+        memory, database):
+    record(memory, "a")
+    ids = [told(database) for _ in range(80)]
+    joined(database, *ids[::2])
+    loose = pages_of(memory.list_episodes)
+    assert [_ids(page) for page in loose] == [
+        list(range(80, 20, -2)), list(range(20, 0, -2))]
+    whole = pages_of(memory.list_episodes, joined=True)
+    assert sum(map(_ids, whole), []) == list(range(80, 0, -1))
+    for asked, cursor in (({"joined": True}, loose[0]["next"]),
+                          ({}, whole[0]["next"])):
+        assert _refused(memory.list_episodes, **asked, cursor=cursor)[0] == \
+            "invalid_argument"
+    assert memory.list_episodes(joined=False, cursor=loose[0]["next"]) == \
+        loose[1]
 
 
 # About whom.
@@ -374,8 +431,8 @@ def test_what_a_forged_cursor_holds_is_checked(listed, held, found):
     """Its digest is no secret. One that is taken goes on after the episode
     it names, or gives nothing where there is none."""
     written = json.dumps(held, separators=(",", ":"))
-    digest = cursors._digest(["list_episodes", [], None, None, None, None],
-                             written)
+    digest = cursors._digest(
+        ["list_episodes", [], None, None, None, None, False], written)
     forged = base64.urlsafe_b64encode(digest + written.encode()).decode()
     if found is None:
         assert _refused(listed.list_episodes, cursor=forged)[0] == \

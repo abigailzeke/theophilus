@@ -721,17 +721,18 @@ class SqliteUnit(Unit):
     def episodes(self, *, newest: int, most: int, after: int | None = None,
                  about: Sequence[Collection[int]] = (),
                  first: date | None = None, last: date | None = None,
-                 kind: str | None = None, lasting: bool | None = None
-                 ) -> list[Episode]:
+                 kind: str | None = None, lasting: bool | None = None,
+                 joined: bool = False) -> list[Episode]:
         return self._episodes(
             f"""SELECT id FROM episodes
             WHERE {_FROM_HERE}
                 AND (:kind IS NULL OR kind = :kind)
                 AND (:lasting IS NULL OR lasting = :lasting)
+                AND (:joined OR {_LOOSE})
                 AND {_BY_ITS_DAYS}{_each_of(about, _NAMED)}
             ORDER BY {_LAST_FIRST} LIMIT :most""",
             newest=newest, after=after, kind=kind, lasting=lasting,
-            first=_day(first), last=_day(last), most=most)
+            joined=joined, first=_day(first), last=_day(last), most=most)
 
     def search_episodes(self, words: Sequence[str], *, newest: int,
                         skip: int, most: int, first: date | None = None,
