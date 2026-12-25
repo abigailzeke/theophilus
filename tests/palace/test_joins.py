@@ -4,7 +4,14 @@ about, and what becomes of its answer."""
 import pytest
 
 from palace.core import limits
-from palace.core.joins import Join, Stated, ToJoin, calls_of
+from palace.core.joins import (
+    Join,
+    LeftOut,
+    Stated,
+    ToJoin,
+    calls_of,
+    earlier_given,
+)
 from palace.core.limits import tokens
 from palace.core.lines import episode_line, size
 from records import (
@@ -28,6 +35,15 @@ def _lines(join):
     return join.text.split("\n")
 
 
+def _join(earlier, joining):
+    """A join with an event that has these, in the order of the log, as its
+    caller makes one: of what is left out no more is read than the first."""
+    left_out = len(earlier) - earlier_given(len(earlier), len(joining))
+    return Join(1, STANDS, tuple(earlier[left_out:]), tuple(joining),
+                LeftOut(left_out, earlier[0], {each.day for each in earlier})
+                if left_out else None)
+
+
 # How a join is given.
 
 def test_a_new_event_is_given_by_its_episodes_in_the_order_of_the_log():
@@ -43,30 +59,33 @@ def test_an_event_that_is_there_is_given_by_what_it_states_first():
     assert _lines(held) == [
         "Join 2",
         "The event as it stands, tells of 2026-12-01: The ferry sank.",
-        "Its episodes:", *map(episode_line, held.episodes)]
-    assert len(held.episodes) == 3
+        "Its episodes:", *map(episode_line, (*held.earlier,
+                                             *held.joining))]
 
 
-@pytest.mark.parametrize("earlier, joining, out", [
-    (18, 2, 0), (19, 2, 9), (12, 15, 2), (11, 10, 1), (10, 15, 0),
-    (0, 25, 0), (899, 1, 889)])
+@pytest.mark.parametrize("has, joining, given", [
+    (18, 2, 18), (19, 1, 19), (19, 2, 10), (12, 15, 10), (11, 10, 10),
+    (10, 15, 10), (2, 25, 2), (899, 1, 10), (0, 25, 0)])
 def test_of_a_large_event_the_ten_newest_are_given_and_all_that_join(
-        earlier, joining, out):
+        has, joining, given):
     """It is large once it comes to more than twenty with those."""
-    held = Join(1, STANDS, _episodes(1, earlier),
-                _episodes(1_000, joining))
-    given = [line for line in _lines(held) if line.startswith("[")]
-    assert given == list(map(episode_line, held.episodes[out:]))
+    assert earlier_given(has, joining) == given
+    if not has:
+        return
+    earlier, more = _episodes(1, has), _episodes(1_000, joining)
+    held, out = _join(earlier, more), has - given
+    assert held.earlier == earlier[out:]
+    assert [line for line in _lines(held) if line.startswith("[")] == list(
+        map(episode_line, (*earlier[out:], *more)))
     assert [line for line in _lines(held) if "left out" in line] == ([
         f"{out} earlier episode{'s are' if out > 1 else ' is'} left out."]
         if out else [])
 
 
-def test_the_newest_are_so_by_the_log_and_those_that_join_are_all_given():
-    """One that joins may be of a message before all of the event's."""
-    earlier = tuple(reversed(_episodes(100, 20)))
+def test_all_that_join_are_given_wherever_they_stand_in_the_log():
+    """One may be of a message before all of the event's."""
     first = episode(500, messages=(1,))
-    held = Join(1, STANDS, earlier, (first,))
+    held = _join(_episodes(100, 20), (first,))
     assert [line[1:4] for line in _lines(held) if line[0] == "["] == [
         "500", *map(str, range(110, 120))]
 
@@ -126,6 +145,49 @@ def test_a_beginning_is_left_out_where_all_was_said_on_its_one_day(
     join = Join(1, STANDS if earlier else None, earlier, joining)
     held = _stated([join], (1, {"from": "2026-12-07", "to": "2026-12-09"}))
     assert held == {1: Stated("It sank.", begins, "2026-12-09")}
+
+
+# An event of more than twenty, of which the first are left out.
+
+def _large(first, joining):
+    """All but the first were said on 7 December."""
+    return _join((first, *_episodes(100, 21)), joining)
+
+
+@pytest.mark.parametrize("first, joining, begins", [
+    (episode(1), TODAY, None), (BEFORE, TODAY, "2026-12-06"),
+    (episode(1), TOMORROW, "2026-12-07")])
+def test_a_beginning_goes_by_the_days_of_what_is_left_out_too(first, joining,
+                                                              begins):
+    """Though nothing else that is given was said on another."""
+    held = _large(first, (joining,))
+    assert first not in held.earlier and held.left_out.count == 12
+    told = begins or "2026-12-07"
+    assert _stated([held], (1, {"from": told}))[1].told_from == begins
+
+
+def test_the_first_of_all_is_so_by_the_log():
+    """Though what is left out begins with another, and whatever the clock
+    of its message was."""
+    before = episode(500, said="18:00", messages=(0,))
+    assert _large(episode(1), (TODAY,)).first == episode(1)
+    assert _large(episode(1), (before,)).first == before
+    assert Join(1, None, (), (TODAY, before)).first == before
+
+
+def test_an_event_is_held_to_when_the_first_that_is_left_out_was_said():
+    """Its end, where no beginning is told, and the clock of one."""
+    early = episode(1, said="08:00")
+    asked = ToJoin((_large(early, (TODAY,)),), (), 4)
+    event = {"join": 1, "one_thing": True, "text": "It sank.", "from": None,
+             "to": "2026-12-07T09:00"}
+    assert asked.wrong_with({"events": [event]}) == []
+    assert len(asked.wrong_with({"events": [
+        {**event, "to": "2026-12-07T07:59"}]})) == 1
+    for told, begins in (("2026-12-07T08:00", None),
+                         ("2026-12-07T12:40", "2026-12-07T12:40")):
+        held = asked.stated({"events": [{**event, "from": told}]})
+        assert held[1].told_from == begins
 
 
 def test_a_beginning_is_held_against_the_first_of_the_log():

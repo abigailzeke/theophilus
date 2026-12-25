@@ -5,7 +5,7 @@ thing."""
 import re
 from collections import namedtuple
 
-from palace.core.joins import Join, Stated, ToJoin
+from palace.core.joins import Join, LeftOut, Stated, ToJoin, earlier_given
 
 from .by_hand import NADIA, ORRIN, PARTIES, START, told
 from .cases import Check
@@ -16,9 +16,15 @@ Case = namedtuple("Case", "name about asked checks")
 def _asked(*joins):
     """joins has, for each, what its event states, or None, the episodes of
     that event, and those that join it."""
-    return ToJoin(tuple(Join(number, stands, tuple(earlier), tuple(joining))
-                        for number, (stands, earlier, joining)
+    return ToJoin(tuple(_join(number, *join) for number, join
                         in enumerate(joins, 1)), PARTIES, START)
+
+
+def _join(number, stands, earlier, joining):
+    left_out = len(earlier) - earlier_given(len(earlier), len(joining))
+    return Join(number, stands, tuple(earlier[left_out:]), tuple(joining),
+                LeftOut(left_out, earlier[0], {each.day for each in earlier})
+                if left_out else None)
 
 
 # What a check asks.

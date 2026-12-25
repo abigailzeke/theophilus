@@ -3,10 +3,13 @@ for one thing, with the event that they would belong to, where there is one.
 
 An event that comes to more than EVENT_EPISODES is given by its text, by every
 episode that joins it and by the newest of the rest, and the prompt says how
-many are left out."""
+many are left out. These are not read either, since an event may be told for
+years: earlier_given says how many of its episodes are to be asked for, and of
+the others no more is taken than the check of an answer needs."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, NamedTuple
 
 from palace.core import limits
@@ -34,34 +37,60 @@ class Stated(NamedTuple):
     told_to: str | None
 
 
+def earlier_given(has: int, joining: int) -> int:
+    """How many of its episodes an event is given by, the newest of so many
+    that it has, where so many join it: all, or of one that comes to too many
+    with those the NEWEST_EPISODES."""
+    return has if has + joining <= limits.EVENT_EPISODES else \
+        min(has, limits.NEWEST_EPISODES)
+
+
+class LeftOut(NamedTuple):
+    """What is taken of the episodes of an event that are not given: how many
+    they are; the first of them, which is the event's first in the log; and
+    the days on which the event was said."""
+
+    count: int
+    first: Episode
+    days: Collection[date]
+
+
 @dataclass(frozen=True)
 class Join:
     """A join by its number in the prompt. stands is what its event states,
-    and earlier has all of that event's episodes, None and none for an event
-    that is new. joining are the episodes that join it, none of which it
-    has."""
+    and earlier are the newest of that event's episodes, as many as
+    earlier_given says, None and none for an event that is new. joining are
+    the episodes that join it, none of which it has. left_out says what there
+    is to say of its other episodes, or is None where there are none."""
 
     number: int
     stands: Stated | None
     earlier: tuple[Episode, ...]
     joining: tuple[Episode, ...]
-
-    @property
-    def episodes(self) -> list[Episode]:
-        """All that the event is then made of, in the order of the log."""
-        return sorted((*self.earlier, *self.joining), key=place_of)
+    left_out: LeftOut | None = None
 
     @property
     def text(self) -> str:
-        """The join as the prompt has it."""
-        earlier = sorted(self.earlier, key=place_of)
-        if len(earlier) + len(self.joining) > limits.EVENT_EPISODES:
-            earlier = earlier[-limits.NEWEST_EPISODES:]
+        """The join as the prompt has it, its episodes in the order of the
+        log."""
         return join_lines(
             self.number, self.stands and standing_line(
                 self.stands.told_from, self.stands.told_to,
-                self.stands.text), len(self.earlier) - len(earlier),
-            sorted((*earlier, *self.joining), key=place_of))
+                self.stands.text),
+            self.left_out.count if self.left_out else 0,
+            sorted((*self.earlier, *self.joining), key=place_of))
+
+    @property
+    def first(self) -> Episode:
+        """The first in the log of all that the event is then made of."""
+        return min((*self.earlier, *self.joining, *(
+            [self.left_out.first] if self.left_out else [])), key=place_of)
+
+    @property
+    def days(self) -> set[date]:
+        """The days on which any of that was said."""
+        return {*(each.day for each in (*self.earlier, *self.joining)),
+                *(self.left_out.days if self.left_out else ())}
 
 
 def calls_of(joins: Sequence[Join]) -> list[tuple[Join, ...]]:
@@ -101,7 +130,7 @@ class ToJoin:
     def wrong_with(self, answer: Any) -> list[Reason]:
         """Why an answer is refused, or nothing."""
         return wrong_with_events(answer, {
-            join.number: join.episodes[0].time for join in self.joins},
+            join.number: join.first.time for join in self.joins},
             self.start_hour)
 
     def stated(self, answer: Any) -> dict[int, Stated | None]:
@@ -113,10 +142,10 @@ class ToJoin:
         held = {}
         events = {each["join"]: each for each in answer["events"]}
         for join in self.joins:
-            event, told = events[join.number], join.episodes
+            event = events[join.number]
             begins = event["from"]
-            if len({each.day for each in told}) == 1:
-                begins = unless_repeated(begins, told[0].time,
+            if len(join.days) == 1:
+                begins = unless_repeated(begins, join.first.time,
                                          self.start_hour)
             held[join.number] = Stated(event["text"], begins, event["to"]) \
                 if event["one_thing"] else None
