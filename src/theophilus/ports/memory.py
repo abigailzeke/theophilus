@@ -53,7 +53,7 @@ An argument of the wrong type or form, which no caller should send,
 raises TypeError or ValueError, and nothing is written. Every operation
 raises MemoryUnavailable when the memory cannot be opened or used."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -109,7 +109,13 @@ class Message:
     made an agent's message that no user's message asked for, such as
     "first_words", or None. A job has more than white space, at most 200
     characters and no NUL, and only the agent's messages carry one.
-    attachments: its files, in their order, none unless given."""
+    attachments: its files, in their order, none unless given. number: its
+    number in the order in which the store that gave it recorded its
+    messages, whatever the time of any: each of the memory's is one more than
+    that of the message recorded before it, from 1. It is that store's to
+    give, None for a message that none has recorded, and no part of what a
+    message is, so two are compared without it, and one store's is never
+    held against another's."""
     session: str
     time: datetime
     sender: Literal["user", "agent"]
@@ -117,6 +123,7 @@ class Message:
     conversation_id: str | None = None
     job: str | None = None
     attachments: tuple[Attachment, ...] = ()
+    number: int | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -126,9 +133,12 @@ class Recorded:
     message is the message as the memory holds it. created is False when
     the memory already held its conversation ID and wrote nothing. A
     message already held comes back as first recorded, with its own
-    session and time."""
+    session and time. last is whether it is the message recorded last, by
+    its number and whatever the time of any: always so for one just created,
+    and for one already held only where nothing was recorded after it."""
     message: Message
     created: bool
+    last: bool = True
 
 
 @dataclass(frozen=True)
@@ -366,14 +376,18 @@ class Memory(Protocol):
         conversation ID, its job and its attachments, read with it."""
         ...
 
-    def open_session(self) -> str | None:
-        """Return the open session: the newest message's session, unless it
-        has been wrapped up.
+    def open_session(self, older_than: datetime | None = None) -> str | None:
+        """Return the open session: the session of the message recorded last,
+        by its number and whatever the time of any, unless it has been wrapped
+        up.
 
-        Returns None when the memory holds no message, or the newest
-        message's session has been wrapped up. After a restart, this is how
+        Returns None when the memory holds no message, or that message's
+        session has been wrapped up. After a restart, this is how
         Theophilus learns the open session, from the memory alone: None
-        means the next message starts a session with a new ID."""
+        means the next message starts a session with a new ID. With
+        older_than, an aware datetime compared by the instant it names,
+        returns the open session only where that same message is from before
+        it."""
         ...
 
     def search_tool(self) -> SearchTool:

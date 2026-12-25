@@ -6,10 +6,11 @@ the memory, and how the memory's latest update stands; and an attachment as
 the App reads a file, file_shown. Each read is given
 an object with those reads, and returns plain data in the
 shape the App reads. The API server's handlers document the wire
-shapes."""
+shapes. And it says which messages have a reply, with_reply, for the server
+itself."""
 
 import contextlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -220,20 +221,56 @@ def next_update_at(reads: Reads) -> str | None:
     return _when(reads.next_day_start(int(reads.day_start_hour())))
 
 
-def _wrapped(reads: Reads) -> Iterator[Message]:
-    """Yield the newest message of each wrapped-up session, newest first.
+def with_reply(reads: Reads, ids: Collection[str]) -> frozenset[str]:
+    """Return those of ids, each the conversation ID of a message of the
+    user's, whose message has a reply: the message recorded next after it is
+    the agent's, and one that a message asked for, so it carries no job.
 
-    They come from the messages outside the open session, read newest
-    first, READ_LIMIT at a time, each read older than the previous read's
-    oldest message that holds a conversation ID."""
-    session = reads.open_session()
-    seen = {session}
+    The memory alone says so, however the message's turn ended. One message
+    is answered at a time, and its reply is recorded before any other
+    message is; so after one that failed, that was stopped or that was cut
+    off with the server there is another message of the user's, or none.
+
+    Next is by the number the memory gave each as it recorded it, and never by
+    its time, since the clock may be set back or forward between the two.
+    The messages are read newest first by their times all the same, the one
+    order there is to read them in, until each of ids and the message next
+    after it are found: soon, but where nothing was recorded after one, which
+    takes the whole conversation to know."""
+    numbers: dict[str, int] = {}
+    replies: dict[int, bool] = {}
+    for message in _newest_first(reads):
+        if len(numbers) == len(ids) and \
+                all(number + 1 in replies for number in numbers.values()):
+            break
+        replies[message.number] = message.sender == "agent" and \
+            message.job is None
+        if message.conversation_id in ids:
+            numbers[message.conversation_id] = message.number
+    return frozenset(id for id, number in numbers.items()
+                     if replies.get(number + 1, False))
+
+
+def _wrapped(reads: Reads) -> Iterator[Message]:
+    """Yield the newest message of each wrapped-up session, newest first:
+    of each session but the open one."""
+    seen = {reads.open_session()}
+    for message in _newest_first(reads):
+        if message.session not in seen:
+            seen.add(message.session)
+            yield message
+
+
+def _newest_first(reads: Reads) -> Iterator[Message]:
+    """Yield the messages of every session, newest first, as they are asked
+    for.
+
+    They are read READ_LIMIT at a time, each read older than the previous
+    read's oldest message that holds a conversation ID, so those after that
+    one, which hold none, are yielded again."""
     read = reads.read_messages(READ_LIMIT)
     while True:
-        for message in read:
-            if message.session not in seen:
-                seen.add(message.session)
-                yield message
+        yield from read
         if len(read) < READ_LIMIT:
             return
         named = next((message for message in reversed(read)

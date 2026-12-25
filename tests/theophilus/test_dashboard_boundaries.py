@@ -1,12 +1,13 @@
 """What each part of the dashboard may know of the others, read from the
 source as test_boundaries.py reads the rest: the registry and plain text
 know no other module, the blocks know plain text alone, a definition knows
-those two, the file knows the interface it is reached by and the writer of a
-whole file, and the join knows the three interfaces it joins and none of
-what is behind them. And what may know of the work queue: the tools that
-change it, the panel that shows it, the log that records it and the root
-that wires them, so that nothing that decides a permission reads an item;
-and what tells whose a call is knows no other module either."""
+those two, what a message quotes knows the blocks alone, the file knows the
+interface it is reached by and the writer of a whole file, and the join
+knows the three interfaces it joins and none of what is behind them. And
+what may know of the work queue: the tools that change it, the panel that
+shows it, the log that records it and the root that wires them, so that
+nothing that decides a permission reads an item; and what tells whose a call
+is knows no other module either."""
 
 import pytest
 
@@ -16,6 +17,7 @@ BLOCKS = "theophilus.panel_blocks"
 PLAIN_TEXT = "theophilus.plain_text"
 CALLERS = "theophilus.callers"
 DEFINITIONS = "theophilus.panel_definitions"
+QUOTES = "theophilus.quotes"
 REGISTRY = "theophilus.tool_registry"
 QUEUE = "theophilus.work_queue"
 TOOLS = "theophilus.queue_tools"
@@ -27,14 +29,15 @@ MAY_KNOW = {
     CALLERS: set(),
     BLOCKS: {PLAIN_TEXT},
     DEFINITIONS: {BLOCKS, PLAIN_TEXT},
+    QUOTES: {BLOCKS},
     "theophilus.dashboard_file": {"theophilus.dashboard",
                                   "theophilus.whole_file"},
     "theophilus.tool_sources": {REGISTRY, "theophilus.claude_code_tools"},
     "theophilus.own_data": {
-        BLOCKS, PLAIN_TEXT, REGISTRY, "theophilus.outputs",
-        "theophilus.ports.conversation", "theophilus.ports.files",
-        "theophilus.ports.memory", "theophilus.ports.provider",
-        "theophilus.ports.secret_store", QUEUE},
+        BLOCKS, PLAIN_TEXT, REGISTRY, "theophilus.file_types",
+        "theophilus.outputs", "theophilus.ports.conversation",
+        "theophilus.ports.files", "theophilus.ports.memory",
+        "theophilus.ports.provider", "theophilus.ports.secret_store", QUEUE},
     QUEUE: {BLOCKS, PLAIN_TEXT, "theophilus.file_types",
             "theophilus.ports.files", "theophilus.whole_file"},
     TOOLS: {PLAIN_TEXT, QUEUE, "theophilus.outputs",

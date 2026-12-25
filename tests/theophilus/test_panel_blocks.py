@@ -14,9 +14,11 @@ from theophilus.panel_blocks import (
     TONES,
     Fitted,
     fitted,
+    is_media_type,
     is_number,
     is_path,
     is_share,
+    is_size,
     is_time,
 )
 from theophilus.plain_text import LINE_LENGTH
@@ -29,18 +31,22 @@ TEXT = {"kind": "text", "text": "No unread mail needs an answer."}
 LIST = {"kind": "list", "items": [
     {"title": "Ferry to Naxos", "note": "Pier 7", "detail": "Seat 12",
      "time": AT, "until": "2026-12-23T13:00:00+08:00",
-     "picture": "trips/naxos/pier 7.jpg"},
+     "file": "trips/naxos/pier 7.jpg", "media_type": "image/jpeg",
+     "bytes": 48213, "picture": "trips/naxos/pier 7.jpg"},
     {"title": "Museum day", "time": "2026-12-24"}]}
 QUESTIONS = {"kind": "questions", "items": [
-    {"number": 2, "asks": "review", "question": "Is this map ready?",
+    {"number": 2, "revision": 1, "asks": "review",
+     "question": "Is this map ready?",
      "suggestion": "Yes, print it", "why": "All four stops are on it.",
      "file": "trips/map.png", "file_name": "map.png",
-     "picture": "trips/map.png",
-     "changed": "2026-12-23T01:12:44.123456789+00:00", "time": AT},
-    {"number": 3, "asks": "answer", "question": "Which night?", "time": AT},
-    {"number": 14, "asks": "comment", "question": "What is missing?",
-     "file": "packing list.md", "time": AT},
-    {"number": 15, "asks": "review", "question": "And this?",
+     "media_type": "image/png", "bytes": 0, "picture": "trips/map.png",
+     "changed": "2026-12-23T01:12:44.123456789+00:00", "time": AT,
+     "answered": True},
+    {"number": 3, "revision": 7, "asks": "answer",
+     "question": "Which night?", "time": AT},
+    {"number": 14, "revision": 1, "asks": "comment",
+     "question": "What is missing?", "file": "packing list.md", "time": AT},
+    {"number": 15, "revision": 1, "asks": "review", "question": "And this?",
      "file_name": "a name whose path no block takes.png", "time": AT}]}
 PAIRS = {"kind": "pairs", "pairs": [{"name": "Tools", "value": "4"},
                                     {"name": "Next update", "time": AT}]}
@@ -57,9 +63,11 @@ def items(*given):
 def test_there_are_six_kinds_of_block():
     assert ALL == {
         "text": {"text"},
-        "list": {"title", "note", "detail", "time", "until", "picture"},
-        "questions": {"number", "asks", "question", "suggestion", "why",
-                      "file", "file_name", "picture", "changed", "time"},
+        "list": {"title", "note", "detail", "time", "until", "file",
+                 "media_type", "bytes", "picture"},
+        "questions": {"number", "revision", "asks", "question", "suggestion",
+                      "why", "file", "file_name", "media_type", "bytes",
+                      "picture", "changed", "time", "answered"},
         "pairs": {"name", "value", "time"},
         "meter": {"label", "share", "resets_at"},
         "status": {"tone", "text", "note", "time"}}
@@ -98,7 +106,10 @@ def test_a_block_of_another_shape_is_dropped_and_the_others_kept(block):
     {"title": "Ferry", "time": "at nine"}, {"title": "Ferry", "until": 3},
     {"title": "Ferry", "note": "Pier\n7"},
     {"title": "Ferry", "link": "https://example.com"},
-    {"title": "Ferry", "picture": "https://example.com/pier.png"}])
+    {"title": "Ferry", "picture": "https://example.com/pier.png"},
+    {"title": "Ferry", "file": "https://example.com/pier.png"},
+    {"title": "Ferry", "media_type": "a picture"},
+    {"title": "Ferry", "bytes": -1}])
 def test_an_item_that_does_not_fit_is_dropped_whole_and_the_others_kept(
         item):
     kept = {"title": "Museum day"}
@@ -107,6 +118,9 @@ def test_an_item_that_does_not_fit_is_dropped_whole_and_the_others_kept(
 
 @pytest.mark.parametrize("changed", [
     {"number": None}, {"number": 0}, {"number": "2"}, {"number": True},
+    {"revision": None}, {"revision": 0}, {"revision": "1"},
+    {"revision": True}, {"media_type": "text"}, {"bytes": "4 KB"},
+    {"answered": False}, {"answered": 1}, {"answered": AT},
     {"asks": None}, {"asks": "To review"}, {"asks": ["review"]},
     {"question": None}, {"question": "Which\nnight?"}, {"question": ""},
     {"suggestion": "x" * 201}, {"why": "two\nlines"}, {"why": 3},
@@ -125,8 +139,9 @@ def test_a_question_that_does_not_fit_is_dropped_whole_and_the_others_kept(
         Fitted(({"kind": "questions", "items": others},), 1)
 
 
-@pytest.mark.parametrize("without", ["suggestion", "why", "file",
-                                     "file_name", "picture", "changed"])
+@pytest.mark.parametrize("without", [
+    "suggestion", "why", "file", "file_name", "media_type", "bytes",
+    "picture", "changed", "answered"])
 def test_a_question_may_be_without_each_field_it_does_not_need(without):
     # And with it null is as without it.
     whole = QUESTIONS["items"][0]
@@ -244,6 +259,26 @@ def test_a_share_is_a_number_from_0_to_1(share, fits):
     (True, False), ("1", False), (None, False)])
 def test_a_number_is_a_whole_number_from_1(number, fits):
     assert is_number(number) is fits
+
+
+@pytest.mark.parametrize("size, fits", [
+    (0, True), (1, True), (20 * 1024 * 1024, True), (-1, False),
+    (1.0, False), (True, False), (False, False), ("1", False),
+    (None, False)])
+def test_a_size_is_a_whole_number_from_0(size, fits):
+    assert is_size(size) is fits
+
+
+@pytest.mark.parametrize("given, fits", [
+    ("text/markdown", True), ("application/pdf", True), ("image/webp", True),
+    ("application/vnd.ms-excel", True), ("image/svg+xml", True),
+    ("text", False), ("text/", False), ("/plain", False),
+    ("text/plain; charset=utf-8", False), ("Text/Plain", False),
+    ("text/plain ", False), ("text/pl\nain", False), ("a/b/c", False),
+    ("text/" + "x" * LINE_LENGTH, False), ("", False), (None, False),
+    (["text/plain"], False)], ids=lambda given: ascii(given)[:32])
+def test_a_media_type_is_a_type_and_a_subtype_alone(given, fits):
+    assert is_media_type(given) is fits
 
 
 @pytest.mark.parametrize("path, fits", [

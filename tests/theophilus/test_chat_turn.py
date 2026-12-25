@@ -1,6 +1,6 @@
 """The Chat turn, against the fakes of the Memory and Provider ports: the
 order of its calls, the session it chooses, names first, the clock, the
-conversation ID, the stream, and each failure."""
+conversation ID, what a message quotes, the stream, and each failure."""
 
 from datetime import datetime, timedelta, timezone
 from functools import partial
@@ -9,6 +9,7 @@ import pytest
 
 from fakes import FakeMemory, FakeProvider
 from theophilus.ports.memory import (
+    AttachmentRefused,
     ContextPart,
     ConversationIdTaken,
     MemoryUnavailable,
@@ -190,6 +191,132 @@ def test_what_opens_a_conversation_goes_with_each_message_and_no_record(
     # the session, nor of what is recorded.
     assert {each.context for each in answered} == {JOINED}
     assert not any("item 1" in message.text for message in memory.messages)
+
+
+# What the message quotes.
+
+
+class Heard:
+    """What hears a message's quotes, and what is told as a conversation
+    begins, each logged as it is asked."""
+
+    def __init__(self, log=None):
+        self.log = [] if log is None else log
+        self.given = []
+
+    def hear(self, quotes, message, at):
+        self.log.append("hear")
+        self.given.append((quotes, message, at))
+        return f"Quoted: {len(quotes)}." if quotes else ""
+
+    def opening(self):
+        self.log.append("opening")
+        return "Open: item 1."
+
+
+def test_what_is_quoted_is_heard_after_the_record_and_before_the_opening(
+        memory):
+    log, provider = [], FakeProvider([REPLY])
+    heard = Heard(log)
+    # Whatever a quote is, it is passed on as it came.
+    quotes = (object(), "another")
+    turn(Logged(memory, "memory", log), Logged(provider, "provider", log))(
+        "Tuesday.", "m-1", quotes=quotes, hear=heard.hear,
+        opening=heard.opening,
+        recorded=lambda message: log.append("recorded"))
+    assert [each for each in log if each in (
+        "memory.record_message", "recorded", "hear", "opening",
+        "provider.submit")] == [
+        "memory.record_message", "recorded", "hear", "opening",
+        "provider.submit", "memory.record_message", "recorded"]
+    assert heard.given == [(quotes, "m-1", AT)]
+    [submitted] = provider.submissions
+    assert (submitted.text, submitted.quoting, submitted.opening) == (
+        "Tuesday.", "Quoted: 2.", "Open: item 1.")
+    # It is no part of the context, nor of what is recorded.
+    assert submitted.context == JOINED
+    assert [message.text for message in memory.messages] == ["Tuesday.",
+                                                             REPLY.text]
+
+
+def test_a_message_that_quotes_nothing_is_submitted_as_it_always_was(memory):
+    provider = FakeProvider([REPLY])
+    turn(memory, provider)("Tuesday.", "m-1", hear=Heard().hear)
+    assert provider.submissions == [Submission("new-1", JOINED, "Tuesday.")]
+
+
+def test_a_message_refused_or_answered_already_is_not_heard(memory):
+    heard = Heard()
+    answer = partial(turn(memory, FakeProvider([REPLY])), quotes=("one",),
+                     hear=heard.hear)
+    for text, id in ((" ", "m-1"), ("Tuesday.", "")):
+        with pytest.raises(MessageRefused):
+            answer(text, id)
+    with pytest.raises(AttachmentRefused):
+        answer("Tuesday.", "m-1", ("0123456789abcdef",))
+    assert heard.given == []
+    answer("Tuesday.", "m-1")
+    with pytest.raises(AlreadySent):
+        answer("Tuesday.", "m-1")
+    with pytest.raises(ConversationIdTaken):
+        answer("Wednesday.", "m-1")
+    assert len(heard.given) == 1
+
+
+def test_a_message_submitted_again_is_heard_again_at_its_own_time(memory):
+    heard = Heard()
+    answer = partial(turn(memory, FakeProvider([CallFailed("exit code 1"),
+                                                REPLY])),
+                     quotes=("one",), hear=heard.hear)
+    with pytest.raises(CallFailed):
+        answer("Tuesday.", "m-1")
+    # The memory's time of it, which is when it was first recorded.
+    answer("Tuesday.", "m-1")
+    assert heard.given == [(("one",), "m-1", AT)] * 2
+
+
+@pytest.mark.parametrize("fails", [
+    Unavailable("the provider is not signed in"), CallFailed("exit code 1"),
+    KeyboardInterrupt()], ids=["not started", "midway", "stopped"])
+def test_what_was_heard_is_told_of_a_message_that_ends_with_no_reply(memory,
+                                                                     fails):
+    log, heard = [], Heard()
+    heard.log = log
+
+    class Failing(FakeProvider):
+        def submit(self, submission, on_text=None):
+            log.append("submit")
+            raise fails
+    with pytest.raises(type(fails)) as raised:
+        turn(memory, Failing())("Tuesday.", "m-1", quotes=("one",),
+                                hear=heard.hear,
+                                unanswered=lambda: log.append("unanswered"))
+    assert raised.value is fails
+    assert log == ["hear", "submit", "unanswered"]
+
+
+def test_a_reply_that_is_not_recorded_is_none(memory):
+    """One with neither words nor files, and one the memory cannot take."""
+    told = []
+    turn(memory, FakeProvider([Reply("", 21000, 1000000)]))(
+        "Tuesday.", "m-1", unanswered=lambda: told.append("empty"))
+    with pytest.raises(MemoryUnavailable):
+        turn(FailsTheReply(), FakeProvider([REPLY]))(
+            "Tuesday.", "m-1", unanswered=lambda: told.append("not taken"))
+    assert told == ["empty", "not taken"]
+
+
+def test_a_message_with_a_reply_or_never_heard_is_not_told_of(memory):
+    told = []
+    answer = partial(turn(memory, FakeProvider([REPLY])),
+                     unanswered=lambda: told.append(1))
+    answer("Tuesday.", "m-1")
+    for text, id, refused in (("Tuesday.", "m-1", AlreadySent),
+                              ("Friday.", "m-1", ConversationIdTaken),
+                              (" ", "m-2", MessageRefused)):
+        with pytest.raises(refused):
+            answer(text, id)
+    assert told == []
 
 
 def test_an_empty_context_is_submitted_as_the_self_description_alone():
@@ -388,6 +515,56 @@ def test_a_message_sent_again_after_a_failure_is_submitted_again_not_recorded(
     assert [(message.session, message.sender, message.conversation_id)
             for message in memory.messages] == \
         [("new-1", "user", "m-1"), ("new-1", "agent", None)]
+
+
+class Set(Clock):
+    """A clock that is set as it goes: it gives each of minutes after AT, in
+    turn."""
+
+    def __init__(self, *minutes):
+        super().__init__()
+        self.minutes = iter(minutes)
+
+    def __call__(self):
+        super().__call__()
+        return AT + timedelta(minutes=next(self.minutes))
+
+
+@pytest.mark.parametrize("minutes", [
+    # The last three are the failed message, the time it is given as it is
+    # sent again, which the memory does not keep, and its reply's.
+    (0, 1, -10, -9, -8), (0, 60, 1, 2, 3), (0, 60, -10, 70, 5)],
+    ids=["set back", "fast, and put right", "each way"])
+@pytest.mark.parametrize("wrapped", [False, True],
+                         ids=["in one session", "after a wrap-up"])
+def test_a_message_that_failed_is_sent_again_whatever_the_clock_said(
+        memory, minutes, wrapped):
+    provider = FakeProvider([REPLY, CallFailed("exit code 1"), REPLY])
+    answer = turn(memory, provider, clock=Set(*minutes))
+    answer("Good morning.", "m-1")
+    if wrapped:
+        memory.begin_consolidation("new-1")
+    with pytest.raises(CallFailed):
+        answer("Book the train.", "m-2")
+    assert answer("Book the train.", "m-2") == REPLY
+    # In the session it was recorded in, with its reply after it.
+    session = "new-2" if wrapped else "new-1"
+    assert [each.session for each in provider.submissions] == [
+        "new-1", session, session]
+    assert [(message.session, message.conversation_id)
+            for message in memory.messages[2:]] == [(session, "m-2"),
+                                                    (session, None)]
+
+
+@pytest.mark.parametrize("reply", [-10, 60], ids=["set back", "fast"])
+def test_a_message_that_was_answered_is_not_sent_again_whatever_the_clock_said(
+        memory, reply):
+    provider = FakeProvider([REPLY, REPLY, REPLY])
+    answer = turn(memory, provider, clock=Set(0, reply, 1, 2, 3))
+    answer("Good morning.", "m-1")
+    with pytest.raises(AlreadySent):
+        answer("Good morning.", "m-1")
+    assert len(provider.submissions) == 1
 
 
 def test_a_message_answered_after_a_resend_is_not_sent_again(memory):

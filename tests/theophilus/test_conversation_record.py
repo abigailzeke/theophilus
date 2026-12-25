@@ -356,7 +356,8 @@ def newest_and_all(kept, text):
     return [message.text for message in ours[:2]] == \
         [f"Reply to: {text}", text] and \
         sorted(repr(shape(message)) for message in ours) == \
-        sorted(map(repr, kept.palace.read_messages(1000)))
+        sorted(repr(shape(message))
+               for message in kept.palace.read_messages(1000))
 
 
 @each_step

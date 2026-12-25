@@ -3,7 +3,9 @@ tool and a source all made up here, with an ID and a title drawn at random,
 give a panel that is read off the wire whole, with its mark, its lead, its
 size, its rows, where its tool comes from, how many things in it wait for
 the user, and its blocks; and a tool with no definition has the generic
-one. And no part of the dashboard names a panel that ships, and the join
+one. And no part of the dashboard names a panel that ships, nor does what
+reads and hears a message's quotes of their things, nor what passes those
+on, the route of a message and the Chat turn; and the join
 passes on a panel's mark, its lead, its size and its rows and reads none of
 them, so that none is drawn, filled or ordered by a case of its own."""
 
@@ -43,7 +45,9 @@ AT = "2026-12-24T09:30:00+08:00"
 BLOCKS = [
     {"kind": "list", "items": [
         {"title": "Pier 7", "note": "The night ferry", "detail": "Seat 12",
-         "time": AT, "until": "2026-12-24", "picture": "trips/pier 7.png"},
+         "time": AT, "until": "2026-12-24", "file": "trips/pier 7.png",
+         "media_type": "image/png", "bytes": 0,
+         "picture": "trips/pier 7.png"},
         {"title": "Pier 9"}]},
     {"kind": "status", "tone": "waiting", "text": "Boarding",
      "note": "Leaves at", "time": AT},
@@ -51,18 +55,23 @@ BLOCKS = [
     {"kind": "pairs", "pairs": [{"name": "Gate", "value": "4"},
                                 {"name": "Opens", "time": AT}]},
     {"kind": "questions", "items": [
-        {"number": 7, "asks": "review", "question": "Is this the pier?",
-         "suggestion": "Yes", "why": "It is the only one with a light.",
+        {"number": 7, "revision": 3, "asks": "review",
+         "question": "Is this the pier?", "suggestion": "Yes",
+         "why": "It is the only one with a light.",
          "file": "trips/pier 7.png", "file_name": "pier 7.png",
+         "media_type": "image/png", "bytes": 48213,
          "picture": "trips/pier 7.png",
          "changed": "2026-12-24T01:12:44.123456789+00:00",
-         "time": AT}]},
+         "time": AT, "answered": True}]},
     {"kind": "text", "text": "No delay is known of."}]
-TAKEN = {"list": ["title", "note", "detail", "time", "until", "picture"],
+TAKEN = {"list": ["title", "note", "detail", "time", "until", "file",
+                  "media_type", "bytes", "picture"],
          "status": ["tone", "text", "note", "time"],
          "meter": ["label", "share"], "pairs": ["name", "value", "time"],
-         "questions": ["number", "asks", "question", "suggestion", "why",
-                       "file", "file_name", "picture", "changed", "time"],
+         "questions": ["number", "revision", "asks", "question",
+                       "suggestion", "why", "file", "file_name",
+                       "media_type", "bytes", "picture", "changed", "time",
+                       "answered"],
          "text": ["text"]}
 
 
@@ -172,7 +181,7 @@ def named(source, table=None):
 
 
 @pytest.mark.parametrize("module, table", [
-    ("dashboard", None), ("panel_blocks", None),
+    ("dashboard", None), ("panel_blocks", None), ("quotes", None),
     ("panel_definitions", "MARKS")])
 def test_no_part_names_a_panel_that_ships_but_in_the_table_of_marks(module,
                                                                     table):
@@ -182,6 +191,70 @@ def test_no_part_names_a_panel_that_ships_but_in_the_table_of_marks(module,
     for case in ('if definition.id == "memory": pass',
                  'WIDE = {"usage": 2}', 'title = f"{at} Recent files"'):
         assert named(f"{source}\n{case}\n", table) != []
+
+
+# What is given a message's quotes and passes them on, by its module and the
+# function that they come to first: the route of a message, and the Chat
+# turn; each with the words of its code, and of what it calls there, that are
+# a panel's name too, of which none is of a panel: a message's own files, and
+# the memory that keeps it.
+GIVEN_QUOTES = {
+    "adapters.inbound.api_server": ("_send_message", ["files"]),
+    "use_cases.chat_turn": ("chat_turn", ["files", "memory"])}
+# What of a quote says which panel it is of, and whether that one's things
+# have a revision.
+OF_A_QUOTE = ("panel", "revision")
+
+
+def called(source, first):
+    """The source of the function first of a module's source, and of each
+    function and method of the module that it calls, or that one of those
+    does: every one whose name, or whose class's, the code of one holds. So
+    none that is called is left out, whatever holds it, though another of the
+    same name may be taken with it."""
+    tree = ast.parse(source)
+    made = {node.name: [each for each in node.body
+                        if getattr(each, "name", None) == "__init__"]
+            for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            made.setdefault(node.name, []).append(node)
+    found, names = {}, [first]
+    while names:
+        for node in made.pop(names.pop(), []):
+            found[node.lineno] = ast.get_source_segment(source, node)
+            names += [each.id if isinstance(each, ast.Name) else each.attr
+                      for each in ast.walk(node)
+                      if isinstance(each, (ast.Name, ast.Attribute))]
+    return "\n".join(found[line] for line in sorted(found))
+
+
+@pytest.mark.parametrize("module", GIVEN_QUOTES)
+def test_the_route_and_the_chat_turn_pass_quotes_on_and_name_no_panel(module):
+    first, others = GIVEN_QUOTES[module]
+    whole = KNOWN[f"theophilus.{module}"].read_text(encoding="utf-8")
+    source = called(whole, first)
+
+    def held(source):
+        return named(source), passed_on(source, OF_A_QUOTE)[1]
+    assert held(source) == (others, [])
+    # What it calls is among it, however far down.
+    helper = "def first_helper(given):\n    second_helper(given)\n\n" \
+        "def second_helper(given):\n    return given[0].panel\n"
+    calling = re.sub(r"quotes is None(?=:)|(?<=replied = )False",
+                     "first_helper(quotes)", whole, count=1)
+    assert calling != whole
+    assert held(called(f"{calling}\n\n{helper}", first)) == (
+        others, ["given[0].panel"])
+    # A case of one panel's own would be found, by its name, or, where that
+    # is a word of the code's own too, by what it reads of a quote.
+    for case in ('if any(each.panel == "queue" for each in quotes): pass',
+                 'if any(each.panel == "files" for each in quotes): pass',
+                 'if body["quotes"][0]["panel"] in files: pass',
+                 'if quotes == (("memory", 4, 1),): title = "Work queue"',
+                 'first = getattr(quotes[0], "panel")',
+                 "match quotes:\n    case [Quote(revision=1)]: pass"):
+        assert held(f"{source}\n{case}\n") != (others, [])
 
 
 # What the join passes on of a definition.

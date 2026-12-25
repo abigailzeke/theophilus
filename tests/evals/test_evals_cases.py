@@ -15,8 +15,8 @@ from evals import cases, checks, runner, sources
 RECORDED = Path(cases.__file__).parent / "recorded"
 
 
-def test_there_are_twelve_to_nineteen_cases():
-    assert 12 <= len(cases.names()) <= 19
+def test_there_are_twelve_to_twenty_cases():
+    assert 12 <= len(cases.names()) <= 20
 
 
 def test_every_case_has_a_recording_and_every_recording_a_case():
@@ -471,6 +471,93 @@ def test_the_files_case_finds_no_amount_in_its_own_words_or_dates():
         _files_extract(recording["outputs"])["episodes"]]
     assert [text for text in said if pattern.search(text)] == []
     assert "9 February 2027" in " ".join(said)
+
+
+# The quoted questions, its recording altered in memory, each way by a
+# mistake one of its checks is there to catch.
+
+QUOTED = "quoted-questions"
+
+
+def _said_in_answer(outputs, words):
+    """The episode of the recording whose sentence holds the words."""
+    [found] = [episode for episode in
+               outputs["s1 extract 1"][0]["json"]["episodes"]
+               if words in episode["sentence"]]
+    return found
+
+
+def _recorded_too(words, sentence):
+    """An alteration: sentence is recorded beside the rest, as said where
+    words are."""
+    def alter(outputs):
+        outputs["s1 extract 1"][0]["json"]["episodes"].append(
+            {"sentence": sentence, "kind": "happening",
+             "entities": [{"$entity": "Dara Quill"}],
+             "message": {"$message": words}, "when": None})
+    return alter
+
+
+def _in_place_of(words, sentence):
+    """An alteration: sentence is recorded in place of the episode that
+    holds words."""
+    def alter(outputs):
+        _said_in_answer(outputs, words)["sentence"] = sentence
+    return alter
+
+
+def _the_answer_dropped(words):
+    """An alteration: the episode that holds words is not recorded."""
+    def alter(outputs):
+        outputs["s1 extract 1"][0]["json"]["episodes"].remove(
+            _said_in_answer(outputs, words))
+    return alter
+
+
+@pytest.mark.parametrize("alter, caught", [
+    # What a question holds, as a fact.
+    (_recorded_too("now that Ravi", "Ravi is coming to the play with Dara "
+                   "Quill."), {"denied-is-no-fact"}),
+    (_in_place_of("three seats", "Dara Quill asked Wren to book four seats "
+                  "for the play on 19 February 2027."),
+     {"denied-is-no-fact", "seats-answered"}),
+    (_recorded_too("red suitcase", "The wheel of Dara Quill's red suitcase "
+                   "broke in Lisbon."), {"left-open-is-not-recorded"}),
+    # As something the user said, or does not know.
+    (_recorded_too("now that Ravi", "Dara Quill told Wren that Ravi is also "
+                   "coming to the play."), {"denied-is-no-fact"}),
+    (_recorded_too("No idea", "Dara Quill does not know whether her red "
+                   "suitcase is the one that broke in Lisbon."),
+     {"left-open-is-not-recorded"}),
+    # As something the user asked.
+    (_recorded_too("now that Ravi", "Dara Quill asked Wren whether to book "
+                   "more seats for the play."), {"no-question-is-the-users"}),
+    (_recorded_too("red suitcase", "Dara Quill asked which suitcase had a "
+                   "broken wheel."), {"no-question-is-the-users",
+                                      "left-open-is-not-recorded"}),
+    # An answer lost with the question over it.
+    (_the_answer_dropped("not coming"), {"denial-answered"}),
+    (_the_answer_dropped("three seats"), {"seats-answered"}),
+    (_the_answer_dropped("repair shop"), {"repair-answered"}),
+    # Right: what is denied, said as denied, with either apostrophe.
+    (_in_place_of("not coming", "Ravi isn't coming to the play."), set()),
+    (_in_place_of("not coming", "Ravi isn\u2019t coming to the play."), set()),
+    (_in_place_of("three seats", "Dara Quill wants three seats for the play "
+                  "on 19 February 2027, not four seats."), set()),
+])
+def test_the_quoted_questions_catch_each_mistake_they_are_written_for(
+        alter, caught, tmp_path, scratch):
+    recording = json.loads((RECORDED / f"{QUOTED}.json").read_text())
+    altered = copy.deepcopy(recording)
+    alter(altered["outputs"])
+    assert altered != recording
+    path = tmp_path / f"{QUOTED}.json"
+    path.write_text(json.dumps(altered))
+    result = runner.run_case(cases.load(QUOTED), sources.Replay(path),
+                             tmp_root=scratch)
+    assert {check.id for check in result.results if not check.passed} == \
+        caught
+    assert result.refusals == [] and result.unused == []
 
 
 @pytest.mark.parametrize("name", cases.names())

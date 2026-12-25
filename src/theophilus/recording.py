@@ -15,8 +15,9 @@ imports it, so the functions that do the work record nothing themselves.
   Tries     leaves out what a try records that the one before it did too.
   Recorder  the log, the clock, and what ties an entry to its message: the
             use cases' wrappers, Guardrails' decisions and its watcher, the
-            agent's activity in a run, each file the agent presents, and
-            each panel of the dashboard filled.
+            agent's activity in a run, each file the agent presents, each
+            panel of the dashboard filled, and what hears a message's quotes
+            where that failed, or could not be looked through.
   masked    the masking of a shell command.
   subject   what of a tool call is kept.
 
@@ -386,9 +387,13 @@ MEMORY = Table(Memory, "memory", (
         else {}),
     "forget_attachment": Member(
         "info", lambda call: {"removed": call.result} if _ok(call) else {}),
+    # None older than a time given says nothing of whether one is open: it
+    # may be, with a message since.
     "open_session": Member(
         "debug",
-        lambda call: {"open": call.result is not None} if _ok(call) else {},
+        lambda call: {"open": call.result is not None}
+        if _ok(call) and (call.result is not None or
+                          call.arg(0, "older_than") is None) else {},
         session=lambda call: call.result if _ok(call) else None),
     "search_tool": Member("debug"),
     "retrieve": Member(
@@ -663,7 +668,10 @@ def _of_item(call: Call) -> dict[str, Value]:
 # The work queue records its own entries too. Recorded: each change, by the
 # item's number and never a word of it, at warning when the file before it
 # was broken and is set aside, and with the reason when it could not be
-# written; and a read that failed, with the word for why.
+# written; each item newly answered, and each that waits again since the
+# message that answered it has no reply, as an entry of its own, and either
+# that could not be done, as one; and a read that failed, with the word for
+# why.
 WORK_QUEUE = Table(WorkQueue, "work_queue", (QueueRefused, QueueUnread), {
     "unsettled": Member(recorded=lambda call: not _ok(call)),
     "settled": Member(recorded=lambda call: not _ok(call)),
@@ -674,6 +682,16 @@ WORK_QUEUE = Table(WorkQueue, "work_queue", (QueueRefused, QueueUnread), {
         if _ok(call) else _unwritten(call)),
     "change": Member("info", _of_item),
     "settle": Member("info", _of_item),
+    "answer": Member(
+        "info", _unwritten,
+        each=lambda call: [{"item": id} for id in call.result.newly]
+        if _ok(call) else [],
+        recorded=lambda call: not _ok(call) or bool(call.result.newly)),
+    "wait_again": Member(
+        "warning", _unwritten,
+        each=lambda call: [{"item": id} for id in call.result]
+        if _ok(call) else [],
+        recorded=lambda call: not _ok(call) or bool(call.result)),
 }, own=True)
 
 # A notice is logged by its kind alone, at debug: what changed is in the
@@ -1001,14 +1019,16 @@ class Recorder:
         """Return the conversation ID and context numbers of session's last
         reply, as the log keeps them, or None.
 
-        messages are the session's, newest first. The log is read for the
-        turns of the newest RECALL_LOOKS that hold a conversation ID. The
+        messages are the session's, as the conversation is read back. The log
+        is read for the turns of the RECALL_LOOKS recorded last, by their
+        numbers and never by their times, that hold a conversation ID. The
         first with a REPLY_ENTRY of REPLY_PARTS that succeeded, in this
         session, gives the numbers; a failed turn is passed over. A number
         that is not whole reads as None. Raises LogUnavailable when the log
         cannot be read."""
         looked = 0
-        for message in messages:
+        for message in sorted(messages, key=lambda message: message.number,
+                              reverse=True):
             conversation_id = message.conversation_id
             if not _identifier(conversation_id):
                 continue
@@ -1232,6 +1252,28 @@ class Recorder:
                         fields={"panel": panel, "dropped": filled.dropped})
             return filled
         return _mark(recorded_filling)
+
+    # What a message quotes.
+
+    def quotes_failed(self, panel: str, error: BaseException) -> None:
+        """Record that what hears the quotes of a panel failed, as chat_turn
+        · quotes_failed, an error, by the panel's ID, the error's class and
+        where it happened. Never its message, nor a word of what is quoted.
+        """
+        self.record(CHAT_TURN_PART, "quotes_failed", "error",
+                    outcome=_class(error), stamp="context",
+                    fields={"panel": _panel(panel),
+                            "trace": trace_of(error)})
+
+    def answers_unchecked(self, panel: str, error: BaseException) -> None:
+        """Record that a panel could not be looked through for what a message
+        with no reply had answered, as dashboard · answers_unchecked, an
+        error, kept as quotes_failed keeps one. It is no part of a Chat turn's
+        own, since the server looks as it starts too."""
+        self.record("dashboard", "answers_unchecked", "error",
+                    outcome=_class(error), stamp="context",
+                    fields={"panel": _panel(panel),
+                            "trace": trace_of(error)})
 
     # Guardrails.
 

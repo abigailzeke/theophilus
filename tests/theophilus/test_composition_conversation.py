@@ -361,7 +361,7 @@ def test_with_the_memory_down_the_conversation_is_shown_and_no_message_taken(
         real = part.start
         part.start = lambda real=real, part=part: (
             done.append(type(part).__name__), real())
-    theophilus._memory_steps[2:] = [theophilus.worker.start,
+    theophilus._memory_steps[3:] = [theophilus.worker.start,
                                     theophilus.scheduler.start]
     back()
     assert listening.events(1)[0][1]["kind"] == "memory"

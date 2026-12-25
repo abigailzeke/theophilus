@@ -755,9 +755,10 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
                  "Next update", "Recent files", "This session",
                  "23,995", "Next memory update", "resets the context"):
         assert word not in logged, word
-    # What the panels read is the dashboard's own in the log, and a panel
-    # shown is announced as such.
-    assert eventually(lambda: named(theophilus, "dashboard",
+    # What the panels read is the dashboard's own in the log, but for the
+    # files under outputs/, which one part reads for whoever shows them; and
+    # a panel shown is announced as such.
+    assert eventually(lambda: named(theophilus, "theophilus",
                                     "files.outputs"))
     assert eventually(lambda: named(theophilus, "dashboard",
                                     "conversation.open_session"))

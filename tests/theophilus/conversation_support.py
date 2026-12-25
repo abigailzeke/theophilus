@@ -6,6 +6,7 @@ answers it."""
 import json
 import shutil
 import types
+from dataclasses import fields
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -235,6 +236,7 @@ def read_by_the_app(shown, memory):
 
 
 def shape(message):
-    """A message as the Memory port gives one, whatever holds it."""
-    return Message(*(getattr(message, name) for name
-                     in Message.__dataclass_fields__))
+    """A message as the Memory port gives one, whatever holds it, but for its
+    number, which is of the store that holds it."""
+    return Message(**{field.name: getattr(message, field.name)
+                      for field in fields(Message) if field.compare})

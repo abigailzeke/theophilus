@@ -10,10 +10,13 @@ give ten. The kinds of block:
 
   text       a line of text               text
   list       items                        title, and any of note, detail,
-                                          time, until and picture
-  questions  what the agent asks the      number, asks, question, time, and
-             user, each to be answered    any of suggestion, why, file,
-             in the conversation          file_name, picture and changed
+                                          time, until, file, media_type,
+                                          bytes and picture
+  questions  what the agent asks the      number, revision, asks, question,
+             user, each to be answered    time, and any of suggestion, why,
+             in the conversation          file, file_name, media_type,
+                                          bytes, picture, changed and
+                                          answered
   pairs      pairs of a name and a value  name, and either value or time
   meter      a share of something         label, share, and resets_at where
                                           it starts again by itself
@@ -23,7 +26,7 @@ give ten. The kinds of block:
 A block is a JSON object of its kind, under "kind", and its fields; those of
 a list and of a block of questions hold items under "items", and a pairs its
 pairs under "pairs", each an object of its own fields. A field is one of
-seven things:
+ten things:
 
   a line      one line of plain text, as theophilus.plain_text has it
   a time      ISO 8601 with its offset, to the nanosecond at the finest, or
@@ -31,6 +34,9 @@ seven things:
   a share     a number from 0 to 1
   a tone      one of TONES
   a number    a whole number from 1
+  a size      a whole number of bytes, from 0
+  a type      the media type of a file, as text/markdown
+  true        that something is so: what is not is left out, never false
   what for    one of ASKS
   a path      the path of a file under the Workspace's outputs/, without
               that folder's name: a line whose parts, joined by "/", are
@@ -38,14 +44,22 @@ seven things:
               address: the App makes one of it by its own route, so that
               nothing in a panel leads anywhere else
 
-Of a question, number is what tells it from the others, asks what it asks of
-the user, and time when it was asked; suggestion is the answer the agent
-suggests, and why its reason; file is the file it is about, and file_name
-that file's name, to be shown, which stands alone where no block takes the
-file's path; and picture the same file, where that is a picture that can be
-opened, and changed when it was last changed, by which the App tells it from
-one made before it at the same path. It is there to be read: nothing in a
-panel takes an answer.
+Of an item of a list and of a question, file is a file that a press on it
+opens: the one the item stands for, or the one the question is about; with
+media_type, what its bytes were found to be, and bytes, its size, both left
+out where it is gone or cannot be opened, and then nothing is pressed; and
+picture is the same file, where that is a picture that is shown small.
+
+Of a question, number is what tells it from the others, and revision what
+tells it from itself before it was replaced, by which an answer says what it
+was given on; asks is what it asks of the user, and time when it was asked;
+answered is that the user has answered it, so that it waits for the agent;
+suggestion is the answer the agent suggests, and why its reason; file_name
+is the name of the file it is about, to be shown, which stands alone where
+no block takes the file's path; and changed is when its picture was last
+changed, by which the App tells it from one made before it at the same path.
+It is there to be read: nothing in a panel takes an answer, which goes with
+a message that quotes the question (theophilus.quotes).
 
 The first block of a panel is the one a glance at it shows. That is a rule
 of the order in which a source gives its blocks, which fitted keeps, and no
@@ -73,8 +87,9 @@ PAIRS = "pairs"
 METER = "meter"
 STATUS = "status"
 
-# The field of a list's item, and of a question, that is a file's picture.
-PICTURE = "picture"
+# The fields of a list's item, and of a question, that are of a file of the
+# Workspace's, which the App opens or draws.
+OF_A_FILE = frozenset({"file", "media_type", "bytes", "picture"})
 
 # How something stands, as a status says it.
 GOOD = "good"
@@ -97,6 +112,9 @@ MOST_BLOCKS = 6
 _TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?"
                    r"(?:Z|[+-]\d{2}:\d{2})", re.ASCII)
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
+
+# A media type: a type and a subtype, with no parameter.
+_MEDIA_TYPE = re.compile(r"[a-z]+/[a-z0-9][a-z0-9.+-]*", re.ASCII)
 
 
 class NotFilled(Exception):
@@ -159,6 +177,21 @@ def is_number(value: object) -> bool:
     return type(value) is int and value >= 1
 
 
+def is_size(value: object) -> bool:
+    """Whether value is a whole number from 0."""
+    return type(value) is int and value >= 0
+
+
+def is_media_type(value: object) -> bool:
+    """Whether value is a media type, as text/markdown."""
+    return is_line(value) and _MEDIA_TYPE.fullmatch(value) is not None
+
+
+def is_true(value: object) -> bool:
+    """Whether value is true, and nothing that only counts as it."""
+    return value is True
+
+
 def is_asks(value: object) -> bool:
     """Whether value is one of ASKS."""
     return isinstance(value, str) and value in ASKS
@@ -186,14 +219,19 @@ class Kind:
 KINDS: Mapping[str, Kind] = {
     TEXT: Kind({"text": is_line}, frozenset({"text"})),
     LIST: Kind({"title": is_line, "note": is_line, "detail": is_line,
-                "time": is_time, "until": is_time, PICTURE: is_path},
+                "time": is_time, "until": is_time, "file": is_path,
+                "media_type": is_media_type, "bytes": is_size,
+                "picture": is_path},
                frozenset({"title"}), several="items"),
-    QUESTIONS: Kind({"number": is_number, "asks": is_asks,
-                     "question": is_line, "suggestion": is_line,
-                     "why": is_line, "file": is_path, "file_name": is_line,
-                     PICTURE: is_path, "changed": is_time, "time": is_time},
-                    frozenset({"number", "asks", "question", "time"}),
-                    several="items"),
+    QUESTIONS: Kind({"number": is_number, "revision": is_number,
+                     "asks": is_asks, "question": is_line,
+                     "suggestion": is_line, "why": is_line, "file": is_path,
+                     "file_name": is_line, "media_type": is_media_type,
+                     "bytes": is_size, "picture": is_path,
+                     "changed": is_time, "time": is_time,
+                     "answered": is_true},
+                    frozenset({"number", "revision", "asks", "question",
+                               "time"}), several="items"),
     PAIRS: Kind({"name": is_line, "value": is_line, "time": is_time},
                 frozenset({"name"}), frozenset({"value", "time"}),
                 several="pairs"),

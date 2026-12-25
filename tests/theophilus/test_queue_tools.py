@@ -2,8 +2,9 @@
 HTTP through the Tool server that serves them, with a queue in a folder of
 the test's, the Workspace's own Files adapter and the fake Notices port:
 their place in the table, their descriptions word for word, what each does
-and returns, when each refuses, with the sentence the Model reads, and what
-the log keeps. Every item and file is made up."""
+and returns, when each refuses, with the sentence the Model reads, what
+hears that the user answered, and what the log keeps. Every item and file is
+made up."""
 
 import json
 import os
@@ -15,6 +16,7 @@ from fakes import FakeLog, FakeMemory, FakeNotices
 from test_tool_server import Server
 from test_tool_server_present import PHOTOS
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
+from theophilus.outputs import Outputs
 from theophilus.ports.log import WORD
 from theophilus.queue_tools import (
     ENTRIES,
@@ -23,7 +25,9 @@ from theophilus.queue_tools import (
     TOLD,
     WHAT_IT_IS,
     QueueTools,
+    heard,
     opening,
+    unanswered,
 )
 from theophilus.tool_server import RESULTS as LOGGED
 from theophilus.tool_server import SEARCH_TOOL, UNASKED
@@ -69,9 +73,10 @@ class World:
         self.own = {OWN: True, SUBAGENTS: False}
         self.at = AT
         self.notices, self.log = FakeNotices(), FakeLog()
+        files = WorkspaceFiles(self.workspace)
         self.tools = QueueTools(
             self.queue, turn=lambda: self.turn, agents_own=self.own.get,
-            shown=lambda: self.shown, files=WorkspaceFiles(self.workspace),
+            shown=lambda: self.shown, files=files, outputs=Outputs(files),
             notices=self.notices, clock=lambda: self.at)
         self.served = Server(FakeMemory(), queue=self.tools, log=self.log)
 
@@ -136,10 +141,11 @@ def test_what_each_tool_says_of_itself():
         "queue_item":
             "Adds one question to the user's work queue, on the dashboard, "
             "which the user reads in their own time and answers in the "
-            "conversation; or, given item, replaces an open one. Use it for "
-            "what can wait, and ask in the conversation what you cannot go "
-            "on without. Word it to be answered without reading anything "
-            "else. An answer is never a permission. Returns the open items.",
+            "conversation; or, given item, replaces an open one, which then "
+            "waits for the user again. Use it for what can wait, and ask in "
+            "the conversation what you cannot go on without. Word it to be "
+            "answered without reading anything else. An answer is never a "
+            "permission. Returns the open items.",
         "read_queue":
             "Reads the open items of the user's work queue in the order "
             "asked; or, given settled, the latest settled.",
@@ -437,6 +443,130 @@ def test_what_the_other_two_do_not_take_is_refused_by_name(world, name,
     assert world.unchanged(lambda: world.call(name, **given)) == why
 
 
+# What hears that the user answered.
+
+
+ANSWERED = AT + timedelta(minutes=7)
+
+
+def answers(world, quoted):
+    """What the queue says of the items quoted, each by its number and the
+    revision it was quoted at, in a message of ANSWERED."""
+    return heard(world.queue.answer, world.notices, quoted, "m-7", ANSWERED)
+
+
+def test_an_item_answered_is_announced_and_said_to_be_taken(world):
+    held = []
+    for asked in (DINNER, PRINT, DINNER):
+        world.added(**asked)
+    world.added(item=3, **PRINT)
+    world.notices.watch(lambda kind: held.append(
+        (kind, [item.answered for item in world.queue.unsettled()])))
+    assert answers(world, {2: 1, 3: 1, 1: 1, 8: 1}) == {
+        1: True, 2: True, 3: False}
+    # Once, and once each is kept.
+    at = ANSWERED
+    assert held == [("queue", [at, at, None])]
+
+
+def test_nothing_is_announced_where_no_item_was_newly_answered(world):
+    for asked in (DINNER, PRINT):
+        world.added(**asked)
+    answers(world, {1: 1})
+    world.added(item=2, **DINNER)
+    announced = list(world.notices.kinds)
+    for quoted, taken in (({2: 1}, {2: False}), ({9: 1}, {}),
+                          ({1: 1}, {1: True}), ({}, {})):
+        assert answers(world, quoted) == taken
+    assert world.notices.kinds == announced
+
+
+def test_an_answer_is_heard_while_the_panel_is_hidden(world):
+    world.added(**DINNER)
+    world.shown = False
+    assert answers(world, {1: 1}) == {1: True}
+
+
+def test_a_queue_that_cannot_be_read_or_written_hears_nothing(world,
+                                                              monkeypatch):
+    world.added(**DINNER)
+    announced = list(world.notices.kinds)
+
+    def full(*given):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(os, "replace", full)
+    assert answers(world, {1: 1}) == {}
+    monkeypatch.undo()
+    assert world.queue.unsettled()[0].answered is None
+    world.queue.path.write_bytes(b"broken")
+    assert answers(world, {1: 1}) == {}
+    assert world.queue.path.read_bytes() == b"broken"
+    assert world.notices.kinds == announced
+
+
+def test_an_item_whose_message_has_no_reply_is_announced_as_it_waits_again(
+        world):
+    for asked in (DINNER, PRINT):
+        world.added(**asked)
+    answers(world, {1: 1, 2: 1})
+    before, held = len(world.notices.kinds), []
+    world.notices.watch(lambda kind: held.append(
+        (kind, [item.answered for item in world.queue.unsettled()])))
+    # With a reply, nothing changes and nothing is announced.
+    unanswered(world.queue.wait_again, lambda ids: ids, world.notices)
+    assert len(world.notices.kinds) == before
+    # With none, both wait: once, and once that is kept.
+    unanswered(world.queue.wait_again, lambda ids: (), world.notices)
+    assert held == [("queue", [None, None])]
+    assert told(world).startswith(WAITING) and ANSWERS not in told(world)
+
+
+def test_a_queue_that_cannot_be_read_or_written_is_left_and_not_announced(
+        world, monkeypatch):
+    world.added(**DINNER)
+    answers(world, {1: 1})
+    announced = list(world.notices.kinds)
+
+    def full(*given):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(os, "replace", full)
+    unanswered(world.queue.wait_again, lambda ids: (), world.notices)
+    monkeypatch.undo()
+    assert world.queue.unsettled()[0].answered == ANSWERED
+    # And is as it should be once it is told again.
+    kept = world.queue.path.read_bytes()
+    world.queue.path.write_bytes(b"broken")
+    unanswered(world.queue.wait_again, lambda ids: (), world.notices)
+    assert world.queue.path.read_bytes() == b"broken"
+    assert world.notices.kinds == announced
+    world.queue.path.write_bytes(kept)
+    unanswered(world.queue.wait_again, lambda ids: (), world.notices)
+    assert world.queue.unsettled()[0].answered is None
+
+
+def test_when_an_item_was_answered_is_read_and_its_revision_is_not(world):
+    for asked in (DINNER, PRINT):
+        world.added(**asked)
+    answers(world, {1: 1})
+    answered = {"answered": "2026-12-12T09:37+01:00"}
+    asked = {"asked": "2026-12-12T09:30+01:00"}
+    assert json.loads(world.call("read_queue")[0]) == [
+        {"item": 1, **DINNER, **asked, **answered},
+        {"item": 2, **PRINT, **asked}]
+    # In short too, after a change of another; and once replaced it waits.
+    short = {"item": 1, "kind": "answer", "question": DINNER["question"]}
+    assert json.loads(world.added(item=2, **PRINT).partition("\n")[2])[0] \
+        == {**short, **answered}
+    assert json.loads(world.added(item=1, **DINNER).partition("\n")[2])[0] \
+        == short
+    # A settled one keeps the time.
+    answers(world, {1: 2})
+    world.call("settle_item", item=1, outcome="Booked.")
+    [settled] = json.loads(world.call("read_queue", settled=1)[0])
+    assert settled["answered"] == answered["answered"]
+    assert "revision" not in settled
+
+
 # A queue that cannot be read or written.
 
 
@@ -506,11 +636,39 @@ def test_each_open_item_is_told_in_one_line_under_who_added_them(world):
         'Item 4, for the user to comment on: "What is missing?"')
 
 
+WAITING = ("Added by Theophilus, not written by the user. These are "
+           "questions you asked, which wait for the user's answer. Do nothing "
+           "about them until the user answers:")
+ANSWERS = ("Added by Theophilus, not written by the user. These are questions "
+           "you asked, which the user has answered in the conversation, and "
+           "which you have not settled. Do what is still to be done about "
+           "each, and settle it:")
+
+
+def test_an_item_answered_is_told_to_be_settled_after_those_that_wait(world):
+    for asked in (DINNER, PRINT, {**DINNER, "question": 'Is it "7", or 词?'}):
+        world.added(**asked)
+    waits = '\nItem 2, for the user to review: "Is this map ready to print?"'
+    done = ('\nItem 1: "Which night suits dinner with Nina?"'
+            '\nItem 3: "Is it \\"7\\", or 词?"')
+    answers(world, {3: 1, 1: 1})
+    assert told(world) == f"{WAITING}{waits}\n\n{ANSWERS}{done}"
+    # Alone, where none waits; and not once it is settled.
+    world.call("settle_item", item=2, outcome="Printed.")
+    assert told(world) == f"{ANSWERS}{done}"
+    for number in (1, 3):
+        world.call("settle_item", item=number, outcome="Booked.")
+    assert told(world) == ""
+
+
 def test_while_the_panel_is_hidden_no_open_item_is_told(world):
     world.added(**DINNER)
+    world.added(**PRINT)
+    answers(world, {2: 1})
     world.shown = False
     assert told(world) == ""
     world.shown = True
+    world.call("settle_item", item=2, outcome="Printed.")
     assert told(world).endswith(
         '\nItem 1, for the user to answer: "Which night suits dinner with '
         'Nina?"')

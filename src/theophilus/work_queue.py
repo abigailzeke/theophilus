@@ -2,7 +2,7 @@
 comment on, in a pile the user takes from when it suits, and the file it is
 kept in.
 
-An item has seven fields and two times. The fields:
+An item has nine fields and three times. The fields:
 
   id              its number, one more than the highest there is
   kind            one of KINDS: a question to answer, or a file to review
@@ -13,19 +13,41 @@ An item has seven fields and two times. The fields:
   file            the file it is about, by its path under OUTPUTS, or None
                   for a question about none
   outcome         what came of it, in one line, once it is settled
+  revision        1 as it is added, and one more each time the agent
+                  replaces it, whatever changed: the server's own
+  answered_by     the conversation ID of the message that answered it, or
+                  None while none has: the server's own too
 
-The times are asked and settled, the second None until it happens. An item
-with no settled time is unsettled, and at most MOST_OPEN are. The user
-answers in the conversation, and no item holds the answer. An answer is
-never a permission: nothing that decides a permission reads the queue.
+The times are asked, answered and settled, the last two None until they
+happen. An item with no settled time is unsettled, answered or not, and at
+most MOST_OPEN are. The user answers in the conversation, by a message, and
+the queue keeps when an item was first answered and by which message, and
+never the answer. An answer names the revision it was given on, and is taken
+only for the item as that one has it, so that the answer to a question the
+agent has replaced meanwhile is none to the new one. To replace an item
+clears its answer, since it asks again. An answer is never a permission:
+nothing that decides a permission reads the queue.
+
+An answer takes effect with its message, as a change does with its
+transaction: it stands while that message is being answered, and once that
+message has a reply. An item whose message has ended with none waits again,
+at the revision it had, as if it had not been answered. Whether a message
+has a reply is the memory's to say, and is not kept here: whoever calls
+wait_again brings what says it, as a message ends with none; as the server
+starts, before anything reads the queue, for one that a crash cut off; and
+as each message is heard, before it answers anything, for one that ended
+while the queue or the memory could not be used.
 
 The file is FILE_NAME in the directory it is given, the Settings file's.
-It is JSON, {"version": 1, "items": [...]}, each item an object of its
-fields and its times, in the order they were asked. What it holds may
-repeat what the user said, and is not encrypted: it is readable by its
-owner only, as the settings are. It is written whole and atomically
-(theophilus.whole_file), so a reader never finds half of one, and holds
-every unsettled item and the SETTLED_KEPT settled last.
+It is JSON, {"version": 2, "items": [...]}, each item an object of its
+fields and its times, in the order they were asked. One of version 1, whose
+items have no revision and nothing of an answer, is read as one in which
+each is at revision 1 and none has been answered, and is written as
+version 2 by the next change. What it holds may repeat what the user said,
+and is not encrypted: it is readable by its owner only, as the settings are.
+It is written whole and atomically (theophilus.whole_file), so a reader
+never finds half of one, and holds every unsettled item and the SETTLED_KEPT
+settled last.
 
 A file that cannot be read may hold unsettled items, so it is never written
 over, and each read and each change of it raises QueueUnread. One that is
@@ -42,14 +64,14 @@ import itertools
 import json
 import os
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from theophilus.file_types import is_utf8
-from theophilus.panel_blocks import MOST_ITEMS
+from theophilus.panel_blocks import MOST_ITEMS, is_number
 from theophilus.plain_text import is_line
 from theophilus.ports.files import is_output
 from theophilus.whole_file import (
@@ -61,10 +83,13 @@ from theophilus.whole_file import (
     write_whole,
 )
 
-# The file's name, in the directory it is kept in, and the version of its
-# shape that this module reads and writes.
+# The file's name, in the directory it is kept in; the version of its shape
+# that this module writes; and each that it reads, with what an item of that
+# version does not hold, as it is read.
 FILE_NAME = "work_queue.json"
-VERSION = 1
+VERSION = 2
+_NOT_HELD: Mapping[int, Mapping[str, Any]] = {
+    1: {"revision": 1, "answered": None, "answered_by": None}, VERSION: {}}
 
 # The most bytes read of it: several times what every item at its longest
 # takes.
@@ -129,7 +154,7 @@ class Asked:
 
 @dataclass(frozen=True)
 class Item:
-    """An item of the queue: its seven fields and its two times, each time
+    """An item of the queue: its nine fields and its three times, each time
     an aware datetime, as the module's docstring says."""
     id: int
     kind: str
@@ -138,7 +163,10 @@ class Item:
     why: str | None
     file: str | None
     outcome: str | None
+    revision: int
+    answered_by: str | None
     asked: datetime
+    answered: datetime | None
     settled: datetime | None
 
 
@@ -152,8 +180,18 @@ class Changed:
     set_aside: str | None = None
 
 
+@dataclass(frozen=True)
+class Answered:
+    """What came of answers: taken, for each of them whose number an
+    unsettled item has, by that number, whether it was taken for the item,
+    or was given on another revision of it; and newly, the numbers of the
+    items that had not been answered before."""
+    taken: Mapping[int, bool]
+    newly: tuple[int, ...]
+
+
 # An item's times, and all of its members.
-TIMES = ("asked", "settled")
+TIMES = ("asked", "answered", "settled")
 _MEMBERS = frozenset(field.name for field in fields(Item))
 
 
@@ -191,8 +229,9 @@ class WorkQueue:
             if len(_not_settled(items)) >= MOST_OPEN:
                 raise QueueRefused(FULL)
             item = Item(id=1 + max((each.id for each in items), default=0),
-                        **asdict(asked), outcome=None,
-                        asked=_to_the_second(at), settled=None)
+                        **asdict(asked), outcome=None, revision=1,
+                        answered_by=None, asked=_to_the_second(at),
+                        answered=None, settled=None)
             _held_to_the_form(item)
             items = [*items, item]
             if broken is None:
@@ -203,13 +242,16 @@ class WorkQueue:
 
     def change(self, id: int, asked: Asked) -> Changed:
         """Put asked in place of what the unsettled item whose number is id
-        asks: its number, its place and the time it was asked stay. Raises
+        asks: its number, its place and the time it was asked stay, its
+        revision is the next, and it has not been answered. Raises
         QueueRefused, NO_ITEM; QueueUnread; and OSError when the file cannot
         be written."""
         with self._lock:
             items = self._read()
-            return self._put(items, replace(
-                _unsettled(items, id), **asdict(asked)))
+            item = _unsettled(items, id)
+            item = replace(_unanswered(item), **asdict(asked),
+                           revision=item.revision + 1)
+            return Changed(item, _not_settled(self._put(items, item)))
 
     def settle(self, id: int, outcome: str, at: datetime) -> Changed:
         """Settle the unsettled item whose number is id, at at, with
@@ -217,16 +259,65 @@ class WorkQueue:
         and OSError when the file cannot be written."""
         with self._lock:
             items = self._read()
-            return self._put(items, replace(
-                _unsettled(items, id), outcome=outcome,
-                settled=_to_the_second(at)))
+            item = replace(_unsettled(items, id), outcome=outcome,
+                           settled=_to_the_second(at))
+            return Changed(item, _not_settled(self._put(items, item)))
 
-    def _put(self, items: Sequence[Item], item: Item) -> Changed:
-        """Write items with item in place of the one of its number."""
-        _held_to_the_form(item)
-        items = [item if each.id == item.id else each for each in items]
+    def answer(self, quoted: Mapping[int, int], message: str,
+               at: datetime) -> Answered:
+        """Take the user's answers, given at at by the message whose
+        conversation ID is message, each to the unsettled item of its number
+        and on the revision that quoted has beside it. One given on another
+        revision than the item now has leaves the item as it is, and an item
+        answered already keeps its first answer's time and message. All are
+        written at once, and nothing is where no item is newly answered.
+        Raises QueueUnread, and OSError when the file cannot be written."""
+        with self._lock:
+            items = self._read()
+            asked = [item for item in _not_settled(items)
+                     if item.id in quoted]
+            taken = {item.id: item.revision == quoted[item.id]
+                     for item in asked}
+            newly = [replace(item, answered_by=message,
+                             answered=_to_the_second(at))
+                     for item in asked
+                     if taken[item.id] and item.answered is None]
+            if newly:
+                self._put(items, *newly)
+        return Answered(taken, tuple(item.id for item in newly))
+
+    def wait_again(self, with_reply: Callable[[Collection[str]],
+                                              Collection[str]]
+                   ) -> tuple[int, ...]:
+        """Have each unsettled item wait again whose answer's message has no
+        reply, and return their numbers. with_reply says which have one, of
+        the conversation IDs it is given, and is asked only where an
+        unsettled item is answered. A message that is still being answered
+        has none yet, so this is called before such a one answers an item.
+        Nothing is written where no item waits again. Raises QueueUnread,
+        OSError when the file cannot be written, and what with_reply does."""
+        with self._lock:
+            items = self._read()
+            answered = [item for item in _not_settled(items)
+                        if item.answered_by is not None]
+            if not answered:
+                return ()
+            replied = with_reply({item.answered_by for item in answered})
+            waiting = [_unanswered(item) for item in answered
+                       if item.answered_by not in replied]
+            if waiting:
+                self._put(items, *waiting)
+        return tuple(item.id for item in waiting)
+
+    def _put(self, items: Sequence[Item], *changed: Item) -> list[Item]:
+        """Write items with each of changed in place of the one of its
+        number, and return them."""
+        for item in changed:
+            _held_to_the_form(item)
+        now = {item.id: item for item in changed}
+        items = [now.get(item.id, item) for item in items]
         self._write(items)
-        return Changed(item, _not_settled(items))
+        return items
 
     def _read(self) -> list[Item]:
         """Return every item the file holds, in the order asked; none when
@@ -245,10 +336,11 @@ class WorkQueue:
         if type(version) is int and version > VERSION:
             raise QueueUnread(NEWER_VERSION)
         try:
-            if type(version) is not int or version != VERSION or \
+            if type(version) is not int or version not in _NOT_HELD or \
                     set(data) != {"version", "items"}:
-                raise ValueError("not an object of this version")
-            items = [_item_of(each) for each in data["items"]]
+                raise ValueError("not an object of a version read")
+            items = [_item_of(each, _NOT_HELD[version])
+                     for each in data["items"]]
             ids = [item.id for item in items]
             if ids != sorted(set(ids)):
                 raise ValueError("the items are not in the order asked")
@@ -302,6 +394,11 @@ def _unsettled(items: Sequence[Item], id: int) -> Item:
     raise QueueRefused(NO_ITEM)
 
 
+def _unanswered(item: Item) -> Item:
+    """item as one that has not been answered."""
+    return replace(item, answered=None, answered_by=None)
+
+
 def _by_settling(items: Sequence[Item]) -> list[Item]:
     """The settled items, in the order they were settled."""
     return sorted((item for item in items if item.settled is not None),
@@ -320,11 +417,14 @@ def _data_of(item: Item) -> dict[str, Any]:
         else at.isoformat() for name in TIMES}}
 
 
-def _item_of(data: Any) -> Item:
-    """The item the file holds as data. Raises ValueError or TypeError for
-    one that is not of the form."""
-    if not isinstance(data, dict) or set(data) != _MEMBERS:
+def _item_of(data: Any, not_held: Mapping[str, Any]) -> Item:
+    """The item the file holds as data, with not_held, what an item of the
+    file's version does not hold. Raises ValueError or TypeError for one that
+    is not of the form."""
+    if not isinstance(data, dict) or \
+            set(data) != _MEMBERS - set(not_held):
         raise ValueError("not an object of an item's members")
+    data = {**data, **not_held}
     item = Item(**{**data, **{
         name: None if data[name] is None
         else datetime.fromisoformat(data[name]) for name in TIMES}})
@@ -337,13 +437,21 @@ def _held_to_the_form(item: Item) -> None:
     written is held to it as what is read is, so that nothing is ever
     written that would not be read again."""
     times = [getattr(item, name) for name in TIMES]
-    if not (type(item.id) is int and item.id >= 1 and
+    if not (is_number(item.id) and is_number(item.revision) and
             item.kind in KINDS and is_line(item.question) and
             all(line is None or is_line(line) for line in
                 (item.recommendation, item.why, item.outcome)) and
             (item.file is None and item.kind not in ABOUT_A_FILE or
              is_output(item.file) and is_utf8(item.file)) and
+            (item.answered_by is None if item.answered is None
+             else _is_id(item.answered_by)) and
             item.asked is not None and
             all(at is None or at.utcoffset() is not None for at in times) and
             (item.outcome is None) == (item.settled is None)):
         raise ValueError("not an item of the form")
+
+
+def _is_id(value: object) -> bool:
+    """Whether value can be a message's conversation ID, as far as the file
+    needs it: a string that is not empty and that the file can hold."""
+    return isinstance(value, str) and value != "" and is_utf8(value)

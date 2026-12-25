@@ -189,6 +189,26 @@ def test_after_a_restart_the_open_session_has_its_last_replys_numbers(
         log.close(10)
 
 
+def test_after_a_restart_the_last_reply_is_the_one_recorded_last(
+        tmp_path, start):
+    path = tmp_path / "log.db"
+    shared, log = Shared(), quiet_log(path)
+    # The clock is an hour fast for the first message, and then put right.
+    right, skew = shared.clock, [timedelta(hours=1)]
+    shared.clock = lambda: right() + skew[0]
+    before = start(shared, log, [FIRST, SECOND])
+    before.send("Book the train to Florence.", "m-1")
+    skew[0] = timedelta(0)
+    before.send("And the hotel.", "m-2")
+    assert before.bar() == (23110, 1000000)
+    before.server.stop()
+    log = restarted(log, path)
+    try:
+        assert start(shared, log).bar() == (23110, 1000000)
+    finally:
+        log.close(10)
+
+
 def test_after_a_restart_a_turn_that_failed_leaves_the_reply_before_it(
         tmp_path, start):
     path = tmp_path / "log.db"

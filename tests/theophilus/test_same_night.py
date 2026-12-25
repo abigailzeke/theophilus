@@ -111,7 +111,6 @@ def run(memory, request_again):
     scheduler = Scheduler(
         partial(wrap_up, memory=memory), memory.request_rollup,
         open_session=memory.open_session,
-        read_messages=memory.read_messages,
         day_start_hour=memory.day_start_hour, turn=threading.Lock(),
         wake=worker.wake, clock=lambda: FRIDAY)
     worker.start()

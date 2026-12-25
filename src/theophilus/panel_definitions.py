@@ -42,7 +42,8 @@ source's to give (theophilus.panel_blocks.Given). The sources:
   provider  a fetch through the provider, which is off until the user
             switches it on: such a panel is never shown by default, and a
             definition that says otherwise is refused. What fills it can
-            be a stranger's words, so it takes no picture of a file
+            be a stranger's words, so it takes no picture of a file, nor a
+            file that a press would open
 
 Only a definition whose source is own takes questions: a tool's server can
 be a stranger's too, and nothing but the agent asks the user for anything.
@@ -70,7 +71,7 @@ from theophilus.panel_blocks import (
     KINDS,
     LIST,
     MOST_ITEMS,
-    PICTURE,
+    OF_A_FILE,
     QUESTIONS,
     is_number,
 )
@@ -222,10 +223,10 @@ def definition_of(data: Any, read_tool: ReadTool) -> Definition:
                                 f"{OWN} takes no {QUESTIONS}, since a "
                                 f"stranger's words can fill its panel, and "
                                 f"only the agent asks the user for anything")
-    if source == PROVIDER and any(PICTURE in taken
-                                  for taken in blocks.values()):
+    of_a_file = OF_A_FILE & frozenset().union(*blocks.values())
+    if source == PROVIDER and of_a_file:
         raise DefinitionRefused(f"{id}: a panel the provider fills takes no "
-                                f"{PICTURE}")
+                                f"{', '.join(sorted(of_a_file))}")
     return Definition(id, data["title"], mark, size, source, shown, blocks,
                       _lead(id, data.get("lead"), blocks),
                       _rows(id, data, blocks), count, tool, asks)

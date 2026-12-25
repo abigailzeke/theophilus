@@ -178,7 +178,6 @@ def scheduler(forget, memory=None, now=LATER):
     log = FakeLog()
     made = Scheduler(lambda session: None, lambda kind: 0,
                      open_session=memory.open_session,
-                     read_messages=memory.read_messages,
                      day_start_hour=memory.day_start_hour,
                      turn=threading.Lock(), clock=lambda: now, log=log,
                      forget=forget)
@@ -211,7 +210,7 @@ def test_a_forgetting_that_fails_is_recorded_and_stops_nothing():
 
 def test_a_scheduler_given_no_forgetting_forgets_nothing():
     made = Scheduler(lambda session: None, lambda kind: 0,
-                     open_session=lambda: None, read_messages=lambda n: (),
+                     open_session=lambda older_than: None,
                      day_start_hour=lambda: 4, turn=threading.Lock())
     assert made.forget() == 0
     made.at_start()

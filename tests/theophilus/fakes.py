@@ -193,12 +193,14 @@ class FakeMemory:
     forget_attachment forgets one not yet attached. read_messages gives
     the messages recorded, newest first by their time and then by the
     order they were recorded, and with before, those older than the
-    message that holds it, each with its attachments, and open_session
-    the newest one's session while it is not wrapped up. retrieve refuses what the memory refuses, as far as
+    message that holds it, each with its attachments and its number in that
+    order of recording, and open_session the session of the one recorded
+    last while it is not wrapped up, and, given older_than, where that one
+    is from before it. retrieve refuses what the memory refuses, as far as
     the rows arranged let it tell, and gives those rows to every other
-    search. begin_consolidation closes a session that holds a message and
-    queues one task, of the kind "extract", whose prompt holds the
-    session's messages; taken before the parties are named, it fails.
+    search. begin_consolidation closes a session that holds a
+    message and queues one task, of the kind "extract", whose prompt holds
+    the session's messages; taken before the parties are named, it fails.
     request_rollup gives rollup_tasks, as the number of tasks it queued,
     and queues none. day_start_hour gives day_start, 4 unless a test sets
     it. A wrap-up's consolidation begins at the time clock gives, a fixed
@@ -328,7 +330,8 @@ class FakeMemory:
                     raise ConversationIdTaken(
                         "a message holds this conversation ID, with another "
                         "sender, text, job or attachments")
-                return Recorded(self._held(held), created=False)
+                return Recorded(self._held(held), created=False,
+                                last=held is self.messages[-1])
         if message.session in self._closed_sessions:
             raise SessionClosed("a session whose consolidation has begun "
                                 "takes no more messages")
@@ -341,6 +344,7 @@ class FakeMemory:
                     "of its sender's direction")
         for id in named:
             self._attached[id] = len(self.messages)
+        message = replace(message, number=len(self.messages) + 1)
         self.messages.append(message)
         return Recorded(self._held(message), created=True)
 
@@ -407,12 +411,16 @@ class FakeMemory:
             newest = [at for at in newest if (kept[at].time, at) < mark]
         return tuple(kept[at] for at in newest[:limit])
 
-    def open_session(self) -> str | None:
+    def open_session(self, older_than: datetime | None = None) -> str | None:
         self._check_open()
-        newest = self.read_messages(limit=1)
-        if not newest or newest[0].session in self._closed_sessions:
+        if not self.messages:
             return None
-        return newest[0].session
+        last = self._held(self.messages[-1])
+        if last.session in self._closed_sessions:
+            return None
+        if older_than is not None and last.time >= older_than:
+            return None
+        return last.session
 
     def search_tool(self) -> SearchTool:
         self._check_open()
@@ -914,7 +922,8 @@ def _check_job(job, sender):
 def _kept(message):
     """A message as the memory keeps it: its time to the millisecond."""
     return Message(message.session, _kept_time(message.time), message.sender,
-                   message.text, message.conversation_id, message.job)
+                   message.text, message.conversation_id, message.job,
+                   number=message.number)
 
 
 def _words(text):

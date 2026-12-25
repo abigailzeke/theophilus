@@ -30,6 +30,7 @@ from theophilus.ports.provider import (
     TimedOut,
     Unavailable,
 )
+from theophilus.quotes import WHAT_THEY_ARE, Quote, Quotes, Row
 from theophilus.recording import Recorder
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.naming import naming
@@ -577,6 +578,122 @@ def test_a_body_not_of_the_shape_asked_for_is_400(world, path, body):
     status, _, data = world.request(method, path, body)
     assert (status, data["error"]) == (400, "bad_request")
     assert world.memory.messages == [] and world.saved.names == LARK_AND_ANA
+
+
+# What a message quotes.
+
+SENT = {"id": "m-1", "text": "> Which night?\nTuesday."}
+# Of a panel whose things have a revision, and of one whose things have
+# none.
+ASKED = {"panel": "asked", "number": 4, "revision": 1}
+SHELVED = {"panel": "shelf", "number": 12}
+
+
+@pytest.fixture
+def quoting():
+    """A server whose table has a row for each of the two panels, and in
+    heard what each is told."""
+    heard = []
+
+    def hears(panel):
+        return lambda quoted, message, at: heard.append((panel, quoted)) or {
+            number: True for number in quoted}
+
+    quotes = Quotes({"asked": Row(hears("asked"), True),
+                     "shelf": Row(hears("shelf"), False)},
+                    {"asked": "Asked", "shelf": "Shelf"})
+    made = World([REPLY, REPLY], read_quotes=quotes.read)
+    made.server.chat = partial(made.chat, hear=quotes.hear)
+    made.heard = heard
+    yield made
+    made.server.stop()
+
+
+@pytest.mark.parametrize("quotes", [
+    [], None, {}, "asked", ASKED, [None], ["asked"], [[]], [{}],
+    [{"number": 4, "revision": 1}], [{"panel": "asked", "revision": 1}],
+    [{**ASKED, "panel": None}], [{**ASKED, "panel": 4}],
+    [{**ASKED, "text": "Which night?"}], [ASKED, ASKED],
+    [ASKED, {**ASKED, "revision": 2}], [SHELVED, SHELVED],
+    [{**SHELVED, "number": number} for number in range(1, 12)],
+    # One missing where the panel's things have one.
+    [{"panel": "asked", "number": 4}], [SHELVED, {"panel": "asked",
+                                                  "number": 4}],
+    # Each number, and each revision that is given, of a panel of any kind.
+    *([{**quote, member: value}]
+      for quote in (ASKED, SHELVED, {**SHELVED, "panel": "nobody"})
+      for member in ("number", "revision")
+      for value in (0, -1, 1.5, "1", True, None))], ids=repr)
+def test_quotes_not_of_the_shape_asked_for_are_400_and_nothing_is_done(
+        quoting, quotes):
+    status, _, data = quoting.request("POST", "/api/messages",
+                                      {**SENT, "quotes": quotes})
+    assert (status, data) == (400, {"error": "bad_request",
+                                    "message": WHAT_THEY_ARE})
+    assert quoting.memory.messages == quoting.heard == []
+    assert quoting.provider.submissions == []
+
+
+@pytest.mark.parametrize("quotes, heard", [
+    ([ASKED], [("asked", {4: 1})]), ([SHELVED], [("shelf", {12: None})]),
+    ([{**SHELVED, "revision": 7}], [("shelf", {12: None})]),
+    ([{"panel": "nobody", "number": 4}], []),
+    ([{**SHELVED, "number": number} for number in range(1, 11)],
+     [("shelf", {number: None for number in range(1, 11)})])],
+    ids=["with a revision", "with none", "with one that is not read",
+         "of a panel nobody hears for", "ten"])
+def test_a_message_that_quotes_is_answered_as_any_other(quoting, quotes,
+                                                        heard):
+    bare = {**SENT, "id": "m-0"}
+    streams = [events(quoting.request("POST", "/api/messages", body)[2])
+               for body in (bare, {**SENT, "quotes": quotes})]
+    # All but the time of each message is the same.
+    said = [[(name, {**data, "time": None}) for name, data in stream]
+            for stream in streams]
+    assert said[0] == said[1]
+    assert [[each for each in stream if each[0] == "recorded"]
+            for stream in streams] == [
+        [RECORDED, REPLY_RECORDED],
+        [recorded_at("user", 2), recorded_at("agent", 3)]]
+    assert streams[1][0] == recorded_at("user", 2)
+    assert quoting.heard == heard
+    # The text is the record, and holds no more than what was sent.
+    assert [message.text for message in quoting.memory.messages
+            if message.sender == "user"] == [SENT["text"]] * 2
+
+
+def test_the_quotes_may_come_with_files_and_the_other_refusals_stand(quoting):
+    for body, kind in (
+            ({**SENT, "files": [FILE_ID]}, "unknown_file"),
+            ({**SENT, "files": []}, "bad_request"),
+            ({**SENT, "text": " \n"}, "message_refused"),
+            ({**SENT, "text": "Good \ud800"}, "invalid_character"),
+            ({**SENT, "x": 1}, "bad_request"), ({"id": "m-1"}, "bad_request")):
+        for quotes in ({}, {"quotes": [ASKED]}):
+            status, _, data = quoting.request("POST", "/api/messages",
+                                              {**body, **quotes})
+            assert (status, data["error"]) == (400, kind)
+    assert quoting.memory.messages == quoting.heard == []
+
+
+def test_a_chat_turn_is_given_quotes_only_for_a_message_that_has_any():
+    calls = []
+
+    def chat(*given, **named):
+        calls.append((given, set(named), named.get("quotes")))
+        return REPLY
+    world = World(chat=chat)
+    try:
+        world.send("Good morning.")
+        assert world.request("POST", "/api/messages", {
+            **SENT, "quotes": [SHELVED]})[0] == 200
+    finally:
+        world.server.stop()
+    # A server given no table holds quotes to their form all the same.
+    assert calls == [
+        (("Good morning.", "m-1"), {"on_text", "recorded"}, None),
+        ((SENT["text"], "m-1"), {"on_text", "recorded", "quotes"},
+         (Quote("shelf", 12),))]
 
 
 @pytest.mark.parametrize("files", [[FILE_ID], [f"{FILE_ID[:-2]}{n:02d}"

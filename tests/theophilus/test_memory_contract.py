@@ -140,6 +140,26 @@ def test_messages_are_read_newest_first_by_the_time_each_was_sent(memory):
     assert memory.read_messages() == (later, again, earlier)
 
 
+def test_a_message_has_its_place_in_the_order_recorded_whatever_its_time(
+        memory):
+    given = [replace(said("s-1", f"Message {number}.",
+                          time=AT + timedelta(minutes=minutes)),
+                     conversation_id=f"m-{number}")
+             for number, minutes in enumerate((0, 9, -9, 9, 3), 1)]
+    made = [memory.record_message(message).message for message in given]
+    assert [message.number for message in made] == [1, 2, 3, 4, 5]
+    assert {message.conversation_id: message.number
+            for message in memory.read_messages()} == {
+        f"m-{number}": number for number in range(1, 6)}
+    # One sent again has the number it had, and takes none.
+    again = memory.record_message(given[1])
+    assert (again.created, again.message.number) == (False, 2)
+    last = memory.record_message(said("s-1", "The last."))
+    assert last.message.number == 6
+    # It is no part of what a message is.
+    assert given[0].number is None and given[0] == made[0]
+
+
 def test_a_time_is_kept_to_the_millisecond_at_its_own_offset(memory):
     sent = AT.replace(microsecond=123456)
     memory.record_message(said("s-1", "Good morning.", time=sent))
@@ -402,6 +422,45 @@ def test_the_open_session_is_the_newest_messages_until_its_wrap_up(memory):
     assert memory.open_session() == "s-3"
     memory.begin_consolidation("s-4")
     assert memory.open_session() == "s-3"
+
+
+def test_the_last_message_and_the_open_session_are_by_the_order_recorded(
+        memory):
+    def record(number, minutes, session):
+        return memory.record_message(replace(
+            said(session, f"Message {number}.",
+                 time=AT + timedelta(minutes=minutes)),
+            conversation_id=f"m-{number}"))
+    given = ((1, 0, "s-1"), (2, 60, "s-1"))
+    assert all(record(*each).last for each in given)
+    memory.begin_consolidation("s-1")
+    # The clock is set back: the last recorded is the oldest by its time.
+    third = (3, -10, "s-2")
+    assert record(*third).last
+    assert memory.read_messages(1)[0].conversation_id == "m-2"
+    assert memory.open_session() == "s-2"
+    # Each sent again says whether anything was recorded after it.
+    assert [record(*each).last for each in (*given, third)] == [
+        False, False, True]
+    memory.begin_consolidation("s-2")
+    assert memory.open_session() is None
+    assert record(*third).last
+
+
+def test_the_open_session_is_older_than_a_time_where_its_last_message_is(
+        memory):
+    after = AT + timedelta(milliseconds=1)
+    assert memory.open_session(older_than=after) is None
+    # The one recorded last says so, though the one before it is newer.
+    memory.record_message(said("s-1", "Good morning.",
+                               time=AT + timedelta(days=10)))
+    assert memory.open_session(older_than=after) is None
+    memory.record_message(said("s-1", "Book the train."))
+    assert memory.open_session(older_than=after) == "s-1"
+    # By the instant, whatever the offset, and never at that instant.
+    assert memory.open_session(older_than=AT.astimezone(timezone.utc)) is None
+    memory.begin_consolidation("s-1")
+    assert memory.open_session(older_than=after) is None
 
 
 def test_a_wrap_up_queues_one_task_that_holds_the_sessions_messages(memory):

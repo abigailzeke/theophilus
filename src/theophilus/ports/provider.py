@@ -72,15 +72,17 @@ class Submission:
     the agent has its tools for it: False for an instruction of
     Theophilus's own that the agent answers in words only, such as its
     first words. attachments are the files the message carries, in their
-    order, none unless given. opening is what the agent is told by
-    Theophilus, and not by the user, when the message begins the provider's
-    conversation for its session, and only then; the empty text for nothing.
-    How the last two reach the agent is the adapter's own."""
+    order, none unless given. The last two are what the agent is told by
+    Theophilus, and not by the user, each the empty text for nothing:
+    quoting of what the message quotes, told with it always; and opening
+    when the message begins the provider's conversation for its session, and
+    only then. How the last three reach the agent is the adapter's own."""
     session: str
     context: str
     text: str
     tools: bool = True
     attachments: tuple[Attached, ...] = ()
+    quoting: str = ""
     opening: str = ""
 
 

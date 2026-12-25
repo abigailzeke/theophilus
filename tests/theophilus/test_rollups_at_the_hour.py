@@ -127,7 +127,7 @@ def monday(tmp_path):
     now[0] = local(2026, 12, 7, 4, 0, 30)
     scheduler = Scheduler(
         partial(wrap_up, memory=memory), memory.request_rollup,
-        open_session=memory.open_session, read_messages=memory.read_messages,
+        open_session=memory.open_session,
         day_start_hour=memory.day_start_hour, turn=threading.Lock(),
         clock=lambda: now[0])
     before = len(tasks(memory))

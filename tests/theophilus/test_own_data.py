@@ -26,7 +26,7 @@ from theophilus.own_data import (
     OwnData,
     tool_given,
 )
-from theophilus.panel_blocks import Fitted, Given, NotFilled, fitted
+from theophilus.panel_blocks import Given, NotFilled, fitted
 from theophilus.panel_definitions import OWN, shipped
 from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.memory import MemoryUnavailable, Parties
@@ -96,7 +96,7 @@ def own(memory, files, queue):
                    context=lambda: made.numbers,
                    next_update=lambda: next_update_at(Reads(memory)),
                    usage=lambda: made.held, newest=outputs.newest,
-                   file_at=outputs.at, is_picture=outputs.is_picture)
+                   file_at=outputs.at, found=outputs.found)
     made.held, made.numbers = None, (None, None)
     return made
 
@@ -106,7 +106,7 @@ def alone(**given):
     return OwnData(**{
         "queue": lambda: (), "update": dict, "context": lambda: (None, None),
         "next_update": lambda: None, "usage": lambda: None,
-        "newest": lambda most: (), "file_at": None, "is_picture": None,
+        "newest": lambda most: (), "file_at": None, "found": None,
         **given})
 
 
@@ -119,6 +119,14 @@ def read(own, panel):
     # A number is given only where the definition asks for one.
     assert definition.count or given.count is None
     return given.blocks
+
+
+def read_fitted(own, panel):
+    """A panel's blocks as the App is given them."""
+    [definition] = [each for each in SHIPPED.panels if each.id == panel]
+    found = fitted(own.read(panel).blocks, definition.blocks)
+    assert found.dropped == 0
+    return found.blocks
 
 
 def test_it_fills_every_panel_that_ships_as_its_own(own):
@@ -147,28 +155,28 @@ def test_each_open_item_is_a_question_in_the_order_asked(own, queue):
                   file="outputs/plan.pdf"))):
         queue.add(asked, AT_FOUR + timedelta(minutes=minutes))
     asked = [
-        {"number": 1, "asks": "answer",
+        {"number": 1, "revision": 1, "asks": "answer",
          "question": "Which night suits dinner with Nina?",
          "suggestion": "Tuesday at 20:00",
          "why": "Wednesday is before the early train.",
-         "time": "2026-12-13T04:00:00+08:00"},
+         "time": "2026-12-13T04:00:00+08:00", "answered": None},
         # Of a file that is not there, as none here is: it is asked all the
         # same, with no picture.
-        {"number": 2, "asks": "review",
+        {"number": 2, "revision": 1, "asks": "review",
          "question": "Is this map ready to print?",
          "suggestion": "Yes, print it", "why": None,
          "file": "florence/oltrarno-map.png",
          "file_name": "oltrarno-map.png",
-         "time": "2026-12-13T04:01:00+08:00"},
-        {"number": 3, "asks": "comment",
+         "time": "2026-12-13T04:01:00+08:00", "answered": None},
+        {"number": 3, "revision": 1, "asks": "comment",
          "question": "What is missing from the packing list?",
          "suggestion": None, "why": None, "file": "packing-list.md",
          "file_name": "packing-list.md",
-         "time": "2026-12-13T04:02:00+08:00"},
-        {"number": 4, "asks": "answer",
+         "time": "2026-12-13T04:02:00+08:00", "answered": None},
+        {"number": 4, "revision": 1, "asks": "answer",
          "question": "Is the last page right?", "suggestion": None,
          "why": None, "file": "plan.pdf", "file_name": "plan.pdf",
-         "time": "2026-12-13T04:03:00+08:00"}]
+         "time": "2026-12-13T04:03:00+08:00", "answered": None}]
     assert own.read("queue").blocks == [{"kind": "questions",
                                          "items": asked}]
     # Each keeps its number as others are settled.
@@ -186,21 +194,41 @@ def test_the_queue_counts_the_items_that_are_not_settled(own, queue):
     assert own.read("queue").count == 2
 
 
+def test_an_answered_item_is_shown_as_answered_and_no_longer_waits(own,
+                                                                   queue):
+    for _ in range(3):
+        queue.add(Asked("answer", "Which night?"), AT_FOUR)
+    queue.change(2, Asked("answer", "Which day?"))
+    queue.answer({2: 2, 1: 1}, "m-1", AT_FOUR + timedelta(hours=1))
+    # In the order asked, those answered among them, and never the time.
+    [block] = read_fitted(own, "queue")
+    assert [(item["number"], item["revision"], item.get("answered"))
+            for item in block["items"]] == [(1, 1, True), (2, 2, True),
+                                            (3, 1, None)]
+    assert "answered" not in block["items"][2]
+    assert own.read("queue").count == 1
+    # With every one answered nothing waits, and each is still shown.
+    queue.answer({3: 1}, "m-1", AT_FOUR)
+    assert not own.read("queue").count
+    assert len(read_fitted(own, "queue")[0]["items"]) == 3
+
+
 def test_a_full_queue_at_its_longest_is_shown_whole(own, queue, files):
     line, path = "x" * 200, f"{'y' * 100}/{'z' * 95}.png"
     files.put(f"outputs/{path}", png(), changed=RESETS)
     for _ in range(10):
         queue.add(Asked("comment", line, line, line, f"outputs/{path}"),
                   AT_FOUR)
-    [block] = own.read("queue").blocks
-    [definition] = [each for each in SHIPPED.panels if each.id == "queue"]
-    assert fitted([block], definition.blocks) == Fitted((block,), 0)
+    queue.answer({1: 1}, "m-1", AT_FOUR)
+    [block] = read_fitted(own, "queue")
     assert [item["number"] for item in block["items"]] == [*range(1, 11)]
     assert block["items"][0] == {
-        "number": 1, "asks": "comment", "question": line, "suggestion": line,
-        "why": line, "file": path, "file_name": f"{'z' * 95}.png",
-        "picture": path, "changed": "2026-12-21T01:00:00.000000000+00:00",
-        "time": "2026-12-13T04:00:00+08:00"}
+        "number": 1, "revision": 1, "asks": "comment", "question": line,
+        "suggestion": line, "why": line, "file": path,
+        "file_name": f"{'z' * 95}.png", "media_type": "image/png",
+        "bytes": len(png()), "picture": path,
+        "changed": "2026-12-21T01:00:00.000000000+00:00",
+        "time": "2026-12-13T04:00:00+08:00", "answered": True}
 
 
 @pytest.mark.parametrize("path, name", [
@@ -216,10 +244,10 @@ def test_a_question_whose_files_path_no_block_takes_has_its_name_alone(
     opened = opened_of(files)
     [block] = own.read("queue").blocks
     assert block["items"] == [
-        {"number": 1, "asks": "review", "question": "Ready?",
+        {"number": 1, "revision": 1, "asks": "review", "question": "Ready?",
          "suggestion": None, "why": None,
          **({"file_name": name} if name else {}),
-         "time": "2026-12-13T04:00:00+08:00"}]
+         "time": "2026-12-13T04:00:00+08:00", "answered": None}]
     assert opened == []
 
 
@@ -240,11 +268,11 @@ def test_a_question_has_its_files_picture_told_by_its_bytes_read_once(
     files.put(path, png(), changed=RESETS)
     for _ in range(3):
         assert picture_asked(own) == "trips/map.png"
-    assert read == {path: 12 + len(png())}
+    assert read == {path: len(png())}
     # The files' panel is told of the same version with nothing read again.
     [block] = own.read("files").blocks
     assert block["items"][0]["picture"] == "trips/map.png"
-    assert read == {path: 12 + len(png())}
+    assert read == {path: len(png())}
     # Another version of it is another file: a text, by its bytes.
     files.put(path, b"# No picture", changed=RESETS + timedelta(minutes=1))
     assert picture_asked(own) is None
@@ -262,14 +290,59 @@ def test_a_picture_made_again_is_told_from_the_one_before_by_when_it_changed(
         files.put(path, data, changed=RESETS + past)
         [block] = own.read("queue").blocks
         asked += block["items"]
-    # Within one second too, and with nothing else of the question changed;
-    # and a file that is no picture has no such time.
+    # Within one second too, and with nothing else of the question changed
+    # but its size; and a file that is no picture has no such time.
     assert [item.pop("changed", None) for item in asked] == [
         "2026-12-21T01:00:00.000000000+00:00",
         "2026-12-21T01:00:00.000000000+00:00",
         "2026-12-21T01:00:00.000001000+00:00", None]
+    assert [(item.pop("media_type"), item.pop("bytes")) for item in asked] \
+        == [("image/png", len(png())), ("image/png", len(png())),
+            ("image/png", len(png(3, 4))), ("text/plain", 12)]
     assert asked[0] == asked[1] == asked[2] == {**asked[3], "picture":
                                                 "trips/map.png"}
+
+
+@pytest.mark.parametrize("name, data, media_type", [
+    ("plan.md", b"# Plan", "text/markdown"), ("days.csv", b"", "text/csv"),
+    ("ticket.pdf", b"%PDF-1.4", "application/pdf"),
+    ("map.png", png(), "image/png"),
+    ("large.png", png_of(1024 * 1024 + 1), "image/png"),
+    # Named for what it is not: its bytes tell.
+    ("notes.png", b"# No picture", "text/plain")])
+def test_a_file_that_a_press_opens_has_its_type_and_its_size(
+        own, queue, files, name, data, media_type):
+    files.put(f"outputs/trips/{name}", data, changed=RESETS)
+    queue.add(Asked("review", "Ready?", file=f"outputs/trips/{name}"),
+              AT_FOUR)
+    [asked], [listed] = [read_fitted(own, panel)[0]["items"]
+                         for panel in ("queue", "files")]
+    for item in (asked, listed):
+        assert (item["file"], item["media_type"], item["bytes"]) == (
+            f"trips/{name}", media_type, len(data))
+
+
+@pytest.mark.parametrize("name, data", [
+    ("archive.zip", b"PK\x03\x04\xff"), ("film.png", png()[:-20]),
+    ("scan.png", png_of(8 * 1024 * 1024 + 1)), ("locked.md", b"# Plan")])
+def test_a_file_that_cannot_be_opened_has_neither_and_is_still_there(
+        own, queue, files, name, data):
+    files.put(f"outputs/trips/{name}", data, changed=RESETS)
+    if name == "locked.md":
+        files.unreadable.add(f"outputs/trips/{name}")
+    queue.add(Asked("review", "Ready?", file=f"outputs/trips/{name}"),
+              AT_FOUR)
+    [asked], [listed] = [read_fitted(own, panel)[0]["items"]
+                         for panel in ("queue", "files")]
+    assert listed == {"title": name, "time": "2026-12-21T01:00:00+00:00",
+                      "file": f"trips/{name}"}
+    assert (asked["file"], asked["file_name"]) == (f"trips/{name}", name)
+    # Gone, its question has it still, and nothing to press.
+    files.remove_output(f"outputs/trips/{name}")
+    [[gone]] = [read_fitted(own, "queue")[0]["items"]]
+    assert gone == asked
+    for item in (asked, listed):
+        assert not {"media_type", "bytes", "picture"} & set(item)
 
 
 @pytest.mark.parametrize("data, shown", [
@@ -493,8 +566,9 @@ def test_the_newest_files_are_listed_by_their_names(own, files):
                   changed=RESETS + timedelta(minutes=at))
     [block] = read(own, "files")
     assert block["kind"] == "list"
-    assert block["items"][0] == {"title": "day-6.md",
-                                 "time": "2026-12-21T01:06:00+00:00"}
+    assert block["items"][0] == {
+        "title": "day-6.md", "time": "2026-12-21T01:06:00+00:00",
+        "file": "week/day-6.md", "media_type": "text/markdown", "bytes": 5}
     assert [item["title"] for item in block["items"]] == [
         f"day-{at}.md" for at in (6, 5, 4, 3, 2)]
 
@@ -508,19 +582,22 @@ def test_a_picture_has_its_path_under_outputs_and_no_other_file_has_one(
         files.put(f"outputs/{path}", data,
                   changed=RESETS + timedelta(minutes=at))
     [block] = read(own, "files")
-    assert block["items"] == [
-        {"title": "map 2.png", "time": "2026-12-21T01:04:00+00:00",
-         "picture": "trips/florence/map 2.png"},
-        {"title": "map.png", "time": "2026-12-21T01:03:00+00:00",
-         "picture": "map.png"},
-        # One cut short, one that is text by its bytes, and a PDF.
-        {"title": "film.png", "time": "2026-12-21T01:02:00+00:00"},
-        {"title": "plan.png", "time": "2026-12-21T01:01:00+00:00"},
-        {"title": "notes.pdf", "time": "2026-12-21T01:00:00+00:00"}]
+    assert [{key: item.get(key) for key in ("title", "time", "file",
+                                            "picture")}
+            for item in block["items"]] == [
+        {"title": title, "time": f"2026-12-21T01:0{at}:00+00:00",
+         "file": file, "picture": picture}
+        for title, at, file, picture in (
+            ("map 2.png", 4, *["trips/florence/map 2.png"] * 2),
+            ("map.png", 3, *["map.png"] * 2),
+            # One cut short, one that is text by its bytes, and a PDF.
+            ("film.png", 2, "film.png", None),
+            ("plan.png", 1, "plan.png", None),
+            ("notes.pdf", 0, "notes.pdf", None))]
 
 
-def test_a_picture_whose_path_no_block_takes_is_listed_without_it(own,
-                                                                  files):
+def test_a_file_whose_path_no_block_takes_is_listed_by_its_name_alone(own,
+                                                                      files):
     # Each is a picture that opens, and the App could write its address.
     for at, path in enumerate((f"{'x' * 197}.png", "two\nlines/map.png",
                                "map.png ", "map\u202egnp.png")):
@@ -530,10 +607,9 @@ def test_a_picture_whose_path_no_block_takes_is_listed_without_it(own,
     opening = files.open_output
     files.open_output = lambda path: opened.append(path) or opening(path)
     [block] = read(own, "files")
-    assert [(item["title"], "picture" in item)
-            for item in block["items"]] == [
-        ("x" * 195 + "….png", False), ("map.png", False),
-        ("map.png", False), ("map gnp.png", False)]
+    assert [(item["title"], set(item)) for item in block["items"]] == [
+        (title, {"title", "time"}) for title in (
+            "x" * 195 + "….png", "map.png", "map.png", "map gnp.png")]
     assert opened == []
 
 
@@ -557,10 +633,9 @@ def test_a_picture_too_large_for_a_list_is_listed_without_it(own, files):
             ("full.png", "full.png"), ("heavy.png", None),
             ("square.png", "square.png"), ("wide.png", None),
             ("high.png", None)]
-    # One too large by its size is not opened to learn what it is, and each
-    # other is opened once, as for any picture.
-    assert opened == [f"outputs/{name}.png"
-                      for name in ("full", "square", "wide", "high")]
+    # Each is opened once, for what it is, whatever its size.
+    assert opened == [f"outputs/{name}.png" for name in (
+        "full", "heavy", "square", "wide", "high")]
 
 
 def test_a_picture_that_cannot_be_opened_now_is_listed_without_it(own,
@@ -568,7 +643,8 @@ def test_a_picture_that_cannot_be_opened_now_is_listed_without_it(own,
     files.put("outputs/map.png", png(), changed=RESETS)
     files.open_output = lambda path: "not_read"
     assert read(own, "files") == [{"kind": "list", "items": [
-        {"title": "map.png", "time": "2026-12-21T01:00:00+00:00"}]}]
+        {"title": "map.png", "time": "2026-12-21T01:00:00+00:00",
+         "file": "map.png"}]}]
 
 
 def test_a_files_name_is_made_one_line(own, files):

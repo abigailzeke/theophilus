@@ -76,7 +76,6 @@ class World:
         self.scheduler = Scheduler(
             partial(wrap_up, memory=self.memory), self.memory.request_rollup,
             open_session=self.fake.open_session,
-            read_messages=self.fake.read_messages,
             day_start_hour=self.fake.day_start_hour, turn=self.turn,
             wake=lambda: self.log.append(("wake",)), clock=clock,
             wait=clock.wait, log=self.lines)
@@ -274,11 +273,11 @@ def test_a_wrap_up_that_fails_at_the_hour_is_tried_after_the_next_wait(
     wrapped = []
     inner = world.scheduler.open_session
 
-    def open_session():
+    def open_session(**given):
         if failing:
             failing.clear()
             raise RuntimeError("the database is locked")
-        return inner()
+        return inner(**given)
 
     def wrap_up(session):
         wrapped.append(clock.now)
@@ -299,11 +298,11 @@ def test_a_log_that_raises_never_ends_the_timer(zone):
     failing = [True]
     inner = world.scheduler.open_session
 
-    def open_session():
+    def open_session(**given):
         if failing:
             failing.clear()
             raise RuntimeError("the database is locked")
-        return inner()
+        return inner(**given)
 
     def request_rollup(kind):
         asked.append(clock.now)
@@ -334,6 +333,48 @@ def test_it_holds_the_turn_as_a_wrap_up_while_it_wraps_up(zone):
     assert not world.scheduler.wrapping_up
     world.scheduler.at_day_start()
     assert seen == [True] and not world.scheduler.wrapping_up
+
+
+# A clock that is set.
+
+
+@pytest.mark.parametrize("at", ["start", "the hour"])
+@pytest.mark.parametrize("closed", [True, False],
+                         ids=["in a session closed since", "in the open one"])
+@pytest.mark.parametrize("ahead", [(19, 22, 0), (10, 5, 0)],
+                         ids=["fast, and put right", "set back"])
+def test_a_message_dated_ahead_holds_off_no_wrap_up_once_another_is_recorded(
+        zone, at, closed, ahead):
+    world = World(Clock(local(2026, 12, 10, 9, 0)))
+    world.said("s-1", local(2026, 12, *ahead))
+    if closed:
+        world.fake.begin_consolidation("s-1")
+    # The clock is set, and the next message is recorded by it.
+    last = "s-2" if closed else "s-1"
+    world.said(last, local(2026, 12, 9, 22, 0))
+    if at == "start":
+        world.scheduler.at_start()
+    else:
+        world.scheduler.at_day_start(local(2026, 12, 10, 4, 0))
+    assert world.done()[:2] == [("begin_consolidation", last), ("wake",)]
+    assert world.fake.open_session() is None
+
+
+def test_a_clock_put_right_brings_the_next_start_of_a_day_nearer(zone):
+    # A month fast as the timer first reads it, and put right in its wait.
+    clock = Clock(local(2027, 1, 10, 3, 0), until=local(2026, 12, 11, 4, 1))
+    world = World(clock)
+    world.said("s-1", local(2026, 12, 9, 22, 0))
+
+    def put_right(seconds):
+        world.scheduler._wait = clock.wait
+        clock.now = local(2026, 12, 10, 3, 58)
+        return False
+
+    world.scheduler._wait = put_right
+    world.scheduler.run()
+    assert world.done() == [("begin_consolidation", "s-1"), ("wake",),
+                            *ROLLUPS]
 
 
 # At start.
@@ -446,7 +487,6 @@ def test_by_default_it_waits_on_its_own_stop(zone):
     scheduler = Scheduler(
         world.scheduler.wrap_up, world.fake.request_rollup,
         open_session=world.fake.open_session,
-        read_messages=world.fake.read_messages,
         day_start_hour=world.fake.day_start_hour, turn=threading.Lock())
     scheduler.start()
     began = clock_time.monotonic()

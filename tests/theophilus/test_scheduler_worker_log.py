@@ -32,7 +32,6 @@ def scheduler(log, clock, memory=None, turn=None):
         recorder.wrap_up(partial(wrap_up, memory=recorder.proxy(
             memory, "wrap_up", "memory")), "scheduler"),
         scheduled.request_rollup, open_session=scheduled.open_session,
-        read_messages=scheduled.read_messages,
         day_start_hour=scheduled.day_start_hour,
         turn=turn or threading.Lock(),
         wake=recorder.wake(lambda: None, "scheduler"), clock=clock,
@@ -78,6 +77,18 @@ def test_at_the_hour_with_a_wrap_up(zone, fake_log):
     assert "SENTINEL" not in repr(fake_log.entries)
 
 
+def test_a_session_with_a_message_since_is_not_logged_as_none_open(
+        zone, fake_log):
+    made = scheduler(fake_log, Clock(local(2026, 12, 10, 9, 0)))
+    made.fake.record_message(Message("s-1", local(2026, 12, 10, 5, 0),
+                                     "user", "Good morning."))
+    made.at_start()
+    made.at_day_start(local(2026, 12, 11, 4, 0))
+    assert [(entry.session, entry.fields) for entry in fake_log.named(
+        "scheduler", "memory.open_session")] == [
+        (None, {}), ("s-1", {"open": True})]
+
+
 def test_waiting_for_a_turn_and_a_stop_while_it_waits(zone, fake_log):
     turn = threading.Lock()
     made = scheduler(fake_log, Clock(local(2026, 12, 10, 9, 0)), turn=turn)
@@ -102,11 +113,11 @@ def test_a_rollup_that_failed_and_the_timer_that_failed(zone, fake_log):
     failing = [True]
     inner = made.open_session
 
-    def open_session():
+    def open_session(**given):
         if failing:
             failing.clear()
             raise RuntimeError("SENTINEL locked")
-        return inner()
+        return inner(**given)
 
     def request_rollup(kind):
         raise ValueError(f"SENTINEL {kind}")

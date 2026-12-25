@@ -248,6 +248,27 @@ def test_the_open_session_is_found_after_a_restart(directory, key):
     reopened.close()
 
 
+def test_a_message_recorded_during_the_look_for_the_last_stays_the_last(
+        directory, key):
+    memory = MindPalaceMemory(directory, FakeSecretStore(key))
+    memory.record_message(Message("s-1", AT, "user", "Good morning."))
+    memory.close()
+    memory = MindPalaceMemory(directory, FakeSecretStore(key))
+    palace = memory._memory()
+    read = palace.read_messages
+
+    def overtaken(**given):
+        # The page is read, and then another thread records a message.
+        page = read(**given)
+        palace.read_messages = read
+        memory.record_message(Message("s-2", AT, "user", "Hello again."))
+        return page
+
+    palace.read_messages = overtaken
+    assert memory.open_session() == "s-2"
+    memory.close()
+
+
 def test_rows_rollups_and_context_come_back_as_the_memory_gives_them(
         directory, key):
     memory = MindPalaceMemory(directory, FakeSecretStore(key))

@@ -163,8 +163,8 @@ def test_every_function_given_to_the_inbound_adapters_is_recorded(
                   api.retry_consolidation, api.record_attachment,
                   api.attachment, api.remembered, scheduler.wrap_up,
                   scheduler.request_rollup, scheduler.open_session,
-                  scheduler.read_messages, scheduler.day_start_hour,
-                  scheduler.wake, scheduler.forget, worker.memory_task,
+                  scheduler.day_start_hour, scheduler.wake,
+                  scheduler.forget, worker.memory_task,
                   worker.recover_tasks):
         assert recorded(given), given
     assert isinstance(api.files, Recorded)

@@ -340,8 +340,9 @@ class SqliteConversation:
                     raise KeyError("no message holds that conversation ID")
                 where, given = "WHERE number < ? ", [*held]
             rows = db.execute(
-                f"SELECT id, session, time, utc_offset, sender, text, "
-                f"conversation_id, job, name, place, delivery, memory_id "
+                f"SELECT number, id, session, time, utc_offset, sender, "
+                f"text, conversation_id, job, name, place, delivery, "
+                f"memory_id "
                 f"FROM messages {where}"
                 f"ORDER BY number DESC LIMIT ?",
                 (*given, limit)).fetchall()
@@ -350,14 +351,15 @@ class SqliteConversation:
                     f"SELECT message, {_ATTACHMENT} FROM attachments WHERE "
                     f"message IN (SELECT value FROM json_each(?)) "
                     f"ORDER BY message, position",
-                    (json.dumps([row[0] for row in rows]),)):
+                    (json.dumps([row[1] for row in rows]),)):
                 carried.setdefault(message, []).append(_attachment(row))
         return tuple(RecordedMessage(
             session, _time(time, offset), sender, text, conversation_id, job,
-            tuple(carried.get(id, ())), id=id, name=name, place=place,
-            delivery=delivery, memory_id=memory_id)
-            for (id, session, time, offset, sender, text, conversation_id,
-                 job, name, place, delivery, memory_id) in rows)
+            tuple(carried.get(id, ())), number, id=id, name=name,
+            place=place, delivery=delivery, memory_id=memory_id)
+            for (number, id, session, time, offset, sender, text,
+                 conversation_id, job, name, place, delivery, memory_id)
+            in rows)
 
     def open_session(self) -> str | None:
         with self._reading() as db:
