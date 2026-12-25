@@ -1,6 +1,7 @@
-"""The store: what each thing that can be wrong with it is told as, that the
-file is then left as it was byte for byte, and that it is over at the next
-call once it is put right."""
+"""The store: what it keeps and for how long, what each thing that can be
+wrong with it is told as, that a file which does not open is then left as it
+was byte for byte, and that it is over at the next call once it is put
+right."""
 
 import errno
 import itertools
