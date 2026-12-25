@@ -45,7 +45,8 @@ class Consolidating(Service):
         until = time.monotonic() + 60
         while (held := self.status(given))["state"] == "working":
             assert time.monotonic() < until, held
-            time.sleep(0.02)
+            # Well within the 50 requests a second that a key may make.
+            time.sleep(0.05)
         return held
 
     def read(self):

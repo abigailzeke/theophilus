@@ -23,7 +23,7 @@
 // SVG sent by hand is refused. Each screen is measured as loggia.mjs
 // measures it, and fails below 4.5 to 1 or 44 by 44 points, past the
 // window's side, or on any message in the browser's console. A picture of
-// each screen goes to PHOTO_SHOTS, or to e2e/shots.
+// each screen goes to E2E_SHOTS, or to e2e/shots.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
 // profile of its own in a temporary folder; it opens no window. The server
@@ -40,10 +40,10 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
+import { SHOTS } from './shots.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '../..')
-const SHOTS = path.resolve(process.env.PHOTO_SHOTS ?? path.join(HERE, 'shots'))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const PYTHON = python()
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -60,7 +60,6 @@ const ORIGINAL = [Buffer.from('Exif\0\0', 'latin1'), Buffer.from('ORIGINAL-FILE-
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-photo-e2e-'))
 const profile = path.join(scratch, 'chrome')
 await mkdir(profile)
-await mkdir(SHOTS, { recursive: true })
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,

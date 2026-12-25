@@ -48,6 +48,7 @@ import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { glassLook } from './kit/glass.mjs'
 import { inksBack, inksOff, leastUnder, overColour, ringSeen } from './pixels.mjs'
 import { createStub } from './stub.mjs'
+import { askedOfGlass } from './unasked.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -476,7 +477,9 @@ try {
         const rings = []
         for (const over of ['black', 'white']) rings.push(await overColour(page, SCROLLER, over, () => ringSeen(page), GLASS))
         const focused = await page.$eval(BUTTON, (button) => button.matches(':focus-visible'))
-        record(`${mode}: the way back, reached by Tab, has the kit's ring, on whose inner side is the page's ground, against which it holds 3 to 1, over a conversation all black and all white`, focused && rings.every((ring) => ring.drawn === 'the theme\'s' && ring.onGround && ring.ratio >= 3), `${focused} ${JSON.stringify(rings)}`)
+        record(`${mode}: the way back, reached by Tab, has the kit's ring, which holds 3 to 1 against what is on its inner side, over a conversation all black and all white`, focused && rings.every((ring) => ring.drawn === 'the theme\'s' && ring.ratio >= 3), `${focused} ${JSON.stringify(rings)}`)
+        const ground = await askedOfGlass(page, 'the ground inside a ring', record)
+        ground(`${mode}: on the inner side of the way back's ring is the page's ground, over a conversation all black and all white`, rings.every((ring) => ring.onGround), JSON.stringify(rings))
         await page.$eval(BUTTON, (button) => button.blur())
 
         // It keeps its place above the box as the box grows, and comes back
@@ -541,7 +544,13 @@ try {
         const streaming = await view(page)
         record(`${mode}: while a reply streams in view, the conversation follows it and no way back is drawn`, streaming.below < 1 && !(await everShown(page)), JSON.stringify({ ...streaming, everShown: await everShown(page) }))
 
-        await page.$eval(SCROLLER, (scroller) => (scroller.scrollTop = 0))
+        // The App is told at once. Of a script's scroll it would hear on the
+        // next frame alone, and a piece of the reply that came before that
+        // would take the view back to its end.
+        await page.$eval(SCROLLER, (scroller) => {
+          scroller.scrollTop = 0
+          scroller.dispatchEvent(new Event('scroll'))
+        })
         await sleep(SETTLED)
         const up = await view(page)
         await sleep(800)

@@ -30,8 +30,9 @@ import re
 from .checking import Reason, marked, shown
 
 # The deepest an output may be nested, counting the outermost array or
-# object as one.
-DEPTH = 1_000
+# object as one. Python 3.11's reader of JSON goes no deeper than what is
+# left of 1,000 calls, its callers' counted, so half of them are theirs.
+DEPTH = 500
 
 _FENCES = ("```", "~~~")
 

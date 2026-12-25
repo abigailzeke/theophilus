@@ -76,7 +76,7 @@ const { glance, isFirstRead, name, short, status } = usePanelGlance(props)
 
 const GROUNDS: Record<Ground, string> = {
   well: 'bg-linear-to-b from-niche-top to-niche-bottom text-niche-foreground',
-  wanting: 'bg-warning-subtle text-warning',
+  wanting: 'bg-warning-subtle text-warning-subtle-foreground',
   wrong: 'bg-destructive-subtle text-destructive',
   plain: 'bg-agent-tile text-agent-tile-foreground',
 }

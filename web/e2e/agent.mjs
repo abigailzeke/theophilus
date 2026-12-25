@@ -37,7 +37,7 @@
 // at the least, and nothing past the window's side. Nothing may be written
 // to the console or break the page's policy but what a step declares. The
 // pictures of each state, named by what they show, the size and the theme,
-// go to AGENT_SHOTS, or to e2e/shots, the real server's to its folder
+// go to E2E_SHOTS, or to e2e/shots, the real server's to its folder
 // `real` there.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
@@ -52,9 +52,9 @@ import { launchChrome } from './chrome.mjs'
 import { FREE, QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { rowsOf } from './pixels.mjs'
 import { SERVERS, runJourneys, whereOf } from './servers.mjs'
+import { SHOTS } from './shots.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SHOTS = path.resolve(process.env.AGENT_SHOTS ?? path.join(HERE, 'shots'))
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
@@ -89,7 +89,6 @@ const WORDS = {
   photoFailed: 'Could not change the photo.',
 }
 
-await mkdir(SHOTS, { recursive: true })
 const chrome = await launchChrome('theophilus-agent')
 
 const results = []

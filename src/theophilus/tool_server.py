@@ -601,6 +601,9 @@ class _Server(ThreadingHTTPServer):
     # for it a while (wait). A thread that outlives the wait never keeps
     # the process from ending.
     daemon_threads = True
+    # The connections that wait to be taken: the standard library's 5 are
+    # fewer than come at once, and Linux resets the rest.
+    request_queue_size = 128
 
     def __init__(self, address: str, port: int, tools: ToolServer) -> None:
         self.tools = tools
@@ -682,6 +685,9 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = "Theophilus"
     sys_version = ""
     protocol_version = "HTTP/1.0"
+    # What a request is taken for until its first line has been read, so that
+    # one that cannot be read is answered with a status line too.
+    default_request_version = "HTTP/1.0"
     server: _Server
 
     def setup(self) -> None:

@@ -15,24 +15,24 @@
 // every control, and fails below 44 by 44 points, and the page's width,
 // and it fails on any message in the browser's console. It writes a
 // picture of the group and of the refused message, named by the moment,
-// the size and the theme, to MODELS_SHOTS, or to e2e/shots.
+// the size and the theme, to E2E_SHOTS, or to e2e/shots.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
 // profile of its own in a temporary folder; it opens no window.
 
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { fieldErrorLook, selectLook } from './kit/controls.mjs'
+import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
-const SHOTS = path.resolve(process.env.MODELS_SHOTS ?? path.join(HERE, 'shots'))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
@@ -51,7 +51,6 @@ const REFUSED = 'Opus is not available. Choose another model, then resend.'
 const MINUTE = 60 * 1000
 
 const browserProfile = await mkdtemp(path.join(tmpdir(), 'theophilus-models-e2e-'))
-await mkdir(SHOTS, { recursive: true })
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,

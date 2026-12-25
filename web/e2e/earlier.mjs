@@ -18,25 +18,25 @@
 // the column's edge with no portrait, the notes where sessions ended,
 // and "Show earlier messages" and Retry at rest and with the keyboard's
 // focus. It writes a picture of each screen, named by the screen and the
-// theme, and an overview sheet for each theme, to EARLIER_SHOTS, or to
+// theme, and an overview sheet for each theme, to E2E_SHOTS, or to
 // e2e/shots.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
 // profile of its own in a temporary folder; it opens no window.
 
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { faceLook, focusByKeyboard, marksLook, noteLook, repliesLook, tilesLook } from './messages-look.mjs'
+import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
-const SHOTS = path.resolve(process.env.EARLIER_SHOTS ?? path.join(HERE, 'shots'))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
@@ -106,7 +106,6 @@ const TAKING = 'Updating memory…'
 const said = (message) => `${message.sender === 'user' ? 'You' : 'Rowan'}: ${message.text}`
 
 const browserProfile = await mkdtemp(path.join(tmpdir(), 'theophilus-earlier-e2e-'))
-await mkdir(SHOTS, { recursive: true })
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,

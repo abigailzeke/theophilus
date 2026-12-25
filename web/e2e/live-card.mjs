@@ -18,21 +18,19 @@
 // 2. A reply of files alone: its cards, and no tile of words and no empty
 //    reply, while it is written and after.
 //
-// It writes its pictures to LIVE_CARD_SHOTS, or to e2e/shots, the real
+// It writes its pictures to E2E_SHOTS, or to e2e/shots, the real
 // server's to its folder `real` there. The real server is started with
 // PYTHON, as servers.mjs says.
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, listen, measure, quiet } from './drive.mjs'
 import { SERVERS, fileObject, runJourneys, whereOf } from './servers.mjs'
+import { SHOTS } from './shots.mjs'
 import { FILE_ID } from './stub.mjs'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SHOTS = path.resolve(process.env.LIVE_CARD_SHOTS ?? path.join(HERE, 'shots'))
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }

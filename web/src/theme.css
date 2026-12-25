@@ -172,6 +172,9 @@
   --color-destructive-subtle: var(--red-50);
   --color-warning: var(--amber-700);
   --color-warning-subtle: var(--amber-50);
+  /* The words on it where a tile's faint mark, in their own ink, lies behind
+     them. */
+  --color-warning-subtle-foreground: var(--amber-950);
   /* The warning as a fill, with a mark on it, the same in dark. */
   --color-warning-fill: var(--amber-300);
   --color-warning-fill-foreground: var(--stone-ink);
@@ -454,6 +457,7 @@
       --color-destructive-subtle: var(--red-950);
       --color-warning: var(--amber-300);
       --color-warning-subtle: var(--amber-950);
+      --color-warning-subtle-foreground: var(--amber-300);
       --color-ring: var(--blue-300);
       --color-scrim: rgb(0 0 0 / 0.55);
       --color-glass: var(--night-raised);

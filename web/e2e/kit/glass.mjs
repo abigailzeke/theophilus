@@ -21,6 +21,7 @@
 // read its glasses by it.
 
 import { edgeDrawn, inksBack, inksOff, leastRound, leastUnder, lineSeen, ringSeen, sharpest } from '../pixels.mjs'
+import { askedOfGlass } from '../unasked.mjs'
 
 const STATES = ['glass-named', 'glass-named-long', 'glass-controls', 'glass-control', 'glass-words', 'glass-spinner']
 const two = (value) => Math.round(value * 100) / 100
@@ -205,8 +206,10 @@ export default async function glass(kit) {
       seen.push(...(await overBoth(each, async () => [await ringSeen(page)])))
       if (!at) await shoot(state(each), `kit-${each}-focused`)
     }
-    check(`${each}: each control, focused by the keyboard, draws the theme's ring, on whose inner side is the page's ground, against which it holds 3 to 1 over black and over white`,
-      seen.length === 2 * controls && seen.every((ring) => ring.drawn === 'the theme\'s' && ring.onGround && ring.ratio >= 3), JSON.stringify(seen))
+    check(`${each}: each control, focused by the keyboard, draws the theme's ring, which holds 3 to 1 against what is on its inner side over black and over white`,
+      seen.length === 2 * controls && seen.every((ring) => ring.drawn === 'the theme\'s' && ring.ratio >= 3), JSON.stringify(seen))
+    const ground = await askedOfGlass(page, 'the ground inside a ring', check)
+    ground(`${each}: on the inner side of each control's ring is the page's ground, over black and over white`, seen.filter((ring) => ring.onGround).length === 2 * controls, JSON.stringify(seen))
   }
   await page.evaluate(() => document.activeElement?.blur())
 

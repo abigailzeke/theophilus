@@ -65,7 +65,7 @@
 // answered is heard from the browser's side, by exchanges(), whichever
 // server answered. Nothing may be written to the console or break the
 // page's policy but what a step declares. The pictures of each state,
-// named by what they show, the size and the theme, go to FILES_SHOTS, or
+// named by what they show, the size and the theme, go to E2E_SHOTS, or
 // to e2e/shots, the real server's to its folder `real` there: every state
 // at a phone's width, and the tray and four pictures at a desktop's, in
 // light.
@@ -79,15 +79,13 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { SERVERS, exchanged, exchanges, fileObject, runJourneys, whereOf } from './servers.mjs'
+import { SHOTS } from './shots.mjs'
 import { FILE_ID } from './stub.mjs'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SHOTS = path.resolve(process.env.FILES_SHOTS ?? path.join(HERE, 'shots'))
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
@@ -134,7 +132,6 @@ const TURNED_NAME = 'report\u202etxt.exe'
 const NOTE_10 = 'note-10, with a name long enough to run past its card in the tray.txt'
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-files-e2e-'))
-await mkdir(SHOTS, { recursive: true })
 const chrome = await launchChrome('theophilus-files')
 
 const results = []
