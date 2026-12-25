@@ -14,7 +14,7 @@ from typing import Any, NamedTuple
 
 from palace.core import limits
 from palace.core.answers import wrong_with_events
-from palace.core.batches import place_of
+from palace.core.episodes import place_of
 from palace.core.lines import (
     join_lines,
     names_of_the_parties,

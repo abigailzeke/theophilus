@@ -11,8 +11,13 @@ from palace.core import limits
 from palace.core.answers import EXTRACT, wrong_with
 from palace.core.episodes import written
 from palace.core.known import Known, known
-from palace.core.lines import end_line, message_line, part_line, size
-from palace.core.quoting import on_one_line
+from palace.core.lines import (
+    end_line,
+    message_line,
+    names_of_the_parties,
+    part_line,
+    size,
+)
 from palace.core.running import (
     OUTPUT_REFUSED,
     PROVIDER_UNAVAILABLE,
@@ -24,7 +29,7 @@ from palace.core.running import (
 )
 from palace.core.segments import Read, Segment, parts_of, tried_again
 from palace.core.templates import Template
-from palace.core.times import as_told
+from palace.core.times import unless_repeated
 from palace.core.versions import Clock, made_now
 from palace.ports.db import (
     Aside,
@@ -119,12 +124,8 @@ class Extract(Function):
         return ()
 
     def _prompt(self, given: _Given, hour: int, reasons: str) -> str:
-        names = {each.entity.role: on_one_line(each.entity.profile.name)
-                 for each in given.people if each.entity.role}
         return self._template.filled(
-            # A party that has said nothing yet has no name.
-            user=names.get("user", "the user"),
-            agent=names.get("agent", "the agent"),
+            **names_of_the_parties(given.people),
             day_start=f"{hour:02d}:00",
             entities="\n".join(given.known.entities),
             mentions="\n".join(given.known.mentions),
@@ -269,10 +270,8 @@ def _episode(held: Any, run: int, ids: dict[str, int], times: dict[int, Any],
     subjects = {*held["subjects"]}
     about = {*map(alike, held["named_subjects"])}
     new = {*map(alike, held["new_entities"])}
-    begins = held["from"]
-    said = times[min(held["messages"])]
-    if begins is not None and begins == as_told(said, start_hour, begins):
-        begins = None
+    begins = unless_repeated(held["from"], times[min(held["messages"])],
+                             start_hour)
     return NewEpisode(
         run, held["kind"], held["lasting"], held["said_by"], held["text"],
         begins, held["to"], tuple(dict.fromkeys(held["messages"])),

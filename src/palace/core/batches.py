@@ -10,7 +10,8 @@ from collections.abc import Iterable, Iterator, Sequence
 from itertools import groupby
 
 from palace.core import limits
-from palace.ports.db import Episode, Place
+from palace.core.episodes import place_of
+from palace.ports.db import Episode
 
 Batch = tuple[Episode, ...]
 
@@ -22,11 +23,6 @@ def batches(own: Iterable[Episode], late: Iterable[Episode] = ()
     with the run's own: what was said between the two is known to the one,
     and not to the other."""
     return [*_together(late), *_together(own)]
-
-
-def place_of(episode: Episode) -> Place:
-    """Where an episode stands in the order of the log."""
-    return Place(episode.messages[0], episode.number)
 
 
 def halves(batch: Batch) -> tuple[Batch, ...]:
