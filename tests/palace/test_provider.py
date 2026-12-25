@@ -11,6 +11,7 @@ from palace.outbound.claude_code import ClaudeCode
 from palace.ports.provider import (
     CallFailed,
     Completion,
+    DeadlinePassed,
     ModelUnavailable,
     NoCompletion,
     Provider,
@@ -160,12 +161,15 @@ def test_the_model_is_the_one_each_call_names(over):
         ["small", "large", over.own_model]
 
 
-def test_a_call_is_ended_at_its_deadline_and_has_failed(over):
+def test_a_call_is_ended_at_its_deadline_and_says_that_it_was(over):
+    """It has failed, and whoever called may know that there was too little
+    time for what was asked."""
     over.never_ends()
     [ended, _] = at_once([
         lambda: _call(over, deadline=7),
         lambda: (over.begun(1), over.time.is_up())])
-    assert type(ended) is CallFailed and "deadline" in str(ended)
+    assert type(ended) is DeadlinePassed and "deadline" in str(ended)
+    assert isinstance(ended, CallFailed)
     assert over.time.asked[0] == 7
     assert over.nothing_is_left()
 

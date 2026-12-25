@@ -100,7 +100,7 @@ class Extract(Function):
                 EXTRACT, lambda answer, numbers: wrong_with(
                     answer, given.messages, given.known.numbers | numbers,
                     given.people, hour),
-                segment.attempts, cut_when_too_long=True)
+                segment.attempts, cut_when_too_much=True)
         except Refused:
             halves = segment.halves()
             if not halves:

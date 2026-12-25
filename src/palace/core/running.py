@@ -25,6 +25,7 @@ from palace.ports.log import Log
 from palace.ports.provider import (
     CallFailed,
     Completion,
+    DeadlinePassed,
     ModelUnavailable,
     Provider,
     ProviderLimited,
@@ -136,24 +137,26 @@ class Running:
     def ask(self, function: str, prompt: Callable[[str], str],
             schema: Mapping[str, Any],
             check: Callable[[Any, frozenset[int]], Iterable[Reason]],
-            attempts: int, cut_when_too_long: bool) -> Any:
+            attempts: int, cut_when_too_much: bool) -> Any:
         """The model's answer, once one passes check, which is given it with
         the numbers of the people in the reasons that the prompt held, and
         says what is wrong with it. prompt gives the prompt, with these
         reasons in it. One that is refused is asked for again, so many times
-        in all, but one that is too long is not where cut_when_too_long says
-        that less is asked for then. Raises Refused."""
+        in all. Where cut_when_too_much says that less can be asked for, an
+        answer that is too long, or that did not come by the call's deadline,
+        is not asked for again: it was too much. Raises Refused."""
         reasons: list[Reason] = []
         for attempt in range(1, attempts + 1):
             text, numbers = told(reasons)
-            answer = self._completed(function, prompt(text), schema, attempt)
+            answer = self._completed(function, prompt(text), schema, attempt,
+                                     cut_when_too_much)
             if answer is None:
                 reasons = [_NO_ANSWER]
                 continue
             reasons = list(check(answer, numbers))
             size = _size(answer)
             if size > limits.ANSWER:
-                if cut_when_too_long:
+                if cut_when_too_much:
                     break
                 reasons.insert(0, Reason(
                     f"The answer is {size:,} tokens long, and may be "
@@ -163,10 +166,11 @@ class Running:
         raise Refused
 
     def _completed(self, function: str, prompt: str,
-                   schema: Mapping[str, Any], attempt: int) -> Any:
+                   schema: Mapping[str, Any], attempt: int,
+                   cut_when_too_much: bool) -> Any:
         """What a call gave, or None where the model declined or gave nothing
         that fits. One that fails is made again, after the waits there are,
-        and any other end of one is the run's."""
+        and any other end of one is the run's. Raises Refused as ask does."""
         for again in (*limits.CALL_AGAIN, None):
             self._access.go_on()
             began = time.monotonic()
@@ -189,6 +193,8 @@ class Running:
                     self._called(function, attempt, began)
                 # A call that a stop ended has failed too, and is no failure.
                 self._access.go_on()
+                if cut_when_too_much and isinstance(error, DeadlinePassed):
+                    raise Refused from error
                 if again is None:
                     raise RunFailed(RunFailure(PROVIDER_UNAVAILABLE,
                                                str(error))) from error

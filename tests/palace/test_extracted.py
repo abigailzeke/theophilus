@@ -12,7 +12,11 @@ from palace.core.limits import tokens
 from palace.core.reasons import Reason, told
 from palace.core.schemas import faults
 from palace.ports.db import DayStart, Entity, Person, Profile
-from palace.ports.provider import ModelUnavailable, RefusedByModel
+from palace.ports.provider import (
+    DeadlinePassed,
+    ModelUnavailable,
+    RefusedByModel,
+)
 from runs import NOTHING, Model, answered, each_told, new, told_in
 from support import person
 from test_given import _message
@@ -302,6 +306,61 @@ def test_an_answer_that_is_too_long_is_not_asked_for_again(runs):
     run.model.otherwise = each_told
     run.say("c")
     assert run.run()["set_aside"] == 0
+
+
+LATE = DeadlinePassed("The call was ended at its deadline.")
+
+
+def test_a_segment_that_took_too_long_is_halved_and_not_asked_for_again(
+        runs):
+    """As one whose answer is too long is: at once, whichever attempt it was,
+    and with no wait. What is stored of the halves is there for good."""
+    def reads(asked):
+        return LATE if len(asked.numbers) > 2 else each_told(asked)
+
+    run = runs(Model(BAD, otherwise=reads)).start()
+    run.say(*"abcde")
+    state = run.run()
+    assert [each.numbers for each in run.model.asked] == [
+        [1, 2, 3, 4, 5], [1, 2, 3, 4, 5], [1, 2], [3, 4, 5], [3], [4, 5]]
+    assert run.waits.asked == []
+    assert (state["state"], state["done"], state["total"],
+            state["set_aside"]) == ("completed", 3, 3, 0)
+    assert run.read() == [1, 2, 3, 4, 5]
+    # The call was sent, and the log says so.
+    assert sum(kind == "model_called" for kind, _ in run.log.lines) == 6
+
+
+def test_a_message_that_takes_too_long_by_itself_is_set_aside_at_once(
+        runs, database):
+    """As one whose answer is too long by itself is, so that no run begins
+    with it for ever. It is tried once more at the next run."""
+    def reads(asked):
+        return LATE if 2 in asked.numbers else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say(*"abc")
+    state = run.run()
+    assert [each.numbers for each in run.model.asked] == [
+        [1, 2, 3], [1], [2, 3], [2], [3]]
+    assert (state["state"], state["set_aside"]) == ("completed", 1)
+    run.say("d")
+    assert run.run()["state"] == "completed"
+    assert [each.numbers for each in run.model.asked[5:]] == [[2], [4]]
+    assert aside(database) == [(2, None, None, 2, None)]
+    assert run.read() == [1, 3, 4]
+
+
+def test_a_model_that_is_too_slow_for_anything_fails_the_run(runs):
+    """By the bound on what is set aside, and what was is read again."""
+    run = runs(Model(otherwise=LATE)).start()
+    run.say(*"abcdefgh")
+    state = run.run()
+    assert state["failure"]["kind"] == "output_refused"
+    assert len(run.model.asked) == 8 and run.waits.asked == []
+    run.model.otherwise = each_told
+    assert run.run()["state"] == "completed"
+    assert run.read() == list(range(1, 9))
 
 
 @pytest.mark.parametrize("more, calls", [(0, 1), (1, 3)])

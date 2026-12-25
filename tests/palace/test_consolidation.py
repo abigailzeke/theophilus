@@ -15,6 +15,7 @@ from palace.core.running import FAILURES
 from palace.ports.db import DayStart, OutOfTime, StorageUnavailable
 from palace.ports.provider import (
     CallFailed,
+    DeadlinePassed,
     ModelUnavailable,
     ProviderLimited,
     ProviderUnavailable,
@@ -194,7 +195,6 @@ def test_a_failed_first_run_hands_on_what_it_begins_after(runs):
     assert run.read() == [4, 5]
 
 
-def test_a_run_counts_what_no_completed_run_has_taken_in(runs):
 def test_an_after_inside_a_segment_that_is_read_stores_nothing_twice(runs):
     """The first run failed after that segment, whose last messages the next
     request takes in, and which is read already."""
@@ -209,6 +209,7 @@ def test_an_after_inside_a_segment_that_is_read_stores_nothing_twice(runs):
     assert run.read() == [1, 2, 3, 4, 5]
 
 
+def test_a_run_counts_what_no_completed_run_has_taken_in(runs):
     """A failed run's messages are among them, and it reaches at least as far
     as that one did."""
     run = runs(Model(each_told, ModelUnavailable("Gone."))).start()
@@ -296,6 +297,24 @@ def test_a_stop_in_the_last_try_of_a_call_is_no_failure(runs):
     first.stop()
     assert first.status(given)["state"] == "working"
     assert runs().start().ended(given)["state"] == "completed"
+
+
+def test_a_deadline_that_comes_with_a_stop_is_no_answer_too_long(runs):
+    """Nothing is halved then: the run goes on with the segment whole."""
+    first = runs(Model()).start()
+
+    def late(asked):
+        first.itself.stop()
+        return DeadlinePassed("The call was ended at its deadline.")
+
+    first.model.otherwise = late
+    first.say("One", "Two")
+    given = first.ask()
+    first.itself._thread.join(30)
+    second = runs().start()
+    assert second.ended(given)["state"] == "completed"
+    assert [each.numbers for each in second.model.asked] == [[1, 2]]
+    assert len(first.model.asked) == 1
 
 
 def test_a_stop_while_another_process_holds_the_memory_ends_the_wait(
@@ -470,7 +489,7 @@ def test_a_read_that_took_all_its_time_itself_is_a_fault_and_no_endless_wait(
 
 FIVE = [
     (ProviderUnavailable("It has too much to do."), "provider_unavailable", 4),
-    (CallFailed("The call was ended at its deadline."),
+    (CallFailed("The call ended without an answer."),
      "provider_unavailable", 4),
     (ModelUnavailable(SECRET), "model_unavailable", 1),
     (ProviderLimited("It is at its limit.", datetime(

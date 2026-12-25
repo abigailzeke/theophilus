@@ -14,6 +14,7 @@ import pytest
 from palace.core.failures import Failure
 from palace.ports.provider import (
     CallFailed,
+    DeadlinePassed,
     ModelUnavailable,
     RefusedByModel,
 )
@@ -58,7 +59,7 @@ class Chain:
             return self.chance.choice((_each_part(asked), CallFailed("Cut.")))
         return _each_part(asked) if what < 0.1 + 0.9 * \
             self.goes_well else self.chance.choice(
-            (BAD, BAD, RefusedByModel("No."),
+            (BAD, BAD, RefusedByModel("No."), DeadlinePassed("Late."),
              ModelUnavailable("Gone."), KeyError("a fault")))
 
     def newest(self):

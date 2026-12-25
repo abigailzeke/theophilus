@@ -31,6 +31,7 @@ from palace.outbound.claude_code.events import Told
 from palace.ports.provider import (
     CallFailed,
     Completion,
+    DeadlinePassed,
     Model,
     Provider,
     ProviderUnavailable,
@@ -113,9 +114,10 @@ class ClaudeCode(Provider):
             finally:
                 child.end(self._wait)
         if code is None:
-            raise CallFailed("The call was ended, since the service is "
-                             "stopping." if self._stopped else
-                             "The call was ended at its deadline.")
+            if self._stopped:
+                raise CallFailed("The call was ended, since the service is "
+                                 "stopping.")
+            raise DeadlinePassed("The call was ended at its deadline.")
         return told.completion(code)
 
     def stop(self) -> None:

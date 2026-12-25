@@ -69,8 +69,14 @@ class ProviderUnavailable(NoCompletion):
 
 
 class CallFailed(NoCompletion):
-    """The call was sent and ended without an answer, at its deadline or at a
-    stop of the service among them."""
+    """The call was sent and ended without an answer, at a stop of the
+    service among others. One that ended at its deadline is a
+    DeadlinePassed."""
+
+
+class DeadlinePassed(CallFailed):
+    """The call failed at its deadline: there was too little time for what
+    was asked, of this model at this hour."""
 
 
 class ModelUnavailable(NoCompletion):
@@ -111,7 +117,7 @@ class Provider(Protocol):
                  deadline: float, model: str | None) -> Completion:
         """Make one call, and return what it gave. function names what asks,
         for a provider that has its schema named. The call is ended deadline
-        seconds after it began, and has then failed. model is the name of
+        seconds after it began, and raises DeadlinePassed. model is the name of
         one, or None for the provider's own. Raises one of the five."""
         ...
 

@@ -18,6 +18,7 @@ from palace.outbound.claude_code import ClaudeCode, child
 from palace.outbound.claude_code.events import Told
 from palace.ports.provider import (
     CallFailed,
+    DeadlinePassed,
     ModelUnavailable,
     ProviderLimited,
     ProviderUnavailable,
@@ -514,7 +515,7 @@ def test_the_deadline_holds_while_it_prints_and_while_it_is_silent(
         adapter, program, held, tmp_path, then):
     program.does(INIT, then=then)
     ended = _ended(adapter, program, held)
-    assert type(ended) is CallFailed and "deadline" in str(ended)
+    assert type(ended) is DeadlinePassed and "deadline" in str(ended)
     assert held.asked == [3, child.GRACE]
     [seen] = program.seen()
     assert gone(seen["process"]) and _nothing_left(tmp_path)
@@ -523,7 +524,7 @@ def test_the_deadline_holds_while_it_prints_and_while_it_is_silent(
 def test_an_answer_that_was_printed_is_none_when_it_does_not_end(
         adapter, program, held):
     program.does(INIT, ANSWER, then="waits")
-    assert type(_ended(adapter, program, held)) is CallFailed
+    assert type(_ended(adapter, program, held)) is DeadlinePassed
 
 
 class _Asked(Time):
@@ -541,7 +542,7 @@ def test_it_is_asked_to_end_before_it_is_killed(made, program, tmp_path):
     """One that ends when it is asked is waited for, for so many seconds."""
     held = _Asked()
     program.does(INIT, then="waits")
-    assert type(_ended(made(wait=held.wait), program, held)) is CallFailed
+    assert type(_ended(made(wait=held.wait), program, held)) is DeadlinePassed
     assert held.asked == [3, 2.0]
     assert gone(program.seen()[0]["process"]) and _nothing_left(tmp_path)
 
@@ -549,7 +550,7 @@ def test_it_is_asked_to_end_before_it_is_killed(made, program, tmp_path):
 def test_one_that_passes_over_the_request_is_killed(adapter, program, held,
                                                     tmp_path):
     program.does(INIT, then="waits", deaf=True)
-    assert type(_ended(adapter, program, held)) is CallFailed
+    assert type(_ended(adapter, program, held)) is DeadlinePassed
     assert gone(program.seen()[0]["process"]) and _nothing_left(tmp_path)
 
 
@@ -557,7 +558,7 @@ def test_one_that_passes_over_the_request_is_killed(adapter, program, held,
 def test_what_it_started_is_gone_with_it_at_a_deadline(
         adapter, program, held, tmp_path, child_is):
     program.does(INIT, then="waits", child=child_is)
-    assert type(_ended(adapter, program, held)) is CallFailed
+    assert type(_ended(adapter, program, held)) is DeadlinePassed
     [seen] = program.seen()
     assert gone(seen["process"]) and gone(seen["child"])
     assert _nothing_left(tmp_path)
@@ -627,7 +628,7 @@ def test_its_own_clock_ends_a_call_by_itself(made, program, tmp_path):
     """With nothing of a test's in the way of time."""
     program.does(INIT, then="waits")
     adapter = ClaudeCode(str(program.path), None, {}, tmp_path / "calls")
-    with pytest.raises(CallFailed, match="deadline"):
+    with pytest.raises(DeadlinePassed, match="deadline"):
         _call(adapter, deadline=0.3)
     shutil.rmtree(tmp_path / "calls")
     program.does(INIT, ANSWER)
