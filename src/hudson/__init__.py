@@ -11,6 +11,8 @@ Protocol and nothing else. Its first tool is a scratch pad.
   folder        the folder HUDSON_DIR names, and its lock
   keys          the key files
   whole_file    a small file written whole
+  passing       a folder for a copy that is being made, and what a killed one
+                left
   log           what the service says of its own work, on standard error
   names         what the service is called, and its release
   composition   the composition root, and the commands
@@ -18,5 +20,5 @@ Protocol and nothing else. Its first tool is a scratch pad.
 
 A tool is one of the suite's, and an operation is a tool in the protocol's
 sense, which the agent calls. It shares no code with theophilus, or with
-palace or mindpalace, which are the memory, and none of them imports
-another."""
+palace or mindpalace, which are the memory: none of them imports it, and it
+imports none of them."""
