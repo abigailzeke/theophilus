@@ -28,10 +28,12 @@ from mac_support import (
     Recorder,
     copy_repository,
     install,
+    locked,
     needs_wheelhouse,
     put_data,
     running,
     snapshot,
+    versions_for,
 )
 from deployment import AWAKE_LABEL, CONSENTS_LABEL, LABEL, Paths
 
@@ -794,16 +796,17 @@ def test_the_program_installed_from_the_wheel_built_holds_the_app_and_runs(
     page = Path(done.stdout.strip())
     assert page.is_file()
     assert paths.program in page.parents
-    # It holds what the list names and no more: nothing that built the wheel.
+    # It holds what the list names for this Mac and no more: nothing that
+    # built the wheel.
     held = subprocess.run(
         [str(paths.python), "-I", "-c", "from importlib.metadata import "
          "distributions as held; print(*(f'{each.name}=={each.version}' "
          "for each in held() if each.name not in ('pip', 'theophilus')))"],
         capture_output=True, text=True, timeout=60)
-    listed = re.findall(r"^\S+==\S+", (
-        REPO / "deploy" / "requirements.txt").read_text(), re.M)
+    listed = versions_for(locked("requirements.txt"))
     assert sorted(re.sub("[_.]+(?=.*==)", "-", each).lower()
-                  for each in held.stdout.split()) == sorted(listed)
+                  for each in held.stdout.split()) == sorted(
+        f"{name}=={version}" for name, version in listed.items())
     # Started with no environment, as launchd would without the launch
     # agent's variables, the program's Theophilus refuses, and exits with 0.
     refused = subprocess.run(

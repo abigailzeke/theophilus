@@ -3,15 +3,20 @@ build-requirements.txt, from the versions that they name:
 
   python deploy/requirements.py
 
-Each list names a package at one version. This asks PyPI for the wheels of
-that version, and writes the SHA-256 of each that one of MACHINES can take in
-the place of those that were listed. No install runs it.
+A package stands at one version for each of MACHINES. That is the version
+that is written, for every machine that has a wheel of it. For the others the
+list names the package again, by a marker, at the newest version before it
+that has a wheel for them, and says so. This asks PyPI for the wheels, and
+writes the SHA-256 of each that one of those machines can take in the place of
+those that were listed. No install runs it.
 
-For another version, or another package, write name==version in its list and
-run this again. What PyPI says of each package, with what the package needs,
-is kept in tests/deploy/recordings/packages.json, by which
-tests/deploy/test_requirements.py says, with no network, what a list lacks and
-what it has too many of.
+For another version, or another package, write name==version in its list, on
+the first line of the package where it has more, and run this again. What PyPI
+says of each package, with what the package needs, from its newest version to
+the last that the list names, is kept in
+tests/deploy/recordings/packages.json, by which
+tests/deploy/test_requirements.py says, with no network, what a list lacks,
+what it has too many of, and where PyPI had a newer version.
 
 It needs `packaging`, which pytest brings."""
 
@@ -21,10 +26,13 @@ import sys
 import urllib.request
 from dataclasses import dataclass
 from functools import cached_property
+from itertools import combinations
 from pathlib import Path
 
 from packaging import tags
+from packaging.markers import Marker
 from packaging.utils import parse_wheel_filename
+from packaging.version import Version
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "mac"))
@@ -37,8 +45,12 @@ RECORD = HERE.parent / "tests" / "deploy" / "recordings" / "packages.json"
 # The C library of the image's Debian, trixie.
 GLIBC = (2, 41)
 
-# A package of a list, with the hashes under it.
-ENTRY = re.compile(r"^([a-z0-9-]+==[0-9.]+)(?: \\\n +--hash=\S+)*$", re.M)
+# A package of a list, as it was written or as this made it: its first version,
+# and any other that it stands at, each with the hashes under it.
+HASHES = r"(?: \\\n +--hash=\S+)*"
+PACKAGE = re.compile(r"^(?P<name>[a-z0-9-]+)==(?P<version>[0-9.]+)(?: ;.*?)?" +
+                     HASHES + r"(?:(?:\n#.*)?\n(?P=name)==.*?" + HASHES +
+                     ")*$", re.M)
 
 
 @dataclass(frozen=True)
@@ -65,6 +77,17 @@ class Machine:
         return frozenset((*tags.cpython_tags(self.python, [abi], platforms),
                           *tags.compatible_tags(self.python, abi, platforms)))
 
+    @cached_property
+    def markers(self) -> dict[str, str]:
+        """What a marker reads of this one."""
+        return {
+            "sys_platform": self.system, "platform_machine": self.processor,
+            "platform_system": self.system.capitalize(), "os_name": "posix",
+            "python_version": "{}.{}".format(*self.python),
+            "python_full_version": "{}.{}.0".format(*self.python),
+            "implementation_name": "cpython",
+            "platform_python_implementation": "CPython"}
+
     def takes(self, wheel: str) -> bool:
         return not self.tags.isdisjoint(parse_wheel_filename(wheel)[3])
 
@@ -75,31 +98,120 @@ MACHINES = tuple(
                               ("linux", "aarch64"), ("linux", "x86_64"))
     for minor in range(NEEDED_PYTHON[1], NEWEST_PYTHON[1] + 1))
 
+# What a marker of a list asks of a machine.
+CONDITIONS = (
+    *dict.fromkeys(f'{asked} == "{machine.markers[asked]}"'
+                   for asked in ("sys_platform", "platform_machine")
+                   for machine in MACHINES),
+    *(f'python_version {side} "{NEEDED_PYTHON[0]}.{minor}"'
+      for minor in range(NEEDED_PYTHON[1] + 1, NEWEST_PYTHON[1] + 1)
+      for side in ("<", ">=")))
+
+
+def marker_of(machines: set[Machine]) -> str:
+    """The shortest marker that is true of these of MACHINES and of no other,
+    its conditions joined by one word."""
+    true_of = {each: {machine for machine in MACHINES
+                      if Marker(each).evaluate(machine.markers)}
+               for each in CONDITIONS}
+    for count in range(1, len(CONDITIONS) + 1):
+        for chosen in combinations(CONDITIONS, count):
+            each_true_of = [true_of[each] for each in chosen]
+            for word, joined in (("and", set.intersection),
+                                 ("or", set.union)):
+                if joined(*each_true_of) == machines:
+                    return f" {word} ".join(chosen)
+    raise ValueError(f"no marker of one word is true of these alone: "
+                     f"{machines}")
+
+
+def versions_of(name: str) -> list[str]:
+    """The versions of a package that PyPI has."""
+    with urllib.request.urlopen(urllib.request.Request(
+            f"https://pypi.org/simple/{name}/",
+            headers={"Accept": "application/vnd.pypi.simple.v1+json"}),
+            timeout=60) as reply:
+        return json.load(reply)["versions"]
+
 
 def said_of(package: str) -> dict:
     """What PyPI says of a package at a version: what it needs, and the
-    SHA-256 of each wheel that one of MACHINES can take, by its name."""
+    SHA-256 of each wheel that one of MACHINES can take, by its name, without
+    those that were withdrawn."""
     name, _, version = package.partition("==")
     with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json",
                                 timeout=60) as reply:
         said = json.load(reply)
     wheels = {file["filename"]: file["digests"]["sha256"]
-              for file in said["urls"] if file["packagetype"] == "bdist_wheel"}
+              for file in said["urls"]
+              if file["packagetype"] == "bdist_wheel" and not file["yanked"]}
     return {"needs": said["info"]["requires_dist"] or [],
             "wheels": {wheel: wheels[wheel] for wheel in sorted(wheels)
                        if any(machine.takes(wheel) for machine in MACHINES)}}
 
 
+def standing(name: str, written: str
+             ) -> tuple[dict[str, set[Machine]], dict[str, dict]]:
+    """The versions that a package stands at, from the one that is written,
+    each with the machines that it is for; and what PyPI says of each version
+    from the newest to the last of these. One that comes before its release is
+    none."""
+    stands, said, waiting = {}, {}, set(MACHINES)
+    released = [each for each in versions_of(name)
+                if not Version(each).is_prerelease]
+    for version in sorted(released, key=Version, reverse=True):
+        package = f"{name}=={version}"
+        said[package] = said_of(package)
+        if Version(version) > Version(written):
+            continue
+        takers = {machine for machine in waiting
+                  if any(map(machine.takes, said[package]["wheels"]))}
+        if takers:
+            stands[package] = takers
+            waiting -= takers
+        if not waiting:
+            break
+    if f"{name}=={written}" not in stands:
+        raise ValueError(f"PyPI has no wheel of {name}=={written} for any "
+                         "machine")
+    if waiting:
+        raise ValueError(f"PyPI has no wheel of {name}, at {written} or "
+                         f"before, for these: {waiting}")
+    return stands, said
+
+
+def lines_of(stands: dict[str, set[Machine]], said: dict[str, dict]) -> str:
+    """The lines of a list for a package, by the versions it stands at: for
+    each after the first, why it stands at that one too."""
+    first = next(iter(stands)).partition("==")[2]
+    entries = []
+    for package, machines in stands.items():
+        marker = f" ; {marker_of(machines)}" if len(stands) > 1 else ""
+        entries.append(" \\\n    ".join((package + marker, *(
+            f"--hash=sha256:{sha}"
+            for wheel, sha in said[package]["wheels"].items()
+            if any(machine.takes(wheel) for machine in machines)))))
+    return (f"\n# {first} has no wheel for these machines, and this is the "
+            "newest that has.\n").join(entries)
+
+
+def made_again(listed: str) -> tuple[str, dict[str, dict]]:
+    """A list as PyPI's answers make it, and what PyPI said."""
+    record = {}
+
+    def package(found: re.Match) -> str:
+        stands, said = standing(found["name"], found["version"])
+        record.update(said)
+        return lines_of(stands, said)
+    return PACKAGE.sub(package, listed), record
+
+
 def main() -> None:
     record = {}
-    for listed in LISTS:
-        def entry(found: re.Match) -> str:
-            package = found[1]
-            record[package] = said_of(package)
-            return " \\\n    ".join((package, *(
-                f"--hash=sha256:{each}"
-                for each in record[package]["wheels"].values())))
-        listed.write_text(ENTRY.sub(entry, listed.read_text()))
+    for path in LISTS:
+        listed, said = made_again(path.read_text())
+        path.write_text(listed)
+        record.update(said)
     RECORD.parent.mkdir(exist_ok=True)
     RECORD.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
 

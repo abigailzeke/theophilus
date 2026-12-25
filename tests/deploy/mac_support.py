@@ -28,6 +28,7 @@ imported from conftest would get whichever was imported first."""
 import json
 import os
 import plistlib
+import re
 import shutil
 import stat
 import subprocess
@@ -37,6 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
 
 REPO = Path(__file__).resolve().parents[2]
 DEPLOY = str(REPO / "deploy" / "mac")
@@ -401,6 +403,29 @@ def make_home(tmp_path: Path) -> Path:
     (home / LAUNCHER).parent.mkdir(parents=True)
     (home / LAUNCHER).symlink_to(target)
     return home
+
+
+def locked(name: str) -> list[tuple[Requirement, list[str]]]:
+    """The entries of a list of deploy/, each as pip reads it, with its
+    hashes."""
+    listed = (REPO / "deploy" / name).read_text()
+    entries = re.sub(r"^#.*\n", "", listed, flags=re.M).replace(
+        " \\\n", " ").splitlines()
+    return [(Requirement(entry.partition(" --hash=")[0]),
+             re.findall(r"--hash=(\S+)", entry)) for entry in entries]
+
+
+def versions_for(listed: list[tuple[Requirement, list[str]]],
+                 markers: dict[str, str] | None = None) -> dict[str, str]:
+    """The version of each package that a list names for a machine, by what a
+    marker reads of it; for this one, where nothing is given. Fails for a
+    package that is named for it at two."""
+    named = [(each.name, str(each.specifier).removeprefix("=="))
+             for each, _ in listed
+             if each.marker is None or each.marker.evaluate(markers)]
+    versions = dict(named)
+    assert len(versions) == len(named), (named, markers)
+    return versions
 
 
 def copy_repository(into: Path, built: bool) -> Path:
