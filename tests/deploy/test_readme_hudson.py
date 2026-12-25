@@ -131,8 +131,9 @@ def test_each_command_of_the_readme_for_hudson_does_what_it_says(
      docker_restore] = BLOCKS
     try:
         assert install(rec, repo) == 0, (rec.warned, rec.outputs)
-        while not (kept / "hudson.db").exists():
-            rec.sleep(1)
+        for _ in range(100):
+            if not (kept / "hudson.db").exists():
+                rec.sleep(1)
         key = (kept / "clients" / "agent.key").read_text().strip()
         for use in (mac_use, docker_use):
             assert run(use).splitlines() == [

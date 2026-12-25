@@ -310,7 +310,9 @@ def test_an_update_that_turns_awake_off_stops_and_removes_its_agent(
 
 
 @pytest.mark.parametrize("step, says", [
-    ("venv", "Creating Theophilus's program with Python 3.14.0 failed"),
+    ("venv", "Creating Theophilus's program with Python 3.14.0 failed (see "
+     "the output above). Run this again, or use another Python from 3.11 to "
+     "3.15. "),
     ("pip install to build", "Building Theophilus failed"),
     ("pip wheel", "Building Theophilus failed"),
     ("pip install", "Installing Theophilus's program failed"),

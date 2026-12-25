@@ -162,6 +162,7 @@ MARK = ("THEOPHILUS_INSTALLED_BY", "deploy/mac/install.py")
 # that every package of deploy/requirements.txt has a wheel for.
 NEEDED_PYTHON = (3, 11)
 NEWEST_PYTHON = (3, 15)
+PYTHONS = "{}.{} to {}.{}".format(*NEEDED_PYTHON, *NEWEST_PYTHON)
 NEEDED_MACOS = 13
 
 # The App's port, as Theophilus's own defaults give it, unless the launch
@@ -1344,10 +1345,9 @@ class Install(Mac):
                        f"Python {'.'.join(map(str, version))}. Run this "
                        f"with a newer python3.")
         if version[:2] > NEWEST_PYTHON:
-            raise Stop("A package that Theophilus needs has no build for "
-                       "Python {}. Run this with a python3 from {}.{} to "
-                       "{}.{}.".format(".".join(map(str, version)),
-                                       *NEEDED_PYTHON, *NEWEST_PYTHON))
+            raise Stop(f"A package that Theophilus needs has no build for "
+                       f"Python {'.'.join(map(str, version))}. Run this "
+                       f"with a python3 from {PYTHONS}.")
         macos = self.system.macos_version()
         major = macos.split(".")[0]
         if not major.isdigit():
@@ -1809,8 +1809,8 @@ class Install(Mac):
                     capture=False).code != 0:
                 raise Stop(f"Creating Theophilus's program with Python "
                            f"{version} failed (see the output above). Run "
-                           f"this again, or use another Python 3.11 or "
-                           f"later." + as_were)
+                           f"this again, or use another Python from "
+                           f"{PYTHONS}." + as_were)
             # What builds the wheel is kept out of the program: a folder
             # that the build alone is told of.
             building = self.staging / "build"
@@ -1830,8 +1830,7 @@ class Install(Mac):
                            "pip's output above). Check your network "
                            "connection, then run this again. If pip found no "
                            "build of a package for your Python, use another "
-                           "Python from {}.{} to {}.{}.".format(
-                               *NEEDED_PYTHON, *NEWEST_PYTHON) + as_were)
+                           f"Python from {PYTHONS}." + as_were)
         except BaseException:
             self.put_back()
             raise
@@ -2043,11 +2042,10 @@ class Install(Mac):
                 said = (done.err or done.out).strip()
                 raise Stop(f"{said} Theophilus runs without what it keeps.")
             if done.code != 0:
+                log = self.paths.shown(self.paths.printed_by(service))
                 raise Stop(f"{service.title} did not respond within a "
                            f"minute, and Theophilus runs without it. Read "
-                           f"its last lines in "
-                           f"{self.paths.shown(self.paths.printed_by(service))}"
-                           f".")
+                           f"its last lines in {log}.")
 
     def checked(self, service: Service, variables: Mapping[str, str]) -> Done:
         """What a service's check gave: tried until it exits with 0, and for
