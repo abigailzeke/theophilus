@@ -17,8 +17,9 @@
 // it stands in may make it taller, to close a hole. What gives way is what
 // the tile carries, a whole line or a whole part at a time, the last of it
 // first (ui/room); of its head only the title does, which has one line over
-// an age; and the first line of what leads never does. The arrow says that
-// there is more, and the opened panel has all of it.
+// an age, and gives up its second before the words that lead lose one
+// (lib/give-way.ts); and the first line of what leads never does. The arrow
+// says that there is more, and the opened panel has all of it.
 //
 // Under its head is what leads the panel, for the eye alone: the title is
 // heard with the glance's whole sentence. But where the panel asks for rows,
@@ -52,11 +53,12 @@
 // or not, and none has it with `told`, for a page that says so once of every
 // tile. Which of these a panel is, is its glance's to say.
 import { ChevronRightIcon } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { Badge } from '@/components/ui/badge'
 import { Room } from '@/components/ui/room'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { HeldPanel, PanelSize } from '../lib/dashboard'
+import { useGivesWay } from '../lib/give-way'
 import type { Ground } from '../lib/glance'
 import { acrossOf, heightOf, usePanelGlance } from '../lib/panel-glance'
 import { W } from '../lib/words'
@@ -97,6 +99,11 @@ const isBeside = computed(() => drawn.value === 'wide' && rows.value === null &&
 const age = computed(() => (isFirstRead.value ? null : glance.value.age))
 const isFailed = computed(() => glance.value.failure !== null && !props.told && !isFirstRead.value)
 
+// Whether the title's second line gives way for the words under the head.
+const tile = useTemplateRef<HTMLElement>('tile')
+const givesWay = useGivesWay(tile, () => [glance.value, isFirstRead.value, isFailed.value, props.panel.refreshing, props.across])
+const hasOneLine = computed(() => age.value !== null || isOneOfMany.value || givesWay.value)
+
 // A brief tile's line, and what goes beside it where the tile is wide.
 const line = computed(() => {
   const { lead } = glance.value
@@ -107,6 +114,7 @@ const line = computed(() => {
 
 <template>
   <section
+    ref="tile"
     data-testid="panel-tile"
     :data-size="panel.size"
     :data-brief="isBrief ? '' : undefined"
@@ -141,7 +149,7 @@ const line = computed(() => {
                 :aria-label="rows === null ? name : short"
                 @click="emit('press')"
               >
-                <bdi :class="isBrief ? 'block truncate text-sm font-medium' : age || isOneOfMany ? 'line-clamp-1 wrap-anywhere' : 'line-clamp-2 wrap-anywhere'">{{ glance.title }}</bdi>
+                <bdi :class="isBrief ? 'block truncate text-sm font-medium' : ['wrap-anywhere', hasOneLine ? 'line-clamp-1' : 'line-clamp-2']">{{ glance.title }}</bdi>
               </button>
             </h2>
             <Badge v-if="glance.count !== null && !isFirstRead" data-testid="tile-count" class="-my-0.5 min-w-5 bg-primary px-1.5 text-primary-foreground tabular-nums dark:bg-primary-text dark:text-background" aria-hidden="true">{{ glance.count }}</Badge>

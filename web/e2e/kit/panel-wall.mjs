@@ -6,7 +6,8 @@
 // is by itself as high as the rows that the wall was told of it and the gaps
 // between those, and no higher for what it holds: no letter of it is cut
 // through, in a browser that cannot count the lines of a room either, nothing
-// of it passes a side, and every control of it is as large as a target. The
+// of it passes a side, and every control of it is as large as a target; and
+// what leads it has every line that its title could give up for it. The
 // wall has one column where two would no longer hold a word. So it is with a
 // row and a gap of other sizes, each of which is said in one place.
 //
@@ -19,7 +20,7 @@
 // on either afterwards is one. What had the focus in it has it again once it
 // is let go, dropped or put back.
 
-import { asOlder, endedLines, fixtures, keptToRows, wholeWords } from './panel-look.mjs'
+import { asOlder, endedLines, fixtures, givesWay, keptToRows, wholeWords } from './panel-look.mjs'
 import { WIDTHS, gridOf, handOf, highOf, standing, wait } from './wall-look.mjs'
 
 export { fixtures }
@@ -89,7 +90,10 @@ export default async function panelWall(kit) {
       await inText(size)
       const problems = [...await wrong(), ...await page.evaluate((width) => (window.innerWidth === width ? [] : [`a window of ${window.innerWidth}`]), width)]
       check(`at ${width}, the text at ${size}, 3, 12 and 40 tiles and those of the longest words stand with no hole and none over another, each as high as its rows, and none higher for what it holds, in columns that each hold a word`, problems.length === 0, problems.join(' | '))
+      if (width === 360 && size === '100%') await shoot(root('longest'), 'kit-tiles-longest-at-360')
       if (width === 320 && size === '200%') await shoot(root(12), 'kit-tiles-12-at-320-twice-as-large')
+      const given = await page.$eval(kit.section, givesWay)
+      check(`and there what leads a tile has every line that its title could give up for it, and no title gives one up for nothing`, given.length === 0, given.join(' | '))
       const { problems: words, older } = await said()
       check(`and there no letter is cut through, from below or from the side, no hairline runs through a row's words, nothing passes a side, and every control is 44 by 44 at the least`, words.length === 0, words.join(' | '))
       check(`nor is a letter in a browser that cannot count the lines of a room, where the tiles stand the same`, older.length === 0, older.join(' | '))

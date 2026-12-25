@@ -225,6 +225,35 @@ export function keptToRows(root) {
   return problems
 }
 
+// Runs in the page, on tiles: what a title of two lines and the words that run
+// on under it, those that lead or the first of each row, owe each other. Where
+// a title has two lines, none of those words would have more lines with it at
+// one; and where one has a line alone for their sake, they would have fewer
+// with it at two. A title over its age has one all the same, and so has one
+// over one row of more.
+export function givesWay(root) {
+  const problems = []
+  for (const tile of root.querySelectorAll('[data-testid=panel-tile]:not([data-brief])')) {
+    const title = tile.querySelector('[data-testid=tile-title] bdi')
+    const words = [...tile.querySelectorAll('[class*=line-clamp-room]')]
+    if (!words.length) continue
+    const drawn = () => words.reduce((sum, each) => sum + each.clientHeight, 0)
+    const lines = () => Math.round(title.clientHeight / parseFloat(getComputedStyle(title).lineHeight))
+    const inLines = (count) => {
+      title.style.webkitLineClamp = count
+      const found = [lines(), drawn()]
+      title.style.removeProperty('-webkit-line-clamp')
+      return found
+    }
+    const [has, isCut, now] = [lines(), words.some((each) => each.scrollHeight > each.clientHeight + 1), drawn()]
+    const said = `"${words[0].textContent.trim().slice(0, 24)}" under "${title.textContent.trim().slice(0, 24)}"`
+    if (has === 2 && isCut && inLines('1')[1] > now) problems.push(`${said} is cut to ${now} for a second line of the title's, of ${inLines('1')[1]}`)
+    const isHeld = tile.querySelector('[data-testid=tile-age]') || (tile.querySelector('[data-slot=block-more]') && tile.querySelectorAll('li').length === 1)
+    if (has === 1 && !isHeld && inLines('2')[0] === 2 && inLines('2')[1] >= now) problems.push(`${said} gains nothing by the title's second line, which is not drawn`)
+  }
+  return problems
+}
+
 // Runs in the page, on tiles: draws them as an older browser does, which
 // cannot divide one length by another and so cannot count the lines a room
 // has, or, by `isOlder` false, as this one does again. Such a browser drops

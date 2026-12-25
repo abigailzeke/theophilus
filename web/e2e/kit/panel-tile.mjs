@@ -113,8 +113,8 @@ export default async function panelTile(kit) {
   check('a tile whose reading is of another time, or that could not be read again, says how old it is at its head\'s end, or under its title where there is no room beside it, in grey, on whatever ground; after the failure\'s mark where it could not be read again, but on a page that says so of every tile, and a spinner while it is asked for again; one of which nothing could be loaded has that mark alone; and a tool\'s state has no age', heads.length === 0, heads.join(' | '))
   const marked = await page.$eval(section, (root) => [...root.querySelectorAll('[data-testid=tile-failed]')].map((mark) => mark.closest('[data-testid^=kit-tile-]').dataset.testid.replace('kit-tile-', '')))
   check('the failure\'s mark is on each tile whose panel could not be read, once, and on no other', JSON.stringify([...marked].sort()) === JSON.stringify([...FAILED, 'read'].sort()), JSON.stringify(marked))
-  const reasons = async (ofState) => (await Promise.all(Object.entries(WHY).map(async ([each, meant]) => (await page.$eval(state(`tile-${each}`), whyLook, meant, ofState)).map((problem) => `${each}: ${problem}`)))).flat()
-  const why = await reasons('whole')
+  const reasons = async () => (await Promise.all(Object.entries(WHY).map(async ([each, meant]) => (await page.$eval(state(`tile-${each}`), whyLook, meant)).map((problem) => `${each}: ${problem}`)))).flat()
+  const why = await reasons()
   check('a tile of whose panel nothing could be loaded says why in the words it is heard by, each of them there to be read', why.length === 0, why.join(' | '))
   const counts = []
   for (const [each, meant] of Object.entries(COUNTS)) counts.push(...(await page.$eval(state(`tile-${each}`), countLook, { meant, isDark: (mode.chosen ?? mode.scheme) === 'dark' })).map((problem) => `${each}: ${problem}`))
@@ -249,7 +249,7 @@ export default async function panelTile(kit) {
     ...([320, 390].includes(width) ? await page.$eval(section, namesCut) : []),
     ...(await Promise.all(['tile-share-small', 'tile-full', 'tile-aged'].map((each) => page.$eval(state(each), ringClear)))).flat(),
     ...(await Promise.all(Object.entries(AGES).map(async ([each, meant]) => (await page.$eval(state(`tile-${each}`), headLook, meant)).map((problem) => `${each}: ${problem}`)))).flat(),
-    ...await reasons('in lines'),
+    ...await reasons(),
   ])
   check('at 320, 360, 390 and 430 wide, every control of a tile is 44 by 44 at least, nothing runs past the side, no word is cut or broken, the name of a tool of one or two words is whole at 320 and 390 on a tile half as high, with the failure\'s mark or without, a tile\'s age stands clear of its title, and why nothing could be loaded is there to be read', narrow.length === 0, narrow.join(' | '))
 }
@@ -552,15 +552,13 @@ function headLook(root, [meant, sign]) {
 }
 
 // Runs in the page, on the state of a tile of whose panel nothing could be
-// loaded: that its words are `meant`, why last, which is never cut away or
-// left out at a line's end; nor is how its tool stands, over it, but where
-// `ofState` is that it has as many lines as there is room for; and the title
-// is heard by the same.
-function whyLook(root, meant, ofState) {
+// loaded: that its words are `meant`, none of them cut away or left out at a
+// line's end, and the title is heard by the same.
+function whyLook(root, meant) {
   const problems = []
   const lines = [...root.querySelectorAll('[data-testid=tile-lead] bdi')]
   if (JSON.stringify(lines.map((line) => line.textContent.trim())) !== JSON.stringify(meant)) problems.push(`it says ${JSON.stringify(lines.map((line) => line.textContent.trim()))}`)
-  for (const line of ofState === 'whole' ? lines : lines.slice(-1)) {
+  for (const line of lines) {
     for (const box of [line, line.parentElement]) if (box.clientHeight && (box.scrollHeight > box.clientHeight + 2 || box.scrollWidth > box.clientWidth + 1)) problems.push(`"${line.textContent}" is cut`)
   }
   const heard = root.querySelector('[data-testid=tile-title]').getAttribute('aria-label').replace(/[\u2068\u2069]/g, '')

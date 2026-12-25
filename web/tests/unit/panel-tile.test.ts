@@ -8,7 +8,7 @@
 // That any tool at all is drawn is held by panel-unheard.test.ts, and how a tile looks in a browser, by e2e/kit.mjs.
 
 import { h, nextTick, shallowRef } from 'vue'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import PanelTile from '../../src/components/PanelTile.vue'
 import { PANEL_SIZES, type HeldPanel, type PanelSize } from '../../src/lib/dashboard'
 import { glanceOf } from '../../src/lib/glance'
@@ -253,6 +253,73 @@ describe('a tile whose panel is being read', () => {
     expect((await tile({ at: null, tool: 'a', state: 'connected' })).part('tile-loading')).not.toBeNull()
     expect((await tile({ at: null, failure: 'memory_unavailable' })).lead()).toEqual(['The memory is unavailable.'])
     expect((await tile({})).part('tile-status')!.textContent).toBe('')
+  })
+})
+
+// jsdom lays nothing out, so how high the words that lead are drawn, and how
+// high they would be whole, is as the test says, by how many lines the title
+// may have.
+describe('a tile’s title of two lines', () => {
+  const words = (drawn: Record<1 | 2, number>, whole: number) => {
+    const isLed = (element: Element) => element.className.includes('line-clamp-room')
+    const linesOf = (element: Element) => (element.closest('[data-testid=panel-tile]')!.querySelector('[data-testid=tile-title] bdi')!.classList.contains('line-clamp-1') ? 1 : 2)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return isLed(this) ? drawn[linesOf(this)] : 0
+    })
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return isLed(this) ? whole : 0
+    })
+  }
+  const settled = async () => {
+    for (let turn = 0; turn < 4; turn += 1) await nextTick()
+  }
+  const drive = { title: 'Drive', tool: 'a', state: 'not seen', failure: 'failed', at: null }
+  const linesOf = (part: (name: string) => HTMLElement | null) => (part('tile-title')!.querySelector('bdi')!.classList.contains('line-clamp-1') ? 1 : 2)
+  afterEach(() => vi.restoreAllMocks())
+
+  it('gives up its second before the words that lead lose one, and not where they are whole beside it, nor where that gains them none', async () => {
+    const seen = []
+    for (const [drawn, whole] of [[{ 1: 55, 2: 28 }, 55], [{ 1: 55, 2: 28 }, 110], [{ 1: 55, 2: 55 }, 55], [{ 1: 28, 2: 28 }, 110]] as const) {
+      words(drawn, whole)
+      const { part } = await tile(drive)
+      await settled()
+      seen.push(linesOf(part))
+    }
+    expect(seen).toEqual([1, 1, 2, 2])
+  })
+
+  it('has it back once the words that lead are others, or have the room', async () => {
+    words({ 1: 55, 2: 28 }, 55)
+    const { part, becomes } = await tile(drive)
+    await settled()
+    const seen = [linesOf(part)]
+    words({ 1: 28, 2: 28 }, 28)
+    await becomes({ ...drive, state: 'connected' })
+    await settled()
+    seen.push(linesOf(part))
+    expect(seen).toEqual([1, 2])
+  })
+
+  it('is weighed again as the tile is made another size', async () => {
+    const heard: Array<() => void> = []
+    const observer = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      constructor(changed: () => void) {
+        heard.push(changed)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    words({ 1: 55, 2: 55 }, 55)
+    const { part } = await tile(drive)
+    await settled()
+    const seen = [linesOf(part)]
+    words({ 1: 55, 2: 28 }, 55)
+    heard.forEach((changed) => changed())
+    await settled()
+    globalThis.ResizeObserver = observer
+    expect([...seen, linesOf(part)]).toEqual([2, 1])
   })
 })
 
