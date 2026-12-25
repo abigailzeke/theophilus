@@ -7,11 +7,12 @@ many are left out."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from palace.core import limits
 from palace.core.batches import place_of
 from palace.core.lines import join_lines, size, standing_line
+from palace.core.times import unless_repeated
 from palace.ports.db import Episode
 
 
@@ -67,3 +68,23 @@ def calls_of(joins: Sequence[Join]) -> list[tuple[Join, ...]]:
         calls[-1] += (join,)
         room -= length
     return calls
+
+
+def stated(answer: Any, joins: Sequence[Join], start_hour: int
+           ) -> dict[int, Stated | None]:
+    """What the event of each join states, by the join's number, of an answer
+    that was not refused, and None for one that is not one thing. A beginning
+    that only repeats when the first of the episodes was said is left out
+    where all of them were said on that day. Where they were not, it says
+    which of the days it was."""
+    held = {}
+    events = {each["join"]: each for each in answer["events"]}
+    for join in joins:
+        event = events[join.number]
+        begins = event["from"]
+        if len({each.day for each in join.episodes}) == 1:
+            begins = unless_repeated(begins, join.episodes[0].time,
+                                     start_hour)
+        held[join.number] = Stated(event["text"], begins, event["to"]) \
+            if event["one_thing"] else None
+    return held
