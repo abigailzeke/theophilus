@@ -277,6 +277,36 @@ def test_a_run_that_gave_a_whole_result_is_whole_whatever_cause_came_with_it(
     assert world.facts()["outcome"] == "ok" and "cause" not in world.facts()
 
 
+@pytest.mark.parametrize("cause", [None, *CAUSES])
+def test_a_whole_result_stands_though_an_aborted_one_follows_it(world, cause):
+    """As one would that stops what it was still doing after its reply."""
+    recording = recorded(WHOLE)
+    aborted = recorded("message-ended-text-sigint")["stdout"][-1]
+    run = world.run({**recording, "stdout": [*recording["stdout"], aborted]},
+                    None if cause is None else WHOLE_LINES, cause)
+    reply = world.submit(run)
+    assert reply.text.startswith("1. Code word: KESTREL.")
+    # The window is the whole result's to give.
+    assert reply.context_window == 1000000
+    facts = world.facts()
+    assert (facts["outcome"], facts["subtype"], facts["terminal_reason"]) == (
+        "ok", "success", "completed")
+    assert "cause" not in facts
+
+
+def test_an_error_that_follows_a_whole_result_is_a_failure(world):
+    """One that is no abort tells of work that failed by itself."""
+    def change(event):
+        if event["type"] == "result":
+            event["terminal_reason"] = "prompt_too_long"
+
+    recording = recorded(WHOLE)
+    error = changed("message-ended-text-sigint", change)["stdout"][-1]
+    failed = world.submit(CountedRun(
+        {**recording, "stdout": [*recording["stdout"], error]}))
+    assert (type(failed), failed.reason) == (CallFailed, "failed")
+
+
 def test_a_whole_reply_is_not_held_up_and_nothing_is_ended_after_it(
         world, monkeypatch):
     monkeypatch.setattr(claude_code, "LOOK_S", 0.5)

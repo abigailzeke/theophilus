@@ -1387,7 +1387,7 @@ class _Stream:
             "server": name, "reason": reason}))
 
     def ended(self, outcome, error):
-        """Report the run's end: how it ended, by its last result, exit code
+        """Report the run's end: how it ended, by its result, exit code
         and the kind of its failure; what ended it, where it was ended, and
         the limit that was reached; or why something of it may be at work
         still, as its "reason"; what it took, over every turn's result; and
@@ -1395,15 +1395,15 @@ class _Stream:
         if self.on_activity is None:
             return
         results = outcome.results()
-        last = results[-1] if results else {}
+        result = outcome.result() or {}
         states = self.subagents.states if self.subagents else []
         ended = outcome.ended()
         self._tell(Activity("run_ended", facts={
             "outcome": "ok" if error is None else type(error).__name__,
-            "subtype": _text_of(last.get("subtype")),
+            "subtype": _text_of(result.get("subtype")),
             "turns": _total(results, "num_turns"),
-            "terminal_reason": _text_of(last.get("terminal_reason")),
-            "api_error_status": _number(last.get("api_error_status")),
+            "terminal_reason": _text_of(result.get("terminal_reason")),
+            "api_error_status": _number(result.get("api_error_status")),
             "denials": _denials(results),
             "exit_code": outcome.code,
             "reason": outcome.left,
@@ -1814,11 +1814,17 @@ class _Outcome:
                 if event.get("type") == "result"]
 
     def result(self):
-        """The run's last result, which tells how it ended, or None."""
-        return (self.results() or [None])[-1]
+        """The result that tells how the run ended, or None: its last, or,
+        where that one was aborted, the first whole one before it, if there
+        is one, since a reply that was whole stands."""
+        results = self.results()
+        last = results[-1] if results else None
+        if last is not None and _aborted(last):
+            return next(filter(_succeeded, results), last)
+        return last
 
     def usage(self):
-        """The usage its last result gives, or None."""
+        """The usage its result gives, or None."""
         return (self.result() or {}).get("usage")
 
     def ended(self):
@@ -1828,12 +1834,7 @@ class _Outcome:
         that gave a whole result is whole, and one that gave any other error
         failed by itself, whatever was to end it."""
         result = self.result()
-        if result is None or (
-                result.get("subtype") == EXECUTION_ERROR and
-                (_text_of(result.get("terminal_reason")) or "")
-                .startswith(ABORTED)):
-            return self.end
-        return None
+        return self.end if result is None or _aborted(result) else None
 
     def work_stopped(self):
         """Whether Claude Code stopped background work of the run's, and
@@ -1927,7 +1928,7 @@ class _Outcome:
             raise Unavailable("Claude Code answered the message itself, and "
                               "the Model was not called",
                               reason="answered_itself", exit_code=self.code)
-        if result.get("is_error") or result.get("subtype") != "success" or \
+        if not _succeeded(result) or \
                 (self.code != 0 and self.end is None):
             raise CallFailed(_failure(result, self), result.get("usage"),
                              reason="failed", exit_code=self.code)
@@ -1990,6 +1991,18 @@ class _Outcome:
         window = (models.get(model) or models.get(init.get("model")) or
                   {}).get("contextWindow")
         return held, window if isinstance(window, int) else None
+
+
+def _succeeded(result):
+    """Whether a result is of a whole reply, or a whole answer."""
+    return not result.get("is_error") and result.get("subtype") == "success"
+
+
+def _aborted(result):
+    """Whether a result says that Claude Code was told to end before it had
+    finished."""
+    return result.get("subtype") == EXECUTION_ERROR and \
+        (_text_of(result.get("terminal_reason")) or "").startswith(ABORTED)
 
 
 def _failure(result, outcome):
