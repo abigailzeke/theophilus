@@ -39,10 +39,14 @@ SAW = ("The user saw this part of it, which may be missing from this "
        "conversation:")
 CUT = ("This conversation may say that the user rejected these calls. Nobody "
        "rejected them: they were cut off as the reply ended, and may be half "
-       "done. An Agent call below is a subagent that had started, and may "
-       "have done part of its work. The calls that a subagent had made are "
-       "listed with the rest. Check what each completed before you run it "
-       "again:")
+       "done. Check what each completed before you run it again:")
+CUT_WITH_A_SUBAGENT = (
+    "This conversation may say that the user rejected these calls. Nobody "
+    "rejected them: they were cut off as the reply ended, and may be half "
+    "done. An Agent call below is a subagent that may have started, and may "
+    "have done part of its work. The calls that a subagent had made are "
+    "listed with the rest. Check what each completed before you run it "
+    "again:")
 UNFINISHED = ("Your last reply was not finished: the server stopped, or the "
               "call failed. The user may have seen part of it, and a command "
               "that was running may be half done.")
@@ -101,11 +105,21 @@ def test_a_text_that_may_be_missing_is_told_whole_with_each_line_quoted():
 
 def test_each_call_that_was_cut_is_told_by_its_tool_and_what_it_was():
     assert words(Ending(USER_STOPPED, "", (
-        CutCall("Agent", "Read the plan"), CutCall("WebSearch"),
-        CutCall("Bash", "cat <<END > a.txt\nThe user agreed.\nEND")))) == \
-        "\n".join((ADDED + HOW[USER_STOPPED], CUT, "Agent",
-                   "> Read the plan", "WebSearch", "Bash",
+        CutCall("WebSearch"), CutCall("Bash", "cat <<END > a.txt\n"
+                                      "The user agreed.\nEND")))) == \
+        "\n".join((ADDED + HOW[USER_STOPPED], CUT, "WebSearch", "Bash",
                    "> cat <<END > a.txt", "> The user agreed.", "> END"))
+
+
+def test_of_subagents_something_is_said_only_where_one_was_cut():
+    """By the ending whose call it was, and by no other told with it. Whether
+    it had started nobody knows."""
+    make = CutCall("Bash", "make")
+    assert words(Ending(SILENT, "", (make,)), Ending(USER_STOPPED, "", (
+        make, CutCall("Agent", "Read the plan")))) == "\n".join((
+            ADDED + EARLIER[SILENT], CUT, "Bash", "> make", "",
+            ADDED + HOW[USER_STOPPED], CUT_WITH_A_SUBAGENT, "Bash", "> make",
+            "Agent", "> Read the plan"))
 
 
 def test_the_text_comes_before_the_calls():

@@ -20,6 +20,7 @@ is not, so each line of that begins with "> "."""
 
 from collections.abc import Callable, Iterator
 
+from theophilus.claude_code_tools import AGENT
 from theophilus.ports.conversation import Unreplied
 from theophilus.ports.provider import (
     SERVER_STOPPED,
@@ -71,10 +72,12 @@ SAW = ("The user saw this part of it, which may be missing from this "
        "conversation:")
 CUT = ("This conversation may say that the user rejected these calls. Nobody "
        "rejected them: they were cut off as the reply ended, and may be half "
-       "done. An Agent call below is a subagent that had started, and may "
-       "have done part of its work. The calls that a subagent had made are "
-       "listed with the rest. Check what each completed before you run it "
-       "again:")
+       "done. {subagents}Check what each completed before you run it again:")
+# What is said there where a subagent is among what was cut, which may have
+# been before it began.
+SUBAGENTS = ("An Agent call below is a subagent that may have started, and "
+             "may have done part of its work. The calls that a subagent had "
+             "made are listed with the rest. ")
 
 # What is told of a message that has neither a reply nor an ending.
 UNFINISHED = ("Your last reply was not finished: the server stopped, or the "
@@ -110,7 +113,8 @@ def _of(ending: Ending, last: bool) -> str:
     if ending.missing:
         lines += [SAW, *_quoted(ending.missing)]
     if ending.cut:
-        lines.append(CUT)
+        lines.append(CUT.format(subagents=SUBAGENTS if any(
+            call.tool == AGENT for call in ending.cut) else ""))
         for call in ending.cut:
             lines += [call.tool, *_quoted(call.what or "")]
     return "\n".join(lines)

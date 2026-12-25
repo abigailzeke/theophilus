@@ -650,10 +650,8 @@ NEVER_BEGUN = (f"{ADDED}The user stopped a message of theirs before you began "
                "to reply to it.")
 CUT_OFF = ("This conversation may say that the user rejected these calls. "
            "Nobody rejected them: they were cut off as the reply ended, and "
-           "may be half done. An Agent call below is a subagent that had "
-           "started, and may have done part of its work. The calls that a "
-           "subagent had made are listed with the rest. Check what each "
-           "completed before you run it again:")
+           "may be half done. Check what each completed before you run it "
+           "again:")
 CUT_244 = f"{CUT_OFF}\nBash\n> sh -c 'sleep 244; echo over'"
 
 
@@ -684,6 +682,18 @@ def test_the_agent_is_told_how_its_last_reply_was_ended_with_the_next_message(
         "finished: the server stopped, or the call failed. The user may have "
         "seen part of it, and a command that was running may be half done.")
     assert world.answered("m-4", whole())[1] == ""
+
+
+def test_the_agent_is_told_of_a_subagent_that_was_cut_off(world):
+    """By the name that Claude Code's stream gives its tool."""
+    world.ended_by("m-1", cut("message-ended-subagent-sigint"),
+                   world.stops("m-1"))
+    told = world.answered("m-2", whole())[1]
+    assert ("An Agent call below is a subagent that may have started, and may "
+            "have done part of its work. The calls that a subagent had made "
+            "are listed with the rest. Check what") in told
+    assert told.endswith("again:\nAgent\n> Run sleep 245 command\nBash\n"
+                         "> sh -c 'sleep 245; echo over'")
 
 
 def test_a_text_that_claude_codes_file_may_lack_is_told_over_a_restart(world):
