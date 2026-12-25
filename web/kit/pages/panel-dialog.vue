@@ -43,6 +43,7 @@ const PANELS: Record<string, Opened> = {
   ...each({ time, who, picture, title, share, status, pair, line, aged, working }),
   'asked': { panel: tenAsked, takesReplies: true, quoted: [4] },
   'asked-to-read': { panel: tenAsked },
+  'kept-asked': { panel: kept(tenAsked), takesReplies: true },
   ...each({ rows: unread(time), pictures: unread(picture), reading: unread(share) }, {}, 'first-'),
   ...each({ never, neverConnected, neverLongest: CAUSES.longest, neverAgain: { ...never, refreshing: true } }),
   ...each({ long: kept(LONGS.many), again: { ...kept(time), refreshing: true }, well: keptWell }, {}, 'kept-'),

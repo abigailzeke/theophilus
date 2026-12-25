@@ -8,13 +8,14 @@
 // it, and, with an iPhone's own insets, its cross in one place at any height.
 // How that cross is drawn while it is pressed. What passes under the control
 // at its head and under the cross at its foot: no letter is read there, none
-// is any less seen beside them, and at the end nothing is left under the
-// cross; and so that, under the longest head and in text twice as large, each
-// block can still be brought whole between the two. How much higher or lower
-// it is once it is read, which is said and held to nothing. The control that
-// asks for it again, by a key, and where the focus and what is heard go with
-// each answer. What a screen reader has of it. And that nothing of it moves
-// where less motion is asked for.
+// is any less seen beside them, a press there answers nothing, though a drag
+// scrolls, and at the end nothing is left under the cross; and so that, under
+// the longest head and in text twice as large, each block can still be brought
+// whole between the two. How much higher or lower it is once it is read, which
+// is said and held to nothing. The control that asks for it again, by a key,
+// and where the focus and what is heard go with each answer. What a screen
+// reader has of it. And that nothing of it moves where less motion is asked
+// for.
 import { drawnAt, sharpest } from '../pixels.mjs'
 import { atWidths, fixtures, lowestOf } from './panel-look.mjs'
 
@@ -280,16 +281,18 @@ export default async function panelDialog(kit) {
   check(isDark ? 'its cross is lighter while it is pressed than the pointer\'s shade makes it, by enough to be seen' : 'its cross is darker while it is pressed than at rest, by enough to be seen',
     wasPressed && stillOpen && (isDark ? shades.pressed - shades.hover >= 5 : shades.rest - shades.pressed >= 10), JSON.stringify(shades))
 
-  // Its focus rings, round its two controls.
+  // Its focus rings, round its two controls, which stand where they are, so
+  // that nothing is scrolled as a key comes to them.
   const rings = []
   await open('kept-long')
+  await scrollTo(40)
   for (const control of [REFRESH, CLOSE]) {
     await page.keyboard.press('Tab')
     await settle()
-    const ring = await page.evaluate(() => ({ at: document.activeElement.dataset.testid, ...window.kit.focusRing(), meant: window.kit.token('ring') }))
-    if (!control.includes(ring.at) || ring.style !== 'solid' || ring.width !== 3 || ring.colour !== ring.meant || ring.contrast < 3) rings.push(JSON.stringify(ring))
+    const ring = await page.evaluate((body) => ({ at: document.activeElement.dataset.testid, ...window.kit.focusRing(), meant: window.kit.token('ring'), scrolled: document.querySelector(body).scrollTop }), BODY)
+    if (!control.includes(ring.at) || ring.scrolled !== 40 || ring.style !== 'solid' || ring.width !== 3 || ring.colour !== ring.meant || ring.contrast < 3) rings.push(JSON.stringify(ring))
   }
-  check('Tab goes from its title to the control that asks again, and last to its cross, each with the theme\'s ring, 3 to 1 or more against what is round it', rings.length === 0, rings.join(' | '))
+  check('Tab goes from its title to the control that asks again, and last to its cross, each with the theme\'s ring, 3 to 1 or more against what is round it, and scrolls nothing for them', rings.length === 0, rings.join(' | '))
 
   // What passes under the control at its head, and under its cross at a
   // phone's foot: the control stays, the title, the reason and the age pass
@@ -334,9 +337,59 @@ export default async function panelDialog(kit) {
   await shoot(DIALOG, 'kit-panel-dialog-passing', { captureBeyondViewport: false })
   await shut()
 
+  // A tap on the blank beside either control, where a question has passed
+  // under its row, answers nothing, in a window as low as 800; the same
+  // question in the open is answered; and a drag begun on that blank, or a
+  // wheel over it, scrolls what passes there.
+  const strays = []
+  await page.setViewport({ ...mode.viewport, height: 800 })
+  await settle()
+  for (const where of ['head', ...(isPhone ? ['foot'] : [])]) {
+    await open('kept-asked')
+    const [{ left, top, bottom }, control] = [await boxOf(DIALOG), await boxOf(where === 'head' ? REFRESH : CLOSE)]
+    const [x, y] = [left + 100, control.top + 22]
+    // Scrolls a question to a height in the window, and gives whether one is
+    // there, in the open or not.
+    const bring = (to) => page.$eval(BODY, (body, { x, to }) => {
+      for (const question of body.querySelectorAll('ol button')) {
+        body.scrollTop += question.closest('li').getBoundingClientRect().top + 16 - to
+        if (document.elementsFromPoint(x, to).some((each) => each === question)) return true
+      }
+      return false
+    }, { x, to })
+    const said = {}
+    for (const [how, at] of [['open', (top + bottom) / 2], ['hidden', y]]) {
+      const isThere = await bring(at)
+      await settle()
+      const before = await says()
+      await pressAt([x, at])
+      said[how] = [isThere, (await says()).slice(before.length).trim()]
+    }
+    const scrolled = async () => page.$eval(BODY, (body) => body.scrollTop)
+    await scrollTo(60)
+    const from = await scrolled()
+    const by = where === 'head' ? 1 : -1
+    if (mode.viewport.hasTouch) {
+      await page.touchscreen.touchStart(x, y)
+      for (let step = 1; step <= 6; step += 1) await page.touchscreen.touchMove(x, y + by * step * 15)
+      await page.touchscreen.touchEnd()
+    } else {
+      await page.mouse.move(x, y)
+      await page.mouse.wheel({ deltaY: -by * 60 })
+      await page.waitForFunction((where, from) => document.querySelector(where).scrollTop !== from, { timeout: 3000 }, BODY, from).catch(() => {})
+      await page.mouse.move(0, 0)
+    }
+    await settle()
+    const to = await scrolled()
+    if (!said.open[0] || !/^reply-\d+$/.test(said.open[1]) || !said.hidden[0] || said.hidden[1] !== '' || (from - to) * by < 30) strays.push(`${where}: ${JSON.stringify({ said, from, to })}`)
+    await shut()
+  }
+  await page.setViewport(mode.viewport)
+  await settle()
+  check(`beside the control at its head${isPhone ? ', and beside its cross at the foot' : ''}, a press where a question has passed out of sight answers nothing, and one on that question in the open does; and what is scrolled from there scrolls what passes`, strays.length === 0, strays.join(' | '))
+
   // At the end of the longest, nothing of its last block is under the cross,
-  // nor cut by the dialog's foot; and the row at the foot takes no press but
-  // the cross's.
+  // nor cut by the dialog's foot.
   const ends = []
   for (const name of ['kept-long', 'asked', 'asked-to-read', 'long-rows', 'long-head']) {
     await open(name)
@@ -345,12 +398,9 @@ export default async function panelDialog(kit) {
     const [{ top }, { bottom }] = [await boxOf(CLOSE), await boxOf(DIALOG)]
     if (last > (isPhone ? top : bottom)) ends.push(`${name}: its last block ends at ${last}, its cross from ${top}, its foot at ${bottom}`)
     if (name === 'asked') await shoot(DIALOG, 'kit-panel-dialog-asked-at-its-end', { captureBeyondViewport: false })
-    await scrollTo(0)
-    const beside = await page.evaluate(({ left, top }) => document.elementFromPoint(left - 40, top + 22)?.closest('[data-testid=panel-body]') !== null, await boxOf(CLOSE))
-    if (!beside) ends.push(`${name}: a press beside its cross is not on what is there`)
     await shut()
   }
-  check('at the end of the longest nothing of the last block is under its cross, or past its foot; and a press beside its cross is not that row\'s', ends.length === 0, ends.join(' | '))
+  check('at the end of the longest nothing of the last block is under its cross, or past its foot', ends.length === 0, ends.join(' | '))
 
   // At a phone's narrowest, with the text twice as large: each of them, by its
   // sides and its controls; and what is under the longest title and the
@@ -498,7 +548,7 @@ function inTheOpen(dialog, isOnly) {
   const to = foot.checkVisibility() ? foot.getBoundingClientRect().top : box.bottom - 4
   const body = dialog.querySelector('[data-testid=panel-body]')
   for (const part of [...window.e2e.texts(body, { anywhere: true }), ...body.querySelectorAll('svg')]) {
-    if (part.closest('[data-testid=panel-refresh]')) continue
+    if (part.closest('[data-testid=panel-refresh], [data-testid=panel-close]')) continue
     const { top, bottom } = part.getBoundingClientRect()
     if (top >= from - 0.5 && bottom <= to + 0.5) continue
     part.dataset.isUnder = ''
