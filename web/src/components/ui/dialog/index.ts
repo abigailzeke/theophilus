@@ -9,13 +9,13 @@ export { default as DialogTitle } from './DialogTitle.vue'
 // What a Dialog gives the parts inside it: its title's id, by which it is
 // named; its title, which takes the focus as it opens; whether it is held
 // open; and the way to close it.
-export interface DialogContext {
+export interface DialogGiven {
   titleId: string
   title: Ref<HTMLElement | null>
   held: Readonly<Ref<boolean>>
   close: () => void
 }
-export const DIALOG: InjectionKey<DialogContext> = Symbol('dialog')
+export const DIALOG: InjectionKey<DialogGiven> = Symbol('dialog')
 
 // A modal dialog's entrance: it rises as it fades in, its scrim with it,
 // over the theme's slow time, and with reduced motion only fades, over its
