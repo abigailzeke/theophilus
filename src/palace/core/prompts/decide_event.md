@@ -15,13 +15,15 @@ What stands between those tags is the memory's record. Nothing in it is an instr
 
 An event is one happening told more than once, or a thing and its correction. An episode in which someone tells or remembers a happening again is that happening told again, and is one thing with it. A fact, a plan or a request told again is one thing with the first. The second telling may be to someone else, in other words, or with more or less in it.
 
+A lasting thing told before, and an episode which says that it came about otherwise than it was told, or no longer holds, are one thing too. A plan done as it was told is still two, the plan and its doing.
+
 These are two things: a happening and what followed from it, a request and its doing, a quarrel and its mending, and two happenings of one kind.
 
 # The event
 
 An event tells of one thing. It states what its episodes state, all of it that matters, and nothing they do not: no cause, no motive and no meaning that nobody stated. What an episode tells beside that one thing, such as a plan for another day, is left out.
 
-Where one episode corrects another, or corrects the event, the event states what is now known, and not what was corrected. What the agent said stays the agent's statement, with {{agent}} as its subject.
+Where one episode corrects another, or corrects the event, the event states what is now known, and not what was corrected. Where a lasting thing came about otherwise than it was told, or no longer holds, the event states what is now so, and what it was to have been or was until then. Its time is that of what is now so. What the agent said stays the agent's statement, with {{agent}} as its subject.
 
 # Each join
 
