@@ -253,6 +253,71 @@ def test_a_fault_of_the_codes_own_is_told_on_standard_error(service):
     assert "extract.py:" in errors and errors.count("\n") == 1
 
 
+def _with_a_deadline(service, seconds):
+    """Have the calls of a service be ended after so many seconds."""
+    script = f"""if True:
+        import sys
+        from palace import composition
+        from palace.core import limits
+
+        limits.CALL = {seconds}
+        sys.exit(composition.main(["serve"]))"""
+    service._command = lambda *arguments: [sys.executable, "-c", script]
+
+
+def test_a_program_that_hangs_is_told_of_and_what_it_left_is_read_later(
+        service):
+    """After three messages in a row by themselves, with nothing left
+    running."""
+    _with_a_deadline(service, 0.5)
+    service.never_ends()
+    service.start()
+    service.say("The boat", "The pier", "The harbour")
+    failure = service.ended(service.ask(3))["failure"]
+    assert (failure["kind"], failure["retryable"]) == (
+        "provider_unavailable", True)
+    assert "did not answer in time" in failure["message"]
+    assert service.program.starts() == 5
+    assert all(gone(process) for process in service.calls())
+    assert service.end() == (0, "")
+    del service._command
+    service.extracts()
+    service.start()
+    assert service.ended(service.ask(3))["state"] == "completed"
+    assert service.read() == ["message:1", "message:2", "message:3"]
+
+
+@pytest.mark.parametrize("error, halved", [("max_output_tokens", True),
+                                           ("invalid_request", False)])
+def test_a_program_that_fails_each_time_is_not_asked_without_end(
+        service, error, halved):
+    """An answer that is cut off is asked for in halves. The waits after a
+    call that failed are not waited for here."""
+    script = """if True:
+        import sys
+        from palace import composition
+        from palace.core import limits
+
+        limits.CALL_AGAIN = (0.0, 0.0, 0.0)
+        sys.exit(composition.main(["serve"]))"""
+    service._command = lambda *arguments: [sys.executable, "-c", script]
+    service.program.does(
+        {"type": "system", "subtype": "init", "model": "small"},
+        {"type": "assistant", "error": error, "message": {}},
+        {"type": "result", "subtype": "success", "is_error": True}, code=1)
+    service.start()
+    service.say("The boat", "The pier")
+    asked = [service.ended(service.ask(2))]
+    while asked[-1]["failure"] and asked[-1]["failure"]["retryable"]:
+        assert len(asked) < 5
+        asked.append(service.ended(service.ask(2)))
+    if halved:
+        assert (len(asked), asked[0]["set_aside"]) == (1, 2)
+        assert service.program.starts() == 3
+    else:
+        assert len(asked) == 3 and service.program.starts() == 12
+
+
 def test_the_prompt_goes_in_by_standard_input_and_no_argument(service):
     service.extracts()
     service.start()

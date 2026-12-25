@@ -2,7 +2,8 @@
 kind, answers that are refused, calls that fail, faults, stops, and starts
 with another model and another size of a segment. Whatever comes, no message
 and no part of one is stored twice, and a run that completes leaves none of
-its own that was neither read nor set aside.
+its own that was neither read nor set aside. Once every call is answered, the
+next run completes, and nothing is left that there was no answer about.
 
 Each chain is made of its number alone, so that one that fails is the same
 chain when it is made again."""
@@ -13,10 +14,12 @@ import pytest
 
 from palace.core.failures import Failure
 from palace.ports.provider import (
+    AnswerCutOff,
     CallFailed,
     DeadlinePassed,
     ModelUnavailable,
     RefusedByModel,
+    RequestInvalid,
 )
 from runs import Model, answered, told_in
 
@@ -60,7 +63,9 @@ class Chain:
         return _each_part(asked) if what < 0.1 + 0.9 * \
             self.goes_well else self.chance.choice(
             (BAD, BAD, RefusedByModel("No."), DeadlinePassed("Late."),
-             ModelUnavailable("Gone."), KeyError("a fault")))
+             DeadlinePassed("Late."), AnswerCutOff("Cut off."),
+             RequestInvalid("Not valid."), ModelUnavailable("Gone."),
+             KeyError("a fault")))
 
     def newest(self):
         with self.run.database.reading(60, lambda: False) as unit:
@@ -114,8 +119,28 @@ class Chain:
             assert done >= set(range(run.begins_after + 1, run.through + 1))
 
 
-@pytest.mark.parametrize("seed", range(30))
+    def ends_well(self):
+        self.run.stop()
+        self.run = self.runs(Model(otherwise=_each_part), segment=20).start()
+        self.run.say("w")
+        given = self.run.ask()
+        assert self.run.ended(given)["state"] == "completed"
+        self.held(given)
+        # But for what stands before an after that a later request named, and
+        # that no run takes in any more.
+        with self.run.database.reading(60, lambda: False) as unit:
+            assert [each for each in unit.left_aside() if each.late] == []
+            before = unit.run(given["task_id"]).begins_after
+        left = self.run.database._connection.execute(
+            "SELECT message, state FROM set_aside JOIN runs "
+            "ON runs.id = run WHERE late").fetchall()
+        assert all(message <= before and state == "failed"
+                   for message, state in left), left
+
+
+@pytest.mark.parametrize("seed", range(20, 50))
 def test_nothing_is_stored_twice_and_nothing_is_passed_over(runs, seed):
     chain = Chain(runs, seed)
     for _ in range(6):
         chain.step()
+    chain.ends_well()
