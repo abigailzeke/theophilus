@@ -378,7 +378,7 @@ describe('a message of the user’s', () => {
   it('keeps each line break and each blank line where it was typed, between any two blocks', () => {
     for (const text of ['One\nTwo', 'One\n\nTwo', 'One\n\n\n\nTwo\nThree', '**One\nTwo**\n\nThree', '`One\nTwo`']) expect(lines(text).join('\n'), text).toBe(text.replace(/[*`]/g, ''))
     expect(lines('Bring:\n- Water\n- Bread\n\nThen:\n> Open daily.\n> From 8:15.\n\n\n```\nmake\n\nmake test\n```\nDone')).toEqual(['Bring:', 'Water', 'Bread', '', 'Then:', 'Open daily.', 'From 8:15.', '', '', 'make', '', 'make test', 'Done'])
-    expect(lines('> One\n>\n> Two')).toEqual(['One', '', 'Two'])
+    expect(lines('> One\n> \n> Two')).toEqual(['One', '', 'Two'])
   })
 
   it('draws a blank line between two items at the end of the first, so that a list holds items alone', () => {
@@ -408,13 +408,13 @@ describe('a message of the user’s', () => {
     for (const text of ['#', '>', '-', '+', '*', '1.', '> >', '- -', '**', '```', '~~~', '```\nmake\n\nmake test', '```sh\nmake `test`', 'One\n#\nTwo', 'One\n>\nTwo']) expect(lines(text).join('\n'), text).toBe(text.replace('`test`', 'test'))
     expect(lines('- One\n- #\n- Two')).toEqual(['One', '#', 'Two'])
     expect(lines('> One\n> > \n> Two')).toEqual(['One', '> ', 'Two'])
-    expect(lines('- One\n  ```\n\nTwo')).toEqual(['One', '```', '', 'Two'])
+    expect(lines('- One\n  ```\n\nTwo')).toEqual(['One', '  ```', '', 'Two'])
   })
 
   it('takes three backticks for code wherever the two stand, and keeps the words after a fence as its first line', () => {
     expect([...said('```make\nmake test```').querySelectorAll('p > code')].map((code) => code.textContent)).toEqual(['make\nmake test'])
     expect(said('```make all\nmake test\n```').querySelector('pre > code')?.textContent).toBe('make all\nmake test\n')
-    expect(said('- Run:\n  ```sh\n  make\n  ```').querySelector('li > pre > code')?.textContent).toBe('sh\nmake\n')
+    expect(said('- Run:\n  ```sh\n  make\n  ```').querySelector('ul + pre > code')?.textContent).toBe('sh\nmake\n')
   })
 
   it('keeps a backslash, a character’s name and an address as they were typed, a mark after a backslash being none', () => {
@@ -427,9 +427,71 @@ describe('a message of the user’s', () => {
     expect(box.querySelector('[data-testid=link-to]')).toBeNull()
   })
 
+  // A message's blocks, each by its kind and its words, a list's by its
+  // items'.
+  const parts = (text: string) => [...said(text).children].map((block) => `${kind(block)}: ${block.matches('ul, ol') ? [...block.children].map((item) => item.textContent!.trim().replace(/\n+/g, '/')).join(', ') : block.textContent!.replace(/^\n+|\n+$/g, '')}`)
+
+  it('is quoted by the line: a line that begins with > and a space, and those like it that follow, and never the next', () => {
+    expect(parts('> One\nTwo')).toEqual(['blockquote: One', 'p: Two'])
+    expect(parts('> One\n> Two\nThree\n> Four')).toEqual(['blockquote: One\nTwo', 'p: Three', 'blockquote: Four'])
+    expect(parts('> > One\n> Two\nThree').at(-1)).toBe('p: Three')
+    expect(parts('> - One\nTwo')).toEqual(['blockquote: One', 'p: Two'])
+    expect(parts('> One\n> \n> Two')).toEqual(['blockquote: One\n\n\nTwo'])
+  })
+
+  it('is not quoted by a > with no space after it, which stands as it was typed', () => {
+    for (const text of ['>.<', '>_<', '>:(', '>One', '>>> print(1)', 'One\n>.<\nTwo', '- One\n>:(']) {
+      expect(lines(text).join('\n'), text).toBe(text.replace('- ', ''))
+      expect(said(text).querySelector('blockquote'), text).toBeNull()
+    }
+    expect(parts('> One\n>_<')).toEqual(['blockquote: One', 'p: >_<'])
+    expect(parts('> One\n>\n> Two')).toEqual(['blockquote: One', 'p: >', 'blockquote: Two'])
+    expect(parts('> One\n> \nTwo')).toEqual(['blockquote: One', 'p: > ', 'p: Two'])
+  })
+
+  it('is listed by the line: an item ends with its own, and a line with no list mark joins none, however it is indented', () => {
+    expect(parts('- One\n- Two\nThree')).toEqual(['ul: One, Two', 'p: Three'])
+    expect(parts('1. One\nTwo\n2. Three')).toEqual(['ol: One', 'p: Two', 'ol: Three'])
+    expect(parts('Answers:\n3. No\n5. Yes')).toEqual(['p: Answers:', 'ol: No, Yes'])
+    expect(parts('- One\n  Two')).toEqual(['ul: One', 'p:   Two'])
+    expect(parts('- One\n\n  Two')).toEqual(['ul: One', 'div: ', 'p:   Two'])
+    expect(parts('- One\n  - Two\n    Three')).toEqual(['ul: One/Two', 'p:     Three'])
+  })
+
+  it('gives a line after an item to the mark it begins with', () => {
+    expect(parts('- One\n> Two')).toEqual(['ul: One', 'blockquote: Two'])
+    expect(parts('- One\n  > Two')).toEqual(['ul: One', 'blockquote: Two'])
+    expect(parts('- One\n3. Two\n4. Three')).toEqual(['ul: One', 'ol: Two, Three'])
+    expect(parts('- One\n# Two')).toEqual(['ul: One', 'bold: Two'])
+    expect(parts('- One\n```\nmake\n```\nTwo')).toEqual(['ul: One', 'pre: make', 'p: Two'])
+    expect(said('- One\n  3. Two').querySelector('ul > li > ol > li')?.getAttribute('value')).toBe('3')
+  })
+
+  it('reads the lines after a fence that nothing closes by their own marks', () => {
+    expect(parts('```\n> One\n- Two\nThree')).toEqual(['p: ```', 'blockquote: One', 'ul: Two', 'p: Three'])
+    expect(parts('> ```\n> make\nTwo')).toEqual(['blockquote: ```\nmake', 'p: Two'])
+    expect(parts('> ```\n\n```\nmake\n```')).toEqual(['blockquote: ```', 'div: ', 'pre: make'])
+    expect(parts('````\nOne\n\n```\nmake\n```')).toEqual(['p: ````\nOne', 'div: ', 'pre: make'])
+  })
+
+  it('draws a message of 20,000 fences that nothing closes within 2 seconds', () => {
+    const start = performance.now()
+    const html = messageHtml('```a\n'.repeat(20000))
+    expect({ fences: html.split('```a').length - 1, within: performance.now() - start < 2000 }).toEqual({ fences: 20000, within: true })
+  })
+
+  it('takes four spaces for code under a blank line and at the start, and under words for spaces', () => {
+    expect(parts('    make')).toEqual(['pre: make'])
+    expect(parts('> One\n\n    make')).toEqual(['blockquote: One', 'div: ', 'pre: make'])
+    expect(parts('> One\n    Two')).toEqual(['blockquote: One', 'p:     Two'])
+    expect(parts('- One\n    Two')).toEqual(['ul: One', 'p:     Two'])
+  })
+
   it('changes nothing of a reply, which draws each of these as it did', () => {
     expect(replyTiles('One\n---', true)).toEqual(['<p><strong>One</strong></p>\n'])
     expect(rendered('- One\n\n1. Yes\n3. No').querySelector('[value], [class]')).toBeNull()
+    expect(items('- One\nTwo')).toEqual([['div: One Two']])
+    expect([...rendered('> One\nTwo\n\n>.<').children].map((block) => `${block.localName}: ${block.textContent!.trim()}`)).toEqual(['blockquote: One\nTwo', 'blockquote: .<'])
     expect(rendered('\\*One\\* &amp; https://example.com/my%20plan.pdf').textContent?.trim()).toBe('*One* & https://example.com/my plan.pdf')
     expect(rendered('| a |\n|---|\n| 1 |').querySelector('table')).not.toBeNull()
   })

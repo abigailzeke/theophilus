@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // UserText: the words of a message of the user's, drawn in its one tile
-// with a reply's formatting by lib/markdown.ts, which reads her marks as it
-// reads a reply's, loses nothing she typed, and keeps her words from
-// running or loading anything. Set as a reply's Markdown is (lib/tiles.ts),
-// but that every line break and space of hers stands where she put it: the
-// lines she left blank, each of a line's height, are all the room between
-// what stands on either side of them, and two paragraphs with none between
-// them have no room at all.
+// with a reply's formatting by lib/markdown.ts, which reads each line of
+// hers by the mark it begins with, loses nothing she typed, and keeps her
+// words from running or loading anything. Set as a reply's Markdown is
+// (lib/tiles.ts), but that every line break and space of hers stands where
+// she put it: the lines she left blank, each of a line's height, are all
+// the room between what stands on either side of them, and two paragraphs
+// with none between them have no room at all.
 //
 // On her green tile her marks take the tile's own colour, since A's greys
 // and its sunken fill do not read there (the theme's prose-user-tile).

@@ -24,7 +24,7 @@
 // - a relative picture is drawn as a reply draws a picture it does not
 //   load, "Image: " and its alternative text, and is no link.
 
-import markdownIt, { type Env, type MarkdownIt, type Token } from 'markdown-it'
+import markdownIt, { type Env, type MarkdownIt, type StateBlock, type Token } from 'markdown-it'
 
 const LINK = /^(https?:|mailto:)/i
 
@@ -251,14 +251,74 @@ function blockEnd(tokens: Token[], start: number): number {
   return end + 1
 }
 
-// A message of the user's, read by a reply's own rules, so that a mark means
-// the same in both, and with nothing the user typed lost by it: a mark is
+// A message of the user's, whose marks mean what a reply's do, read by the
+// line (byLine()), and with nothing the user typed lost by it: a mark is
 // drawn as what it does, and every other character as itself, in its place.
 // So what a reply draws as nothing, or at the cost of words, is no mark
 // here, and stands as it was typed: a rule, the line under words that makes
 // them a heading, a table, whose rows lose what is past its head, and a
 // link's definition.
-const typed = messenger().disable(['table', 'hr', 'lheading', 'reference'])
+const typed = byLine(messenger().disable(['table', 'hr', 'lheading', 'reference']))
+
+// A reply is written in a document's grammar, where a line with no mark of
+// its own goes on with the block above it. A message is typed in a
+// messenger, where a line break ends the line it is put after: so each line
+// is read by the mark it begins with, by markdown-it's own rule for that
+// mark, given only the lines that are the mark's:
+// - a quotation is the lines that begin with > and a space, to the last that
+//   has words, and no > without the space quotes anything;
+// - a list is the lines that begin with a list's mark, and the blank ones
+//   between them; a line with a number is an item under words too, whatever
+//   the number;
+// - a fence is one only where another closes it;
+// - four spaces are code's only at the start or under a blank line, and
+//   under words they are spaces.
+function byLine(md: MarkdownIt): MarkdownIt {
+  const { ruler } = md.block
+  const [code, fence, blockquote, list] = ['code', 'fence', 'blockquote', 'list'].map((name) => markdownIt('zero').enable(name).block.ruler.getRules('')[0])
+  ruler.at('code', (state, line, end, silent) => (state.isEmpty(line - 1) || !WORDS_END.test(state.tokens.at(-1)?.type ?? '')) && code(state, line, end, silent))
+  // Of the fences found with none to close them before `end`, the shortest of
+  // each mark: one as long, after it, has none either, and is not looked for.
+  ruler.at('fence', (state, line, end, silent) => {
+    if (silent) return fence(state, line, end, silent)
+    const marks = /^(?:`{3,}|~{3,})/.exec(lineOf(state, line))?.[0] ?? ''
+    const open = (state.env.open ??= new Map<string, number>()) as Map<string, number>
+    const mark = `${marks[0]} ${end}`
+    if (!marks || marks.length >= (open.get(mark) ?? Infinity) || !fence(state, line, end, silent)) return false
+    if (closed(state.tokens.at(-1)!)) return true
+    open.set(mark, marks.length)
+    state.tokens.pop()
+    state.line = line
+    return false
+  }, { alt: ['paragraph', 'blockquote', 'list'] })
+  ruler.at('blockquote', (state, line, end, silent) => {
+    let last = line
+    for (let next = line; next < end && lineOf(state, next).startsWith('> '); next += 1) if (/[^> \t]/.test(lineOf(state, next))) last = next + 1
+    return last > line && blockquote(state, line, last, silent)
+  }, { alt: ['paragraph', 'blockquote', 'list'] })
+  ruler.at('list', (state, line, end, silent) => {
+    if (silent) return LISTED.test(lineOf(state, line)) && state.sCount[line] - state.blkIndent < 4
+    let last = line
+    for (let next = line; next < end && (state.isEmpty(next) || LIST_MARK.test(lineOf(state, next))); next += 1) if (!state.isEmpty(next)) last = next + 1
+    return last > line && list(state, line, last, silent)
+  }, { alt: ['paragraph', 'blockquote'] })
+  return md
+}
+const LIST_MARK = /^(?:[*+-]|\d{1,9}[.)])(?:[ \t]|$)/
+const LISTED = /^(?:[*+-]|\d{1,9}[.)])[ \t]+[^ \t]/
+const WORDS_END = /^(?:paragraph|blockquote|bullet_list|ordered_list)_close$/
+
+// A line as a block's rule sees it, less the marks of what it stands in and
+// the spaces before its first word.
+function lineOf(state: StateBlock, line: number): string {
+  return state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line])
+}
+
+// Whether a fence has its closing one: its lines are then its code's, each
+// ended by a line break, and the two fences.
+function closed({ content, map }: Token): boolean {
+  return /^$|\n$/.test(content) && map![1] - map![0] === content.split('\n').length + 1
+}
 
 // An address typed by itself keeps its spelling, and is a link whose text
 // is its address, so that nothing is shown after it.
@@ -273,7 +333,7 @@ typed.renderer.rules.link_open = (tokens, index, ...rest) => {
 // A line of marks with no words, such as a > or a - alone, marks nothing.
 const MARKS_ALONE = /^(?:(?:[>#*+-]|\d{1,9}[.)])[ \t]*)+$/
 typed.block.ruler.before('blockquote', 'marks_alone', (state, line, _end, silent) => {
-  const words = state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line])
+  const words = lineOf(state, line)
   if (silent || !MARKS_ALONE.test(words)) return false
   state.line = line + 1
   state.push('paragraph_open', 'p', 1).map = [line, state.line]
@@ -289,9 +349,7 @@ typed.block.ruler.before('blockquote', 'marks_alone', (state, line, _end, silent
 // - an ordered list's item keeps the number it was given, and one of more
 //   than two digits takes the room of the rest (ROOM), without which its
 //   first ones would stand outside the tile;
-// - a fence with no fence to close it is no mark, and is words like any
-//   others, and the words after one that is closed are the first line of
-//   its code;
+// - the words after a fence are the first line of its code;
 // - a paragraph keeps the spaces it begins with.
 // A line break is no mark either, and the rules that read the words would
 // make a space of it, or drop what stands round it: so it goes through them
@@ -302,30 +360,24 @@ const BREAK = '\v'
 typed.core.ruler.after('block', 'left_out', (state) => {
   const lines = state.src.split('\n')
   const tokens: Token[] = []
-  // A paragraph of `words`, or, `hidden`, their box (messenger()).
-  const paragraph = (words: string, hidden = false) => {
+  // A box of `words`, as a hidden paragraph is drawn (messenger()).
+  const box = (words: string) => {
     const inline = Object.assign(new state.Token('inline', '', 0), { content: words, children: [] })
-    return [new state.Token('paragraph_open', 'p', 1), inline, new state.Token('paragraph_close', 'p', -1)].map((token) => Object.assign(token, { hidden }))
+    return [new state.Token('paragraph_open', 'p', 1), inline, new state.Token('paragraph_close', 'p', -1)].map((token) => Object.assign(token, { hidden: true }))
   }
   let line = 0
   for (const token of state.tokens) {
     if (token.map) {
       const blank = lines.slice(line, token.map[0]).filter((each) => BLANK.test(each)).length
-      if (blank) tokens.splice(token.type === 'list_item_open' ? -1 : tokens.length, 0, ...paragraph('\n'.repeat(blank), true))
+      if (blank) tokens.splice(token.type === 'list_item_open' ? -1 : tokens.length, 0, ...box('\n'.repeat(blank)))
       line = token.map[token.nesting ? 0 : 1]
     }
     if (token.type === 'list_item_open' && token.info) {
       token.attrSet('value', token.info)
       if (token.info.length > 2) token.attrSet('class', ROOM[token.info.length - 3])
     }
-    if (token.type === 'fence') {
-      if (!closed(token)) {
-        const words = `${token.markup}${token.info}\n${token.content}`.trimEnd()
-        tokens.push(...paragraph(words))
-        line = token.map![0] + words.split('\n').length
-        continue
-      }
-      if (token.info.trim()) token.content = `${token.info.trim()}\n${token.content}`
+    if (token.type === 'fence' && token.info.trim()) {
+      token.content = `${token.info.trim()}\n${token.content}`
       token.info = ''
     }
     if (token.type === 'inline' && token.level === 1 && tokens.at(-1)?.type === 'paragraph_open') token.content = lines.slice(...token.map!).join('\n')
@@ -334,12 +386,6 @@ typed.core.ruler.after('block', 'left_out', (state) => {
   for (const token of tokens) if (token.type === 'inline') token.content = token.content.replaceAll('\n', BREAK)
   state.tokens = tokens
 })
-
-// Whether a fence has its closing one: its lines are then its code's, each
-// ended by a line break, and the two fences.
-function closed({ content, map }: Token): boolean {
-  return /^$|\n$/.test(content) && map![1] - map![0] === content.split('\n').length + 1
-}
 
 // And once they are read: each line break as itself, and what a reply draws
 // decoded, an escaped mark or a character's name, as it was typed.
