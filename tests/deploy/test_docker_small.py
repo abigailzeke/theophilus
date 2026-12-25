@@ -41,7 +41,7 @@ UNDER = dict(re.findall(r"^  (\S+):\n((?:(?:    .*)?\n)+)",
                         UNDER.split("\nservices:\n")[1] + "\n", re.M))
 SERVICE, HUDSON = UNDER["theophilus"], UNDER["hudson"]
 
-# The one line that publishes Hudson's port, which is off.
+# The one line that publishes Hudson's port, once it is on.
 PUBLISHES = 'ports: ["127.0.0.1:8644:8644"]'
 
 # A port's number: a number, or a variable with its default.
@@ -80,13 +80,21 @@ def test_every_published_port_is_on_the_loopback_address_alone():
     assert all(LOOPBACK_PORT.fullmatch(port) for port in ports), ports
 
 
-def test_hudsons_port_is_published_by_one_line_that_is_off():
+def test_hudsons_port_is_not_published_unless_the_user_asks():
     assert re.findall(r"^ *ports:.*$", COMPOSE, re.M) == ["    ports:"]
-    assert HUDSON.splitlines().count(f"    # {PUBLISHES}") == 1
-    on = COMPOSE.replace(f"# {PUBLISHES}", PUBLISHES)
-    assert re.findall(r"^ *ports:.*$", on, re.M) == [
-        "    ports:", f"    {PUBLISHES}"]
     assert "EXPOSE 8642\n" in DOCKERFILE and DOCKERFILE.count("EXPOSE") == 1
+
+
+@pytest.mark.parametrize("told, says", [
+    (README, r"Remove the `(.)` before `(\w+)` under `hudson`"),
+    (re.sub(r"\n *# ", " ", HUDSON), r"take away the (.) before (\w+)")],
+    ids=["readme", "compose file"])
+def test_hudsons_port_is_published_by_doing_just_what_is_said(told, says):
+    """By taking away the one sign that is named, and nothing beside it."""
+    [(sign, key)] = re.findall(says, told)
+    [off] = [line for line in HUDSON.splitlines()
+             if re.match(rf" *{sign} *{key}:", line)]
+    assert off.replace(sign, "", 1) == f"    {PUBLISHES}"
 
 
 def test_theophilus_calls_hudson_at_the_one_port_that_it_listens_on():

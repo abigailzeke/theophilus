@@ -53,9 +53,9 @@ services:
       HUDSON_HOSTS: hudson:8644
       TZ: "${TZ:-Etc/UTC}"
     # Theophilus reaches Hudson inside the project's own network. For another
-    # program on this machine, such as Claude Code, take away the # of the next
-    # line.
-    # ports: ["127.0.0.1:8644:8644"]
+    # program on this machine, such as Claude Code, take away the # before
+    # ports. No space follows it, so that the key is then where it must be.
+    #ports: ["127.0.0.1:8644:8644"]
     # In the place of the image's own, which is Theophilus's.
     healthcheck:
       test: ["CMD", "/opt/theophilus/bin/python", "-I", "-m", "hudson", "check"]

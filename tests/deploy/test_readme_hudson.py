@@ -163,6 +163,6 @@ def test_each_command_of_the_readme_for_hudson_does_what_it_says(
 
 
 def test_the_readme_publishes_hudsons_port_as_the_compose_file_does():
-    [line] = re.findall(r"^    # (ports: .*)$", COMPOSE, re.M)
+    [line] = re.findall(r"^    #(ports: .*)$", COMPOSE, re.M)
     assert f"127.0.0.1:{HUDSON.port}:" in line
     assert "Remove the `#` before `ports` under `hudson`" in PART
