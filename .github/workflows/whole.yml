@@ -29,7 +29,7 @@ jobs:
   python:
     name: Python ${{ matrix.python }}, ${{ matrix.sets }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -40,6 +40,8 @@ jobs:
     steps:
       - &checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
@@ -50,6 +52,7 @@ jobs:
       # wheels, and runs what it asks of a login shell in zsh, a Mac's own.
       - name: zsh, and the wheels for an offline pip
         run: |
+          sudo apt-get update --quiet
           sudo apt-get install --quiet --yes zsh
           needs=$(python -c 'import tomllib; print(*tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"])')
           pip download --quiet --dest "$RUNNER_TEMP/wheelhouse" hatchling $needs
@@ -74,9 +77,12 @@ jobs:
   web:
     name: Type check, unit tests and build
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 10
+    # A zone that is neither UTC, a runner's own, nor its developers', in which
+    # a time shown in the wrong zone would pass for one in the right.
     env:
       JOB: Type check, unit tests and build
+      TZ: America/St_Johns
     steps:
       - *checkout
       - &node
@@ -99,7 +105,7 @@ jobs:
   drives:
     name: Drives, part ${{ matrix.part }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -118,6 +124,7 @@ jobs:
       - *modules
       - name: The typeface of Ubuntu's desktop
         run: |
+          sudo apt-get update --quiet
           sudo apt-get install --quiet --yes fonts-ubuntu
           install -D .github/fonts.conf ~/.config/fontconfig/fonts.conf
       - name: The drives
