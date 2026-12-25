@@ -21,8 +21,8 @@ The file:
   endings      one row a run that was ended before it ended by itself, in
                the order they were recorded, with the user's message, the
                reply that was kept of it or none, and what the agent is still
-               to be told; and at most one a message that was ended before
-               any run of it had started
+               to be told; and one each time that a message was ended before a
+               run of it had started
   filled       one row, once the record is filled, with how many messages
                it was filled with
   written      one row: the mark of the file's last write, and that of the
@@ -161,6 +161,14 @@ _ENDED = f"""coalesce(
          LIMIT 1), 0)
      ORDER BY endings.number DESC LIMIT 1))"""
 
+# Whether an ending is all there is to tell of its message: its run had
+# started; or it had not, and no later one of the message says the same, as
+# where two requests of one message wait for its turn and are ended there
+# together, or where it was sent again and ended as early.
+_TELLS = """(started OR NOT EXISTS (
+    SELECT 1 FROM endings AS later WHERE later.message = endings.message
+    AND NOT later.started AND later.number > endings.number))"""
+
 _FIRST = (
     """CREATE TABLE sessions (
         session TEXT NOT NULL PRIMARY KEY,
@@ -222,10 +230,6 @@ _FIRST = (
         started INTEGER NOT NULL CHECK (started IN (0, 1))
     ) STRICT""",
     "CREATE INDEX endings_of_a_message ON endings (message)",
-    # Two requests of one message may wait for its turn, and be ended there
-    # together.
-    "CREATE UNIQUE INDEX endings_before_a_run ON endings (message) "
-    "WHERE NOT started",
     """CREATE TABLE filled (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         messages INTEGER NOT NULL
@@ -346,7 +350,8 @@ class SqliteConversation:
                 for cause, missing, cut, started in db.execute(
                     "SELECT cause, missing, cut, started FROM endings "
                     "JOIN messages ON id = coalesce(reply, message) "
-                    "WHERE messages.number >= ? ORDER BY endings.number",
+                    f"WHERE messages.number >= ? AND {_TELLS} "
+                    "ORDER BY endings.number",
                     (replied,)))
             asked = db.execute(
                 "SELECT number, EXISTS (SELECT 1 FROM endings "
@@ -859,8 +864,7 @@ def _add_message(db: Any, message: RecordedMessage,
 
 
 def _add_ending(db: Any, ended: RecordedEnding) -> None:
-    """Add how a run was ended, unless its reply has its ending, or it never
-    started and its message has one of that kind."""
+    """Add how a run was ended, unless its reply has its ending."""
     ending = ended.ending
     db.execute(
         "INSERT INTO endings (message, reply, cause, missing, cut, started) "

@@ -42,8 +42,11 @@ meanwhile; and any other error is a failure, as it is with no cause
 (_Outcome.ended). What was streamed of an ended message is its reply, with
 what of it the agent is still to be told, since neither signal leaves the
 whole truth in Claude Code's own conversation (_Left); and one that was ended
-before a run of it had started says that it was. The first words and a memory
-prompt have a deadline alone, and raise TimedOut.
+before a run of it had started says that it was. A run starts as its stream
+begins, and not as its process does: a message that is stopped right after it
+was sent finds Claude Code still starting, and the agent with nothing begun
+(_Outcome.started). The first words and a memory prompt have a deadline alone,
+and raise TimedOut.
 
 What the stream gives is kept, and sent on. So every text of it is made one
 that can be written as UTF-8 as it is taken in, in one place (_event).
@@ -1428,7 +1431,7 @@ class _Left:
 
     def ending(self, cause, saved, started):
         """The Ending of a run that cause ended, where saved is whether it
-        gave a result, and started whether there was one at all."""
+        gave a result, and started whether it had started."""
         missing = "" if saved else self.text[self._saved:]
         return Ending(cause, missing.removeprefix(BETWEEN_BLOCKS), self.cut,
                       started)
@@ -1922,9 +1925,10 @@ class _Outcome:
 
     @property
     def started(self):
-        """Whether there was a run: each has an exit code, or a word for why
-        it has none."""
-        return self.code is not None or self.left is not None
+        """Whether the run started, which is whether its stream began, by its
+        system/init event. One that was ended before it had may have had a
+        process, and the agent had begun nothing by it."""
+        return self.first("system", "init") is not None
 
     def first(self, kind, subtype=None):
         for event in self.events:
@@ -2022,7 +2026,7 @@ class _Outcome:
             raise CallFailed("Claude Code's run may not have ended",
                              self.usage(), reason=self.left)
         if result is None:
-            if self.first("system", "init") is None:
+            if not self.started:
                 raise Unavailable(f"Claude Code ended with exit code "
                                   f"{self.code} before it started: "
                                   f"{_last_line(self.errors, *self.others)}",

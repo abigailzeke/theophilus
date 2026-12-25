@@ -25,9 +25,10 @@ What the record keeps:
                 them last. A session with none is open.
   an ending     A RecordedEnding, one for each run of a message of
                 the user's that was ended before it ended by itself, and one
-                for a message that was ended before it had any: how, with what
-                of it the agent is still to be told, and the reply that was
-                kept of it, if one was. It never changes. The record alone has
+                for each time that a message was ended before a run of it had
+                started: how, with what of it the agent is still to be told,
+                and the reply that was kept of it, if one was. It never
+                changes. The record alone has
                 it, and the memory is told nothing of it, so a record that is
                 filled again has none of before.
 
@@ -91,8 +92,8 @@ class RecordedMessage(Message):
 
 @dataclass(frozen=True)
 class RecordedEnding:
-    """How a run of a message of the user's was ended, or the message before it
-    had any, as the record keeps it. message is that message's ID, and reply
+    """How a run of a message of the user's was ended, or the message before a
+    run of it had started, as the record keeps it. message is its ID, and reply
     the ID of the reply that was kept of the run, or None where nothing was.
     The two may be in two sessions, where the first was closed meanwhile."""
     message: str
@@ -105,7 +106,9 @@ class Unreplied:
     """What of the agent's runs has had no reply of the agent's since.
 
     endings are those after which none was recorded, that which was kept of
-    the run itself aside, the oldest first. unfinished is whether the newest
+    the run itself aside, the oldest first; and of those of one message that
+    came before a run of it had started, the newest alone, since it is one
+    message however often it was sent. unfinished is whether the newest
     message of the user's has neither a reply nor an ending, as one has whose
     call failed, or whose server was killed as it was being answered: the
     record cannot tell the two apart. A reply is a message of the agent's
@@ -241,9 +244,7 @@ class Conversation(ConversationReads, Protocol):
         with its attachments in their order, which no longer wait. And then
         endings, the oldest first, each of a message that the record holds by
         then, and so with its reply where it has one. All of it is one write.
-        An ending whose reply has one already is left as it is, and so is one
-        of before any run had started, of a message that has one of those:
-        it never reached the agent, however often that is said."""
+        An ending whose reply has one already is left as it is."""
         ...
 
     def unreplied(self) -> Unreplied:

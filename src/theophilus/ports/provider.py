@@ -9,7 +9,7 @@ by itself: one of CAUSES, set once and for good. The user's word and the
 server's come by it, and the adapter sets it itself where a limit of the run
 is reached. What the run had done by then is done, and what the user read of
 it is a Reply all the same, with its Ending: how it was ended, and what of it
-the agent is still to be told, or that the message never reached it.
+the agent is still to be told, or that no run of the message had started.
 
 Errors: Unavailable when the provider could not make the call;
 CallFailed when the call was made and failed; ModelUnavailable, an
@@ -162,8 +162,10 @@ class Ending:
     the text of the reply that the provider's own conversation may lack, the
     empty text for none; and cut the calls that were cut off and may be half
     done, in the order they were made. started is whether a run of the
-    message had started: where none had, as while the message waited for its
-    turn, it never reached the agent, and there is no reply to tell of."""
+    message had started, as one does once the provider begins to give what
+    the agent does: where none had, as while the message waited for its turn,
+    or while the provider's program was starting, there is no reply to tell
+    of."""
     cause: str
     missing: str = ""
     cut: tuple[CutCall, ...] = ()

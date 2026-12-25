@@ -209,10 +209,12 @@ def test_a_subagent_at_work_as_its_run_is_ended_reads_stopped(world):
 
 
 def test_a_run_ended_before_claude_code_began_is_ended_by_its_cause(world):
+    """And it never started, though a process of it ran: a run starts as its
+    stream begins."""
     reply = world.submit(world.run(
         {**recorded(WHOLE), "stdout": ["starting"], "code": 130}, 1,
         USER_STOPPED))
-    assert reply == Reply("", ended=Ending(USER_STOPPED))
+    assert reply == Reply("", ended=Ending(USER_STOPPED, started=False))
     assert world.facts()["exit_code"] == 130
 
 

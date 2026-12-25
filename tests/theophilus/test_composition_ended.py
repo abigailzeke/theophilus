@@ -759,6 +759,18 @@ def test_a_message_whose_server_was_killed_is_told_as_one_that_failed(world):
         "the call failed.")
 
 
+def test_a_message_stopped_as_claude_code_starts_leaves_the_last_reply_whole(
+        world):
+    """The user presses stop right after sending: the reply before it is not
+    what was stopped, nor is the agent told so."""
+    world.answered("m-1", whole())
+    starting = held({**recorded(WHOLE), "stdout": ["starting"],
+                     "code": 130}, 1)
+    assert world.ended_by("m-2", starting, world.stops("m-2")) == (
+        NOTHING_KEPT("stopped"), "")
+    assert world.answered("m-3", whole())[1] == NEVER_REACHED
+
+
 def test_a_cause_of_a_later_version_shuts_nothing(world):
     """A user may go back from a version that knows one more."""
     world.answered("m-1", failing())

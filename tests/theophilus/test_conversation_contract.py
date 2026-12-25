@@ -439,7 +439,7 @@ def test_the_ending_of_a_reply_that_has_one_is_left_as_it_is(told):
 def test_a_message_never_reached_the_agent_once_however_often_it_was_sent(
         told):
     """As where two requests of one message wait for its turn, and are
-    stopped together: the second adds nothing."""
+    stopped together: nothing more is told for the second."""
     unstarted = Ending(USER_STOPPED, started=False)
     for id in ("m-1", "m-2"):
         told.asks(id)
@@ -451,6 +451,18 @@ def test_a_message_never_reached_the_agent_once_however_often_it_was_sent(
     told.ended("m-2", Ending(SILENT), kept=False)
     assert told.how() == [USER_STOPPED, SILENT]
     assert told.record.unreplied().endings[2:] == (Ending(SILENT),)
+
+
+def test_a_message_ended_again_before_a_run_is_told_by_its_newest_ending(
+        told):
+    """It is sent again, and ended again as early, by another cause: that is
+    what each device reads and what the agent is told, once."""
+    told.asks("m-1")
+    for cause in (USER_STOPPED, SERVER_STOPPED, USER_STOPPED):
+        unstarted = Ending(cause, started=False)
+        told.ended("m-1", unstarted, kept=False)
+        assert told.how() == [cause]
+        assert told.record.unreplied() == Unreplied((unstarted,))
 
 
 def test_with_no_record_nothing_is_known_to_have_had_no_reply(tmp_path):
