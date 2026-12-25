@@ -25,7 +25,9 @@
 // its end too once it can be again, wherever the user had scrolled it and
 // whatever was left of it; and a user who has scrolled up is left where they
 // stand by a view that is hidden and shown again, also where an older page
-// arrives meanwhile, and by Update now. A
+// arrives meanwhile. Update now takes the device that pressed it to the very
+// top, as in 0.2.6, and moves the view of no other device, over what is then
+// drawn in it: the newest thirty of its messages, as earlier ones. A
 // press travels, through more than one place, to
 // the end, while a reply goes on arriving, and the conversation follows it
 // again; the button goes, and the focus is left on the latest message's own
@@ -963,7 +965,8 @@ try {
   // 13. Update now, whose messages leave the page for as long as the App
   // takes to read them again, now as earlier ones: that is no conversation
   // that could not be read, and it takes no user who has scrolled up to the
-  // end.
+  // end. The device that pressed is at the very top then; another, whose
+  // messages are drawn as earlier ones at once, stands where it stood.
   for (const [size, viewport] of [['phone', PHONE], ['desktop', DESKTOP]]) {
     const { page, stub, close } = await open({ viewport, theme: 'light', count: 40 })
     try {
@@ -977,6 +980,17 @@ try {
         if (new URL(request.url()).pathname === '/api/messages') await sleep(200)
         await request.continue()
       })
+      const other = await page.browserContext().newPage()
+      await listen(other)
+      await measure(other)
+      await other.emulate({ viewport, userAgent: await browser.userAgent() })
+      await other.goto(page.url(), { waitUntil: 'networkidle0' })
+      await messages(other, 40)
+      await sleep(SETTLED)
+      await other.$eval(SCROLLER, (scroller) => (scroller.scrollTop = 1500))
+      await sleep(SETTLED)
+      const stood = await view(other)
+      await page.bringToFront()
       await scrollTo(page, 1500)
       await page.click('#update-now')
       await page.waitForSelector('#update-go')
@@ -986,6 +1000,12 @@ try {
       await sleep(SETTLED)
       const updated = { ...(await view(page)), shown: await shown(page) }
       record(`${size}: Update now takes no user who had scrolled up to the end, and offers them the way there`, updated.below > updated.height && updated.shown, JSON.stringify(updated))
+      await other.bringToFront()
+      await readAgain(other)
+      await other.waitForSelector('[data-testid=earlier] [data-testid=message-text]')
+      await sleep(SETTLED)
+      const left = await view(other)
+      record(`${size}: Update now takes the device that pressed it to the very top, and leaves the view of another where it stood`, updated.top === 0 && stood.top === 1500 && left.top === stood.top, JSON.stringify({ updated, stood, left }))
     } catch (error) {
       record(`${size}: Update now for a user who has scrolled up, the walk`, false, error.message.split('\n')[0])
     } finally {
