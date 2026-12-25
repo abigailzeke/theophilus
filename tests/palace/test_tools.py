@@ -319,7 +319,7 @@ def test_each_result_holds_to_its_schema_and_is_told_twice(
     ("search_text", {"words": "a" * 1001}, "words"),
     ("search_text", {"words": "\ud800"}, "words"),
     ("search_text", {"words": "a", "kinds": []}, "kinds"),
-    ("search_text", {"words": "a", "kinds": ["event"]}, "kinds[0]"),
+    ("search_text", {"words": "a", "kinds": ["summary"]}, "kinds[0]"),
     ("search_text", {"words": "a", "kinds": ["profile"]}, "kinds[0]"),
     ("search_text", {"words": "a", "kinds": ["message"] * 2}, "kinds"),
     ("search_text", {"words": "a", "limit": 5}, "words, kinds"),

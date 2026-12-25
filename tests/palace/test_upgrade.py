@@ -1067,13 +1067,13 @@ def test_an_index_made_by_other_rules_is_made_anew(tmp_path, monkeypatch,
     assert _index(database) == now
     memory = Memory(database, lambda: 4)
     assert {row["id"] for row in memory.search_text("\u6771\u4eac")["rows"]} \
-        == {"message:3", "message:5", "moment:1", "episode:1"}
+        == {"message:3", "message:5", "moment:1", "episode:1", "event:1"}
     # Of the names too, of which none runs into the next.
     assert _told_of(memory, TOKYO) == ["episode:1"]
     assert _told_of(memory, "\u4eac") == ["episode:1", "episode:2"]
     # What is written next is found too, and the next start changes nothing.
     memory.record_message(**said("next", "\u6771\u4eac"))
-    assert len(memory.search_text("\u6771\u4eac")["rows"]) == 5
+    assert len(memory.search_text("\u6771\u4eac")["rows"]) == 6
     _told(database, "A boat", TOKYO)
     assert sorted(_told_of(memory, TOKYO)) == ["episode:1", "episode:5"]
     database.close()

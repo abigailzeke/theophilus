@@ -208,15 +208,16 @@ class Memory:
                  gone: Gone) -> list[dict[str, Any]]:
         """The row of each match: the record's text, or when it is long
         the part of it round the words found, or its beginning, which the row
-        then says, when none was."""
-        long = [match.text for match in found
-                if len(match.text) > limits.MATCH]
-        places = iter(self._places(long, words, gone) if long else ())
+        then says, when none was. So it says of the text of an event too that
+        an episode of it alone holds the words, however short it is."""
+        looked_in = [match.text for match in found if _is_looked_in(match)]
+        places = iter(self._places(looked_in, words, gone) if looked_in
+                      else ())
         rows = []
         for match in found:
             text, start, end = match.text, 0, len(match.text)
             beginning = False
-            if end > limits.MATCH:
+            if _is_looked_in(match):
                 where = next(places)
                 start, end = excerpt(text, where, limits.MATCH)
                 beginning = not where
@@ -531,6 +532,11 @@ class Memory:
         with stored(" Nothing was changed."), \
                 self._database.writing() as unit:
             yield kept_hour(unit)
+
+
+def _is_looked_in(match: Match) -> bool:
+    """Whether the words are looked for in the text of a match."""
+    return match.by_another or len(match.text) > limits.MATCH
 
 
 def _given(edit: dict[str, str], name: str) -> Edit:

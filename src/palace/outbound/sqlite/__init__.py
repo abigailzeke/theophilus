@@ -738,8 +738,9 @@ class SqliteUnit(Unit):
                         skip: int, most: int, first: date | None = None,
                         last: date | None = None) -> list[Episode]:
         return [self.episode(number) for number in self._found(
-            "episodes", words, newest, skip, most, _BY_ITS_DAYS,
-            first=_day(first), last=_day(last))]
+            "episodes", words, newest, skip, most,
+            f"{_LOOSE} AND {_BY_ITS_DAYS}", first=_day(first),
+            last=_day(last))]
 
     def mentioned(self, before: int) -> list[Mentioned]:
         return [Mentioned(name, Place(message, episode), text)
@@ -806,6 +807,28 @@ class SqliteUnit(Unit):
                 f"ON named.episode = episodes.id "
                 f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, place",
                 this))))
+
+    def search_events(self, words: Sequence[str], *, newest: int, skip: int,
+                      most: int, first: date | None = None,
+                      last: date | None = None) -> list[Event]:
+        bounds = {"newest": newest, "places": _places(skip, most),
+                  "first": _day(first), "last": _day(last)}
+        by_its_text = self._ranked(
+            "events", words, lambda index: _ranking(
+                index, "events", _BY_ITS_OWN_DAYS), **bounds)
+        # An event is ranked by the best of its episodes, and is there once.
+        by_an_episode = self._ranked("episodes", words, lambda index: f"""
+            WITH found AS MATERIALIZED (
+                SELECT {_HELD_BY} AS event, bm25({index}) AS score
+                FROM {index} JOIN episodes ON episodes.id = {index}.rowid
+                WHERE {index} MATCH :words AND NOT {_LOOSE})
+            SELECT events.id FROM (
+                SELECT event, min(score) AS best FROM found GROUP BY event)
+                CROSS JOIN events ON events.id = event
+            WHERE events.id <= :newest AND {_BY_ITS_OWN_DAYS}
+            ORDER BY best, events.id DESC LIMIT :places""", **bounds)
+        return [self.event(number) for number in search.merged(
+            *by_its_text, *by_an_episode)[skip:skip + most]]
 
     def what_happened(self, *, newest: int, most: int,
                       after: int | None = None,
@@ -899,17 +922,23 @@ class SqliteUnit(Unit):
         both of its indexes, of those that are within the bounds. What stands
         after the last place asked for in an index stands after it in the
         ranking of the two."""
-        ranked = [[number for number, in self._execute(
-            f"""SELECT id FROM {index} JOIN {table} ON id = {index}.rowid
-            WHERE {index} MATCH :words AND id <= :newest AND {within}
-            ORDER BY bm25({index}), id DESC LIMIT :places""",
-            {"words": expression, "newest": newest,
-             "places": min(skip + most, sys.maxsize), **bounds})]
+        return search.merged(*self._ranked(
+            table, words, lambda index: _ranking(index, table, within),
+            newest=newest, places=_places(skip, most),
+            **bounds))[skip:skip + most]
+
+    def _ranked(self, table: str, words: Sequence[str],
+                ranking: Callable[[str], str], **values: Any
+                ) -> list[list[int]]:
+        """For each of the two indexes of a table, the numbers that it finds
+        for the words, the best first, by the statement that ranking has for
+        it."""
+        return [[number for number, in self._execute(
+            ranking(index), {"words": expression, **values})]
             if expression else []
             for index, expression in zip(
                 (f"{table}_text", f"{table}_characters"),
                 search.expressions(words), strict=True)]
-        return search.merged(*ranked)[skip:skip + most]
 
     def _moments(self, statement: str, *values: int) -> list[Moment]:
         return [Moment(what, note, _time(time, offset), last, number, version,
@@ -985,6 +1014,20 @@ def _entity(row: Sequence[Any]) -> Entity:
     number, role, version, name, others, *rest = row
     return Entity(number, role, version, Profile(
         name, tuple(json.loads(others)), *rest))
+
+
+def _ranking(index: str, table: str, within: str) -> str:
+    """The records of a table, or of a view, that one of its indexes finds
+    within the bounds, the best first and the newest first among equals."""
+    return f"""SELECT {table}.id FROM {index}
+            JOIN {table} ON {table}.id = {index}.rowid
+            WHERE {index} MATCH :words AND {table}.id <= :newest AND {within}
+            ORDER BY bm25({index}), {table}.id DESC LIMIT :places"""
+
+
+def _places(skip: int, most: int) -> int:
+    """How many places of a ranking are asked for, to pass over these."""
+    return min(skip + most, sys.maxsize)
 
 
 def _among(numbers: Collection[int]) -> str:

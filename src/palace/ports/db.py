@@ -724,9 +724,9 @@ class Unit(Protocol):
     def search_episodes(self, words: Sequence[str], *, newest: int,
                         skip: int, most: int, first: date | None = None,
                         last: date | None = None) -> list[Episode]:
-        """The episodes whose text or whose mentions hold any of the words,
-        as search_messages has it, of the days that episodes has. No word is
-        found that begins in one name and ends in the next."""
+        """The loose episodes whose text or whose mentions hold any of the
+        words, as search_messages has it, of the days that episodes has. No
+        word is found that begins in one name and ends in the next."""
         ...
 
     def mentioned(self, before: int) -> list[Mentioned]:
@@ -752,6 +752,17 @@ class Unit(Protocol):
     def event(self, number: int, version: int | None = None) -> Event | None:
         """That version of an event, or its current one. None when there is
         none."""
+        ...
+
+    def search_events(self, words: Sequence[str], *, newest: int, skip: int,
+                      most: int, first: date | None = None,
+                      last: date | None = None) -> list[Event]:
+        """The events that hold any of the words, as search_messages has it:
+        in the text of their current version, or in an episode that this
+        holds, as search_episodes finds one. Each is there once, at the best
+        of its places. first and last bound an event's days, both included: it
+        is one of them when one of its episodes was said on it, or when it is
+        a day of the time that the event tells of."""
         ...
 
     def what_happened(self, *, newest: int, most: int,
