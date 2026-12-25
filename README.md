@@ -295,18 +295,31 @@ launchctl bootout gui/$(id -u)/local.theophilus.hudson
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.theophilus.hudson.plist
 ```
 
-In Docker, back up into the current folder, with the key:
+In Docker, back up into your home folder. Each copy is a file of its own, named for the time it was made. While Hudson is stopped, none is made.
 
 ```sh
-docker compose -f deploy/docker/compose.yaml exec -T hudson /opt/theophilus/bin/python -I -m hudson backup - > hudson-copy.db
-docker compose -f deploy/docker/compose.yaml exec -T hudson cat /var/lib/hudson/keys/hudson.key > hudson-copy.key
+copy="$HOME/hudson-$(date -u +%Y-%m-%dT%H%M%SZ).db"
+docker compose -f deploy/docker/compose.yaml exec -T hudson /opt/theophilus/bin/python -I -m hudson backup - > "$copy" || rm "$copy"
 ```
 
-To restore:
+The key stays the same for as long as Hudson's volumes do, so copy it once, into a file that only your account can read. Then move that file to another place than the copies, outside the clone of the repository.
+
+```sh
+docker compose -f deploy/docker/compose.yaml cp hudson:/var/lib/hudson/keys/hudson.key "$HOME/hudson-$(date -u +%Y-%m-%dT%H%M%SZ).key"
+```
+
+New volumes, as on another machine, have a new key. To restore a copy into them, start the containers there once, by the command of step 2, then put the copy's key in place of the new one, by the key file's own name. The new key is set aside beside it, as `hudson.key.~1~`.
 
 ```sh
 docker compose -f deploy/docker/compose.yaml stop hudson
-docker compose -f deploy/docker/compose.yaml run --rm -T hudson /opt/theophilus/bin/python -I -m hudson restore - < hudson-copy.db
+docker compose -f deploy/docker/compose.yaml run --rm -T hudson install -m 600 --backup=numbered /dev/stdin /var/lib/hudson/keys/hudson.key < ~/hudson-2026-12-26T090000Z.key
+```
+
+Then, or at once in the volumes the copy was made from, restore the copy, by its own name:
+
+```sh
+docker compose -f deploy/docker/compose.yaml stop hudson
+docker compose -f deploy/docker/compose.yaml run --rm -T hudson /opt/theophilus/bin/python -I -m hudson restore - < ~/hudson-2026-12-26T090000Z.db
 docker compose -f deploy/docker/compose.yaml start hudson
 ```
 
