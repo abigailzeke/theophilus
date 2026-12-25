@@ -263,8 +263,10 @@ class Run(NewRun):
     completed run before it took in, or where none has completed the one that
     after names, or 0. done is how many calls it has stored, and total how
     many it is known to need. set_aside counts the messages of its own that it
-    could not read. last_model and usage are what its last call that told of
-    each told."""
+    could not read. unanswered is how many messages in a row, each asked
+    about by itself, have come to a call's deadline since a call was last
+    answered, but for those that tell_unanswered leaves out. last_model and
+    usage are what its last call that told of each told."""
 
     number: int
     state: str
@@ -272,6 +274,7 @@ class Run(NewRun):
     done: int
     total: int
     set_aside: int
+    unanswered: int
     last_model: str | None
     usage: Usage | None
     ended: datetime | None
@@ -301,8 +304,9 @@ class NewStep:
 
 
 class Covered(NamedTuple):
-    """The messages of a step that a run has stored, as NewStep has them, and
-    whether they were read, and not set aside."""
+    """The messages of a step that a run has stored, as NewStep has them;
+    whether they were read, and not set aside; and whether what is set aside
+    is late, as Aside has it."""
 
     run: int
     first: int
@@ -310,13 +314,16 @@ class Covered(NamedTuple):
     part: int | None
     cut_by: int | None
     read: bool
+    late: bool = False
 
 
 @dataclass(frozen=True)
 class Aside:
     """A message that could not be read, or the part of it, as NewStep has
-    one; how often it was tried; and the provider and the model of the last
-    time, as a run has them."""
+    one; how often the model answered about it, and nothing of that could be
+    kept; the provider and the model of the last such time, or of the first
+    time it was asked about, as a run has them; and whether it is late, which
+    is that the last call about it came to its deadline."""
 
     message: int
     part: int | None
@@ -324,6 +331,7 @@ class Aside:
     tries: int
     provider: str
     model: str | None
+    late: bool
 
 
 @dataclass(frozen=True)
@@ -535,9 +543,16 @@ class Unit(Protocol):
         It is this release that does so."""
         ...
 
-    def tell_call(self, run: int, model: str | None,
-                  usage: Usage | None) -> None:
-        """Keep what a call of a run told, each but where it is None."""
+    def tell_answer(self, run: int, model: str | None,
+                    usage: Usage | None) -> None:
+        """Keep what a call of a run that the model answered told, each but
+        where it is None. None is unanswered from then on."""
+        ...
+
+    def tell_unanswered(self, run: int, was_late: bool) -> None:
+        """Count one message more in a row that the run came to no answer
+        about. One that was late before says nothing of the provider where a
+        call of the run was answered, and is then not counted."""
         ...
 
     def add_step(self, run: int, step: NewStep) -> None:
@@ -553,6 +568,11 @@ class Unit(Protocol):
     def put_aside(self, run: int, aside: Aside) -> None:
         """Set a message aside, or a part of one, that this run could not
         read, in the place of what is said of it already."""
+        ...
+
+    def refused(self, run: int) -> int:
+        """How many messages this run, which is working, has set aside since
+        nothing that the model answered about them could be kept."""
         ...
 
     def tried_again(self, aside: Aside) -> None:

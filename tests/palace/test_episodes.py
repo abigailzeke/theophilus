@@ -370,7 +370,7 @@ def test_a_run_is_added_as_it_starts(connection, database):
         "started_at": "2026-12-07T12:00:00.000Z", "started_offset": 480,
         "ended_at": None, "ended_offset": None, "provider": "claude_code",
         "model": "a-model", "last_model": None, "usage": None,
-        "total": 0, "function": None, "at_message": None, "at_part": None,
+        "total": 0, "unanswered": 0, "answered": 0, "function": None, "at_message": None, "at_part": None,
         "count": 0, "counted_by": "0.5.0", "failure": None,
         "failure_message": None, "failure_until": None,
         "failure_until_offset": None, "day_start_hour": 4,
@@ -464,7 +464,8 @@ def test_a_failure_has_one_of_seven_kinds_and_its_sentence(connection, kind):
     {"function": "''"}, {"count": -1}, {"count": "NULL"},
     {"counted_by": "''"}, {"day_start_hour": 24}, {"day_start_hour": -1},
     {"day_start_set_by": "'user'"}, {"day_start_set_by": "NULL"},
-    {"total": -1}, {"total": "NULL"}, {"at_message": 1},
+    {"total": -1}, {"total": "NULL"}, {"unanswered": -1},
+    {"unanswered": "NULL"}, {"answered": 2}, {"answered": "NULL"}, {"at_message": 1},
     {"function": "'extract'", "at_message": 9},
     {"function": "'extract'", "at_part": 1},
     {"function": "'extract'", "at_message": 1, "at_part": 0},
@@ -508,10 +509,11 @@ def test_a_step_is_kept_as_it_was_stored(connection):
 
 
 def test_a_message_is_set_aside_once_and_so_is_each_part_of_one(connection):
-    """And is tried again, and taken out once it was read. The model is none
-    where the provider's own was meant."""
+    """And is tried again, though it may never have been answered about, and
+    taken out once it was read. The model is none where the provider's own was
+    meant."""
     good = {"message": 1, "part": "NULL", "cut_by": "NULL", "run": 1,
-            "tries": 1,
+            "tries": 1, "late": 0,
             "provider": "'claude_code'", "model": "'a-model'"}
     for part in ("NULL", 1, 2):
         given = {**good, "part": part, "cut_by": "NULL" if part == "NULL"
@@ -520,12 +522,15 @@ def test_a_message_is_set_aside_once_and_so_is_each_part_of_one(connection):
         with pytest.raises(driver.Error, match="UNIQUE"):
             _row(connection, "set_aside", **given)
     for changed in ({"message": 9}, {"part": 0, "cut_by": 1880}, {"run": 9},
-                    {"tries": 0}, {"part": 1}, {"cut_by": 1880},
+                    {"tries": -1}, {"tries": 0}, {"late": 2},
+                    {"late": "NULL"}, {"part": 1}, {"cut_by": 1880},
                     {"part": 1, "cut_by": 0},
                     {"provider": "''"}, {"model": "''"}):
         with pytest.raises(driver.Error, match="CHECK|NOT NULL|FOREIGN"):
             _row(connection, "set_aside", **{**good, "message": 2,
                                              **changed})
+    connection.execute("UPDATE set_aside SET tries = 0, late = 1 "
+                       "WHERE part = 1")
     connection.execute("UPDATE set_aside SET tries = 2, model = 'another' "
                        "WHERE part = 1")
     connection.execute("UPDATE set_aside SET tries = 3, model = NULL "

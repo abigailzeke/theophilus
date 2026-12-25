@@ -88,6 +88,10 @@ ATTEMPTS = 3
 # own, before nothing but its user's hand begins it again.
 FAULTS = 3
 
+# How many messages in a row, each asked about by itself, come to a call's
+# deadline before a run takes it that the provider does not answer.
+UNANSWERED = 3
+
 # The messages set aside that a run may have whatever it takes in, and of how
 # many of its messages one more may be one.
 ASIDE = 3

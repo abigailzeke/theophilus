@@ -15,10 +15,12 @@ from palace.core.lines import end_line, message_line, part_line, size
 from palace.core.quoting import on_one_line
 from palace.core.running import (
     OUTPUT_REFUSED,
+    PROVIDER_UNAVAILABLE,
     Function,
     Refused,
     RunFailed,
     Running,
+    Unanswered,
 )
 from palace.core.segments import Read, Segment, parts_of, tried_again
 from palace.core.templates import Template
@@ -64,7 +66,7 @@ class Extract(Function):
 
     def work(self, running: Running) -> None:
         # A stop may have come just after the last that was set aside.
-        _see_what_is_set_aside(running)
+        _see_whether_to_go_on(running)
         left = deque(self._segments(running))
         while left:
             segment = left.popleft()
@@ -76,15 +78,18 @@ class Extract(Function):
     def _segments(self, running: Running) -> list[Segment]:
         """What the run has to read, in its order: what completed runs set
         aside and is due another try, what the failed runs before it did, and
-        the rest. The step at which the service failed or ended comes before
+        the rest; and then what of the first two was late, so that it holds up
+        nothing. The step at which the service failed or ended comes before
         them all, so that nothing else is counted, and nothing done, between
         two tries at it."""
         run = running.run
         covered, aside = running.read(lambda unit: (
             unit.covered(run.number, self.name), unit.left_aside()))
         read = Read(run.number, run.begins_after, covered)
-        segments = [*tried_again(aside, run.provider, run.model),
+        own = [each for each in covered if each.run == run.number]
+        segments = [*tried_again(aside, run.provider, run.model, own),
                     *read.again, *read.rest(_messages(running), self._most)]
+        segments.sort(key=lambda each: each.late)
         if running.before and running.at is not None:
             segments.sort(key=lambda each: not each.holds(running.at))
         return segments
@@ -103,10 +108,11 @@ class Extract(Function):
                     answer, given.messages, given.known.numbers | numbers,
                     given.people, hour),
                 segment.attempts, cut_when_too_much=True)
-        except Refused:
+        except Refused as error:
             halves = segment.halves()
             if not halves:
-                self._put_aside(running, segment)
+                self._put_aside(running, segment,
+                                isinstance(error, Unanswered))
             return halves
         running.store(_step(segment, answer), lambda unit: self._write(
             unit, running, segment, given.messages, answer))
@@ -140,35 +146,50 @@ class Extract(Function):
         if segment.first == segment.last:
             unit.take_back(segment.first, segment.part)
 
-    def _put_aside(self, running: Running, segment: Segment) -> None:
+    def _put_aside(self, running: Running, segment: Segment,
+                   unanswered: bool) -> None:
         """Set aside a message, or a part of one, that no answer could be
-        kept of. Raises RunFailed as soon as they are too many. One that a
-        completed run set aside is not counted among them."""
+        kept of, or, where it is unanswered, that there was none about, which
+        is no try of it and leaves it late. Raises RunFailed where the run is
+        not to go on."""
         run, again = running.run, segment.again
-        if again:
-            tried = replace(again, tries=again.tries + 1,
-                            provider=run.provider, model=run.model)
-            running.store(_step(segment, None),
-                          lambda unit: unit.tried_again(tried))
-            return
-        aside = Aside(segment.first, segment.part, segment.cut_by, 1,
-                      run.provider, run.model)
-        running.store(_step(segment, None),
-                      lambda unit: unit.put_aside(run.number, aside))
-        _see_what_is_set_aside(running)
+
+        def write(unit: Unit) -> None:
+            if unanswered:
+                unit.tell_unanswered(run.number, segment.late)
+            if again is None:
+                unit.put_aside(run.number, Aside(
+                    segment.first, segment.part, segment.cut_by,
+                    0 if unanswered else 1, run.provider, run.model,
+                    unanswered))
+            else:
+                unit.tried_again(replace(again, late=True) if unanswered else
+                                 replace(again, tries=again.tries + 1,
+                                         provider=run.provider,
+                                         model=run.model, late=False))
+
+        running.store(_step(segment, None), write)
+        _see_whether_to_go_on(running)
 
 
-def _see_what_is_set_aside(running: Running) -> None:
-    """Raises RunFailed where the messages of the run's own that are set aside
-    are too many, by what is stored."""
-    run = running.read(lambda unit: unit.run(running.run.task))
-    if run.set_aside > limits.ASIDE and \
-            run.set_aside * limits.ASIDE_IN > run.messages:
+def _see_whether_to_go_on(running: Running) -> None:
+    """Raises RunFailed, by what is stored, where the provider does not
+    answer, and where the messages of the run's own are too many that nothing
+    could be kept of. One that a completed run set aside is not counted among
+    these."""
+    run, refused = running.read(lambda unit: (
+        unit.run(running.run.task), unit.refused(running.run.number)))
+    if run.unanswered >= limits.UNANSWERED:
+        raise RunFailed(RunFailure(
+            PROVIDER_UNAVAILABLE,
+            f"The provider did not answer in time, {run.unanswered} times in "
+            f"a row."))
+    if refused > limits.ASIDE and refused * limits.ASIDE_IN > run.messages:
         raise RunFailed(RunFailure(
             OUTPUT_REFUSED,
             f"{running.model_named()} could not read the conversation: "
-            f"of {run.set_aside} of its {run.messages:,} new messages it "
-            f"gave nothing that can be kept, so that another model may be "
+            f"of {refused} of its {run.messages:,} new messages it gave "
+            f"nothing that can be kept, so that another model may be "
             f"needed."))
 
 

@@ -310,6 +310,8 @@ VERSION_3 = (
         usage TEXT CHECK (
             json_valid(usage) AND json_type(usage) = 'object'),
         total INTEGER NOT NULL DEFAULT 0 CHECK (total >= 0),
+        unanswered INTEGER NOT NULL DEFAULT 0 CHECK (unanswered >= 0),
+        answered INTEGER NOT NULL DEFAULT 0 CHECK (answered IN (0, 1)),
         function TEXT CHECK (function <> ''),
         at_message INTEGER REFERENCES messages (id),
         at_part INTEGER CHECK (at_part > 0),
@@ -343,8 +345,8 @@ VERSION_3 = (
     """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
         id, task, state, requested_by, requested_at, requested_offset,
         through, after, started_at, started_offset, ended_at, ended_offset,
-        provider, model, last_model, usage, total, function, at_message,
-        at_part, failure, failure_message, failure_until,
+        provider, model, last_model, usage, total, unanswered, answered,
+        function, at_message, at_part, failure, failure_message, failure_until,
         failure_until_offset, day_start_hour, day_start_set_by
     ON runs WHEN OLD.state <> 'working'
     BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
@@ -380,9 +382,11 @@ VERSION_3 = (
         part INTEGER CHECK (part > 0),
         cut_by INTEGER CHECK (cut_by > 0),
         run INTEGER NOT NULL REFERENCES runs (id),
-        tries INTEGER NOT NULL CHECK (tries > 0),
+        tries INTEGER NOT NULL CHECK (tries >= 0),
         provider TEXT NOT NULL CHECK (provider <> ''),
         model TEXT CHECK (model <> ''),
+        late INTEGER NOT NULL CHECK (late IN (0, 1)),
+        CHECK (tries > 0 OR late),
         CHECK ((part IS NULL) = (cut_by IS NULL))
     ) STRICT""",
     """CREATE UNIQUE INDEX set_aside_once

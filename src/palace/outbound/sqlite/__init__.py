@@ -89,8 +89,9 @@ _OF_A_RUN = {
         "id", "task", "state", "requested_by", "requested_at",
         "requested_offset", "through", "after", "started_at",
         "started_offset", "ended_at", "ended_offset", "provider", "model",
-        "last_model", "usage", "total", "function", "at_message", "at_part",
-        "count", "counted_by", "failure", "failure_message",
+        "last_model", "usage", "total", "unanswered", "function",
+        "at_message", "at_part", "count", "counted_by", "failure",
+        "failure_message",
         "day_start_hour", "day_start_set_by")},
     "until_at": "failure_until", "until_offset": "failure_until_offset",
     "begins_after": _BEGINS_AFTER,
@@ -472,14 +473,20 @@ class SqliteUnit(Unit):
         self._execute("UPDATE runs SET count = 0, counted_by = ? "
                       "WHERE id = ?", (release, run))
 
-    def tell_call(self, run: int, model: str | None,
-                  usage: Usage | None) -> None:
+    def tell_answer(self, run: int, model: str | None,
+                    usage: Usage | None) -> None:
         self._execute(
-            "UPDATE runs SET last_model = coalesce(?, last_model), "
+            "UPDATE runs SET unanswered = 0, answered = 1, "
+            "last_model = coalesce(?, last_model), "
             "usage = coalesce(?, usage) WHERE id = ?",
             (model, None if usage is None else _json({
                 **asdict(usage), "resets_at": usage.resets_at.isoformat()}),
              run))
+
+    def tell_unanswered(self, run: int, was_late: bool) -> None:
+        self._execute("UPDATE runs SET unanswered = unanswered + 1 "
+                      "WHERE id = ? AND NOT (? AND answered)",
+                      (run, was_late))
 
     def add_step(self, run: int, step: NewStep) -> None:
         self._execute(
@@ -490,10 +497,12 @@ class SqliteUnit(Unit):
         self._execute("UPDATE runs SET count = 0 WHERE id = ?", (run,))
 
     def covered(self, run: int, function: str) -> list[Covered]:
-        return [Covered(*held, read != "null") for *held, read in
-                self._execute(
+        return [Covered(*held, read != "null", bool(late))
+                for *held, read, late in self._execute(
                     "SELECT run, first_message, last_message, part, cut_by, "
-                    "substr(answer, 1, 4) FROM steps "
+                    "substr(answer, 1, 4), (SELECT late FROM set_aside "
+                    "WHERE message = first_message AND part IS steps.part) "
+                    "FROM steps "
                     "WHERE run <= :run AND run > (SELECT coalesce(max(id), 0) "
                     "FROM runs WHERE state = 'completed' AND id < :run) "
                     "AND function = :function ORDER BY id",
@@ -503,25 +512,30 @@ class SqliteUnit(Unit):
         self.take_back(aside.message, aside.part)
         self._execute(
             "INSERT INTO set_aside (message, part, cut_by, run, tries, "
-            "provider, model) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "provider, model, late) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (aside.message, aside.part, aside.cut_by, run, aside.tries,
-             aside.provider, aside.model))
+             aside.provider, aside.model, aside.late))
+
+    def refused(self, run: int) -> int:
+        return self._execute(
+            "SELECT count(DISTINCT message) FROM set_aside "
+            "WHERE run = ? AND tries > 0", (run,)).fetchone()[0]
 
     def tried_again(self, aside: Aside) -> None:
         self._execute(
-            "UPDATE set_aside SET tries = ?, provider = ?, model = ? "
-            "WHERE message = ? AND part IS ?",
-            (aside.tries, aside.provider, aside.model, aside.message,
-             aside.part))
+            "UPDATE set_aside SET tries = ?, provider = ?, model = ?, "
+            "late = ? WHERE message = ? AND part IS ?",
+            (aside.tries, aside.provider, aside.model, aside.late,
+             aside.message, aside.part))
 
     def take_back(self, message: int, part: int | None) -> None:
         self._execute("DELETE FROM set_aside WHERE message = ? AND part IS ?",
                       (message, part))
 
     def left_aside(self) -> list[Aside]:
-        return [Aside(*row) for row in self._execute(
+        return [Aside(*row, bool(late)) for *row, late in self._execute(
             "SELECT message, part, cut_by, tries, set_aside.provider, "
-            "set_aside.model FROM set_aside JOIN runs ON runs.id = run "
+            "set_aside.model, late FROM set_aside JOIN runs ON runs.id = run "
             "WHERE state = 'completed' ORDER BY message, part")]
 
     def end_run(self, run: int, ended: datetime, failure: RunFailure | None,
@@ -707,6 +721,7 @@ def _run(row: Sequence[Any]) -> Run:
         number=held["id"], state=held["state"],
         begins_after=held["begins_after"], done=held["done"],
         total=held["total"], set_aside=held["set_aside"],
+        unanswered=held["unanswered"],
         last_model=held["last_model"], usage=usage and Usage(**{
             **usage, "resets_at": datetime.fromisoformat(
                 usage["resets_at"])}),

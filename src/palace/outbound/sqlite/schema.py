@@ -102,6 +102,10 @@ at a time:
                the model its last call ran on, and the JSON object that the
                last call to report the account's usage told of it
   total        how many calls it is known to need
+  unanswered   how many messages in a row, each asked about by itself, have
+               come to the deadline of a call since one was last answered,
+               but for those that were late before, once one was answered
+  answered     whether any call of it was answered
   function, at_message, at_part
                the step it is at: the function, the first of the messages that
                are given, and the part, from 1, of one that is read in parts
@@ -121,8 +125,10 @@ the part, from 1, and cut_by, the most tokens of a part that it was cut by, so
 that a part is the same part whatever a segment may hold later; and the model's
 answer, which is null where the messages could not be read. set_aside has the
 messages that could not be, each with the part and cut_by, where it was read in
-parts, the run that set it aside, how often it was tried, and the provider and
-the model of the last time, as the run has them.
+parts, the run that set it aside, how often the model answered about it, which
+is not at all where each call came to its deadline, the provider and the model
+of the last such time, or of the first call, as the run has them, and late,
+whether the last call about it came to its deadline.
 
 day_start holds, in its one row, the hour a day starts and what gave it, as it
 was with the first episode, which is refused without it. Until that row is
@@ -444,6 +450,8 @@ _VERSION_3 = (
         usage TEXT CHECK (
             json_valid(usage) AND json_type(usage) = 'object'),
         total INTEGER NOT NULL DEFAULT 0 CHECK (total >= 0),
+        unanswered INTEGER NOT NULL DEFAULT 0 CHECK (unanswered >= 0),
+        answered INTEGER NOT NULL DEFAULT 0 CHECK (answered IN (0, 1)),
         function TEXT CHECK (function <> ''),
         at_message INTEGER REFERENCES messages (id),
         at_part INTEGER CHECK (at_part > 0),
@@ -473,8 +481,8 @@ _VERSION_3 = (
     """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
         id, task, state, requested_by, requested_at, requested_offset,
         through, after, started_at, started_offset, ended_at, ended_offset,
-        provider, model, last_model, usage, total, function, at_message,
-        at_part, failure, failure_message, failure_until,
+        provider, model, last_model, usage, total, unanswered, answered,
+        function, at_message, at_part, failure, failure_message, failure_until,
         failure_until_offset, day_start_hour, day_start_set_by
     ON runs WHEN OLD.state <> 'working'
     BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
@@ -505,9 +513,11 @@ _VERSION_3 = (
         part INTEGER CHECK (part > 0),
         cut_by INTEGER CHECK (cut_by > 0),
         run INTEGER NOT NULL REFERENCES runs (id),
-        tries INTEGER NOT NULL CHECK (tries > 0),
+        tries INTEGER NOT NULL CHECK (tries >= 0),
         provider TEXT NOT NULL CHECK (provider <> ''),
         model TEXT CHECK (model <> ''),
+        late INTEGER NOT NULL CHECK (late IN (0, 1)),
+        CHECK (tries > 0 OR late),
         CHECK ((part IS NULL) = (cut_by IS NULL))
     ) STRICT""",
     """CREATE UNIQUE INDEX set_aside_once

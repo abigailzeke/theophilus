@@ -3,11 +3,13 @@ and what is stored of an answer that is taken. Each check refuses its slip and
 lets its neighbour pass."""
 
 import json
+import re
 
 import pytest
 
 from palace.core import limits
 from palace.core.answers import EXTRACT, wrong_with
+from palace.core.failures import Failure
 from palace.core.limits import tokens
 from palace.core.reasons import Reason, told
 from palace.core.running import Running
@@ -332,12 +334,15 @@ def test_a_segment_that_took_too_long_is_halved_and_not_asked_for_again(
     assert sum(kind == "model_called" for kind, _ in run.log.lines) == 6
 
 
-def test_a_message_that_takes_too_long_by_itself_is_set_aside_at_once(
+def test_a_message_that_reaches_the_deadline_by_itself_is_due_at_every_run(
         runs, database):
-    """As one whose answer is too long by itself is, so that no run begins
-    with it for ever. It is tried once more at the next run."""
+    """It holds up nothing behind it, and costs one call a run, however often
+    that comes to nothing. Once the model answers, an answer that is refused
+    counts as it does for any message."""
+    slow = {2}
+
     def reads(asked):
-        return LATE if 2 in asked.numbers else each_told(asked)
+        return LATE if slow & {*asked.numbers} else each_told(asked)
 
     run = runs(Model(otherwise=reads)).start()
     run.say(*"abc")
@@ -345,23 +350,200 @@ def test_a_message_that_takes_too_long_by_itself_is_set_aside_at_once(
     assert [each.numbers for each in run.model.asked] == [
         [1, 2, 3], [1], [2, 3], [2], [3]]
     assert (state["state"], state["set_aside"]) == ("completed", 1)
-    run.say("d")
-    assert run.run()["state"] == "completed"
-    assert [each.numbers for each in run.model.asked[5:]] == [[2], [4]]
-    assert aside(database) == [(2, None, None, 2, None)]
-    assert run.read() == [1, 3, 4]
+    assert aside(database) == [(2, None, None, 0, None)]
+
+    def asked(*said, model=None):
+        before = len(run.model.asked)
+        if model:
+            run.choices.change_settings({"model": model})
+        run.say(*said)
+        assert run.run()["state"] == "completed"
+        return [each.numbers for each in run.model.asked[before:]]
+
+    # Whether there is anything new or not, which then comes first, and with
+    # the same model.
+    assert asked("d") == [[4], [2]]
+    assert asked() == [[2]] and asked() == [[2]]
+    assert asked(model="large") == [[2]]
+    assert aside(database) == [(2, None, None, 0, None)]
+    run.model.answers.append(BAD)
+    assert asked() == [[2]]
+    assert aside(database) == [(2, None, None, 1, "large")]
+    run.model.answers.append(BAD)
+    assert asked() == [[2]]
+    with pytest.raises(Failure, match="no message left"):
+        run.ask()
+    # A change of model that comes to no answer is not used up by it.
+    assert asked(model="small-2") == [[2]] and asked() == [[2]]
+    assert aside(database) == [(2, None, None, 2, "large")]
+    slow.clear()
+    assert asked() == [[2]]
+    assert aside(database) == [] and run.read() == [1, 2, 3, 4]
 
 
-def test_a_model_that_is_too_slow_for_anything_fails_the_run(runs):
-    """By the bound on what is set aside, and what was is read again."""
-    run = runs(Model(otherwise=LATE)).start()
-    run.say(*"abcdefgh")
+def test_a_try_that_came_to_no_answer_is_made_once_in_a_run(runs):
+    """Also where the run is stopped after it, and goes on."""
+    first = runs(Model(otherwise=LATE)).start()
+    first.say("a", "b")
+    first.run()
+    first.say("c")
+    first.model.answers.extend([each_told, LATE])
+    first.model.otherwise = first.model.waits
+    given = first.ask()
+    for _ in range(6):
+        first.model.begun()
+    assert [each.numbers for each in first.model.asked[3:]] == [[3], [1], [2]]
+    first.stop()
+    second = runs().start()
+    assert second.ended(given)["state"] == "completed"
+    assert [each.numbers for each in second.model.asked] == [[2]]
+    assert second.run()["messages"] == 0
+    assert second.read() == [1, 2, 3]
+
+
+def test_the_parts_of_a_message_are_due_again_each_by_itself(runs, database):
+    text = "x" * 60_000
+
+    def reads(asked):
+        return LATE if re_part(asked) in (2, 5) else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say(text)
+    assert run.run()["set_aside"] == 1
+    assert aside(database) == [(1, 2, 1880, 0, None), (1, 5, 1880, 0, None)]
+    count = len(run.model.asked)
+    run.run()
+    assert [re_part(each) for each in run.model.asked[count:]] == [2, 5]
+
+
+HANGS = "did not answer in time"
+
+
+@pytest.mark.parametrize("messages, calls", [(3, 5), (8, 7), (20, 8)])
+def test_a_provider_that_hangs_is_no_model_that_cannot_read(runs, messages,
+                                                            calls):
+    """The third message in a row that comes to its deadline by itself ends
+    the run, which says so and may be tried again; and it is read whole once
+    the provider answers."""
+    run = runs(Model(otherwise=LATE), PALACE_MODEL="small-1").start()
+    run.say(*["a"] * messages)
     state = run.run()
-    assert state["failure"]["kind"] == "output_refused"
-    assert len(run.model.asked) == 8 and run.waits.asked == []
+    failure = state["failure"]
+    assert (state["state"], failure["kind"], failure["retryable"],
+            failure["until"]) == ("failed", "provider_unavailable", True,
+                                  None)
+    assert HANGS in failure["message"]
+    assert not re.search("small-1|model|read|kept", failure["message"])
+    assert len(run.model.asked) == calls and run.waits.asked == []
     run.model.otherwise = each_told
     assert run.run()["state"] == "completed"
-    assert run.read() == list(range(1, 9))
+    assert run.read() == list(range(1, messages + 1))
+
+
+def test_messages_tried_again_are_among_the_three_in_a_row(runs):
+    """So that a provider that hangs once more is told of after three
+    calls."""
+    run = runs(Model(otherwise=LATE)).start()
+    run.say(*"ab")
+    assert run.run()["state"] == "completed"
+    run.say("c")
+    failure = run.run()["failure"]
+    assert failure["kind"] == "provider_unavailable"
+    assert [each.numbers for each in run.model.asked[3:]] == [[3], [1], [2]]
+
+
+@pytest.mark.parametrize("behind", [0, 5])
+def test_messages_that_always_take_too_long_hold_up_nothing_behind_them(
+        runs, behind):
+    """A long letter each of whose parts is too much for a slow model, and
+    what was said after it. A run may end at them, and the next goes on behind
+    them, until all else is read. Then a run completes once anything new is
+    answered, and so does every run after it."""
+    def reads(asked):
+        return LATE if 2 in asked.numbers else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say("a", "x" * 60_000, *["b"] * behind)     # Eight parts.
+    states = []
+    while not states or states[-1]["state"] == "failed" and len(states) < 6:
+        states.append(run.run())
+    if not behind:
+        # Nothing was answered in the last of these, which could be a hang.
+        assert {each["failure"]["kind"] for each in states[-3:]} == {
+            "provider_unavailable"}
+        run.say("c")
+        states.append(run.run())
+    assert states[-1]["state"] == "completed"
+    rest = [1, *range(3, 3 + behind), *[3] * (not behind)]
+    assert run.read() == rest
+    for number in range(2):
+        run.say("d")
+        state = run.run()
+        assert (state["state"], state["set_aside"]) == ("completed", 0)
+    assert len(run.read()) == len(rest) + 2
+
+
+@pytest.mark.parametrize("answer", [
+    BAD, RefusedByModel("No."), each_told], ids=["refused", "declined",
+                                                 "taken"])
+def test_any_answer_between_them_shows_that_the_provider_does_not_hang(
+        runs, answer):
+    """Though nothing of it can be kept. It is that about 3 and 4, once 1 and
+    2 have each come to their deadline."""
+    run = runs(Model(LATE, LATE, LATE, LATE, answer, otherwise=LATE)).start()
+    run.say(*"abcd")
+    state = run.run()
+    assert run.model.asked[4].numbers == [3, 4]
+    assert (state["state"], state["set_aside"]) == (
+        "completed", 2 if answer is each_told else 4)
+
+
+def test_the_three_in_a_row_are_counted_over_a_stop(runs):
+    """From what is stored: two before it and one after, and a stop just
+    after the third."""
+    for stopped_at in (2, 3):
+        first = runs(Model(otherwise=LATE)).start()
+        with first.database.reading(60, lambda: False) as unit:
+            begins = unit.newest_message()
+        store, lone = Running.store, []
+
+        def stops(running, step, write):
+            store(running, step, write)
+            lone.append(step.first)
+            if len(lone) == stopped_at:
+                first.itself.stop()
+
+        first.say(*"abc")
+        Running.store = stops
+        try:
+            given = first.ask()
+            first.itself._thread.join(30)
+        finally:
+            Running.store = store
+        assert first.status(given)["set_aside"] == stopped_at
+        second = runs(Model(otherwise=LATE)).start()
+        failure = second.ended(given)["failure"]
+        assert failure["kind"] == "provider_unavailable"
+        assert len(second.model.asked) == 3 - stopped_at
+        second.model.otherwise = each_told
+        assert second.run()["state"] == "completed"
+        assert second.read() == list(range(1, begins + 4))
+        second.stop()
+
+
+def test_what_came_to_no_answer_is_no_output_that_was_refused(runs):
+    """However many they are, between answers: the bound is on what the model
+    gave that cannot be kept. The state counts them."""
+    late = {2, 4, 6, 8, 10, 12}
+
+    def reads(asked):
+        return LATE if late & {*asked.numbers} else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say(*["a"] * 12)
+    state = run.run()
+    assert (state["state"], state["set_aside"]) == ("completed", 6)
+    assert run.read() == [1, 3, 5, 7, 9, 11]
 
 
 @pytest.mark.parametrize("more, calls", [(0, 1), (1, 3)])

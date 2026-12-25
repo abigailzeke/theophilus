@@ -63,6 +63,11 @@ class Refused(Exception):
     """Every answer that was asked for was refused."""
 
 
+class Unanswered(Refused):
+    """There was none: the call came to its deadline, and is not made
+    again."""
+
+
 class Function(Protocol):
     """A function of the consolidation, which works through a run after the
     ones before it."""
@@ -144,7 +149,8 @@ class Running:
         reasons in it. One that is refused is asked for again, so many times
         in all. Where cut_when_too_much says that less can be asked for, an
         answer that is too long, or that did not come by the call's deadline,
-        is not asked for again: it was too much. Raises Refused."""
+        is not asked for again: it was too much. Raises Refused, and for the
+        second of these Unanswered."""
         reasons: list[Reason] = []
         for attempt in range(1, attempts + 1):
             text, numbers = told(reasons)
@@ -179,6 +185,7 @@ class Running:
                                                 limits.CALL, self.run.model)
             except RefusedByModel:
                 self._called(function, attempt, began)
+                self._answered(None, None)
                 return None
             except ModelUnavailable as error:
                 raise RunFailed(RunFailure(
@@ -194,16 +201,19 @@ class Running:
                 # A call that a stop ended has failed too, and is no failure.
                 self._access.go_on()
                 if cut_when_too_much and isinstance(error, DeadlinePassed):
-                    raise Refused from error
+                    raise Unanswered from error
                 if again is None:
                     raise RunFailed(RunFailure(PROVIDER_UNAVAILABLE,
                                                str(error))) from error
                 self._access.pause(again)
             else:
                 self._called(function, attempt, began, given)
-                self._access.write(lambda unit: unit.tell_call(
-                    self.run.number, given.model, given.usage))
+                self._answered(given.model, given.usage)
                 return given.output
+
+    def _answered(self, model: str | None, usage: Usage | None) -> None:
+        self._access.write(lambda unit: unit.tell_answer(
+            self.run.number, model, usage))
 
     def _called(self, function: str, attempt: int, began: float,
                 given: Completion | None = None) -> None:
