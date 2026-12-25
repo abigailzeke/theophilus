@@ -539,7 +539,7 @@ describe('a tile’s failure', () => {
 
   // The room draws each of its parts whole or not at all, the first of them
   // kept longest (ui/room), so that one written last and with no end of its
-  // own is the first to go, and is never cut: e2e/kit/panel-wall.mjs sees it.
+  // own is the first to go, and is never cut: e2e/kit/dashboard-page.mjs sees it.
   it('has its cause as the last part of the room that what leads stands in, by itself, and with nothing in it that would end it sooner', async () => {
     for (const size of PANEL_SIZES) {
       for (const given of [{ failure: 'memory_unavailable', at: null }, { failure: 'memory_unavailable', at: READ }, { tool: 'a', state: 'not seen', failure: 'unreachable', unanswered: true, at: null }]) {

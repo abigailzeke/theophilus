@@ -219,6 +219,17 @@ export default async function panelTile(kit) {
     check(`from pixels, ${words}, every word of a tile keeps 4.5 to 1 and every mark 3 to 1 against the least favourable point behind it, on each of its grounds`, found.problems.length === 0, found.problems.join(' | '))
   }
   await hold('at rest', 'at rest', drawn, null)
+  // And one whose ink is let through until it is too faint is found, however
+  // the browser writes that colour.
+  const counted = state('tile-club')
+  const found = []
+  const ink = await page.$eval(`${counted} [data-testid=tile-count]`, (count) => getComputedStyle(count).color)
+  for (const faint of [ink.replace('rgb(', 'rgba(').replace(')', ', 0.4)'), `color-mix(in oklab, ${ink} 40%, transparent)`]) {
+    await page.$eval(`${counted} [data-testid=tile-count]`, (count, faint) => (count.style.color = faint), faint)
+    found.push((await lowestOf(page, [counted])).problems)
+  }
+  await page.$eval(`${counted} [data-testid=tile-count]`, (count) => count.style.removeProperty('color'))
+  check('and so read, a count whose ink lets through what is behind it is found once it is too faint, and nothing beside it', found.every((problems) => problems.length === 1 && problems[0].includes('"4"')), JSON.stringify(found))
   if (!mode.viewport.isMobile) {
     const held = (control, isHeld = () => true) => async (selector) => {
       const isThere = await pointedAt(kit, control)(selector)

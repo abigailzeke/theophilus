@@ -282,6 +282,21 @@ describe('a tile that is lifted', () => {
     expect([carried.at(-1), ended, it.said, it.all('tile-pick').map((pick) => pick.getAttribute('aria-pressed')), it.all('arrange-bar').length]).toEqual([id, [null, idsOf(panels), `tile-title of ${id}`], [], ['false', 'false', 'false'], 0])
   })
 
+  // What a second finger does on a phone.
+  it('is the one that is moved and picked though another is pressed while it is in the hand', async () => {
+    const panels = board('small', 'small', 'small')
+    const it = await given({ panels, arranging: true })
+    vi.useFakeTimers()
+    const [one, two, three] = idsOf(panels)
+    await rest(it, it.pick(one!), SHORT + 10)
+    it.pick(three!).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    await vi.advanceTimersByTimeAsync(20)
+    const meanwhile = it.pick(three!).getAttribute('aria-pressed')
+    await carry(it, 20, 200)
+    await letGo(it)
+    expect([meanwhile, it.said, it.pick(one!).getAttribute('aria-pressed'), it.pick(three!).getAttribute('aria-pressed')]).toEqual(['true', [['arrange', [two, three, one]]], 'true', 'false'])
+  })
+
   it('is put back and picked no longer where its panel goes meanwhile, and one that comes stands where it was given', async () => {
     const [one, two, three, later] = board('small', 'small', 'small', 'small')
     const it = await given({ panels: [one!, two!, three!], arranging: true })
