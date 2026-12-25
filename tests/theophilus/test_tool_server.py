@@ -7,6 +7,7 @@ import http.client
 import json
 import select
 import socket
+import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -1105,6 +1106,10 @@ def test_a_method_http_does_not_know_is_501_with_a_json_rpc_error(server):
                                           "message": "Not Implemented."}})
 
 
+@pytest.mark.xfail(
+    sys.version_info < (3, 14), strict=True, reason="before Python 3.14 the "
+    "standard library answers a request line it refuses with the error's body "
+    "alone, with no status line and no header before it")
 def test_a_request_line_http_cannot_read_is_400_with_a_json_rpc_error(server):
     status, data = exchange(server.tools, ["POST /mcp HTTP/1.0 Ana"])
     assert (status, data) == (400, {"jsonrpc": "2.0", "error": {
