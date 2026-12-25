@@ -27,7 +27,8 @@
 // control, never the body or the box. A scroll of the user's own takes over a
 // travel at once. Under reduced motion it comes, goes and
 // arrives at once. A conversation of 1,000 messages is crossed by a
-// travel too, and how long that takes is printed. Each check is named,
+// travel too, and how long that takes is printed. Long messages of the
+// user's written with marks, drawn formatted, change none of it. Each check is named,
 // and a check that fails says what it found. Run after `npm run build`:
 // node e2e/jump-to-latest.mjs.
 
@@ -78,14 +79,18 @@ function record(name, ok, detail) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const round = (value) => Math.round(value * 10) / 10
 
+// A long message of hers written with marks, taller than a phone's screen of
+// the conversation once it is drawn formatted.
+const TYPED = Array.from({ length: 6 }, (_, day) => `**Day ${day + 1}**, *early*:\n\n- the [Duomo](https://example.com/duomo)\n- the ~~Uffizi~~ \`Bargello\`\n\n> Open daily.\n\n\`\`\`\nmake day-${day + 1}\n\`\`\``).join('\n\n')
+
 // A conversation of `count` messages, hers and his in turn, each two or
-// three lines on a phone.
-function conversation(count) {
+// three lines on a phone, or hers what is `typed`.
+function conversation(count, typed) {
   const t = Date.now()
   return Array.from({ length: count }, (_, i) => ({
     id: i ? `m${i}` : 'first_words',
     sender: i % 2 ? 'user' : 'agent',
-    text: `Message number ${i}, long enough to take a line or two on a phone, so that the conversation scrolls a long way.`,
+    text: (i % 2 && typed) || `Message number ${i}, long enough to take a line or two on a phone, so that the conversation scrolls a long way.`,
     time: new Date(t - (count + 5 - i) * 60000).toISOString(),
   }))
 }
@@ -96,10 +101,10 @@ function conversation(count) {
 // goes to its end in, before its scroll is told. The browser gives a page
 // its areas in a frame of its own choosing, so here the App's rules read
 // them from the page.
-async function open({ viewport, theme, reduced = false, count = 60, paced = false, areas = null }) {
+async function open({ viewport, theme, reduced = false, count = 60, paced = false, areas = null, typed = null }) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
-  stub.state.messages = conversation(count)
+  stub.state.messages = conversation(count, typed)
   stub.state.paced.on = paced
   const url = await stub.start()
   const context = await browser.createBrowserContext()
@@ -748,6 +753,37 @@ try {
       reply.ended = true
     } catch (error) {
       record(`${size}: scrolled up in the moment a reply's words are drawn, the walk`, false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+
+  // Long messages of hers written with marks, drawn formatted: the
+  // conversation opens at its end, goes to it as she sends another, follows
+  // the reply, and stays where she leaves it.
+  for (const viewport of [PHONE, DESKTOP]) {
+    const how = `${viewport === PHONE ? 'phone' : 'desktop'}, long messages of the user's written with marks`
+    const { page, stub, close } = await open({ viewport, theme: 'light', typed: TYPED })
+    try {
+      const tall = await page.$$eval('[data-testid=user-text]', (all) => all.at(-1).getBoundingClientRect().height)
+      const opened = { ...(await view(page)), everShown: await everShown(page), tall }
+      record(`${how}: the conversation opens at its end with no way back drawn`, opened.below < 1 && !opened.everShown && tall > opened.height, JSON.stringify(opened))
+      const reply = slowReply(stub, { pieces: 200 })
+      await scrollTo(page, 2 * opened.height)
+      await page.click('#composer-text')
+      await page.keyboard.sendCharacter(TYPED)
+      await page.click('[data-testid=composer-send]')
+      await drawn(page, 2)
+      const sent = await view(page)
+      record(`${how}: one more is sent, and the conversation goes to its end and follows the reply`, sent.below < 1 && sent.top > opened.top + tall, JSON.stringify({ opened, sent }))
+      await scrollTo(page, tall)
+      const left = await view(page)
+      await drawn(page, 2)
+      const later = await view(page)
+      record(`${how}: scrolled up while the reply arrives, the conversation stays where it was left`, later.top === left.top && later.below > left.below, JSON.stringify({ left, later }))
+      reply.ended = true
+    } catch (error) {
+      record(`${how}, the walk`, false, error.message.split('\n')[0])
     } finally {
       await close()
     }
