@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from palace.core.memory import Memory
+from palace.core.segments import set_aside
 from palace.outbound import sqlite
 from palace.outbound.sqlite import driver, schema
 from palace.ports.db import At
@@ -199,7 +200,7 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
                                         ).fetchall() == []
     with database.reading(60, lambda: False) as unit:
         assert unit.last_run().at == At("extract", 3)
-        assert unit.last_run().set_aside == 1
+        assert set_aside(unit, unit.last_run()) == 1
         assert unit.episode(1).text == "Ines asked to be called Nes."
     run = Runs(database, tmp_path / "settings.json", Model(decides=[
         decision((None, 1, 2), moments=[(1, 1)], pending=[1])])).start()

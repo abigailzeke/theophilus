@@ -8,6 +8,7 @@ from datetime import date
 
 import pytest
 
+from palace.core.segments import set_aside
 from palace.outbound.sqlite import driver
 from palace.ports.db import (
     Aside,
@@ -75,16 +76,21 @@ def test_a_run_stands_at_one_of_the_calls_that_begin_at_a_message(memory,
 def test_a_step_that_reads_no_message_sets_none_aside(memory, database):
     """A batch that no answer could be kept of is no message that could not
     be read."""
+    def counted():
+        with database.reading(60, lambda: False) as unit:
+            run = unit.last_run()
+            return set_aside(unit, run), run.done
+
     record(memory, "a", "b")
     with database.writing() as unit:
         number = unit.add_run(RUN)
         unit.add_step(number, NewStep("decide", 1, 2, None, None, None))
-    assert (_run(database).set_aside, _run(database).done) == (0, 1)
+    assert counted() == (0, 1)
     with database.writing() as unit:
         unit.add_step(number, NewStep("extract", 2, 2, None, None, None))
         unit.put_aside(number, Aside(2, None, None, 1, "claude_code", None,
                                      False))
-    assert (_run(database).set_aside, _run(database).done) == (1, 2)
+    assert counted() == (1, 2)
 
 
 def test_the_runs_that_completed_at_a_message_are_none_that_failed_or_works(

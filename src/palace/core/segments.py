@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from palace.core import limits
 from palace.core.limits import tokens
 from palace.core.lines import message_line, size
-from palace.ports.db import Aside, At, Covered, Message
+from palace.ports.db import Aside, At, Covered, Message, Run, Unit
 
 # The function whose steps the segments are.
 FUNCTION = "extract"
@@ -129,6 +129,15 @@ class Read:
                 texts, stands = text, stand
         if begun:
             yield begun
+
+
+def set_aside(unit: Unit, run: Run) -> int:
+    """How many messages of its own a run could not read, by what it has
+    stored: one that is read in parts counts once, and one that a run before
+    it had set aside, and that it tried again, is none of its own."""
+    return len({each.first for each in unit.covered(run.number, FUNCTION)
+                if each.run == run.number and not each.read and
+                each.first > run.begins_after})
 
 
 def tried_again(aside: Sequence[Aside], provider: str, model: str | None,

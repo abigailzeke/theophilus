@@ -49,7 +49,7 @@ from palace.core.running import (
     Running,
     shown_usage,
 )
-from palace.core.segments import tried_again
+from palace.core.segments import set_aside, tried_again
 from palace.core.storage import read, stored, waiting
 from palace.core.times import given_time, shown_time
 from palace.core.versions import Clock
@@ -156,7 +156,8 @@ class Consolidation:
             with self._database.writing() as unit:
                 run, held = unit.last_run(), self._held
                 if run and held and run.number == held.run.number:
-                    run = ended = _written(unit, held)
+                    ended = _written(unit, held)
+                    run, _ = ended
                 if run is None or run.state != WORKING:
                     new, chosen = self._new(unit, run, through, time,
                                             requested_by, after)
@@ -164,7 +165,7 @@ class Consolidation:
                     run = unit.last_run()
         if ended:
             self._held = None
-            self._tell_end(ended)
+            self._tell_end(*ended)
         if chosen:
             self._log.add("consolidation_started", **_facts(run))
             self._runs.put((run, chosen.provider))
@@ -231,6 +232,7 @@ class Consolidation:
         with read(_LATE, then=""), self._database.reading(limits.READING,
                                                           gone) as unit:
             run = unit.run(task_id)
+            aside = run and set_aside(unit, run)
         if run is None:
             raise Failure(UNKNOWN_TASK, "There is no run with this task ID.")
         held = self._held
@@ -251,7 +253,7 @@ class Consolidation:
             "usage": shown_usage(run.usage and replace(
                 run.usage, resets_at=run.usage.resets_at.astimezone(at))),
             "failure": run.failure and _shown(run, at),
-            "left_stale": 0, "set_aside": run.set_aside,
+            "left_stale": 0, "set_aside": aside,
             "poll_interval_ms": POLL_INTERVAL_MS}
 
     # The service's start and its stop.
@@ -319,7 +321,7 @@ class Consolidation:
             for function in self._in_turn(running.at):
                 function.work(running)
             end = _End(run, self._now(run.requested.tzinfo), None, 0)
-            self._tell_end(self._access.write(
+            self._tell_end(*self._access.write(
                 lambda unit: _written(unit, end)))
 
         self._guarded(run, work, running)
@@ -379,12 +381,13 @@ class Consolidation:
             if not isinstance(error, StorageUnavailable):
                 self._tell_fault(error)
         else:
-            self._tell_end(ended)
+            self._tell_end(*ended)
 
-    def _tell_end(self, run: Run) -> None:
-        """Tell the log of a run that has ended."""
-        if run.set_aside:
-            self._log.add("messages_set_aside", count=run.set_aside)
+    def _tell_end(self, run: Run, aside: int) -> None:
+        """Tell the log of a run that has ended, and of how many messages it
+        set aside."""
+        if aside:
+            self._log.add("messages_set_aside", count=aside)
         self._log.add("consolidation_ended", **_facts(run), state=run.state,
                       failure=run.failure and run.failure.kind)
 
@@ -398,10 +401,12 @@ class Consolidation:
         return self._clock().astimezone(at)
 
 
-def _written(unit: Unit, end: _End) -> Run:
-    """Write the end of a run, and return the run as it then is."""
+def _written(unit: Unit, end: _End) -> tuple[Run, int]:
+    """Write the end of a run, and return the run as it then is, and how many
+    messages it set aside."""
     unit.end_run(end.run.number, end.ended, end.failure, end.count)
-    return unit.last_run()
+    run = unit.last_run()
+    return run, set_aside(unit, run)
 
 
 def _number(unit: Unit, id: str, name: str) -> int:

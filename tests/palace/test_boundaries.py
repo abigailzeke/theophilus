@@ -20,16 +20,21 @@
                            standard library, in one module alone
   the protocol             known to inbound alone, but for the one flag by
                            which Claude Code is given no server of it
+  the functions of a run   named by no adapter, which is given the name of one
+                           where it is asked about it
 
 An import made by a call is read as any other when the source names its
 module, and breaks the rule when it does not."""
 
 import ast
+import re
 import sys
 import tomllib
 from pathlib import Path
 
 import pytest
+
+from palace.core.consolidation import functions
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 SOURCE = REPOSITORY / "src"
@@ -203,6 +208,28 @@ def _strings(source):
     return [node.value for node in ast.walk(tree)
             if isinstance(node, ast.Constant) and id(node) not in told
             and isinstance(node.value, str)]
+
+
+# What the functions of a run call their steps.
+FUNCTIONS = re.compile("|".join(
+    rf"\b{name}\b" for each in functions(1) for name in each.names))
+
+
+def names_a_function(source):
+    return any(map(FUNCTIONS.search, _strings(source)))
+
+
+def test_no_adapter_names_a_function_of_a_run():
+    assert [name for name, source in PALACE.items() if
+            _under(name, "palace.outbound") and names_a_function(source)] == []
+
+
+@pytest.mark.parametrize("source, names", [
+    ("f\"SELECT {a} WHERE function = 'extract' AND b\"", True),
+    ("at = 'decide_event'", True), ("a = 'json_extract(b)'", False),
+    ("def a():\n    'What extract does.'", False)])
+def test_a_function_that_is_named_in_a_statement_is_found(source, names):
+    assert names_a_function(source) is names
 
 
 def test_the_products_name_comes_from_one_constant():

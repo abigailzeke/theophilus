@@ -93,10 +93,7 @@ _ENTITY = ("id, role, version, name, other_names, line, facts, state, "
            "essence")
 
 # A run, with what is worked out of the others and of its steps, by the names
-# that each has in _run. The messages that it could not read are those of its
-# own alone, and not those that a run before it had set aside. extract alone
-# reads messages: a step of another function without an answer says nothing of
-# them.
+# that each has in _run.
 _BEGINS_AFTER = ("coalesce((SELECT max(through) FROM runs AS other WHERE "
                  "other.state = 'completed' AND other.id < runs.id), "
                  "runs.after, 0)")
@@ -111,11 +108,7 @@ _OF_A_RUN = {
         "day_start_hour", "day_start_set_by")},
     "until_at": "failure_until", "until_offset": "failure_until_offset",
     "begins_after": _BEGINS_AFTER,
-    "done": "(SELECT count(*) FROM steps WHERE run = runs.id)",
-    "set_aside": f"(SELECT count(DISTINCT first_message) FROM steps WHERE "
-                 f"run = runs.id AND first_message > {_BEGINS_AFTER} "
-                 f"AND function = 'extract' "
-                 f"AND substr(answer, 1, 4) = 'null')"}
+    "done": "(SELECT count(*) FROM steps WHERE run = runs.id)"}
 _RUN = f"SELECT {', '.join(_OF_A_RUN.values())} FROM runs"
 
 # What a record's own clock showed, in the form _local gives.
@@ -1028,8 +1021,7 @@ def _run(row: Sequence[Any]) -> Run:
         day_start=DayStart(held["day_start_hour"], held["day_start_set_by"]),
         number=held["id"], state=held["state"],
         begins_after=held["begins_after"], done=held["done"],
-        total=held["total"], set_aside=held["set_aside"],
-        unanswered=held["unanswered"],
+        total=held["total"], unanswered=held["unanswered"],
         last_model=held["last_model"], usage=usage and Usage(**{
             **usage, "resets_at": datetime.fromisoformat(
                 usage["resets_at"])}),

@@ -281,18 +281,16 @@ class Run(NewRun):
     is the last message that it need not take in: the last one that the last
     completed run before it took in, or where none has completed the one that
     after names, or 0. done is how many calls it has stored, and total how
-    many it is known to need. set_aside counts the messages of its own that it
-    could not read. unanswered is how many messages in a row, each asked
-    about by itself, have come to a call's deadline since a call was last
-    answered, but for those that tell_unanswered leaves out. last_model and
-    usage are what its last call that told of each told."""
+    many it is known to need. unanswered is how many messages in a row, each
+    asked about by itself, have come to a call's deadline since a call was
+    last answered, but for those that tell_unanswered leaves out. last_model
+    and usage are what its last call that told of each told."""
 
     number: int
     state: str
     begins_after: int
     done: int
     total: int
-    set_aside: int
     unanswered: int
     last_model: str | None
     usage: Usage | None
