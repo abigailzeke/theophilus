@@ -33,7 +33,8 @@ And the consolidation, in which a model turns the messages into records:
   running        one run while it works, and what its functions are given
   access         the database as a run uses it, which waits for its turn
   extract        the first of its functions, which writes the episodes
-  segments       how the messages of a run are cut into what one call reads
+  segments       how the messages of a run are cut into what one call reads,
+                 and which of them could not be read
   known          the people and the names that are given beside them
   decide         the second, which says which episodes are one thing, and
                  writes the events

@@ -40,7 +40,7 @@ EVENTS = "decide_event"
 @dataclass(frozen=True)
 class Piece:
     """Episodes that are asked about together: a batch, or a half or a quarter
-    of one that was refused, or what is left of one that a stop came into.
+    of one that was refused, or what is left of one that a run was cut off in.
     batch has the numbers of all the episodes of the whole of it, by which the
     pieces of a batch are known for one, and cuts is how often this was cut.
     call is which of several batches it is that begin at one message, from 1,
