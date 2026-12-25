@@ -80,7 +80,9 @@ _ENTITY = ("id, role, version, name, other_names, line, facts, state, "
 
 # A run, with what is worked out of the others and of its steps, by the names
 # that each has in _run. The messages that it could not read are those of its
-# own alone, and not those that a run before it had set aside.
+# own alone, and not those that a run before it had set aside. extract alone
+# reads messages: a step of another function without an answer says nothing of
+# them.
 _BEGINS_AFTER = ("coalesce((SELECT max(through) FROM runs AS other WHERE "
                  "other.state = 'completed' AND other.id < runs.id), "
                  "runs.after, 0)")
@@ -90,14 +92,15 @@ _OF_A_RUN = {
         "requested_offset", "through", "after", "started_at",
         "started_offset", "ended_at", "ended_offset", "provider", "model",
         "last_model", "usage", "total", "unanswered", "function",
-        "at_message", "at_part", "count", "counted_by", "failure",
-        "failure_message",
+        "at_message", "at_part", "at_call", "count", "counted_by",
+        "failure", "failure_message",
         "day_start_hour", "day_start_set_by")},
     "until_at": "failure_until", "until_offset": "failure_until_offset",
     "begins_after": _BEGINS_AFTER,
     "done": "(SELECT count(*) FROM steps WHERE run = runs.id)",
     "set_aside": f"(SELECT count(DISTINCT first_message) FROM steps WHERE "
                  f"run = runs.id AND first_message > {_BEGINS_AFTER} "
+                 f"AND function = 'extract' "
                  f"AND substr(answer, 1, 4) = 'null')"}
 _RUN = f"SELECT {', '.join(_OF_A_RUN.values())} FROM runs"
 
@@ -435,10 +438,10 @@ class SqliteUnit(Unit):
         return self._execute(
             "INSERT INTO runs (task, state, requested_by, requested_at, "
             "requested_offset, through, after, started_at, started_offset, "
-            "provider, model, function, at_message, at_part, count, "
+            "provider, model, function, at_message, at_part, at_call, count, "
             "counted_by, day_start_hour, day_start_set_by) "
             "VALUES (?, 'working', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-            "?, ?) RETURNING id",
+            "?, ?, ?) RETURNING id",
             (run.task, run.requested_by, *_columns(run.requested),
              run.through, run.after, *_columns(run.started), run.provider,
              run.model, *_at(run.at), run.count, run.release,
@@ -466,7 +469,7 @@ class SqliteUnit(Unit):
                    total: int) -> None:
         self._execute(
             "UPDATE runs SET function = ?, at_message = ?, at_part = ?, "
-            "count = ?, counted_by = ?, total = ? WHERE id = ?",
+            "at_call = ?, count = ?, counted_by = ?, total = ? WHERE id = ?",
             (*_at(at), count, release, total, run))
 
     def clear_count(self, run: int, release: str) -> None:
@@ -491,9 +494,9 @@ class SqliteUnit(Unit):
     def add_step(self, run: int, step: NewStep) -> None:
         self._execute(
             "INSERT INTO steps (run, function, first_message, last_message, "
-            "part, cut_by, answer) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "part, cut_by, answer, call) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (run, step.function, step.first, step.last, step.part,
-             step.cut_by, _json(step.answer)))
+             step.cut_by, _json(step.answer), step.call))
         self._execute("UPDATE runs SET count = 0 WHERE id = ?", (run,))
 
     def covered(self, run: int, function: str) -> list[Covered]:
@@ -545,7 +548,8 @@ class SqliteUnit(Unit):
         if failure is None:
             # It is at no step any more.
             self._execute("UPDATE runs SET function = NULL, at_message = "
-                          "NULL, at_part = NULL WHERE id = ?", (run,))
+                          "NULL, at_part = NULL, at_call = NULL WHERE id = ?",
+                          (run,))
         self._execute(
             "UPDATE runs SET state = ?, ended_at = ?, ended_offset = ?, "
             "failure = ?, failure_message = ?, failure_until = ?, "
@@ -715,7 +719,8 @@ def _run(row: Sequence[Any]) -> Run:
         after=held["after"], started=time("started"),
         provider=held["provider"], model=held["model"],
         at=None if held["function"] is None else At(
-            held["function"], held["at_message"], held["at_part"]),
+            held["function"], held["at_message"], held["at_part"],
+            held["at_call"]),
         count=held["count"], release=held["counted_by"],
         day_start=DayStart(held["day_start_hour"], held["day_start_set_by"]),
         number=held["id"], state=held["state"],
@@ -729,10 +734,11 @@ def _run(row: Sequence[Any]) -> Run:
         RunFailure(held["failure"], held["failure_message"], time("until")))
 
 
-def _at(at: At | None) -> tuple[str | None, int | None, int | None]:
-    """Where a run is as three columns hold it."""
-    return (None, None, None) if at is None else \
-        (at.function, at.message, at.part)
+def _at(at: At | None
+        ) -> tuple[str | None, int | None, int | None, int | None]:
+    """Where a run is as four columns hold it."""
+    return (None, None, None, None) if at is None else \
+        (at.function, at.message, at.part, at.call)
 
 
 def _entity(row: Sequence[Any]) -> Entity:

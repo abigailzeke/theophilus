@@ -330,6 +330,10 @@ def _version_2(service):
     return _version_1(service, 2)
 
 
+def _version_3(service):
+    return _version_1(service, 3)
+
+
 def _a_later_version(service):
     _two_versions(service)
     service.end()
@@ -349,7 +353,7 @@ def _nothing_kept(service):
 @pytest.mark.parametrize("wrong", [
     _no_folder, _an_empty_folder, _a_folder_open_to_others,
     _a_key_open_to_others, _no_key, _another_key, _an_empty_file, _version_1,
-    _version_2, _a_later_version, _nothing_kept])
+    _version_2, _version_3, _a_later_version, _nothing_kept])
 def test_a_memory_it_cannot_use_exits_with_1_and_is_left_as_it_was(service,
                                                                    wrong):
     """It makes no folder, no key and no memory, and upgrades none."""

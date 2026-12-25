@@ -210,12 +210,14 @@ class DayStart:
 @dataclass(frozen=True)
 class At:
     """A step of a run, by where it is: the function; the first of the
-    messages it is given, None for one that is given none; and of a message
-    that is read in parts the number of the part, from 1."""
+    messages it is given, None for one that is given none; of a message that
+    is read in parts the number of the part, from 1; and where several calls
+    of the function begin at that message, the number of this one, from 1."""
 
     function: str
     message: int | None = None
     part: int | None = None
+    call: int | None = None
 
 
 @dataclass(frozen=True)
@@ -292,7 +294,8 @@ class NewStep:
     messages it was given, and of a message that is read in parts the number
     of the part, with cut_by, the most tokens of a part that the message was
     cut by. answer is the model's, a JSON value, and None where the messages
-    could not be read and were set aside."""
+    could not be read and were set aside. call is the number of one of several
+    that begin at one message, as At has it."""
 
     function: str
     first: int
@@ -300,6 +303,7 @@ class NewStep:
     part: int | None
     cut_by: int | None
     answer: Any
+    call: int | None = None
 
 
 class Covered(NamedTuple):

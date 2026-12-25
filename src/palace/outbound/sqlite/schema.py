@@ -159,7 +159,38 @@ that no word is found that begins in one name and ends in the next.
 episode_texts is a view of what they hold.
 
 The parties of the log that is there are made by the step itself, and by
-former_names, a function that the adapter gives its connections too."""
+former_names, a function that the adapter gives its connections too.
+
+Version 4. An event is the join of two episodes or more that are one thing.
+event_versions is the table of versions of the events, with what a version has
+in version 2, and with text, what is now known of the thing, and told_from,
+told_to, told_first_day and told_last_day, the time it tells of, as an episode
+has them. event_episodes has a row for each episode of a version, and is the
+one place where they are said: they are the version's sources. They are written
+before the version, which is refused where they are fewer than two or where one
+of them is in the current version of another event; from then on none is
+added.
+
+events is a view of the current version of each event, and joined of the
+episodes that these hold, each with its event. An episode that is not in joined
+is loose. No episode says so itself, since none changes when it is joined.
+joined is asked by the episode alone, one at a time: the index
+event_episodes_by_episode then answers it, in which the last version that an
+episode was in stands first, so that it is found at once in an event of
+hundreds of versions too. The episodes of an event are asked for by its number
+and its version. The events have two indexes, as every kind that is searched.
+
+moment_episodes has the episodes that a version of a moment belongs to, which a
+run finds after the moment was kept. pending_requests has the episodes that ask
+something of the agent for good, and that a run found in no instruction, with
+waits, whether one is still to be settled, and closed_by, of one that is not,
+the version of the instructions that closed it, or none where no edit did. A
+row of it changes as it is settled, and none is deleted.
+
+steps and runs gain call and at_call, the number, from 1, of one of several
+calls of a function that begin at one message, and none where there is one.
+part is another thing, the part of a message that is read in parts. The
+episodes gain two indexes, by the run that made them and by their day."""
 
 from collections.abc import Callable
 
@@ -647,7 +678,118 @@ _VERSION_3 = (
     FROM relationships JOIN entity_profile_versions ON entity = first""",
 )
 
-STEPS = (_VERSION_1, _VERSION_2, _VERSION_3)
+_VERSION_4 = (
+    f"""CREATE TABLE event_versions (
+        event INTEGER NOT NULL CHECK (event > 0),
+        version INTEGER NOT NULL,
+        {_MADE},
+        text TEXT NOT NULL CHECK ({_LINE.format('text', 1000)}
+            AND {_PLAIN.format('text')}),
+        told_from {_TOLD.format('told_from')},
+        told_to {_TOLD.format('told_to')},
+        told_first_day {_DAY.format('told_first_day', '')},
+        told_last_day {_DAY.format('told_last_day', '')},
+        PRIMARY KEY (event, version),
+        FOREIGN KEY (event, made_from)
+            REFERENCES event_versions (event, version),
+        CHECK ((made_from IS NULL) = (version = 1)),
+        CHECK ((told_first_day IS NULL)
+            = (told_from IS NULL AND told_to IS NULL)),
+        CHECK ((told_first_day IS NULL) = (told_last_day IS NULL)),
+        CHECK (told_first_day <= told_last_day)
+    ) STRICT""",
+    *_unchanged("event_versions", "a version"),
+    _in_order("event_versions", "event"),
+    """CREATE TABLE event_episodes (
+        event INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        episode INTEGER NOT NULL REFERENCES episodes (id),
+        PRIMARY KEY (event, version, episode),
+        FOREIGN KEY (event, version)
+            REFERENCES event_versions (event, version)
+            DEFERRABLE INITIALLY DEFERRED
+    ) STRICT, WITHOUT ROWID""",
+    """CREATE INDEX event_episodes_by_episode
+    ON event_episodes (episode, version DESC, event)""",
+    *_unchanged("event_episodes", "a version"),
+    """CREATE TRIGGER event_episodes_before_it
+    BEFORE INSERT ON event_episodes
+    WHEN EXISTS (SELECT 1 FROM event_versions
+        WHERE event = NEW.event AND version = NEW.version)
+    BEGIN SELECT RAISE(ABORT, 'a version is written whole'); END""",
+    """CREATE VIEW events AS
+    SELECT event AS id, version, text, told_from, told_to, told_first_day,
+        told_last_day
+    FROM event_versions
+    WHERE version = (SELECT max(version) FROM event_versions AS every
+        WHERE every.event = event_versions.event)""",
+    """CREATE VIEW joined AS
+    SELECT episode, event FROM event_episodes
+    WHERE version = (SELECT max(version) FROM event_versions
+        WHERE event_versions.event = event_episodes.event)""",
+    """CREATE TRIGGER event_versions_whole
+    BEFORE INSERT ON event_versions BEGIN
+        SELECT RAISE(ABORT, 'an event joins two episodes or more')
+            WHERE (SELECT count(*) FROM event_episodes
+                WHERE event = NEW.event AND version = NEW.version) < 2;
+        SELECT RAISE(ABORT, 'an episode is in one event at most')
+            WHERE EXISTS (SELECT 1 FROM event_episodes AS own
+                WHERE own.event = NEW.event AND own.version = NEW.version
+                    AND (SELECT event FROM joined
+                        WHERE joined.episode = own.episode) <> NEW.event);
+    END""",
+    f"""CREATE VIRTUAL TABLE events_text USING fts5 (
+        text, {_ALONE}, {TOKENIZE})""",
+    f"""CREATE VIRTUAL TABLE events_characters USING fts5 (
+        text, {_ALONE}, {characters.TOKENIZE})""",
+    """CREATE TRIGGER events_indexed AFTER INSERT ON event_versions BEGIN
+        REPLACE INTO events_text (rowid, text) VALUES (NEW.event, NEW.text);
+        REPLACE INTO events_characters (rowid, text)
+            VALUES (NEW.event, by_character(CAST(NEW.text AS BLOB)));
+    END""",
+    """CREATE TABLE moment_episodes (
+        moment INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        episode INTEGER NOT NULL REFERENCES episodes (id),
+        PRIMARY KEY (moment, version, episode),
+        FOREIGN KEY (moment, version)
+            REFERENCES moment_versions (moment, version)
+    ) STRICT, WITHOUT ROWID""",
+    *_unchanged("moment_episodes", "a link"),
+    """CREATE TABLE pending_requests (
+        episode INTEGER PRIMARY KEY REFERENCES episodes (id),
+        waits INTEGER NOT NULL CHECK (waits IN (0, 1)),
+        closed_by INTEGER REFERENCES instructions_versions (version),
+        CHECK (closed_by IS NULL OR NOT waits)
+    ) STRICT""",
+    """CREATE INDEX pending_requests_waiting ON pending_requests (episode)
+    WHERE waits""",
+    """CREATE TRIGGER pending_requests_asked BEFORE INSERT ON pending_requests
+    WHEN NOT EXISTS (SELECT 1 FROM episodes
+        WHERE id = NEW.episode AND kind = 'asked' AND lasting)
+    BEGIN SELECT RAISE(ABORT, 'a request is a lasting episode that asks');
+    END""",
+    """CREATE TRIGGER pending_requests_not_deleted
+    BEFORE DELETE ON pending_requests
+    BEGIN SELECT RAISE(ABORT, 'a request is never deleted'); END""",
+    """ALTER TABLE steps ADD COLUMN call INTEGER CHECK (
+            call IS NULL OR call > 0 AND first_message IS NOT NULL)""",
+    """ALTER TABLE runs ADD COLUMN at_call INTEGER CHECK (
+            at_call IS NULL OR at_call > 0 AND at_message IS NOT NULL)""",
+    "DROP TRIGGER runs_not_changed_once_ended",
+    """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
+        id, task, state, requested_by, requested_at, requested_offset,
+        through, after, started_at, started_offset, ended_at, ended_offset,
+        provider, model, last_model, usage, total, unanswered, answered,
+        function, at_message, at_part, at_call, failure, failure_message,
+        failure_until, failure_until_offset, day_start_hour, day_start_set_by
+    ON runs WHEN OLD.state <> 'working'
+    BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
+    "CREATE INDEX episodes_of_a_run ON episodes (run, first_message, id)",
+    "CREATE INDEX episodes_of_a_day ON episodes (day, first_message, id)",
+)
+
+STEPS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4)
 
 VERSION = len(STEPS)
 
@@ -656,7 +798,8 @@ VERSION = len(STEPS)
 _TEXTS = {
     "messages": ("messages", {"text": "text"}),
     "moments": ("moments", {"text": "what || char(10, 10) || note"}),
-    "episodes": ("episode_texts", {"text": "text", "mentions": "mentions"})}
+    "episodes": ("episode_texts", {"text": "text", "mentions": "mentions"}),
+    "events": ("events", {"text": "text"})}
 
 
 def version_of(connection: Connection) -> int:
