@@ -19,7 +19,7 @@ from hudson.outbound.sqlite import (
     put_in_place,
 )
 from hudson.ports.store import KEY_OR_FILE, NEWER_VERSION, StoreUnavailable
-from support import EDIT, READ, STORE_KEY, drawn
+from support import EDIT, READ, STORE_KEY, Clock, drawn
 
 
 @pytest.fixture
@@ -119,7 +119,8 @@ def test_a_copy_taken_while_writes_go_on_is_of_one_moment(service, copies,
         copy = tmp_path / f"{number}.db"
         copy.write_bytes(done.stdout)
         proved(copy, service.store_key)
-        with closing(SqliteStore(copy, lambda: service.store_key)) as store:
+        with closing(SqliteStore(copy, lambda: service.store_key,
+                                 Clock())) as store:
             with store.part("scratch-pad").reading() as reading:
                 record = reading.record(1)
         assert record.held["text"] == \
@@ -144,7 +145,8 @@ def test_a_copy_is_in_no_place_of_another_file(store, path, tmp_path):
 def going_out(kept):
     """Starts a backup to standard output, of a store larger than a pipe
     holds, and gives it once it writes and waits to be read."""
-    with closing(SqliteStore(kept.store, lambda: kept.store_key)) as store:
+    with closing(SqliteStore(kept.store, lambda: kept.store_key,
+                             Clock())) as store:
         with store.part("another").writing() as writing:
             writing.put(1, {"text": "x" * 500_000})
     started = []
@@ -372,7 +374,8 @@ def test_the_file_and_its_journal_are_set_aside_together(kept, copies):
     assert (aside.read_bytes(), beside.read_bytes()) == pair
     assert page(kept) == "the page as it was"
     # The two still belong together: what the kill cut off is taken back.
-    with closing(SqliteStore(aside, lambda: kept.store_key)) as store:
+    with closing(SqliteStore(aside, lambda: kept.store_key,
+                             Clock())) as store:
         with store.part("scratch-pad").reading() as reading:
             assert reading.record(1).held["text"] == "the page as it was"
 

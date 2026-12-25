@@ -11,7 +11,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -36,10 +36,9 @@ from hudson.ports.store import (
     Answer,
     StoreUnavailable,
 )
-from support import STORE_KEY, as_it_lies, until
+from support import STORE_KEY, Clock, as_it_lies, until
 
 TOOL = "a tool"
-NOW = datetime(2026, 12, 26, 1, 2, 3, 456_789, tzinfo=UTC)
 
 
 def put(store, held, number=1):
@@ -54,36 +53,52 @@ def record(store, number=1):
 
 # What is kept.
 
-def test_a_record_is_put_read_and_put_again(store):
+def test_a_record_is_put_read_and_put_again(store, clock):
     assert record(store) is None
     first = put(store, {"text": "one é \U0001f95b"})
     assert (first.number, first.revision, first.held) == \
         (1, 1, {"text": "one é \U0001f95b"})
-    assert first.made == first.changed and first.made.tzinfo
-    time.sleep(0.002)
+    assert first.made == first.changed == clock.now.replace(
+        microsecond=789_000)
+    clock.pass_(milliseconds=2)
     second = put(store, {"text": "two"})
     assert (second.revision, second.held) == (2, {"text": "two"})
-    assert second.made == first.made and second.changed > first.changed
+    assert second.made == first.made
+    assert second.changed == first.changed + timedelta(milliseconds=2)
     assert record(store) == second
 
 
-def test_a_part_has_its_own_records_and_no_others(store):
+@pytest.mark.parametrize("year", [2001, 2101])
+def test_the_store_reads_no_time_but_its_clocks(store, clock, year):
+    """Whether the day of the test is long past it or long before."""
+    clock.now = clock.now.replace(year=year)
+    answer(store, "toolu_1", {}, clock.now)
+    clock.pass_(hours=23)
+    assert put(store, {}).changed.year == year
+    store._let_go()
+    assert kept_answers(store) == {"toolu_1"}
+    clock.pass_(hours=2)
+    put(store, {})
+    assert kept_answers(store) == set()
+
+
+def test_a_part_has_its_own_records_and_no_others(store, clock):
     put(store, {"n": 1})
     with store.part("another").writing() as writing:
         assert writing.record(1) is None
         writing.put(1, {"n": 2})
-        writing.answer("toolu_1", {}, {"n": 2}, NOW)
+        writing.answer("toolu_1", {}, {"n": 2}, clock.now)
     assert record(store).held == {"n": 1}
     with store.part(TOOL).writing() as writing:
         assert writing.answered("toolu_1", {}) is None
 
 
-def test_what_a_block_wrote_is_taken_back_when_it_raises(store):
+def test_what_a_block_wrote_is_taken_back_when_it_raises(store, clock):
     before = put(store, {"n": 1})
     with pytest.raises(ZeroDivisionError):
         with store.part(TOOL).writing() as writing:
             writing.put(1, {"n": 2})
-            writing.answer("toolu_1", {}, {"n": 2}, NOW)
+            writing.answer("toolu_1", {}, {"n": 2}, clock.now)
             1 / 0
     assert record(store) == before
     with store.part(TOOL).writing() as writing:
@@ -102,18 +117,19 @@ def kept_answers(store):
             "SELECT call FROM answers").fetchall()}
 
 
-def test_an_answer_is_what_a_write_came_to_and_when(store):
-    answer(store, "toolu_1", {"revision": 7, "room": 0}, NOW)
+def test_an_answer_is_what_a_write_came_to_and_when(store, clock):
+    answer(store, "toolu_1", {"revision": 7, "room": 0}, clock.now)
     with store.part(TOOL).writing() as writing:
         assert writing.answered("toolu_1", {}) == Answer(
             True, {"revision": 7, "room": 0},
-            NOW.replace(microsecond=456_000))
+            clock.now.replace(microsecond=789_000))
         assert writing.answered("toolu_2", {}) is None
 
 
-def test_an_answer_knows_what_was_asked_and_does_not_hold_it(store, path):
+def test_an_answer_knows_what_was_asked_and_does_not_hold_it(store, path,
+                                                             clock):
     asked = {"add": "xanthippe", "at": {"line": 1, "half": "\ud83e"}}
-    answer(store, "toolu_1", {}, NOW, asked)
+    answer(store, "toolu_1", {}, clock.now, asked)
     with store.part(TOOL).writing() as writing:
         for again, same in [
                 (asked, True),
@@ -128,10 +144,10 @@ def test_an_answer_knows_what_was_asked_and_does_not_hold_it(store, path):
 @pytest.mark.parametrize("came_to", [
     {"was": "the page as it was"}, {"revision": 1, "item": {"title": "x"}},
     {"revision": "1"}, {"room": None}, {"room": 1.5}])
-def test_an_answer_holds_no_words(store, came_to):
+def test_an_answer_holds_no_words(store, clock, came_to):
     """Whichever tool gives them: what a record held is not kept beside it."""
     with pytest.raises(TypeError):
-        answer(store, "toolu_1", came_to, NOW)
+        answer(store, "toolu_1", came_to, clock.now)
     assert kept_answers(store) == set()
 
 
@@ -144,13 +160,13 @@ def written_nothing(store):
 @pytest.mark.parametrize("then", [
     SqliteStore._let_go, written_nothing,
     lambda store: put(store, {"n": 1}),
-    lambda store: answer(store, "newest", {}, datetime.now(UTC))],
+    lambda store: answer(store, "newest", {}, store._clock())],
     ids=["the store is opened", "another tool's write", "a write",
          "a write with an ID"])
 @pytest.mark.parametrize("age", [timedelta(hours=25), timedelta(days=40)])
-def test_an_answer_goes_after_its_day_at_whatever_comes_next(store, then,
-                                                             age):
-    now = datetime.now(UTC)
+def test_an_answer_goes_after_its_day_at_whatever_comes_next(store, clock,
+                                                             then, age):
+    now = clock.now
     for call, at in [("old", now - age),
                      ("new", now - timedelta(hours=23, minutes=59))]:
         with store.transaction("BEGIN IMMEDIATE") as connection:
@@ -170,7 +186,7 @@ def test_an_answer_that_cannot_be_cleared_now_keeps_nobody_from_reading(
     with kept.transaction("BEGIN IMMEDIATE") as connection:
         connection.execute(
             "INSERT INTO answers (tool, call, asked, came_to, at) "
-            "VALUES ('t', 'old', x'00', '{}', '2026-01-01')")
+            "VALUES ('t', 'old', x'00', '{}', '')")
     for path, mode in (folder.path, 0o500), (folder.store, 0o400):
         kept._let_go()
         with without_permission(path, mode):
@@ -180,15 +196,17 @@ def test_an_answer_that_cannot_be_cleared_now_keeps_nobody_from_reading(
     assert kept_answers(kept) == set()
 
 
-def test_what_is_put_away_and_what_is_cleared_is_overwritten(store, path):
+def test_what_is_put_away_and_what_is_cleared_is_overwritten(store, path,
+                                                             clock):
     """Nothing of it is left in the file, on a page that nothing uses or
     beside what took its place."""
     put(store, {"text": "xanthippe " * 2_000})
     put(store, {"text": "socrates"}, number=2)
-    answer(store, "toolu_" + "alcibiades" * 500, {}, NOW - timedelta(days=9))
+    answer(store, "toolu_" + "alcibiades" * 500, {}, clock.now)
     lies = as_it_lies(path, STORE_KEY)
     assert b"xanthippe" in lies and b"alcibiades" in lies
 
+    clock.pass_(days=2)
     put(store, {"text": "new"})
     lies = as_it_lies(path, STORE_KEY)
     assert b"xanthippe" not in lies and b"alcibiades" not in lies
@@ -234,7 +252,7 @@ def test_the_file_is_encrypted_and_marked(store, path):
 def test_a_store_that_was_cut_off_as_it_was_made_is_made_anew(path):
     (path.parent / ".hudson.db.new").write_bytes(b"half")
     (path.parent / ".hudson.db.new-journal").write_bytes(b"half")
-    with closing(SqliteStore(path, lambda: STORE_KEY)) as store:
+    with closing(SqliteStore(path, lambda: STORE_KEY, Clock())) as store:
         assert put(store, {}).revision == 1
         assert [each.name for each in path.parent.iterdir()] == ["hudson.db"]
 
@@ -249,10 +267,10 @@ def folder(tmp_path):
 
 
 @pytest.fixture
-def kept(folder):
+def kept(folder, clock):
     """A store on a folder, as the service has it, with one record that
     takes several pages of the file. It is not open."""
-    store = SqliteStore(folder.store, lambda: _store_key(folder))
+    store = SqliteStore(folder.store, lambda: _store_key(folder), clock)
     put(store, {"text": "x" * 20_000})
     store._let_go()
     yield store
@@ -508,7 +526,7 @@ def test_a_lost_file_is_not_begun_anew(folder, kept):
 
 def test_a_store_that_nobody_began_is_not_made(path):
     """By the adapter alone, whatever key it is given."""
-    with closing(SqliteStore(path, lambda: STORE_KEY)) as store:
+    with closing(SqliteStore(path, lambda: STORE_KEY, Clock())) as store:
         assert told(store, SqliteStore.open) == FILE_MISSING
     assert list(path.parent.iterdir()) == []
 
@@ -517,8 +535,8 @@ def test_a_store_that_nobody_began_is_not_made(path):
 
 def begin(folder):
     """Open a store on a folder that may have none, and put a record."""
-    with closing(SqliteStore(folder.store,
-                             lambda: _store_key(folder))) as store:
+    with closing(SqliteStore(folder.store, lambda: _store_key(folder),
+                             Clock())) as store:
         return put(store, {"n": 1}).revision
 
 
@@ -558,8 +576,8 @@ def test_a_first_start_with_no_room_is_over_once_there_is_some(
         folder, monkeypatch, module, step):
     def full(*_):
         raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
-    with closing(SqliteStore(folder.store,
-                             lambda: _store_key(folder))) as store:
+    with closing(SqliteStore(folder.store, lambda: _store_key(folder),
+                             Clock())) as store:
         with monkeypatch.context() as patched:
             patched.setattr(module, step, full)
             assert told(store, SqliteStore.open) == DISK_FULL
@@ -575,8 +593,8 @@ def test_a_store_that_is_lost_after_a_restore_is_not_begun_anew(folder,
     copy.write_bytes(b"a copy")
     sqlite.put_in_place(copy, folder.store, tmp_path / "aside.db")
     folder.store.unlink()
-    with closing(SqliteStore(folder.store,
-                             lambda: _store_key(folder))) as store:
+    with closing(SqliteStore(folder.store, lambda: _store_key(folder),
+                             Clock())) as store:
         assert told(store, SqliteStore.open) == FILE_MISSING
 
 
@@ -609,8 +627,8 @@ def test_a_lost_file_is_not_begun_anew_where_its_key_cannot_be_seen(folder,
 
 def test_a_key_with_no_store_and_no_beginning_is_a_lost_stores(folder):
     key = made_key(folder.store_key)
-    with closing(SqliteStore(folder.store,
-                             lambda: _store_key(folder))) as store:
+    with closing(SqliteStore(folder.store, lambda: _store_key(folder),
+                             Clock())) as store:
         assert told(store, record) == FILE_MISSING
     assert folder.store_key.read_text() == key
     assert [each.name for each in folder.path.iterdir()
@@ -628,7 +646,7 @@ def test_a_call_that_comes_as_the_store_opens_is_told_so(path):
         assert go_on.wait(20)
         return STORE_KEY
     sqlite.begin(path)
-    store = SqliteStore(path, key)
+    store = SqliteStore(path, key, Clock())
     opening = threading.Thread(target=store.open)
     opening.start()
     assert begun.wait(20)

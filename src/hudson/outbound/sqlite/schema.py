@@ -12,7 +12,8 @@ APPLICATION_ID = 0x48756473
 
 VERSION = 1
 
-# A time is text, in UTC to the millisecond, as SQLite gives it.
+# A time is text, in UTC to the millisecond, so that the text of an earlier one
+# comes before that of a later.
 _STATEMENTS = (
     """CREATE TABLE records (
         tool TEXT NOT NULL,

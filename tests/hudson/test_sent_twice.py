@@ -160,7 +160,7 @@ def test_it_is_done_once_over_a_store_that_was_opened_again(pad, store, path,
                                                             clock):
     pad.call(EDIT, {"add": "milk"}, "toolu_1")
     store.close()
-    again = SqliteStore(path, lambda: STORE_KEY)
+    again = SqliteStore(path, lambda: STORE_KEY, clock)
     pad = ScratchPad(again.part("scratch-pad"), clock)
     assert pad.call(EDIT, {"add": "milk"}, "toolu_1") == AGAIN
     clock.pass_(minutes=10)

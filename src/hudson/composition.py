@@ -160,9 +160,8 @@ def serve(settings: _Settings) -> None:
             agent_key = keys.made_key(folder.agent_key)
         log = Log()
         log.take_the_libraries()
-        store = SqliteStore(folder.store, lambda: _store_key(folder))
-        tools = [ScratchPad(store.part("scratch-pad"),
-                            lambda: datetime.now(UTC))]
+        store = SqliteStore(folder.store, lambda: _store_key(folder), _now)
+        tools = [ScratchPad(store.part("scratch-pad"), _now)]
         endpoint = Endpoint({agent_key: agent_server(tools, release(), log)},
                             settings.address, settings.port, settings.hosts)
         try:
@@ -344,9 +343,13 @@ def _reached(address: str) -> str:
     return f"[{at}]" if at.version == 6 else str(at)
 
 
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
 def _stamp() -> str:
     """The time now, as a file's name has it."""
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H%M%SZ")
+    return _now().strftime("%Y-%m-%dT%H%M%SZ")
 
 
 def _say(said: str) -> None:

@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx2
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -32,8 +32,11 @@ PATIENCE = 30
 
 
 class Clock:
-    def __init__(self, now):
-        self.now = now
+    """A clock that stands until a test moves it on. It stands long past, so
+    that whatever reads the day of the test in its place is found."""
+
+    def __init__(self):
+        self.now = datetime(2001, 2, 3, 4, 5, 6, 789_012, tzinfo=UTC)
 
     def __call__(self):
         return self.now

@@ -11,7 +11,6 @@ if sys.path[:1] != [SOURCE]:
     sys.path.insert(0, SOURCE)
 
 import signal  # noqa: E402
-from datetime import UTC, datetime  # noqa: E402
 
 import pytest  # noqa: E402
 
@@ -29,19 +28,19 @@ def path(tmp_path):
 
 
 @pytest.fixture
-def store(path):
-    """An empty store, opened."""
-    begin(path)
-    store = SqliteStore(path, lambda: STORE_KEY)
-    store.open()
-    yield store
-    store.close()
+def clock():
+    """The store's clock."""
+    return Clock()
 
 
 @pytest.fixture
-def clock():
-    """A clock that stands at now until a test moves it on."""
-    return Clock(datetime.now(UTC))
+def store(path, clock):
+    """An empty store, opened."""
+    begin(path)
+    store = SqliteStore(path, lambda: STORE_KEY, clock)
+    store.open()
+    yield store
+    store.close()
 
 
 @pytest.fixture

@@ -26,7 +26,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing, contextmanager, suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -50,19 +50,21 @@ from hudson.ports.store import (
 # are told of it.
 _PATIENCE = 1.0
 
-# A time, as the file has it.
-_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
-_A_DAY_AGO = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')"
+# How long an answer is kept.
+_A_DAY = timedelta(days=1)
 
 
 class SqliteStore:
     """The store in the file at path. key gives its key each time the file is
     opened, or raises StoreUnavailable, or the system's own error. The file
-    is made where it was begun, by the time that key has given it."""
+    is made where it was begun, by the time that key has given it. clock
+    gives the time now, and nothing else is asked for it."""
 
-    def __init__(self, path: Path, key: Callable[[], str]) -> None:
+    def __init__(self, path: Path, key: Callable[[], str],
+                 clock: Callable[[], datetime]) -> None:
         self._path = Path(path)
         self._key = key
+        self._clock = clock
         self._guard = threading.Lock()
         self._connection: Connection | None = None
         # When the opening under way began, by the monotonic clock.
@@ -82,7 +84,7 @@ class SqliteStore:
             self._let_go()
 
     def part(self, tool: str) -> "_Part":
-        return _Part(self, tool)
+        return _Part(self, tool, self._clock)
 
     @contextmanager
     def transaction(self, begin: str) -> Iterator[Connection]:
@@ -132,7 +134,7 @@ class SqliteStore:
             # A file that cannot be written now can still be read, and is
             # cleared at the next write or opening that finds it so.
             with suppress(StoreUnavailable), translated(self._path):
-                _clear(connection)
+                _clear(connection, self._clock())
             wait(connection)
         except BaseException:
             connection.close()
@@ -148,28 +150,32 @@ class SqliteStore:
 class _Part:
     """The records of one tool."""
 
-    def __init__(self, store: SqliteStore, tool: str) -> None:
+    def __init__(self, store: SqliteStore, tool: str,
+                 clock: Callable[[], datetime]) -> None:
         self._store = store
         self._tool = tool
+        self._clock = clock
 
     @contextmanager
     def reading(self) -> Iterator["_Records"]:
         with self._store.transaction("BEGIN") as connection:
-            yield _Records(connection, self._tool)
+            yield _Records(connection, self._tool, self._clock)
 
     @contextmanager
     def writing(self) -> Iterator["_Records"]:
         with self._store.transaction("BEGIN IMMEDIATE") as connection:
-            _clear(connection)
-            yield _Records(connection, self._tool)
+            _clear(connection, self._clock())
+            yield _Records(connection, self._tool, self._clock)
 
 
 class _Records:
     """One tool's records, in the transaction of a connection."""
 
-    def __init__(self, connection: Connection, tool: str) -> None:
+    def __init__(self, connection: Connection, tool: str,
+                 clock: Callable[[], datetime]) -> None:
         self._connection = connection
         self._tool = tool
+        self._clock = clock
 
     def record(self, number: int) -> Record | None:
         return self._one("SELECT number, revision, held, made, changed "
@@ -177,14 +183,15 @@ class _Records:
                          self._tool, number)
 
     def put(self, number: int, held: Mapping[str, Any]) -> Record:
+        now = _told(self._clock())
         return self._one(
-            f"INSERT INTO records (tool, number, revision, held, made, "
-            f"changed) VALUES (?, ?, 1, ?, {_NOW}, {_NOW}) "
-            f"ON CONFLICT (tool, number) DO UPDATE SET "
-            f"revision = revision + 1, held = excluded.held, "
-            f"changed = excluded.changed "
-            f"RETURNING number, revision, held, made, changed",
-            self._tool, number, _written(held))
+            "INSERT INTO records (tool, number, revision, held, made, "
+            "changed) VALUES (?, ?, 1, ?, ?, ?) "
+            "ON CONFLICT (tool, number) DO UPDATE SET "
+            "revision = revision + 1, held = excluded.held, "
+            "changed = excluded.changed "
+            "RETURNING number, revision, held, made, changed",
+            self._tool, number, _written(held), now, now)
 
     def answered(self, call: str, asked: Mapping[str, Any]) -> Answer | None:
         found = self._connection.execute(
@@ -328,9 +335,10 @@ def _flush_folder(folder: Path) -> None:
         os.close(descriptor)
 
 
-def _clear(connection: Connection) -> None:
+def _clear(connection: Connection, now: datetime) -> None:
     """Clear the answers of every tool that are past their day."""
-    connection.execute(f"DELETE FROM answers WHERE at < {_A_DAY_AGO}")
+    connection.execute("DELETE FROM answers WHERE at < ?",
+                       (_told(now - _A_DAY),))
 
 
 def _hash(asked: Mapping[str, Any]) -> bytes:
