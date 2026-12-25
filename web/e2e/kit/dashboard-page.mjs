@@ -30,13 +30,18 @@
 // the page, which has nothing empty at its foot once that is out of sight; and
 // so it is where what was asked for is given only later, under another tile in
 // the hand. The bar stands at the foot of what is seen, and what is picked or
-// moved by a press is brought clear of it and of the top. Every notice's
-// control says so.
+// moved by a press is brought clear of it and of the top. There is one notice
+// at a time, whose control says so, and on every phone, in large text too, Done
+// can be pressed over it. One that came while the page was arranged stays where
+// it is as that ends, and none moves a tile as it comes or goes there.
 //
 // Held by the App's own store, over a server that answers as late as it is told
 // to, refuses, or is not reached (kit/made-up-server.ts), fast presses on one
 // control each count, a second tile moved leaves the first where it was put,
-// and an answer moves nothing, also under a tile in the hand and after Done.
+// and an answer moves nothing, also under a tile in the hand and after Done, and
+// where it brings what a panel just shown holds. A change that was not kept is
+// said, whatever is done meanwhile and kept after it, until its Retry has it
+// made again where the tiles are by then, or the server says that it has it.
 //
 // Last, the work of one frame of a drag at forty real tiles is measured with
 // the processor slowed four times, and said.
@@ -99,6 +104,12 @@ export default async function dashboardPage(kit) {
   const give = async (name, more) => {
     await page.$eval(root(name), (stand, more) => stand.dispatchEvent(new CustomEvent('kit-give', { detail: (stood) => Object.assign(stood, more) })), more)
     await settle()
+  }
+  // A window of another size, which the page's view fills.
+  const windowOf = async (name, width, height) => {
+    await page.setViewport({ ...mode.viewport, width, height })
+    await give(name, { high: height })
+    await wait(120)
   }
   // One of them as it was given, or with more, its view filling the window and
   // scrolled to `top`; and what it is then.
@@ -643,12 +654,6 @@ export default async function dashboardPage(kit) {
     // The phone turned just after a press that cost the wall a row at the
     // page's very end.
     const { width, height } = mode.viewport
-    const stand = async (width, height) => {
-      await page.setViewport({ ...mode.viewport, width, height })
-      await page.$eval(root(40), (stand, height) => (stand.style.height = `${height}px`), height)
-      await settle()
-      await wait(120)
-    }
     const empty = () => page.$eval(root(40), emptyAtFoot)
     await edit(40)
     await onlyShown()
@@ -658,11 +663,11 @@ export default async function dashboardPage(kit) {
     await toEnd()
     await tap(part(40, 'arrange-earlier'))
     const upright = await empty()
-    await stand(height, width)
+    await windowOf(40, height, width)
     await toEnd()
     const turned = await empty()
     await shoot(root(40), 'kit-dashboard-40-turned', { captureBeyondViewport: false })
-    await stand(width, height)
+    await windowOf(40, width, height)
     check('nothing is kept of the height that the page had upright as the phone is turned, so that its end is not empty', least(upright, row) && turned < 1, JSON.stringify([upright, turned]))
   }
 
@@ -760,7 +765,8 @@ export default async function dashboardPage(kit) {
   // A tile that is carried while an earlier step has no answer, which comes
   // under it.
   const without = (ids, id) => ids.split(',').filter((each) => each !== id).join()
-  const beneath = []
+  const [beneath, unsaid] = [[], []]
+  const SILENT_SAVED = { refused: 'Could not save the change.', lost: 'Could not save the change. The server is not responding. As of today at 08:16.' }
   for (const fate of ['kept', 'refused', 'lost']) {
     const { given: whole } = await edit(40)
     await give(40, { served: true })
@@ -773,6 +779,16 @@ export default async function dashboardPage(kit) {
     await answerAll('kept')
     const [end, { order }] = [await look(40), await ofServer()]
     const wanted = fate === 'kept' ? stepped : whole
+    if (fate !== 'kept') {
+      // The step asked for again, first, with the one carried where it is.
+      if (end.refused) await press(`${part(40, 'dashboard-refused')} button`)
+      const again = await look(40)
+      await answerAll('kept')
+      const { refused, given: last } = await look(40)
+      const { order: told } = await ofServer()
+      const isSaid = [come.after, dropped, end, again].map(({ refused }) => refused?.words ?? null)
+      if (isSaid.join('|') !== ['', SILENT_SAVED[fate], 'Could not save the change.', ''].join('|') || again.given !== [ONE, ...without(dropped.given, ONE).split(',')].join() || last !== again.given || told !== last || refused !== null) unsaid.push(`${fate}: ${JSON.stringify([isSaid, dropped.given, again.given, last, told, refused])}`)
+    }
     if (held.held !== '30' || come.after.held !== '30' || !isStill(come) || without(come.after.given, '30') !== without(wanted, '30') || without(dropped.given, '30') !== without(wanted, '30') || dropped.given === wanted || end.given !== dropped.given || order !== dropped.given) beneath.push(`${fate}: ${JSON.stringify([held.held, come.after.held, come.after.given, dropped.given, order])}, ${movedBy(come)}`)
   }
   // Done at the page's very end, before a step that costs the wall a row is
@@ -796,6 +812,34 @@ export default async function dashboardPage(kit) {
     if (ending.after.isArranging || (byTouch && (asked === high || ending.rows !== rows)) || ending.before.top !== ending.before.end || !isStill(ending)) beneath.push(`${handle}, ${fate} after Done: ${JSON.stringify([high, asked])}, ${movedBy(ending)}`)
   }
   check('and one that comes under a tile in the hand, or after Done at the page\'s very end, moves the page by nothing, in any frame, and what is dropped is made of what is then given', beneath.length === 0, beneath.join(' | '))
+  check('why a step was not kept is said once the tile in the hand is let go, with the server not reached for as long as it is not, and however much is kept after it, until its Retry makes that step again and leaves the others where they are', unsaid.length === 0, unsaid.join(' | '))
+  // One that the server kept, though its answer was lost.
+  await edit(40)
+  await give(40, { served: true })
+  await pick(ONE)
+  await tap(part(40, 'arrange-first'))
+  const { given: stepped } = await look(40)
+  await answer('unheard')
+  const unheard = await look(40)
+  await answerAll('kept')
+  const there = await look(40)
+  check('and one that the server kept, though its answer was lost, is there once it is reached again, and nothing is said of it', unheard.refused !== null && unheard.given !== stepped && there.given === stepped && there.refused === null, JSON.stringify([unheard.refused, unheard.given, there.given, there.refused]))
+  // A panel just shown, whose rows come under a tile in the hand.
+  await edit(40)
+  await give(40, { served: true })
+  await pick(ID)
+  await tap(part(40, 'arrange-hide'))
+  await answerAll('kept')
+  await press(`${part(40, 'not-shown')} [data-panel="${ID}"]`)
+  await lift(40, SMALL, PICK)
+  const isLoading = () => page.$(control(40, ID, '[data-testid=tile-loading]')).then(Boolean)
+  const loading = [await isLoading()]
+  const filled = await watched(40, () => answer('kept'))
+  loading.push(await isLoading())
+  check('and what a panel just shown holds comes with no tile moved, and none under the tile in the hand', loading.join() === 'true,false' && filled.before.held === SMALL && filled.after.held === SMALL && isStill(filled) && filled.before.order === filled.after.order && filled.before.tiles.every((tile, at) => samePlace(tile, filled.after.tiles[at])), `${JSON.stringify([loading, filled.before.held, filled.after.held, filled.before.order, filled.after.order])}, ${movedBy(filled)}`)
+  await page.keyboard.press('Escape')
+  await hand.up()
+  await settle()
   check('over the App\'s own store, six fast presses on one control are six steps, later and then earlier ends where it began, and a second tile moved leaves the first where it was put, before the server has answered any', strayed.asked.length === 0, strayed.asked.join(' | '))
   check('and the answer to the first, which comes after the others were asked for, moves no tile and no page', strayed.late.length === 0, strayed.late.join(' | '))
   check('and once it has answered all, the server has the order that is drawn', strayed.kept.length === 0, strayed.kept.join(' | '))
@@ -818,13 +862,48 @@ export default async function dashboardPage(kit) {
   await stays('the server lost', () => page.$eval(root(12), isSilent, true), (now) => now?.isOverBar === true)
   await shoot(root(12), 'kit-dashboard-12-silent-arranged', { captureBeyondViewport: false })
   await stays('and reached again', () => page.$eval(root(12), isSilent, false), (now) => !now)
+  await page.$eval(root(12), isSilent, true)
+  await settle()
+  await stays('Done, over one that came meanwhile', () => tap(part(12, 'dashboard-edit')), (now, { isArranging, seen }) => !isArranging && now.top > seen.to / 2)
+  await shoot(root(12), 'kit-dashboard-12-silent-after-done', { captureBeyondViewport: false })
+  await stays('and reached again after it', () => page.$eval(root(12), isSilent, false), (now) => !now)
   const read = await bring(12)
   await page.$eval(root(12), isSilent, true)
   await settle()
   const noticed = await look(12)
   await stays('Edit, under a notice', () => tap(part(12, 'dashboard-edit')), (now, { isArranging }) => isArranging && now.top > noticed.seen.to / 2)
   await stays('and Done', () => tap(part(12, 'dashboard-edit')), (now, { isArranging }) => !isArranging && now.bottom <= noticed.tiles[0].y)
-  check('a notice stands at the foot while the page is arranged, over the bar, and over the tiles as it is read; and as it comes or goes there, and as Edit begins under one and ends, no tile moves', shifted.length === 0 && noticed.wallAt > read.wallAt, JSON.stringify([read.wallAt, noticed.wallAt, ...shifted]))
+  await stays('Edit again', () => tap(part(12, 'dashboard-edit')), (now, { isArranging }) => isArranging && now.top > noticed.seen.to / 2)
+  await stays('reached again meanwhile', () => page.$eval(root(12), isSilent, false), (now) => !now)
+  await stays('and Done after it', () => tap(part(12, 'dashboard-edit')), (now, { isArranging }) => !isArranging && !now)
+  check('a notice stands at the foot while the page is arranged, over the bar, and stays there after Done where it came meanwhile, and over the tiles as it is read; and as it comes or goes at the foot, and as Edit begins under one and ends, with it or without it, no tile moves', shifted.length === 0 && noticed.wallAt > read.wallAt, JSON.stringify([read.wallAt, noticed.wallAt, ...shifted]))
+
+  if (byTouch) {
+    // The longest that there is of a change and of the server, over the bar, as
+    // the page is scrolled, on small phones and on ones that lie down.
+    const covered = []
+    for (const [width, height] of [[375, 667], [320, 568], [844, 390], [667, 375]]) for (const size of ['100%', '200%']) {
+      await inText(size)
+      await edit(12)
+      await windowOf(12, width, height)
+      await tap(control(12, ID, PICK), nearTop)
+      await give(12, { refused: 'Could not save the change.' })
+      await page.$eval(root(12), isSilent, true)
+      await page.$eval(root(12), (stand) => stand.scrollIntoView({ block: 'start' }))
+      await page.$eval(part(12, 'view'), (view) => (view.scrollTop = 400))
+      await settle()
+      const { refused, bar } = await look(12)
+      const count = await page.$$eval(`${root(12)} [role=alert]`, (alerts) => alerts.length)
+      if (size === '200%') await shoot(root(12), `kit-dashboard-12-not-saved-at-${width}-by-${height}`, { captureBeyondViewport: false })
+      await tap(part(12, 'dashboard-edit'))
+      const { isArranging } = await look(12)
+      if (count !== 1 || bar === null || refused?.words !== 'Could not save the change. The server is not responding. As of today at 08:16.' || isArranging) covered.push(`${width} by ${height}, ${size}: ${JSON.stringify([count, refused, bar, isArranging])}`)
+    }
+    await inText('')
+    await windowOf(12, mode.viewport.width, mode.viewport.height)
+    await bring(12)
+    check('a change that was not kept, and a server that is not reached, are said in one notice, over which Done is pressed on every phone, however small, turned or not, and in text of twice the size', covered.length === 0, covered.join(' | '))
+  }
 
   // ----- What the page says once, and each control of it.
   const notices = []

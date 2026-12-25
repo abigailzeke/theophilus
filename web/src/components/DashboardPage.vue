@@ -367,11 +367,11 @@ useKeptFocus(page, (had): Heir => {
            at the page's end after the last of it. Where it is as high as what
            is seen it goes beneath the top, as a tile does, so that Done is
            always there to be pressed. A press beside what stands in it is on
-           what is beneath. While a tile is in the hand none of it
-           is drawn, and its room is kept. Drawn again, its controls can be
-           seen, pressed and given the focus at once, where one that had only
-           been made invisible could take none before the next frame, since the
-           kit's button passes over to every look it is given. -->
+           what is beneath. While a tile is in the hand none of it is drawn, and
+           its room is kept. Drawn again, its controls can be seen, pressed and
+           given the focus at once, where one that had only been made invisible
+           could take none before the next frame, since the kit's button passes
+           over to every look it is given. -->
       <div v-if="hasFoot" ref="foot" data-testid="dashboard-foot" class="pointer-events-none sticky bottom-0 z-5 mx-auto w-full max-w-96 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))]" :style="{ minHeight: held === null ? undefined : 'var(--foot-height)' }">
         <div v-show="held === null" class="flex flex-col gap-2 *:pointer-events-auto">
           <PageNotice v-if="notice !== null && isNoticeAtFoot" :data-testid="isOfChange ? 'dashboard-refused' : 'dashboard-notice'" :says="notice" :busy="refreshing && !isOfChange" class="shadow-lg" @retry="isOfChange ? emit('again') : emit('retry')" />
