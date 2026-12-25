@@ -411,16 +411,43 @@ def test_a_cut_call_is_known_by_its_command_its_path_or_its_title(
 
 def test_half_of_a_character_is_taken_in_as_what_can_be_sent_on(world):
     """JSON can escape half of a surrogate pair, which nothing can write as
-    UTF-8: neither what the user reads, nor what the agent is told."""
+    UTF-8: neither what the user reads, nor what the agent is told. One that
+    ends a piece waits for its other half, which here never comes: not with
+    the next piece, and not before the run is over."""
     pieces = []
     reply = ended_after(
         world, called("toolu_a", "mcp__post__\ud83d", title="To \ud83d"),
-        *text_of("On \ud83d", "\ude00 the way", ends=False),
+        *text_of("On \ud83d", " the \ude00 way \ud83d", ends=False),
         on_text=pieces.append)
-    assert pieces == ["On \ufffd", "\ufffd the way"]
-    assert reply.text == "On \ufffd\ufffd the way"
+    assert pieces == ["On ", "\ufffd the \ufffd way ", "\ufffd"]
+    assert reply.text == "On \ufffd the \ufffd way \ufffd"
     assert reply.ended == Ending(SERVER_STOPPED, reply.text, (
         CutCall("mcp__post__\ufffd", "To \ufffd"),))
+
+
+@pytest.mark.parametrize("before, after, pieces", [
+    ("On \ud83d", "\ude00 the way", ["On ", "\U0001f600 the way"]),
+    ("\ud83d", "\ude00\ud83d", ["\U0001f600", "\ufffd"])],
+    ids=["a piece on each side", "nothing beside it, and half of one more"])
+@pytest.mark.parametrize("between", [
+    [], [written("ping"), json.dumps({"type": "tool_progress"}), "no event",
+         called("toolu_a", parent="toolu_b", command="make \ud83d")]],
+    ids=["at once", "with other lines between"])
+def test_a_character_that_comes_in_two_pieces_is_one(world, before, after,
+                                                     pieces, between):
+    given = []
+    *first, second = text_of(before, after, ends=False)
+    reply = ended_after(world, *first, *between, second, on_text=given.append)
+    assert given == pieces and reply.text == "".join(pieces)
+
+
+def test_half_of_a_character_is_not_joined_to_the_text_after_its_own(world):
+    """It ends the text that it is in, and is there as that text's message
+    ends."""
+    reply = ended_after(world, *text_of("On \ud83d"),
+                        *text_of("\ude00 the way", ends=False))
+    assert reply.text == "On \ufffd\n\n\ufffd the way"
+    assert reply.ended.missing == "\ufffd the way"
 
 
 def test_a_character_in_two_escapes_and_the_words_of_one_stay_as_they_are(

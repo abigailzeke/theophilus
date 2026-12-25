@@ -49,7 +49,8 @@ was sent finds Claude Code still starting, and the agent with nothing begun
 and raise TimedOut.
 
 What the stream gives is kept, and sent on. So every text of it is made one
-that can be written as UTF-8 as it is taken in, in one place (_event).
+that can be written as UTF-8 as it is taken in, in one place (_events), and a
+character that comes in two pieces of a text is made one there.
 
 The program is started, and ended, through a Runner, an interface of this
 adapter's own: no process is known here. The composition root always uses
@@ -296,8 +297,9 @@ CLAUDE_AI = "claudeai"
 BACKGROUND_SYSTEM_PROMPT = "Answer the request exactly as it asks."
 
 # Half of a surrogate pair, once JSON is read: the two halves of one are then
-# the character they stand for.
+# the character they stand for. And the half that comes first.
 HALF_PAIR = re.compile("[\ud800-\udfff]")
+FIRST_HALF = re.compile("[\ud800-\udbff]")
 
 # Longest single argument on Linux: 32 pages (MAX_ARG_STRLEN), its
 # terminating null byte included (execve(2), "Limits on size of arguments
@@ -1042,14 +1044,7 @@ class ClaudeCodeProvider:
         ender = _Ender(run, bounds)
         events, others = [], []
         try:
-            for line in run.output():
-                # Any line at all, before it is read, says that Claude Code
-                # is alive.
-                bounds.watch.heard()
-                event = _event(line)
-                if event is None:
-                    others.append(line)
-                    continue
+            for event in _events(_heard(run.output(), bounds.watch), others):
                 if _read_later(event, events):
                     events.append(event)
                 self._report_usage(event)
@@ -1077,6 +1072,14 @@ class ClaudeCodeProvider:
         except Exception:
             # A reading never stops a run.
             pass
+
+
+def _heard(lines, watch):
+    """Each of a run's lines, as it comes. Any line at all, before it is read,
+    says that Claude Code is alive."""
+    for line in lines:
+        watch.heard()
+        yield line
 
 
 def _ended(run):
@@ -1327,22 +1330,52 @@ def _measured(args):
             reason="too_long")
 
 
-def _event(line):
-    """The event that a line of Claude Code's output is, or None for any
-    other line.
+def _events(lines, others):
+    """Each event that the lines of Claude Code's output are, as they come.
+    Any other line is added to others.
 
     Whatever is kept of an event is sent on: to the App, to the memory, and
     to Claude Code again. So each half of a surrogate pair in it, which JSON
     can escape and nothing can write as UTF-8, is made U+FFFD here, where
-    every text of the stream is taken in."""
-    try:
-        event = json.loads(line)
-    except ValueError:
-        return None
-    if not isinstance(event, dict):
-        return None
+    every text of the stream is taken in. But the agent's text comes in
+    pieces, and a character may come in two of them. So the half that ends a
+    piece is held, and begins the piece after it; and where the text ends, or
+    the output, with none after it, that half is a piece of its own."""
+    half = ""
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            event = None
+        if not isinstance(event, dict):
+            others.append(line)
+            continue
+        inner = {} if event.get("parent_tool_use_id") else _carried(event)
+        piece = _piece(inner)
+        if piece is not None:
+            # JSON reads the two halves of a character as that character.
+            text = json.loads(json.dumps(half + piece["text"]))
+            half = text[-1:] if FIRST_HALF.fullmatch(text[-1:]) else ""
+            piece["text"] = text.removesuffix(half)
+        elif half and inner.get("type") == "content_block_stop":
+            yield _alone(half)
+            half = ""
+        yield _fit(event)
+    if half:
+        yield _alone(half)
+
+
+def _fit(event):
+    """event, with each half of a surrogate pair in it made U+FFFD."""
     return json.loads(HALF_PAIR.sub(
         "\ufffd", json.dumps(event, ensure_ascii=False)))
+
+
+def _alone(half):
+    """The event of a piece of the agent's text that is a half alone."""
+    return _fit({"type": "stream_event", "event": {
+        "type": "content_block_delta",
+        "delta": {"type": "text_delta", "text": half}}})
 
 
 def _carried(event):
@@ -1350,6 +1383,15 @@ def _carried(event):
     it carries is none."""
     carried = event.get("event")
     return carried if isinstance(carried, dict) else {}
+
+
+def _piece(inner):
+    """What an event of the API's that gives a piece of a text gives it by,
+    with its text, or None for any other."""
+    delta = inner.get("delta")
+    return delta if inner.get("type") == "content_block_delta" and \
+        isinstance(delta, dict) and delta.get("type") == "text_delta" and \
+        isinstance(delta.get("text"), str) else None
 
 
 def _usage_of(event, now):
@@ -1555,14 +1597,13 @@ class _Stream:
         if inner.get("type") == "content_block_start":
             self.fresh = True
             return
-        delta = inner.get("delta") or {}
-        if inner.get("type") != "content_block_delta" or \
-                delta.get("type") != "text_delta" or not delta.get("text"):
+        piece = _piece(inner)
+        if piece is None or not piece["text"]:
             return
         if self.fresh and self.streamed:
             self._say(BETWEEN_BLOCKS)
         self.fresh, self.streamed = False, True
-        self._say(delta["text"])
+        self._say(piece["text"])
 
     def _say(self, piece):
         """Hand on one piece of the reply's text."""
