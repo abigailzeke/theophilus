@@ -515,6 +515,17 @@ describe('a message of the user’s', () => {
     expect(parts('> One\n> \n> Two')).toEqual(['blockquote: One\n\n\nTwo'])
   })
 
+  it('is quoted as deep as each line’s own marks, a fence in a quotation closed by none past that quotation’s end', () => {
+    // Each paragraph and block of code, after a > for each quotation it is in.
+    const quoted = (text: string) => {
+      const depth = (block: Element | null): string => (block ? `> ${depth(block.parentElement!.closest('blockquote'))}` : '')
+      return [...said(text).querySelectorAll('p, pre')].map((block) => `${depth(block.closest('blockquote'))}${block.localName}: ${block.textContent!.trim()}`)
+    }
+    expect(quoted('> > One\n> Two')).toEqual(['> > p: One', '> p: Two'])
+    expect(quoted('> > ```\n> One\n> > ```')).toEqual(['> > p: ```', '> p: One', '> > p: ```'])
+    expect(quoted('> > ```\n> \n> > ```\n> > make\n> > ```')).toEqual(['> > p: ```', '> > pre: make'])
+  })
+
   it('is not quoted by a > with no space after it, which stands as it was typed', () => {
     for (const text of ['>.<', '>_<', '>:(', '>One', '>>> print(1)', 'One\n>.<\nTwo', '- One\n>:(']) {
       expect(lines(text).join('\n'), text).toBe(text.replace('- ', ''))
