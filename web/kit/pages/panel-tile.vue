@@ -31,7 +31,7 @@ const states = [
   ...Object.entries(HALVES).map(([state, panel]) => shown(kebab(state), panel)), shown('empty-kept-wide', HALVES.emptyKept, 'wide'), shown('connected-kept-wide', STATES.connectedKept, 'wide'),
   ...Object.entries(TOOLS).map(([kind, panel]) => shown(`tool-${kind}`, panel)),
 ]
-const longs = [...Object.entries(LONGS).map(([state, panel]) => shown(kebab(state), panel, state === 'many' ? 'tall' : ['longPicture', 'longAsked', 'longRows'].includes(state) ? 'wide' : 'small', { takesReplies: true })), shown('long-wide', LONGS.long, 'wide'), shown('long-who-wide', LONGS.longWho, 'wide')]
+const longs = [...Object.entries(LONGS).map(([state, panel]) => shown(kebab(state), panel, state === 'many' ? 'tall' : ['longPicture', 'longAsked', 'longOne', 'longOneKept', 'longRows', 'longOneItem'].includes(state) ? 'wide' : 'small', { takesReplies: true })), shown('long-wide', LONGS.long, 'wide'), shown('long-who-wide', LONGS.longWho, 'wide')]
 const under = Object.entries(UNDER).map(([kind, panel]) => shown(`under-${kind}`, panel))
 const GROUPS = [...kinds, rows, states, longs, under]
 

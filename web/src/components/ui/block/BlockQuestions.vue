@@ -5,7 +5,7 @@ import { CheckIcon, ClockIcon, FileTextIcon, ReplyIcon } from '@lucide/vue'
 import { useId } from 'vue'
 import { Item } from '@/components/ui/item'
 import { Picture } from '@/components/ui/picture'
-import { firstLines } from '.'
+import { firstLines, UNDER } from '.'
 import BlockRows from './BlockRows.vue'
 
 // Questions, each a row the card's width, split by hairlines and known by
@@ -74,7 +74,7 @@ const canReply = ({ reply, state }: BlockQuestion) => Boolean(reply) && state !=
             </button>
             <bdi v-else :class="short && linesOf(item)">{{ item.question }}</bdi>
           </h3>
-          <div :id="`${id}-${item.number}`" class="text-sm text-muted-foreground">
+          <div :id="`${id}-${item.number}`" class="text-sm text-muted-foreground" :class="short && UNDER">
             <p v-if="item.stands" data-slot="block-stands" class="flex items-center gap-1.5" :class="[!short && 'mt-1', item.state === 'quoted' && 'font-medium text-primary-text']">
               <ClockIcon v-if="item.state === 'answered'" class="size-icon-sm shrink-0" aria-hidden="true" /><span :class="short && 'truncate'">{{ item.stands }}</span>
             </p>

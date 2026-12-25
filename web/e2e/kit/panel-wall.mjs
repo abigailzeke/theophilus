@@ -19,7 +19,7 @@
 // on either afterwards is one. What had the focus in it has it again once it
 // is let go, dropped or put back.
 
-import { asOlder, endedLines, fixtures, wholeWords } from './panel-look.mjs'
+import { asOlder, endedLines, fixtures, keptToRows, wholeWords } from './panel-look.mjs'
 import { WIDTHS, gridOf, handOf, highOf, standing, wait } from './wall-look.mjs'
 
 export { fixtures }
@@ -28,7 +28,7 @@ const COUNTS = [3, 12, 40]
 // Those, and the one of tiles whose words are the longest there are, and how
 // many it has.
 const WALLS = [...COUNTS, 'longest']
-const LONGEST = 57
+const LONGEST = 66
 // The narrowest that a column may be where there are more than one, in widths
 // of the page's text.
 const NARROWEST = 8
@@ -68,7 +68,7 @@ export default async function panelWall(kit) {
   // words again, as an older browser draws them, which has no ellipsis.
   const said = async () => {
     const problems = await page.$eval(kit.section, (section) => [...window.e2e.controls(section).problems, ...window.e2e.pastTheSide(section.querySelectorAll('*')), ...(document.documentElement.scrollWidth > window.innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide`] : [])])
-    problems.push(...await page.$eval(kit.section, wholeWords, false), ...await page.$eval(kit.section, endedLines))
+    problems.push(...await page.$eval(kit.section, wholeWords, false), ...await page.$eval(kit.section, endedLines), ...await page.$eval(kit.section, keptToRows))
     await page.$eval(kit.section, asOlder, true)
     const older = [...await page.$eval(kit.section, wholeWords, false), ...await wrong()]
     await page.$eval(kit.section, asOlder, false)
@@ -91,7 +91,7 @@ export default async function panelWall(kit) {
       check(`at ${width}, the text at ${size}, 3, 12 and 40 tiles and those of the longest words stand with no hole and none over another, each as high as its rows, and none higher for what it holds, in columns that each hold a word`, problems.length === 0, problems.join(' | '))
       if (width === 320 && size === '200%') await shoot(root(12), 'kit-tiles-12-at-320-twice-as-large')
       const { problems: words, older } = await said()
-      check(`and there no letter is cut through, from below or from the side, nothing passes a side, and every control is 44 by 44 at the least`, words.length === 0, words.join(' | '))
+      check(`and there no letter is cut through, from below or from the side, no hairline runs through a row's words, nothing passes a side, and every control is 44 by 44 at the least`, words.length === 0, words.join(' | '))
       check(`nor is a letter in a browser that cannot count the lines of a room, where the tiles stand the same`, older.length === 0, older.join(' | '))
     }
     await inText('')

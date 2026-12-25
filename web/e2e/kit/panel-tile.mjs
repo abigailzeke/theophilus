@@ -14,7 +14,7 @@
 // pixels, at rest and, on a laptop, under the pointer and pressed; and, on a
 // phone, its controls and its sides at each width.
 import { rowRing } from './block-look.mjs'
-import { atWidths, fixtures, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
+import { atWidths, fixtures, keptToRows, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
 import { gridOf, highOf } from './wall-look.mjs'
 
 export { fixtures }
@@ -23,7 +23,7 @@ const KINDS = ['time', 'who', 'picture', 'title', 'share', 'status', 'pair', 'qu
 const SIZES = ['small', 'wide', 'tall']
 const EACH = SIZES.flatMap((size) => KINDS.map((kind) => ({ state: `tile-${kind}-${size}`, kind, size, ground: kind === 'status' ? 'well' : 'plain', faint: kind === 'status' })))
 // Those that show rows: how many, and what the row under them says.
-const ROWS = { 'three-asked': [3, null], 'ten-asked': [3, '5 more questions · 2 answered'], standing: [3, null], 'all-answered': [3, null], club: [2, '2 more questions'], agenda: [3, '3 more items'], errands: [3, '1 more item'], letters: [3, '31 more items'], 'asked-kept': [1, null], 'asked-to-read': [3, null] }
+const ROWS = { 'three-asked': [3, null], 'ten-asked': [3, '5 more questions · 2 answered'], standing: [3, null], 'all-answered': [3, null], club: [2, '2 more questions'], agenda: [3, '3 more items'], errands: [3, '1 more item'], letters: [3, '31 more items'], 'asked-kept': [1, null], 'one-asked': [1, '9 more questions'], 'one-kept': [1, '9 more questions'], 'one-file': [1, '1 more item'], 'asked-to-read': [3, null] }
 // Those with no more to say than that they are there, and what they say.
 const BRIEF = { empty: 'No files yet.', 'empty-wide': 'No files yet.', 'never-pending': 'Still connecting', connected: 'Connected', 'connected-wide': 'Connected · 7 tools', 'connected-kept': 'Connected', 'connected-first': '', off: 'Turned off', 'tool-account': 'Connected', 'tool-connection': 'Connected', 'tool-built-in': 'Connected', 'tool-own': 'Connected', 'tool-new': 'Connected', 'empty-kept': 'No files yet.', 'empty-again': 'No files yet.', 'connected-kept-again': 'Connected', 'connected-named': 'Connected', 'empty-kept-wide': 'No files yet.', 'connected-kept-wide': 'Connected · 7 tools' }
 // How old those are that say so, on that line, and what stands there of a
@@ -36,17 +36,17 @@ const WIDE = ['kept', 'again', 'lost-wide', ...Object.keys(ROWS)]
 const FAINT = ['wanting', 'wrong', 'wanting-kept', 'wrong-kept', 'unlit']
 // How old each that says so is; whether the failure's mark, or a spinner,
 // stands before that; and the number beside the title of each that has one.
-const AGES = { kept: ['20m ago', 'failed'], 'kept-small': ['20m ago', 'failed'], 'kept-told': ['20m ago', null], 'kept-below': ['20m ago', 'failed'], 'kept-again': ['20m ago', 'spinner'], again: ['20m ago', 'spinner'], 'kept-well': ['just now', 'failed'], 'wanting-kept': [null, null], 'wrong-kept': [null, null], 'wanting-silent': [null, 'failed'], 'asked-kept': ['20m ago', 'failed'], aged: ['2h ago', null], never: [null, 'failed'], 'never-connected': [null, 'failed'], 'never-seen': [null, 'failed'], working: [null, null] }
+const AGES = { kept: ['20m ago', 'failed'], 'kept-small': ['20m ago', 'failed'], 'kept-told': ['20m ago', null], 'kept-below': ['20m ago', 'failed'], 'kept-again': ['20m ago', 'spinner'], again: ['20m ago', 'spinner'], 'kept-well': ['just now', 'failed'], 'wanting-kept': [null, null], 'wrong-kept': [null, null], 'wanting-silent': [null, 'failed'], 'asked-kept': ['20m ago', 'failed'], 'one-kept': ['20m ago', 'failed'], aged: ['2h ago', null], never: [null, 'failed'], 'never-connected': [null, 'failed'], 'never-seen': [null, 'failed'], working: [null, null] }
 // Every state of the page that has the failure's mark; and what those say of
 // which nothing could be loaded, all of it there to be read.
-const FAILED = ['kept', 'kept-well', 'kept-below', 'kept-small', 'connected-kept', 'empty-kept', 'connected-named', 'empty-kept-wide', 'connected-kept-wide', 'asked-kept', 'wanting-silent', 'never', 'never-connected', 'never-seen', 'long', 'long-wide', 'long-picture', 'long-asked', 'long-rows', ...['time', 'who', 'picture', 'title', 'share', 'status', 'pair'].map((kind) => `under-${kind}`)]
+const FAILED = ['kept', 'kept-well', 'kept-below', 'kept-small', 'connected-kept', 'empty-kept', 'connected-named', 'empty-kept-wide', 'connected-kept-wide', 'asked-kept', 'one-kept', 'wanting-silent', 'never', 'never-connected', 'never-seen', 'long', 'long-wide', 'long-picture', 'long-asked', 'long-one-kept', 'long-rows', 'long-one-item', ...['time', 'who', 'picture', 'title', 'share', 'status', 'pair'].map((kind) => `under-${kind}`)]
 const WHY = { never: ['The memory is unavailable.'], 'never-connected': ['Connected', 'Could not load.'], 'never-seen': ['Not checked yet', 'Could not load.'] }
 // What is left on a small tile, by what leads it, under a head as high as any
 // is.
 const UNDER = { time: ['Today', '18:30', 'Call with Nina'], who: ['Casa Lucerna', '07:52', 'Your arrival on Monday'], picture: [], title: ['The Stones of Florence', 'Mary McCarthy', '2 more', 'Yesterday 21:00'], share: ['24%', 'Resets', 'Sunday at 09:00'], status: ['Up to date', 'Next update', 'tomorrow at 04:00'], pair: ['£366', 'Left to spend'] }
 const COUNTS = { 'three-asked': '3', 'ten-asked': '8', standing: '2', 'all-answered': null, club: '4', counted: '4', 'counted-line': '2', 'questions-small': '3', kept: null }
 // Those whose words are as long as the server lets any be.
-const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', 'long-line', 'long-pair', 'long-picture', 'long-asked', 'long-rows', 'long-brief', 'long-wide', 'long-who-wide']
+const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', 'long-line', 'long-pair', 'long-picture', 'long-asked', 'long-one', 'long-one-kept', 'long-rows', 'long-one-item', 'long-brief', 'long-wide', 'long-who-wide']
 
 export default async function panelTile(kit) {
   const { page, mode, check, state, section, press, tabTo, settle, shoot } = kit
@@ -122,6 +122,9 @@ export default async function panelTile(kit) {
 
   const rows = []
   for (const [each, [shown, rest]] of Object.entries(ROWS)) rows.push(...(await page.$eval(state(`tile-${each}`), rowsInTile, { shown, rest, isRead: each === 'asked-to-read' })).map((problem) => `${each}: ${problem}`))
+  rows.push(...await page.$eval(section, keptToRows))
+  const alone = await Promise.all(['one-asked', 'one-kept', 'one-file'].map((each) => page.$eval(`${state(`tile-${each}`)} [data-testid=tile-head]`, oneLine)))
+  check('one that is asked for one row and holds more has a head of one line, its title ended by an ellipsis and its age beside it, so that the row keeps its whole height', alone.flat().length === 0, alone.flat().join(' | '))
   check('a wide tile that is asked for rows has the first of them from the start of its head to its end, each as high as the next, each question with one line under it and a circle at its end where a reply is taken, then how many more there are, and of what, by its source\'s number where that is more than it holds; and none of them the control the title is', rows.length === 0, rows.join(' | '))
 
   // What is heard of a tile, as Chrome's accessibility tree has it.
@@ -461,6 +464,13 @@ function rowsInTile(root, { shown, rest, isRead }) {
   if (Math.abs(rows[0].getBoundingClientRect().top - head.bottom - 4) > 0.5) problems.push(`its rows ${rows[0].getBoundingClientRect().top - head.bottom} under its head`)
   if (Math.abs(box.bottom - last.bottom - 6) > 0.5) problems.push(`its rows end ${box.bottom - last.bottom} above its foot`)
   return problems
+}
+
+// Runs in the page, on a tile's head: one line high, with a title that runs on.
+function oneLine(head) {
+  const title = head.querySelector('[data-testid=tile-title] bdi')
+  const [box, words] = [head, title].map((each) => each.getBoundingClientRect())
+  return Math.abs(box.height - 16) > 0.5 || Math.abs(words.height - 16) > 0.5 || title.scrollHeight <= title.clientHeight + 1 ? [`${head.closest('[data-testid^=kit-]').dataset.testid}: a head ${box.height} high, its title ${words.height}`] : []
 }
 
 // Runs in the page, on a tall tile's state: how many of the things that

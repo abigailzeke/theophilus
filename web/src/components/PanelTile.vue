@@ -28,8 +28,10 @@
 // `reply` says with its number, one event whether the question is only asked
 // or stands in the message being written already: what a second press does is
 // for whoever takes it. The row that counts the rest is one more way to press
-// the tile. `agent` is the agent's name, whose a suggestion is, and `quoted`
-// the numbers, of this panel alone, of those that stand in that message.
+// the tile. Where one row alone is asked for of more, the head has one line,
+// its title and its age side by side, so that the row has its whole height.
+// `agent` is the agent's name, whose a suggestion is, and `quoted` the
+// numbers, of this panel alone, of those that stand in that message.
 //
 // A panel with no more to say than that its tool is there, or than a line,
 // is half as high, unless it is tall: its mark, its title and that line. The
@@ -79,6 +81,11 @@ const ground = computed(() => (isFirstRead.value ? 'plain' : glance.value.ground
 const height = computed(() => heightOf(glance.value, props.panel.size))
 const isBrief = computed(() => height.value === 1)
 const rows = computed(() => (props.panel.size === 'wide' ? glance.value.rows : null))
+// Whether it shows one row of a block that has more.
+const isOneOfMany = computed(() => {
+  const [first] = props.panel.blocks
+  return rows.value === 1 && first !== undefined && 'items' in first && first.items.length > 1
+})
 // One with no more to say than a brief one, made tall, is drawn as any
 // other's small one, and so is one with fewer columns than its size spans.
 const isNarrow = computed(() => props.across !== undefined && props.across < acrossOf(props.panel.size))
@@ -117,9 +124,11 @@ const line = computed(() => {
         <!-- The mark and the title are one part of the head, and the age is
              the other, which goes under them where the two have no room side
              by side, and never breaks a word of the title. The head has two
-             lines at the most: a title that has its age under it has one. -->
+             lines at the most: a title that has its age under it has one.
+             One of one line keeps the two side by side while the first has as
+             much room as a word needs. -->
         <div :class="['min-w-0 flex-1', !isBrief && 'flex flex-wrap items-start gap-x-1']">
-          <div :class="['min-w-0', !isBrief && 'flex flex-auto gap-x-1.5']">
+          <div :class="['min-w-0', !isBrief && ['flex gap-x-1.5', isOneOfMany ? 'flex-1 basis-32' : 'flex-auto']]">
             <PanelMark v-if="!isBrief" :mark="glance.mark" :kind="glance.kind" />
             <!-- The title's box is a target's height round its words, and
                  goes under the mark before it, so that a short one is as
@@ -132,7 +141,7 @@ const line = computed(() => {
                 :aria-label="rows === null ? name : short"
                 @click="emit('press')"
               >
-                <bdi :class="isBrief ? 'block truncate text-sm font-medium' : age ? 'line-clamp-1 wrap-anywhere' : 'line-clamp-2 wrap-anywhere'">{{ glance.title }}</bdi>
+                <bdi :class="isBrief ? 'block truncate text-sm font-medium' : age || isOneOfMany ? 'line-clamp-1 wrap-anywhere' : 'line-clamp-2 wrap-anywhere'">{{ glance.title }}</bdi>
               </button>
             </h2>
             <Badge v-if="glance.count !== null && !isFirstRead" data-testid="tile-count" class="-my-0.5 min-w-5 bg-primary px-1.5 text-primary-foreground tabular-nums dark:bg-primary-text dark:text-background" aria-hidden="true">{{ glance.count }}</Badge>

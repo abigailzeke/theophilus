@@ -75,3 +75,6 @@ export type BlockTone = keyof typeof BLOCK_TONES
 // has room for (the theme's `line-clamp-room`), three at the most, over a
 // line under it or by itself.
 export const firstLines = (isOver: boolean) => (isOver ? 'line-clamp-room-7/3' : 'line-clamp-room-2/3')
+// And that line under it, which is heard and not drawn in a row too low for
+// two, as one may be in very large text.
+export const UNDER = '[@container(height<2.5rem)]:sr-only'

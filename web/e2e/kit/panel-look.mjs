@@ -209,6 +209,22 @@ export function endedLines(root) {
   return problems
 }
 
+// Runs in the page, on tiles that show rows: all that is drawn of a row, its
+// words, its picture and the circle at its end, stands inside it, so that no
+// hairline runs through any of it.
+export function keptToRows(root) {
+  const problems = []
+  for (const row of root.querySelectorAll('[data-testid=tile-rows] li')) {
+    const box = row.getBoundingClientRect()
+    for (const part of row.querySelectorAll('h3 bdi, p, [data-slot=item-content] > *, [data-slot=block-reply], [data-slot=block-tone], [data-slot=picture]')) {
+      if (window.e2e.unseen(part)) continue
+      const { top, bottom } = part.getBoundingClientRect()
+      if (top < box.top - 0.5 || bottom > box.top + row.clientHeight + 0.5) problems.push(`"${(part.textContent.trim() || part.dataset.slot).slice(0, 24)}" from ${(top - box.top).toFixed(1)} to ${(bottom - box.top).toFixed(1)}, in a row ${row.clientHeight} high`)
+    }
+  }
+  return problems
+}
+
 // Runs in the page, on tiles: draws them as an older browser does, which
 // cannot divide one length by another and so cannot count the lines a room
 // has, or, by `isOlder` false, as this one does again. Such a browser drops

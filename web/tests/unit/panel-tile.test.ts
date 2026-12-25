@@ -349,6 +349,17 @@ describe('a tile that shows rows', () => {
     expect((await tile(letters)).lead()).toEqual(['Letter 1', '33 more'])
   })
 
+  it('has a head of one line, its age beside its title, where it shows one row of more, and of two where that row is all there is', async () => {
+    const clamp = (part: (name: string) => HTMLElement | null) => [...part('tile-title')!.querySelector('bdi')!.classList].find((name) => name.startsWith('line-clamp-'))
+    const seen = []
+    for (const more of [{ rows: 1 }, { rows: 2 }, { rows: 1, blocks: [{ kind: 'questions', items: QUESTIONS.slice(0, 1) }] }, { rows: 1, ...list('time', ...EVENTS) }]) seen.push(clamp((await tile({ ...asked(), ...more }, 'wide')).part))
+    // On a tile that shows its lead, a row is none of its head's concern.
+    seen.push(clamp((await tile({ ...asked(), rows: 1 }, 'tall')).part))
+    expect(seen).toEqual(['line-clamp-1', 'line-clamp-2', 'line-clamp-2', 'line-clamp-1', 'line-clamp-2'])
+    const { part } = await tile({ ...asked(), rows: 1, failure: 'failed', at: new Date(2027, 3, 15, 7, 56) }, 'wide')
+    expect(part('tile-age')!.previousElementSibling!.classList.contains('basis-32')).toBe(true)
+  })
+
   it('is named by its title, how many wait and how it stands, since its rows are heard by themselves', async () => {
     const name = async (more: Given) => (await tile({ ...asked(), ...more }, 'wide')).part('tile-title')!.getAttribute('aria-label')
     expect(await name({})).toBe(`${isolated('Mine')}: 3 for you.`)

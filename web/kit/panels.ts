@@ -148,7 +148,15 @@ export const errands = held({ title: 'Errands', mark: 'tool', ...inRows, blocks:
 export const letters = held({ ...mail, ...inRows, lead: 'who', count: 34, blocks: [list(...LETTERS.items, ...Array.from({ length: 7 }, (_, index) => ({ title: `Letter ${index + 4}`, time: at(13, 9) })))] })
 export const askedKept = held({ ...asking(ASKED.slice(0, 1)), ...inRows, failure: 'queue_unread' }, { at: new Date(2027, 3, 15, 7, 56) })
 
-export const ROWS = { threeAsked, tenAsked, standing, allAnswered, club, agenda, errands, letters, askedKept }
+// Those that ask for one row alone and hold more: under a title that has two
+// lines anywhere else, a question, one of a panel that could not be read
+// again, and an item with a picture.
+const NAME = 'A name so long that it has two lines, however wide its tile is, and then an end that neither holds'
+export const oneAsked = held({ ...asking([...ASKED, ...MORE_ASKED]), ...inRows, title: NAME, rows: 1 })
+export const oneKept = held({ ...asking([...ASKED, ...MORE_ASKED]), ...inRows, title: NAME, rows: 1, failure: 'queue_unread' }, { at: new Date(2027, 3, 15, 7, 56) })
+export const oneFile = held({ title: NAME, mark: 'files', lead: 'picture', ...inRows, rows: 1, blocks: [list({ title: 'oltrarno-map.png', time: at(15, 8, 10), picture: PICTURE }, { title: 'florence-itinerary.md', time: at(14, 19, 48) })] })
+
+export const ROWS = { threeAsked, tenAsked, standing, allAnswered, club, agenda, errands, letters, askedKept, oneAsked, oneKept, oneFile }
 
 // Ten events, and words as long as the server lets any be.
 export const many = held({ ...calendar, blocks: [list(...EVENTS, ...Array.from({ length: 7 }, (_, index) => ({ title: index % 3 ? `Walk ${index + 1}` : `Museum number ${index + 1}, with its garden and its two courts`, time: at(21 + index, 9 + index) })))] })
@@ -169,7 +177,11 @@ export const full = held({ title: 'Weekly usage', mark: 'usage', blocks: [{ kind
 
 // Questions as long, and rows of them.
 export const longAsked = held({ ...asking([{ number: 1, asks: 'review', question: LONG, suggestion: LONG, why: LONG }, { number: 2, question: LONG, file: 'a.md', file_name: LONG }]), title: LONG, ...inRows, failure: 'unreachable' })
-export const longRows = held({ title: LONG, mark: 'tool', lead: 'title', ...inRows, count: 34, failure: 'unreachable', blocks: [list(...Array.from({ length: 5 }, (_, index) => ({ title: LONG, note: index % 2 ? LONG : undefined, detail: LONG, time: at(14, 21) })))] })
+// The same, of which one row alone is asked for, read and not read again.
+export const longOne = { ...longAsked, rows: 1, failure: null }
+export const longOneKept = { ...longAsked, rows: 1 }
+export const longRows = held({ title: LONG, mark: 'tool', lead: 'title', ...inRows, count: 34, failure: 'unreachable', blocks: [list(...Array.from({ length: 5 }, (_, index) => ({ title: LONG, note: index % 2 ? LONG : undefined, detail: LONG, time: at(14, 21), picture: index ? undefined : PICTURE })))] })
+export const longOneItem = { ...longRows, rows: 1 }
 export const longBrief = held({ title: LONG, mark: 'tool', tool: 'connection:trains', kind: 'connection', state: 'connected', blocks: [text(LONG)] })
 
-export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, longPicture, longLine, longPair, longName, longAsked, longRows, longBrief, wide, full }
+export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, longPicture, longLine, longPair, longName, longAsked, longOne, longOneKept, longRows, longOneItem, longBrief, wide, full }

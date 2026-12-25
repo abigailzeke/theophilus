@@ -3,7 +3,7 @@ import type { HTMLAttributes } from 'vue'
 import type { BlockItem } from '.'
 import { Item, ItemContent, ItemDescription, ItemLink, ItemText, ItemTitle } from '@/components/ui/item'
 import { Picture } from '@/components/ui/picture'
-import { BLOCK_TONES, firstLines } from '.'
+import { BLOCK_TONES, firstLines, UNDER } from '.'
 import BlockRows from './BlockRows.vue'
 
 // A list, each item a row the card's width, split by hairlines: its title,
@@ -40,16 +40,16 @@ const emit = defineEmits<{ more: [] }>()
   >
     <Item class="relative py-0">
       <ItemLink as="div" :class="!short && 'py-3'">
-        <Picture v-if="item.picture" :src="item.picture" :of="items" class="size-10 shrink-0 rounded-sm" />
+        <Picture v-if="item.picture" :src="item.picture" :of="items" :class="['shrink-0 rounded-sm', short ? 'size-[min(--spacing(10),100cqh)]' : 'size-10']" />
         <component :is="BLOCK_TONES[item.tone].icon" v-if="item.tone" data-slot="block-tone" aria-hidden="true" class="size-icon-sm shrink-0" :class="[BLOCK_TONES[item.tone].ink, !short && 'mt-0.5 self-start']" />
         <ItemContent :class="short ? 'gap-0' : 'gap-0.5'">
           <ItemTitle :class="['text-control', short && 'w-full']">
             <bdi :class="short && firstLines(Boolean(item.note || item.facts))">{{ item.title }}</bdi>
           </ItemTitle>
-          <ItemText v-if="item.note" :class="['flex-none', short && 'w-full truncate text-muted-foreground']">
+          <ItemText v-if="item.note" :class="['flex-none', short && ['w-full truncate text-muted-foreground', UNDER]]">
             <bdi>{{ item.note }}</bdi>
           </ItemText>
-          <ItemDescription v-if="item.facts" :class="['tabular-nums', short && (item.note ? 'sr-only' : 'w-full truncate')]">
+          <ItemDescription v-if="item.facts" :class="['tabular-nums', short && (item.note ? 'sr-only' : ['w-full truncate', UNDER])]">
             <bdi>{{ item.facts }}</bdi>
           </ItemDescription>
         </ItemContent>
