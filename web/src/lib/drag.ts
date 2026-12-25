@@ -11,7 +11,9 @@
 // page to scroll by, and lifts a thing once it has moved PULL points with it.
 //
 // Near the upper or the lower edge of what scrolls, the page moves under the
-// thing, the faster the nearer. Let go, the thing is dropped where it stands;
+// thing, the faster the nearer, and by nothing else: a browser that scrolls to
+// hold still what it shows, as something under a wall that grows, does not
+// while a thing is held. Let go, the thing is dropped where it stands;
 // Escape, or a gesture the system takes over, as for a call, puts it back.
 //
 // The one listener that can hold the page still is there before any touch
@@ -19,7 +21,7 @@
 // once a touch had begun (WebKit's bug 184250). It does nothing until a
 // thing is lifted.
 import { useEventListener } from '@vueuse/core'
-import { nextTick, type Ref } from 'vue'
+import { nextTick, onScopeDispose, type Ref } from 'vue'
 import { glide } from './motion'
 import { underTop } from './viewport'
 
@@ -88,6 +90,8 @@ interface Hand {
   thing: Standing
   pointer: number
   scroller: HTMLElement | null
+  // Gives what scrolls back to the browser.
+  free: () => void
   // Where the finger is on the screen; where on the thing it holds it; where
   // that point of the thing is drawn, which is under the finger unless the
   // finger has left the wall; and where on the wall it was as the thing was
@@ -106,6 +110,16 @@ const within = (least: number, most: number, to: number) => Math.max(least, Math
 function scrollerOf(element: HTMLElement): HTMLElement | null {
   for (let at = element.parentElement; at; at = at.parentElement) if (/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) return at
   return null
+}
+
+// Keeps the browser from moving what scrolls by itself, and returns what gives
+// that back as it was.
+function holdStill(scroller: HTMLElement | null): () => void {
+  if (!scroller) return () => {}
+  const { style } = scroller
+  const { overflowAnchor } = style
+  style.overflowAnchor = 'none'
+  return () => (style.overflowAnchor = overflowAnchor)
 }
 
 // How fast what scrolls moves under a finger at `y`, from -1, up at its most
@@ -156,7 +170,8 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, ownHeight, carry, 
     const grip = { x: from.x - box.left, y: from.y - box.top }
     const scale = within(LEAST, LIFTED, (window.innerHeight * SHARE) / size.height)
     const drawn = drawnFor(from, { grip, size, scale })
-    hand = { thing, pointer, scroller: scrollerOf(wall.value!), at, grip, drawn, stood: onWall(drawn), size, scale }
+    const scroller = scrollerOf(wall.value!)
+    hand = { thing, pointer, scroller, free: holdStill(scroller), at, grip, drawn, stood: onWall(drawn), size, scale }
     lifter = pointer
     Object.assign(thing.part.style, { width: `${size.width}px`, height: `${size.height}px`, transformOrigin: `${grip.x}px ${grip.y}px`, scale: String(scale) })
     wall.value!.setPointerCapture(pointer)
@@ -205,6 +220,9 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, ownHeight, carry, 
     done()
     await nextTick()
     const { x, y } = offPlace(was)
+    // The browser has laid the page out by now, and moves nothing for what the
+    // wall has just done.
+    was.free()
     const { transformOrigin } = part.style
     Object.assign(part.style, { width: '', height: '', scale: '', translate: '', transformOrigin: '' })
     glide(part, { translate: `${x}px ${y}px`, scale: String(was.scale), transformOrigin, zIndex })
@@ -272,5 +290,7 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, ownHeight, carry, 
   // of its own.
   useEventListener(wall, 'contextmenu', (event: Event) => (hand || (near && !near.isMouse)) && event.preventDefault())
   useEventListener(wall, 'dragstart', (event: Event) => (hand || near) && event.preventDefault())
+  // A wall that leaves the page with a thing in the hand never lets it go.
+  onScopeDispose(() => hand?.free())
   return { putBack: () => void letGo(putBack) }
 }

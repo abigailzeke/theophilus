@@ -8,8 +8,9 @@
 // A box is carried on the phones by real touch events and on the laptops by
 // the mouse. A finger that moves at once scrolls, and one that rests lifts;
 // the page is still under a box that is carried, wherever it was scrolled
-// to, and moves near the foot and just below the top, never past its own
-// end; in every frame the box is under the finger; each of a dozen drops
+// to, and though what stands under the wall goes up and down with it; it
+// moves near the foot and just below the top, never past its own end; in
+// every frame the box is under the finger; each of a dozen drops
 // lands where the dashes were; one let go stays over the others until it is
 // home; one brought back to its own place leaves the order as it was; Escape,
 // and a gesture the system takes, put it back; what lifted a box presses
@@ -266,6 +267,23 @@ export default async function wall(kit) {
     check(`at ${count}, each of six drops lands where the dashes were, on a page that is still, and leaves no hole`, missed.length === 0 && changed >= 4, `${changed} changed; ${missed.join(' | ')}`)
   }
 
+  // Near the end of the page, where the browser sees what stands under the
+  // wall, which goes up and down as the wall has fewer rows and more; and by
+  // more than a row from that end, which no page can be past.
+  const last = await show(40, (await look(40)).end - 1.5 * (row + gap))
+  await settle()
+  const ending = holdable((await look(40)).boxes, last)
+  await page.$eval(part(40, 'view'), watchPage)
+  for (const one of ending) {
+    await lift(one.x + GRIP[0], one.y + GRIP[1])
+    for (const other of ending) await hand.to(...over(one, other, last), 6)
+    await page.keyboard.press('Escape')
+    await hand.up()
+    await settle()
+  }
+  const { tops, heights, anchors } = await page.evaluate(() => window.wallPage.stop())
+  check('on a page scrolled to what stands under the wall, that is still under a box that is carried and put back, though the wall has a row fewer and then as many again; and only while one is held is the browser kept from moving it', heights.length > 1 && tops.length === 1 && anchors.before === 'auto' && anchors.held === 'none' && anchors.after === 'auto', JSON.stringify({ tops, heights, anchors }))
+
   // Near the edges.
   const START = 200
   const frame = await show(40, START)
@@ -390,13 +408,36 @@ function wallNow(root) {
     part: at(carried),
     look: place && { dashes: getComputedStyle(place).borderTopStyle, shadow: window.kit.shadowed(getComputedStyle(carried).boxShadow), over: Number(getComputedStyle(place.parentElement).zIndex) },
     top: view.scrollTop,
-    // How far the view scrolls by the wall alone, whatever is carried on it.
-    end: wall.offsetHeight + parseFloat(getComputedStyle(view).paddingTop) + parseFloat(getComputedStyle(view).paddingBottom) - view.clientHeight,
+    // How far the view scrolls by the wall and what stands under it alone,
+    // whatever is carried on it.
+    end: wall.offsetHeight + view.querySelector('[data-testid=under]').offsetHeight + parseFloat(getComputedStyle(view).paddingTop) + parseFloat(getComputedStyle(view).paddingBottom) - view.clientHeight,
     held: said('held'),
     said: said('said'),
     drawn: said('drawn'),
     picked: wall.querySelector('[aria-pressed=true]')?.textContent ?? null,
   }
+}
+
+// Reads, in each frame, where a view is scrolled to and how high its wall is,
+// as every one of either that was seen; and whether the browser may move the
+// view to hold still what it shows: before, while a box is held, and after.
+function watchPage(view) {
+  const wall = view.querySelector('[data-slot=wall]')
+  const mayMove = () => getComputedStyle(view).overflowAnchor
+  const [tops, heights, held] = [new Set(), new Set(), new Set()]
+  const before = mayMove()
+  let id = 0
+  const read = () => {
+    tops.add(Math.round(view.scrollTop))
+    heights.add(wall.offsetHeight)
+    if (wall.querySelector('[data-slot=wall-place]')) held.add(mayMove())
+    id = requestAnimationFrame(read)
+  }
+  read()
+  window.wallPage = { stop: () => {
+    cancelAnimationFrame(id)
+    return { tops: [...tops], heights: [...heights], anchors: { before, held: [...held].join(), after: mayMove() } }
+  } }
 }
 
 const running = (root) => root.getAnimations({ subtree: true }).filter((animation) => animation.playState === 'running').length

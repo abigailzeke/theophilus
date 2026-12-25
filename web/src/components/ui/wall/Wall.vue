@@ -121,7 +121,9 @@ onUpdated(() => {
 
 <template>
   <!-- A browser that scrolls to hold still what it shows would follow the
-       things as they change places, and move the page under the finger. -->
+       things as they change places, by a single press too, and move the page.
+       While one is held it does not for what is under the wall either
+       (lib/drag.ts). -->
   <ul
     ref="list"
     data-slot="wall"

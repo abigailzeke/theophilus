@@ -2,7 +2,8 @@
 // The kit's wall: three, twelve and forty numbered boxes of different sizes,
 // one of them with some lines and a link in it, each wall in an element named
 // kit-wall-<how many>, in a view of its own that scrolls beneath a top, as
-// the App's views do. A press on a box picks it. Under each wall: what
+// the App's views do, with something under the wall in it. A press on a box
+// picks it. Under each view: what
 // arranging asks of a wall, a shorter rest and a mouse that lifts; the box
 // picked taken earlier, later or first; and what the wall said last. Its
 // words are placeholders.
@@ -15,14 +16,16 @@ import { Wall, type Thing } from '@/components/ui/wall'
 const LONG = 500
 const SHORT = 250
 
-// How many columns and rows each box is, by its number; past these, one of
-// each. Among twelve, the tenth has to grow at most widths, or a hole would
-// be left before the wide ones that follow it.
-const SIZES: [across: number, down: Thing['down']][] = [[2, 4], [1, 4], [1, 2], [1, 2], [2, 2], [1, 2], [2, 2], [2, 2], [1, 2], [1, 1], [2, 2], [2, 2]]
-const boxes = (count: number): Thing[] => Array.from({ length: count }, (_, at) => {
-  const [across, down] = SIZES[at] ?? [1, 1]
-  return { id: String(at + 1), across, down }
-})
+// How many columns and rows each box is, by its number: the first twelve; the
+// next, one of each; and the last four of forty. Among twelve, the tenth has
+// to grow at most widths, or a hole would be left before the wide ones that
+// follow it. And as one of forty is carried among the last of them, the wall
+// has a row fewer, and what stands under it goes up.
+type Size = [across: number, down: number]
+const FIRST: Size[] = [[2, 4], [1, 4], [1, 2], [1, 2], [2, 2], [1, 2], [2, 2], [2, 2], [1, 2], [1, 1], [2, 2], [2, 2]]
+const LAST: Size[] = [[1, 2], [2, 1], [1, 2], [1, 1]]
+const SIZES = [...FIRST, ...Array.from({ length: 40 - FIRST.length - LAST.length }, (): Size => [1, 1]), ...LAST]
+const boxes = (count: number): Thing[] => SIZES.slice(0, count).map(([across, down], at) => ({ id: String(at + 1), across, down }))
 const walls = reactive([3, 12, 40].map((count) => ({ count, things: boxes(count), arranging: false, picked: '', said: '' })))
 type Shown = (typeof walls)[number]
 const parts = useTemplateRef<InstanceType<typeof Wall>[]>('parts')
@@ -57,6 +60,7 @@ function drop(wall: Shown, order: readonly string[]) {
               </template>
             </div>
           </Wall>
+          <p data-testid="under" class="min-h-60 py-6 text-sm text-muted-foreground">What stands under the wall.</p>
         </div>
         <p data-testid="top" class="absolute inset-x-0 top-0 flex h-15 items-center bg-background px-5 font-semibold">{{ wall.count }} boxes</p>
       </div>

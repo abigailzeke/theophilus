@@ -184,6 +184,41 @@ describe('what the page is kept from', () => {
   })
 })
 
+describe('what scrolls', () => {
+  const anchor = () => view.style.overflowAnchor
+  const held = () => {
+    byFinger()
+    vi.advanceTimersByTime(500)
+    return anchor()
+  }
+
+  it('is moved by no browser that would hold still what it shows there, while a thing is held and until the wall is drawn without it, dropped or put back, and then as before', async () => {
+    const found = []
+    for (const was of ['', 'auto']) {
+      view.style.overflowAnchor = was
+      for (const ends of [() => pointer('pointerup', 60, 300), () => pointer('pointercancel', 60, 300)]) {
+        byFinger()
+        vi.advanceTimersByTime(300)
+        const resting = anchor()
+        vi.advanceTimersByTime(200)
+        const lifted = anchor()
+        ends()
+        const going = anchor()
+        await frames(1)
+        found.push([resting, lifted, going, anchor()])
+      }
+    }
+    expect(found).toEqual([...Array(2).fill(['', 'none', 'none', '']), ...Array(2).fill(['auto', 'none', 'none', 'auto'])])
+  })
+
+  it('is as before too once the wall has left the page with a thing in the hand', () => {
+    const lifted = held()
+    unmount()
+    unmount = () => {}
+    expect([lifted, anchor()]).toEqual(['none', ''])
+  })
+})
+
 describe('a thing that is carried', () => {
   it('grows a little by where it is held, follows the finger, and says how far it has come on the wall, by the page\'s own movement too', async () => {
     byFinger()
