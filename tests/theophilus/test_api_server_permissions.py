@@ -62,7 +62,7 @@ class World:
             **parts(permissions=self.guardrails))
         self.server.start()
 
-    def chat(self, text, conversation_id, *, on_text, recorded):
+    def chat(self, text, conversation_id, *, on_text, recorded, stop):
         with self.guardrails.turn():
             on_text("Checking.")
             asked = self.guardrails.request(*self.request_sent, "toolu_1")
@@ -461,7 +461,7 @@ def test_every_permission_event_queued_is_written_before_the_reply(
     monkeypatch.setattr(api_server._Events, "permission", slowly)
     world = World(tmp_path)
 
-    def chat(text, conversation_id, *, on_text, recorded):
+    def chat(text, conversation_id, *, on_text, recorded, stop):
         with world.guardrails.turn():
             world.guardrails.request("Bash", BASH, "toolu_1")
         return Reply("Done.")

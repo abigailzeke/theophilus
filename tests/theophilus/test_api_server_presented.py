@@ -55,7 +55,7 @@ class World:
             **parts(), **given)
         self.server.start()
 
-    def chat(self, text, conversation_id, *, on_text, recorded):
+    def chat(self, text, conversation_id, *, on_text, recorded, stop):
         on_text("Here is the plan.")
         for turn, attachment in self.presenting:
             self.server.board.publish(turn, attachment)
@@ -134,7 +134,7 @@ def test_a_stream_whose_caller_has_gone_takes_its_files_and_ends(made):
     ended = threading.Event()
 
     class Slow(World):
-        def chat(self, text, conversation_id, *, on_text, recorded):
+        def chat(self, text, conversation_id, *, on_text, recorded, stop):
             gone.wait(5)
             for _ in range(50):
                 self.server.board.publish(conversation_id, PLAN)

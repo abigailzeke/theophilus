@@ -94,7 +94,7 @@ class Run:
     def errors(self):
         return self.recording["stderr"] or ""
 
-    def stop(self):
+    def stop(self, gently=False):
         pass
 
 

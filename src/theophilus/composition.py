@@ -29,10 +29,16 @@ What the parts share:
   is chosen until its reply is recorded, First words while its words are
   written, and every wrap-up. "Update now" during a reply is refused with
   409, and the Scheduler's wrap-up waits for the turn.
+- The limits of a message's run, MESSAGE_LIMITS, which the Chat turn's
+  provider holds it to by the clock seconds. Of the ceiling are worked out,
+  by whoever keeps each, Guardrails' window and the time limit of the Tool
+  server's entry. The provider asks Guardrails whether a request waits,
+  since a run that waits for the user is not silent, and tells it that a
+  run is being ended, so that no request of it is put to the user any more.
 - Guardrails' window, in which a permission request is put to the user:
   open while a message's turn runs. The user's time to answer counts
-  against CHAT_TIMEOUT, the turn's limit. First words runs in the Chat
-  turn's provider with no window, since its run has no tool.
+  against the ceiling. First words runs in the Chat turn's provider with no
+  window, since its run has no tool.
 - Each message's run's tool list, which the Chat turn's provider hands to
   Guardrails.
 - Waking the Worker: whoever queues work wakes it. That is "Update now"
@@ -194,7 +200,8 @@ The start, in order:
 
 The stop, on SIGINT or SIGTERM, in order: the API server takes no more
 requests; Guardrails withdraws every waiting permission request and
-denies every later one; a run in flight is stopped and its turn waited
+denies every later one; the message being answered is ended by the cause
+SERVER_STOPPED, every run in flight is stopped, and its turn is waited
 for; the Tool server stops; the Scheduler and the Worker are stopped,
 the Worker's call with it; the memory is closed; "theophilus · stopped"
 is recorded; and the log is closed last, so that a start refused in
@@ -284,7 +291,13 @@ from theophilus.outputs import Outputs
 from theophilus.ports.log import Log
 from theophilus.ports.memory import MemoryUnavailable, NameTaken, Parties
 from theophilus.ports.notices import SERVERS
-from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS, Usage
+from theophilus.ports.provider import (
+    CONVERSATION,
+    MEMORY,
+    SERVER_STOPPED,
+    SUBAGENTS,
+    Usage,
+)
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.ports.usage_store import UsageStore, UsageUnavailable
 from theophilus.quotes import Quotes, Row
@@ -356,11 +369,22 @@ RUNS_LOCK = "runs.lock"
 # that a keeper takes to end its run once that server has died.
 RUNS_WAIT = 15
 
-# Seconds before a message's run is stopped, and a memory prompt's. A
-# memory answer for a whole segment of a session, 15,000 tokens by
-# default, takes a minute or two on the smallest model, so five minutes
-# means the call hangs.
-CHAT_TIMEOUT = 600
+# The limits of a message's run, in seconds. The silence outlasts the longest
+# step that Claude Code ends by itself, which is ten minutes, for a shell
+# command as for the retry of a request with no answer, so that Claude Code
+# names what was wrong and goes on: only one that is dead is silent for
+# longer. The ceiling leaves room for several such steps, and gives the turn
+# back within the hour. Neither is a setting: nobody has a basis to choose
+# one by.
+MESSAGE_LIMITS = Limits(silence=15 * 60, ceiling=60 * 60)
+
+# Seconds before the run of the agent's first words is stopped, and a memory
+# prompt's: each is one call of the Model with no tool. The first stays under
+# what a message waits for the first words (api_server.FIRST_WORDS_WAIT). A
+# memory answer for a whole segment of a session, 15,000 tokens by default,
+# takes a minute or two on the smallest model, so five minutes means the call
+# hangs.
+FIRST_WORDS_TIMEOUT = 600
 MEMORY_TIMEOUT = 300
 
 # Seconds shutdown waits for the message being answered to end once its
@@ -484,7 +508,8 @@ class Theophilus:
     memory_runner: starts it for the memory's prompts; runner when None.
     new_session: makes a new session's ID.
     clock: the time, for the Chat turn, the Scheduler and Guardrails.
-    seconds: a monotonic clock, for how long a permission request waits.
+    seconds: a monotonic clock, for how long a run takes and a permission
+        request waits.
     app_files: the folder the App's files are looked for in at start.
     log: the Log port every part records into. With None, Theophilus
         opens the configured log itself, and closes it as it stops.
@@ -601,7 +626,7 @@ class Theophilus:
             unasked=tuple(tool_prefix(TOOL_SERVER) + name
                           for name in UNASKED),
             workspace=configuration.workspace,
-            turn_limit=CHAT_TIMEOUT, clock=seconds, now=clock,
+            turn_limit=MESSAGE_LIMITS.ceiling, clock=seconds, now=clock,
             log=recorder.stamped())
         if runner is None:
             runner = ChildProcessRunner(
@@ -667,7 +692,9 @@ class Theophilus:
             on_activity=activity, model=configuration.model,
             chosen_models=chosen, on_model=self.models_used.ran,
             on_usage=self.usage.hold, now=clock,
-            limits=Limits(ceiling=CHAT_TIMEOUT), timeout=CHAT_TIMEOUT,
+            limits=MESSAGE_LIMITS, timeout=FIRST_WORDS_TIMEOUT,
+            waits=lambda: bool(self.guardrails.waiting()),
+            on_ending=self.guardrails.run_ends,
             clock=seconds, workspace=str(configuration.workspace),
             run_files=None if configuration.run_dir is None
             else str(configuration.run_dir))
@@ -924,12 +951,13 @@ class Theophilus:
         """Stop Theophilus, in order; stopping twice does nothing more.
 
         The API server takes no more requests. Guardrails withdraws every
-        waiting permission request and denies every later one. A run in
-        flight is stopped, and the message being answered waited for, at
-        most STOP_WAIT seconds. The Tool server stops, then the Scheduler
-        and the Worker, the Worker's call with it. The memory is closed and
-        its lock file released. Then theophilus · stopped is recorded, and
-        a log Theophilus opened itself is closed."""
+        waiting permission request and denies every later one. The message
+        being answered is told why it ends, before the runs in flight are
+        stopped, and is waited for, at most STOP_WAIT seconds. The Tool
+        server stops, then the Scheduler and the Worker, the Worker's call
+        with it. The memory is closed and its lock file released. Then
+        theophilus · stopped is recorded, and a log Theophilus opened itself
+        is closed."""
         if self._stopped:
             return
         self._stopped = True
@@ -937,6 +965,8 @@ class Theophilus:
         if self.api is not None:
             self.api.stop()
         self.guardrails.stop()
+        if self.api is not None:
+            self.api.end_replies(SERVER_STOPPED)
         self.runs.stop()
         in_time = None
         if self.api is not None:

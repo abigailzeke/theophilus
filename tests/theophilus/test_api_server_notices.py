@@ -88,7 +88,7 @@ class World:
         self.names = None
         self.retried = []
 
-        def chat(text, conversation_id, *, on_text, recorded):
+        def chat(text, conversation_id, *, on_text, recorded, stop):
             with self.guardrails.turn():
                 return chat_turn(
                     text, conversation_id, on_text=on_text,

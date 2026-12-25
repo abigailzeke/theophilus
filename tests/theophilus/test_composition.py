@@ -42,7 +42,7 @@ from test_claude_code import (
 from theophilus.adapters.inbound.api_server import TOLD
 from theophilus.adapters.outbound.child_process import ChildProcessRunner
 from theophilus.composition import (
-    CHAT_TIMEOUT,
+    MESSAGE_LIMITS,
     Configuration,
     StartRefused,
     Theophilus,
@@ -320,8 +320,8 @@ def test_shutdown_stops_the_run_in_flight_and_closes_the_memory(tmp_path):
     sending.join(20)
     assert runner.runs[0].stopped.is_set()
     assert answered == [(200, [
-        ("recorded", {}), ("error", {"error": "call_failed",
-                                     "message": TOLD["call_failed"]})])]
+        ("recorded", {}), ("error", {"error": "server_stopped",
+                                     "message": TOLD["server_stopped"]})])]
     with pytest.raises(MemoryUnavailable):
         theophilus.memory.read_messages()
     with pytest.raises(ConnectionRefusedError):
@@ -358,7 +358,7 @@ def test_the_provider_has_the_tool_server_and_runs_in_the_workspace(
                     THEOPHILUS_CONNECTORS="off")
     runner = WordsRefused(FakeRunner(recorded("message-resumed")))
     theophilus = started(config, runner=runner)
-    assert theophilus.provider.timeout == CHAT_TIMEOUT
+    assert theophilus.provider.limits == MESSAGE_LIMITS
     request(theophilus, "PUT", "/api/names",
             {"agent": "Lark", "user": "Ana Lima"})
     request(theophilus, "POST", "/api/messages", {"id": "m-1", "text": FIRST})
@@ -366,7 +366,7 @@ def test_the_provider_has_the_tool_server_and_runs_in_the_workspace(
     assert json.loads(value(args, "--mcp-config")) == {"mcpServers": {
         "theophilus": {"type": "http", "url": theophilus.tools.url,
                        "alwaysLoad": True,
-                       "timeout": (CHAT_TIMEOUT + 60) * 1000}}}
+                       "timeout": (MESSAGE_LIMITS.ceiling + 60) * 1000}}}
     assert value(args, "--permission-prompt-tool") == \
         "mcp__theophilus__approve"
     assert value(args, "--allowedTools") == "mcp__theophilus__search_memory"
@@ -648,7 +648,7 @@ class FinishesAfterStop:
     def errors(self):
         return ""
 
-    def stop(self):
+    def stop(self, gently=False):
         self.stopped.set()
 
 

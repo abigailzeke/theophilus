@@ -153,6 +153,7 @@ from theophilus.ports.provider import (
     ModelChoice,
     ModelUnavailable,
     Reply,
+    Stop,
     Subagent,
     TimedOut,
     Unavailable,
@@ -560,10 +561,10 @@ class ApiServer:
     start serves it on a thread of its own, and stop ends it.
 
     chat: the Chat turn. Called with the text, the conversation ID,
-        on_text and recorded, which it tells once the message is recorded;
-        files, the IDs of a message's files, only when it names any; and
-        quotes, those read_quotes returned, only when it quotes any; returns
-        the Reply.
+        on_text, recorded, which it tells once the message is recorded, and
+        stop, the word to end the message's run; files, the IDs of a
+        message's files, only when it names any; and quotes, those
+        read_quotes returned, only when it quotes any; returns the Reply.
     naming: Naming, which confirms the two names.
     names: returns the confirmed names, or None.
     default_agent_name: the agent's label until the names are confirmed.
@@ -758,6 +759,7 @@ class ApiServer:
         self.notices = notices
         # Conversation ID of the message whose turn holds the lock, or None.
         self.answering: str | None = None
+        self.stops = _Stops()
         self.turn = turn
         self.first = FirstWordsRunner(
             self, hold=self.last_context.hold, announce=self.announce,
@@ -815,6 +817,11 @@ class ApiServer:
             {message.conversation_id for message in messages},
             None if session is None else
             partial(self.last_reply, session, messages)))
+
+    def end_replies(self, cause: str) -> None:
+        """Have the run of every message that is being answered ended, or
+        never begun, by cause, one of the provider port's CAUSES."""
+        self.stops.set(cause)
 
     def wait_for_turn(self, timeout: float) -> bool:
         """Acquire the turn, waiting at most timeout seconds.
@@ -1682,6 +1689,17 @@ class _Handler(BaseHTTPRequestHandler):
         if _message_id(body["id"]):
             self._message_id = _unmarked(body["id"])
         events = _Events(self, api.keep_alive)
+        stop = api.stops.hold(body["id"])
+        try:
+            self._answer_in_turn(api, body, quotes, events, stop)
+        finally:
+            api.stops.let_go(stop)
+
+    def _answer_in_turn(self, api: ApiServer, body: dict[str, Any],
+                        quotes: tuple[Quote, ...], events: "_Events",
+                        stop: Stop) -> None:
+        """Take the turn for a message, waiting for the first words where
+        they are being written, and answer it; or refuse it."""
         if not api.turn.acquire(blocking=False):
             writing = api.first.writing()
             if writing is None:
@@ -1697,13 +1715,13 @@ class _Handler(BaseHTTPRequestHandler):
                 events.send("error", {"error": "busy",
                                       "message": TOLD["busy"]})
                 return
-        self._answer_message(api, body, quotes, events)
+        self._answer_message(api, body, quotes, events, stop)
 
     def _answer_message(self, api: ApiServer, body: dict[str, Any],
-                        quotes: tuple[Quote, ...],
-                        events: "_Events") -> None:
-        """Answer a message, whose quotes are quotes, through the Chat turn;
-        the caller holds the turn.
+                        quotes: tuple[Quote, ...], events: "_Events",
+                        stop: Stop) -> None:
+        """Answer a message, whose quotes are quotes and whose run stop
+        ends, through the Chat turn; the caller holds the turn.
 
         Releases the turn once answered. Meanwhile GET /api/messages names
         the message in "answering", and each permission event of the turn
@@ -1727,7 +1745,7 @@ class _Handler(BaseHTTPRequestHandler):
                 # always was.
                 reply = api.chat(body["text"], body["id"],
                                  on_text=events.text,
-                                 recorded=events.recorded,
+                                 recorded=events.recorded, stop=stop,
                                  **({"files": tuple(body["files"])}
                                     if "files" in body else {}),
                                  **({"quotes": quotes} if quotes else {}))
@@ -1744,6 +1762,7 @@ class _Handler(BaseHTTPRequestHandler):
                 unwatch_files(drain=api.socket_timeout)
                 events.end()
                 api.answering = None
+                api.stops.let_go(stop)
                 api.announce(noticed.REPLY_ENDED)
         except Exception as error:
             if isinstance(error, (MessageRefused, AttachmentRefused)):
@@ -2491,6 +2510,42 @@ class _LastContext:
             if not self._known:
                 self._held, self._known = found, True
             return self._held
+
+
+class _Stops:
+    """The Stop of each message that is being answered or waits for the
+    first words, by its conversation ID.
+
+    One is there from the moment the message's request is read until its
+    reply has ended. A message sent twice may have two of them for a while,
+    as where it waits for the first words, and they are set together."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._held: dict[Stop, str] = {}
+
+    def hold(self, message: str) -> Stop:
+        """Make the Stop of a message whose request was just read."""
+        stop = Stop()
+        with self._lock:
+            self._held[stop] = message
+        return stop
+
+    def let_go(self, stop: Stop) -> None:
+        """Forget stop, whose message has its end. A second time does
+        nothing."""
+        with self._lock:
+            self._held.pop(stop, None)
+
+    def set(self, cause: str, message: str | None = None) -> bool:
+        """Set every Stop of message to cause, or every one there is where
+        message is None. Returns whether there was any."""
+        with self._lock:
+            found = [stop for stop, held in self._held.items()
+                     if message is None or held == message]
+        for stop in found:
+            stop.set(cause)
+        return bool(found)
 
 
 class _Events:
