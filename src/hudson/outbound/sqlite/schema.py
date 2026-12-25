@@ -32,6 +32,12 @@ _STATEMENTS = (
         until TEXT NOT NULL,
         PRIMARY KEY (tool, call)
     ) STRICT""",
+    # The last number that each tool gave, whether its record is still there or
+    # not.
+    """CREATE TABLE numbers (
+        tool TEXT NOT NULL PRIMARY KEY,
+        last INTEGER NOT NULL CHECK (last >= 1)
+    ) STRICT""",
     f"PRAGMA application_id = {APPLICATION_ID}",
     f"PRAGMA user_version = {VERSION}",
 )

@@ -96,6 +96,134 @@ def test_a_part_has_its_own_records_and_no_others(store):
         assert writing.answered("toolu_1", SAVE, {}) is None
 
 
+def writing(store, do, tool=TOOL):
+    with store.part(tool).writing() as writing:
+        return do(writing)
+
+
+def add(store, held, tool=TOOL):
+    return writing(store, lambda part: part.add(held), tool)
+
+
+def remove(store, number, tool=TOOL):
+    writing(store, lambda part: part.remove(number), tool)
+
+
+def records(store, tool=TOOL):
+    with store.part(tool).reading() as reading:
+        return list(reading.records())
+
+
+def test_records_are_added_under_the_numbers_after_the_last(store, clock):
+    assert records(store) == []
+    added = [add(store, {"n": n}) for n in range(3)]
+    assert [(each.number, each.revision, each.held) for each in added] == [
+        (1, 1, {"n": 0}), (2, 1, {"n": 1}), (3, 1, {"n": 2})]
+    clock.pass_(milliseconds=1)
+    changed = put(store, {"n": 7}, number=2)
+    assert (changed.revision, changed.made) == (2, added[1].made)
+    # By their numbers, whichever was changed last.
+    assert records(store) == [added[0], changed, added[2]]
+
+
+def test_a_part_adds_removes_and_gives_its_own_records_alone(store):
+    add(store, {"n": 1})
+    add(store, {"n": 2}, "another")
+    assert add(store, {"n": 3}, "another").number == 2
+    remove(store, 2)
+    remove(store, 1, "another")
+    assert [each.held for each in records(store)] == [{"n": 1}]
+    assert [each.held for each in records(store, "another")] == [{"n": 3}]
+
+
+def test_no_number_is_given_twice(store):
+    """Whether it is the last that was removed or the only one there was,
+    and whether it was given by an add or was the tool's own to choose."""
+    for number in range(1, 5):
+        assert add(store, {}).number == number
+        remove(store, number)
+    remove(store, 9)
+    store._let_go()
+    assert add(store, {}).number == 5
+    put(store, {}, number=8)
+    remove(store, 8)
+    assert add(store, {}).number == 9
+    put(store, {}, number=2)
+    assert add(store, {}).number == 10
+
+
+def test_a_number_that_was_given_in_a_write_that_was_taken_back_was_not(
+        store):
+    with pytest.raises(ZeroDivisionError):
+        writing(store, lambda part: (part.add({}), 1 / 0))
+    assert records(store) == []
+    assert add(store, {}).number == 1
+
+
+def test_what_is_removed_is_overwritten(store, path):
+    kept = add(store, {"text": "socrates"})
+    gone = add(store, {"text": "xanthippe " * 2_000})
+    assert b"xanthippe" in as_it_lies(path, STORE_KEY)
+    remove(store, gone.number)
+    lies = as_it_lies(path, STORE_KEY)
+    assert b"xanthippe" not in lies and b"socrates" in lies
+    assert records(store) == [kept]
+
+
+def test_records_that_are_damaged_are_told_as_that(folder, kept):
+    writing(kept, lambda part: [part.add({"n": n}) for n in range(300)])
+    whole = folder.store.read_bytes()
+    kept._let_go()
+    found = 0
+    for page in range(1, len(whole) // 4096):
+        with holding(folder.store, damaged(folder, page)):
+            try:
+                assert len(records(kept)) == 301
+            except StoreUnavailable as unavailable:
+                found += 1
+                assert unavailable.reason == KEY_OR_FILE
+        kept._let_go()
+    assert found > 5
+
+
+def numbers(path, key=STORE_KEY):
+    return sqlite.last_numbers(path, key)
+
+
+def test_the_last_numbers_are_told_and_brought_no_lower_in_another(
+        store, path, tmp_path):
+    """Each tool's by itself, and none that is higher there is lowered."""
+    assert numbers(path) == {}
+    for tool, count in ("one", 3), ("two", 1), ("three", 5):
+        for _ in range(count):
+            remove(store, add(store, {}, tool).number, tool)
+    assert numbers(path) == {"one": 3, "two": 1, "three": 5}
+    copy = tmp_path / "copy.db"
+    sqlite.copied(path, STORE_KEY, copy)
+    assert numbers(copy) == numbers(path)
+    sqlite.raised(copy, STORE_KEY, {"one": 9, "three": 2, "four": 4})
+    assert numbers(copy) == {"one": 9, "two": 1, "three": 5, "four": 4}
+    assert [each.name for each in tmp_path.glob("copy*")] == ["copy.db"]
+    with closing(SqliteStore(copy, lambda: STORE_KEY, Clock())) as other:
+        assert [add(other, {}, tool).number
+                for tool in ("one", "two", "three", "four", "five")] == [
+                    10, 2, 6, 5, 1]
+
+
+def test_the_last_numbers_of_a_store_that_cannot_be_read_are_not_told(
+        folder, kept, monkeypatch):
+    monkeypatch.setattr(driver, "BUSY_TIMEOUT", 0.05)
+    key = folder.store_key.read_text()
+    for wrong in ("the file is missing", "the file is empty",
+                  "the file is newer", "another process holds the file"):
+        reason, make = WRONG[wrong]
+        with make(folder):
+            for do in (lambda _: numbers(folder.store, key),
+                       lambda _: sqlite.raised(folder.store, key, {"a": 1})):
+                assert told(kept, do) == reason
+    assert numbers(folder.store, key) == {TOOL: 1}
+
+
 def test_what_a_block_wrote_is_taken_back_when_it_raises(store):
     before = put(store, {"n": 1})
     with pytest.raises(ZeroDivisionError):
@@ -252,8 +380,9 @@ def test_the_file_is_encrypted_and_marked(store, path):
         assert connection.execute("PRAGMA user_version").fetchall() == [(1,)]
         strict = connection.execute(
             "SELECT name, strict FROM pragma_table_list "
-            "WHERE name IN ('records', 'answers') ORDER BY name").fetchall()
-        assert strict == [("answers", 1), ("records", 1)]
+            "WHERE schema = 'main' AND name NOT LIKE 'sqlite_%' "
+            "ORDER BY name").fetchall()
+        assert strict == [("answers", 1), ("numbers", 1), ("records", 1)]
 
 
 def test_a_store_that_was_cut_off_as_it_was_made_is_made_anew(path):
