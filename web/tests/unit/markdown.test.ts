@@ -514,8 +514,27 @@ describe('a message of the user’s', () => {
     expect(said('~~~\n\n~~~').querySelector('div')?.textContent).toBe('\n')
   })
 
+  it('leaves a * inside a word or a sum as it was typed, as a _ is, and reads one at a word’s edge', () => {
+    for (const text of ['5*3 and 4*2', '2*3*4', '2**3 and 4**2', 'a*b*c', 'f(*args, **more)', '5*(3+2)*4', 'snake_case_name']) {
+      expect(said(text).textContent, text).toBe(`${text}\n`)
+      expect(said(text).querySelector('em, strong'), text).toBeNull()
+    }
+    expect([...said('*one*, (**two**) and "*three*": ***four***!').querySelectorAll('em')].map((each) => each.textContent)).toEqual(['one', 'three', 'four'])
+    expect(said('a~~b~~c').querySelector('s')?.textContent).toBe('b')
+  })
+
+  it('leaves marks with no words between them as they were typed', () => {
+    for (const text of ['*_*', '_*_', '(*_*)', '*.*', '**/*.ts and *.*', '***_***', '~~.~~', '**-**', 'rm *.*, then *-*']) {
+      expect(said(text).textContent, text).toBe(`${text}\n`)
+      expect(said(text).querySelector('em, strong, s'), text).toBeNull()
+    }
+    expect(said('**1** *é* *\u{1F600}* *`-`* **[-](https://a.com)** *_ a _*').querySelectorAll('strong, em').length).toBe(6)
+    expect(said('**bold *-* bold**').innerHTML).toBe('<p><strong>bold *-* bold</strong></p>\n')
+  })
+
   it('changes nothing of a reply, which draws each of these as it did', () => {
     expect(replyTiles('One\n---', true)).toEqual(['<p><strong>One</strong></p>\n'])
+    expect(replyTiles('5*3 and 4*2, *_*', true)).toEqual(['<p>5<em>3 and 4</em>2, <em>_</em></p>\n'])
     expect(rendered('- One\n\n1. Yes\n3. No').querySelector('[data-number], [class]')).toBeNull()
     expect(items('- One\nTwo')).toEqual([['div: One Two']])
     expect([...rendered('> One\nTwo\n\n>.<').children].map((block) => `${block.localName}: ${block.textContent!.trim()}`)).toEqual(['blockquote: One\nTwo', 'blockquote: .<'])

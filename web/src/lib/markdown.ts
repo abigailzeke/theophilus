@@ -372,6 +372,13 @@ typed.block.ruler.before('blockquote', 'marks_alone', (state, line, _end, silent
   return true
 })
 
+// A * inside a word or a sum is no mark, as a _ there is none in a reply too.
+typed.inline.State = class extends typed.inline.State {
+  scanDelims(start: number, canSplitWord: boolean) {
+    return super.scanDelims(start, canSplitWord && this.src[start] !== '*')
+  }
+}
+
 // A link with no words to press, or one that leads nowhere, as in list[0](),
 // is no link, and a picture that leads nowhere is none.
 const NO_LINK = /^\[\s*\]|\(\s*\)$/
@@ -448,14 +455,28 @@ typed.core.ruler.after('block', 'left_out', (state) => {
   state.tokens = tokens
 })
 
-// And once they are read: each line break as itself, and what a reply draws
-// decoded, an escaped mark or a character's name, as it was typed.
+// And once they are read: each line break as itself; what a reply draws
+// decoded, an escaped mark or a character's name, as it was typed; and so the
+// marks of bold, italics or a line through with no words between them, as in
+// *_* or *.*, words being a letter, a number, an emoji, code, a link or a
+// picture.
+const PAIRED = /^(?:strong|em|s)_/
+const WORDS = /[\p{L}\p{N}\p{Extended_Pictographic}]/u
 typed.core.ruler.before('text_join', 'as_typed', (state) => asTyped(state.tokens))
 function asTyped(tokens: Token[]): void {
+  const open: Array<{ token: Token; before: number }> = []
+  let words = 0
   for (const token of tokens) {
     if (token.type === 'text_special') token.content = token.markup
     token.content = token.content.replaceAll(BREAK, '\n')
     if (token.children) asTyped(token.children)
+    if (/^(?:code_inline|link_open|image)$/.test(token.type) || WORDS.test(token.content)) words += 1
+    if (!PAIRED.test(token.type)) continue
+    if (token.nesting === 1) open.push({ token, before: words })
+    else {
+      const { token: opening, before } = open.pop()!
+      if (before === words) for (const mark of [opening, token]) Object.assign(mark, { type: 'text', nesting: 0, content: mark.markup })
+    }
   }
 }
 
