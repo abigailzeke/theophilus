@@ -16,10 +16,11 @@ import BlockRows from './BlockRows.vue'
 // name on one line beside its picture, or a file's icon.
 //
 // - One that is given `reply`, the words it is heard by as a control, can be
-//   pressed: the question is then its row's one control, and covers the
-//   whole of it, over whatever covers the card, and a circle with a reply's
-//   arrow stands at the row's end. A press is said by `reply`, with the
-//   question's number. Without those words a question is there to be read.
+//   pressed: its row then has one control, whose box is the whole of it, over
+//   whatever covers the card, so that all of a question is pressed, ringed
+//   and brought into view as one; and a circle with a reply's arrow stands at
+//   the row's end. A press is said by `reply`, with the question's number.
+//   Without those words a question is there to be read.
 // - One that is quoted has that circle whole and ticked; and one that is
 //   answered is in grey, with no circle and no control. `stands`, the line
 //   that says so, takes the place of all that is under the question.
@@ -59,20 +60,20 @@ const canReply = ({ reply, state }: BlockQuestion) => Boolean(reply) && state !=
     <Item data-slot="block-question" :data-state="item.state ?? 'asked'" class="relative py-0">
       <div class="grid flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 self-stretch" :class="!short && 'py-3.5'">
         <div class="min-w-0">
-          <!-- A question that is a control has a target's height round its
-               words, and its ::after the whole row. -->
+          <!-- A question that is a control has the whole row for its box,
+               and its ::after draws the shade and the ring. It is named by
+               the question, whose words as they are drawn are then for the
+               eye alone. -->
           <h3 class="flex text-control wrap-anywhere" :class="item.state === 'answered' ? 'font-medium text-muted-foreground' : 'font-heading font-semibold'">
             <button
               v-if="canReply(item)"
               type="button"
               :aria-label="item.reply ?? undefined"
               :aria-describedby="`${id}-${item.number}`"
-              class="-my-3 min-w-0 flex-1 py-3 text-left after:absolute after:inset-y-0.5 after:-inset-x-2.5 after:z-2 after:rounded-xl after:transition-colors hover:after:bg-accent focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-ring active:after:bg-pressed motion-reduce:after:transition-none"
+              class="absolute top-0 -left-2.5 z-2 h-full w-[calc(100%+var(--spacing)*5)] after:absolute after:inset-x-0 after:inset-y-0.5 after:rounded-xl after:transition-colors hover:after:bg-accent focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-ring active:after:bg-pressed motion-reduce:after:transition-none"
               @click="emit('reply', item.number)"
-            >
-              <bdi :class="short && linesOf(item)">{{ item.question }}</bdi>
-            </button>
-            <bdi v-else :class="short && linesOf(item)">{{ item.question }}</bdi>
+            />
+            <bdi :aria-hidden="canReply(item) || undefined" :class="short && linesOf(item)">{{ item.question }}</bdi>
           </h3>
           <div :id="`${id}-${item.number}`" class="text-sm text-muted-foreground" :class="short && UNDER">
             <p v-if="item.stands" data-slot="block-stands" class="flex items-center gap-1.5" :class="[!short && 'mt-1', item.state === 'quoted' && 'font-medium text-primary-text']">

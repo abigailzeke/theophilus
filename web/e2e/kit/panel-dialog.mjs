@@ -318,6 +318,37 @@ export default async function panelDialog(kit) {
   }
   check('Tab goes from its title to the control that asks again, and last to its cross, each with the theme\'s ring, 3 to 1 or more against what is round it, and scrolls nothing for them', rings.length === 0, rings.join(' | '))
 
+  // Each question, as a key comes to it from the one before it and from the one
+  // after it, stands clear of both rows whole: its words, its circle, and the
+  // ring that goes round all of them.
+  const reached = []
+  for (const [width, height] of isPhone ? [[390, 844], [390, 800], [320, 568], [667, 375], [844, 390]] : [[1280, 800], [768, 1024], [844, 390]]) {
+    await page.setViewport({ ...mode.viewport, width, height })
+    await settle()
+    for (const name of ['asked', 'kept-asked']) {
+      await open(name)
+      const questions = await page.$$eval(`${DIALOG} ol button`, (each) => each.length)
+      const found = { forwards: 0, backwards: 0 }
+      for (const way of Object.keys(found)) {
+        if (way === 'backwards') await page.keyboard.down('Shift')
+        for (let turn = 0; turn < questions + 3 && found[way] < questions; turn += 1) {
+          await page.keyboard.press('Tab')
+          await settle()
+          const clear = await page.$eval(DIALOG, clearWhole)
+          if (clear === null) continue
+          found[way] += 1
+          if (clear.length) reached.push(`${name} at ${width} by ${height}, ${way}: ${clear.join(' | ')}`)
+        }
+        if (way === 'backwards') await page.keyboard.up('Shift')
+        if (found[way] !== questions) reached.push(`${name} at ${width} by ${height}, ${way}: ${found[way]} questions of ${questions}`)
+      }
+      await shut()
+    }
+  }
+  await page.setViewport(mode.viewport)
+  await settle()
+  check('a question that a key comes to, from the one before it or the one after, stands whole between the rows at the head and at the foot, with what is suggested, its file, its circle and its ring, in a window of each size', reached.length === 0, reached.join(' | '))
+
   // What passes under the control at its head, and under its cross at a
   // phone's foot: the control stays, the title, the reason and the age pass
   // with the blocks, and what is drawn over them gives way at the end of its
@@ -629,6 +660,23 @@ function standsLook(dialog, { edge, isPhone }) {
   if (isPhone) near('its cross from its foot', box.bottom - cross.bottom, 14)
   else near('its cross from its head', cross.top - box.top, 14)
   return problems
+}
+
+// Runs in the page, on a dialog: what of the question in focus is not in the
+// open, by the parts of its row and by the box that its ring is drawn round;
+// or null where the focus is on no question.
+function clearWhole(dialog) {
+  const row = document.activeElement.closest('li')
+  if (!row) return null
+  const [head, foot] = ['head', 'foot'].map((where) => dialog.querySelector(`[data-testid=panel-${where}-fade]`))
+  const box = dialog.getBoundingClientRect()
+  const from = window.e2e.unseen(head) ? box.top : head.getBoundingClientRect().bottom
+  const to = window.e2e.unseen(foot) ? box.bottom : foot.getBoundingClientRect().top
+  const ring = getComputedStyle(document.activeElement, '::after')
+  const { top } = row.getBoundingClientRect()
+  const parts = { 'its ring': { top: top + parseFloat(ring.top), bottom: top + parseFloat(ring.top) + parseFloat(ring.height) } }
+  for (const part of row.querySelectorAll('h3 bdi, p, [data-slot=block-reply], [data-slot=picture]')) parts[`"${part.textContent.trim().slice(0, 24) || part.dataset.slot}"`] = part.getBoundingClientRect()
+  return Object.entries(parts).filter(([, part]) => part.top < from - 0.5 || part.bottom > to + 0.5).map(([what, part]) => `${what} from ${Math.round(part.top)} to ${Math.round(part.bottom)}, between ${Math.round(from)} and ${Math.round(to)}`)
 }
 
 // Runs in the page, on a dialog: the fade at its head, by how far under its
