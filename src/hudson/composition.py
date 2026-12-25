@@ -70,6 +70,7 @@ from hudson.outbound.sqlite import (
     SqliteStore,
     begin,
     begun,
+    cleared,
     copied,
     give_up,
     proved,
@@ -78,6 +79,7 @@ from hudson.outbound.sqlite import (
 from hudson.passing import clear, passing, settle
 from hudson.ports.store import FAILED as NONE_OF_THE_OTHERS
 from hudson.ports.store import (
+    DISK_FULL,
     FILE_MISSING,
     IN_USE,
     KEY_MISSING,
@@ -254,6 +256,7 @@ def restore(folder: Folder, copy: str) -> None:
                     taken.flush()
                     os.fsync(taken.fileno())
                 proved(new, key)
+                _clear_what_goes_aside(folder.store, key)
                 aside = folder.store.with_name(
                     f"{CODE}.replaced-{_stamp()}.db")
                 if put_in_place(new, folder.store, aside):
@@ -261,6 +264,19 @@ def restore(folder: Folder, copy: str) -> None:
         finally:
             os.close(lock)
     _say("The copy is in the store's place. Start the service again.")
+
+
+def _clear_what_goes_aside(store: Path, key: str) -> None:
+    """Clear what is kept of the writes of a store that is about to be set
+    aside, which nothing would clear there. One that cannot be used for what
+    it is itself, as where it is damaged, goes as it lies. Raises
+    StoreUnavailable where it is only another process or a full disk that
+    stands in the way, which the user can end first."""
+    try:
+        cleared(store, key)
+    except StoreUnavailable as error:
+        if error.reason in (IN_USE, DISK_FULL):
+            raise
 
 
 def _settings(environ: Mapping[str, str]) -> _Settings:

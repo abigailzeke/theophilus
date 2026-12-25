@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from hudson import passing
+from hudson import composition, passing
 from hudson.outbound.sqlite import (
     SqliteStore,
     copied,
@@ -21,8 +21,10 @@ from hudson.outbound.sqlite import (
 )
 from hudson.ports.store import (
     DISK_FULL,
+    IN_USE,
     KEY_OR_FILE,
     NEWER_VERSION,
+    REASONS,
     StoreUnavailable,
 )
 from support import EDIT, READ, STORE_KEY, Clock, as_it_lies, drawn, until
@@ -161,6 +163,24 @@ def test_what_is_kept_of_a_write_is_in_no_copy(service, copies, tmp_path):
     agent = service.start().agent
     assert agent.call(EDIT, {"add": "314159"}, call="toolu_1") == {
         "revision": 2, "room": 19_987}
+
+
+def test_what_is_kept_of_a_write_is_in_no_store_that_is_set_aside(service,
+                                                                  copies):
+    """Though its call was still known when the store was, and whatever else
+    the store holds is there."""
+    agent = service.start().agent
+    copy, _ = backed_up(service, copies)
+    agent.call(EDIT, {"add": "314159"}, call="toolu_1")
+    with closing(driver.connect(service.store, service.store_key)) as store:
+        [[asked]] = store.execute("SELECT asked FROM answers").fetchall()
+    service.end()
+    assert service.run("restore", copy).returncode == 0
+    [aside] = service.folder.glob("hudson.replaced-*")
+    lies = as_it_lies(aside, service.store_key)
+    assert asked not in lies and b"toolu_1" not in lies
+    assert b"314159" in lies
+    proved(aside, service.store_key)
 
 
 def test_a_copy_is_in_no_place_of_another_file(store, path, tmp_path):
@@ -465,9 +485,11 @@ def test_a_newer_copy_and_another_programs_file_are_refused(store, path):
             connection.execute("PRAGMA user_version = 1")
 
 
-def test_the_file_and_its_journal_are_set_aside_together(kept, copies):
+@pytest.mark.parametrize("opens", [True, False])
+def test_the_file_and_its_journal_are_set_aside_together(kept, copies, opens):
     """As a kill in the middle of a write leaves the two: the journal is that
-    file's, and would be played into the copy."""
+    file's, and would be played into the copy. A file that opens has had it
+    played by then, and one that does not goes with it, just as they are."""
     copy, _ = backed_up(kept, copies)
     script = """if True:
         import os, sys
@@ -489,17 +511,70 @@ def test_the_file_and_its_journal_are_set_aside_together(kept, copies):
     pair = kept.store.read_bytes(), journal.read_bytes()
     assert any(pair[1])
 
+    if not opens:
+        kept.store.chmod(0)
     assert kept.run("restore", copy).returncode == 0
     assert not journal.exists()
     [aside] = kept.folder.glob("hudson.replaced-*.db")
     beside = aside.with_name(f"{aside.name}-journal")
-    assert (aside.read_bytes(), beside.read_bytes()) == pair
+    if opens:
+        assert not beside.exists()
+    else:
+        aside.chmod(0o600)
+        assert (aside.read_bytes(), beside.read_bytes()) == pair
     assert page(kept) == "the page as it was"
     # The two still belong together: what the kill cut off is taken back.
     with closing(SqliteStore(aside, lambda: kept.store_key,
                              Clock())) as store:
         with store.part("scratch-pad").reading() as reading:
             assert reading.record(1).held["text"] == "the page as it was"
+
+
+@pytest.mark.parametrize("wrong", [
+    lambda held: held[:-4096], lambda _: b"", lambda _: os.urandom(9_000)])
+def test_a_file_that_is_damaged_is_set_aside_as_it_lies(kept, copies, wrong):
+    copy, _ = backed_up(kept, copies)
+    lies = wrong(kept.store.read_bytes())
+    kept.store.write_bytes(lies)
+    assert kept.run("restore", copy).returncode == 0
+    [aside] = kept.folder.glob("hudson.replaced-*")
+    assert aside.read_bytes() == lies
+    assert page(kept) == "the page as it was"
+
+
+def test_a_file_that_another_process_holds_is_not_set_aside(kept, copies):
+    """What is kept of its writes cannot be cleared meanwhile."""
+    copy, _ = backed_up(kept, copies)
+    before = lies(kept.folder)
+    with closing(driver.connect(kept.store, kept.store_key)) as held:
+        held.execute("BEGIN IMMEDIATE")
+        done = kept.run("restore", copy)
+    assert done.returncode == 1
+    assert done.stderr.decode() == (
+        "Nothing was done, since a file of Hudson's store cannot be used: "
+        "another process holds its file. Try again once that has let go of "
+        "it.\n")
+    assert lies(kept.folder) == before
+    assert kept.run("restore", copy).returncode == 0
+
+
+@pytest.mark.parametrize("reason", REASONS)
+def test_a_store_that_cannot_be_cleared_is_set_aside_but_where_it_soon_can(
+        kept, copies, monkeypatch, capfd, reason):
+    """Once a disk has room, or another process has let go."""
+    def refused(*_):
+        raise StoreUnavailable(reason)
+    copy, _ = backed_up(kept, copies)
+    before = lies(kept.folder)
+    monkeypatch.setattr(composition, "cleared", refused)
+    done = composition.main(("restore", str(copy)), kept.environ)
+    if reason in (DISK_FULL, IN_USE):
+        assert done == 1 and lies(kept.folder) == before
+        assert f"Nothing was done, since a file of Hudson's store cannot be " \
+               f"used: {REASONS[reason]}.\n" == capfd.readouterr().err
+    else:
+        assert done == 0
+        assert len(list(kept.folder.glob("hudson.replaced-*"))) == 1
 
 
 def test_a_restore_that_was_cut_off_can_be_made_again(tmp_path):

@@ -17,7 +17,8 @@ key or a file that was put right. To open it waits for no other process: a
 file that one holds is told as held to each call that comes, and not only to
 the first, with the others waiting for that one.
 
-copied, proved and put_in_place are what a backup and a restore are made of."""
+copied, cleared, proved and put_in_place are what a backup and a restore are
+made of."""
 
 import errno
 import hashlib
@@ -253,8 +254,8 @@ def copied(path: Path, key: str, to: Path) -> None:
                 # file by any other means lets go of the locks that this
                 # process holds on it.
                 connection.execute("VACUUM INTO ?", (str(to),))
-            with translated(to), closing(connect(to, key)) as connection:
-                connection.execute("DELETE FROM answers")
+            cleared(to, key)
+            with translated(to):
                 os.fsync(descriptor)
         finally:
             os.close(descriptor)
@@ -263,6 +264,16 @@ def copied(path: Path, key: str, to: Path) -> None:
     except BaseException:
         to.unlink(missing_ok=True)
         raise
+
+
+def cleared(path: Path, key: str) -> None:
+    """Clear every answer from the store at path, however long it would still
+    count, where nothing would clear it once that time is over. A write that
+    was cut off there is taken back first, as at any opening, and a store that
+    has no answer is left as it lies. Raises StoreUnavailable."""
+    with translated(path), closing(connect(path, key)) as connection:
+        schema.look(connection)
+        _clear(connection, datetime.max.replace(tzinfo=UTC))
 
 
 def proved(path: Path, key: str) -> None:
