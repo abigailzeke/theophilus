@@ -1,10 +1,10 @@
 """The workflow that runs the whole of the tests on GitHub: that a set that
 fails, or is cut off, fails its job, with its own count and its exit code
 kept and what failed said first; that a commit that is green already is not
-run again; that a push to main starts it, with no job turned off and no
-failure let pass; and that no test, no Python and no drive is left out of
-it. Its scripts are run here as a job runs them, on commands made up for the
-test."""
+run again; that a push to main starts it, with no job and no step turned off
+and no failure let pass; and that no test, no Python and no drive is left out
+of it. Its scripts are run here as a job runs them, on commands made up for
+the test."""
 
 import json
 import os
@@ -19,6 +19,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 GITHUB = REPO / ".github"
 WORKFLOW = (GITHUB / "workflows" / "whole.yml").read_text()
+SCRIPTS = json.loads((REPO / "web" / "package.json").read_text())["scripts"]
 
 
 @pytest.fixture
@@ -218,9 +219,18 @@ def holding(pattern, files):
 def test_every_python_test_is_found_by_a_set_that_is_run():
     python = job_of("python")
     sets = re.search(r"^ +sets: \[(.+)\]$", python, re.MULTILINE)[1]
-    command = re.search(r"^ +for set in \$\{\{ matrix\.sets \}\}; do\n"
-                        r' +\.github/set\.sh "\$set" python (.+)\n +done$',
-                        python, re.MULTILINE)[1]
+    # A step that runs tests is held whole, here and below, so that a line of
+    # it that is turned off is seen.
+    assert """
+      - name: The sets
+        run: |
+          for set in ${{ matrix.sets }}; do
+            .github/set.sh "$set" python -m pytest -p no:cacheprovider -q -ra "tests/$set"
+          done
+      - &verdict
+""" in python
+    command = re.search(r'set\.sh "\$set" python (.+)$', python,
+                        re.MULTILINE)[1]
     found = set()
     for name in re.split(r",? ", sets):
         # The job's own command, told to say what it would run and run none.
@@ -258,10 +268,18 @@ def test_the_newest_python_is_always_run_and_the_oldest_where_it_is_free():
 
 
 def test_the_type_check_the_unit_tests_and_the_build_are_run():
-    web = job_of("web")
-    for step in ("typecheck npm run typecheck", "unit npm test",
-                 "build npm run build"):
-        assert f"set.sh {step}\n" in web
+    assert """
+      - name: The sets
+        working-directory: web
+        run: |
+          ../.github/set.sh typecheck npm run typecheck
+          ../.github/set.sh unit npm test
+          ../.github/set.sh build npm run build
+      - *verdict
+""" in job_of("web")
+    # The types of the App, and those of the kit.
+    assert SCRIPTS["typecheck"] == \
+        "vue-tsc --noEmit && vue-tsc --noEmit -p kit/tsconfig.json"
 
 
 def test_every_part_of_the_drives_is_run():
@@ -269,8 +287,16 @@ def test_every_part_of_the_drives_is_run():
     parts = re.search(r"^ +part: \[(.+)\]$", drives, re.MULTILINE)[1]
     numbers = [int(part) for part in parts.split(", ")]
     assert numbers == list(range(1, len(numbers) + 1))
-    assert "node e2e/part.mjs ${{ matrix.part }} ${{ strategy.job-total }}" \
-        in drives
+    assert r"""
+      - name: The drives
+        working-directory: web
+        run: |
+          steps=$(node e2e/part.mjs ${{ matrix.part }} ${{ strategy.job-total }})
+          while IFS=$'\t' read -r name command; do
+            ../.github/set.sh "$name" npx --no-install -c "$command"
+          done <<< "$steps"
+      - *verdict
+""" in drives
 
 
 # The files of web/e2e that are run by themselves and are no drive: the
@@ -280,11 +306,10 @@ NO_DRIVE = {"look.mjs", "part.mjs"}
 
 def test_every_file_of_the_drives_is_in_the_chain_or_is_part_of_one():
     web = REPO / "web"
-    chain = json.loads((web / "package.json").read_text())["scripts"]["e2e"]
     drives = web / "e2e"
     files = set(drives.rglob("*.mjs"))
     run = {drives / name
-           for name in re.findall(r"node e2e/([\w/-]+\.mjs)", chain)}
+           for name in re.findall(r"node e2e/([\w/-]+\.mjs)", SCRIPTS["e2e"])}
     imported = {(path.parent / name).resolve() for path in files
                 for name in re.findall(
                     r"""['"](\.{1,2}/[\w/-]+\.mjs)['"]""", path.read_text())}
