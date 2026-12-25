@@ -244,7 +244,7 @@ def test_every_python_test_is_found_by_a_set_that_is_run():
             ["bash", "-c", f'"{sys.executable}" {command}'], cwd=REPO,
             capture_output=True, text=True, env={
                 **os.environ, "set": name,
-                "PYTEST_ADDOPTS": "--collect-only --rootdir=."})
+                "PYTEST_ADDOPTS": "--collect-only --rootdir=. --color=no"})
         assert done.returncode == 0, done.stdout + done.stderr
         # Where it is told to leave some of them out it says "5/7 tests".
         assert re.search(r"^\d+ tests? collected", done.stdout, re.MULTILINE)
