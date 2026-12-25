@@ -7,7 +7,7 @@ name: Whole
 
 on:
   push:
-    branches: [main, '**-main', ci-github]
+    branches: [main, '**-main']
   workflow_dispatch:
 
 # A newer push to a branch stops the older run of that branch.
@@ -61,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ${{ fromJSON((!github.event.repository.private || github.event_name == 'workflow_dispatch' || github.ref_name == 'ci-github') && '["3.11", "3.14"]' || '["3.14"]') }}
+        python: ${{ fromJSON((!github.event.repository.private || github.event_name == 'workflow_dispatch') && '["3.11", "3.14"]' || '["3.14"]') }}
         sets: [theophilus palace, mindpalace evals deploy]
     env:
       JOB: Python ${{ matrix.python }}, ${{ matrix.sets }}
@@ -166,20 +166,5 @@ jobs:
           while IFS=$'\t' read -r name command; do
             ../.github/set.sh "$name" npx --no-install -c "$command"
           done <<< "$steps"
-      - *verdict
-      - *keep
-
-  cut:
-    name: A set cut off, a trial
-    needs: green
-    runs-on: ubuntu-26.04
-    timeout-minutes: 1
-    env:
-      JOB: A set cut off, a trial
-    steps:
-      - *checkout
-      - run: |
-          .github/set.sh whole echo '3 passed in 0.1s'
-          .github/set.sh cut-off bash -c 'echo a first line; sleep 300'
       - *verdict
       - *keep
