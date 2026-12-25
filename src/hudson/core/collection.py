@@ -13,8 +13,10 @@ the days before it that are still open.
 
 The order of a reading. Each item has its place in it, a tuple of whole
 numbers, and the lowest comes first. A cursor is the place of the last item
-that a page gave, with a mark of the reading that it is of, so that what stays
-as it is comes once over all the pages, whatever else changes between them."""
+that a page gave, so that what stays as it is comes once over all the pages,
+whatever else changes between them. It begins with a mark of that place and of
+the reading, by which it is told from another reading's, and from one that was
+cut or changed."""
 
 import heapq
 import json
@@ -25,7 +27,14 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from hudson.core.definitions import Definition
-from hudson.core.fields import FIELDS, LINE, PROSE, day_of, moment_of
+from hudson.core.fields import (
+    FIELDS,
+    LINE,
+    PROSE,
+    day_of,
+    is_date,
+    moment_of,
+)
 from hudson.core.once import Came, Once
 from hudson.core.passages import edited_at
 from hudson.core.tool import NOTHING_CHANGED, Refused
@@ -235,11 +244,10 @@ class Collection:
         if self.definition.day is None:
             raise Refused(f"The items of the collection {self.definition.id} "
                           f"have no day. Read it without one.")
-        try:
-            return date.fromisoformat(given)
-        except ValueError:
+        if not is_date(given):
             raise Refused("day takes a date alone, as 2026-12-31. Give one "
-                          "that there is.") from None
+                          "that there is.")
+        return day_of(given)
 
     def _look_at_day(self, fields: Mapping[str, str]) -> None:
         """See that an item's second time goes with its first. Raises
@@ -302,27 +310,23 @@ def _count(moment: datetime) -> int:
 
 
 def _cursor(asked: Mapping[str, Any], place: _Place) -> str:
-    return ".".join(map(str, (_mark(asked), *place)))
+    mark = zlib.crc32(json.dumps([{**asked, "cursor": None}, place],
+                                 sort_keys=True).encode("ascii"))
+    return ".".join(map(str, (mark, *place)))
 
 
 def _after(asked: Mapping[str, Any]) -> _Place:
     """The place that a reading's cursor is. Raises Refused."""
     try:
-        mark, *place = map(int, asked["cursor"].split("."))
+        place = tuple(map(int, asked["cursor"].split(".")[1:]))
     except ValueError:
-        mark, place = None, []
-    if mark != _mark(asked):
+        place = ()
+    if asked["cursor"] != _cursor(asked, place):
         raise Refused("cursor is none that this reading gave. Give the "
                       "`next` of the page before, just as it was given, and "
                       "all else as it was, or leave cursor out to begin "
                       "again.")
-    return tuple(place)
-
-
-def _mark(asked: Mapping[str, Any]) -> int:
-    """What tells a reading's cursors from another's."""
-    return zlib.crc32(json.dumps({**asked, "cursor": None}, sort_keys=True
-                                 ).encode("ascii"))
+    return place
 
 
 def _edited_fields(asked: Mapping[str, Any]) -> Sequence[str]:

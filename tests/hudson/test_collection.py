@@ -12,7 +12,7 @@ from hudson.core.collection import Collection
 from hudson.core.definitions import definition_of
 from hudson.core.once import Once
 from hudson.core.tool import NOTHING_CHANGED, Refused
-from support import drawn, made_up, seeds
+from support import drawn, drawn_line, made_up, seeds
 
 MARK = "xanthippe"
 
@@ -272,8 +272,8 @@ def a_field(chance, made, name):
         return chance.choice(["2026-12-26", "2026-12-26T09:00+08:00",
                               "2024-02-29T23:59:59.5-03:30"])
     lines = name in (made.prose, made.more)
-    while not (text := drawn(chance.random(), chance.randint(1, 60))
-               .replace("\n", "\n" if lines else " ")).strip():
+    while not (text := (drawn if lines else drawn_line)(
+            chance.random(), chance.randint(1, 60))).strip():
         pass
     return text
 
@@ -435,7 +435,9 @@ def test_a_days_page_has_its_order(one, made):
 
 
 def test_a_day_is_asked_of_a_collection_that_has_one(one, made, store):
-    for wrong in "today", "2026-02-29", "2026-12-26T09:00Z", "":
+    for wrong in ("today", "2026-02-29", "2026-12-26T09:00Z", "",
+                  # Another form of a date, and one with more round it.
+                  "20261226", "2026-W52-6", "2026-W52", "2026-12-26\n"):
         with pytest.raises(Refused, match="day takes a date alone"):
             one.page({"day": wrong})
     other = made_up(day=False)
@@ -539,6 +541,22 @@ def test_a_cursor_that_is_none_of_the_readings_is_refused(one, made):
             "page before, just as it was given, and all else as it was, or "
             "leave cursor out to begin again.")
         assert MARK not in str(told.value)
+
+
+def test_a_cursor_that_was_cut_or_changed_is_refused(one, made):
+    """Wherever it was, and though it would be read as the same place."""
+    for n in range(60):
+        number(one, made, **{made.start: "2026-12-26T09:00Z"})
+    for asked in {}, {"day": "2026-12-26"}:
+        given = one.page(asked)["next"]
+        assert len(one.page({**asked, "cursor": given})["items"]) == 10
+        for wrong in (*(given[:end] for end in range(len(given))),
+                      *(given[:at] + ("8" if sign == "7" else "7")
+                        + given[at + 1:] for at, sign in enumerate(given)),
+                      f"{given}0", f"{given}.0", f"{given} ", f"+{given}",
+                      f"0{given}", given.replace(".", ".0", 1)):
+            with pytest.raises(Refused, match="none that this reading gave"):
+                one.page({**asked, "cursor": wrong})
 
 
 def test_items_are_chosen_by_their_status_and_their_words(one, made):

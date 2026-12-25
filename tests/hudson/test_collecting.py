@@ -9,7 +9,7 @@ from hudson.core.collecting import Collections
 from hudson.core.collection import Collection
 from hudson.core.definitions import definition_of, shipped
 from hudson.core.once import Once
-from hudson.core.tool import Refused
+from hudson.core.tool import HIGHEST, Refused
 from support import Agent, a_word, made_up
 
 READ_ALL = "read_collection"
@@ -189,6 +189,15 @@ def test_the_rest_of_a_reading_is_read_by_its_cursor(agent, two, store):
     (READ_ALL, {"collection": None, "number": 1, "cursor": MARK},
      "number stands with collection alone"),
     (READ_ALL, {"collection": None, "number": 0}, "number does not fit"),
+    *((operation, {"collection": None, "number": number}, told)
+      for operation in (READ_ALL, SAVE, REMOVE) for number, told in [
+          (1.0, 'number does not fit the operation\'s schema, by its rule '
+                'type: "integer"'),
+          (HIGHEST + 1, f"number does not fit the operation's schema, by its "
+                        f"rule maximum: {HIGHEST}"),
+          (HIGHEST, "has no item under that number")]),
+    *((READ_ALL, {"collection": None, "day": day}, "day takes a date alone")
+      for day in ("20261226", "2026-W52-6")),
     (READ_ALL, {"collection": None, "words": " "}, "words does not fit"),
     (READ_ALL, {"collection": None, MARK: 1}, "What was given does not fit"),
     (SAVE, {}, "What was given does not fit"),

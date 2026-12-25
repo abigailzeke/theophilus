@@ -52,7 +52,7 @@ class _Text:
 
     def held(self, given: Any, where: str) -> str:
         if not isinstance(given, str) or not given.strip() or \
-                not self.lines and "\n" in given:
+                not self.lines and given.splitlines() != [given]:
             raise _refused(self, where)
         seen(given, self.most, where)
         return given
@@ -74,6 +74,11 @@ FIELDS: Mapping[str, Type] = {
     TIME: _Time("a date alone, as 2026-12-31, or a date and a time of day "
                 "with its offset, as 2026-12-31T18:30+08:00"),
 }
+
+
+def is_date(given: str) -> bool:
+    """Whether a text is a date alone, as a time takes one."""
+    return _is_time(given) and moment_of(given) is None
 
 
 def day_of(kept: str) -> date:

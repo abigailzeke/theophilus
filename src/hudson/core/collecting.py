@@ -7,13 +7,13 @@ from typing import Any
 
 from hudson.core.collection import MOST, PAGE, Collection
 from hudson.core.once import ALREADY
-from hudson.core.tool import Operation, Refused
+from hudson.core.tool import HIGHEST, Operation, Refused
 
 _READ = "read_collection"
 _SAVE = "save_to_collection"
 _REMOVE = "remove_from_collection"
 
-_NUMBER = {"type": "integer", "minimum": 1}
+_NUMBER = {"type": "integer", "minimum": 1, "maximum": HIGHEST}
 _REVISION = {"type": "integer", "minimum": 1,
              "description": "How often the item was saved."}
 _FIELDS = {"type": "object", "additionalProperties": {"type": "string"},

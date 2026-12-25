@@ -27,6 +27,7 @@ from hudson.ports.store import (
     DISK_FULL,
     FAILED,
     FILE_MISSING,
+    HIGHEST,
     IN_USE,
     KEY_MISSING,
     KEY_OR_FILE,
@@ -124,6 +125,12 @@ def test_records_are_added_under_the_numbers_after_the_last(store, clock):
     assert (changed.revision, changed.made) == (2, added[1].made)
     # By their numbers, whichever was changed last.
     assert records(store) == [added[0], changed, added[2]]
+
+
+def test_the_highest_number_that_is_told_is_the_highest_there_can_be(store):
+    assert put(store, {"n": 1}, HIGHEST) == record(store, HIGHEST)
+    with pytest.raises(OverflowError):
+        record(store, HIGHEST + 1)
 
 
 def test_a_part_adds_removes_and_gives_its_own_records_alone(store):

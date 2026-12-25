@@ -14,6 +14,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
+# The highest number that a record may have.
+HIGHEST = 2 ** 63 - 1
+
 OPENING = "opening"
 KEY_MISSING = "key_missing"
 KEY_REFUSED = "key_refused"

@@ -295,6 +295,11 @@ def drawn(seed, length):
     return "".join(chance.choices(_SIGNS, k=length))
 
 
+def drawn_line(seed, length):
+    """The same on one line, which may so be a little shorter."""
+    return " ".join(drawn(seed, length).splitlines())
+
+
 def seeds(count):
     """Seeds that no run has twice, each named by the test it fails."""
     return [int.from_bytes(os.urandom(4)) for _ in range(count)]

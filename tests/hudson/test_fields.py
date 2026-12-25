@@ -71,22 +71,23 @@ def test_what_is_no_text_or_an_empty_one_is_refused_by_what_it_takes(
 @pytest.mark.parametrize("type_, most", [(LINE, 200), (PROSE, 8_000)])
 def test_a_text_is_kept_as_it_is_written_up_to_its_limit(type_, most):
     held = FIELDS[type_].held
-    for given in ("  a # b \t<b>&amp;</b> \u2028", "é" * most,
+    for given in ("  a # b \t<b>&amp;</b> \ufeff", "é" * most,
                   "e\u0301", "\U0001f469\u200d\U0001f9b0"):
         assert held(given, WHERE) == given
     assert f"{most:,} characters" in FIELDS[type_].says
     assert "is 1 more than it holds" in refused(held, "é" * (most + 1), WHERE)
-    for sign in "\a", "\r", "\ud83e":
+    for sign in "\a", "\ud83e":
         assert "Line 1 of the field xanthippe" in refused(
             held, f"x{sign}", WHERE)
 
 
 def test_a_line_is_one_line_and_prose_is_as_many_as_it_has():
-    assert "takes one line of text" in refused(FIELDS[LINE].held, "a\nb",
-                                               WHERE)
-    assert "takes one line of text" in refused(FIELDS[LINE].held, "a\n",
-                                               WHERE)
-    assert FIELDS[PROSE].held("a\n\nb\n", WHERE) == "a\n\nb\n"
+    for end in "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029":
+        for given in f"a{end}b", f"a{end}", f"{end}a", f"a{end}{end}b":
+            assert "takes one line of text" in refused(FIELDS[LINE].held,
+                                                       given, WHERE)
+    for given in "a\n\nb\n", "a\u2028b\u2029":
+        assert FIELDS[PROSE].held(given, WHERE) == given
 
 
 # A time.

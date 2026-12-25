@@ -17,6 +17,7 @@ from support import (
     a_word,
     as_it_lies,
     drawn,
+    drawn_line,
     made_up,
     message,
     seeds,
@@ -68,7 +69,7 @@ def test_two_more_collections_are_two_more_files(its_service, ships, how,
         assert f"- {made.id}: {there['holds']}" in \
             agent.operations()[SAVE].description
         word = a_word()
-        fields = {made.name: f"{word} {drawn(seed, 40)}".replace("\n", " "),
+        fields = {made.name: f"{word} {drawn_line(seed, 40)}",
                   made.prose: f"{MARK} {drawn(seed + 1, 3_000)}",
                   made.start: f"{THE_DAY}T09:30+08:00"}
         assert agent.call(SAVE, {**of, "fields": fields})["number"] == 1
