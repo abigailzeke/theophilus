@@ -9,6 +9,7 @@ import pytest
 
 from fakes import FakeLog
 from test_api_server import World
+from theophilus.ports.provider import Reply
 from theophilus.recording import HIDDEN, Recorder, masked
 
 SECRET = "hunter2"
@@ -136,12 +137,12 @@ def test_a_tool_server_call_that_outlives_its_turn_stays_its_own():
     def first(text, conversation_id):
         searching.start()
         assert slow.started.wait(5)
-        return "replied"
+        return Reply("replied")
 
     def second(text, conversation_id):
         slow.go.set()
         searching.join(5)
-        return "replied"
+        return Reply("replied")
 
     chat = recorder.chat(lambda text, conversation_id: first(
         text, conversation_id) if conversation_id == "m-1"
@@ -169,7 +170,7 @@ def test_a_settings_change_from_the_app_is_under_no_message():
     def chat(text, conversation_id):
         removing.start()
         removing.join(5)
-        return "replied"
+        return Reply("replied")
 
     recorder.chat(chat)("Book the train.", "m-1")
     [removed] = log.named("user_settings", "user_settings.remove_grant")

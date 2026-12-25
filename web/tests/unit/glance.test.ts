@@ -63,9 +63,10 @@ describe('what leads a panel at a glance', () => {
   })
 
   it('is a meter’s share, a status with its second line, the first pair’s value over its name, or a line', () => {
-    expect(glance({ blocks: [{ kind: 'meter', label: 'Week', share: 0.244, resets_at: at(18, 9) }] }).lead).toEqual({ kind: 'share', label: 'Week', value: 24, filled: 24, says: '24%', note: 'Resets', time: { day: 'Sunday', hour: '09:00' } })
+    expect(glance({ blocks: [{ kind: 'meter', label: 'Week', share: 0.244, resets_at: at(18, 9) }] }).lead).toEqual({ kind: 'share', label: 'Week', value: 24, filled: 24, says: '24%', note: 'Resets', time: 'Sunday at 09:00' })
     expect(glance({ blocks: [{ kind: 'meter', label: 'Context', share: 0.001 }] }).lead).toEqual({ kind: 'share', label: 'Context', value: 0, filled: 1, says: '<1%', note: null, time: null })
-    expect(glance({ blocks: [status({ note: 'Next update', time: at(16, 4) }), { kind: 'pairs', pairs: [{ name: 'Last update', time: at(15, 4) }] }] }).lead).toEqual({ kind: 'status', tone: 'good', text: 'Updated', note: 'Next update', time: { day: 'Tomorrow', hour: '04:00' } })
+    expect(glance({ blocks: [status({ note: 'Next update', time: at(16, 4) }), { kind: 'pairs', pairs: [{ name: 'Last update', time: at(15, 4) }] }] }).lead).toEqual({ kind: 'status', tone: 'good', text: 'Updated', note: 'Next update', time: 'tomorrow at 04:00' })
+    expect(glance({ blocks: [status({ time: at(16, 4) })] }).lead).toMatchObject({ note: null, time: 'Tomorrow at 04:00' })
     expect(glance({ blocks: [{ kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Servers', value: '2' }] }] }).lead).toEqual({ kind: 'pair', name: 'Tools', value: '7' })
     expect(glance({ blocks: [{ kind: 'pairs', pairs: [{ name: 'Last update', time: '2027-04-14' }] }] }).lead).toEqual({ kind: 'pair', name: 'Last update', value: { day: 'Yesterday', hour: null } })
     expect(glance({ blocks: [text('No files yet.')] }).lead).toEqual({ kind: 'line', text: 'No files yet.' })
@@ -174,6 +175,13 @@ describe('what a glance has of a panel’s rows, of what waits in it and of its 
     const rows = (given: Given) => glance({ rows: 3, ...given }).rows
     expect([rows({ blocks: [LIST] }), rows({ blocks: [{ kind: 'questions', items: [{ number: 1, question: ASKED[0] }] }] }), rows({ tool: 'account:calendar', state: 'connected', blocks: [LIST] }), rows({ blocks: [LIST], rows: 2 }), rows({ blocks: [LIST], rows: 9 })]).toEqual([3, 1, 3, 2, 3])
     expect([rows({ blocks: [LIST], rows: null }), rows({ blocks: [status(), LIST] }), rows({ blocks: [text('No files yet.')] }), rows({}), rows({ tool: 'account:calendar', state: 'needs sign-in', blocks: [LIST] })]).toEqual([null, null, null, null, null])
+  })
+
+  it('is as many rows as are asked for while the panel is read for the first time, and none where that failed, or where how its tool stands is news already', () => {
+    const rows = (given: Given) => glance({ rows: 3, at: null, ...given }).rows
+    const tool = (state: string) => ({ tool: 'account:calendar', state })
+    expect([rows({}), rows(tool('connected')), rows({ rows: 1 })]).toEqual([3, 3, 1])
+    expect([rows({ rows: null }), rows({ failure: 'failed' }), rows({ failure: 'unreachable', unanswered: true }), rows(tool('needs sign-in')), rows(tool('pending')), rows({ ...tool('failed'), failure: 'failed' })]).toEqual([null, null, null, null, null, null])
   })
 
   it('is the number its source gives, heard first, whatever the panel holds, and never a count of what it holds', () => {

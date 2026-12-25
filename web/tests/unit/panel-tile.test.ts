@@ -5,7 +5,7 @@
 // one says; one with no more to say than that it is there; a panel being
 // read for the first time, one that could not be read again and one that
 // could not be loaded; and that the failure's mark is on those two alone.
-// That any tool at all is drawn is held by panel-unheard.test.ts, and how a tile looks in a browser, by e2e/kit.mjs.
+// That any tool at all is drawn is held by panel-unheard.ts, and how a tile looks in a browser, by e2e/kit.mjs.
 
 import { h, nextTick, reactive, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -113,6 +113,18 @@ describe('how high a tile stands', () => {
       const { part } = await tile(HELD[held], size)
       const { style, dataset } = part('panel-tile')!
       expect([style.getPropertyValue('--rows'), dataset.brief === '', part('tile-rows')?.querySelectorAll('li').length ?? null]).toEqual([String(height), height === 1, size === 'wide' && height > 2 ? height - 1 : null])
+    }
+  })
+
+  it('is, while a wide one is read for the first time, what it is once the rows that its panel asks for are there, and it draws none of them yet', async () => {
+    const items = Array.from({ length: 4 }, (_, at) => ({ title: `Item ${at}` }))
+    for (const from of [{}, { tool: 'a', state: 'connected' }]) {
+      const seen = []
+      for (const read of [{ at: null }, list('title', ...items)]) {
+        const { part } = await tile({ rows: 3, ...from, ...read }, 'wide')
+        seen.push([part('panel-tile')!.style.getPropertyValue('--rows'), part('tile-loading') !== null, part('tile-rows') !== null])
+      }
+      expect(seen).toEqual([['4', true, false], ['4', false, true]])
     }
   })
 
@@ -260,6 +272,13 @@ describe('a tile whose panel is being read', () => {
     expect((await tile({ at: null, tool: 'a', state: 'connected' })).part('tile-loading')).not.toBeNull()
     expect((await tile({ at: null, failure: 'memory_unavailable' })).lead()).toEqual(['Could not load.', 'The memory is unavailable.'])
     expect((await tile({})).part('tile-status')!.textContent).toBe('')
+  })
+
+  it('for the first time is heard to say why where that fails', async () => {
+    const { part, becomes } = await tile({ title: 'Mine', at: null })
+    expect(part('tile-status')!.textContent).toBe(`${isolated('Mine')} is loading`)
+    await becomes({ title: 'Mine', at: null, failure: 'memory_unavailable' })
+    expect(part('tile-status')!.textContent).toBe('The memory is unavailable.')
   })
 })
 
@@ -539,7 +558,7 @@ describe('a tile’s failure', () => {
 
   // The room draws each of its parts whole or not at all, the first of them
   // kept longest (ui/room), so that one written last and with no end of its
-  // own is the first to go, and is never cut: e2e/kit/panel-wall.mjs sees it.
+  // own is the first to go, and is never cut: e2e/kit/dashboard-page.mjs sees it.
   it('has its cause as the last part of the room that what leads stands in, by itself, and with nothing in it that would end it sooner', async () => {
     for (const size of PANEL_SIZES) {
       for (const given of [{ failure: 'memory_unavailable', at: null }, { failure: 'memory_unavailable', at: READ }, { tool: 'a', state: 'not seen', failure: 'unreachable', unanswered: true, at: null }]) {

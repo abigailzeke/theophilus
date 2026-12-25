@@ -26,6 +26,7 @@ from theophilus.guardrails import (
     Settled,
     Waiting,
 )
+from theophilus.ports.provider import Reply
 from theophilus.user_settings import Grant, UserSettings
 
 NOW = datetime(2026, 12, 11, 9, 0, tzinfo=timezone(timedelta(hours=8)))
@@ -399,6 +400,7 @@ def test_what_a_run_read_is_stamped_with_its_message_as_wired(tmp_path):
             assert guardrails.run_starts() is True
             asked = request("Bash", HELD_BACK[2], "toolu_1")
             guardrails.answer(asked.id, "allow")
+        return Reply("Tidied.")
 
     recorder.chat(chat)("Tidy up.", "m-8")
     unwatch(drain=2)

@@ -914,7 +914,7 @@ def test_a_reply_that_is_ended_leaves_the_context_of_the_one_before(
         go.set()
         sending.join(20)
     [(_, stream)] = ended
-    assert stream[-1][1]["error"] == "stopped"
+    assert stream[-1][1]["ended"] == "stopped"
     assert context(theophilus) == A_REPLY
     assert times(theophilus)["context"] == reply
     # The next message comes next after it, and is no reply of its.

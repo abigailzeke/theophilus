@@ -4,7 +4,12 @@
 // security policy, and driven in headless Chrome in five modes: a phone,
 // 390 by 844 points at a scale of 2, and a laptop, 1280 by 800, each in
 // the system's light and dark, and a phone with the App's own Dark chosen
-// on a light system.
+// on a light system. The pages are driven one after another, and the one
+// that is driven is the only one laid out.
+//
+//   node e2e/kit.mjs [page ...]
+//
+// drives the pages that are named, or all of them.
 //
 // The frame holds, for every page in every mode, each check named by the
 // page and the mode: that it comes with the App's policy and on the
@@ -15,7 +20,8 @@
 // its name in e2e/kit/, which drive its parts and hold their looks, ran to
 // their end; and that nothing was written to the console or broke the
 // policy while it was driven. A page with no module fails, and a module
-// that throws fails its own page and mode alone. A module may export
+// that throws fails its own page and mode alone. An error anywhere else ends
+// the run, as one check failed, which says where it was. A module may export
 // fixtures, laid over the drives' own for the stub, the policy excepted,
 // and among them files, which the stub serves at their paths.
 // Last, the frame holds that no line was heard outside a page and every
@@ -27,17 +33,17 @@
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
 // profile of its own in a temporary folder; it opens no window.
 
-import { access, readdir, readFile } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { KIT_PAGES } from './kit-pages.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const KIT = path.resolve(HERE, '../kit/dist')
-const PAGES = path.resolve(HERE, '../kit/pages')
 const STEPS = path.join(HERE, 'kit')
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
@@ -54,11 +60,17 @@ const MODES = [
 // The theme's ground, --color-background, as Chrome computes it.
 const GROUND = { light: 'rgb(243, 245, 244)', dark: 'rgb(14, 19, 17)' }
 
-// The pages, by the names of their files, each with its own steps, or none,
-// and the fixtures its module gives the stub.
-const names = (await readdir(PAGES)).filter((file) => /\.vue$/.test(file)).map((file) => file.replace(/\.vue$/, '')).sort()
+// The pages, each with its own steps, or none, and the fixtures its module
+// gives the stub; and those that are driven.
 const pages = []
-for (const name of names) pages.push({ name, ...(await moduleOf(name)) })
+for (const name of KIT_PAGES) pages.push({ name, ...(await moduleOf(name)) })
+const named = process.argv.slice(2)
+const unknown = named.filter((name) => !KIT_PAGES.includes(name))
+if (unknown.length) {
+  console.error(`no page of the kit is named ${unknown.join(' or ')}`)
+  process.exit(2)
+}
+const driven = pages.filter(({ name }) => !named.length || named.includes(name))
 
 // The stub's fixtures: the drives' own, with each page's laid over them in
 // the order of the pages, the files every page serves together, and always
@@ -76,6 +88,9 @@ function record(name, ok, detail) {
   console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail && !ok ? ` (${detail})` : ''}`)
 }
 
+// Where the run is, by the page and the mode.
+let place = 'the kit'
+
 // The lines of `heard` a check has already told, by their places in it.
 const told = new Set()
 function tell(from) {
@@ -84,13 +99,12 @@ function tell(from) {
 }
 
 try {
-  for (const { name, steps } of pages) record(`${name}: has steps of its own, in e2e/kit/${name}.mjs`, Boolean(steps))
+  for (const { name, steps } of driven) record(`${name}: has steps of its own, in e2e/kit/${name}.mjs`, Boolean(steps))
   for (const mode of MODES) await drive(mode)
   const left = quiet().filter((_line, at) => at >= heard.length || !told.has(at))
   record(QUIET, left.length === 0, left.join(' | '))
 } catch (error) {
-  console.error(error)
-  results.push({ name: 'the run itself', ok: false })
+  record(`${place}: the run goes on to its end`, false, String(error?.stack ?? error))
 } finally {
   await chrome.close()
 }
@@ -112,6 +126,7 @@ async function moduleOf(name) {
 }
 
 async function drive(mode) {
+  place = `the kit, ${mode.name}`
   const theme = mode.chosen ?? mode.scheme
   const stub = createStub({ root: KIT, fixtures: served })
   await stub.start()
@@ -125,7 +140,7 @@ async function drive(mode) {
     await page.evaluateOnNewDocument(looks)
     const loading = heard.length
     const response = await page.goto(stub.url, { waitUntil: 'networkidle0' })
-    await page.waitForFunction((wanted) => wanted.every((name) => document.getElementById(`kit-page-${name}`)), {}, names)
+    await page.waitForFunction((wanted) => wanted.every((name) => document.getElementById(`kit-page-${name}`)), {}, KIT_PAGES)
     if (mode.chosen) {
       await page.evaluate((chosen) => document.documentElement.setAttribute('data-theme', chosen), mode.chosen)
       await page.evaluate(() => window.kit.settle())
@@ -133,16 +148,22 @@ async function drive(mode) {
     const loaded = tell(loading)
     record(`the kit, ${mode.name}: loads with nothing heard`, loaded.length === 0, loaded.join(' | '))
 
-    for (const { name, steps } of pages) {
+    for (const { name, steps } of driven) {
       const section = `#kit-page-${name}`
       const from = heard.length
-      const check = (what, ok, detail) => record(`${name}, ${mode.name}: ${what}`, ok, detail)
+      place = `${name}, ${mode.name}`
+      const check = (what, ok, detail) => record(`${place}: ${what}`, ok, detail)
       // The kit's other pages are not there meanwhile: a picture takes as long
-      // as the whole document is tall, and together they are 60 screens.
-      await page.evaluate((section) => {
+      // as the whole document is tall, and together they are 60 screens. The
+      // page before gives up the focus and the selection and comes to rest
+      // first, so that nothing it began is under way as it goes.
+      await page.evaluate(async (section) => {
+        document.activeElement.blur()
+        getSelection().removeAllRanges()
+        await window.kit.settle()
         for (const each of document.querySelectorAll('[id^=kit-page-]')) each.hidden = !each.matches(section)
+        await window.kit.settle()
       }, section)
-      await page.evaluate(() => window.kit.settle())
 
       check('comes with the App\'s content security policy, to the letter', response.headers()['content-security-policy'] === fixtures.csp, response.headers()['content-security-policy'])
       const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)

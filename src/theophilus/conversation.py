@@ -6,8 +6,10 @@ the memory, and how the memory's latest update stands; and an attachment as
 the App reads a file, file_shown. Each read is given
 an object with those reads, and returns plain data in the
 shape the App reads. The API server's handlers document the wire
-shapes. And it says, for the server itself, which messages have a reply,
-with_reply, and which that is among messages already read, reply_to."""
+shapes. The conversation's own record alone keeps how a reply was ended,
+which ended_shown gives. And this module says, for the server itself, which
+messages have a reply, with_reply, and which that is among messages already
+read, reply_to."""
 
 import contextlib
 from collections.abc import Callable, Collection, Iterable, Iterator
@@ -15,6 +17,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from theophilus.file_types import file_object
+from theophilus.ports.conversation import RecordedMessage
 from theophilus.ports.memory import (
     Attachment,
     FailedConsolidation,
@@ -305,14 +308,21 @@ def _newest_first(reads: Reads) -> Iterator[Message]:
 
 def _earlier(message: Message) -> dict[str, Any]:
     """Return an earlier message: its session, sender, text and time, its
-    files, and, for a user's message, its conversation ID, which the App
-    uses only to match a message."""
+    files, how its run was ended, and, for a user's message, its conversation
+    ID, which the App uses only to match a message."""
     return {"session": message.session, "sender": message.sender,
             "text": message.text,
             "time": message.time.isoformat(timespec="milliseconds"),
             "id": message.conversation_id if message.sender == "user"
             else None,
-            "files": files_shown(message)}
+            "files": files_shown(message), "ended": ended_shown(message)}
+
+
+def ended_shown(message: Message) -> str | None:
+    """Return how the run of a message was ended, as its record gives it
+    (RecordedMessage's ended), or None for a message that the memory gives,
+    which is told nothing of it."""
+    return message.ended if isinstance(message, RecordedMessage) else None
 
 
 def files_shown(message: Message) -> list[dict[str, Any]]:

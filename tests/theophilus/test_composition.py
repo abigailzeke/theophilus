@@ -319,8 +319,9 @@ def test_shutdown_stops_the_run_in_flight_and_closes_the_memory(tmp_path):
     sending.join(20)
     assert runner.runs[0].stopped.is_set()
     [(status, [(first, _), last])] = answered
-    assert (status, first, last) == (200, "recorded", ("error", {
-        "error": "server_stopped", "message": TOLD["server_stopped"]}))
+    assert (status, first, last) == (200, "recorded", ("reply", {
+        "text": "", "context_tokens": None, "context_window": None,
+        "ended": "server_stopped"}))
     with pytest.raises(MemoryUnavailable):
         theophilus.memory.read_messages()
     with pytest.raises(ConnectionRefusedError):
@@ -458,7 +459,7 @@ def test_a_message_goes_in_and_its_reply_streams_out_both_recorded_and_go_on(
                            {"id": "m-2", "text": SECOND})
     assert sent[-1] == ("reply", {
         "text": SECOND_REPLY, "context_tokens": sent[-1][1]["context_tokens"],
-        "context_window": sent[-1][1]["context_window"]})
+        "context_window": sent[-1][1]["context_window"], "ended": None})
     [(args, given, _)] = second_runner.starts
     assert value(args, "--resume") == conversation(session)
     assert given == SECOND
@@ -676,7 +677,8 @@ def test_the_memory_is_closed_only_after_the_turn_in_flight_has_ended(
     assert answered[0][1][-1] == ("reply", {
         "text": SECOND_REPLY,
         "context_tokens": answered[0][1][-1][1]["context_tokens"],
-        "context_window": answered[0][1][-1][1]["context_window"]})
+        "context_window": answered[0][1][-1][1]["context_window"],
+        "ended": None})
     reopened = Theophilus(config, runner=FakeRunner())
     try:
         assert [(message.sender, message.text)

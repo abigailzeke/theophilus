@@ -285,6 +285,31 @@ describe('a thing that is carried', () => {
     expect([nearTop < -40, underTop < nearTop * 1.8, nearFoot > 40, atFoot > nearFoot * 1.8]).toEqual([true, true, true, true])
     expect((view.querySelector('#inner') as HTMLElement).scrollTop).toBe(0)
   })
+
+  it.each([['its foot', 690, 1], ['its head', 70, -1]])('moves nothing that scrolls where it is lifted by %s, by a finger that then holds still or trembles, or by a mouse, and does once that has gone from there, though it comes back', async (_where, y, down) => {
+    const top = async (count: number) => {
+      await frames(count)
+      return Math.round(view.scrollTop - 1000)
+    }
+    const found = []
+    for (const more of [{}, aMouse]) {
+      byMouse = more === aMouse
+      view.scrollTop = 1000
+      pointer('pointerdown', 60, y, more)
+      if (byMouse) pointer('pointermove', 65, y, more)
+      else vi.advanceTimersByTime(500)
+      const still = [await top(60)]
+      pointer('pointermove', 66, y - down * 6, more)
+      still.push(await top(60))
+      pointer('pointermove', 60, y - down * 200, more)
+      still.push(await top(10))
+      pointer('pointermove', 60, y, more)
+      found.push([said.at(-1), still, await top(10) * down > 40])
+      pointer('pointerup', 60, y, more)
+      await frames(1)
+    }
+    expect(found).toEqual(Array(2).fill(['lift a', [0, 0, 0], true]))
+  })
 })
 
 describe('a finger that goes', () => {

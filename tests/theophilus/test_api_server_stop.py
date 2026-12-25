@@ -7,6 +7,7 @@ is a stand-in that a message's Stop ends, as it does the adapter's."""
 import json
 import socket
 import threading
+import time
 from urllib.parse import quote
 
 import pytest
@@ -17,7 +18,7 @@ from test_api_server import REPLY, World, recorded_at
 from test_api_server_first_words import ANSWER, Gate
 from test_api_server_first_words import World as FirstWordsWorld
 from theophilus.adapters.inbound.api_server import ROUTES, STOP, TOLD
-from theophilus.ports.provider import USER_STOPPED, Ended
+from theophilus.ports.provider import USER_STOPPED, Ending, Reply
 
 LONG = "m" * 201
 
@@ -29,7 +30,8 @@ def path(ident):
 class Answering:
     """A provider whose reply is on its way until go is set, or until its
     message is stopped, once over is set too: a run takes a while to end.
-    whole has it give a whole reply all the same."""
+    whole has it give a whole reply all the same, and said is what it had said
+    by then of one that is not."""
 
     def __init__(self):
         self.submissions = []
@@ -37,6 +39,7 @@ class Answering:
         self.over = threading.Event()
         self.over.set()
         self.whole = False
+        self.said = ""
 
     def submit(self, submission, on_text=None):
         self.submissions.append(submission)
@@ -46,7 +49,7 @@ class Answering:
                 assert self.over.wait(10)
                 if self.whole:
                     break
-                raise Ended(submission.stop.cause)
+                return Reply(self.said, ended=Ending(submission.stop.cause))
         return REPLY
 
 
@@ -93,11 +96,21 @@ def test_a_message_that_is_being_answered_is_stopped_and_says_so_each_time(
     assert world.send("And then?", "m-2")[0] == 409
     assert world.request("GET", "/api/messages")[2]["answering"] == "m-1"
     world.provider.over.set()
-    assert joined() == (200, [recorded_at("user", 0), ("error", {
-        "error": "stopped", "message": TOLD["stopped"]})])
+    assert joined() == (200, [recorded_at("user", 0), ("reply", {
+        "text": "", "context_tokens": None, "context_window": None,
+        "ended": "stopped"})])
     assert stop(world) == (200, {"id": "m-1", "stopping": False})
     [submitted] = world.provider.submissions
     assert submitted.stop.cause == USER_STOPPED
+
+
+def test_what_it_had_said_by_then_is_its_reply(world):
+    world.provider.said = "The 08:12 "
+    joined = sending(world)
+    assert stop(world)[0] == 202
+    assert joined()[1][1:] == [recorded_at("agent", 1), ("reply", {
+        "text": "The 08:12 ", "context_tokens": None, "context_window": None,
+        "ended": "stopped"})]
 
 
 def test_it_is_no_longer_being_answered_once_its_end_is_announced(world):
@@ -138,7 +151,7 @@ def test_a_message_sent_again_while_it_is_answered_is_stopped_all_the_same(
     joined = sending(world)
     assert world.send("Plan the day.", "m-1")[0] == 409
     assert stop(world)[0] == 202
-    assert joined()[1][-1][1]["error"] == "stopped"
+    assert joined()[1][-1][1]["ended"] == "stopped"
 
 
 @pytest.mark.parametrize("ident", [
@@ -155,7 +168,7 @@ def test_an_id_is_read_as_it_was_sent(world):
     ident = "a/b?c=d&e %41 ☕ \ue000"
     joined = sending(world, ident)
     assert stop(world, ident) == (202, {"id": ident, "stopping": True})
-    assert joined()[1][-1][1]["error"] == "stopped"
+    assert joined()[1][-1][1]["ended"] == "stopped"
 
 
 @pytest.mark.parametrize("ident", ["", LONG, "%00", "m%00", "%ff",
@@ -240,22 +253,25 @@ def test_a_message_that_waits_for_the_first_words_can_be_stopped():
 
 
 class Taken:
-    """The turn, which somebody else takes as soon as it is let go of."""
+    """The turn, which somebody else takes as soon as it is let go of. waited
+    holds how long each that waited for it was ready to."""
 
     def __init__(self, turn):
         self.release = turn.release
+        self.waited = []
 
     def acquire(self, blocking=True, timeout=-1):
+        if blocking:
+            self.waited.append(timeout)
         return False
 
 
-@pytest.mark.parametrize("cause, kind", [
-    (None, "busy"), ("server_stopped", "server_stopped"),
-    ("stopped", "stopped")])
-def test_a_message_that_waited_and_got_no_turn_says_why_it_was_ended(cause,
-                                                                     kind):
-    """As where the server's own stop takes the turn that the first words
-    let go of."""
+@pytest.mark.parametrize("cause", [None, "server_stopped", "stopped"])
+def test_a_message_that_waited_and_got_no_turn_says_why(cause):
+    """One that was stopped waits for the turn, so that how it was ended is
+    recorded, and where it never gets it nothing records that: the stream
+    alone tells of the server's own stop, and one that the user stopped is a
+    message that was not taken, as any other."""
     gate = Gate()
     world = FirstWordsWorld(gate)
     try:
@@ -269,9 +285,34 @@ def test_a_message_that_waited_and_got_no_turn_says_why_it_was_ended(cause,
         if cause is not None:
             world.server.stops.set(cause)
         gate.open()
-        assert sent() == (200, [("error", {"error": kind,
-                                           "message": TOLD[kind]})])
+        assert sent() == (200, [
+            ("error", {"error": "busy", "message": TOLD["busy"]})
+            if cause != "server_stopped" else
+            ("reply", {"text": "", "context_tokens": None,
+                       "context_window": None, "ended": cause})])
         assert len(world.provider.submissions) == 1
+    finally:
+        world.server.stop()
+
+
+def test_a_stopped_message_waits_for_its_turn_for_fifteen_minutes_in_all():
+    """By the server's clock, which the test turns: what the first words took
+    is among them."""
+    gate = Gate()
+    world = FirstWordsWorld(gate)
+    try:
+        assert world.messages()["first_words"] is True
+        assert gate.waiting.wait(10)
+        begun = waits_begun(world.server)
+        sent = world.later("POST", "/api/messages",
+                           {"id": "m-1", "text": "Good evening."})
+        assert begun.acquire(timeout=10)
+        turn = world.server.turn = Taken(world.server.turn)
+        assert world.request("POST", path("m-1"), {})[0] == 202
+        world.seconds.now += 10 * 60
+        gate.open()
+        assert sent()[1][-1][1]["error"] == "busy"
+        assert turn.waited == [5 * 60]
     finally:
         world.server.stop()
 
@@ -312,8 +353,27 @@ def test_an_id_that_no_message_being_answered_has_is_kept_nowhere(world):
     assert "flowers" not in repr(log.entries)
 
 
+def test_the_turn_is_taken_for_good_once_every_message_has_its_end(world):
+    """One that waits may want the turn too, so that it is recorded."""
+    held, taken = world.server.stops.hold("m-1"), []
+    waiting = threading.Thread(target=lambda: taken.append(
+        world.server.wait_for_turn(20)))
+    waiting.start()
+    waiting.join(0.2)
+    assert waiting.is_alive() and not world.server.turn.locked()
+    world.server.stops.let_go(held)
+    waiting.join(10)
+    assert taken == [True] and world.server.turn.locked()
+
+
+def test_a_message_that_has_no_end_is_waited_for_no_longer_than_asked(world):
+    world.server.stops.hold("m-1")
+    began = time.monotonic()
+    assert world.server.wait_for_turn(0.2)
+    assert 0.2 <= time.monotonic() - began < 5
+
+
 def test_the_servers_own_stop_reaches_whatever_is_being_answered(world):
     joined = sending(world)
     world.server.end_replies("server_stopped")
-    assert joined()[1][-1] == ("error", {
-        "error": "server_stopped", "message": TOLD["server_stopped"]})
+    assert joined()[1][-1][1]["ended"] == "server_stopped"

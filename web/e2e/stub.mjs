@@ -522,8 +522,8 @@ export function createStub({ root, fixtures }) {
   }
 
   // A message as the server gives it: with its files, none where it has
-  // none.
-  const withFiles = (message) => ({ ...message, files: message.files ?? [] })
+  // none, and how it was ended, null where it was not.
+  const withFiles = (message) => ({ ...message, files: message.files ?? [], ended: message.ended ?? null })
 
   // Settles a waiting request, and puts its event on the stream.
   function settle(id, settled) {
@@ -660,13 +660,19 @@ export function createStub({ root, fixtures }) {
       answered: (id) => state.waiting.get(id)?.done ?? Promise.resolve(null),
       wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
       // The reply, recorded with every file its turn presented, as the
-      // server records one, which the reply event does not carry.
-      reply(text, tokens = null, window = null) {
+      // server records one, which the reply event does not carry. `cause` is
+      // why it was ended before it was whole, where it was: it stays on what
+      // was kept, or on the user's message until that has a reply.
+      reply(text, tokens = null, window = null, cause = null) {
         if (ended) return
         for (const id of [...state.waiting.keys()]) settle(id, { withdrawn: 'turn_ended' })
-        if (text.trim() || presented.length) turn.recorded(record('agent', text, null, [...presented]))
-        state.context = { tokens, window }
-        turn.event('reply', { text, context_tokens: tokens, context_window: window })
+        const kept = text.trim() || presented.length ? record('agent', text, null, [...presented]) : null
+        const asked = state.messages.find((message) => message.id === body.id)
+        if (kept) kept.ended = cause
+        if (asked) asked.ended = kept ? null : cause
+        if (kept) turn.recorded(kept)
+        if (cause === null || tokens !== null) state.context = { tokens, window }
+        turn.event('reply', { text, context_tokens: tokens, context_window: window, ended: cause })
         turn.end()
       },
       // The error the reply ends with, said as the server says it.

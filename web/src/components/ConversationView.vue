@@ -5,7 +5,8 @@
 // view, below the earlier messages (muted, paged by "Show earlier
 // messages"). Between sessions it shows a note on that session's memory
 // update. Also renders day headings, message times, permission and
-// failure notes, and the three dots of a reply on its way. The agent's
+// failure notes, why a reply was ended before it was whole, and the three
+// dots of a reply on its way. The agent's
 // portrait and name appear once the start of the conversation is reached.
 // Suggested answers appear under the first agent message; they fill
 // MessageComposer and send nothing. Once the user has scrolled up, and is
@@ -91,7 +92,8 @@ const now = useNow()
 // taller than the time it takes the place of, View log's target of 44
 // reaching past its line, so that nothing moves when a tap opens it, and
 // drawn above the tiles its target reaches over while it has the
-// keyboard's focus, so that its ring shows whole.
+// keyboard's focus, so that its ring shows whole; and why a message has no
+// reply, with its mark.
 const DAY = 'mt-5 mb-2 self-center font-heading text-xs font-normal tracking-label text-muted-foreground'
 const DAY_NAME = 'font-semibold text-foreground'
 const USER_TILE = 'min-w-0 max-w-full rounded-tile px-3.5 py-2.5 text-base wrap-anywhere'
@@ -99,6 +101,8 @@ const STAMP = 'px-1 text-xs text-muted-foreground tabular-nums'
 const TAPPED_STAMP = '-mb-3 pt-1 pb-3'
 const MENU = 'flex items-center gap-1 pt-1'
 const VIEW_LOG = '-my-3.5 px-3 text-sm focus-visible:relative focus-visible:z-1'
+const FAILURE = 'text-right text-sm font-medium'
+const FAILURE_MARK = 'mr-1 inline size-icon-sm align-text-bottom'
 
 // A message's time: as shown, to the minute, and as ISO 8601 for its time
 // element.
@@ -236,7 +240,8 @@ const worded = (entry: Extract<Entry, { type: 'user' | 'agent' }>) => entry.text
 // The pace of a reply's bubbles, while the user has it on in Settings
 // (PauseSwitch, lib/pace.ts): a reply told to
 // this device, to her last message from any, while the conversation is
-// seen and nothing of his that is not words is drawn, a card or a request.
+// seen and nothing of his that is not words is drawn, a card or a request;
+// and until it is ended, since nothing more of it is then to come.
 // Reduced motion has no say in it: a wait moves nothing, and the dots that
 // stand meanwhile are still by themselves (TypingDots).
 const visibility = useDocumentVisibility()
@@ -244,14 +249,17 @@ const replyTo = (id: string) => entries.value.find((entry): entry is Reply => en
 // Her last message, passing over any that failed: one the server never had
 // is drawn below the server's own, whenever it was sent.
 const lastSent = computed(() => entries.value.filter((entry) => entry.type === 'user').filter((entry) => entry.status !== 'failed').at(-1)?.about?.id)
+// The message this device has on its way, by its ID, or null.
+const asked = computed(() => state.pending.find((each) => each.status === 'sending' || each.status === 'streaming')?.id ?? null)
 const pace = usePace({
-  asked: () => state.pending.find((each) => each.status === 'sending' || each.status === 'streaming')?.id ?? null,
+  asked: () => asked.value,
   free: (id) =>
     state.names?.paced_bubbles === true &&
     visibility.value === 'visible' &&
     id === lastSent.value &&
     !state.requests.length &&
-    !replyTo(id)?.files,
+    !replyTo(id)?.files &&
+    replyTo(id)?.ended === undefined,
   cutOf: (id) => {
     const reply = replyTo(id)
     return reply ? { tiles: replyTiles(reply.text, !reply.streaming, sureOf(reply)), whole: !reply.streaming } : null
@@ -276,12 +284,26 @@ onMounted(stand)
 // What the conversation's one status says of a message on its way: that it
 // is being sent, and then that the agent is replying, to the reply's end,
 // whatever comes and goes of the dots.
-const status = computed(() => {
-  if (!stood.value) return ''
+const coming = computed(() => {
   if (entries.value.some((entry) => entry.type === 'user' && entry.status === 'sending')) return W.conversation.sending
   if (entries.value.some((entry) => entry.type === 'agent' && arriving(entry))) return W.conversation.replying(agent.value)
   return ''
 })
+// And then, where the reply to this device's own message was ended, why, by
+// the line that is drawn of it: once, as it befalls, and until another is on
+// its way. It is no news on another device, nor once the page is loaded again.
+const news = ref('')
+watch([asked, coming], ([now, words], [before]) => {
+  if (words) news.value = ''
+  else if (now === null && before !== null) news.value = whyEnded(before)
+})
+function whyEnded(id: string): string {
+  const reply = replyTo(id)
+  if (reply) return reply.ended ?? ''
+  const message = state.pending.find((each) => each.id === id)
+  return message?.ended ? (message.failure?.sentence ?? '') : ''
+}
+const status = computed(() => (stood.value ? coming.value || news.value : ''))
 
 // Files dragged over the conversation are taken, and dropped go to the
 // tray of the box to type in.
@@ -426,7 +448,7 @@ const last = computed(() => {
     : entry.type === 'user'
       ? `${entry.text.length}:${entry.status}:${entry.failure?.sentence ?? ''}`
       : entry.type === 'agent'
-        ? `${entry.text.length}:${entry.sure ?? ''}:${entry.files?.length ?? 0}:${entry.streaming}:${pace.drawn(entry.about?.id)}`
+        ? `${entry.text.length}:${entry.sure ?? ''}:${entry.files?.length ?? 0}:${entry.streaming}:${pace.drawn(entry.about?.id)}:${entry.ended ?? ''}`
         : entry.key
   // Includes the newest earlier message and its session's state. Older
   // pages are inserted above, so they change neither and never move the
@@ -516,6 +538,9 @@ watch(
                 <div v-if="worded(entry)" data-testid="message-text" :class="[USER_TILE, toneClasses(toneOf('user', true))]"><span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span><UserText :text="entry.text" quiet /></div>
               </div>
               <p v-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+              <div v-if="entry.failure" data-testid="message-failure" class="mt-1 max-w-[82%]">
+                <p :class="[FAILURE, 'text-destructive']"><CircleAlertIcon :class="FAILURE_MARK" aria-hidden="true" />{{ entry.failure.sentence }}</p>
+              </div>
             </div>
             <div v-else-if="entry.type === 'agent'" data-testid="agent-message" data-place class="flex min-w-0 flex-col items-start">
               <div data-testid="message-row" class="flex min-w-0 max-w-9/10">
@@ -527,6 +552,7 @@ watch(
               </div>
               <p v-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
             </div>
+            <AppNote v-if="entry.type === 'agent' && entry.ended" as="p" data-testid="reply-ended" data-place class="my-3">{{ entry.ended }}</AppNote>
           </template>
           <div v-if="says(run)" data-testid="session-end" class="flex flex-col items-center">
             <h2 v-if="dayOf(run.key)" data-testid="day" :class="DAY">
@@ -602,9 +628,12 @@ watch(
           </p>
           <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
           <p v-if="entry.status === 'sending'" data-testid="message-status" :class="[STAMP, 'pt-1']">{{ W.conversation.sending }}</p>
-          <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="mt-1 flex max-w-[82%] flex-col items-end gap-2" role="alert">
-            <p class="text-right text-sm font-medium" :class="entry.status === 'waiting' ? 'text-warning' : 'text-destructive'">
-              <CircleAlertIcon class="mr-1 inline size-icon-sm align-text-bottom" aria-hidden="true" />{{ entry.failure.sentence }}
+          <!-- An alarm only as it befalls this device's own message: one that
+               the server's messages tell of is no news. Why one was ended is
+               the status's to say. -->
+          <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="mt-1 flex max-w-[82%] flex-col items-end gap-2" :role="entry.pending && !entry.pending.ended ? 'alert' : undefined">
+            <p :class="[FAILURE, entry.status === 'waiting' ? 'text-warning' : 'text-destructive']">
+              <CircleAlertIcon :class="FAILURE_MARK" aria-hidden="true" />{{ entry.failure.sentence }}
             </p>
             <Button v-if="entry.failure.action && entry.status === 'failed'" variant="outline" type="button" :disabled="state.streaming" @click="act(entry.pending, entry.failure.action)">
               {{ actionLabel(entry.failure.action) }}
@@ -654,6 +683,8 @@ watch(
           <p v-else-if="stampOf(entry.key) && !arriving(entry)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
         </div>
         <NoteLine v-else data-place :note="entry.note" />
+        <!-- Why the reply above was ended. -->
+        <AppNote v-if="entry.type === 'agent' && entry.ended" as="p" data-testid="reply-ended" data-place class="my-3">{{ entry.ended }}</AppNote>
       </template>
       <SuggestedAnswers v-if="suggesting" @answer-with="(words: string) => emit('answerWith', words)" />
       <AppNote v-for="session in unsavedAtEnd" :key="session.id" data-testid="unsaved" data-place class="my-3" tone="warning" says="unsaved-says" role="status">

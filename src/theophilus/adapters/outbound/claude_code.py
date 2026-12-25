@@ -20,9 +20,10 @@ No run loads a settings source of Claude Code's own, keeps Claude
 Code's memory or runs a hook. Message and first-words runs never
 compact their conversation. A message's files are listed after its
 words, a line each, for the agent to read with its own tools (listed);
-what the agent is told of the things it quotes comes after both, in every
-run of it; and what a submission opens a conversation with comes last, in
-the run that begins it alone (followed).
+what the agent is told of the things it quotes, and then of how replies
+before it were ended, comes after both, in every run of it; and what a
+submission opens a conversation with comes last, in the run that begins it
+alone (followed).
 A message Claude Code would read as a command is passed as text
 (as_message). A run Claude Code answers itself all the same raises
 Unavailable, and a model the API refuses raises ModelUnavailable.
@@ -38,8 +39,18 @@ otherwise. What it then left is told by its cause and never by its exit
 code, which is 0 after SIGINT: no result, or one that was aborted, is a
 message that was ended; a whole result is a whole reply, whatever was asked
 meanwhile; and any other error is a failure, as it is with no cause
-(_Outcome.ended). An ended message raises Ended. The first words and a memory
-prompt have a deadline alone, and raise TimedOut.
+(_Outcome.ended). What was streamed of an ended message is its reply, with
+what of it the agent is still to be told, since neither signal leaves the
+whole truth in Claude Code's own conversation (_Left); and one that was ended
+before a run of it had started says that it was. A run starts as its stream
+begins, and not as its process does: a message that is stopped right after it
+was sent finds Claude Code still starting, and the agent with nothing begun
+(_Outcome.started). The first words and a memory prompt have a deadline alone,
+and raise TimedOut.
+
+What the stream gives is kept, and sent on. So every text of it is made one
+that can be written as UTF-8 as it is taken in, in one place (_events), and a
+character that comes in two pieces of a text is made one there.
 
 The program is started, and ended, through a Runner, an interface of this
 adapter's own: no process is known here. The composition root always uses
@@ -51,6 +62,7 @@ and the Agent SDK reference at code.claude.com, as verified with Claude
 Code 2.1.341, and what is of subagents, and of a run that is ended, with
 2.1.357."""
 
+import io
 import json
 import os
 import re
@@ -95,7 +107,8 @@ from theophilus.ports.provider import (
     Answer,
     Attached,
     CallFailed,
-    Ended,
+    CutCall,
+    Ending,
     ModelChoice,
     ModelUnavailable,
     Reply,
@@ -122,6 +135,17 @@ GENTLY = frozenset({USER_STOPPED, TIMED_OUT})
 # seen (recordings/message-ended-*-sigint.json, Claude Code 2.1.357).
 EXECUTION_ERROR = "error_during_execution"
 ABORTED = "aborted"
+
+# The outcomes that a message's run which was ended is told of with, in place
+# of the class of a failure: the second where the message was called off
+# before the agent had started.
+ENDED = "Ended"
+ENDED_BEFORE_START = "EndedBeforeStart"
+
+# The fields of a call's input by which the agent is told which call it was,
+# the first that holds any text: its command, its path or its title, which
+# for a subagent is its description.
+KNOWN_BY = ("command", "file_path", "path", "title", "description")
 
 # Seconds added to a message's ceiling for the Tool server's entry in the
 # run's MCP configuration. Without an entry timeout, Claude Code cuts a
@@ -273,6 +297,11 @@ CLAUDE_AI = "claudeai"
 
 # The memory prompt's whole system prompt, in place of Claude Code's.
 BACKGROUND_SYSTEM_PROMPT = "Answer the request exactly as it asks."
+
+# Half of a surrogate pair, once JSON is read: the two halves of one are then
+# the character they stand for. And the half that comes first.
+HALF_PAIR = re.compile("[\ud800-\udfff]")
+FIRST_HALF = re.compile("[\ud800-\udbff]")
 
 # Longest single argument on Linux: 32 pages (MAX_ARG_STRLEN), its
 # terminating null byte included (execve(2), "Limits on size of arguments
@@ -508,8 +537,11 @@ class Activity:
     they are the agent's own, under the names a "model_call" has. A run that
     gave no result has neither. Its "cause" is what ended it, where it was
     ended, with the seconds of the limit that was reached, "timed_out_after"
-    or "silent_after"; and its "reason" is the runner's word for why
-    something of the run may be at work still, where that is so."""
+    or "silent_after", and with how many calls were cut off, "cut"; its
+    "outcome" is then ENDED, or ENDED_BEFORE_START where the message was
+    called off (Ending.called_off), whether or not a run of it was begun;
+    and its "reason" is the runner's word for why something of the run may be
+    at work still, where that is so."""
     kind: str
     tool: str | None = None
     call: str | None = None
@@ -753,7 +785,8 @@ class ClaudeCodeProvider:
             conversation = str(uuid.uuid5(CONVERSATIONS, submission.session))
             subagents = _Subagents(submission.session, self.on_subagents,
                                    self.now)
-            stream = _Stream(on_text,
+            left = _Left(lambda: submission.stop.cause is not None)
+            stream = _Stream(on_text, left,
                              self.on_tools if submission.tools else None,
                              self.on_activity,
                              self.on_servers if submission.tools else None,
@@ -762,8 +795,9 @@ class ClaudeCodeProvider:
                              subagents=subagents)
             for name, reason in skipped:
                 stream.skipped(name, reason)
-            text = followed(listed(submission.text, submission.attachments),
-                            submission.quoting)
+            text = followed(
+                listed(submission.text, submission.attachments),
+                submission.quoting, submission.endings)
             bounds = _Bounds(
                 submission.stop, Watch(self.limits, self.clock, self.waits),
                 GENTLY, self.on_ending) \
@@ -781,20 +815,23 @@ class ClaudeCodeProvider:
                                         anew=True)
             finally:
                 subagents.run_ended()
-            try:
-                ended = outcome.ended()
-                if submission.tools and ended is not None:
-                    raise Ended(ended.cause, outcome.usage(),
-                                timed_out_after=ended.after(TIMED_OUT),
-                                exit_code=outcome.code)
-                result = outcome.checked(model)
-            except (Unavailable, CallFailed) as error:
-                self._ran(outcome, CONVERSATION, error)
-                stream.ended(outcome, error)
-                raise
+            ended = outcome.ended() if submission.tools else None
+            result = outcome.result() or {}
+            if ended is None:
+                try:
+                    result = outcome.checked(model)
+                except (Unavailable, CallFailed) as error:
+                    self._ran(outcome, CONVERSATION, error)
+                    stream.ended(outcome, error)
+                    raise
+            ending = None if ended is None else left.ending(
+                ended.cause, saved=bool(result), started=outcome.started)
             self._ran(outcome, CONVERSATION, None)
-            stream.ended(outcome, None)
-            return Reply(outcome.text(), *outcome.context(result))
+            stream.ended(outcome, None, ending)
+            numbers = outcome.context(result)
+            if ending is None:
+                return Reply(outcome.text(), *numbers)
+            return Reply(left.text, *numbers, ended=ending)
 
     def background(self, prompt: str, schema: dict[str, Any]) -> Answer:
         try:
@@ -1012,14 +1049,7 @@ class ClaudeCodeProvider:
         ender = _Ender(run, bounds)
         events, others = [], []
         try:
-            for line in run.output():
-                # Any line at all, before it is read, says that Claude Code
-                # is alive.
-                bounds.watch.heard()
-                event = _event(line)
-                if event is None:
-                    others.append(line)
-                    continue
+            for event in _events(_heard(run.output(), bounds.watch), others):
                 if _read_later(event, events):
                     events.append(event)
                 self._report_usage(event)
@@ -1047,6 +1077,14 @@ class ClaudeCodeProvider:
         except Exception:
             # A reading never stops a run.
             pass
+
+
+def _heard(lines, watch):
+    """Each of a run's lines, as it comes. Any line at all, before it is read,
+    says that Claude Code is alive."""
+    for line in lines:
+        watch.heard()
+        yield line
 
 
 def _ended(run):
@@ -1256,11 +1294,11 @@ def listed(text: str, attachments: Sequence[Attached]) -> str:
     return f"{text}{BEFORE_FILES}{lines}" if text else lines
 
 
-def followed(text: str, told: str) -> str:
-    """Return the text of a message, its files listed, with what the agent
-    is told by Theophilus after a blank line; or as it is, where that is
-    empty."""
-    return f"{text}\n\n{told}" if told else text
+def followed(text: str, *told: str) -> str:
+    """Return the text of a message, its files listed, with each thing that
+    the agent is told by Theophilus after it, after a blank line; those that
+    are empty are left out."""
+    return "\n\n".join([text, *(each for each in told if each)])
 
 
 def quoted(name: str) -> str:
@@ -1297,12 +1335,52 @@ def _measured(args):
             reason="too_long")
 
 
-def _event(line):
-    try:
-        event = json.loads(line)
-    except ValueError:
-        return None
-    return event if isinstance(event, dict) else None
+def _events(lines, others):
+    """Each event that the lines of Claude Code's output are, as they come.
+    Any other line is added to others.
+
+    Whatever is kept of an event is sent on: to the App, to the memory, and
+    to Claude Code again. So each half of a surrogate pair in it, which JSON
+    can escape and nothing can write as UTF-8, is made U+FFFD here, where
+    every text of the stream is taken in. But the agent's text comes in
+    pieces, and a character may come in two of them. So the half that ends a
+    piece is held, and begins the piece after it; and where the text ends, or
+    the output, with none after it, that half is a piece of its own."""
+    half = ""
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            event = None
+        if not isinstance(event, dict):
+            others.append(line)
+            continue
+        inner = {} if event.get("parent_tool_use_id") else _carried(event)
+        piece = _piece(inner)
+        if piece is not None:
+            # JSON reads the two halves of a character as that character.
+            text = json.loads(json.dumps(half + piece["text"]))
+            half = text[-1:] if FIRST_HALF.fullmatch(text[-1:]) else ""
+            piece["text"] = text.removesuffix(half)
+        elif half and inner.get("type") == "content_block_stop":
+            yield _alone(half)
+            half = ""
+        yield _fit(event)
+    if half:
+        yield _alone(half)
+
+
+def _fit(event):
+    """event, with each half of a surrogate pair in it made U+FFFD."""
+    return json.loads(HALF_PAIR.sub(
+        "\ufffd", json.dumps(event, ensure_ascii=False)))
+
+
+def _alone(half):
+    """The event of a piece of the agent's text that is a half alone."""
+    return _fit({"type": "stream_event", "event": {
+        "type": "content_block_delta",
+        "delta": {"type": "text_delta", "text": half}}})
 
 
 def _carried(event):
@@ -1310,6 +1388,15 @@ def _carried(event):
     it carries is none."""
     carried = event.get("event")
     return carried if isinstance(carried, dict) else {}
+
+
+def _piece(inner):
+    """What an event of the API's that gives a piece of a text gives it by,
+    with its text, or None for any other."""
+    delta = inner.get("delta")
+    return delta if inner.get("type") == "content_block_delta" and \
+        isinstance(delta, dict) and delta.get("type") == "text_delta" and \
+        isinstance(delta.get("text"), str) else None
 
 
 def _usage_of(event, now):
@@ -1343,11 +1430,74 @@ def _real(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+class _Left:
+    """What a message leaves where its run is ended: the text that was
+    streamed, what of it Claude Code's own conversation may lack, and the
+    calls that were cut off. ending says whether the run is being ended.
+
+    Claude Code saves a text in its conversation as the message that holds it
+    ends, and not as the text does; and, where it was sent SIGINT, what it was
+    writing too, before it gives its result. So after a result nothing is
+    missing there, and with none, whatever it was sent, the text of a message
+    that had not ended may be (recordings/message-ended-*.json, Claude Code
+    2.1.357).
+
+    A call was cut where the end had begun before its result came: with no
+    result, or with an error, which Claude Code then gives for it whatever
+    became of it. One that waited for a permission is no different in the
+    stream."""
+
+    def __init__(self, ending):
+        self._ending = ending
+        self._said = io.StringIO()
+        # Where in it the last message that ended did.
+        self._saved = 0
+        # Each call made whose result has not come, by its ID.
+        self._open = {}
+
+    def said(self, piece):
+        self._said.write(piece)
+
+    def message_ended(self):
+        self._saved = self._said.tell()
+
+    def called(self, ident, tool, given):
+        self._open[ident] = CutCall(tool or "", _known_by(given))
+
+    def returned(self, ident, error):
+        if not (error and self._ending()):
+            self._open.pop(ident, None)
+
+    @property
+    def text(self):
+        return self._said.getvalue()
+
+    @property
+    def cut(self):
+        return tuple(self._open.values())
+
+    def ending(self, cause, saved, started):
+        """The Ending of a run that cause ended, where saved is whether it
+        gave a result, and started whether it had started."""
+        missing = "" if saved else self.text[self._saved:]
+        return Ending(cause, missing.removeprefix(BETWEEN_BLOCKS), self.cut,
+                      started)
+
+
+def _known_by(given):
+    """What the agent knows a call by, of its input (KNOWN_BY), or None."""
+    fields = given if isinstance(given, dict) else {}
+    return next((value for value in map(fields.get, KNOWN_BY)
+                 if isinstance(value, str) and value.strip()), None)
+
+
 class _Stream:
     """Hands a run's stream events to the callbacks.
 
     on_text gets each text delta of the main conversation, with
-    BETWEEN_BLOCKS before each text block after the first. A run's start is
+    BETWEEN_BLOCKS before each text block after the first; and left, which
+    is a _Left, the same, each message's end, and each call and result, the
+    subagents' too. A run's start is
     the first system/init event of its main conversation: Claude Code
     prints another each time background work sets the agent to work again,
     which starts nothing. From the start, on_tools gets the run's tool
@@ -1362,10 +1512,11 @@ class _Stream:
     servers' states. subagents is given every event, before anything else
     is. What on_activity and on_servers raise is dropped."""
 
-    def __init__(self, on_text, on_tools=None, on_activity=None,
+    def __init__(self, on_text, left, on_tools=None, on_activity=None,
                  on_servers=None, given=frozenset(), clock=None,
                  subagents=None):
         self.on_text = on_text
+        self.left = left
         self.on_tools = on_tools
         self.on_activity = on_activity
         self.on_servers = on_servers
@@ -1395,12 +1546,13 @@ class _Stream:
         self._tell(Activity("server_skipped", facts={
             "server": name, "reason": reason}))
 
-    def ended(self, outcome, error):
+    def ended(self, outcome, error, ending=None):
         """Report the run's end: how it ended, by its result, exit code
-        and the kind of its failure; what ended it, where it was ended, and
-        the limit that was reached; or why something of it may be at work
-        still, as its "reason"; what it took, over every turn's result; and
-        its subagents, once they are told of its end."""
+        and the kind of its failure, or by the Ending of its message, where
+        that was ended; what ended it, where it was ended, the limit that
+        was reached and how many calls were cut; or why something of it may
+        be at work still, as its "reason"; what it took, over every turn's
+        result; and its subagents, once they are told of its end."""
         if self.on_activity is None:
             return
         results = outcome.results()
@@ -1408,7 +1560,9 @@ class _Stream:
         states = self.subagents.states if self.subagents else []
         ended = outcome.ended()
         self._tell(Activity("run_ended", facts={
-            "outcome": "ok" if error is None else type(error).__name__,
+            "outcome": type(error).__name__ if error is not None else
+            "ok" if ending is None else
+            ENDED_BEFORE_START if ending.called_off else ENDED,
             "subtype": _text_of(result.get("subtype")),
             "turns": _total(results, "num_turns"),
             "terminal_reason": _text_of(result.get("terminal_reason")),
@@ -1419,7 +1573,8 @@ class _Stream:
             **({} if ended is None else {
                 "cause": ended.cause,
                 "timed_out_after": _whole(ended.after(TIMED_OUT)),
-                "silent_after": _whole(ended.after(SILENT))}),
+                "silent_after": _whole(ended.after(SILENT)),
+                "cut": len(self.left.cut) or None}),
             "duration_ms": _total(results, "duration_ms"),
             "subagents": len(states) or None,
             "subagents_failed": states.count(FAILED) or None,
@@ -1440,20 +1595,28 @@ class _Stream:
                 self._start(event)
             return
         self._activity(event)
-        if self.on_text is None or event.get("type") != "stream_event":
+        if event.get("type") != "stream_event":
             return
         inner = _carried(event)
+        if inner.get("type") == "message_stop":
+            self.left.message_ended()
+            return
         if inner.get("type") == "content_block_start":
             self.fresh = True
             return
-        delta = inner.get("delta") or {}
-        if inner.get("type") != "content_block_delta" or \
-                delta.get("type") != "text_delta" or not delta.get("text"):
+        piece = _piece(inner)
+        if piece is None or not piece["text"]:
             return
         if self.fresh and self.streamed:
-            self.on_text(BETWEEN_BLOCKS)
+            self._say(BETWEEN_BLOCKS)
         self.fresh, self.streamed = False, True
-        self.on_text(delta["text"])
+        self._say(piece["text"])
+
+    def _say(self, piece):
+        """Hand on one piece of the reply's text."""
+        self.left.said(piece)
+        if self.on_text is not None:
+            self.on_text(piece)
 
     def _start(self, init):
         """Hand on what a run's start tells: its tools, its servers, how
@@ -1508,9 +1671,7 @@ class _Stream:
 
     def _activity(self, event):
         """Report to on_activity one event of the main conversation, or one
-        message of a subagent's."""
-        if self.on_activity is None:
-            return
+        message of a subagent's; and to left each call and result."""
         try:
             kind = event.get("type")
             subagent = _subagent_of(event)
@@ -1537,6 +1698,7 @@ class _Stream:
                     self.called[ident] = name if isinstance(name, str) \
                         else None
                     given = block.get("input")
+                    self.left.called(ident, self.called[ident], given)
                     self._tell(Activity(
                         "tool_called", tool=self.called[ident], call=ident,
                         input=given if isinstance(given, dict) else None,
@@ -1548,13 +1710,13 @@ class _Stream:
                     if not isinstance(block, dict) or \
                             block.get("type") != "tool_result":
                         continue
-                    ident = block.get("tool_use_id")
+                    ident = _text_of(block.get("tool_use_id"))
+                    error = block.get("is_error") is True
+                    self.left.returned(ident, error)
                     self._tell(Activity(
                         "tool_returned",
-                        tool=self.called.get(ident)
-                        if isinstance(ident, str) else None,
-                        call=ident if isinstance(ident, str) else None,
-                        error=block.get("is_error") is True,
+                        tool=self.called.get(ident), call=ident,
+                        error=error,
                         source=_source(meta, ident), subagent=subagent))
         except Exception:
             pass
@@ -1809,6 +1971,13 @@ class _Outcome:
     left: str | None
     end: _End | None
 
+    @property
+    def started(self):
+        """Whether the run started, which is whether its stream began, by its
+        system/init event. One that was ended before it had may have had a
+        process, and the agent had begun nothing by it."""
+        return self.first("system", "init") is not None
+
     def first(self, kind, subtype=None):
         for event in self.events:
             if event.get("type") == kind and \
@@ -1905,7 +2074,7 @@ class _Outcome:
             raise CallFailed("Claude Code's run may not have ended",
                              self.usage(), reason=self.left)
         if result is None:
-            if self.first("system", "init") is None:
+            if not self.started:
                 raise Unavailable(f"Claude Code ended with exit code "
                                   f"{self.code} before it started: "
                                   f"{_last_line(self.errors, *self.others)}",

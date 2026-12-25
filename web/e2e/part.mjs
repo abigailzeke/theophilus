@@ -5,18 +5,23 @@
 //   node e2e/part.mjs <part> <parts>
 //
 // The chain in package.json is the one list of the drives, so that a drive
-// added to it is in a part with nothing changed here. A step that is no drive
-// builds what the drives after it open, and is in every part. The parts are
-// made to take the same time: the longest drive that is left goes to the part
-// that has the least to do.
+// added to it is in a part with nothing changed here. The kit's is shared out
+// as a drive for each of its pages, since all of them together take longer than
+// a part may. A step that is no drive builds what the drives after it open, and
+// is in every part. The parts are made to take the same time: the longest drive
+// that is left goes to the part that has the least to do.
 
 import { readFileSync } from 'node:fs'
+import { KIT_PAGES } from './kit-pages.mjs'
 
 // The minutes, on a GitHub runner, of the drives that take more than one. Any
 // other counts as one: a wrong number costs time, and no drive.
 const MINUTES = {
-  kit: 17,
+  'kit-panel-dialog': 30,
+  'kit-dashboard-page': 25,
   'under-the-top': 10,
+  'kit-wall': 8,
+  'kit-panel-tile': 6.5,
   files: 4.5,
   'files-view': 4.1,
   agent: 3.8,
@@ -26,13 +31,17 @@ const MINUTES = {
   timing: 2,
   'loggia-edges': 2,
   'jump-to-latest': 1.8,
+  'kit-glass': 1.7,
   modal: 1.7,
   run: 1.6,
+  'kit-controls': 1.5,
   top: 1.5,
   'request-over': 1.3,
 }
 
-const DRIVE = /^node e2e\/([\w-]+)\.mjs$/
+const KIT = 'node e2e/kit.mjs'
+const DRIVE = /^node e2e\/([\w-]+)\.mjs(?: ([\w-]+))?$/
+const nameOf = (step) => DRIVE.exec(step)?.slice(1).filter(Boolean).join('-')
 
 const [part, parts] = process.argv.slice(2).map(Number)
 if (!(Number.isInteger(part) && Number.isInteger(parts) && part >= 1 && part <= parts)) {
@@ -41,11 +50,11 @@ if (!(Number.isInteger(part) && Number.isInteger(parts) && part >= 1 && part <= 
 }
 
 const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const steps = scripts.e2e.split(' && ')
-const drives = steps.flatMap((step) => DRIVE.exec(step)?.[1] ?? [])
+const steps = scripts.e2e.split(' && ').flatMap((step) => (step === KIT ? KIT_PAGES.map((page) => `${step} ${page}`) : step))
+const drives = steps.flatMap((step) => nameOf(step) ?? [])
 const mine = shares(drives, parts)[part - 1]
 for (const step of steps) {
-  const drive = DRIVE.exec(step)?.[1]
+  const drive = nameOf(step)
   if (!drive || mine.includes(drive)) console.log(`${drive ?? step.replace(/\W+/g, '-')}\t${step}`)
 }
 

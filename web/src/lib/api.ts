@@ -40,6 +40,11 @@ export interface ServerMessage {
   text: string
   time: string
   files?: AttachedFile[]
+  // Why its run was ended before it ended by itself, in the server's word:
+  // on a reply, of the run it was kept of; on a message of the user's, of its
+  // latest, where nothing was kept and it has no reply. Null, or left out by
+  // a server from before it said so, for any other.
+  ended?: string | null
 }
 
 export interface Messages {
@@ -74,8 +79,10 @@ export interface EarlierMessage {
   time: string
   // The ID of a user message. Used only to match messages across pages.
   id?: string
-  // Its files, shaped as a message's of the open session are.
+  // Its files, shaped as a message's of the open session are, and why its
+  // run was ended, as one's is.
   files?: AttachedFile[]
+  ended?: string
 }
 
 // A session's state in the memory:
@@ -180,9 +187,11 @@ export type Result<T> = { ok: true; data: T; notice?: number } | Refusal | Unrea
 export type Answer = 'allow' | 'always' | 'deny'
 
 // How a sent message ended. One that failed or was refused for the
-// conversation also has `reason`, why in the server's word.
+// conversation also has `reason`, why in the server's word. A reply that was
+// ended before it was whole has `ended`, why in the server's word, and its
+// text is what was kept of it.
 export type Outcome =
-  | { kind: 'reply'; text: string; contextTokens: number | null; contextWindow: number | null }
+  | { kind: 'reply'; text: string; contextTokens: number | null; contextWindow: number | null; ended?: string }
   | { kind: 'error'; error: string; message: string; reason?: string }
   | { kind: 'refused'; status: number; error: string; message: string; reason?: string }
   | { kind: 'unreachable' }
@@ -570,6 +579,7 @@ async function streamed(fetcher: Fetch, path: string, init: RequestInit, handler
           text: typeof shaped.text === 'string' ? shaped.text : '',
           contextTokens: count(shaped.context_tokens),
           contextWindow: count(shaped.context_window),
+          ...(typeof shaped.ended === 'string' ? { ended: shaped.ended } : {}),
         }
         return true
       case 'error':

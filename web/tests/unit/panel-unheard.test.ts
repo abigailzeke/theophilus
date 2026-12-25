@@ -1,130 +1,20 @@
-// A panel of a tool the App has never heard of, drawn: every one of those
-// made-up-panels.ts makes, as a tile at each size (PanelTile) and opened, by
-// its blocks (DashboardBlock), with nothing written for it. A tile draws the
-// title, how many things in it wait and what leads, with the failure's mark
-// where it could not be read, and, where it has nothing of it to show, that it
-// could not and then why, whole; and it is heard by the title and the glance's
-// sentence, why among it; or, where the panel asks for rows and the tile is
-// wide, it draws those rows and what the row under them says, and is heard by
-// the title and how the panel stands. Its controls are the title,
-// each question among its rows that waits, and the row that counts the rest,
-// and no others. Opened, a panel draws what leads, or the questions
-// themselves where it is how many are answered that leads, and nothing where
-// it holds nothing; its title, and why it could not be filled, are whoever
-// opens it's to say. Neither has a word on it, drawn or heard in a block,
-// that is neither the panel's nor the App's joining ones. One screen draws
-// each in its turn, as the board does when it is read again. How they look
-// is held in a browser, by e2e/kit.mjs.
+// @ts-nocheck: run by Node, reading files, which the App's types do not cover.
+// @vitest-environment node
+//
+// Every panel that made-up-panels.ts makes is drawn by some test: each kind of
+// first block has a file of its own, which draws all those of its kind
+// (panel-unheard.ts), so that a kind added there is not left undrawn.
 
-import { h, nextTick, shallowRef } from 'vue'
-import { afterEach, expect, it } from 'vitest'
-import DashboardBlock from '../../src/components/DashboardBlock.vue'
-import PanelTile from '../../src/components/PanelTile.vue'
-import { PANEL_SIZES, drawnBlocks, type HeldPanel } from '../../src/lib/dashboard'
-import { glanceOf, type Glance } from '../../src/lib/glance'
-import { isolated } from '../../src/lib/words'
-import { drawnRuns, heldPanel } from './held-panel'
-import { mount } from './kit-mount'
-import { NOW, UNHEARD, cause, failed, isBrief, madeUp, rowsOf, rule, strangeWords, unread, type Given } from './made-up-panels'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { expect, it } from 'vitest'
+import { UNHEARD } from './made-up-panels'
 
-let made: Awaited<ReturnType<typeof mount>> | null = null
-afterEach(() => {
-  made?.unmount()
-  made = null
-})
-
-const OPENED = 'opened'
-const AGENT = 'Lark'
-// What the App says beside a panel's own words: an opened status's name; why
-// it could not be filled, whole; and, of a question, what it asks for, an
-// answer where the App does not know, whose a suggestion or a reason is, that
-// it is answered, and that a press on it is a reply; and, of a tile's rows,
-// what there is more of.
-const OPENED_ITS_OWN = ['Status', 'To', 'answer', AGENT, 'suggests', 'says', 'Answered', 'Waiting']
-const TILES_ITS_OWN = ['To', 'answer', AGENT, 'suggests', 'Answered', 'Waiting', 'Reply', 'item', 'items', 'question', 'questions']
-
-// What leads the panel, as its rule has it, in the words that must be drawn
-// of it: for a time its hour, or its day where that is whole; for whoever
-// wrote, the note too.
-function leading(given: Given, { lead }: Glance): string[] {
-  const { kind, by, title, note, text, label, name } = rule(given) as Record<string, string | null>
-  const moment = (time: { day: string; hour: string | null } | null) => [time?.hour ?? time?.day ?? '']
-  if (kind === 'item') return [title!, ...(by === 'who' && note ? [note] : []), ...(by === 'time' && lead.kind === 'item' ? moment(lead.time) : [])]
-  if (kind === 'share') return [lead.kind === 'share' ? lead.says : label!]
-  if (kind === 'pair') return [name!, ...(lead.kind === 'pair' ? (typeof lead.value === 'string' ? [lead.value] : moment(lead.value)) : [])]
-  return [text!]
-}
-
-// The words an opened panel must draw of every question it holds: what is
-// asked, and, of one not answered yet, what is suggested and why, the name
-// of its file, and whose the suggestion, or the reason alone, is.
-function asked({ blocks }: Given): string[] {
-  const questions = (blocks as Given[]).flatMap(({ kind, items }) => (kind === 'questions' ? (items as Record<string, unknown>[]) : [])).filter(({ number, question }) => number && question)
-  return questions.flatMap(({ question, suggestion, why, file_name: name, answered }) => (answered === true ? [question] : [question, suggestion, why, name, suggestion ? `${isolated(AGENT)} suggests:` : why && `${isolated(AGENT)} says:`]).filter(Boolean) as string[])
-}
-
-it('is drawn as a tile at every size, and opened by its blocks, in its own words and the joining words alone', { timeout: 420_000 }, async () => {
-  const panel = shallowRef<HeldPanel>(heldPanel({}))
-  made = await mount(() => [
-    ...PANEL_SIZES.map((size) => h('div', { 'data-as': `tile ${size}` }, h(PanelTile, { panel: { ...panel.value, size }, now: NOW, agent: AGENT, takesReplies: true }))),
-    h('div', { 'data-as': OPENED }, drawnBlocks(panel.value).map((block) => h(DashboardBlock, { block, now: NOW, agent: AGENT }))),
-  ])
-  const surfaces = [...made.root.querySelectorAll<HTMLElement>('[data-as]')]
-  expect(surfaces.length).toBe(4)
-  for (const each of UNHEARD) {
-    const given = madeUp(each)
-    panel.value = heldPanel(given)
-    await nextTick()
-    const glance = glanceOf(panel.value, NOW)
-    const leads = rule(given)
-    const why = failed(given) ?? ''
-    const short = unread(given) ?? ''
-    const inRows = rowsOf(given)
-    for (const surface of surfaces) {
-      const as = surface.dataset.as!
-      const isOpened = as === OPENED
-      const told = `${as}: ${JSON.stringify(given)}`
-      const runs = drawnRuns(surface)
-      const words = runs.join('\n')
-      const rows = as === 'tile wide' ? inRows : null
-      // How many are answered is a tile's to say; opened, each is there.
-      const isCounted = / answered$/.test(String(leads.text))
-      const isEmpty = leads.kind === 'nothing'
-      const controls = [...surface.querySelectorAll<HTMLElement>('button, a, [tabindex]')]
-      if (isOpened) {
-        expect(runs.length === 0, told).toBe(isEmpty)
-        for (const said of asked(given)) expect(runs, told).toContain(said)
-        if (isCounted) expect([asked(given).length > 0, runs.includes(String(leads.text))], told).toEqual([true, false])
-        expect(controls, told).toEqual([])
-      } else {
-        const title = surface.querySelector('[data-testid=tile-title]')!
-        expect(runs, told).toContain(given.title)
-        expect(title.getAttribute('aria-label'), told).toBe([isolated(given.title as string), rows ? glance.standing : glance.sentence].filter(Boolean).join(': '))
-        // How many things wait is drawn and heard, as its source counts them.
-        expect([surface.querySelector('[data-testid=tile-count]')?.textContent ?? null, title.getAttribute('aria-label')!.includes(`${given.count} for you.`)], told).toEqual([given.count ? String(given.count) : null, Boolean(given.count)])
-        expect(surface.querySelector<HTMLElement>('[data-testid=panel-tile]')!.dataset.brief === '', told).toBe(as !== 'tile tall' && isBrief(given))
-        // Why it could not be read is heard, and that it could not is drawn,
-        // as the mark, and in words too where nothing of it could be loaded.
-        expect(title.getAttribute('aria-label')!.split(why || '\0').length - 1, told).toBe(why ? 1 : 0)
-        expect(surface.querySelectorAll('[data-testid=tile-failed]').length, told).toBe(why ? 1 : 0)
-        // How old it is, drawn and heard, on one half as high too.
-        expect([surface.querySelector('[data-testid=tile-age]') !== null, / As of [^.]+\.$/.test(title.getAttribute('aria-label')!)], told).toEqual([glance.age !== null, glance.age !== null])
-        const rowsDrawn = [...surface.querySelectorAll('[data-testid=tile-rows] li')]
-        expect(rowsDrawn.map((row) => drawnRuns(row)[0]), told).toEqual(rows?.rows ?? [])
-        const rest = surface.querySelector('[data-testid=tile-rows] > button')
-        expect(rest?.textContent?.trim() ?? '', told).toBe(rows?.rest ?? '')
-        const asks = rowsDrawn.flatMap((row) => [...row.querySelectorAll('button')])
-        expect(asks.length, told).toBe(rowsDrawn.filter((row) => (row as HTMLElement).dataset.state === 'asked').length)
-        expect(controls, told).toEqual([title, ...asks, ...(rest ? [rest] : [])])
-      }
-      for (const lead of rows || (isOpened && (isCounted || isEmpty)) ? [] : leading(given, glance)) expect(words.toLowerCase(), told).toContain(lead.toLowerCase())
-      if (leads.by === 'picture' && !rows) expect(surface.querySelector('img')?.getAttribute('src'), told).toMatch(/^\/api\/outputs\/x/)
-      const isLost = given.at === null && leads.kind === 'status' && leads.note === short
-      expect(words.split(short || '\0').length - 1, told).toBe(short && !isOpened && (isEmpty || isLost) ? 1 : 0)
-      if (why && why !== short) expect(words.split(why).length - 1, told).toBe(!isOpened && cause(given) ? 1 : 0)
-      const labels = [...surface.querySelectorAll('[aria-label]')].map((element) => element.getAttribute('aria-label')!)
-      const hidden = [...surface.querySelectorAll('[data-testid^=block-] .sr-only, [data-testid=tile-rows] .sr-only')].map((element) => element.textContent!)
-      expect(strangeWords(given, [words, ...labels, ...hidden].join('\n').replaceAll(why || '\0', ' ').replaceAll(short || '\0', ' '), isOpened ? OPENED_ITS_OWN : TILES_ITS_OWN), told).toEqual([])
-    }
-  }
+it('the panels of tools the App has never heard of are drawn whole, each kind of first block in a file of its own', () => {
+  const kinds = [...new Set(UNHEARD.map(({ kind }) => kind))]
+  const drawn = kinds.filter((kind) => {
+    const file = path.join(__dirname, `panel-unheard-${kind}.test.ts`)
+    return existsSync(file) && readFileSync(file, 'utf8').includes(`\nit(...drawsUnheard('${kind}'))\n`)
+  })
+  expect([kinds.length > 6, drawn]).toEqual([true, kinds])
 })
