@@ -63,6 +63,8 @@ class Extract(Function):
         self._template = Template(self.name)
 
     def work(self, running: Running) -> None:
+        # A stop may have come just after the last that was set aside.
+        _see_what_is_set_aside(running)
         left = deque(self._segments(running))
         while left:
             segment = left.popleft()
@@ -153,14 +155,21 @@ class Extract(Function):
                       run.provider, run.model)
         running.store(_step(segment, None),
                       lambda unit: unit.put_aside(run.number, aside))
-        count = running.read(lambda unit: unit.run(run.task)).set_aside
-        if count > limits.ASIDE and count * limits.ASIDE_IN > run.messages:
-            raise RunFailed(RunFailure(
-                OUTPUT_REFUSED,
-                f"{running.model_named()} could not read the conversation: "
-                f"of {count} of its {run.messages:,} new messages it gave "
-                f"nothing that can be kept, so that another model may be "
-                f"needed."))
+        _see_what_is_set_aside(running)
+
+
+def _see_what_is_set_aside(running: Running) -> None:
+    """Raises RunFailed where the messages of the run's own that are set aside
+    are too many, by what is stored."""
+    run = running.read(lambda unit: unit.run(running.run.task))
+    if run.set_aside > limits.ASIDE and \
+            run.set_aside * limits.ASIDE_IN > run.messages:
+        raise RunFailed(RunFailure(
+            OUTPUT_REFUSED,
+            f"{running.model_named()} could not read the conversation: "
+            f"of {run.set_aside} of its {run.messages:,} new messages it "
+            f"gave nothing that can be kept, so that another model may be "
+            f"needed."))
 
 
 def _messages(running: Running) -> Iterator[Message]:

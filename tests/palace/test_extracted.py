@@ -10,6 +10,7 @@ from palace.core import limits
 from palace.core.answers import EXTRACT, wrong_with
 from palace.core.limits import tokens
 from palace.core.reasons import Reason, told
+from palace.core.running import Running
 from palace.core.schemas import faults
 from palace.ports.db import DayStart, Entity, Person, Profile
 from palace.ports.provider import (
@@ -476,6 +477,39 @@ def test_a_run_fails_as_soon_as_more_than_one_in_twenty_are_set_aside(
                 "task_id": state["task_id"], "requested_by": "user",
                 "messages": 79, "state": "failed",
                 "failure": "output_refused"})]
+
+
+@pytest.mark.parametrize("left", [0, 8], ids=["none left", "eight left"])
+def test_a_stop_just_after_one_too_many_is_set_aside_does_not_lose_that(
+        runs, monkeypatch, left):
+    """The start after it finds it in what is stored, and fails the run
+    before it reads anything more."""
+    def reads(asked):
+        return BAD if {1, 2, 3, 4} & {*asked.numbers} else each_told(asked)
+
+    first = runs(Model(otherwise=reads)).start()
+    first.say(*["a"] * (4 + left))
+    store = Running.store
+
+    def stopped_after(running, step, write):
+        store(running, step, write)
+        if step.first == 4:
+            first.itself.stop()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Running, "store", stopped_after)
+        given = first.ask()
+        first.itself._thread.join(30)
+    assert (first.status(given)["state"], first.status(given)["set_aside"]
+            ) == ("working", 4)
+    second = runs().start()
+    state = second.ended(given)
+    assert (state["state"], state["set_aside"]) == ("failed", 4)
+    assert state["failure"]["kind"] == "output_refused"
+    assert second.model.asked == []
+    # The next run reads them again, and counts from nothing.
+    assert second.run()["state"] == "completed"
+    assert second.read() == list(range(1, 5 + left))
 
 
 def test_three_messages_of_three_may_be_set_aside(runs):
