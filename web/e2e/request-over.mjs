@@ -4,9 +4,8 @@
 // built App, against the stub, in headless Chrome, at a phone's size and a
 // desktop's, in light and in dark. A request comes from another device
 // while the user is there, and over each screen:
-// - nothing beneath it takes a press, the top, Settings' index and the
-//   log's pill among it: a hit test there finds the request, and a press
-//   there changes nothing;
+// - nothing beneath it takes a press, the top and the log's pill among it:
+//   a hit test there finds the request, and a press there changes nothing;
 // - Tab reaches nothing beneath it: it goes round the request, by way of
 //   the browser's own controls, which the drive sees as the focus nowhere;
 // - a screen reader's tree holds the request and nothing beneath it;
@@ -26,7 +25,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
-import { FREE, QUIET, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, listen, measure, openSections, quiet } from './drive.mjs'
 import { logEntries } from './log-entries.mjs'
 import { createStub } from './stub.mjs'
 
@@ -203,43 +202,37 @@ try {
     const { size, viewport, theme } = mode
     const label = `${size}, ${theme}`
     const { page, stub, close } = await open(mode)
-    const desktop = size === 'desktop'
     try {
       // 1. Over Settings, at You, as the board draws it, with the focus on
       // the shell setting's switch.
       await page.click('#open-settings')
       await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
       await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant]')
+      await openSections(page, 'agent', 'session', 'you', 'log')
       await page.$eval('#settings-section-you', (section) => section.scrollIntoView({ block: 'start' }))
       await sleep(SETTLED)
       await page.$eval('[data-testid=every-shell-command]', (control) => control.focus({ preventScroll: true }))
-      const beneath = ['#back-to-conversation', '[data-testid=every-shell-command]', ...(desktop ? ['#settings-index-you'] : [])]
-      const before = await page.evaluate(() => ({
-        scrolled: document.querySelector('[data-testid=settings-page]').scrollTop,
-        marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id ?? null,
-      }))
+      const beneath = ['#back-to-conversation', '[data-testid=every-shell-command]']
+      const before = await page.$eval('[data-testid=settings-page]', (scroller) => scroller.scrollTop)
       await askedElsewhere(page, stub, FARE_REQUEST)
       await page.screenshot({ path: path.join(SHOTS, `request-over-settings-${size}-${theme}.png`) })
       const settingsHits = await page.evaluate(hits, beneath)
-      record(`${label}: over Settings, a press on the top, on the shell setting${desktop ? ' and on the index' : ''} lands on the request`, settingsHits.every((hit) => hit.request), JSON.stringify(settingsHits))
-      for (const selector of ['#back-to-conversation', ...(desktop ? ['#settings-index-agent'] : [])]) {
-        const point = await page.$eval(selector, (element) => {
-          const box = element.getBoundingClientRect()
-          return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
-        })
-        if (viewport.hasTouch) await page.touchscreen.tap(point.x, point.y)
-        else await page.mouse.click(point.x, point.y)
-      }
+      record(`${label}: over Settings, a press on the top and on the shell setting lands on the request`, settingsHits.every((hit) => hit.request), JSON.stringify(settingsHits))
+      const point = await page.$eval('#back-to-conversation', (element) => {
+        const box = element.getBoundingClientRect()
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+      })
+      if (viewport.hasTouch) await page.touchscreen.tap(point.x, point.y)
+      else await page.mouse.click(point.x, point.y)
       await sleep(SETTLED)
       const pressed = await page.evaluate(() => ({
         settings: Boolean(document.querySelector('[data-testid=settings-panel]')),
         open: document.querySelector('dialog[data-testid=request-dialog]').open,
         scrolled: document.querySelector('[data-testid=settings-page]').scrollTop,
-        marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id ?? null,
       }))
       const settingsTabs = await tabs(page, 10)
-      record(`${label}: over Settings, a press beneath changes nothing, Settings stays where it was${desktop ? ' with its index marked as it was' : ''}, and Tab reaches nothing beneath the request`,
-        pressed.settings && pressed.open && pressed.scrolled === before.scrolled && pressed.marked === before.marked && settingsTabs.includes('the request') && !settingsTabs.some((stop) => stop.startsWith('beneath')),
+      record(`${label}: over Settings, a press beneath changes nothing, Settings stays where it was, and Tab reaches nothing beneath the request`,
+        pressed.settings && pressed.open && pressed.scrolled === before && settingsTabs.includes('the request') && !settingsTabs.some((stop) => stop.startsWith('beneath')),
         JSON.stringify({ before, pressed, tabs: settingsTabs }))
       const settingsHeard = await heardBeyond(page)
       record(`${label}: over Settings, a screen reader is given the request and nothing beneath it`, settingsHeard.headline && settingsHeard.nodes > 3 && settingsHeard.beyond.length === 0, JSON.stringify({ ...settingsHeard, beyond: settingsHeard.beyond.slice(0, 6) }))

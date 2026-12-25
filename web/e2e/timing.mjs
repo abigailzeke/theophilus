@@ -1,8 +1,9 @@
 // The conversation's timing: her message from the press to its time, the
-// agent's thinking drawn on his side, and, with its feature on, his reply's
-// bubbles paced, against each server of servers.mjs, the stub and then the
-// real server, in headless Chrome, at a phone's size in light and dark and
-// at a desktop's. Every journey reads what was drawn at every frame.
+// agent's thinking drawn on his side, and, with the pause between messages
+// on, his reply's bubbles paced, against each server of servers.mjs, the
+// stub and then the real server, in headless Chrome, at a phone's size in
+// light and dark and at a desktop's. Every journey reads what was drawn at
+// every frame.
 //
 // 1. A reply that says nothing at first: her message says that it is being
 //    sent until the server has it, and from then on, though the provider
@@ -16,7 +17,7 @@
 //    for as long as the reply is written, and its time once it has ended.
 // 4. The same, that asks for permission first: no dots stand under the
 //    request.
-// 5. With the feature on, a reply of three tiles that lands at once: the
+// 5. With the pause on, a reply of three tiles that lands at once: the
 //    first is drawn as it comes, and each after it once its time has passed
 //    behind the dots since the one before, the reply's time under the last
 //    alone, the conversation following its end, and the status with it.
@@ -24,17 +25,17 @@
 //    frame her message is, before it.
 // 7. The same, as she sends another from another device: what is held is
 //    drawn, and one set of dots stands, for the next reply.
-// 8. The same, as reduced motion is turned on: what is held is drawn.
-// 9. The same in a browser with no Intl.Segmenter: the App opens, and paces
-//    it as in any other.
-// 10. The same reply on another device, as it is read there: whole, at once.
-// 11. The same under reduced motion: whole, at once, its dots still.
-// 12. The same with the feature off, in a browser with no Intl.Segmenter:
+// 8. The same, as reduced motion is turned on: what is held is held on, and
+//    each tile is drawn once its own time has passed.
+// 9. The same reply on another device, as it is read there: whole, at once.
+// 10. The same as 5 under reduced motion: paced as without it, its dots
+//     still.
+// 11. The same with the pause off, in a browser with no Intl.Segmenter:
 //     whole, at once.
-// 13. A reply whose stream falls quiet after its first words, as while a
+// 12. A reply whose stream falls quiet after its first words, as while a
 //     tool runs, in a conversation longer than the view: the words are
 //     drawn, and the dots under them stay in view.
-// 14. The conversation come back to in the middle of a reply, from Settings,
+// 13. The conversation come back to in the middle of a reply, from Settings,
 //     Files and a message's log, and the App opened then on another device:
 //     each time the status is on the page, empty, before it says who is
 //     replying.
@@ -73,13 +74,12 @@ const CONVERSATION = 'main[data-testid=conversation-view]'
 // Past the kit's transitions.
 const SETTLED = 350
 
-// A reply of three tiles, and how long each after the first waits: 600 ms
-// and 500 more for each of its sentences.
+// A reply of three tiles, and how long each after the first waits: 700 ms
+// and 35 more for each of its characters.
 const REPLY = ['The dome is free at 10:30 on Friday.', 'I would go up first, before the heat. Shall I book it?', 'The Baptistery is next door, and opens at 8:15.']
-const WAITS = [1600, 1100]
-// A reply of five tiles, each after the first of four sentences, and so held
-// for the most a tile is: with the feature on, some of it is held for the
-// 10 s a reply's tiles are held at the most.
+const WAITS = [2590, 2345]
+// A reply of five tiles, and how long each after the first waits: with the
+// pause on, some of it is held for 12.6 s.
 const LONG = [
   REPLY[0],
   'Go up first. It is cool then. The queue is short. The light is good.',
@@ -87,8 +87,7 @@ const LONG = [
   'Lunch is at one. The market is near. It is loud. The soup is worth it.',
   'The train is at five. It is direct. Seats are free. Shall I book one?',
 ]
-const MOST = 2500
-const PACED = { paced_bubbles: true }
+const LONG_WAITS = [3080, 3255, 3150, 3115]
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-timing-e2e-'))
 const chrome = await launchChrome('theophilus-timing')
@@ -102,7 +101,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // The App over a short conversation, against a server of its own, or, given
 // `served`, against one already begun, as another device opens it.
-async function open(server, { size, viewport, theme }, { features = {}, reduced = false, segmenter = true, served: begun = null, before = 0, hearing = false } = {}) {
+async function open(server, { size, viewport, theme }, { paced = false, reduced = false, segmenter = true, served: begun = null, before = 0, hearing = false } = {}) {
   const t = Date.now()
   const served = begun ?? (await server.begin({
     messages: [
@@ -110,7 +109,7 @@ async function open(server, { size, viewport, theme }, { features = {}, reduced 
       { id: 'm0', sender: 'user', text: 'We land in Florence on Thursday.', time: new Date(t - 5 * 60000).toISOString() },
       { id: null, sender: 'agent', text: 'Noted. I will keep Friday for the Duomo.', time: new Date(t - 4 * 60000).toISOString() },
     ],
-    features,
+    paced,
   }))
   const context = await chrome.browser.createBrowserContext()
   const close = async () => {
@@ -420,10 +419,10 @@ async function givesWayToARequest(server, mode) {
   }
 }
 
-// 5 and 9. With the feature on, a reply of three tiles.
+// 5 and 10. With the pause on, a reply of three tiles.
 async function paced(server, mode, given = {}) {
-  const where = `${whereOf(server, mode)}${given.segmenter === false ? ', with no Intl.Segmenter' : ''}`
-  const app = await open(server, mode, { features: PACED, ...given })
+  const where = `${whereOf(server, mode)}${given.reduced ? ', under reduced motion' : ''}`
+  const app = await open(server, mode, { paced: true, ...given })
   const { page } = app
   try {
     await app.served.presenting({ words: REPLY.join('\n\n') })
@@ -432,6 +431,10 @@ async function paced(server, mode, given = {}) {
     await until(page, { tiles: 1 })
     await app.ended()
     const looked = await page.evaluate(repliesLook)
+    if (given.reduced) {
+      const still = await page.$eval('[data-testid=typing] [data-slot=typing-dots]', dotsStill)
+      record(`${where}: the dots stand still`, still.length === 0, still.join(' | '))
+    }
     await held(app, where, 'his second bubble waiting behind the dots')
     await app.shoot('second-bubble-waiting')
     await until(page, { ended: true })
@@ -458,12 +461,12 @@ async function paced(server, mode, given = {}) {
   }
 }
 
-const pacedPlainly = (server, mode) => paced(server, mode, { segmenter: false })
+const pacedStill = (server, mode) => paced(server, mode, { reduced: true })
 
 // 6. She sends another message while some of the reply is held.
 async function overtaken(server, mode) {
   const where = whereOf(server, mode)
-  const app = await open(server, mode, { features: PACED })
+  const app = await open(server, mode, { paced: true })
   const { page } = app
   try {
     await app.served.presenting({ words: LONG.join('\n\n') })
@@ -490,7 +493,7 @@ async function overtaken(server, mode) {
 // is held here.
 async function overtakenElsewhere(server, mode) {
   const where = whereOf(server, mode)
-  const app = await open(server, mode, { features: PACED })
+  const app = await open(server, mode, { paced: true })
   const other = await open(server, mode, { served: app.served }).catch(async (error) => {
     await app.close()
     throw error
@@ -525,7 +528,7 @@ async function overtakenElsewhere(server, mode) {
 // 8. Reduced motion turned on while some of the reply is held.
 async function stilled(server, mode) {
   const where = whereOf(server, mode)
-  const app = await open(server, mode, { features: PACED })
+  const app = await open(server, mode, { paced: true })
   const { page } = app
   try {
     await app.served.presenting({ words: LONG.join('\n\n') })
@@ -533,25 +536,22 @@ async function stilled(server, mode) {
     await app.send('And Friday?')
     await until(page, { tiles: 1 })
     await app.ended()
-    const asked = await page.evaluate(() => performance.now())
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
+    const turned = await page.evaluate(() => window.__frames.at(-1))
     await until(page, { ended: true }, 20000)
-    const frames = await framesOf(page)
-    const at = frames.findIndex((frame) => frame.ended)
-    const [before, ended] = [frames[at - 1], frames[at]]
-    // More than the next tile, which would have come alone.
-    record(`${where}: as reduced motion is turned on, all that is held is drawn, in one frame`,
-      ended.at > asked && ended.tiles === LONG.length && before.dots && before.tiles < LONG.length - 1, JSON.stringify({ took: ended.at - asked, before, ended }))
+    const waits = waitsOf(await framesOf(page), LONG_WAITS)
+    record(`${where}: as reduced motion is turned on, what is held is held on, each tile drawn once its own time has passed since the one before`,
+      turned.tiles < LONG.length && waits.every(({ asked, most, late }) => most >= asked && late <= 2), JSON.stringify({ turned: turned.tiles, waits }))
   } finally {
     await app.close()
   }
 }
 
-// 10. The same reply, as another device reads it, each time its network
+// 9. The same reply, as another device reads it, each time its network
 // comes back, so that it needs no notice, which the stub does not give.
 async function onAnotherDevice(server, mode) {
   const where = whereOf(server, mode)
-  const app = await open(server, mode, { features: PACED })
+  const app = await open(server, mode, { paced: true })
   const other = await open(server, mode, { served: app.served }).catch(async (error) => {
     await app.close()
     throw error
@@ -578,7 +578,7 @@ async function onAnotherDevice(server, mode) {
   }
 }
 
-// 11 and 12. The same reply with nothing to pace it.
+// 11. The same reply with nothing to pace it.
 const atOnce = (what, given) => {
   const run = async (server, mode) => {
     const where = whereOf(server, mode)
@@ -589,15 +589,14 @@ const atOnce = (what, given) => {
       await page.evaluate(watchFrames, 'And Friday?')
       await app.send('And Friday?')
       await until(page, { dots: true })
-      const still = given.reduced ? await page.$eval('[data-testid=typing] [data-slot=typing-dots]', dotsStill) : []
       await turn.speak()
       await until(page, { ended: true }, 20000)
       const frames = await framesOf(page)
       // The real server's stand-in says a tile's words in some 300 ms, and
       // each tile held would be missing for the whole of its wait.
-      const waits = waitsOf(frames, LONG.slice(1).map(() => MOST))
+      const waits = waitsOf(frames, LONG_WAITS)
       const ended = frames.find((frame) => frame.ended)
-      record(`${where}: ${what}, every tile is drawn as it comes, and none is held`, waits.every(({ asked, least }) => least < asked - 500) && ended.tiles === LONG.length && !ended.dots && still.length === 0, JSON.stringify({ waits, ended, still }))
+      record(`${where}: ${what}, every tile is drawn as it comes, and none is held`, waits.every(({ asked, least }) => least < asked - 500) && ended.tiles === LONG.length && !ended.dots, JSON.stringify({ waits, ended }))
     } finally {
       await app.close()
     }
@@ -606,7 +605,7 @@ const atOnce = (what, given) => {
   return run
 }
 
-// 13. A reply whose stream falls quiet after its first words.
+// 12. A reply whose stream falls quiet after its first words.
 async function fallsQuiet(server, mode) {
   const where = whereOf(server, mode)
   const app = await open(server, mode, { before: 16 })
@@ -627,7 +626,7 @@ async function fallsQuiet(server, mode) {
   }
 }
 
-// 14. The conversation's view mounted in the middle of a reply.
+// 13. The conversation's view mounted in the middle of a reply.
 async function comeBackTo(server, mode) {
   const where = whereOf(server, mode)
   const app = await open(server, mode, { hearing: true })
@@ -673,13 +672,12 @@ const JOURNEYS = [
   { run: underACard },
   { run: givesWayToARequest },
   { run: paced },
-  { run: pacedPlainly, sizes: ['desktop'] },
   { run: overtaken, sizes: ['desktop'] },
   { run: overtakenElsewhere, sizes: ['desktop'] },
   { run: stilled, sizes: ['desktop'] },
   { run: onAnotherDevice, sizes: ['desktop'] },
-  { run: atOnce('under reduced motion, with the feature on', { features: PACED, reduced: true }), sizes: ['desktop'] },
-  { run: atOnce('with the feature off and no Intl.Segmenter', { segmenter: false }), sizes: ['desktop'] },
+  { run: pacedStill, sizes: ['desktop'] },
+  { run: atOnce('with the pause off and no Intl.Segmenter', { segmenter: false }), sizes: ['desktop'] },
   { run: fallsQuiet, sizes: ['phone'] },
   { run: comeBackTo, sizes: ['desktop'] },
 ]

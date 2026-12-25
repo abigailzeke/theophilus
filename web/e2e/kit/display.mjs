@@ -97,6 +97,13 @@ const COLLAPSIBLES = [
   { state: 'collapsible-child', open: false, chevron: 'muted-foreground' },
 ]
 
+// Each section that opens and closes: its state, whether it stands open at
+// rest, its heading's level, and how many groups it holds.
+const SECTIONS = [
+  { state: 'collapsible-section-closed', open: false, level: 2, groups: 1 },
+  { state: 'collapsible-section-open', open: true, level: 3, groups: 2 },
+]
+
 // Each list of items, and whether its rows are of plain words, level with
 // their middle, or a title and its lines, level with their top.
 const ITEMS = [
@@ -188,6 +195,61 @@ export default async function display(kit) {
       drawnAs(entered, !open) && drawnAs(spaced, open) && entered.focused && spaced.focused, `Enter ${JSON.stringify(entered)}, Space ${JSON.stringify(spaced)}`)
     const met = [...(open ? clearAgain : clearOpen)]
     check(`${each}: open and focused by the keyboard, its ring meets nothing drawn of what it opens`, met.length === 0, met.join(' | '))
+    await page.evaluate(() => document.activeElement?.blur())
+  }
+
+  // The sections that open and close: a card, named by its heading, whose
+  // button is described by the line under it; opened and closed by a press
+  // anywhere on its head, by Enter and by Space, its focus drawn as the
+  // theme's ring round the whole head; closed by a press that moves no
+  // focus, as Safari's does, the focus on its head all the same; and moving
+  // as it opens and closes, but not under reduced motion.
+  for (const { state: each, open, level, groups } of SECTIONS) {
+    const root = `${state(each)} [data-slot=collapsible]`
+    const spoken = await page.accessibility.snapshot({ root: await page.$(root), interestingOnly: false })
+    const heading = found(spoken, 'heading')
+    const button = found(heading, 'button')
+    check(`${each}: a section named by its heading, of level ${level}, whose button is ${open ? 'expanded' : 'collapsed'} and described by its line`,
+      spoken?.role === 'region' && spoken.name === 'A section' && heading?.name === 'A section' && heading.level === level && button?.name === 'A section' && button.description === 'A line about what the section holds.' && Boolean(button.expanded) === open,
+      JSON.stringify({ region: [spoken?.role, spoken?.name], heading: [heading?.name, heading?.level], button: [button?.name, button?.description, button?.expanded] }))
+
+    const drawn = [...(await page.$eval(state(each), cardLook, theme, '[data-slot=collapsible]')), ...(await page.$eval(state(each), sectionLook, { theme, open, groups }))]
+    check(`${each}: the card's surface, edge and corner, its heading and its grey line over what it holds, split by hairlines, its chevron at the icon's size in grey`, drawn.length === 0, drawn.join(' | '))
+
+    const rest = await openness(page, state(each))
+    await press(`${state(each)} [data-slot=collapsible-section-says]`)
+    const pressed = await openness(page, state(each))
+    if (!open) await shoot(state(each), `kit-${each}-opened`)
+    await press(`${state(each)} [data-slot=collapsible-section-says]`)
+    const again = await openness(page, state(each))
+    check(`${each}: ${open ? 'open' : 'closed'} at rest, and turned by a press on its line and back by a second, its chevron and its content with it`,
+      drawnAs(rest, open) && drawnAs(pressed, !open) && drawnAs(again, open), JSON.stringify({ rest, pressed, again }))
+
+    await tabTo(`${state(each)} [data-slot=collapsible-trigger]`)
+    await settle()
+    const ring = await page.$eval(state(each), headRing)
+    check(`${each}: focused by the keyboard, it draws the theme's ring of 3 round its whole head`, ring.length === 0, ring.join(' | '))
+    await shoot(state(each), `kit-${each}-focused`)
+    await page.keyboard.press('Enter')
+    await settle()
+    const entered = await openness(page, state(each))
+    await page.keyboard.press('Space')
+    await settle()
+    const spaced = await openness(page, state(each))
+    check(`${each}: Enter ${open ? 'closes' : 'opens'} it and Space ${open ? 'opens' : 'closes'} it again, the focus kept on it`,
+      drawnAs(entered, !open) && drawnAs(spaced, open) && entered.focused && spaced.focused, JSON.stringify({ entered, spaced }))
+    await page.evaluate(() => document.activeElement?.blur())
+
+    const moved = {}
+    for (const motion of ['no-preference', 'reduce']) {
+      await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: kit.mode.scheme }, { name: 'prefers-reduced-motion', value: motion }])
+      moved[motion] = await page.$eval(state(each), pressedTwice)
+    }
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: kit.mode.scheme }])
+    const closing = moved['no-preference'].find((press) => !press.open)
+    check(`${each}: closed by a press that moves no focus, it has the focus on its head, with no ring`, closing.focused && !closing.ringed, JSON.stringify(closing))
+    check(`${each}: it moves as it opens and closes, and under reduced motion nothing of it does`,
+      moved['no-preference'].every((press) => press.moving > 0) && moved.reduce.every((press) => press.moving === 0), JSON.stringify(moved))
     await page.evaluate(() => document.activeElement?.blur())
   }
 
@@ -329,6 +391,7 @@ function themeValues() {
   const values = {
     target: read('width', '--spacing-target'),
     icon: read('width', '--spacing-icon-sm'),
+    wholeIcon: read('width', '--spacing-icon'),
     cardCorner: read('border-top-left-radius', '--radius-card'),
     bandCorner: read('border-top-left-radius', '--radius-md'),
     markCorner: read('border-top-left-radius', '--radius-xs'),
@@ -337,6 +400,7 @@ function themeValues() {
     line: read('font-size', '--text-sm'),
     lineHeight: read('line-height', '--text-sm--line-height'),
     base: read('font-size', '--text-base'),
+    heading: read('font-size', '--text-xl'),
     mono: read('font-family', '--font-mono'),
     sans: read('font-family', '--font-sans'),
     gap: read('width', '--spacing'),
@@ -366,6 +430,27 @@ function drawnAs(seen, open) {
   return open
     ? seen.expanded === 'true' && seen.shown && seen.turned === '180deg'
     : seen.expanded === 'false' && !seen.shown && seen.turned === 'none'
+}
+
+// Runs in the page, on a section's state: its head pressed twice with no
+// pointer and no key, so that the browser moves no focus; and after each
+// press whether it is open, how much of it is moving, and, once it has come
+// to rest, whether its head has the focus and draws a ring for it.
+async function pressedTwice(state) {
+  const section = state.querySelector('[data-slot=collapsible]')
+  const head = section.querySelector('[data-slot=collapsible-trigger]')
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+  const presses = []
+  for (let press = 0; press < 2; press += 1) {
+    document.activeElement?.blur()
+    head.click()
+    await frame()
+    await frame()
+    const moving = section.getAnimations({ subtree: true }).length
+    await window.kit.settle()
+    presses.push({ open: head.getAttribute('aria-expanded') === 'true', moving, focused: document.activeElement === head, ringed: getComputedStyle(head, '::after').outlineStyle !== 'none' })
+  }
+  return presses
 }
 
 // Runs in the page, on a collapsible's state: its chevron's size and
@@ -416,6 +501,62 @@ function ringClear(state) {
     if (drawn && meets(element.getBoundingClientRect())) found.push(`${element.localName} from ${element.getBoundingClientRect().top.toFixed(2)}, the ring to ${box.bottom.toFixed(2)}`)
   }
   return found
+}
+
+// The first of a tree of what a screen reader is given that has the role.
+function found(tree, role) {
+  if (!tree) return null
+  if (tree.role === role) return tree
+  for (const child of tree.children ?? []) {
+    const each = found(child, role)
+    if (each) return each
+  }
+  return null
+}
+
+// Runs in the page, on the state of a section that opens and closes: what
+// is not drawn as it is meant to be of its head, and of what it holds.
+function sectionLook(state, { theme, open, groups }) {
+  const kit = window.kit
+  const problems = []
+  const words = (element) => {
+    const style = getComputedStyle(element)
+    return `${style.fontSize} ${style.fontWeight} ${style.color}`
+  }
+  const heading = words(state.querySelector('[data-slot=collapsible-trigger]'))
+  if (heading !== `${theme.heading} 600 ${kit.token('foreground')}`) problems.push(`its heading ${heading}`)
+  const line = words(state.querySelector('[data-slot=collapsible-section-says]'))
+  if (line !== `${theme.line} 400 ${kit.token('muted-foreground')}`) problems.push(`its line ${line}`)
+  const chevron = state.querySelector('[data-slot=collapsible-chevron]')
+  const box = chevron.getBoundingClientRect()
+  if (Math.abs(box.width - parseFloat(theme.wholeIcon)) > 0.5) problems.push(`its chevron ${box.width} wide`)
+  if (getComputedStyle(chevron).color !== kit.token('muted-foreground')) problems.push(`its chevron in ${getComputedStyle(chevron).color}`)
+  const held = [...state.querySelectorAll('[data-slot=card-content]')]
+  if (held.length !== groups) problems.push(`${held.length} groups`)
+  if (!open) return problems
+  const hairline = `1px solid ${kit.token('border-subtle')}`
+  const edge = (element, side) => {
+    const style = getComputedStyle(element)
+    return `${style[`border${side}Width`]} ${style[`border${side}Style`]} ${style[`border${side}Color`]}`
+  }
+  if (edge(held[0].parentElement, 'Top') !== hairline) problems.push(`what it holds edged ${edge(held[0].parentElement, 'Top')} at its top`)
+  held.slice(0, -1).forEach((group, at) => {
+    if (edge(group, 'Bottom') !== hairline) problems.push(`group ${at + 1} closed by ${edge(group, 'Bottom')}`)
+  })
+  return problems
+}
+
+// Runs in the page, on the state of a section whose button has the focus:
+// what is not drawn as the theme's ring round its whole head.
+function headRing(state) {
+  const button = state.querySelector('[data-slot=collapsible-trigger]')
+  const head = state.querySelector('[data-slot=collapsible-section-head]').getBoundingClientRect()
+  const ring = getComputedStyle(button, '::after')
+  const problems = []
+  if (document.activeElement !== button) problems.push('not focused')
+  if (ring.outlineStyle !== 'solid' || ring.outlineWidth !== '3px' || ring.outlineColor !== window.kit.token('ring')) problems.push(`its ring ${ring.outlineWidth} ${ring.outlineStyle} ${ring.outlineColor}`)
+  if (Math.abs(parseFloat(ring.width) - head.width) > 0.5 || Math.abs(parseFloat(ring.height) - head.height) > 0.5) problems.push(`its ring round ${ring.width} by ${ring.height}, its head ${head.width} by ${head.height}`)
+  return problems
 }
 
 // Runs in the page, on a card's state, the card found by its slot or by

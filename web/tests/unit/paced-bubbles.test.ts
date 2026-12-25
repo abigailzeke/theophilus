@@ -1,19 +1,20 @@
-// A reply's bubbles paced, a trial, as the conversation draws them, on a
-// fake clock. With the feature off, as it is unless the server's settings
-// file turns it on, every tile is drawn the moment it is sure, the reply's
-// time stands under it at its end, and no wait is ever begun. With it on,
-// each tile after the first waits behind the dots, and the reply's time
-// with them; and never anything but words, nor a reply that is read back,
-// told to another device, or that comes while the App is hidden or motion
-// is reduced; and what is held is drawn at once, before hers, as she sends
-// another, from this device or from another.
+// A reply's bubbles paced, as the conversation draws them, on a fake
+// clock. With the pause between messages off, as the user may turn it in
+// Settings, every tile is drawn the moment it is sure, the reply's time
+// stands under it at its end, and no wait is ever begun. With it on, each
+// tile after the first waits behind the dots, and the reply's time with
+// them, whether or not reduced motion is asked for, since a wait moves
+// nothing; and never anything but words, nor a reply that is read back,
+// told to another device, or that comes while the App is hidden; and what
+// is held is drawn at once, before hers, as she sends another, from this
+// device or from another, or as the pause is turned off.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Outcome, StreamHandlers } from '../../src/lib/api'
-import { PACED_BUBBLES } from '../../src/lib/features'
 import { attached } from './attached'
 import { media } from './media'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -59,11 +60,11 @@ async function drawnNow() {
   await nextTick()
 }
 
-// The conversation, with the feature on or off.
-async function conversation(features?: string[]) {
+// The conversation, with the pause between messages on or off.
+async function conversation(paced: boolean) {
   await import('../../src/app')
   const fake = held.fake!
-  fake.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null, ...(features ? { features } : {}) }
+  fake.store.state.names = named({ paced_bubbles: paced })
   const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
   root = document.createElement('div')
   document.body.append(root)
@@ -90,7 +91,9 @@ async function ask(text = 'Plan my Friday.') {
   await drawnNow()
   const turn = {
     handlers,
+    // A reply is recorded before the server says that it is whole.
     end: async (outcome: Outcome) => {
+      handlers.recorded?.('agent', new Date().toISOString())
       resolve(outcome)
       await drawnNow()
     },
@@ -124,35 +127,32 @@ function his() {
     busy: message?.querySelector('[data-testid=message-text]')?.getAttribute('aria-busy'),
   }
 }
-const ON = [PACED_BUBBLES]
 
-describe('with the feature off', () => {
-  for (const [how, features] of [['told of no feature', undefined], ['told of none that is on', []], ['told of another alone', ['another_trial']]] as const) {
-    it(`${how}, draws each tile the moment it is sure and the reply’s time at its end, and begins no wait`, async () => {
-      await conversation(features as string[] | undefined)
-      const turn = await ask()
-      const trace = [his()]
-      for (const piece of [`${FIRST}\n\n`, 'Then the Duomo.', ' Shall I book the dome?\n\n', THIRD]) {
-        await tell(turn, piece)
-        trace.push(his())
-      }
-      await turn.end(reply(WHOLE))
+describe('with the pause off', () => {
+  it('draws each tile the moment it is sure and the reply’s time at its end, and begins no wait', async () => {
+    await conversation(false)
+    const turn = await ask()
+    const trace = [his()]
+    for (const piece of [`${FIRST}\n\n`, 'Then the Duomo.', ' Shall I book the dome?\n\n', THIRD]) {
+      await tell(turn, piece)
       trace.push(his())
-      const writing = { dots: 1, timed: false, busy: 'true' }
-      expect(trace).toEqual([
-        { tiles: [], ...writing },
-        { tiles: [FIRST], ...writing },
-        { tiles: [FIRST], ...writing },
-        { tiles: [FIRST, SECOND], ...writing },
-        { tiles: [FIRST, SECOND], ...writing },
-        { tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' },
-      ])
-      expect(vi.getTimerCount()).toBe(0)
-    })
-  }
+    }
+    await turn.end(reply(WHOLE))
+    trace.push(his())
+    const writing = { dots: 1, timed: false, busy: 'true' }
+    expect(trace).toEqual([
+      { tiles: [], ...writing },
+      { tiles: [FIRST], ...writing },
+      { tiles: [FIRST], ...writing },
+      { tiles: [FIRST, SECOND], ...writing },
+      { tiles: [FIRST, SECOND], ...writing },
+      { tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' },
+    ])
+    expect(vi.getTimerCount()).toBe(0)
+  })
 
   it('draws a reply that comes whole, whole', async () => {
-    await conversation()
+    await conversation(false)
     const turn = await ask()
     await turn.end(reply(WHOLE))
     expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
@@ -160,20 +160,21 @@ describe('with the feature off', () => {
   })
 })
 
-describe('with the feature on', () => {
+describe('with the pause on', () => {
   it('draws the first tile as it comes, and each after it once it has waited behind the dots, the reply’s time under the last', async () => {
-    await conversation(ON)
+    await conversation(true)
     const turn = await ask()
     expect(his()).toEqual({ tiles: [], dots: 1, timed: false, busy: 'true' })
     await turn.end(reply(WHOLE))
     const waiting = { dots: 1, timed: false, busy: 'true' }
     expect(his()).toEqual({ tiles: [FIRST], ...waiting })
-    // Two sentences: 600 and twice 500.
-    await pass(1599)
+    // Thirty-eight characters: 700 and thirty-eight times 35.
+    await pass(2029)
     expect(his()).toEqual({ tiles: [FIRST], ...waiting })
     await pass(1)
     expect(his()).toEqual({ tiles: [FIRST, SECOND], ...waiting })
-    await pass(1099)
+    // And twenty-three.
+    await pass(1504)
     expect(his()).toEqual({ tiles: [FIRST, SECOND], ...waiting })
     await pass(1)
     expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
@@ -181,23 +182,39 @@ describe('with the feature on', () => {
   })
 
   it('says its one status while the reply arrives, and for as long as some of it is held', async () => {
-    await conversation(ON)
+    await conversation(true)
     const turn = await ask()
     await tell(turn, `${WHOLE}\n\n`)
     expect([his().tiles.length, said()]).toEqual([1, ['Rowan is replying']])
     await turn.end(reply(WHOLE))
     expect([his().tiles.length, said()]).toEqual([1, ['Rowan is replying']])
-    await pass(1600)
+    await pass(2030)
     expect([his().tiles.length, said()]).toEqual([2, ['Rowan is replying']])
-    await pass(1100)
+    await pass(1505)
     expect([his().tiles.length, said()]).toEqual([3, ['']])
   })
 
-  it('goes on where it was when the conversation is read again', async () => {
-    const fake = await conversation(ON)
+  it('has each tile wait as long while reduced motion is asked for', async () => {
+    media(REDUCED)
+    await conversation(true)
     const turn = await ask()
     await turn.end(reply(WHOLE))
-    await pass(1600)
+    const waiting = { dots: 1, timed: false, busy: 'true' }
+    await pass(2029)
+    expect(his()).toEqual({ tiles: [FIRST], ...waiting })
+    await pass(1)
+    expect(his()).toEqual({ tiles: [FIRST, SECOND], ...waiting })
+    await pass(1504)
+    expect(his()).toEqual({ tiles: [FIRST, SECOND], ...waiting })
+    await pass(1)
+    expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
+  })
+
+  it('goes on where it was when the conversation is read again', async () => {
+    const fake = await conversation(true)
+    const turn = await ask()
+    await turn.end(reply(WHOLE))
+    await pass(2030)
     expect(his().tiles).toEqual([FIRST, SECOND])
     const [mine] = fake.store.state.pending
     const time = new Date().toISOString()
@@ -206,12 +223,12 @@ describe('with the feature on', () => {
     await drawnNow()
     expect(fake.store.state.pending.length).toBe(0)
     expect(his()).toEqual({ tiles: [FIRST, SECOND], dots: 1, timed: false, busy: 'true' })
-    await pass(1100)
+    await pass(1505)
     expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
   })
 
   it('draws everything held at once, in order and before hers, in the same drawing as the message she sends', async () => {
-    const fake = await conversation(ON)
+    const fake = await conversation(true)
     const turn = await ask()
     await turn.end(reply(WHOLE))
     expect(his().tiles).toEqual([FIRST])
@@ -229,9 +246,9 @@ describe('with the feature on', () => {
   })
 })
 
-describe('what is held, with the feature on', () => {
+describe('what is held, with the pause on', () => {
   it('is drawn at once as she sends a message from another device, whose reply’s dots are the only ones', async () => {
-    const fake = await conversation(ON)
+    const fake = await conversation(true)
     const turn = await ask()
     await turn.end(reply(WHOLE))
     expect(his()).toMatchObject({ tiles: [FIRST], dots: 1 })
@@ -251,7 +268,7 @@ describe('what is held, with the feature on', () => {
   })
 
   it('is held on as the conversation is read again, with a message that failed before drawn below it', async () => {
-    const fake = await conversation(ON)
+    const fake = await conversation(true)
     fake.world.steps.push(() => ({ kind: 'unreachable' }))
     fake.store.send('And the train?')
     await drawnNow()
@@ -267,26 +284,42 @@ describe('what is held, with the feature on', () => {
     const hers = [...root.querySelectorAll('[data-testid=user-message] [data-testid=message-text]')].map((each) => each.textContent?.replace('You: ', ''))
     expect(hers).toEqual(['Plan my Friday.', 'And the train?'])
     expect(his()).toEqual({ tiles: [FIRST], dots: 1, timed: false, busy: 'true' })
-    await pass(1600)
+    await pass(2030)
     expect(his().tiles).toEqual([FIRST, SECOND])
   })
 
-  it('is drawn at once as reduced motion is turned on', async () => {
+  it('is held on as reduced motion is turned on', async () => {
     const change = media(() => false)
-    await conversation(ON)
+    await conversation(true)
+    const turn = await ask()
+    await turn.end(reply(WHOLE))
+    await pass(1000)
+    change(REDUCED)
+    await pass(1029)
+    expect(his()).toMatchObject({ tiles: [FIRST], dots: 1 })
+    await pass(1)
+    expect(his()).toMatchObject({ tiles: [FIRST, SECOND], dots: 1 })
+    await pass(1505)
+    expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
+  })
+})
+
+describe('what is held, as the pause is turned off', () => {
+  it('is drawn at once, and nothing after it waits', async () => {
+    const fake = await conversation(true)
     const turn = await ask()
     await turn.end(reply(WHOLE))
     expect(his()).toMatchObject({ tiles: [FIRST], dots: 1 })
-    change(REDUCED)
+    fake.store.pacedChanged(false)
     await drawnNow()
     expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
     expect(vi.getTimerCount()).toBe(0)
   })
 })
 
-describe('never paced, with the feature on', () => {
+describe('never paced, with the pause on', () => {
   it('a reply read back as the conversation is loaded', async () => {
-    const fake = await conversation(ON)
+    const fake = await conversation(true)
     fake.world.messages = { session: 's1', messages: [{ id: null, sender: 'agent', text: WHOLE, time: '2026-12-13T21:16:00+08:00' }, { id: 'a1', sender: 'user', text: 'Plan my Friday.', time: '2026-12-13T21:15:00+08:00' }] }
     await fake.store.readMessages()
     await drawnNow()
@@ -295,7 +328,7 @@ describe('never paced, with the feature on', () => {
   })
 
   it('a reply to a message sent from another device', async () => {
-    const fake = await conversation(ON)
+    const fake = await conversation(true)
     const asked = { id: 'b1', sender: 'user' as const, text: 'Plan my Friday.', time: '2026-12-13T21:15:00+08:00' }
     fake.world.messages = { session: 's1', messages: [asked], answering: 'b1' }
     await fake.store.readMessages()
@@ -308,7 +341,7 @@ describe('never paced, with the feature on', () => {
   })
 
   it('a reply that comes while the App is hidden, and what is held as it is hidden', async () => {
-    await conversation(ON)
+    await conversation(true)
     const hide = async (state: 'hidden' | 'visible') => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
       document.dispatchEvent(new Event('visibilitychange'))
@@ -332,16 +365,8 @@ describe('never paced, with the feature on', () => {
     expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
   })
 
-  it('a reply while reduced motion is asked for', async () => {
-    media(REDUCED)
-    await conversation(ON)
-    const turn = await ask()
-    await turn.end(reply(WHOLE))
-    expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
-  })
-
   it('a card, which is drawn as it comes with every word said before it', async () => {
-    await conversation(ON)
+    await conversation(true)
     const turn = await ask()
     await tell(turn, `${FIRST}\n\n${SECOND}\n\n`)
     expect(his().tiles).toEqual([FIRST])
@@ -358,7 +383,7 @@ describe('never paced, with the feature on', () => {
   })
 
   it('a permission request, under which every word said before it is drawn', async () => {
-    await conversation(ON)
+    await conversation(true)
     const { request } = await import('./fake')
     const turn = await ask()
     await tell(turn, `${FIRST}\n\n${SECOND}\n\n${THIRD}`)

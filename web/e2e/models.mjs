@@ -26,7 +26,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { fieldErrorLook, selectLook } from './kit/controls.mjs'
 import { createStub } from './stub.mjs'
 
@@ -163,6 +163,7 @@ async function run({ name, viewport, theme }) {
   async function openSettings() {
     await page.click('#open-settings')
     await page.waitForSelector('[data-testid=model-row]')
+    await openSections(page, 'agent')
   }
   async function back() {
     await page.click('#back-to-conversation')
@@ -194,7 +195,7 @@ async function run({ name, viewport, theme }) {
     await sleep(300)
     assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'rest'), [], 'the field at rest')
     assert.equal(await page.$('[data-testid=model-row] [data-slot=field-error]'), null, 'no sentence in error at rest')
-    await page.focus('#settings-agent')
+    await page.focus('#paced-bubbles')
     await page.keyboard.press('Tab')
     await sleep(300)
     assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'focused'), [], 'the field focused by the keyboard')
@@ -307,6 +308,7 @@ async function run({ name, viewport, theme }) {
       { component: 'chat_turn', name: 'provider.submit', level: 'warning', outcome: 'ModelUnavailable', fields: { reason: 'model_unavailable' } },
     ])
     await openSettings()
+    await openSections(page, 'log')
     await page.click('#open-log')
     await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
     await page.select('#log-level', 'debug')

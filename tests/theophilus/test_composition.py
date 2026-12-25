@@ -260,20 +260,19 @@ def test_with_no_names_saved_the_start_names_no_party(tmp_path):
     assert log == [("recover_tasks",)]
 
 
-def test_a_feature_the_settings_file_turns_on_reaches_the_app_as_it_starts(
+def test_the_pause_is_on_until_turned_off_and_a_restart_keeps_it(
         tmp_path, started):
     config = placed(tmp_path)
-    config.settings_dir.mkdir(mode=0o700)
-    settings = UserSettings(config.settings_dir)
-    settings.save_names(Parties("Lark", "Ana Lima"))
     theophilus = started(config)
-    assert "features" not in request(theophilus, "GET", "/api/names")[1]
-    # Written by the user's hand while the server runs.
-    settings.path.write_text(json.dumps({
-        **json.loads(settings.path.read_text()),
-        "features": {"paced_bubbles": True}}))
-    assert request(theophilus, "GET", "/api/names")[1]["features"] == [
-        "paced_bubbles"]
+    path = UserSettings(config.settings_dir).path
+    assert request(theophilus, "GET", "/api/names")[1]["paced_bubbles"] is True
+    assert not path.exists()
+    assert request(theophilus, "PUT", "/api/paced-bubbles", {"on": False}) \
+        == (200, {"paced_bubbles": False})
+    assert json.loads(path.read_text())["paced_bubbles"] is False
+    theophilus.stop()
+    again = started(config)
+    assert request(again, "GET", "/api/names")[1]["paced_bubbles"] is False
 
 
 def test_a_memory_the_key_does_not_open_stops_the_start(tmp_path, started):
@@ -319,9 +318,9 @@ def test_shutdown_stops_the_run_in_flight_and_closes_the_memory(tmp_path):
     theophilus.stop()
     sending.join(20)
     assert runner.runs[0].stopped.is_set()
-    assert answered == [(200, [
-        ("recorded", {}), ("error", {"error": "call_failed",
-                                     "message": TOLD["call_failed"]})])]
+    [(status, [(first, _), last])] = answered
+    assert (status, first, last) == (200, "recorded", ("error", {
+        "error": "call_failed", "message": TOLD["call_failed"]}))
     with pytest.raises(MemoryUnavailable):
         theophilus.memory.read_messages()
     with pytest.raises(ConnectionRefusedError):
@@ -409,20 +408,22 @@ def test_a_message_goes_in_and_its_reply_streams_out_both_recorded_and_go_on(
     friday = running_from(FRIDAY)
     theophilus = started(config, runner=first_runner, held=friday)
     assert request(theophilus, "GET", "/api/names") == (200, {
-        "confirmed": False, "agent": "Theo", "user": None, "photo": None})
+        "confirmed": False, "agent": "Theo", "user": None, "photo": None,
+        "paced_bubbles": True})
     assert request(theophilus, "POST", "/api/messages",
                    {"id": "m-1", "text": FIRST}) == \
         (200, [("error", {"error": "no_names", "message": TOLD["no_names"]})])
     assert request(theophilus, "PUT", "/api/names",
                    {"agent": "Lark", "user": "Ana Lima"}) == (200, {
                        "confirmed": True, "agent": "Lark",
-                       "user": "Ana Lima", "photo": None})
+                       "user": "Ana Lima", "photo": None,
+                       "paced_bubbles": True})
 
     status, sent = request(theophilus, "POST", "/api/messages",
                            {"id": "m-1", "text": FIRST})
     assert status == 200
-    first, *pieces, (last, reply) = sent
-    assert first == ("recorded", {}) and len(pieces) > 1
+    first, *pieces, answered, (last, reply) = sent
+    assert len(pieces) > 1
     assert "".join(data["text"] for _, data in pieces) == FIRST_REPLY
     assert last == "reply" and reply["text"] == FIRST_REPLY
     assert 0 < reply["context_tokens"] < reply["context_window"]
@@ -432,6 +433,10 @@ def test_a_message_goes_in_and_its_reply_streams_out_both_recorded_and_go_on(
     assert [(message["sender"], message["text"], message["id"])
             for message in read["messages"]] == \
         [("agent", FIRST_REPLY, None), ("user", FIRST, "m-1")]
+    # The stream gave each message the time the conversation gives it.
+    assert [answered, first] == [
+        ("recorded", {"sender": message["sender"], "time": message["time"]})
+        for message in read["messages"]]
     resume, new = (args for args, _, _ in first_runner.starts)
     assert value(resume, "--resume") == value(new, "--session-id") == \
         conversation(session)
@@ -506,9 +511,10 @@ def test_the_entry_point_serves_until_a_signal_stops_it(tmp_path,
                     {"agent": "Lark", "user": "Ana Lima"})[0] == 200
         status, data = http(address, "POST", "/api/messages",
                             {"id": "m-1", "text": "Good morning."})
-        assert (status, events(data)) == (200, [("recorded", {}), ("error", {
+        [(first, _), last] = events(data)
+        assert (status, first, last) == (200, "recorded", ("error", {
             "error": "provider_unavailable",
-            "message": TOLD["provider_unavailable"]})])
+            "message": TOLD["provider_unavailable"]}))
         process.send_signal(signal_number)
         assert process.wait(20) == 0
         assert "theophilus: stopped" in process.stderr.read()

@@ -14,9 +14,10 @@ records the reply when it returns.
                so a message sent twice is recorded once.
 
 Once the message is recorded, and before it is submitted, recorded is
-told: from then on the memory holds it, whatever becomes of the reply. It
-is told too of a message sent again that is submitted again, and never of
-one that is refused or was answered already.
+told it, as the memory holds it, whatever then becomes of the reply. It is
+told too of a message sent again that is submitted again, which keeps the
+time it was first recorded with, and never of one that is refused or was
+answered already. The reply is told the same way, once it is recorded.
 
 The reply streams: on_text is passed on to the provider, and the whole
 reply is returned with what the context bar needs. When the provider
@@ -169,7 +170,7 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
               clock: Callable[[], datetime],
               notices: Notices = UNHEARD,
               keep: Callable[[str], object] = lambda path: None,
-              recorded: Callable[[], None] = lambda: None,
+              recorded: Callable[[Message], None] = lambda message: None,
               written: Callable[[str], None] = lambda turn: None,
               opening: Callable[[], str] = lambda: "") -> Reply:
     """Answer the user's message in the open session or a new one, and
@@ -180,8 +181,9 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     names, or None; new_session returns a new session's ID; clock returns
     the time, an aware datetime; notices is the Notices port, which hears
     each change; keep is told the path of each file the message is about to
-    carry, and raises OSError where it cannot be kept; recorded is told once
-    the message is recorded, before it is submitted; written is told the
+    carry, and raises OSError where it cannot be kept; recorded is told each
+    message of the turn once it is recorded, as the memory holds it: the
+    user's, before it is submitted, and then the reply; written is told the
     conversation ID once the reply is written, before the files presented in
     its turn are read; opening returns what the agent is told as the
     provider's conversation begins, or the empty text."""
@@ -214,7 +216,7 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
         notices.announce(MESSAGE)
     elif not _unanswered(memory, held.message):
         raise AlreadySent(held.message.session)
-    recorded()
+    recorded(held.message)
     for left in memory.turn_attachments(conversation_id):
         memory.forget_attachment(left.id)
     notices.announce(REPLY_BEGUN)
@@ -226,11 +228,12 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     written(conversation_id)
     presented = memory.turn_attachments(conversation_id)
     if reply.text.strip() or presented:
-        _record_reply(memory, Message(
+        answer = _record_reply(memory, Message(
             session, clock(), "agent",
             reply.text if reply.text.strip() else "",
             attachments=presented), new_session)
         notices.announce(MESSAGE)
+        recorded(answer)
     return reply
 
 
@@ -272,13 +275,15 @@ def _unanswered(memory: Memory, held: Message) -> bool:
 
 
 def _record_reply(memory: Memory, reply: Message,
-                  new_session: Callable[[], str]) -> None:
+                  new_session: Callable[[], str]) -> Message:
     """Record the reply in its message's session, or once in a new session
-    when that session was closed while the provider ran."""
+    when that session was closed while the provider ran. Return it as the
+    memory holds it."""
     try:
-        memory.record_message(reply)
+        return memory.record_message(reply).message
     except SessionClosed:
-        memory.record_message(replace(reply, session=new_session()))
+        return memory.record_message(
+            replace(reply, session=new_session())).message
 
 
 @functools.cache

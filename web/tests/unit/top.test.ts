@@ -13,6 +13,7 @@ import { conversationModel, memoryLine, memoryOf, nextWords, updateHeld, type Me
 import { W } from '../../src/lib/words'
 import { fake, settle } from './fake'
 import { eye, heard } from './forms'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -201,7 +202,7 @@ async function ready(set: (made: NonNullable<typeof held.fake>) => void) {
   await import('../../src/app')
   const made = held.fake!
   made.store.state.phase = 'ready'
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   made.store.state.server = [{ id: 'm1', sender: 'user', text: 'Plan Saturday.', time: SIX_AGO }]
   made.store.state.pending = []
   made.store.state.streaming = false

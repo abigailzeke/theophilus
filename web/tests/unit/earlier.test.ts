@@ -16,6 +16,7 @@ import { marksAcross } from '../../src/lib/timeline'
 import { pageOf } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
 import { fake, request, settle, type GivenMessages, type GivenPage, type GivenSession } from './fake'
+import { named } from './named'
 
 // The store the conversation is drawn from: the fake API's, held here so
 // that each test can set what the server holds.
@@ -24,6 +25,16 @@ vi.mock('../../src/app', async () => {
   const { fake } = await import('./fake')
   held.fake = fake()
   return { store: held.fake.store, api: held.fake.api }
+})
+
+// How many of the open session's messages a test has drawn, from the
+// newest: all of them, unless it says fewer. The view counts all that it
+// holds whatever is drawn.
+const drawn = vi.hoisted(() => ({ most: Infinity }))
+vi.mock('../../src/lib/conversation', async (original) => {
+  const real = await original<typeof import('../../src/lib/conversation')>()
+  const buildEntries: typeof real.buildEntries = (server, ...rest) => real.buildEntries(server.slice(-drawn.most), ...rest)
+  return { ...real, buildEntries }
 })
 
 async function theFake() {
@@ -40,6 +51,7 @@ const flush = async () => {
 
 afterEach(() => {
   document.body.innerHTML = ''
+  drawn.most = Infinity
 })
 
 // Nine in the evening of 9 December 2026, by UTC, and a time that many
@@ -98,7 +110,7 @@ const TODAY: ServerMessage[] = [
 // A fake of its own, for a test of the store alone.
 function fresh() {
   const made = fake()
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   return made
 }
 
@@ -469,7 +481,7 @@ async function clean() {
   made.store.state.requests.splice(0)
   made.store.state.earlier = null
   made.store.state.renewing = false
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   return made
 }
 
@@ -695,6 +707,8 @@ describe('the App’s notes, as a screen reader hears them', () => {
     const ended = await conversation(history([['s-1', 4, 0]]), TODAY)
     const session = tags(ended.root, 'session-says')
     ended.app.unmount()
+    // The note is over the thousand messages held, whichever are drawn.
+    drawn.most = 2
     const newest = Array.from({ length: 1000 }, (_, index): ServerMessage => ({ id: index % 2 ? null : `n${index}`, sender: index % 2 ? 'agent' : 'user', text: `Message ${index + 1}`, time: at(index) }))
     const many = await conversation([], newest)
     many.made.store.state.notes.push({ key: 'n-retried', after: null, code: 'retried', lead: 'Retried.', doing: [], thing: null, saved: [], request: null, refused: false })

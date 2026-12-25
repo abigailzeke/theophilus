@@ -15,7 +15,7 @@ import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
-import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleSection, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemLink, ItemText, ItemTitle } from '@/components/ui/item'
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
@@ -173,6 +173,21 @@ const LONG = 'word '.repeat(801)
             </ul>
           </CollapsibleContent>
         </Collapsible>
+      </div>
+      <div data-testid="kit-collapsible-section-closed" class="max-w-column p-2">
+        <CollapsibleSection>
+          <template #title>A section</template>
+          <template #says>A line about what the section holds.</template>
+          <CardContent>What the section holds.</CardContent>
+        </CollapsibleSection>
+      </div>
+      <div data-testid="kit-collapsible-section-open" class="max-w-column p-2">
+        <CollapsibleSection :open="true" heading="h3">
+          <template #title>A section</template>
+          <template #says>A line about what the section holds.</template>
+          <CardContent>Its first group.</CardContent>
+          <CardContent>Its second group.</CardContent>
+        </CollapsibleSection>
       </div>
       <div data-testid="kit-collapsible-child" class="max-w-column p-2">
         <Collapsible>

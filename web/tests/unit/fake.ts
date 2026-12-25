@@ -5,6 +5,7 @@ import type { Answer, Api, EarlierPage, Messages, Names, NoticesOutcome, Outcome
 import type { AttachedFile } from '../../src/lib/files'
 import { createStore } from '../../src/lib/store'
 import { attached } from './attached'
+import { named } from './named'
 
 export type Step = (id: string, text: string, handlers: StreamHandlers) => Outcome | Promise<Outcome>
 // A watch of the agent's first words, as a test scripts it.
@@ -131,11 +132,11 @@ export function fake() {
     arranged: [] as string[][],
   }
   const api: Api = {
-    names: async () => ({ ok: true, data: { confirmed: true, agent: 'Agent', user: 'User', photo: world.photo } }),
+    names: async () => ({ ok: true, data: named({ agent: 'Agent', user: 'User', photo: world.photo }) }),
     confirmNames: async (user, agent) => {
       const given = world.naming
       world.naming = null
-      return given ?? { ok: true, data: { confirmed: true, agent, user, photo: world.photo } }
+      return given ?? { ok: true, data: named({ agent, user, photo: world.photo }) }
     },
     messages: async () => {
       calls.messages += 1
@@ -197,6 +198,7 @@ export function fake() {
     grants: async () => ({ ok: true, data: { grants: [], every_shell_command: false } }),
     removeGrant: async (id) => ({ ok: true, data: { removed: id } }),
     everyShellCommand: async (on) => ({ ok: true, data: { every_shell_command: on } }),
+    pacedBubbles: async (on) => ({ ok: true, data: { paced_bubbles: on } }),
     unsavedSessions: async () => {
       calls.unsaved += 1
       return { ok: true, data: { sessions: structuredClone(world.unsaved) } }

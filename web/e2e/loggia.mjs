@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -310,12 +310,13 @@ async function run(theme) {
     await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant]')
     await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
     assert.equal(await page.$eval('#back-to-conversation', (button) => [button.textContent.trim(), button.getAttribute('aria-label')].join(' | ')), 'Conversation | Back to the conversation')
+    await openSections(page, 'agent', 'session', 'you', 'log')
     assert.equal(await page.$eval('[data-testid=profile-name]', (name) => name.textContent.trim()), 'Rowan')
     assert.deepEqual(await page.$$eval('[data-testid=settings-user] dt, [data-testid=settings-user] dd', (each) => each.map((part) => part.textContent.trim())), ['Your name', 'Ines'])
     assert.equal(await page.$eval('#settings-title', (title) => title.textContent), 'Settings')
     // Four sections, with Models and Permissions under their own
     // headings inside Agent and You, and Connections under Models.
-    const headings = await page.$$eval('[data-testid=settings-section-title], [data-testid=settings-sub]', (each) => each.map((heading) => heading.textContent.trim()))
+    const headings = await page.$$eval('[data-testid=settings-section] h2, [data-testid=settings-sub]', (each) => each.map((heading) => heading.textContent.trim()))
     assert.deepEqual(headings, ['Agent', 'Models', 'Connections', 'Session', 'You', 'Permissions', 'Log'])
     assert.deepEqual(await page.$$eval('[data-testid=every-shell-command] > span', (spans) => spans.map((span) => span.dataset.slot)), ['switch-label', 'switch-state', 'switch-track'], 'the switch reads label, state, switch')
     await waitText(page, '[data-testid=settings-panel] [data-testid=context-bar] [data-testid=meter-bar-says]', '19%')

@@ -15,6 +15,7 @@ import { W } from '../../src/lib/words'
 import { request } from './fake'
 import { eye } from './forms'
 import { desktop, media } from './media'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -40,7 +41,7 @@ const AT_FOUR = '2026-12-13T04:00:00+08:00'
 async function app(set: (made: NonNullable<typeof held.fake>) => void) {
   await import('../../src/app')
   const made = held.fake!
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   made.store.state.earlier = null
   made.store.state.pending = []
   made.store.state.notes = []

@@ -24,7 +24,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -202,6 +202,7 @@ async function main() {
         await page.waitForSelector('#composer-text')
         await page.click('#open-settings')
         await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant], [data-testid=settings-panel] [data-testid=settings-says]')
+        await openSections(page, 'agent')
         await waitLoaded(page, '[data-testid=profile] [data-testid=portrait-photo]')
         await sleep(200)
         found = await page.evaluate(() => window.e2e.audit())

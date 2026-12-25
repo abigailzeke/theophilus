@@ -37,11 +37,14 @@
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
 // - Each view's scroller passes under the top (UNDER_TOP) and is seen
-//   passing, blurred: the top's ground is the kit's ScrollEdge, the page's
-//   own ground at its upper edge, one surface with the phone's status area,
-//   and nothing at its foot, with no line there. Every word and every
-//   control of the top stands on a ground of its own over it, in the kit's
-//   Glass or in an Alert.
+//   passing, less the higher it is: the top's ground is the kit's
+//   ScrollEdge, a fade from the page's own ground, whole at the top's upper
+//   edge, to nothing at its foot, with no line at either. From an iPhone's
+//   home screen the page is drawn beneath the phone's status area, and that
+//   edge is the screen's own, behind the clock; below a status area that the
+//   phone's system paints, the two are one surface. Every word and every
+//   control of the top stands clear of the status area, on a ground of its
+//   own over the fade, in the kit's Glass or in an Alert.
 // - The top's sides are the views' own side margin, so that on a phone the
 //   outer edge of whatever stands in it, a capsule, the way back or a band,
 //   is in line with the messages' and with what the other views hold. A
@@ -113,13 +116,14 @@ function openLog(message: About | null, from?: OpenedFrom) {
 // Settings opens with the focus on its title, so keyboard and screen
 // reader users start where the screen does.
 function openSettings() {
+  backFromLog.value = false
   view.value = 'settings'
   focusOn('settings-title')
 }
 
-// The shown SettingsPanel, so returning from the log puts the user where
-// they were: at its Log section, with the focus on "View log".
-const settingsPanel = ref<InstanceType<typeof SettingsPanel> | null>(null)
+// Whether Settings is shown on the way back from the log, which puts the
+// user where they were: at its Log section, with the focus on "View log".
+const backFromLog = ref(false)
 
 // The reader, and where the card it was opened from stood, or the row of
 // the Files view.
@@ -191,8 +195,8 @@ function back() {
     return
   }
   if (view.value === 'log' && logFrom.value === 'settings') {
+    backFromLog.value = true
     view.value = 'settings'
-    void nextTick(() => settingsPanel.value?.backFromLog())
     return
   }
   const from = view.value === 'settings' ? 'open-settings' : cameFrom
@@ -353,9 +357,9 @@ const UNDER_TOP = '-mt-[var(--top-height,0px)] pt-[var(--top-height,0px)] scroll
 // of the top's height resizes the scroller in the same layout, as it did;
 // the height held here then moves only the scroller's upper edge and its
 // padding, together, which moves none of its content and changes no size
-// its own observers read. A way back to the conversation holds it at once,
-// as the conversation's own top is drawn, before the conversation is
-// placed, so that the placing is not taken for a view that then resized.
+// its own observers read. A way back to a view holds it at once, as the
+// view's own top is drawn, so that the view is placed as it will stand,
+// though for the same reason its place would be the same without.
 const shell = useTemplateRef<HTMLElement>('shell')
 const header = useTemplateRef<HTMLElement>('header')
 const holdTop = (height: number) => shell.value?.style.setProperty('--top-height', `${height}px`)
@@ -491,7 +495,7 @@ onBeforeUnmount(() => {
       <!-- Settings' scroller: what is kept from the eye in it is placed in
            it, never in the frame. -->
       <div v-else data-testid="settings-page" class="relative min-h-0 flex-1 overflow-y-auto" :class="UNDER_TOP">
-        <SettingsPanel ref="settingsPanel" :names="state.names" :noticed="state.settingsNoticed" :context="state.context" @open-log="openLog(null)" />
+        <SettingsPanel :back-from-log="backFromLog" :names="state.names" :noticed="state.settingsNoticed" :context="state.context" @open-log="openLog(null)" />
       </div>
 
       <!-- The foot keeps the home indicator's room under the box, less what

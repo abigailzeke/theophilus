@@ -23,7 +23,8 @@ the recorder. The Tool server and Guardrails get a log that stamps each
 entry with the message being answered. The API server gets Guardrails with
 each answer tied to its request's message; anything else the App does
 through it belongs to no message. The root records the start, a start
-refused (by its class), and the stop.
+refused (by its class), each key of the Settings file that this version
+does not know, by its name alone, and the stop.
 
 What the parts share:
 
@@ -310,7 +311,7 @@ from theophilus.http_guard import LOOPBACK
 from theophilus.notices import NoticeBoard
 from theophilus.outputs import Outputs
 from theophilus.ports.conversation import ConversationUnavailable
-from theophilus.ports.log import Log, trace_of
+from theophilus.ports.log import NAME_LENGTH, Log, bounded, trace_of
 from theophilus.ports.memory import MemoryUnavailable, NameTaken, Parties
 from theophilus.ports.notices import MEMORY as MEMORY_CHANGED
 from theophilus.ports.notices import MESSAGE, SERVERS, SESSION
@@ -980,7 +981,9 @@ class Theophilus:
             attachment=recorder.passing(shown.attachment),
             remembered=recorder.passing(api.read_messages),
             behind=self._kept.behind, clock=self._clock,
-            board=self.board, features=_features_of(self._api_settings))
+            board=self.board,
+            paced_bubbles=_pace_of(self._api_settings),
+            pace_bubbles=self._api_settings.set_paced_bubbles)
         self._lock_file = _locked(self.configuration.memory_dir)
             # Run files a killed process left, cleared once no other start
             # holds this memory.
@@ -1002,6 +1005,9 @@ class Theophilus:
         self.provider.tool_server = self.tools.url
         self.provider.permission_tool = PERMISSION_TOOL
         self.provider.unasked = UNASKED
+        for key in self.settings.read().unknown:
+            recorder.record("theophilus", "setting_unknown", "warning",
+                            fields={"setting": bounded(key, NAME_LENGTH)})
         self._empty_directory = tempfile.mkdtemp(prefix="theophilus-memory-")
         self.memory_provider.empty_directory = self._empty_directory
         self._memory_steps += [self._level_the_record, self._name_parties,
@@ -1250,12 +1256,12 @@ def _names_of(settings: Any) -> Callable[[], Parties | None]:
     return names
 
 
-def _features_of(settings: Any) -> Callable[[], tuple[str, ...]]:
-    """Return a reader of the names of the features on trial that are on,
-    through one caller's settings proxy."""
-    def features() -> tuple[str, ...]:
-        return settings.read().features_on
-    return features
+def _pace_of(settings: Any) -> Callable[[], bool]:
+    """Return a reader of whether the App pauses between a reply's
+    messages, through one caller's settings proxy."""
+    def paced() -> bool:
+        return settings.read().paces_bubbles
+    return paced
 
 
 def _models_of(settings: Any) -> Callable[[], dict[str, str]]:

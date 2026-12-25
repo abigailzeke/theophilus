@@ -19,6 +19,7 @@ import { request } from './fake'
 import { heard } from './forms'
 import { pastTheMountingMillisecond } from './kit-mount'
 import { desktop, media } from './media'
+import { named } from './named'
 
 // The store the conversation and Update now are drawn from: the fake
 // API's, held here so that each test can set what the server holds.
@@ -135,7 +136,7 @@ describe('the portrait', () => {
   const bar = async (numbers: { tokens: number | null; window: number | null } | null) => {
     await theFake()
     const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
-    const { root, app } = mounted(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: numbers })
+    const { root, app } = mounted(SettingsPanel, { names: named(), context: numbers })
     await flush()
     return { root: root.querySelector('[data-testid=context-bar]') as HTMLElement, app }
   }
@@ -412,10 +413,10 @@ describe('"Update now", at the top, in New session’s place', () => {
     await theFake()
     const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
     const opened: number[] = []
-    const panel = mounted(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: { tokens: 36000, window: 200000 }, onOpenLog: () => opened.push(1) })
+    const panel = mounted(SettingsPanel, { names: named(), context: { tokens: 36000, window: 200000 }, onOpenLog: () => opened.push(1) })
     await flush()
     const says = panel.root.querySelector('#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-says]')?.textContent
-    const heading = panel.root.querySelector('#settings-section-session [data-testid=settings-section-title]')?.textContent
+    const heading = panel.root.querySelector('#settings-section-session h2')?.textContent
     ;(panel.root.querySelector('#open-log') as HTMLButtonElement).click()
     panel.app.unmount()
     expect(opened).toEqual([1])
@@ -432,7 +433,7 @@ describe('the context, when it has no numbers', () => {
     await theFake()
     const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
     const session = async (numbers: { tokens: number | null; window: number | null } | null) => {
-      const made = mounted(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: numbers })
+      const made = mounted(SettingsPanel, { names: named(), context: numbers })
       await flush()
       return { root: made.root.querySelector('[data-testid=context-bar]') as HTMLElement, app: made.app }
     }
@@ -465,13 +466,14 @@ describe('Settings, in Loggia', () => {
     await theFake()
     const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
     const { root, app } = mounted({
-      render: () => h(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: { tokens: 18, window: 100 } }),
+      render: () => h(SettingsPanel, { names: named(), context: { tokens: 18, window: 100 } }),
     })
     await flush()
     const title = root.querySelector('#settings-title')
     // Four sections, each under its heading, with Models and
-    // Permissions under headings of their own inside Agent and You.
-    const HEADINGS = '[data-testid=settings-section-title], [data-testid=settings-sub], [data-testid=settings-subheading]'
+    // Permissions under headings of their own inside Agent and You; and the
+    // switches, the pause between messages', the connectors' and the shell's.
+    const HEADINGS = '[data-testid=settings-section] h2, [data-testid=settings-sub], [data-testid=settings-subheading]'
     const PARTS = {
       profile: '[data-testid=profile]',
       'settings-context': '[data-testid=settings-context]',
@@ -502,11 +504,12 @@ describe('Settings, in Loggia', () => {
       name: 'Rowan',
       arc: undefined,
       user: [W.settings.user, 'Ines'],
-      parts: ['switch-label', 'switch-state', 'switch-track', 'switch-label', 'switch-state', 'switch-track'],
+      parts: Array(3).fill(['switch-label', 'switch-state', 'switch-track']).flat(),
     })
     expect(order).toEqual([
       W.settings.agentHeading,
       'profile',
+      'switch',
       W.settings.modelsHeading,
       W.connections.heading,
       W.connections.add,

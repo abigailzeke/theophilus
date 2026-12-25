@@ -29,13 +29,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
-import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { FREE, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { HOSTILE, ODD_ID, logEntries, serverTime } from './log-entries.mjs'
 import { selectLook } from './kit/controls.mjs'
 import { alertLook } from './kit/display.mjs'
 import { checkboxLook, chipLook } from './kit/filters.mjs'
 import { headRingLook, logLook, openedLook, partsLook, pillLook, want } from './log-look.mjs'
 import { faceLook, focusByKeyboard } from './messages-look.mjs'
+import { fromNoon } from './noon.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -43,24 +44,9 @@ const SHOTS = path.resolve(process.env.E2E_SHOTS ?? path.join(HERE, 'shots'))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
-// The drive's clock, held at a Wednesday noon in London and running on from
-// there, for the stub, its entries and its messages, and for the page,
-// whose own clock is set to the same before its first script. Left to the
-// real clock, the newest entries fall on yesterday for the first minutes
-// after midnight in London, and nothing is "Today".
-const HELD = Date.parse('2026-12-09T12:00:00Z')
-const SHIFT = HELD - Date.now()
-const RealDate = Date
-globalThis.Date = class extends RealDate {
-  constructor(...given) {
-    if (given.length === 0) super(RealDate.now() + SHIFT)
-    else super(...given)
-  }
-
-  static now() {
-    return RealDate.now() + SHIFT
-  }
-}
+// The drive's clock, for the stub, its entries and its messages, and for the
+// page: the newest entries are always "Today".
+const setClock = fromNoon()
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const VARIANTS = [
@@ -131,19 +117,7 @@ async function run(variant) {
     await page.emulate({ viewport: variant.viewport, userAgent: await browser.userAgent() })
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: variant.scheme }])
     await page.emulateTimezone('Europe/London')
-    await page.evaluateOnNewDocument((shift) => {
-      const Real = Date
-      globalThis.Date = class extends Real {
-        constructor(...given) {
-          if (given.length === 0) super(Real.now() + shift)
-          else super(...given)
-        }
-
-        static now() {
-          return Real.now() + shift
-        }
-      }
-    }, SHIFT)
+    await setClock(page)
     await listen(page, { label })
     await measure(page)
     await page.goto(url, { waitUntil: 'networkidle0' })
@@ -669,7 +643,7 @@ async function run(variant) {
       // The log is in Settings, opened from the portrait.
       await page.focus('#open-settings')
       await page.keyboard.press('Enter')
-      await page.waitForSelector('#open-log')
+      await openSections(page, 'log')
       await logReads(page)
       await page.focus('#open-log')
       await page.keyboard.press('Enter')
@@ -693,7 +667,7 @@ async function run(variant) {
       await page.keyboard.press('Enter')
       await page.focus('#open-settings')
       await page.keyboard.press('Enter')
-      await page.waitForSelector('#open-log')
+      await openSections(page, 'log')
       await logReads(page)
       await page.focus('#open-log')
       await page.keyboard.press('Enter')
@@ -811,10 +785,8 @@ async function clickButton(page, text) {
 // conversation, and holds the log; the log goes back to where it was
 // opened from.
 async function openLog(page) {
-  if (!(await page.$('#open-log'))) {
-    await page.click('#open-settings')
-    await page.waitForSelector('#open-log')
-  }
+  if (!(await page.$('#open-log'))) await page.click('#open-settings')
+  await openSections(page, 'log')
   await logReads(page)
   await page.click('#open-log')
 }

@@ -30,7 +30,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -188,6 +188,7 @@ async function opened(server, viewport, theme, label) {
   await page.waitForSelector('#composer-text')
   await page.click('#open-settings')
   await page.waitForSelector('#account-connectors')
+  await openSections(page, 'agent')
   return { context, page, answers }
 }
 

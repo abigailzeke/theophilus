@@ -205,8 +205,21 @@ def test_the_shell_setting_written_false_by_hand_reads_as_off(tmp_path):
     assert UserSettings(tmp_path).read().every_shell_command is False
 
 
-def test_a_key_unknown_beside_the_shell_setting_is_still_unreadable(
+def test_a_key_unknown_beside_the_shell_setting_changes_nothing_of_it(
         tmp_path):
     write(tmp_path, base(every_shell_command=True, theme="dark"))
-    with pytest.raises(SettingsUnreadable):
+    settings = UserSettings(tmp_path)
+    assert settings.read().every_shell_command is True
+    settings.set_every_shell_command(False)
+    assert held(tmp_path) == base(theme="dark")
+
+
+def test_a_later_version_is_refused_whatever_else_the_file_holds(tmp_path):
+    """The one way a later version has to say that a key must not be passed
+    over, as one that narrows what the agent may do."""
+    write(tmp_path, base(version=2, every_shell_command=True,
+                         no_shell_after="22:00"))
+    with pytest.raises(SettingsUnreadable, match="version 2"):
         UserSettings(tmp_path).read()
+    with pytest.raises(SettingsUnreadable, match="version 2"):
+        UserSettings(tmp_path).set_every_shell_command(False)

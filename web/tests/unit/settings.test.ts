@@ -3,6 +3,7 @@
 
 import { createApp, nextTick } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
+import { named } from './named'
 
 const held = [
   { id: 'g1', tool: 'Bash', family: 'git' },
@@ -45,7 +46,7 @@ describe('Settings, after a removal whose answer was lost', () => {
     const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
     const root = document.createElement('div')
     document.body.append(root)
-    const app = createApp(SettingsPanel, { names: { confirmed: true, agent: 'Agent', user: 'User' } })
+    const app = createApp(SettingsPanel, { names: named({ agent: 'Agent', user: 'User' }) })
     app.mount(root)
     await flush()
     expect(root.querySelectorAll('[data-testid=grant]').length).toBe(2)

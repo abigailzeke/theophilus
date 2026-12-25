@@ -17,6 +17,7 @@ import { sentenceOf, type LogValue } from '../../src/lib/log'
 import { clockTime, sessionWhen } from '../../src/lib/when'
 import { W } from '../../src/lib/words'
 import { fake, settle, type GivenPage, type GivenSession } from './fake'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -67,7 +68,7 @@ const taking = (when: string | null) => `${W.earlier.taking}${under(when)}`
 // A fake of its own, with the names confirmed.
 function fresh() {
   const made = fake()
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   return made
 }
 
@@ -265,7 +266,7 @@ function mounted(component: Parameters<typeof createApp>[0]) {
 async function drawn(said: EarlierMessage[], sessions: Record<string, GivenSession>, unsaved: Array<{ id: string; wrapped_up_at: string }> = []) {
   await import('../../src/app')
   const made = held.fake!
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   made.store.state.earlier = null
   made.world.unsaved = unsaved
   await made.store.readUnsaved()
