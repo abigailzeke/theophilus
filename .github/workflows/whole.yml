@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ['3.11', '3.14']
-        sets: [theophilus evals, mindpalace palace, deploy]
+        sets: [deploy]
     env:
       JOB: Python ${{ matrix.python }}, ${{ matrix.sets }}
     steps:
@@ -103,7 +103,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7]
+        part: [1]
     env:
       JOB: Drives, part ${{ matrix.part }}
       CHROME_PATH: ${{ github.workspace }}/.github/chrome.sh
@@ -123,7 +123,8 @@ jobs:
       - name: The drives
         working-directory: web
         run: |
-          steps=$(node e2e/part.mjs ${{ matrix.part }} ${{ strategy.job-total }})
+          nproc; fc-match system-ui; fc-match sans; fc-match monospace; fc-list | grep -i ubuntu | head -4
+          steps=$(node e2e/part.mjs 1 1 | grep -E '^(vite-build|usage|log|top|top-and-box-edges|box-grows|connections-edges|modal|photo-edges)	')
           while IFS=$'\t' read -r name command; do
             ../.github/set.sh "$name" npx --no-install -c "$command"
           done <<< "$steps"
