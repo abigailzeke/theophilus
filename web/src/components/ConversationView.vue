@@ -5,7 +5,8 @@
 // view, below the earlier messages (muted, paged by "Show earlier
 // messages"). Between sessions it shows a note on that session's memory
 // update. Also renders day headings, message times, permission and
-// failure notes, and the three dots of a reply on its way. The agent's
+// failure notes, why a reply was ended before it was whole, and the three
+// dots of a reply on its way. The agent's
 // portrait and name appear once the start of the conversation is reached.
 // Suggested answers appear under the first agent message; they fill
 // MessageComposer and send nothing. Once the user has scrolled up, and is
