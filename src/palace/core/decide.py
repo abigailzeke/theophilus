@@ -127,7 +127,7 @@ class _Deciding:
         left."""
         while joins := gathered.to_join(
                 self._running, self._decided.joins_left(decision)):
-            people = self._running.read(lambda unit: unit.people())
+            people = gathered.parties(self._running)
             left = deque((call, limits.ATTEMPTS) for call in calls_of(
                 [join for join, _ in joins.values()]))
             while left:

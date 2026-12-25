@@ -35,7 +35,7 @@ from palace.core.joins import Join, LeftOut, Stated, earlier_given
 from palace.core.lines import fitting, moment_line
 from palace.core.running import Running
 from palace.core.standing import joins_that_stand
-from palace.ports.db import Episode, Event, Moment, Unit
+from palace.ports.db import Episode, Event, Moment, Person, Unit
 
 
 def decided(running: Running) -> Decided:
@@ -99,6 +99,14 @@ def about_moments(running: Running, so_far: Decided) -> list[ToDecide]:
         asked.append(ToDecide(around, Day((), False, 0), ()))
         moments = moments[count:]
     return asked
+
+
+def parties(running: Running) -> list[Person]:
+    """The user and the agent, by whose names decide_event calls them. Which
+    episode named either last is not looked for, since that takes long and
+    nothing there goes by it."""
+    return [Person(each, None) for each in running.read(
+        lambda unit: unit.entities()) if each.role]
 
 
 def to_join(running: Running, joins: Mapping[int, Mapping[str, Any]]
