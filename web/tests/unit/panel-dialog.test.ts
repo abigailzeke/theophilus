@@ -1,0 +1,272 @@
+// A panel opened (PanelDialog, with PanelSays and PanelShapes), as jsdom sees
+// it, whose modal dialogs are a stand-in's (modal-dialogs.ts): what leads it,
+// large, and the line under that, by where it comes from; an old state, and
+// old blocks under one that is not; why it could not be read and how old it
+// is, each once and in its place, and the control that asks for it again; its
+// shapes while it is read for the first time; that it holds nothing; where
+// the focus is once that control has gone; and what it says, once each, as it
+// closes, is asked for again or has a question pressed. That any tool at all
+// is opened so is held by panel-unheard.test.ts, and how it looks, with what
+// a browser alone does, by e2e/kit.mjs.
+
+import { h, nextTick, ref, shallowRef } from 'vue'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import PanelDialog from '../../src/components/PanelDialog.vue'
+import type { HeldPanel } from '../../src/lib/dashboard'
+import { isolated } from '../../src/lib/words'
+import { drawnRuns, heldPanel } from './held-panel'
+import { mount, settle } from './kit-mount'
+import { NOW, type Given } from './made-up-panels'
+import { modalDialogs } from './modal-dialogs'
+
+const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hour, minute).toISOString()
+const EARLIER = new Date(2027, 3, 15, 7, 56)
+
+let made: Awaited<ReturnType<typeof mount>> | null = null
+let dialogs: ReturnType<typeof modalDialogs>
+beforeEach(() => {
+  dialogs = modalDialogs()
+})
+afterEach(() => {
+  made?.unmount()
+  made = null
+  dialogs.end()
+})
+
+type Panel = Parameters<typeof heldPanel>[0]
+// A panel opened, whose dialog is taken off the page once it says that it has
+// closed, as its caller does.
+async function opened(given: Panel, more: { takesReplies?: boolean; quoted?: number[] } = {}) {
+  made?.unmount()
+  const panel = shallowRef<HeldPanel>(heldPanel(given))
+  const isOpen = ref(true)
+  const said: string[] = []
+  const close = () => {
+    said.push('close')
+    isOpen.value = false
+  }
+  made = await mount(() => (isOpen.value ? [h(PanelDialog, { panel: panel.value, now: NOW, agent: 'Lark', ...more, onClose: close, onRetry: () => said.push('retry'), onReply: (number: number) => said.push(`reply ${number}`) })] : []))
+  const { root } = made
+  const part = (name: string) => root.querySelector<HTMLElement>(`[data-testid=${name}]`)
+  const words = (name: string) => part(name) && drawnRuns(part(name)!).join(' ')
+  return {
+    root,
+    part,
+    words,
+    said,
+    // What is said large and the line under it, or null; and each block by its
+    // handle.
+    says: () => part('panel-says') && drawnRuns(part('panel-says')!),
+    blocks: () => [...root.querySelectorAll<HTMLElement>('[data-testid^=block-]')].map(({ dataset }) => dataset.testid),
+    // The head's words, less the title; how old the blocks are, over them; and
+    // whether it can be asked for again.
+    told: () => [drawnRuns(part('panel-head')!).slice(1).join(' '), root.querySelector('[data-testid=panel-says] ~ div [data-testid=panel-age]')?.textContent ?? null, part('panel-refresh') !== null],
+    async becomes(next: Panel) {
+      panel.value = heldPanel(next)
+      await nextTick()
+    },
+  }
+}
+
+const line = (text: string): Given => ({ kind: 'text', text })
+const LIST = { kind: 'list', items: [{ title: 'Call with Nina', time: at(15, 18, 30) }] }
+const PAIRS = { kind: 'pairs', pairs: [{ name: 'Last update', value: 'Today' }] }
+const WELL = { kind: 'status', tone: 'good', text: 'Up to date', note: 'Next update', time: at(16, 4) }
+const trains = (state: string, more: Given = {}): Given => ({ title: 'Trains', tool: 'connection:trains', kind: 'connection', state, ...more })
+
+describe('what leads an opened panel', () => {
+  it('is its tool’s state, large, over where that tool comes from and the panel’s one line', async () => {
+    const said = async (given: Given) => {
+      const { says, blocks } = await opened(given)
+      return [says(), blocks()]
+    }
+    const tools = isolated('4 tools')
+    expect(await said(trains('needs sign-in', { blocks: [line('4 tools')] }))).toEqual([['Needs sign-in', `Connection · ${tools}`], []])
+    expect(await said(trains('connected', { blocks: [line('4 tools')] }))).toEqual([['Connected', `Connection · ${tools}`], []])
+    const kinds = []
+    for (const kind of ['account', 'connection', 'built-in', 'own', 'of a later version', null]) kinds.push((await said(trains('connected', { kind })))[0])
+    expect(kinds).toEqual([['Connected', 'Account connector'], ['Connected', 'Connection'], ['Connected', 'Built-in tool'], ['Connected', 'Theophilus'], ['Connected'], ['Connected']])
+    expect(await said(trains('disabled', { kind: 'of a later version', blocks: [line('4 tools')] }))).toEqual([['Turned off', tools], []])
+    // A state of more than one line, whose lines are blocks under it.
+    expect(await said(trains('failed', { blocks: [line('4 tools'), line('2 servers')] }))).toEqual([['Failed', 'Connection'], ['block-text', 'block-text']])
+  })
+
+  it('is its first block, where that is a status, over what is said of a time and the time; a connected tool’s too, whose own state is no news', async () => {
+    for (const given of [{}, { tool: 'connection:trains', kind: 'connection', state: 'connected' }]) {
+      const { says, blocks } = await opened({ ...given, blocks: [WELL, PAIRS] })
+      expect([says(), blocks()]).toEqual([['Up to date', `${isolated('Next update')} tomorrow at 04:00`], ['block-pairs']])
+    }
+    const under = async (more: Given) => (await opened({ blocks: [{ ...WELL, ...more }] })).says()
+    expect([await under({ note: null }), await under({ time: null }), await under({ note: null, time: null })]).toEqual([['Up to date', 'Tomorrow at 04:00'], ['Up to date', isolated('Next update')], ['Up to date']])
+  })
+
+  it('is one line of text that is all it holds, with nothing under it, and nothing where it holds anything else', async () => {
+    const one = await opened({ blocks: [line('No files yet.')] })
+    expect([one.says(), one.blocks()]).toEqual([['No files yet.'], []])
+    const more = []
+    for (const blocks of [[line('One.'), line('Two.')], [LIST], [PAIRS, WELL], [{ kind: 'questions', items: [{ number: 1, question: 'Which night?', answered: true }] }]]) {
+      const { says, blocks: drawn } = await opened({ blocks })
+      more.push([says(), drawn().length])
+    }
+    expect(more).toEqual([[null, 2], [null, 1], [null, 2], [null, 1]])
+  })
+
+  it('is on its glance’s ground, and in grey once it is old: a status that could not be read again, or a tool’s state where nothing answered', async () => {
+    const look = async (given: Panel) => {
+      const { ground, old } = (await opened(given)).part('panel-says')!.dataset
+      return [ground, old === '']
+    }
+    const kept = { failure: 'failed', at: EARLIER }
+    expect([await look({ blocks: [WELL] }), await look({ blocks: [WELL], ...kept })]).toEqual([['well', false], ['plain', true]])
+    expect([await look(trains('needs sign-in')), await look({ ...trains('needs sign-in'), ...kept }), await look({ ...trains('needs sign-in'), ...kept, unanswered: true })]).toEqual([['wanting', false], ['wanting', false], ['wanting', true]])
+  })
+})
+
+describe('an opened panel that could not be read', () => {
+  const kept = { failure: 'memory_unavailable', at: EARLIER }
+
+  it('says why at its head, whole and once, and then how old it is, over a control that asks for it again; and how old one is that the server gave of another time, alone', async () => {
+    const { told, root } = await opened({ title: 'Notes', blocks: [LIST], ...kept })
+    expect(told()).toEqual(['The memory is unavailable. As of today at 07:56', null, true])
+    expect(root.textContent!.split('The memory is unavailable.').length).toBe(2)
+    expect((await opened({ blocks: [WELL], ...kept })).told()).toEqual(['The memory is unavailable. As of today at 07:56', null, true])
+    expect((await opened({ blocks: [LIST], as_of: at(15, 6, 10) })).told()).toEqual(['As of today at 06:10', null, false])
+    expect((await opened({ blocks: [LIST] })).told()).toEqual(['', null, false])
+  })
+
+  it('has how old it is over its blocks and not at its head where its tool’s state leads, those old and the state not, and nowhere where no block is left', async () => {
+    // Of the one it is known that it could not be read; and why the other could
+    // not be is its state.
+    for (const [state, isReady] of [['not seen', true], ['needs sign-in', false]] as const) {
+      const { told, root, part } = await opened({ ...trains(state, { blocks: [WELL, PAIRS] }), failure: 'failed', at: EARLIER })
+      expect(told()).toEqual([isReady ? 'Could not refresh.' : '', 'As of today at 07:56', isReady])
+      // The state is as large as one of now, and the status under it is grey.
+      expect([part('panel-says')!.dataset.old, root.querySelector<HTMLElement>('[data-testid=block-status] [data-slot=badge]')!.dataset.variant]).toEqual([undefined, 'quiet'])
+    }
+    expect((await opened({ ...trains('not seen', { blocks: [line('4 tools')] }), failure: 'failed', at: EARLIER })).told()).toEqual(['Could not refresh.', null, true])
+    expect((await opened(trains('connected', { blocks: [line('4 tools')], as_of: at(15, 6, 10) }))).told()).toEqual(['', null, false])
+  })
+
+  it('has no reason and no control where how its tool stands is why', async () => {
+    for (const state of ['needs sign-in', 'failed', 'pending', 'disabled']) {
+      const { told, says } = await opened({ ...trains(state), failure: 'failed', at: null })
+      expect([told(), says()!.length]).toEqual([['', null, false], 2])
+    }
+  })
+
+  it('and never was says so by its reason alone, and under its tool’s state by nothing more; and one that was, and held nothing, does not say that it holds nothing now', async () => {
+    for (const at of [null, EARLIER]) {
+      const { told, says, blocks, part } = await opened({ failure: 'memory_unavailable', at })
+      expect([told(), says(), blocks(), part('panel-nothing'), part('panel-shapes')]).toEqual([['The memory is unavailable.', null, true], null, [], null, null])
+    }
+    const { told, says } = await opened({ ...trains('connected'), failure: 'failed', at: null })
+    expect([told(), says()]).toEqual([['Could not load.', null, true], ['Connected', 'Connection']])
+  })
+})
+
+describe('an opened panel that is being read', () => {
+  it('for the first time has the shapes of what it will hold in place of that, as many rows as its definition asks for or three, and says that it is loading', async () => {
+    const shapes = async (given: Panel) => {
+      const { part, says, words } = await opened({ title: 'Notes', at: null, ...given })
+      const shape = part('panel-shapes')!
+      expect([says(), words('panel-head'), words('panel-shapes'), shape.getAttribute('aria-hidden'), part('panel-status')!.textContent]).toEqual([null, 'Notes', '', 'true', `${isolated('Notes')} is loading`])
+      return [shape.dataset.awaits, shape.childElementCount]
+    }
+    expect([await shapes({ lead: 'time' }), await shapes({ lead: 'who', rows: 5 }), await shapes({ rows: 2 }), await shapes({ lead: 'picture' }), await shapes({}), await shapes({ tool: 'a', state: 'connected', lead: 'time' })]).toEqual([['rows', 3], ['rows', 5], ['rows', 2], ['pictures', 3], ['reading', 2], ['rows', 3]])
+  })
+
+  it('again, never having been loaded, has them too, its head as it was until the answer', async () => {
+    const never = { title: 'Notes', lead: 'time', failure: 'memory_unavailable', at: null }
+    const { told, part, becomes } = await opened(never)
+    const before = told()
+    await becomes({ ...never, refreshing: true })
+    expect([told(), part('panel-shapes')!.dataset.awaits]).toEqual([before, 'rows'])
+    await becomes({ ...never, failure: null, at: NOW, blocks: [LIST] })
+    expect([told(), part('panel-shapes')]).toEqual([['', null, false], null])
+  })
+
+  it('keeps what it showed, and its control, which is held and asks for nothing, until the answer says how it went', async () => {
+    const kept = { title: 'Notes', failure: 'memory_unavailable', at: EARLIER, blocks: [LIST] }
+    const { part, blocks, said, becomes } = await opened(kept)
+    const control = part('panel-refresh')!
+    const look = () => [control.getAttribute('aria-disabled'), control.querySelector('[data-slot=spinner]') !== null, part('panel-status')!.textContent, blocks().length]
+    expect([control.getAttribute('aria-label'), ...look()]).toEqual([`Refresh ${isolated('Notes')}`, null, false, '', 1])
+    control.click()
+    await becomes({ ...kept, refreshing: true })
+    expect(look()).toEqual(['true', true, 'Refreshing…', 1])
+    control.click()
+    await becomes(kept)
+    expect([look(), said]).toEqual([[null, false, 'The memory is unavailable.', 1], ['retry']])
+  })
+})
+
+describe('an opened panel that holds nothing', () => {
+  it('says so', async () => {
+    const { words, says, blocks } = await opened({})
+    expect([words('panel-nothing'), says(), blocks()]).toEqual(['Nothing to show.', null, []])
+  })
+})
+
+describe('the focus in an opened panel', () => {
+  const kept = { failure: 'failed', at: EARLIER, blocks: [LIST] }
+
+  it('is on its title once the control it was on has gone with the answer, by way of nothing else and scrolling nothing, and stays where it was anywhere else', async () => {
+    const { root, part, becomes } = await opened(kept)
+    const title = root.querySelector('h2')!
+    const been: (EventTarget | null)[] = []
+    part('panel-refresh')!.focus()
+    root.addEventListener('focusout', (event) => been.push(event.relatedTarget))
+    const scrolls: unknown[] = []
+    title.focus = (options) => {
+      scrolls.push(options)
+      HTMLElement.prototype.focus.call(title, options)
+    }
+    await becomes({ ...kept, refreshing: true })
+    expect(document.activeElement).toBe(part('panel-refresh'))
+    await becomes({ blocks: [LIST] })
+    expect([document.activeElement === title, been, scrolls]).toEqual([true, [title], [{ preventScroll: true }]])
+    const other = await opened(kept)
+    other.part('panel-close')!.focus()
+    await other.becomes({ blocks: [LIST] })
+    expect(document.activeElement).toBe(other.part('panel-close'))
+  })
+
+  it('comes to one cross, last, after the control that asks again and the questions', async () => {
+    const { root } = await opened({ ...kept, blocks: [{ kind: 'questions', items: [{ number: 4, question: 'Which night?' }, { number: 5, question: 'Where to?' }] }] }, { takesReplies: true })
+    const controls = [...root.querySelectorAll('button, a, input, [tabindex="0"]')].map((control) => control.getAttribute('aria-label'))
+    expect(controls).toEqual([`Refresh ${isolated('One')}`, `Reply: ${isolated('Which night?')}`, `Reply: ${isolated('Where to?')}`, 'Close'])
+  })
+})
+
+describe('what an opened panel says', () => {
+  const asking = { blocks: [{ kind: 'questions', items: [{ number: 4, question: 'Which night?' }, { number: 5, question: 'Where to?' }] }] }
+
+  it('is that a question was pressed, by its number, once, quoted already or not, and it stays open; and without replies a question is there to be read', async () => {
+    const { root, said, part } = await opened(asking, { takesReplies: true, quoted: [5] })
+    for (const question of root.querySelectorAll<HTMLElement>('ol button')) question.click()
+    expect([said, part('panel-dialog') !== null]).toEqual([['reply 4', 'reply 5'], true])
+    expect([...root.querySelectorAll<HTMLElement>('[data-slot=block-question]')].map(({ dataset }) => dataset.state)).toEqual(['asked', 'quoted'])
+    expect((await opened(asking)).root.querySelectorAll('ol button').length).toBe(0)
+  })
+
+  it('is that it has closed, once, by its cross, by the browser and by the page round it alike', async () => {
+    const ways: Record<string, (dialog: HTMLDialogElement) => unknown> = {
+      cross: (dialog) => dialog.querySelector<HTMLElement>('[data-testid=panel-close]')!.click(),
+      browser: (dialog) => dialog.close(),
+      page: async (dialog) => {
+        dialog.getBoundingClientRect = () => new DOMRect(50, 50, 100, 100)
+        const event = new MouseEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 })
+        Object.defineProperty(event, 'timeStamp', { value: performance.now() + 1000 })
+        dialog.dispatchEvent(event)
+        dialog.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10 }))
+      },
+    }
+    for (const [way, closes] of Object.entries(ways)) {
+      const { root, said, part } = await opened(asking)
+      const before = dialogs.closed
+      await closes(root.querySelector('dialog')!)
+      await settle()
+      expect([way, said, part('panel-dialog'), dialogs.closed - before]).toEqual([way, ['close'], null, 1])
+    }
+  })
+})

@@ -1,46 +1,54 @@
 // A panel of a tool the App has never heard of, drawn: every one of those
-// made-up-panels.ts makes, as a tile at each size (PanelTile) and opened, by
-// its blocks (DashboardBlock), with nothing written for it. A tile draws the
-// title, how many things in it wait and what leads, with the failure's mark
-// where it could not be read, and, where it has nothing of it to show, that it
-// could not and then why, whole; and it is heard by the title and the glance's
+// made-up-panels.ts makes, as a tile at each size (PanelTile) and opened
+// (PanelDialog), with nothing written for it. A tile draws the title, how
+// many things in it wait and what leads, with the failure's mark where it
+// could not be read, and, where it has nothing of it to show, that it could
+// not and then why, whole; and it is heard by the title and the glance's
 // sentence, why among it; or, where the panel asks for rows and the tile is
 // wide, it draws those rows and what the row under them says, and is heard by
-// the title and how the panel stands. Its controls are the title,
-// each question among its rows that waits, and the row that counts the rest,
-// and no others. Opened, a panel draws what leads, or the questions
-// themselves where it is how many are answered that leads, and nothing where
-// it holds nothing; its title, and why it could not be filled, are whoever
-// opens it's to say. Neither has a word on it, drawn or heard in a block,
-// that is neither the panel's nor the App's joining ones. One screen draws
-// each in its turn, as the board does when it is read again. How they look
-// is held in a browser, by e2e/kit.mjs.
+// the title and how the panel stands. Its controls are the title, each
+// question among its rows that waits, and the row that counts the rest, and
+// no others. Opened, a panel draws its title, by which its dialog is named;
+// why it could not be read, whole and once, where the glance has a failure,
+// and never the tile's few words in place of that; and what leads, or the
+// questions themselves where it is how many are answered that leads, or that
+// it holds nothing, where it was read. Its controls are the one that asks for
+// it again, where it could not be read, and the one that closes it. Neither
+// has a word on it, drawn or heard, that is neither the panel's nor the App's
+// joining ones. One screen draws each in its turn, as the board does when it
+// is read again. How they look is held in a browser, by e2e/kit.mjs.
 
 import { h, nextTick, shallowRef } from 'vue'
-import { afterEach, expect, it } from 'vitest'
-import DashboardBlock from '../../src/components/DashboardBlock.vue'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import PanelDialog from '../../src/components/PanelDialog.vue'
 import PanelTile from '../../src/components/PanelTile.vue'
-import { PANEL_SIZES, drawnBlocks, type HeldPanel } from '../../src/lib/dashboard'
+import { PANEL_SIZES, type HeldPanel } from '../../src/lib/dashboard'
 import { glanceOf, type Glance } from '../../src/lib/glance'
 import { isolated } from '../../src/lib/words'
 import { drawnRuns, heldPanel } from './held-panel'
 import { mount } from './kit-mount'
 import { NOW, UNHEARD, cause, failed, isBrief, madeUp, rowsOf, rule, strangeWords, unread, type Given } from './made-up-panels'
+import { modalDialogs } from './modal-dialogs'
 
 let made: Awaited<ReturnType<typeof mount>> | null = null
+let dialogs: ReturnType<typeof modalDialogs>
+beforeEach(() => {
+  dialogs = modalDialogs()
+})
 afterEach(() => {
   made?.unmount()
   made = null
+  dialogs.end()
 })
 
 const OPENED = 'opened'
 const AGENT = 'Lark'
-// What the App says beside a panel's own words: an opened status's name; why
-// it could not be filled, whole; and, of a question, what it asks for, an
-// answer where the App does not know, whose a suggestion or a reason is, that
-// it is answered, and that a press on it is a reply; and, of a tile's rows,
-// what there is more of.
-const OPENED_ITS_OWN = ['Status', 'To', 'answer', AGENT, 'suggests', 'says', 'Answered', 'Waiting']
+// What the App says beside a panel's own words: an opened status's name, where
+// a tool comes from, and what an opened panel's own controls do; and, of a
+// question, what it asks for, an answer where the App does not know, whose a
+// suggestion or a reason is, that it is answered, and that a press on it is a
+// reply; and, of a tile's rows, what there is more of.
+const OPENED_ITS_OWN = ['Status', ...['Account', 'connector', 'Connection', 'Built', 'in', 'tool', 'Theophilus'], 'Refresh', 'Close', 'To', 'answer', AGENT, 'suggests', 'says', 'Answered', 'Waiting']
 const TILES_ITS_OWN = ['To', 'answer', AGENT, 'suggests', 'Answered', 'Waiting', 'Reply', 'item', 'items', 'question', 'questions']
 
 // What leads the panel, as its rule has it, in the words that must be drawn
@@ -63,11 +71,11 @@ function asked({ blocks }: Given): string[] {
   return questions.flatMap(({ question, suggestion, why, file_name: name, answered }) => (answered === true ? [question] : [question, suggestion, why, name, suggestion ? `${isolated(AGENT)} suggests:` : why && `${isolated(AGENT)} says:`]).filter(Boolean) as string[])
 }
 
-it('is drawn as a tile at every size, and opened by its blocks, in its own words and the joining words alone', { timeout: 420_000 }, async () => {
+it('is drawn as a tile at every size, and opened, in its own words and the joining words alone', { timeout: 420_000 }, async () => {
   const panel = shallowRef<HeldPanel>(heldPanel({}))
   made = await mount(() => [
     ...PANEL_SIZES.map((size) => h('div', { 'data-as': `tile ${size}` }, h(PanelTile, { panel: { ...panel.value, size }, now: NOW, agent: AGENT, takesReplies: true }))),
-    h('div', { 'data-as': OPENED }, drawnBlocks(panel.value).map((block) => h(DashboardBlock, { block, now: NOW, agent: AGENT }))),
+    h('div', { 'data-as': OPENED }, h(PanelDialog, { panel: panel.value, now: NOW, agent: AGENT })),
   ])
   const surfaces = [...made.root.querySelectorAll<HTMLElement>('[data-as]')]
   expect(surfaces.length).toBe(4)
@@ -92,10 +100,14 @@ it('is drawn as a tile at every size, and opened by its blocks, in its own words
       const isEmpty = leads.kind === 'nothing'
       const controls = [...surface.querySelectorAll<HTMLElement>('button, a, [tabindex]')]
       if (isOpened) {
-        expect(runs.length === 0, told).toBe(isEmpty)
+        const [title, dialog] = [surface.querySelector('h2')!, surface.querySelector('dialog')!]
+        expect([dialog.open, drawnRuns(title), dialog.getAttribute('aria-labelledby') === title.id], told).toEqual([true, [given.title], true])
+        // Why it could not be read is drawn and heard, once, all told.
+        expect([surface.textContent!, ...[...surface.querySelectorAll('[aria-label]')].map((each) => each.getAttribute('aria-label')!)].join('\n').split(why || '\0').length - 1, told).toBe(why ? 1 : 0)
+        expect(controls.map((each) => (each === title ? 'title' : each.getAttribute('aria-label'))), told).toEqual(['title', ...(why ? [`Refresh ${isolated(given.title as string)}`] : []), 'Close'])
+        expect(runs.includes('Nothing to show.'), told).toBe(isEmpty && !why)
         for (const said of asked(given)) expect(runs, told).toContain(said)
         if (isCounted) expect([asked(given).length > 0, runs.includes(String(leads.text))], told).toEqual([true, false])
-        expect(controls, told).toEqual([])
       } else {
         const title = surface.querySelector('[data-testid=tile-title]')!
         expect(runs, told).toContain(given.title)
@@ -120,8 +132,8 @@ it('is drawn as a tile at every size, and opened by its blocks, in its own words
       for (const lead of rows || (isOpened && (isCounted || isEmpty)) ? [] : leading(given, glance)) expect(words.toLowerCase(), told).toContain(lead.toLowerCase())
       if (leads.by === 'picture' && !rows) expect(surface.querySelector('img')?.getAttribute('src'), told).toMatch(/^\/api\/outputs\/x/)
       const isLost = given.at === null && leads.kind === 'status' && leads.note === short
-      expect(words.split(short || '\0').length - 1, told).toBe(short && !isOpened && (isEmpty || isLost) ? 1 : 0)
-      if (why && why !== short) expect(words.split(why).length - 1, told).toBe(!isOpened && cause(given) ? 1 : 0)
+      expect(words.split(short || '\0').length - 1, told).toBe(short && (isOpened ? why === short : isEmpty || isLost) ? 1 : 0)
+      if (why && why !== short) expect(words.split(why).length - 1, told).toBe(isOpened || cause(given) ? 1 : 0)
       const labels = [...surface.querySelectorAll('[aria-label]')].map((element) => element.getAttribute('aria-label')!)
       const hidden = [...surface.querySelectorAll('[data-testid^=block-] .sr-only, [data-testid=tile-rows] .sr-only')].map((element) => element.textContent!)
       expect(strangeWords(given, [words, ...labels, ...hidden].join('\n').replaceAll(why || '\0', ' ').replaceAll(short || '\0', ' '), isOpened ? OPENED_ITS_OWN : TILES_ITS_OWN), told).toEqual([])
