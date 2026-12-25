@@ -1,0 +1,349 @@
+<script setup lang="ts">
+// DashboardPage: the dashboard as one page, on a phone and on a laptop alike:
+// a tile for each panel that is shown, on the kit's wall (ui/wall), to be read
+// and, where the page `arranges`, to be arranged where they stand. It draws the
+// dashboard it is given (lib/dashboard.ts) and says what the user asks of it,
+// one thing at a time. Of its own it holds which panel is picked, and nothing
+// of any: no copy of them, of their order or of whether one is shown. So a
+// change is drawn once whoever holds the page gives it back, and one that is
+// not taken is never drawn; and no panel is known here from another.
+//
+// Read, a press on a tile says `open`, and one on a question its number, by
+// `reply`. A finger that rests on a tile lifts it, and says `edit`, by which
+// the page is arranged with that tile still in the hand, as Edit in its top
+// does without one (DashboardTop.vue). Arranged, nothing in a tile answers, and
+// one control over each picks it. The one picked, by a press or by being let
+// go, is moved, sized and hidden from the bar at the thumb
+// (DashboardArrange.vue), and what is not shown stands under the tiles
+// (DashboardNotShown.vue). What a drag does the bar does by single presses,
+// and the keyboard alone does all of it. Every order asked for is that of all
+// the panels as they were given, with one of them moved (lib/arrange.ts).
+//
+// Several tiles that could not be read are said once, over them all, and so is
+// a server that was not reached, which every panel knows of itself, those that
+// are not shown among them: each tile then leaves that to the page. While all
+// of it is being asked for again (`refreshing`), the notice's control is held.
+//
+// What scrolls is the holder's, and holds nothing but the page. It is an
+// element and not the window, since by its edges the hand knows where the page
+// is to move (lib/drag.ts). It has a height of its own, reaches the foot of
+// the screen, and has no padding there: the page keeps the room at its foot
+// itself, clear of a phone's home indicator, under its last tile as under the
+// bar. And its scroll padding above is the height of the top that it passes
+// under, as the App's frame gives it (App.vue), by which the browser and the
+// hand know where what is seen of the page begins.
+//
+// The page moves as the user scrolls it, as a tile is carried to its edge, and
+// where one picked, moved or shown by a press has to be brought clear of the
+// top and of the bar; and by nothing else. A browser that scrolls to hold still
+// what it shows is told to hold still none of it. And a page scrolled to its
+// end never becomes shorter there while it is arranged (lib/kept-height.ts), but
+// as that ends, which leaves it at its last tile.
+//
+// The focus stays with what has it, or goes to what takes its place
+// (lib/kept-focus.ts): from a tile that has gone to the next, or the last
+// before it, or to the first panel that is not shown; and from the control that
+// showed a panel to its tile.
+import { useResizeObserver } from '@vueuse/core'
+import { computed, nextTick, onBeforeUpdate, onUpdated, ref, useTemplateRef, watch } from 'vue'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Wall, type Thing } from '@/components/ui/wall'
+import { orderOf, type Move } from '../lib/arrange'
+import { useColumns } from '../lib/columns'
+import type { DashboardPhase, HeldPanel, PanelSize } from '../lib/dashboard'
+import { asOfWords, glanceOf } from '../lib/glance'
+import { useKeptFocus, type Heir } from '../lib/kept-focus'
+import { useKeptHeight } from '../lib/kept-height'
+import { acrossOf, heightOf } from '../lib/panel-glance'
+import { idsOf } from '../lib/place'
+import { W, sentenceFor } from '../lib/words'
+import DashboardArrange from './DashboardArrange.vue'
+import DashboardNotShown from './DashboardNotShown.vue'
+import DashboardTile from './DashboardTile.vue'
+import PageNotice from './PageNotice.vue'
+
+// A question by the panel that holds it and its number there.
+export interface PanelQuestion {
+  panel: string
+  number: number
+}
+const props = withDefaults(defineProps<{
+  // The dashboard, as createDashboard() holds it.
+  phase: DashboardPhase
+  failure: string | null
+  panels: readonly HeldPanel[]
+  now: Date
+  agent: string
+  // Whether a question can be pressed, and those that stand in the message.
+  takesReplies?: boolean
+  quoted?: readonly PanelQuestion[]
+  // Whether arranging is offered at all, and whether it is going on.
+  arranges?: boolean
+  arranging?: boolean
+  // Whether the whole dashboard is being asked for again.
+  refreshing?: boolean
+  // Why the last change was not kept, in words.
+  refused?: string | null
+}>(), { quoted: () => [], refused: null })
+const emit = defineEmits<{
+  open: [id: string]
+  reply: [question: PanelQuestion]
+  retry: []
+  edit: []
+  arrange: [order: readonly string[]]
+  size: [id: string, size: PanelSize]
+  choose: [id: string, shown: boolean]
+  again: []
+}>()
+
+const D = W.dashboard
+// How long a finger rests to lift a tile, in milliseconds: as long as the
+// system's own long press while the page is read, and less while it is
+// arranged, where a tile has nothing else to open.
+const LONG = 500
+const SHORT = 250
+// How many panels that could not be read are said once and for all.
+const TOLD_ONCE = 2
+
+const page = useTemplateRef<HTMLElement>('page')
+const wall = useTemplateRef<InstanceType<typeof Wall>>('wall')
+const bar = useTemplateRef<InstanceType<typeof DashboardArrange>>('bar')
+const notShown = useTemplateRef<InstanceType<typeof DashboardNotShown>>('notShown')
+const elementOf = (part: { $el: unknown } | null) => (part?.$el ?? null) as HTMLElement | null
+// The place of each tile that is drawn.
+const boxes = new Map<string, HTMLElement>()
+function keepBox(id: string, box: HTMLElement | null) {
+  if (box) boxes.set(id, box)
+  else boxes.delete(id)
+}
+// A tile's one control: the one that picks it, or its title.
+const controlOf = (id: string) => boxes.get(id)?.querySelector('button')
+
+const tiles = computed(() => new Map(props.panels.filter(({ shown }) => shown).map((panel) => [panel.id, panel])))
+const hidden = computed(() => props.panels.filter(({ shown }) => !shown))
+const glances = computed(() => new Map(props.panels.map((panel) => [panel.id, glanceOf(panel, props.now)])))
+const things = computed<Thing[]>(() => [...tiles.value.values()].map(({ id, size }) => ({ id, across: acrossOf(size), down: heightOf(glances.value.get(id)!, size) })))
+
+const isSame = <T>(one: readonly T[], other: readonly T[]) => one.length === other.length && one.every((each, at) => each === other[at])
+// The numbers of each panel's questions that stand in the message: the same
+// array for as long as they are the same.
+const quotedOf = computed<Map<string, readonly number[]>>((before) => {
+  const now = new Map<string, number[]>()
+  for (const { panel, number } of props.quoted) now.set(panel, [...(now.get(panel) ?? []), number].sort((one, other) => one - other))
+  return new Map([...now].map(([id, numbers]) => {
+    const had = before?.get(id)
+    return [id, had && isSame(had, numbers) ? had : numbers]
+  }))
+})
+
+// The grid of the tiles' shapes, while the dashboard is read.
+const shapes = useTemplateRef<HTMLElement>('shapes')
+const columns = useColumns(shapes)
+
+const isSilent = computed(() => props.panels.some(({ unanswered }) => unanswered))
+// What is said over the tiles, for all of them: why the server was not reached,
+// which is every panel's, and when the last of them was read; or how many
+// could not be; or nothing.
+const notice = computed(() => {
+  if (isSilent.value) {
+    const last = props.panels.filter(({ unanswered }) => unanswered).reduce((one, other) => (Number(other.at) > Number(one.at) ? other : one))
+    const why = glances.value.get(last.id)!.failure!
+    return last.at ? `${why} ${asOfWords(last.at, props.now)}.` : why
+  }
+  const missed = [...tiles.value.keys()].map((id) => glances.value.get(id)!).filter(({ failure }) => failure !== null)
+  if (missed.length < TOLD_ONCE) return null
+  return missed.every(({ wasRead }) => wasRead) ? D.notRefreshedCount(missed.length) : D.notLoadedCount(missed.length)
+})
+
+const isArranging = computed(() => props.arranges && props.arranging && props.phase === 'shown')
+const held = computed(() => wall.value?.held ?? null)
+const hasBar = computed(() => isArranging.value && things.value.length > 0)
+// The panel picked, by its ID, which may be of one about to be shown.
+const picked = ref<string | null>(null)
+const panel = computed(() => tiles.value.get(picked.value ?? '') ?? null)
+watch(panel, (now, was) => {
+  if (!now && was?.id === picked.value) picked.value = null
+})
+// The order of all the panels that each single press would ask for.
+const orders = computed<Record<Move, string[] | null>>(() => {
+  if (!panel.value || !wall.value) return { first: null, earlier: null, later: null }
+  const { id } = panel.value
+  const { first, stepped } = wall.value
+  const of = (order: readonly string[] | null) => orderOf(props.panels, order, id)
+  return { first: of(first(id)), earlier: of(stepped(id, -1)), later: of(stepped(id, 1)) }
+})
+
+// What was last asked for, of the panel `id`, until what is given has it. A
+// tile that a press moves, sizes or shows is then brought clear, and one that
+// was moved is heard, where it now stands; what is not taken does neither.
+let asked: { id: string; isGiven: () => boolean; byPress: boolean; moves: boolean } | null = null
+const said = ref('')
+function arrange(id: string, order: readonly string[], byPress: boolean) {
+  asked = { id, isGiven: () => isSame(idsOf(props.panels), order), byPress, moves: true }
+  emit('arrange', order)
+}
+function resize(id: string, size: PanelSize) {
+  asked = { id, isGiven: () => tiles.value.get(id)?.size === size, byPress: true, moves: false }
+  emit('size', id, size)
+}
+function show(id: string) {
+  picked.value = id
+  asked = { id, isGiven: () => tiles.value.has(id), byPress: true, moves: false }
+  emit('choose', id, true)
+}
+onUpdated(() => {
+  if (!asked?.isGiven()) return
+  const { id, byPress, moves } = asked
+  asked = null
+  if (byPress) bringClear(id)
+  if (moves && tiles.value.has(id)) said.value = D.stands(tiles.value.get(id)!.title, wall.value!.drawn.indexOf(id) + 1, tiles.value.size)
+})
+watch(isArranging, (now) => {
+  if (now) return
+  picked.value = asked = null
+  said.value = ''
+})
+
+// The tile in the hand is the one picked, whatever a second finger presses
+// meanwhile.
+let inHand = ''
+function lifted(id: string) {
+  picked.value = inHand = id
+  if (!isArranging.value) emit('edit')
+}
+function dropped(order: readonly string[]) {
+  picked.value = inHand
+  const all = orderOf(props.panels, order, inHand)
+  if (all) arrange(inHand, all, false)
+}
+// A press by a key goes on to the bar.
+function pick(id: string, byKey: boolean) {
+  picked.value = picked.value === id ? null : id
+  if (picked.value === null) return
+  void nextTick(() => {
+    bringClear(id)
+    if (byKey) bar.value?.control()?.focus({ preventScroll: true })
+  })
+}
+
+// The room that the bar takes at the foot of what is seen, held on the page
+// for whatever is brought into view there to be clear of, and none where
+// there is no bar.
+const foot = useTemplateRef<HTMLElement>('foot')
+const holdFoot = () => page.value?.style.setProperty('--foot-height', `${foot.value?.offsetHeight ?? 0}px`)
+useResizeObserver(foot, holdFoot, { box: 'border-box' })
+watch(foot, holdFoot, { flush: 'post' })
+function bringClear(id: string) {
+  holdFoot()
+  controlOf(id)?.scrollIntoView({ block: 'nearest' })
+}
+
+const empty = useTemplateRef<HTMLElement>('empty')
+const { keep: keepHeight, letGo: letGoOfHeight } = useKeptHeight(page, empty)
+onBeforeUpdate(() => (isArranging.value ? keepHeight() : letGoOfHeight()))
+
+function firstNotShown() {
+  const section = elementOf(notShown.value)
+  return section?.querySelector<HTMLElement>('[data-panel]') ?? section?.querySelector('button')
+}
+// What has the focus is about one panel, as its tile, the bar and what shows it
+// are, or about none, as a notice is, whose place the page itself takes.
+useKeptFocus(page, (had): Heir => {
+  const id = had.closest<HTMLElement>('[data-panel]')?.dataset.panel ?? ''
+  const isAtFoot = foot.value?.contains(had)
+  const order = wall.value?.drawn ?? []
+  const at = order.indexOf(id)
+  const near = at < 0 ? [id] : [id, ...order.slice(at + 1), ...order.slice(0, at).reverse()]
+  return () => {
+    if (isAtFoot && panel.value) return bar.value?.control()
+    const tile = near.find((each) => boxes.has(each))
+    return (tile !== undefined && controlOf(tile)) || (!boxes.size && firstNotShown()) || page.value
+  }
+}, () => held.value !== null)
+</script>
+
+<template>
+  <!-- What is kept from the eye is placed in the page, which scrolls with it. -->
+  <div
+    ref="page"
+    data-testid="dashboard"
+    tabindex="-1"
+    :class="['relative mx-auto flex min-h-full w-full max-w-[80rem] flex-col pt-1.75 pr-[max(--spacing(4),env(safe-area-inset-right))] pl-[max(--spacing(4),env(safe-area-inset-left))] outline-none [overflow-anchor:none] max-[22rem]:pr-[max(--spacing(2.5),env(safe-area-inset-right))] max-[22rem]:pl-[max(--spacing(2.5),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))]', !hasBar && refused === null && 'pb-[calc(env(safe-area-inset-bottom)+--spacing(8))]']"
+  >
+    <template v-if="phase === 'reading'">
+      <p class="sr-only" role="status">{{ D.loading }}</p>
+      <!-- As many as fill the first screen, each as high as a small tile. -->
+      <ul ref="shapes" data-testid="dashboard-loading" class="grid auto-rows-[var(--min-height-panel-row)] gap-panel" aria-hidden="true" :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }">
+        <li v-for="each in columns * 4" :key="each" class="row-span-2 flex flex-col rounded-panel bg-agent-tile p-4"><Skeleton class="h-3 w-20" /><Skeleton class="mt-auto h-7 w-24" /><Skeleton class="mt-2.5 h-3 w-28" /></li>
+      </ul>
+    </template>
+
+    <div v-else-if="phase === 'failed'" class="mx-auto grid w-full max-w-column-form flex-1 place-items-center">
+      <PageNotice data-testid="dashboard-failed" :says="sentenceFor(failure ?? '', D.failedFor, D.failed)" @retry="emit('retry')" />
+    </div>
+
+    <template v-else>
+      <PageNotice v-if="notice !== null" data-testid="dashboard-notice" :says="notice" :busy="refreshing" class="mb-[var(--gap-panel)]" @retry="emit('retry')" />
+      <Wall
+        v-if="things.length"
+        ref="wall"
+        v-slot="{ id, held: isHeld, across }"
+        :things="things"
+        :rest="!arranges ? null : isArranging ? SHORT : LONG"
+        :by-mouse="isArranging"
+        @lift="lifted"
+        @carry="keepHeight"
+        @drop="dropped"
+      >
+        <DashboardTile
+          :ref="(tile) => keepBox(id, elementOf(tile as { $el: unknown } | null))"
+          :panel="tiles.get(id)!"
+          :now="now"
+          :agent="agent"
+          :takes-replies="takesReplies"
+          :quoted="quotedOf.get(id)"
+          :told="isSilent"
+          :across="across"
+          :held="isHeld"
+          :arranging="isArranging"
+          :picked="id === picked"
+          @open="(panel) => emit('open', panel)"
+          @reply="(question) => emit('reply', question)"
+          @pick="pick"
+        />
+      </Wall>
+      <div v-else class="flex min-h-target items-center justify-between gap-3 pl-1 text-sm text-muted-foreground">
+        <p data-testid="dashboard-empty">{{ D.empty }}</p>
+        <Button v-if="arranges && !arranging" variant="ghost" type="button" class="bg-agent-tile" :aria-label="D.editNamed" @click="emit('edit')">{{ D.edit }}</Button>
+      </div>
+
+      <template v-if="isArranging">
+        <DashboardNotShown v-if="hidden.length" ref="notShown" :panels="hidden" class="mt-5 [&_button]:scroll-mt-1.75 [&_button]:scroll-mb-[var(--foot-height)]" @show="show" />
+        <!-- What the page has at its foot, past the room of the bar, for as
+             long as it is kept higher than what it holds. -->
+        <div class="relative flex-1" aria-hidden="true"><div ref="empty" class="absolute inset-x-0 top-[var(--foot-height)] bottom-[calc(-1*var(--foot-height))]" /></div>
+      </template>
+      <!-- At the foot of what is seen of the page, over what passes there, and
+           at the page's end after the last of it. A press beside what stands
+           in it is on what is beneath. -->
+      <div v-if="hasBar || refused !== null" ref="foot" data-testid="dashboard-foot" class="pointer-events-none sticky bottom-0 z-top mx-auto flex w-full max-w-96 flex-col gap-2 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))] *:pointer-events-auto">
+        <PageNotice v-if="refused !== null" data-testid="dashboard-refused" :says="refused" class="shadow-lg" @retry="emit('again')" />
+        <DashboardArrange
+          v-if="hasBar"
+          ref="bar"
+          :data-panel="panel?.id"
+          :panel="panel"
+          :orders="orders"
+          :class="held !== null && 'invisible'"
+          :inert="held !== null"
+          @arrange="(order) => arrange(panel!.id, order, true)"
+          @size="(size) => resize(panel!.id, size)"
+          @hide="emit('choose', panel!.id, false)"
+          @leave="controlOf(panel!.id)?.focus({ preventScroll: true })"
+        />
+      </div>
+    </template>
+    <p data-testid="dashboard-said" class="sr-only" role="status">{{ said }}</p>
+  </div>
+</template>

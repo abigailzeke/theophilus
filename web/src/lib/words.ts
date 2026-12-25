@@ -1524,6 +1524,28 @@ export const W = {
       next: (name: string) => `Next: ${name}`,
       more: (count: number) => `${figure(count)} more`,
     },
+    // The page's notice where several panels could not be read: that they
+    // could not be refreshed, or, where one of them never was, loaded.
+    notRefreshedCount: (count: number) => `${figure(count)} panels could not be refreshed.`,
+    notLoadedCount: (count: number) => `${figure(count)} panels could not be loaded.`,
+    // Arranging the page: what begins it and ends it, and its name meanwhile;
+    // how a panel is picked, by a mouse and by touch; what moves the one
+    // picked, sizes it and hides it, and where it then stands, as a screen
+    // reader hears it; and what is not shown, by where it comes from.
+    edit: 'Edit',
+    editNamed: 'Edit dashboard',
+    done: 'Done',
+    saving: 'Saving…',
+    pick: 'Drag a panel to move it. Click it for more.',
+    pickByTouch: 'Hold a panel to drag it. Tap it for more.',
+    moves: { first: 'Move to first', earlier: 'Move earlier', later: 'Move later' },
+    size: 'Size',
+    sizes: { small: 'Small', wide: 'Wide', tall: 'Tall' },
+    hide: 'Hide',
+    stands: (title: string, at: number, of: number) => `${isolated(title)}: ${figure(at)} of ${figure(of)}`,
+    notShown: 'Not shown',
+    kinds: { 'account': 'Account connectors', 'connection': 'Connections', 'built-in': 'Built-in tools', 'own': 'Theophilus', 'other': 'Other tools' },
+    show: (title: string) => `Show ${isolated(title)}`,
   },
 
   failure: {
