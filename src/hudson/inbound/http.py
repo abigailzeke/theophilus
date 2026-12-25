@@ -11,7 +11,7 @@ import socket
 import threading
 from collections.abc import Iterable, Mapping
 from contextlib import AsyncExitStack
-from functools import partial
+from typing import Any
 
 import uvicorn
 from mcp.server.lowlevel import Server
@@ -41,6 +41,9 @@ class Endpoint:
         self.port = port
         self._server: uvicorn.Server | None = None
         self._thread: threading.Thread | None = None
+        # Whether it was told that no connection can be taken, since the last
+        # that was.
+        self._told = False
 
     def start(self) -> None:
         """Listen, and serve on a thread of its own. Whoever connects once
@@ -53,7 +56,7 @@ class Endpoint:
         self.port = listening.getsockname()[1]
         self._server = uvicorn.Server(uvicorn.Config(
             self._app(), loop="asyncio", ws="none",
-            http=partial(Arriving, deadline=self._deadline),
+            http=self._taken,
             interface="asgi3", lifespan="off", log_config=None,
             access_log=False, proxy_headers=False, server_header=False,
             workers=1, timeout_graceful_shutdown=STOP_WAIT))
@@ -79,7 +82,25 @@ class Endpoint:
             transport_security=security)
             for key, server in self._servers.items()})
 
+    def _taken(self, **given: Any) -> Arriving:
+        """What serves a connection that was taken."""
+        self._told = False
+        return Arriving(deadline=self._deadline, **given)
+
+    def _met(self, loop: asyncio.AbstractEventLoop,
+             context: dict[str, Any]) -> None:
+        """What asyncio meets that no caller hears of, which it logs. It
+        names a socket only where it can take no connection from one, as while
+        the process has no file left, and meets that again at every try: it
+        is told once, until a connection is taken."""
+        if "socket" in context:
+            if self._told:
+                return
+            self._told = True
+        loop.default_exception_handler(context)
+
     async def _served(self, listening: socket.socket) -> None:
+        asyncio.get_running_loop().set_exception_handler(self._met)
         async with AsyncExitStack() as running:
             for server in self._servers.values():
                 await running.enter_async_context(server.session_manager.run())

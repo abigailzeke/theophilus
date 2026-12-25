@@ -2,22 +2,31 @@
 request or of an error stands nowhere in standard error, nor in the folder as
 it lies."""
 
+import asyncio
+import errno
 import io
 import json
 import logging
+import os
+import socket
 import sys
+import threading
 import warnings
+from contextlib import closing
 
 import pytest
 
+from hudson.inbound import http
 from hudson.log import Log
 from support import (
     EDIT,
+    PATIENCE,
     READ,
     Agent,
     headers,
     message,
     send,
+    until,
 )
 from test_operations import MadeUp
 
@@ -124,6 +133,66 @@ def test_what_a_library_logs_is_told_without_its_words(told):
     warnings.warn(MARK, stacklevel=1)
     assert [each["facts"]["level"] for each in lines()] == ["warning"] * 2
     assert lines()[0]["facts"]["place"].startswith("a.library:")
+    assert MARK not in json.dumps(lines())
+
+
+class NoFileLeft(socket.socket):
+    """A listening socket of a process that has no file left while a test
+    says so. Whoever connects then is not taken, and waits to be, as on
+    Linux, where whoever listens tries it over and over."""
+
+    full = threading.Event()
+    tries = 0
+
+    def accept(self):
+        if self.full.is_set():
+            type(self).tries += 1
+            raise OSError(errno.EMFILE, os.strerror(errno.EMFILE))
+        return super().accept()
+
+
+@pytest.fixture
+def no_file_left(monkeypatch):
+    monkeypatch.setattr(NoFileLeft, "full", threading.Event())
+    monkeypatch.setattr(NoFileLeft, "tries", 0)
+
+    def listening(address, family):
+        listening = NoFileLeft(family)
+        listening.bind(address)
+        listening.listen()
+        return listening
+    monkeypatch.setattr(http.socket, "create_server", listening)
+    return NoFileLeft
+
+
+def test_that_no_connection_can_be_taken_is_told_once_for_as_long_as_it_is_so(
+        serve, told, no_file_left):
+    """However often it is tried, and again once one could be taken since."""
+    _, lines = told
+    tool = MadeUp()
+    port = serve(tool).port
+    for times in range(1, 4):
+        no_file_left.full.set()
+        tried = no_file_left.tries
+        with socket.create_connection(("127.0.0.1", port)):
+            until(lambda: no_file_left.tries > tried + 1_000)
+            no_file_left.full.clear()
+            Agent(port).operations()
+        refused = [each["facts"] for each in lines()]
+        assert len(refused) == times
+        assert refused[-1]["error"] == "OSError"
+        assert refused[-1]["place"].startswith("asyncio:")
+
+
+def test_whatever_else_asyncio_meets_is_told_each_time(told):
+    _, lines = told
+    with closing(asyncio.new_event_loop()) as loop:
+        loop.set_exception_handler(
+            http.Endpoint({}, "127.0.0.1", 0, PATIENCE)._met)
+        for _ in range(2):
+            loop.call_exception_handler({"message": MARK,
+                                         "exception": LookupError(MARK)})
+    assert [each["facts"]["error"] for each in lines()] == ["LookupError"] * 2
     assert MARK not in json.dumps(lines())
 
 
