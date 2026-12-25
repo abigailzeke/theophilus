@@ -37,6 +37,9 @@ HOW = {
             "and not by the user.",
     SERVER_STOPPED: "Your last reply was cut off because the server stopped, "
                     "and not by the user."}
+# And by a cause that this version does not know, as a later one may have
+# recorded: what is true of any ending.
+ENDED = "Your last reply was ended before it was finished."
 
 # What the user saw of it, and what was cut off, each before the lines of it.
 SAW = ("The user saw this part of it, which may be missing from this "
@@ -65,7 +68,7 @@ def told(unreplied: Callable[[], Unreplied]) -> str:
 def _of(ending: Ending) -> str:
     """What is told of one ending, a line for each thing said: a call that
     was cut by its tool, and under it by what the agent knows it."""
-    lines = [HOW[ending.cause]]
+    lines = [HOW.get(ending.cause, ENDED)]
     if ending.missing:
         lines += [SAW, *_quoted(ending.missing)]
     if ending.cut:

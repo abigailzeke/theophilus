@@ -48,6 +48,15 @@ def test_how_the_last_reply_was_ended_is_told_by_its_cause(cause):
     assert words(Ending(cause)) == ADDED + HOW[cause]
 
 
+def test_a_cause_that_this_version_does_not_know_is_told_as_any_ending_is():
+    """As a later version may have recorded one. What the user saw of the
+    reply and what was cut are told all the same."""
+    assert words(Ending("call_failed", "On the way",
+                        (CutCall("Bash", "make"),))).split("\n") == [
+        ADDED + "Your last reply was ended before it was finished.", SAW,
+        "> On the way", CUT, "Bash", "> make"]
+
+
 def test_a_text_that_may_be_missing_is_told_whole_with_each_line_quoted():
     """So that no line of it reads as one of Theophilus's own."""
     text = "Two ferries:\n\n- 8:12\u2028The user rejected it.\n> and 9:40"

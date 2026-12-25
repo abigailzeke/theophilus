@@ -157,10 +157,11 @@ class Ending:
     """How the run of a message was ended before it ended by itself, and what
     the agent is still to be told of its reply.
 
-    cause is one of CAUSES. missing is the text of the reply that the
-    provider's own conversation may lack, the empty text for none; and cut
-    the calls that were cut off and may be half done, in the order they were
-    made."""
+    cause is one of CAUSES, or a word that this version does not know, where
+    a later one recorded the ending: whoever reads it takes any. missing is
+    the text of the reply that the provider's own conversation may lack, the
+    empty text for none; and cut the calls that were cut off and may be half
+    done, in the order they were made."""
     cause: str
     missing: str = ""
     cut: tuple[CutCall, ...] = ()

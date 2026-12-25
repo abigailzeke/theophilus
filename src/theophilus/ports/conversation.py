@@ -74,11 +74,12 @@ class RecordedMessage(Message):
     messages of its instant, from 1. delivery: "undelivered", "held" by
     the memory's service, or "set_aside", which it refused for good.
     memory_id: that service's own ID of a message it holds, and None for
-    any other. ended: how its run was ended, one of the provider port's
-    CAUSES, by the endings that the record holds: a reply's, on the reply
-    that was kept of it, and, on a message of the user's, that of its latest
-    run where nothing was kept of it and the message has no reply since. None
-    otherwise, and nothing the record takes from a message it is given."""
+    any other. ended: how its run was ended, by the cause of the provider
+    port's Ending, by the endings that the record holds: a reply's, on the
+    reply that was kept of it, and, on a message of the user's, that of its
+    latest run where nothing was kept of it and the message has no reply
+    since. None otherwise, and nothing the record takes from a message it is
+    given."""
     id: str = ""
     name: str = ""
     place: int = 1

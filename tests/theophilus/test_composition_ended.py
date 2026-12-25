@@ -37,7 +37,10 @@ from theophilus.composition import (
 )
 from theophilus.guardrails import ENDED
 from theophilus.guardrails import TIMED_OUT as NO_ANSWER
-from theophilus.ports.conversation import ConversationUnavailable
+from theophilus.ports.conversation import (
+    ConversationUnavailable,
+    RecordedEnding,
+)
 from theophilus.ports.memory import Message, Parties
 from theophilus.ports.provider import (
     CAUSES,
@@ -45,6 +48,7 @@ from theophilus.ports.provider import (
     SILENT,
     TIMED_OUT,
     USER_STOPPED,
+    Ending,
     TimedOut,
 )
 from theophilus.run_limits import Limits
@@ -657,6 +661,19 @@ def test_a_message_whose_server_was_killed_is_told_as_one_that_failed(world):
     assert world.answered("m-3", whole())[1].startswith(
         f"{ADDED}Your last reply was not finished: the server stopped, or "
         "the call failed.")
+
+
+def test_a_cause_of_a_later_version_shuts_nothing(world):
+    """A user may go back from a version that knows one more."""
+    world.answered("m-1", failing())
+    world.record().add_messages((), (RecordedEnding(
+        "m-1", Ending("call_failed")),))
+    world.restart()
+    [message] = world.http("GET", "/api/messages")[1]["messages"]
+    assert message["ended"] == "call_failed"
+    last, told = world.answered("m-2", whole())
+    assert last[1]["ended"] is None
+    assert told == f"{ADDED}Your last reply was ended before it was finished."
 
 
 def test_half_of_a_character_in_what_was_cut_shuts_nothing(world, folder):
