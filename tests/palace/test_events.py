@@ -413,8 +413,11 @@ def test_the_days_of_the_time_an_event_tells_of(memory, database, told_from,
     joined(database, ids[2], event=event, told_to="2026-12-20")
     assert _held(database).told_days == (date(2026, 12, 9),
                                          date(2026, 12, 20))
-    joined(database, event=event, told_to="2026-12-21")
-    assert _held(database).told_days[0] == date(2026, 12, 9)
+    # What joins later in the log moves nothing, nor does a new text alone.
+    for later in ([told(database, messages=(3,))], []):
+        joined(database, *later, event=event, told_to="2026-12-21")
+        assert _held(database).told_days == (date(2026, 12, 9),
+                                             date(2026, 12, 21))
 
 
 def test_an_event_of_which_nothing_could_be_kept_is_not_there(memory,

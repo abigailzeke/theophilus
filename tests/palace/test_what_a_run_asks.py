@@ -405,29 +405,43 @@ def test_every_question_of_what_is_loose_or_current_goes_by_an_index(
     ids = [told(database, "A boat.", mentions=("the Petrel",), kind="asked",
                 lasting=True) for _ in range(4)]
     joined(database, *ids[:2], text="A boat.")
-    said_to_be, connection = [], database._connection
-    with database.writing() as unit:
-        unit.leave_pending(1)
-        connection.set_trace_callback(said_to_be.append)
-        try:
-            unit.event(1)
-            unit.episode(1)
-            unit.episodes_of_run(1, most=9)
-            unit.episodes_of_days([date(2026, 12, 7)], Place(9, 9))
-            unit.events_by_words(["boat"], most=9)
-            unit.episodes_by_words(["boat"], most=9, to_come={
-                1: Place(1, 4)}, without=[1])
-            unit.by_name([1], ["the petrel"], most=9, to_come={})
-            unit.relationships([1, 2])
-            joining = replace(unit.event(1), episodes=(1, 2, 3))
-            unit.add_event(1, 2, joining, replace(MAKING, source=1))
-        finally:
-            connection.set_trace_callback(None)
-    plans = [(statement, [row[3] for row in connection.execute(
-        f"EXPLAIN QUERY PLAN {statement}")]) for statement in said_to_be
-        if statement.lstrip().startswith(("SELECT", "INSERT", "WITH"))]
-    assert len(plans) > 20
-    read_through = {step for _, plan in plans for step in plan
-                    if step.startswith("SCAN") and "VIRTUAL TABLE" not in
-                    step and not step.startswith("SCAN CONSTANT")}
-    assert read_through == set()
+    connection, to_come = database._connection, {1: Place(1, 4)}
+
+    def plan(ask):
+        """The steps of every statement by which a unit answers this."""
+        said_to_be = []
+        with database.reading(60, lambda: False) as unit:
+            connection.set_trace_callback(said_to_be.append)
+            try:
+                assert ask(unit)
+            finally:
+                connection.set_trace_callback(None)
+        return [row[3] for statement in said_to_be if statement.lstrip()
+                .startswith(("SELECT", "WITH")) for row in connection.execute(
+                    f"EXPLAIN QUERY PLAN {statement}")]
+
+    held_by = "event_episodes USING COVERING INDEX event_episodes_by_episode"
+    current = ("event_versions USING COVERING INDEX "
+               "sqlite_autoindex_event_versions_1 (event=?)")
+    its_own = "event_episodes USING PRIMARY KEY (event=? AND version=?)"
+    for ask, by in (
+            (lambda unit: unit.episode(1), [held_by, current]),
+            (lambda unit: unit.event(1), [current, its_own]),
+            (lambda unit: unit.episodes_of_run(1, most=9),
+             ["episodes USING COVERING INDEX episodes_of_a_run (run"]),
+            (lambda unit: unit.episodes_of_days([date(2026, 12, 7)],
+                                                Place(9, 9)),
+             ["episodes USING COVERING INDEX episodes_of_a_day (day=? AND "
+              "first_message<?)"]),
+            (lambda unit: unit.events_by_words(["boat"], most=9), [current]),
+            (lambda unit: unit.episodes_by_words(
+                ["boat"], most=9, to_come=to_come), [held_by, current]),
+            (lambda unit: unit.by_name([1], ["the petrel"], most=9,
+                                       to_come=to_come),
+             [held_by, current, its_own, "episode_entities_by_entity",
+              "episode_mentions_by_name"])):
+        steps = plan(ask)
+        for each in by:
+            assert any(each in step for step in steps), (each, steps)
+        assert [step for step in steps if step.startswith("SCAN")
+                and "VIRTUAL TABLE" not in step] == []

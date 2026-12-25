@@ -69,21 +69,21 @@ def test_an_old_thing_told_again_today_is_on_top(memory, database):
     record(memory, *map(str, range(1, 8)))
     for message in (1, 2, 7, 4, 5, 3):
         told(database, messages=(message,), told_from="2020")
-    joined(database, "episode:1", "episode:3")
+    joined(database, "episode:6", "episode:3")
     joined(database, "episode:5", "episode:2")
     assert _ids(memory.list_what_happened()) == [
-        "event:1", "event:2", "episode:4", "episode:6"]
+        "event:1", "event:2", "episode:4", "episode:1"]
     joined(database, "episode:4", event="event:2")
     assert _ids(memory.list_what_happened()) == ["event:1", "event:2",
-                                                 "episode:6"]
+                                                 "episode:1"]
     told(database, messages=(6,))
     joined(database, "episode:7", event="event:2")
     assert _ids(memory.list_what_happened()) == ["event:1", "event:2",
-                                                 "episode:6"]
+                                                 "episode:1"]
     told(database, messages=(7,))
     joined(database, "episode:8", event="event:2")
     assert _ids(memory.list_what_happened()) == ["event:2", "event:1",
-                                                 "episode:6"]
+                                                 "episode:1"]
 
 
 # About whom.
@@ -228,6 +228,19 @@ def test_everything_is_given_once_over_the_pages(memory, many):
             for id in row.get("episodes", ())}
     assert len(held) == 2 * sum(id.startswith("event") for id in many) > 40
     assert not held & set(many)
+
+
+def test_a_page_that_ends_in_an_event_goes_on_from_its_last_episode(
+        memory, database):
+    """Though the event was first told long before."""
+    record(memory, "a")
+    for _ in range(40):
+        told(database)
+    joined(database, "episode:1", "episode:11")
+    first, second = pages_of(memory.list_what_happened)
+    assert _ids(first)[-2:] == ["episode:12", "event:1"]
+    assert _ids(second) == [f"episode:{number}" for number in range(10, 1,
+                                                                    -1)]
 
 
 def test_a_page_goes_on_with_its_arguments(memory, many):

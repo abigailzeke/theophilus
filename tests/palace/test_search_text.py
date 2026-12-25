@@ -1367,6 +1367,11 @@ def test_an_event_stands_at_the_best_of_its_places(memory, database):
     # By their text 3, 4, 2, and by an episode 2, 6, 5, 1.
     assert _found(memory, "harbour") == ["event:3", "event:2", "event:4",
                                          "event:6", "event:5", "event:1"]
+    # It is the best of an event's episodes that counts, and not the worst.
+    joined(database, told(database, "Harbour, harbour, harbour, harbour."),
+           told(database, f"A harbour {padding}, and {padding}."),
+           text="Five.")
+    assert _found(memory, "harbour")[:3] == ["event:3", "event:7", "event:4"]
 
 
 def test_an_event_is_searched_as_it_is_now(memory, database):
