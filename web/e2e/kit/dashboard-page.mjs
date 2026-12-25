@@ -353,6 +353,18 @@ export default async function dashboardPage(kit) {
     check(`one put back by ${how} asks for nothing, is where it was and picked, with the bar back, and letting go is no press${focus ? ', and it has the focus' : ''}`, gone.order !== before.order && back.held === null && back.order === before.order && end.said === before.said && end.picked === ID && end.bar !== null && (!focus || end.focus.panel === ID), JSON.stringify([before, gone, back, end].map(({ order, focus, said, picked }) => ({ order, focus, said, picked }))))
   }
 
+  // Done with one still in the hand, by a key, or by another finger.
+  await edit(12)
+  const taken = await carry(12, ID, TITLE)
+  await page.$eval(part(12, 'dashboard-edit'), (button) => button.focus({ preventScroll: true }))
+  await page.keyboard.press('Enter')
+  await settle()
+  const put = await look(12)
+  const free = await letGo(12)
+  await tap(part(12, 'dashboard-edit'))
+  const begun = await look(12)
+  check('Done with a tile still in the hand puts it down where it was, asks for no order after, keeps the focus, and leaves none picked as Edit begins again', taken.held === ID && put.held === null && put.order !== taken.order && put.said === `${taken.said} | done`.replace(/^ \| /, '') && free.said === put.said && free.focus.handle === 'dashboard-edit' && begun.isArranging && begun.picked === null, JSON.stringify([put.held, put.said, free.said, free.focus, begun.picked]))
+
   // Each of them, lifted and let go where it is; and those of the longest
   // words that have more rows than their own there, to close a hole.
   const liftEach = async (name, isLifted) => {

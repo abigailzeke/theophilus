@@ -264,6 +264,24 @@ describe('a tile that is lifted', () => {
     expect([it.said, drawn(it), it.pick(id).getAttribute('aria-pressed')]).toEqual([[], idsOf(panels), 'true'])
   })
 
+  it('is put down as arranging ends with it in the hand, so that no order is asked for after that, the focus is on its tile, and none is picked as it begins again', async () => {
+    const panels = board('small', 'small', 'small')
+    const it = await given({ panels, arranging: true })
+    vi.useFakeTimers()
+    const { id } = panels[0]!
+    it.pick(id).focus()
+    await rest(it, it.pick(id), SHORT + 10)
+    await carry(it, 20, 200)
+    const carried = drawn(it)
+    it.props.arranging = false
+    await vi.advanceTimersByTimeAsync(80)
+    const ended = [isHeld(it), drawn(it), focus()]
+    await letGo(it)
+    it.props.arranging = true
+    await nextTick()
+    expect([carried.at(-1), ended, it.said, it.all('tile-pick').map((pick) => pick.getAttribute('aria-pressed')), it.all('arrange-bar').length]).toEqual([id, [null, idsOf(panels), `tile-title of ${id}`], [], ['false', 'false', 'false'], 0])
+  })
+
   it('is put back and picked no longer where its panel goes meanwhile, and one that comes stands where it was given', async () => {
     const [one, two, three, later] = board('small', 'small', 'small', 'small')
     const it = await given({ panels: [one!, two!, three!], arranging: true })

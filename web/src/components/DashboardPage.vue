@@ -205,8 +205,11 @@ function show(id: string) {
   emit('choose', id, true)
   void follow(() => tiles.value.has(id), () => bringClear(id))
 }
+// A tile that is still in the hand as arranging ends is put down first, so that
+// no order is asked for after.
 watch(isArranging, (now) => {
   if (now) return
+  wall.value?.putBack()
   picked.value = null
   said.value = ''
 })

@@ -35,13 +35,14 @@ import { useWall } from '@/lib/wall'
 // it is drawn as `things` has it once a thing is let go, so one that is not
 // taken goes back.
 //
-// For a page's own controls it gives which one is in the hand, the order the
-// things are drawn in, which is of this width alone and not one to keep, and
-// the orders that single presses make: `stepped`, one step earlier or later,
-// and `first`. Both give null for an ID that is not on the wall. `stepped`
-// gives null too where no order takes the thing that way: the first has no
-// earlier, and later may have none for one that is not the last, where the
-// grid closes the hole with it. A control for it is then shown as off.
+// For a page's own controls it gives which one is in the hand, and what puts
+// that back; the order the things are drawn in, which is of this width alone
+// and not one to keep; and the orders that single presses make: `stepped`, one
+// step earlier or later, and `first`. Both give null for an ID that is not on
+// the wall. `stepped` gives null too where no order takes the thing that way:
+// the first has no earlier, and later may have none for one that is not the
+// last, where the grid closes the hole with it. A control for it is then shown
+// as off.
 const props = withDefaults(defineProps<{
   things: readonly Thing[]
   rest?: number | null
@@ -64,7 +65,6 @@ function keep(id: string, item: HTMLElement | null) {
 }
 
 const { columns, placed, held, order, ownHeight, lift, carry, letGo, drawn, first, stepped } = useWall(() => props.things, list)
-defineExpose({ held, drawn, first, stepped })
 
 function thingAt(target: Node) {
   for (const [id, place] of items) if (place.contains(target)) return { id, place, part: place.querySelector<HTMLElement>(':scope > [data-slot=wall-part]')! }
@@ -90,6 +90,7 @@ const { putBack } = useDrag({
     emit('put-back')
   },
 })
+defineExpose({ held, putBack, drawn, first, stepped })
 // One that goes from the wall while it is in the hand leaves nothing to
 // carry.
 watch(held, (id) => {
