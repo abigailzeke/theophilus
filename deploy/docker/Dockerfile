@@ -21,7 +21,8 @@ RUN npm run build && test -f /build/src/theophilus/app_files/index.html
 
 # The project's wheel, with the App's files packed into it. The packages that
 # build it are a list of their own, each refused unless its SHA-256 is the one
-# listed, and stay in this stage: pip fetches no other for the build.
+# listed, and stay in this stage: pip fetches no other for the build, which
+# fails here where one is asked for that the list does not name.
 FROM ${PYTHON_IMAGE} AS wheel
 WORKDIR /build
 COPY deploy/build-requirements.txt ./
@@ -32,7 +33,8 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 COPY --from=app /build/src/theophilus/app_files ./src/theophilus/app_files
 RUN pip wheel --no-cache-dir --no-deps --no-build-isolation \
-        --disable-pip-version-check --wheel-dir /wheel .
+        --check-build-dependencies --disable-pip-version-check \
+        --wheel-dir /wheel .
 
 # Claude Code's release signing key, refused unless its primary key has the
 # fingerprint the provider's documentation gives. The fingerprint of an
@@ -164,11 +166,13 @@ RUN python -m venv /opt/theophilus \
 # as pip installs them, since theo cannot write beside them. The memory reads
 # a page of messages with an aggregate that takes an ORDER BY, which SQLite
 # has from 3.44.0: a sqlcipher3 with an older SQLite fails the build here, and
-# not the memory's first read; and so does a package that Hudson lacks.
+# not the memory's first read; and so does a package that the program asks for
+# and the list does not name, by pip's own check.
 COPY --from=wheel /wheel /tmp/wheel
 RUN /opt/theophilus/bin/pip install --no-cache-dir \
         --disable-pip-version-check --no-deps /tmp/wheel/theophilus-*.whl \
     && rm -rf /tmp/wheel \
+    && /opt/theophilus/bin/pip check \
     && /opt/theophilus/bin/python -c "import sqlcipher3, theophilus, mindpalace, hudson.composition; \
 ordered = sqlcipher3.connect(':memory:').execute( \
 'SELECT json_group_array(value ORDER BY value DESC) FROM json_each(?)', \

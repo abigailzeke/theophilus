@@ -5,10 +5,13 @@ the newest that has a wheel for it, with the SHA-256 of its wheels. A list
 holds every package that pyproject.toml asks for, and that these need, on each
 of these machines, and no other. What each package needs, which versions there
 are, and which wheel has which hash, is what PyPI said as the lists were made,
-in recordings/packages.json. Nothing is fetched and nothing is installed."""
+in recordings/packages.json. Nothing is fetched, and nothing is installed but
+by the image's own commands, from the wheels that THEOPHILUS_WHEELHOUSE has."""
 
 import json
+import os
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -21,7 +24,14 @@ from packaging.version import Version
 
 import deployment
 from install import NEEDED
-from mac_support import REPO, install, locked, versions_for
+from mac_support import (
+    REPO,
+    WHEELHOUSE,
+    install,
+    locked,
+    needs_wheelhouse,
+    versions_for,
+)
 
 sys.path.insert(0, str(REPO / "deploy"))
 
@@ -200,6 +210,58 @@ def test_the_image_installs_the_packages_from_the_list_alone():
     assert installs[0].endswith("-r /tmp/requirements.txt")
     assert "--no-deps" in installs[1]
     assert installs[1].endswith("theophilus-*.whl")
+
+
+def image_built(repo, root):
+    """Runs what the image builds the wheel by and then the program, in a
+    folder in the place of the image, until one of its commands fails, and
+    gives that one, with what it said. The packages are the wheelhouse's."""
+    commands = re.findall(
+        r"^RUN ((?:pip|python -m venv|/opt/theophilus/bin/pip) .*)$",
+        DOCKERFILE, re.M)
+    assert len(commands) == 4
+    subprocess.run([sys.executable, "-m", "venv", root / "python"],
+                   check=True, timeout=60)
+    # What the build copies to where they run.
+    for name, to in ((BUILDING, repo), (RUNNING, root)):
+        (to / name).write_bytes((repo / "deploy" / name).read_bytes())
+    for command in commands:
+        for there, here in ((" /tmp/", f" {root}/"),
+                            (" /wheel", f" {root}/wheel"),
+                            ("/opt/theophilus", f"{root}/program")):
+            command = command.replace(there, here)
+        done = subprocess.run(
+            ["/bin/sh", "-c", command], cwd=repo, timeout=300, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={
+                "PATH": f"{root / 'python' / 'bin'}{os.pathsep}{os.defpath}",
+                "HOME": str(root), "PIP_NO_INDEX": "1",
+                "PIP_FIND_LINKS": WHEELHOUSE})
+        if done.returncode != 0:
+            return command, done.stdout
+    return None, ""
+
+
+@needs_wheelhouse
+@pytest.mark.parametrize("asked, stops_at", [
+    (None, None), ("requires = [", "pip wheel "),
+    ("dependencies = [", "theophilus-*.whl")],
+    ids=["all are listed", "one that builds", "one that it runs with"])
+def test_a_package_asked_for_that_no_list_names_stops_the_images_build(
+        repo, tmp_path, asked, stops_at):
+    project = repo / "pyproject.toml"
+    if asked is not None:
+        text = project.read_text()
+        assert text.count(f"\n{asked}") == 1
+        project.write_text(text.replace(
+            f"\n{asked}", f'\n{asked}"in-no-list", '))
+    root = tmp_path / "image"
+    root.mkdir()
+    stopped, said = image_built(repo, root)
+    if stops_at is None:
+        assert stopped is None, said
+    else:
+        assert stopped is not None and stops_at in stopped
+        assert "in-no-list" in said
 
 
 def test_the_mac_builds_the_wheel_from_its_list_alone_outside_the_program(
