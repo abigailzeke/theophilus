@@ -226,9 +226,9 @@ def test_an_import_that_breaks_a_boundary_is_found(name, source):
     assert len(broken(name, source)) == 1
 
 
-def test_the_package_is_in_the_wheel_and_the_sdk_is_pinned():
+def test_the_package_is_in_the_wheel_and_these_run_on_the_pinned_sdk():
     project = tomllib.loads((REPOSITORY / "pyproject.toml").read_text())
     assert "src/hudson" in project["tool"]["hatch"]["build"]["targets"][
         "wheel"]["packages"]
-    assert "mcp==2.4.1" in project["project"]["dependencies"]
-    assert metadata.version("mcp") == "2.4.1"
+    assert f"mcp=={metadata.version('mcp')}" in \
+        project["project"]["dependencies"]
