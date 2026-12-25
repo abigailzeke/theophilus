@@ -6,12 +6,9 @@ is queued given before unwatch returns, and nothing given once it has returned,
 however slow the watcher; and a watcher that raises passes nothing
 over."""
 
-import sys
 import threading
 import time
 from datetime import datetime, timezone
-
-import pytest
 
 from theophilus.file_board import FileBoard
 from theophilus.ports.memory import Attachment
@@ -145,11 +142,6 @@ def test_a_watcher_that_raises_passes_nothing_over():
     assert given == ["plan.md", "fares.md"] and heard == [plan, fares]
 
 
-@pytest.mark.xfail(
-    sys.platform == "linux", strict=False, reason="as unwatch's wait runs out "
-    "the watcher's thread can take the lock that is held while a file is "
-    "given again before unwatch does, and is then given one file more: at "
-    "times on Linux, most of all on Python 3.11")
 def test_once_unwatch_has_returned_nothing_is_given_however_slow_the_watcher():
     board = FileBoard()
     given = []

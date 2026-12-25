@@ -101,8 +101,11 @@ class _Watcher:
 
     def drop(self) -> None:
         """Give nothing more, once a file being given has returned."""
+        # Set before the lock is waited for, since the watcher's thread can
+        # take the lock again first, file after file.
+        self.dropped = True
         with self._giving:
-            self.dropped = True
+            pass
 
     def _run(self) -> None:
         while (attachment := self.queue.get()) is not _END:
