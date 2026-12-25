@@ -1176,6 +1176,7 @@ try {
   const samples = await makeSamples()
   console.log('on the real server alone: fresh and oneSecond, since the stub keeps no stream of notices')
   for (const server of SERVERS) await mkdir(path.join(SHOTS, server.pictures), { recursive: true })
+  record('a check broken for a trial', false, 'it is a trial')
   await runJourneys(JOURNEYS, MODES, record, samples)
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
