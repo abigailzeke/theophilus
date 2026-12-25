@@ -235,7 +235,7 @@ def test_the_file_and_its_journal_are_set_aside_together(kept, copies):
         connection.execute("UPDATE records SET held = json_object("
                            "'text', hex(randomblob(9000)))")
         connection.execute("INSERT INTO answers SELECT 't', value, "
-                           "json_quote(hex(randomblob(3000))), '' "
+                           "randomblob(6000), '{}', '' "
                            "FROM json_each('[1,2,3,4,5,6,7,8,9]')")
         os._exit(0)
         """

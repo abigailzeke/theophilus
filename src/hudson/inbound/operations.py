@@ -33,7 +33,7 @@ from hudson.core.tool import Operation, Refused, StoreUnavailable, Tool
 from hudson.names import CODE, PRODUCT
 
 # Where Claude Code gives its own ID of a call, the same one when it sends
-# the call again.
+# the call again. What is no text there, or an empty one, is no ID.
 _CALL = "claudecode/toolUseId"
 
 INSTRUCTIONS = (
@@ -75,7 +75,7 @@ def agent_server(tools: Iterable[Tool], release: str, log: Log) -> Server:
         call = (ctx.meta or {}).get(_CALL)
         return await to_thread.run_sync(
             _carried_out, served[params.name], params.arguments or {},
-            call if isinstance(call, str) else None, log)
+            call if call and isinstance(call, str) else None, log)
 
     return Server(CODE, version=release, title=PRODUCT,
                   instructions=INSTRUCTIONS, on_list_tools=listed,

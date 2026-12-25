@@ -72,10 +72,10 @@ def test_a_part_has_its_own_records_and_no_others(store):
     with store.part("another").writing() as writing:
         assert writing.record(1) is None
         writing.put(1, {"n": 2})
-        writing.answer("toolu_1", {"n": 2}, NOW)
+        writing.answer("toolu_1", {}, {"n": 2}, NOW)
     assert record(store).held == {"n": 1}
     with store.part(TOOL).writing() as writing:
-        assert writing.answered("toolu_1") is None
+        assert writing.answered("toolu_1", {}) is None
 
 
 def test_what_a_block_wrote_is_taken_back_when_it_raises(store):
@@ -83,16 +83,16 @@ def test_what_a_block_wrote_is_taken_back_when_it_raises(store):
     with pytest.raises(ZeroDivisionError):
         with store.part(TOOL).writing() as writing:
             writing.put(1, {"n": 2})
-            writing.answer("toolu_1", {"n": 2}, NOW)
+            writing.answer("toolu_1", {}, {"n": 2}, NOW)
             1 / 0
     assert record(store) == before
     with store.part(TOOL).writing() as writing:
-        assert writing.answered("toolu_1") is None
+        assert writing.answered("toolu_1", {}) is None
 
 
-def answer(store, call, came_to, at):
+def answer(store, call, came_to, at, asked=None):
     with store.part(TOOL).writing() as writing:
-        writing.answer(call, came_to, at)
+        writing.answer(call, asked or {}, came_to, at)
 
 
 def kept_answers(store):
@@ -105,9 +105,24 @@ def kept_answers(store):
 def test_an_answer_is_what_a_write_came_to_and_when(store):
     answer(store, "toolu_1", {"revision": 7, "room": 0}, NOW)
     with store.part(TOOL).writing() as writing:
-        assert writing.answered("toolu_1") == Answer(
-            {"revision": 7, "room": 0}, NOW.replace(microsecond=456_000))
-        assert writing.answered("toolu_2") is None
+        assert writing.answered("toolu_1", {}) == Answer(
+            True, {"revision": 7, "room": 0},
+            NOW.replace(microsecond=456_000))
+        assert writing.answered("toolu_2", {}) is None
+
+
+def test_an_answer_knows_what_was_asked_and_does_not_hold_it(store, path):
+    asked = {"add": "xanthippe", "at": {"line": 1, "half": "\ud83e"}}
+    answer(store, "toolu_1", {}, NOW, asked)
+    with store.part(TOOL).writing() as writing:
+        for again, same in [
+                (asked, True),
+                ({"at": {"half": "\ud83e", "line": 1}, "add": "xanthippe"},
+                 True),
+                ({**asked, "add": "xanthippe "}, False),
+                ({**asked, "at": {"line": 2}}, False), ({}, False)]:
+            assert writing.answered("toolu_1", again).same is same
+    assert b"xanthippe" not in as_it_lies(path, STORE_KEY)
 
 
 @pytest.mark.parametrize("came_to", [
@@ -140,8 +155,9 @@ def test_an_answer_goes_after_its_day_at_whatever_comes_next(store, then,
                      ("new", now - timedelta(hours=23, minutes=59))]:
         with store.transaction("BEGIN IMMEDIATE") as connection:
             connection.execute(
-                "INSERT INTO answers (tool, call, came_to, at) "
-                "VALUES (?, ?, '{}', ?)", (TOOL, call, at.isoformat()))
+                "INSERT INTO answers (tool, call, asked, came_to, at) "
+                "VALUES (?, ?, x'00', '{}', ?)",
+                (TOOL, call, at.isoformat()))
     assert kept_answers(store) == {"old", "new"}
     then(store)
     assert kept_answers(store) - {"newest"} == {"new"}
@@ -152,8 +168,9 @@ def test_an_answer_that_cannot_be_cleared_now_keeps_nobody_from_reading(
     """As on a full disk, or where the file is only to be read. It goes once
     the file can be written again."""
     with kept.transaction("BEGIN IMMEDIATE") as connection:
-        connection.execute("INSERT INTO answers (tool, call, came_to, at) "
-                           "VALUES ('t', 'old', '{}', '2026-01-01')")
+        connection.execute(
+            "INSERT INTO answers (tool, call, asked, came_to, at) "
+            "VALUES ('t', 'old', x'00', '{}', '2026-01-01')")
     for path, mode in (folder.path, 0o500), (folder.store, 0o400):
         kept._let_go()
         with without_permission(path, mode):

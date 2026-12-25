@@ -11,7 +11,8 @@ One whose ID was carried out within ANSWERED_FOR is not done again, and is
 answered that it was done, with the revision and the room that the first came
 to, which are kept in the same transaction as what it wrote. No word of the
 page is kept with them: the first answer alone gives the page as it was, and a
-page that was cleared is gone."""
+page that was cleared is gone. One that has the ID of a write with other
+arguments is refused, since it is no second of that one."""
 
 import unicodedata
 from collections.abc import Callable, Mapping
@@ -32,6 +33,9 @@ _NOTHING_CHANGED = "Nothing was changed."
 _ALREADY = ("This change was made when the same call came before, and was not "
             "made again. The revision and the room are as it left them. Read "
             "the page for what it says now.")
+_ANOTHER = ("This call has the ID of an earlier one, which was carried out "
+            "with other arguments, so this one was not. Nothing was changed "
+            "by it. Send it as a new call, with an ID of its own.")
 
 _REVISION = {"type": "integer", "minimum": 0,
              "description": "The page's number, which each change raises."}
@@ -144,19 +148,23 @@ class ScratchPad:
     def _edit(self, given: Mapping[str, Any],
               call: str | None) -> Mapping[str, Any]:
         with self._part.writing() as writing:
-            before = self._answered(writing, call)
+            before = self._answered(writing, given, call)
             if before is not None:
                 return {**before.came_to, "already": _ALREADY}
             came_to, words = _changed(writing, given)
             if call is not None:
-                writing.answer(call, came_to, self._clock())
+                writing.answer(call, given, came_to, self._clock())
         return {**came_to, **words}
 
-    def _answered(self, writing: Writing, call: str | None) -> Answer | None:
-        """What the write of this ID came to, where it still counts."""
-        before = writing.answered(call) if call is not None else None
+    def _answered(self, writing: Writing, given: Mapping[str, Any],
+                  call: str | None) -> Answer | None:
+        """What this same write came to, where it was carried out and still
+        counts. Raises Refused where another has its ID."""
+        before = writing.answered(call, given) if call is not None else None
         if before is None or self._clock() - before.at >= ANSWERED_FOR:
             return None
+        if not before.same:
+            raise Refused(_ANOTHER)
         return before
 
 

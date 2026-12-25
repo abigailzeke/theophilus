@@ -13,7 +13,15 @@ import pytest
 from hudson.core.scratch_pad import ScratchPad
 from hudson.core.tool import Refused
 from hudson.outbound.sqlite import SqliteStore, copied
-from support import CALL, EDIT, READ, STORE_KEY, as_it_lies, connected
+from support import (
+    CALL,
+    EDIT,
+    READ,
+    STORE_KEY,
+    Agent,
+    as_it_lies,
+    connected,
+)
 
 FIRST = {"revision": 1, "room": 19_996}
 AGAIN = {**FIRST, "already": (
@@ -57,6 +65,40 @@ def test_what_a_write_took_from_the_page_is_kept_nowhere(
     for each in (path, tmp_path / "a copy.db"):
         lies = as_it_lies(each, STORE_KEY)
         assert b"socrates" in lies and b"xanthippe" not in lies
+
+
+@pytest.mark.parametrize("other", [
+    {"add": "eggs"}, {"edits": [{"old": "milk", "new": "eggs"}]},
+    {"whole": {"text": "eggs", "revision": 1}}])
+def test_an_id_that_comes_again_with_other_arguments_is_refused(pad, clock,
+                                                                other):
+    """So that a client which gives one twice is not told that what it asks
+    now was done."""
+    pad.call(EDIT, {"add": "milk"}, "toolu_1")
+    page = pad.call(READ, {}, None)
+    with pytest.raises(Refused) as told:
+        pad.call(EDIT, other, "toolu_1")
+    assert str(told.value) == (
+        "This call has the ID of an earlier one, which was carried out with "
+        "other arguments, so this one was not. Nothing was changed by it. "
+        "Send it as a new call, with an ID of its own.")
+    assert pad.call(READ, {}, None) == page
+    # The first is still known, and the other is done as what it says.
+    assert pad.call(EDIT, {"add": "milk"}, "toolu_1") == AGAIN
+    assert pad.call(EDIT, other, "toolu_2")["revision"] == 2
+    # An ID counts for its ten minutes, and then it is anybody's.
+    clock.pass_(minutes=10)
+    assert pad.call(EDIT, {"add": "bread"}, "toolu_1")["revision"] == 3
+
+
+def test_through_the_service_an_id_with_other_arguments_is_refused(serve, pad,
+                                                                   log):
+    agent = Agent(serve(pad).port)
+    agent.call(EDIT, {"add": "milk"}, call="toolu_1")
+    result = agent.result(EDIT, {"add": "eggs"}, call="toolu_1")
+    assert result.is_error and result.structured_content is None
+    assert "Send it as a new call" in result.content[0].text
+    assert [facts["ended"] for _, facts in log.lines] == ["done", "refused"]
 
 
 def test_one_with_no_id_is_done_each_time(pad):
@@ -150,8 +192,8 @@ def test_through_the_service_at_once_and_after_a_restart(service):
     assert agent.call(READ)["text"] == "milk"
 
 
-@pytest.mark.parametrize("id", [7, None, ["toolu_1"]])
-def test_an_id_that_is_no_text_is_none(serve, pad, id):
+@pytest.mark.parametrize("id", [7, None, ["toolu_1"], ""])
+def test_an_id_that_is_no_text_or_is_empty_is_none(serve, pad, id):
     port = serve(pad).port
 
     async def twice():
