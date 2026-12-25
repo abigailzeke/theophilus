@@ -340,7 +340,9 @@ function byLine(md: MarkdownIt): MarkdownIt {
   }, { alt: ['paragraph', 'blockquote'] })
   return md
 }
-const LISTED = /^(?:[*+-]|\d{1,9}[.)])[ \t]+[^ \t]/
+// A list's mark, for each pattern that looks for one.
+const LIST_MARK = String.raw`(?:[*+-]|\d{1,9}[.)])`
+const LISTED = new RegExp(`^${LIST_MARK}[ \\t]+[^ \\t]`)
 const WORDS_END = /^(?:paragraph|blockquote|bullet_list|ordered_list)_close$/
 
 // A line as a block's rule sees it, less the marks of what it stands in and
@@ -367,7 +369,7 @@ function readOnce<T>(state: StateBlock, what: string, end: number, read: () => T
 // those of them it may end with.
 const RUNS = {
   quotation: { through: /^> /, last: /[^> \t]/ },
-  list: { through: /^(?:[*+-]|\d{1,9}[.)])(?:[ \t]|$)|^$/, last: /./ },
+  list: { through: new RegExp(`^${LIST_MARK}(?:[ \\t]|$)|^$`), last: /./ },
 }
 
 // The line past the end of the run that `line` is in, before `end`, or no line
@@ -411,7 +413,7 @@ typed.renderer.rules.link_open = (tokens, index, ...rest) => {
 }
 
 // A line of marks with no words, such as a > or a - alone, marks nothing.
-const MARKS_ALONE = /^(?:(?:[>#*+-]|\d{1,9}[.)])[ \t]*)+$/
+const MARKS_ALONE = new RegExp(`^(?:(?:[>#]|${LIST_MARK})[ \\t]*)+$`)
 typed.block.ruler.before('blockquote', 'marks_alone', (state, line, _end, silent) => {
   const words = lineOf(state, line)
   if (silent || !MARKS_ALONE.test(words)) return false

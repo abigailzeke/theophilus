@@ -589,6 +589,15 @@ describe('a message of the user’s', () => {
     expect(said('**bold *-* bold**').innerHTML).toBe('<p><strong>bold *-* bold</strong></p>\n')
   })
 
+  it('knows one list’s mark wherever it looks for one: at the start, under words, in a list that goes on, and alone', () => {
+    for (const [mark, is] of [['*', true], ['+', true], ['-', true], ['1.', true], ['1)', true], ['012345678.', true], ['1234567890.', false], ['•', false], ['–', false], ['a.', false], ['1:', false], ['1', false]] as const) {
+      expect(said(`${mark} a`).querySelectorAll('li').length, mark).toBe(is ? 1 : 0)
+      expect(said(`x\n${mark} a`).querySelectorAll('li').length, mark).toBe(is ? 1 : 0)
+      expect(said(`- x\n  ${mark} a`).querySelectorAll('li li').length, mark).toBe(is ? 1 : 0)
+      expect(said(`> ${mark}`).querySelector('blockquote') === null, mark).toBe(is)
+    }
+  })
+
   it('changes nothing of a reply, which draws each of these as it did', () => {
     expect(replyTiles('One\n---', true)).toEqual(['<p><strong>One</strong></p>\n'])
     expect(replyTiles('5*3 and 4*2, *_*', true)).toEqual(['<p>5<em>3 and 4</em>2, <em>_</em></p>\n'])
