@@ -16,11 +16,11 @@
 // the longest head and in text twice as large, each block can still be brought
 // whole between the two. That wherever it is scrolled to, in larger text too, a
 // question of which no word can be read takes no press, and one of which some
-// can takes it on the whole of its row. How much higher or lower it is once it is read, which is
-// said and held to nothing. The control that asks for it again, by a key, and
-// where the focus and what is heard go with each answer. What a screen reader
-// has of it, and that it has why it could not be read once. And that nothing of
-// it moves where less motion is asked for.
+// can takes it on the whole of its row. How much higher or lower it is once it
+// is read, which is said and held to nothing. The control that asks for it
+// again, by a key, and where the focus and what is heard go with each answer.
+// What a screen reader has of it, and that it has why it could not be read
+// once. And that nothing of it moves where less motion is asked for.
 import { drawnAt, sharpest } from '../pixels.mjs'
 import { atWidths, fixtures, lowestOf } from './panel-look.mjs'
 import { PAST, pressAt, pressTwice } from './press-twice.mjs'
@@ -757,15 +757,16 @@ function standsLook(dialog, { edge, isPhone }) {
   return problems
 }
 
-// Runs in the page, on a dialog: from here on, as window.walk, its walk from its
-// start to its end, `by` so many points at a time. on() goes on to the next
+// Runs in the page, on a dialog: from here on, as window.walk, its walk from
+// its start to its end, by so many points at a time. on() goes on to the next
 // height it is scrolled to at which there is something to press, and gives how
 // many it passed, and the places of those presses, each with whether the
-// question there can be read, or null once it is at its end; and with them what was found since it was last asked, by
-// the presses it gave then and on the way: the questions that take a press
-// though none of their words can be read, and those that do not on some of
-// their row though one can. A word can be read where the fade hides less than
-// half of a third of its letters' height, at the least.
+// question there can be read, or null once it is at its end. With them it gives
+// what was found since it was last asked, by the presses it gave then and on
+// the way: the questions that take a press though none of their words can be
+// read, and those that do not on some of their row though one can. A word can
+// be read where the fade hides less than half of a third of its letters'
+// height, at the least.
 function beginWalk(dialog, by) {
   const found = { answered: [], dead: [] }
   const body = dialog.querySelector('[data-testid=panel-body]')
@@ -808,7 +809,8 @@ function beginWalk(dialog, by) {
   dialog.addEventListener('click', ({ target, clientY }) => {
     const question = target.closest('ol button')
     if (!question) return
-    // Chrome moves a tap at a row's very edge a point or two into it.
+    // Chrome moves a tap near a control's edge some points into it, so the one
+    // heard is the nearest to it of those given on that question.
     const [heard] = waited.filter((each) => each.question === question).sort((one, other) => Math.abs(one.y - clientY) - Math.abs(other.y - clientY))
     waited = waited.filter((each) => each !== heard)
     if (!readAt(question.closest('li'), hidings()).length) found.answered.push(`scrolled by ${top}, pressed at ${clientY}: ${nameOf(question)}`)
@@ -836,12 +838,19 @@ function beginWalk(dialog, by) {
         const isRead = lines.length > 0
         const strays = heights.filter((y) => question.contains(document.elementFromPoint(x, y)) !== isRead)
         if (strays.length) found[isRead ? 'dead' : 'answered'].push(`scrolled by ${top}: ${nameOf(question)}, from ${strays[0]} to ${strays.at(-1)}`)
-        const [isAtHead, seen] = [hidden(heights[0]) > hidden(heights.at(-1)), heights.filter((y) => hidden(y) < 1)]
-        // A point within the panel, whose own edge a tap may be rounded past.
-        const end = isAtHead ? heights[1] : heights.at(-2)
-        const at = isRead ? (hidden(end) < 0.5 ? [] : [isAtHead ? lines[0] : lines.at(-1), end]) : seen.length ? [isAtHead ? seen.at(-1) : seen[0], seen[Math.floor(seen.length / 2)]] : []
-        places.push(...at.map((y) => ({ at: [x, y], isRead })))
-        if (isRead) waited.push(...at.map((y) => ({ question, y })))
+        const isAtHead = hidden(heights[0]) > hidden(heights.at(-1))
+        if (isRead) {
+          // A point within the panel, whose own edge a tap may be rounded past.
+          const end = isAtHead ? heights[1] : heights.at(-2)
+          if (hidden(end) < 0.5) continue
+          for (const y of [isAtHead ? lines[0] : lines.at(-1), end]) {
+            places.push({ at: [x, y], isRead })
+            waited.push({ question, y })
+          }
+        } else {
+          const seen = heights.filter((y) => hidden(y) < 1)
+          if (seen.length) places.push(...[isAtHead ? seen.at(-1) : seen[0], seen[Math.floor(seen.length / 2)]].map((y) => ({ at: [x, y], isRead })))
+        }
       }
     }
     return { found: { answered: found.answered.splice(0), dead: found.dead.splice(0) }, passed, places: places.length ? places : null }
