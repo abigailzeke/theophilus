@@ -74,10 +74,18 @@ def test_more_paths_that_name_no_file_inside_are_404(looped, world, target):  # 
     assert SECRET not in body and PAGE not in body and SCRIPT not in body
 
 
+PAGE_NAME = "index.html"
+
+
 @pytest.mark.parametrize("target", ["/INDEX.html", "/Index.html",
                                     "/index.html?x=/../secret.txt",
                                     "/?", "/%69ndex.html"])
-def test_the_page_by_any_name_that_reaches_it_has_the_policy(world, target):  # noqa: F811
+def test_the_page_by_any_name_that_reaches_it_has_the_policy(
+        folder, world, target):  # noqa: F811
+    name = target.removeprefix("/")
+    if name.lower() == PAGE_NAME and not (folder / name).exists():
+        pytest.skip(f"this file system keeps {name} apart from {PAGE_NAME}, "
+                    "where that of macOS takes one for the other")
     status, headers, body = fetch(world.server, "GET", target)
     assert status == 200 and body == PAGE
     assert headers["content-security-policy"] == POLICY

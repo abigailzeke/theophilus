@@ -9,6 +9,10 @@ launchctl, the login shell, Claude Code and npm itself, runs a stand-in for
 each service's check, and runs plutil, python -m venv and pip for real against
 the temporary folder. Any other command fails the test.
 
+plutil comes with macOS alone. Where it is missing the Recorder checks a
+launch agent itself, by Python's own reader of property lists, and the test
+of plutil's own answer is skipped.
+
 pip has no network here. It builds and installs offline from the folder
 that THEOPHILUS_WHEELHOUSE names, which holds the wheels for this Python of
 every package of the two lists in deploy/, as this fills it:
@@ -36,6 +40,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 import pytest
 from packaging.requirements import Requirement
@@ -51,6 +56,10 @@ WHEELHOUSE = os.environ.get("THEOPHILUS_WHEELHOUSE") or None
 needs_wheelhouse = pytest.mark.skipif(
     WHEELHOUSE is None, reason="THEOPHILUS_WHEELHOUSE names no folder of "
     "wheels, and pip has no network")
+
+PLUTIL = "/usr/bin/plutil"
+needs_plutil = pytest.mark.skipif(
+    not os.access(PLUTIL, os.X_OK), reason="plutil comes with macOS alone")
 
 UID = 777
 # The locales locale -a gives, in part, as this Mac gives them.
@@ -80,7 +89,7 @@ def kind(argv: list[str]) -> str:
         return "login shell"
     if program == "/bin/launchctl":
         return f"launchctl {argv[1]} {argv[-1].rsplit('/', 1)[-1]}"
-    if program == "/usr/bin/plutil":
+    if program == PLUTIL:
         return f"plutil {Path(argv[-1]).name}"
     if program == "/usr/bin/locale":
         return "locale " + " ".join(argv[1:])
@@ -251,8 +260,10 @@ class Recorder(deployment.System):
             built.mkdir(parents=True, exist_ok=True)
             (built / "index.html").write_text("<!doctype html>")
             return deployment.Done(0)
-        if what == "venv" or what.startswith("plutil local.theophilus."):
+        if what == "venv":
             return self.really(argv, env, cwd)
+        if what.startswith("plutil local.theophilus."):
+            return self.plutil(argv, env, cwd)
         if what in [f"{service.package} check"
                     for service in deployment.SERVICES]:
             return self.check(argv[3], env)
@@ -269,6 +280,15 @@ class Recorder(deployment.System):
         done = super().run(argv, env=env, cwd=cwd, capture=True)
         self.outputs.append(done.out + done.err)
         return done
+
+    def plutil(self, argv, env, cwd):
+        if os.access(PLUTIL, os.X_OK):
+            return self.really(argv, env, cwd)
+        try:
+            plistlib.loads(Path(argv[-1]).read_bytes())
+        except (OSError, plistlib.InvalidFileException, ExpatError) as error:
+            return deployment.Done(1, "", str(error))
+        return deployment.Done(0)
 
     def check(self, package, env):
         said = self.checks.get(package) or [(0, f"{package} answers.")]

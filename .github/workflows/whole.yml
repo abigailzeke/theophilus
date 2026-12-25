@@ -1,0 +1,170 @@
+# The whole of the tests, on GitHub's own Linux runners: every Python set, the
+# type check, the unit tests, the build and every drive. It needs no secret and
+# calls no model. ARCHITECTURE.md says what runs when, how to start it and how
+# to read a failure.
+
+name: Whole
+
+on:
+  push:
+    branches: [main, '**-main']
+  workflow_dispatch:
+
+# A newer run of a branch stops the older one.
+concurrency:
+  group: whole-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# A job keeps what each of its sets said in RESULTS. TMPDIR is always set on a
+# Mac, and the install's tests read it.
+env:
+  NO_COLOR: '1'
+  RESULTS: /tmp/results
+  TMPDIR: /tmp
+
+jobs:
+  # A commit whose whole run is green is not run again at a push, as where
+  # main takes a line that was tested on its own branch: the output is that
+  # run's address, or nothing. A run started by hand always runs.
+  green:
+    name: Whether this commit is green already
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.asked.outputs.run }}
+    steps:
+      - id: asked
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/whole.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq '.workflow_runs[-1].html_url // empty')
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ -n "$run" ]; then
+            echo "Nothing is run: this commit is green already, by $run" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # The newest Python always, and the oldest that the project allows where its
+  # minutes cost nothing, in a public repository, and in a run started by
+  # hand, as before a release.
+  python:
+    name: Python ${{ matrix.python }}, ${{ matrix.sets }}
+    needs: green
+    if: needs.green.outputs.run == ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON((!github.event.repository.private || github.event_name == 'workflow_dispatch') && '["3.11", "3.14"]' || '["3.14"]') }}
+        sets: [theophilus palace, mindpalace evals deploy]
+    env:
+      JOB: Python ${{ matrix.python }}, ${{ matrix.sets }}
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - &packages
+        name: The project's packages
+        run: pip install --quiet --editable '.[dev]'
+      # tests/deploy installs the wheel with no network, from a folder of
+      # wheels, and runs what it asks of a login shell in zsh, a Mac's own.
+      - name: zsh, and the wheels for an offline pip
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --quiet --yes zsh
+          needs=$(python -c 'import tomllib; print(*tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"])')
+          pip download --quiet --dest "$RUNNER_TEMP/wheelhouse" hatchling $needs
+          echo "THEOPHILUS_WHEELHOUSE=$RUNNER_TEMP/wheelhouse" >> "$GITHUB_ENV"
+      - name: The sets
+        run: |
+          for set in ${{ matrix.sets }}; do
+            .github/set.sh "$set" python -m pytest -p no:cacheprovider -q -ra "tests/$set"
+          done
+      - &verdict
+        name: Each set's count, and what failed
+        if: always()
+        run: .github/verdict.sh
+      - &keep
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ env.JOB }}
+          path: ${{ env.RESULTS }}
+          retention-days: 14
+
+  web:
+    name: Type check, unit tests and build
+    needs: green
+    if: needs.green.outputs.run == ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    # A zone that is neither UTC, a runner's own, nor its developers', in which
+    # a time shown in the wrong zone would pass for one in the right.
+    env:
+      JOB: Type check, unit tests and build
+      TZ: America/St_Johns
+    steps:
+      - *checkout
+      - &node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - &modules
+        name: The App's packages
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+      - name: The sets
+        working-directory: web
+        run: |
+          ../.github/set.sh typecheck npm run typecheck
+          ../.github/set.sh unit npm test
+          ../.github/set.sh build npm run build
+      - *verdict
+      - *keep
+
+  drives:
+    name: Drives, part ${{ matrix.part }}
+    needs: green
+    if: needs.green.outputs.run == ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    env:
+      JOB: Drives, part ${{ matrix.part }}
+      CHROME_PATH: ${{ github.workspace }}/.github/chrome.sh
+      PYTHON: python
+    steps:
+      - *checkout
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - *packages
+      - *node
+      - *modules
+      - name: The typeface of Ubuntu's desktop
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --quiet --yes fonts-ubuntu
+          install -D .github/fonts.conf ~/.config/fontconfig/fonts.conf
+      - name: The drives
+        working-directory: web
+        run: |
+          steps=$(node e2e/part.mjs ${{ matrix.part }} ${{ strategy.job-total }})
+          while IFS=$'\t' read -r name command; do
+            ../.github/set.sh "$name" npx --no-install -c "$command"
+          done <<< "$steps"
+      - *verdict
+      - *keep

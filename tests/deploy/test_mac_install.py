@@ -21,6 +21,7 @@ import deployment
 from mac_support import (
     DEPLOY,
     LAUNCHER,
+    PLUTIL,
     REPO,
     TARGET,
     UID,
@@ -29,6 +30,7 @@ from mac_support import (
     copy_repository,
     install,
     locked,
+    needs_plutil,
     needs_wheelhouse,
     put_data,
     running,
@@ -202,11 +204,12 @@ def test_the_awake_launch_agent_is_caffeinate_alone_while_it_is_loaded(
             'the background.') in rec.said
 
 
+@needs_plutil
 def test_every_launch_agent_passes_plutil(home, repo, recorder):
     rec = recorder()
     assert install(rec, repo) == 0
     for label in running(home):
-        done = subprocess.run(["/usr/bin/plutil", "-lint",
+        done = subprocess.run([PLUTIL, "-lint",
                                str(Paths(home).plist(label))],
                               capture_output=True, text=True)
         assert done.returncode == 0, done.stdout
@@ -860,17 +863,44 @@ def test_what_the_user_has_on_a_python_path_is_not_taken_for_installed(
 # Nothing names a person or a machine.
 
 
+# The accounts that GitHub's machines and containers run as. Each is an
+# ordinary word and no person's name, so a file may hold it, but never its
+# home folder.
+SERVICE_ACCOUNTS = {"runner", "root"}
+
+
+def told(text: str, names: set[str], home: str, machine: str) -> set[str]:
+    """What text tells of whoever has it, in capitals or not: a person's
+    account by one of its names, the home folder, anybody's on a Mac, or the
+    machine. A name of two letters may be any word's, and is not asked."""
+    asked = {*names - SERVICE_ACCOUNTS, home, machine,
+             os.sep.join(["", "Users", ""])}
+    return {each for each in asked
+            if len(each) > 2 and each.lower() in text.lower()}
+
+
+@pytest.mark.parametrize("name, text, tells", [
+    ("analima", "Written by AnaLima.", {"analima"}),
+    ("analima", "cd {home}/work", {"analima", "{home}"}),
+    ("runner", "cd {home}/work", {"{home}"}),
+    ("runner", "Vitest is the runner of these.", set()),
+    ("root", "owned by root", set())])
+def test_a_persons_account_and_any_home_folder_are_told_and_no_service_account(
+        name, text, tells):
+    # Put together here, since this file is one of those that are read.
+    home = os.sep.join(["", "home", name])
+    assert told(text.format(home=home), {name}, home, "a-machine") == \
+        {each.format(home=home) for each in tells}
+
+
 def test_no_file_of_the_install_names_a_person_a_home_folder_or_a_machine():
     account = pwd.getpwuid(os.getuid())
-    needles = {account.pw_dir, account.pw_name, getpass.getuser(),
-               socket.gethostname().split(".")[0],
-               os.sep.join(["", "Users", ""])}
-    needles = {needle.lower() for needle in needles if len(needle) > 2}
+    names = {account.pw_name, getpass.getuser()}
+    machine = socket.gethostname().split(".")[0]
     folders = [Path(DEPLOY), REPO / "tests" / "deploy"]
     files = [path for folder in folders for path in folder.rglob("*")
              if path.is_file() and "__pycache__" not in path.parts]
     assert files
     for path in files:
-        text = path.read_text().lower()
-        for needle in needles:
-            assert needle not in text, (path, needle)
+        assert not told(path.read_text(), names, account.pw_dir,
+                        machine), path

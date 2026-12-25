@@ -22,6 +22,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -292,12 +293,11 @@ try {
       })
       await blur(page)
       const resting = await read()
-      if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, 'edges-forced-colours-resting.png') })
+      await page.screenshot({ path: path.join(SHOTS, 'edges-forced-colours-resting.png') })
       await page.focus('#composer-text')
       await sleep(150)
       const focused = await read()
-      const shots = process.env.E2E_SHOTS
-      if (shots) await page.screenshot({ path: path.join(shots, 'edges-forced-colours-focused.png') })
+      await page.screenshot({ path: path.join(SHOTS, 'edges-forced-colours-focused.png') })
       record('with forced colours, the card shows that the box has the focus', forced && resting !== focused, `forced colours ${forced ? 'on' : 'not applied'}; resting: ${resting}; focused: ${focused}`)
       // The glasses of the top, over the conversation and over Settings,
       // whose edge is otherwise a shadow, which these colours do not draw.
@@ -316,7 +316,7 @@ try {
     const { page, close } = await open(PHONE, theme, { contrast: true })
     try {
       const asked = await page.evaluate(() => matchMedia('(prefers-contrast: more)').matches)
-      if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, `edges-more-contrast-${theme}.png`) })
+      await page.screenshot({ path: path.join(SHOTS, `edges-more-contrast-${theme}.png`) })
       const { glasses, lined } = await glassEdges(page)
       record(`${theme}: with more contrast asked for, the agent, the controls and the way back each stand inside an edge, a line in the text's colour`, asked && lined, JSON.stringify(glasses))
     } finally {
@@ -541,7 +541,7 @@ try {
           model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent,
         }
       })
-      if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, 'edges-model-not-saved.png') })
+      await page.screenshot({ path: path.join(SHOTS, 'edges-model-not-saved.png') })
       failing = false
       await choose('Haiku')
       const after = await page.evaluate(() => ({ sentence: Boolean(document.querySelector('[data-testid=model-sentence]')), model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent }))

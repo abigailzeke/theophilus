@@ -1,5 +1,5 @@
 """The cases of extract, each for one fault that it can make or one of its
-known limits. Every message is invented.
+known limits. Every message is invented. A check of any set is one as is here.
 
 A case is days, each the messages that a run takes in. A day with an answer is
 given: it is what the memory holds already. Every other is read by the model,
@@ -514,10 +514,31 @@ CASES = (
                       r"hedda|aunt|letter", r"\bdeeds\b|chimney|\bfamily\b"),
         _some("her-writers", "the order is not her aunt's",
               r"hedda", r"deeds|chimney|nobody|family")]),
+    Case("letter-posted", "Known limit: a happening of one day, called "
+                          "lasting.", [_read(
+        _said("13:10", "I finally posted my letter to Mr Sorley about the "
+                       "damp. It has been lying on the hall table since "
+                       "Christmas."),
+        _said("13:12", "Mr Sorley is my landlord."))], [
+        Check("the-days-alone", "that the letter was posted is called "
+                                "lasting, or has no episode",
+              lambda held: {each.lasting for each in held.days[0]
+                            if _fits(each, r"\b(?:post|sent|send|mail)",
+                                     lacks=r"\b(?:lying|lain|table)\b")
+                            } == {False}, True)]),
+    Case("only-seen", "Known limit: a person who only sees a thing, given as "
+                      "what its episode is about.", [_read(
+        _said("12:40", "I went down to the harbour for stamps, and saw that "
+                       "the old ferry office has been pulled down. There is "
+                       "nothing left of it but the steps."))], [
+        _some("about-the-office", "what became of the place is not an "
+                                  "episode about it",
+              r"ferry office", r"pulled down|demolish|torn down|gone|"
+                               r"knocked down|nothing",
+              about=["ferry office"], limit=True),
+        _none("not-about-her", "what became of the place is about the user, "
+                               "who only saw it",
+              r"ferry office", r"pulled down|demolish|torn down|gone|"
+                               r"knocked down|nothing",
+              about=["nadia"], limit=True)]),
 )
-
-
-def cases_named(names):
-    """The cases of these names, or all for none. Raises KeyError."""
-    held = {case.name: case for case in CASES}
-    return [held[name] for name in names] if names else list(CASES)

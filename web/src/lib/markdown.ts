@@ -1,14 +1,20 @@
-// Renders Markdown for the App: a reply, cut into the tiles it is drawn in,
-// and a document of the conversation, whole, for the reader. Both may have
-// been written at the instruction of a page the agent read, so both are
-// treated as hostile, by one set of rules (withRules()):
+// Renders Markdown for the App: a reply, cut into the tiles it is drawn in;
+// a message of the user's, whole, for the one tile it is; and a document of
+// the conversation, whole, for the reader. A reply and a document may have
+// been written at the instruction of a page the agent read, and a message
+// may hold what the user pasted from one, so all three are treated as
+// hostile, by one set of rules (withRules()):
 // - HTML is off, so no tag of their own reaches the page;
 // - only http, https and mailto links are links. Each opens in a new tab
 //   with no opener and no referrer;
 // - an image is never loaded, and is shown as its link;
 // - no element gets a style or an event handler, so nothing in them can
 //   run, load, or draw over the App's own controls;
-// - a link whose text is not its address is followed by its destination.
+// - a link leads to one address, whatever its words hold, and is followed by
+//   that address's host unless its words are the address and begin with it;
+//   the host is drawn in its own direction, whatever stands round it, and in
+//   a block that holds a link a mark of direction is only text, as HTML is:
+//   it is shown, as its code point, and turns nothing.
 // With HTML off, markdown-it sets a style only for a table column's
 // alignment, which is turned into a class here, and never sets a handler.
 //
@@ -22,9 +28,12 @@
 // - a relative picture is drawn as a reply draws a picture it does not
 //   load, "Image: " and its alternative text, and is no link.
 
-import markdownIt, { type Env, type MarkdownIt, type Token } from 'markdown-it'
+import markdownIt, { type Env, type MarkdownIt, type StateBlock, type Token } from 'markdown-it'
+import { codePoint, isHidden } from './visible'
 
-const LINK = /^(https?:|mailto:)/i
+// An http or https address without its two slashes is read by a browser as a
+// place on the App's own host.
+const LINK = /^(https?:\/\/|mailto:)/i
 
 // markdown-it's helpers, the same for every instance.
 const { utils } = markdownIt()
@@ -53,16 +62,74 @@ function asWords(address: string): string {
     .toLowerCase()
 }
 
-// A link's destination in brief: the host a browser would read, or a
-// mailto link's address.
-function whereTo(href: string): string {
-  if (/^mailto:/i.test(href)) return decodeComponent(href.slice(7).split('?')[0]).trim()
+// A link's destination in brief: the host a browser would read, or everyone
+// a mailto link writes to, a character of theirs that shows nothing given as
+// its code point; or '' where there is none, which is an address of no link.
+function whereTo(address: string): string {
+  const href = address.trim()
+  if (!LINK.test(href)) return ''
+  if (/^mailto:/i.test(href)) {
+    const [, first, fields] = /^([^?]*)\??(.*)$/s.exec(href.slice(7))!
+    const named = fields.split('&').map((field) => /^([^=]*)=?(.*)$/s.exec(field)!).filter(([, name]) => /^(?:to|b?cc)$/i.test(decodeComponent(name)))
+    const everyone = [first, ...named.map(([, , to]) => to)].map((to) => decodeComponent(to).trim()).filter(Boolean)
+    return [...everyone.join(', ')].map((character) => (isHidden(character) ? codePoint(character.codePointAt(0)!) : character)).join('')
+  }
   try {
     return new URL(href).hostname
   } catch {
     return ''
   }
 }
+
+// Whether words that are an address begin with where it leads, so that who
+// reads them reads that first.
+function beginsWith(words: string, to: string): boolean {
+  const said = asWords(words)
+  return said.startsWith(to.toLowerCase()) && /^(?:[/?#:]|$)/.test(said.slice(to.length))
+}
+
+// Where a link leads, drawn after it: the two stand in one box, and the
+// words, a link's own `dir`, and the host each in one inside it, so that no
+// words that read from right to left, the link's own or those round it, turn
+// the host or put it before its link.
+const TOGETHER = '<bdi dir="ltr">'
+const leadsTo = (to: string) => `<bdi dir="ltr" data-testid="link-to" class="text-sm text-muted-foreground"> (${escape(to)})</bdi></bdi>`
+
+// What a link's token is told: that it stands `within` another link, and is
+// only words there, or that it is drawn as its words alone; that its words
+// are its `own` address, typed by itself; and, at its close, where it leads,
+// if that is to be shown.
+interface Told {
+  within?: boolean
+  own?: boolean
+  to?: string
+}
+const told = (token: Token): Told => (token.meta ?? {}) as Told
+
+// Where the link_close stands that closes the link_open at `index`.
+function closing(tokens: Token[], index: number): number {
+  let at = index
+  for (let depth = 1; depth; ) if (/^link_(?:open|close)$/.test(tokens[(at += 1)].type)) depth += tokens[at].nesting
+  return at
+}
+
+// The words of the link from `index` to its close at `end`, each link and
+// picture among them told that it stands within one.
+function wordsWithin(tokens: Token[], index: number, end: number): string {
+  let words = ''
+  for (const token of tokens.slice(index + 1, end)) {
+    if (/^(?:link_open|link_close|image)$/.test(token.type)) token.meta = { ...told(token), within: true }
+    if (token.type === 'image') words += 'Image: '
+    if (token.type === 'text' || token.type === 'code_inline') words += token.content
+  }
+  return words
+}
+
+// Unicode's marks of direction, which show nothing. One in a link's words can
+// close the boxes that hold them and their host, and one before the link can
+// turn the line it is broken over: either puts words of the writer's own where
+// the host is looked for.
+const DIRECTION = /\p{Bidi_Control}/gu
 
 // A markdown-it with the App's rules, which takes as an address what
 // `validate` takes, and names the box each table scrolls in `table`, its
@@ -74,32 +141,26 @@ function withRules(validate: (url: string) => boolean, table: string): MarkdownI
 
   md.renderer.rules.link_open = (tokens, index, options, _env, self) => {
     const token = tokens[index]
+    if (told(token).within) return ''
     const href = attr(token, 'href')
-    if (!LINK.test(href.trim())) token.attrs = (token.attrs ?? []).filter(([name]) => name !== 'href')
+    const to = whereTo(href)
+    if (!to) token.attrs = (token.attrs ?? []).filter(([name]) => name !== 'href')
     token.attrSet('target', '_blank')
     token.attrSet('rel', 'noopener noreferrer')
+    token.attrSet('dir', 'auto')
     // If a link's text is not its address, its destination is shown after
     // it, so it is visible before the link is pressed.
-    let words = ''
-    let depth = 0
-    for (let next = index + 1; next < tokens.length; next += 1) {
-      const inside = tokens[next]
-      if (inside.type === 'link_open') depth += 1
-      else if (inside.type === 'link_close') {
-        if (depth === 0) {
-          const to = LINK.test(href.trim()) ? whereTo(href) : ''
-          if (to && asWords(words) !== asWords(md.normalizeLinkText(href))) inside.meta = { to }
-          break
-        }
-        depth -= 1
-      } else if (inside.type === 'text' || inside.type === 'code_inline') words += inside.content
-    }
-    return self.renderToken(tokens, index, options)
+    const end = closing(tokens, index)
+    const words = wordsWithin(tokens, index, end)
+    const itself = (told(token).own || asWords(words) === asWords(md.normalizeLinkText(href))) && beginsWith(words, to)
+    if (!to || itself) return self.renderToken(tokens, index, options)
+    tokens[end].meta = { to }
+    return `${TOGETHER}${self.renderToken(tokens, index, options)}`
   }
 
   md.renderer.rules.link_close = (tokens, index, options, _env, self) => {
-    const to = (tokens[index].meta as { to?: string } | null)?.to
-    return `${self.renderToken(tokens, index, options)}${to ? `<span data-testid="link-to" class="text-sm text-muted-foreground"> (${escape(to)})</span>` : ''}`
+    const { within, to } = told(tokens[index])
+    return within ? '' : `${self.renderToken(tokens, index, options)}${to ? leadsTo(to) : ''}`
   }
 
   md.renderer.rules.image = (tokens, index, options, env, self) => {
@@ -107,10 +168,19 @@ function withRules(validate: (url: string) => boolean, table: string): MarkdownI
     const src = attr(token, 'src')
     const alt = token.children ? self.renderInlineAsText(token.children, options, env) : token.content
     const label = escape(`Image: ${alt || src || 'no address'}`)
-    if (src && LINK.test(src.trim())) {
-      return `<a href="${escape(src)}" target="_blank" rel="noopener noreferrer" class="italic">${label}</a>`
-    }
-    return `<span class="italic">${label}</span>`
+    const to = told(token).within ? '' : whereTo(src)
+    if (!to) return `<span class="italic">${label}</span>`
+    const link = `<a href="${escape(src)}" target="_blank" rel="noopener noreferrer" dir="auto" class="italic">${label}</a>`
+    return asWords(alt || src) === asWords(src) && beginsWith(src, to) ? link : `${TOGETHER}${link}${leadsTo(to)}`
+  }
+
+  // A block's words, where they hold a link, with each mark of direction as
+  // its code point, whatever holds it: words, code or a picture's own.
+  const { renderer } = md
+  const inline = renderer.renderInline.bind(renderer)
+  renderer.renderInline = (...block) => {
+    const html = inline(...block)
+    return html.includes('<a ') ? html.replace(DIRECTION, (mark) => codePoint(mark.codePointAt(0)!)) : html
   }
 
   // A table scrolls inside its own box, so the page never has to, its words
@@ -137,24 +207,27 @@ function withRules(validate: (url: string) => boolean, table: string): MarkdownI
 
 const ALIGN: Record<string, string> = { left: 'text-left', center: 'text-center', right: 'text-right' }
 
-// A reply's Markdown: an address is a link's only where it is an http,
-// https or mailto one.
-const md = withRules((url) => LINK.test(url.trim()), 'reply-table')
+// Markdown with a messenger's formatting, for a reply and for a message of
+// the user's: an address is a link's only where it is an http, https or
+// mailto one, and there is no heading and no rule. A heading of any level is
+// a paragraph in bold, and a rule is nothing. In a list written with no
+// blank line between its items, markdown-it hides an item's paragraphs and
+// draws their words bare: here they stand in a box, so that every block is
+// an element, two that a rule stood between never run together, and the
+// room between any two is the same with a rule as without, for whoever draws
+// them to give (lib/tiles.ts). A document keeps its headings, its rules and
+// its bare words.
+function messenger(): MarkdownIt {
+  const md = withRules((url) => whereTo(url) !== '', 'reply-table')
+  md.renderer.rules.paragraph_open = (tokens, index) => (tokens[index].hidden ? '<div>' : '<p>')
+  md.renderer.rules.paragraph_close = (tokens, index) => (tokens[index].hidden ? '</div>\n' : '</p>\n')
+  md.renderer.rules.heading_open = () => '<p><strong>'
+  md.renderer.rules.heading_close = () => '</strong></p>\n'
+  md.renderer.rules.hr = () => ''
+  return md
+}
 
-// A reply is drawn with a messenger's formatting, which has no heading and
-// no rule: a heading of any level is a paragraph in bold, and a rule is
-// nothing. In a list written with no blank line between its items,
-// markdown-it hides an item's paragraphs and draws their words bare: here
-// they stand in a box, so that every block of a reply is an element, two
-// that a rule stood between never run together, and the room between any
-// two is the same with a rule as without, for whoever draws them to give
-// (ReplyText.vue). A document keeps its headings, its rules and its bare
-// words.
-md.renderer.rules.paragraph_open = (tokens, index) => (tokens[index].hidden ? '<div>' : '<p>')
-md.renderer.rules.paragraph_close = (tokens, index) => (tokens[index].hidden ? '</div>\n' : '</p>\n')
-md.renderer.rules.heading_open = () => '<p><strong>'
-md.renderer.rules.heading_close = () => '</strong></p>\n'
-md.renderer.rules.hr = () => ''
+const md = messenger()
 
 // A reply cut into the tiles it is drawn in, as an instant messenger draws
 // a run of messages, each tile as its HTML. The cut is at the reply's
@@ -246,6 +319,246 @@ function blockEnd(tokens: Token[], start: number): number {
   return end + 1
 }
 
+// A message of the user's, whose marks mean what a reply's do, read by the
+// line (byLine()), and with nothing the user typed lost by it: a mark is
+// drawn as what it does, and every other character as itself, in its place.
+// So what a reply draws as nothing, or at the cost of words, is no mark
+// here, and stands as it was typed: a rule, the line under words that makes
+// them a heading, a table, whose rows lose what is past its head, and a
+// link's definition.
+const typed = byLine(messenger().disable(['table', 'hr', 'lheading', 'reference']))
+
+// A reply is written in a document's grammar, where a line with no mark of
+// its own goes on with the block above it. A message is typed in a
+// messenger, where a line break ends the line it is put after: so each line
+// is read by the mark it begins with, by markdown-it's own rule for that
+// mark, given only the lines that are the mark's:
+// - a quotation is the lines that begin with > and a space, to the last that
+//   has words, and no > without the space quotes anything;
+// - a list is the lines that begin with a list's mark, and the blank ones
+//   between them; a line with a number is an item under words too, whatever
+//   the number;
+// - a fence is one only where another closes it;
+// - four spaces are code's only at the start or under a blank line, and
+//   under words they are spaces.
+function byLine(md: MarkdownIt): MarkdownIt {
+  const { ruler } = md.block
+  const [code, fence, blockquote, list] = ['code', 'fence', 'blockquote', 'list'].map((name) => markdownIt('zero').enable(name).block.ruler.getRules('')[0])
+  ruler.at('code', (state, line, end, silent) => (state.isEmpty(line - 1) || !WORDS_END.test(state.tokens.at(-1)?.type ?? '')) && code(state, line, end, silent))
+  ruler.at('fence', (state, line, end, silent) => (silent || closes(state, line, end)) && fence(state, line, end, silent), { alt: ['paragraph', 'blockquote', 'list'] })
+  ruler.at('blockquote', (state, line, end, silent) => {
+    const past = runEnd('quotation', state, line, end)
+    return past > line && blockquote(state, line, past, silent)
+  }, { alt: ['paragraph', 'blockquote', 'list'] })
+  ruler.at('list', (state, line, end, silent) => {
+    if (silent) return LISTED.test(lineOf(state, line)) && state.sCount[line] - state.blkIndent < 4
+    const past = runEnd('list', state, line, end)
+    return past > line && list(state, line, past, silent)
+  }, { alt: ['paragraph', 'blockquote'] })
+  return md
+}
+// A list's mark, for each pattern that looks for one.
+const LIST_MARK = String.raw`(?:[*+-]|\d{1,9}[.)])`
+const LISTED = new RegExp(`^${LIST_MARK}[ \\t]+[^ \\t]`)
+const WORDS_END = /^(?:paragraph|blockquote|bullet_list|ordered_list)_close$/
+
+// A line as a block's rule sees it, less the marks of what it stands in and
+// the spaces before its first word.
+function lineOf(state: StateBlock, line: number): string {
+  return state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line])
+}
+
+// What a block asks of the lines after its own is read once for all that ask
+// it from inside the same block, and kept by what is asked, how deep, and
+// where that block ends: so a message is read in time that grows in step with
+// its length, however many marks it holds.
+function readOnce<T>(state: StateBlock, what: string, end: number, read: () => T, holds: (kept: T) => boolean = () => true): T {
+  const kept = (state.env.kept ??= new Map<string, unknown>()) as Map<string, T>
+  const key = `${what} ${state.level} ${end}`
+  const found = kept.get(key)
+  if (found !== undefined && holds(found)) return found
+  const now = read()
+  kept.set(key, now)
+  return now
+}
+
+// The lines that a mark's run goes on through, each as lineOf() gives it, and
+// those of them it may end with.
+const RUNS = {
+  quotation: { through: /^> /, last: /[^> \t]/ },
+  list: { through: new RegExp(`^${LIST_MARK}(?:[ \\t]|$)|^$`), last: /./ },
+}
+
+// The line past the end of the run that `line` is in, before `end`, or no line
+// past `line` where it is in none.
+function runEnd(mark: keyof typeof RUNS, state: StateBlock, line: number, end: number): number {
+  const { through, last } = RUNS[mark]
+  const run = readOnce(state, mark, end, () => {
+    let past = line
+    let next = line
+    for (; next < end && through.test(lineOf(state, next)); next += 1) if (last.test(lineOf(state, next))) past = next + 1
+    return { from: line, next, past }
+  }, ({ from, next }) => from <= line && line < next)
+  return run.past
+}
+
+// Whether a fence that begins at `line` has one to close it before `end`. Of
+// the lines that could close one, read from the last up, only those longer
+// than every one after them are kept: the first as long as the fence is then
+// the last there is.
+function closes(state: StateBlock, line: number, end: number): boolean {
+  const opens = /^(?:`{3,}|~{3,})/.exec(lineOf(state, line))?.[0]
+  if (!opens) return false
+  const closing = readOnce(state, 'fence', end, () => {
+    const found: Record<string, Array<{ at: number; length: number }>> = { '`': [], '~': [] }
+    for (let at = end - 1; at > line; at -= 1) {
+      const marks = /^(?:`{3,}|~{3,})(?=[ \t]*$)/.exec(lineOf(state, at))?.[0]
+      if (marks && state.sCount[at] - state.blkIndent < 4 && marks.length > (found[marks[0]].at(-1)?.length ?? 0)) found[marks[0]].push({ at, length: marks.length })
+    }
+    return found
+  })
+  return (closing[opens[0]].find(({ length }) => length >= opens.length)?.at ?? 0) > line
+}
+
+// An address typed by itself keeps its spelling, and is a link whose text
+// is its address.
+typed.normalizeLinkText = (address) => address
+const linked = typed.renderer.rules.link_open!
+typed.renderer.rules.link_open = (tokens, index, ...rest) => {
+  if (tokens[index].info === 'auto') tokens[index].meta = { ...told(tokens[index]), own: true }
+  return linked(tokens, index, ...rest)
+}
+
+// A line of marks with no words, such as a > or a - alone, marks nothing.
+const MARKS_ALONE = new RegExp(`^(?:(?:[>#]|${LIST_MARK})[ \\t]*)+$`)
+typed.block.ruler.before('blockquote', 'marks_alone', (state, line, _end, silent) => {
+  const words = lineOf(state, line)
+  if (silent || !MARKS_ALONE.test(words)) return false
+  state.line = line + 1
+  state.push('paragraph_open', 'p', 1).map = [line, state.line]
+  Object.assign(state.push('inline', '', 0), { content: words, map: [line, state.line], children: [] })
+  state.push('paragraph_close', 'p', -1)
+  return true
+})
+
+// A * inside a word or a sum is no mark, as a _ there is none in a reply too.
+typed.inline.State = class extends typed.inline.State {
+  scanDelims(start: number, canSplitWord: boolean) {
+    return super.scanDelims(start, canSplitWord && this.src[start] !== '*')
+  }
+}
+
+// A link with no words to press, or one that leads nowhere, as in list[0](),
+// is no link, and a picture that leads nowhere is none.
+const NO_LINK = /^\[\s*\]|\(\s*\)$/
+for (const name of ['link', 'image']) {
+  const rule = markdownIt('zero').enable(name).inline.ruler.getRules('').at(-1)!
+  typed.inline.ruler.at(name, (state, silent) => {
+    const start = state.pos
+    if (!rule(state, true)) return false
+    const none = NO_LINK.test(state.src.slice(start, state.pos))
+    if (silent && !none) return true
+    state.pos = start
+    return !none && rule(state, false)
+  })
+}
+
+// What the blocks of a message leave out, put back before their words are
+// read:
+// - the blank lines between two blocks are a box of as many line breaks,
+//   which stands in an item, at its end, where they part two items;
+// - an ordered list's item keeps the number it was given, as it was typed:
+//   the browser counts them, and where it would draw one of a list
+//   otherwise, each of that list is given its own (the theme's
+//   typed-number), since no two browsers set theirs in the same place; and
+//   one of more than two digits takes the room of the rest (ROOM), without
+//   which its first ones would stand outside the tile;
+// - the words after a fence are the first line of its code, and two fences
+//   with nothing between them are no code, and stand as they were typed;
+// - a paragraph keeps the spaces it begins with.
+// A line break is no mark either, and the rules that read the words would
+// make a space of it, or drop what stands round it: so it goes through them
+// as BREAK, which they take for a space like any other and never write.
+const ROOM = ['ml-[1ch]', 'ml-[2ch]', 'ml-[3ch]', 'ml-[4ch]', 'ml-[5ch]', 'ml-[6ch]', 'ml-[7ch]']
+const BLANK = /^[ \t>]*$/
+const BREAK = '\v'
+typed.core.ruler.after('block', 'left_out', (state) => {
+  const lines = state.src.split('\n')
+  const tokens: Token[] = []
+  // A paragraph of `words`, or, `hidden`, their box (messenger()).
+  const paragraph = (words: string, hidden = false) => {
+    const inline = Object.assign(new state.Token('inline', '', 0), { content: words, children: [] })
+    return [new state.Token('paragraph_open', 'p', 1), inline, new state.Token('paragraph_close', 'p', -1)].map((token) => Object.assign(token, { hidden }))
+  }
+  // Of each numbered list that is open, its items, the number the browser
+  // gives the next, and whether it has drawn each as it was typed so far.
+  const open: Array<{ items: Token[]; next: number; counted: boolean }> = []
+  let line = 0
+  for (const token of state.tokens) {
+    if (token.map) {
+      const blank = lines.slice(line, token.map[0]).filter((each) => BLANK.test(each)).length
+      if (blank) tokens.splice(token.type === 'list_item_open' ? -1 : tokens.length, 0, ...paragraph('\n'.repeat(blank), true))
+      line = token.map[token.nesting ? 0 : 1]
+    }
+    if (token.type === 'ordered_list_open') open.push({ items: [], next: Number(token.attrGet('start') ?? 1), counted: true })
+    if (token.type === 'list_item_open' && token.info) {
+      const list = open.at(-1)!
+      list.items.push(token)
+      list.counted &&= `${token.info}${token.markup}` === `${list.next}.`
+      list.next += 1
+      if (token.info.length > 2) token.attrJoin('class', ROOM[token.info.length - 3])
+    }
+    if (token.type === 'ordered_list_close') {
+      const { items, counted } = open.pop()!
+      if (!counted) for (const item of items) {
+        item.attrJoin('class', 'typed-number')
+        item.attrSet('data-number', `${item.info}${item.markup}`)
+      }
+    }
+    if (token.type === 'fence' && !`${token.info}${token.content}`.trim()) {
+      for (const each of [token.markup, ...token.content.split('\n').slice(1), token.markup]) tokens.push(...paragraph(each || '\n', !each))
+      continue
+    }
+    if (token.type === 'fence' && token.info.trim()) {
+      token.content = `${token.info.trim()}\n${token.content}`
+      token.info = ''
+    }
+    if (token.type === 'inline' && token.level === 1 && tokens.at(-1)?.type === 'paragraph_open') token.content = lines.slice(...token.map!).join('\n')
+    tokens.push(token)
+  }
+  for (const token of tokens) if (token.type === 'inline') token.content = token.content.replaceAll('\n', BREAK)
+  state.tokens = tokens
+})
+
+// And once they are read: each line break as itself; what a reply draws
+// decoded, an escaped mark or a character's name, as it was typed; and so the
+// marks of bold, italics or a line through with no words between them, as in
+// *_* or *.*, words being a letter, a number, an emoji, code, a link or a
+// picture.
+const PAIRED = /^(?:strong|em|s)_/
+const WORDS = /[\p{L}\p{N}\p{Extended_Pictographic}]/u
+typed.core.ruler.before('text_join', 'as_typed', (state) => asTyped(state.tokens))
+function asTyped(tokens: Token[]): void {
+  const open: Array<{ token: Token; before: number }> = []
+  let words = 0
+  for (const token of tokens) {
+    if (token.type === 'text_special') token.content = token.markup
+    token.content = token.content.replaceAll(BREAK, '\n')
+    if (token.children) asTyped(token.children)
+    if (/^(?:code_inline|link_open|image)$/.test(token.type) || WORDS.test(token.content)) words += 1
+    if (!PAIRED.test(token.type)) continue
+    if (token.nesting === 1) open.push({ token, before: words })
+    else {
+      const { token: opening, before } = open.pop()!
+      if (before === words) for (const mark of [opening, token]) Object.assign(mark, { type: 'text', nesting: 0, content: mark.markup })
+    }
+  }
+}
+
+// A message of the user's as the HTML of its one tile, its line breaks in
+// its text for whoever draws it to keep (UserText.vue).
+export const messageHtml = (text: string): string => typed.render(text)
+
 // What a document's address points at: `absolute`, an address with a
 // scheme or a host of its own, or none, which the reply's rules decide;
 // `heading`, a place in the document itself, after a #; or `relative`, a
@@ -285,46 +598,29 @@ const headingsOf = (env: Env | undefined): Map<string, string> => (env?.headings
 // A document's Markdown: an address is a link's where a reply's would be,
 // and also where it points at a place in the document or beside it, for
 // the reader's own rules to decide.
-const doc = withRules((url) => LINK.test(url.trim()) || pointing(url) !== 'absolute', 'document-table')
-const replied = {
-  link_open: doc.renderer.rules.link_open!,
-  link_close: doc.renderer.rules.link_close!,
-}
+const doc = withRules((url) => whereTo(url) !== '' || pointing(url) !== 'absolute', 'document-table')
+const replied = doc.renderer.rules.link_open!
 
 // The heading a link points at, as the id it has in the page, or null.
 function headingOf(href: string, env: Env | undefined): string | null {
   return headingsOf(env).get(decodeComponent(href.trim().slice(1)).toLowerCase()) ?? null
 }
 
-// The link_close that closes the link_open at `index`.
-function closing(tokens: Token[], index: number): Token | null {
-  for (let next = index + 1, depth = 0; next < tokens.length; next += 1) {
-    if (tokens[next].type === 'link_open') depth += 1
-    else if (tokens[next].type === 'link_close' && depth-- === 0) return tokens[next]
-  }
-  return null
-}
-
 doc.renderer.rules.link_open = (tokens, index, options, env, self) => {
   const token = tokens[index]
   const href = attr(token, 'href')
   const kind = pointing(href)
-  if (kind === 'absolute') return replied.link_open(tokens, index, options, env, self)
+  if (told(token).within || kind === 'absolute') return replied(tokens, index, options, env, self)
   const heading = kind === 'heading' ? headingOf(href, env) : null
-  const close = closing(tokens, index)
+  const end = closing(tokens, index)
   if (heading === null) {
     // Drawn as its words: the link's own tags are left out.
-    if (close) close.meta = { words: true }
+    tokens[end].meta = { within: true }
     return ''
   }
+  wordsWithin(tokens, index, end)
   token.attrs = [['href', `#${heading}`]]
   return self.renderToken(tokens, index, options)
-}
-
-doc.renderer.rules.link_close = (tokens, index, options, env, self) => {
-  const meta = tokens[index].meta as { words?: boolean } | null
-  if (meta?.words) return ''
-  return replied.link_close(tokens, index, options, env, self)
 }
 
 // A picture, relative or remote, is drawn by the reply's own rule: a link

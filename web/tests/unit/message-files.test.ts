@@ -111,7 +111,9 @@ describe('her message with files', () => {
     const menu = hers.querySelector('[data-testid=message-menu]')
     const seen = { shown, menu: Boolean(menu), time: menu?.querySelector('time')?.textContent, log: menu?.querySelector('button')?.textContent?.trim() }
     unmount()
-    expect(seen).toEqual({ shown: '09:00', menu: true, time: '09:00', log: 'View log' })
+    // The time as this device's own zone has it.
+    const time = new Date(at(0)).toTimeString().slice(0, 5)
+    expect(seen).toEqual({ shown: time, menu: true, time, log: 'View log' })
   })
 
   it('opens a picture in the viewer by its button', async () => {
@@ -170,7 +172,7 @@ describe('an earlier message’s files', () => {
     const seen = {
       pictures: earlier.querySelectorAll('[data-testid=file-picture]').length,
       cards: earlier.querySelectorAll('[data-testid=file-card]').length,
-      words: earlier.querySelectorAll('[data-testid=reply-tile], p[data-testid=message-text]').length,
+      words: earlier.querySelectorAll('[data-testid=reply-tile], [data-testid=user-text]').length,
     }
     unmount()
     expect(seen).toEqual({ pictures: 1, cards: 1, words: 0 })

@@ -6,9 +6,9 @@ from dataclasses import replace
 from typing import Any, NamedTuple
 
 from palace.core.failures import UNKNOWN_RECORD, Failure, invalid
-from palace.core.ids import ENTITY, EPISODE, number_of, shown_id
+from palace.core.ids import ENTITY, EPISODE, EVENT, number_of, shown_id
 from palace.core.times import day_of, days_told_of, shown_time
-from palace.ports.db import DayStart, Episode, NewEpisode, Unit
+from palace.ports.db import DayStart, Episode, NewEpisode, Place, Unit
 from palace.ports.names import alike
 
 
@@ -66,6 +66,17 @@ def _with_each_name_once(episode: NewEpisode) -> NewEpisode:
         for each, name in held.items()})
 
 
+def place_of(episode: Episode) -> Place:
+    """Where an episode stands in the order of the log."""
+    return Place(episode.messages[0], episode.number)
+
+
+def last_first(place: Place | None) -> tuple[int, int]:
+    """A key by which the last in the order of the log comes first, and what
+    stands nowhere in it last."""
+    return (0, 0) if place is None else (-place.message, -place.episode)
+
+
 def episode_number(id: str) -> int:
     number = number_of(EPISODE, id)
     if number is None:
@@ -82,7 +93,6 @@ def no_episode() -> Failure:
 
 
 def episode_row(episode: Episode) -> dict[str, Any]:
-    """No event joins it yet."""
     return {
         "id": shown_id(EPISODE, episode.number),
         "day": episode.day.isoformat(), "time": shown_time(episode.time),
@@ -91,4 +101,5 @@ def episode_row(episode: Episode) -> dict[str, Any]:
         "said_by": episode.said_by, "text": episode.text,
         "entities": [{"id": shown_id(ENTITY, number), "name": name}
                      for number, name in episode.names.items()],
-        "mentions": list(episode.mentions), "event": None}
+        "mentions": list(episode.mentions), "event":
+        None if episode.event is None else shown_id(EVENT, episode.event)}

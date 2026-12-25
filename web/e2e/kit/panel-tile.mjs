@@ -284,7 +284,7 @@ function tileLook(root, { size, ground, faint, height }) {
   const tile = root.querySelector('[data-testid=panel-tile]')
   const style = getComputedStyle(tile)
   const box = tile.getBoundingClientRect()
-  const GROUNDS = { plain: { fill: 'agent-tile', words: 'agent-tile-foreground', head: 'muted-foreground' }, wanting: { fill: 'warning-subtle', words: 'warning', head: 'warning' }, wrong: { fill: 'destructive-subtle', words: 'destructive', head: 'destructive' }, well: { words: 'niche-foreground', head: 'niche-foreground' } }
+  const GROUNDS = { plain: { fill: 'agent-tile', words: 'agent-tile-foreground', head: 'muted-foreground' }, wanting: { fill: 'warning-subtle', words: 'warning-subtle-foreground', head: 'warning-subtle-foreground' }, wrong: { fill: 'destructive-subtle', words: 'destructive', head: 'destructive' }, well: { words: 'niche-foreground', head: 'niche-foreground' } }
   const meant = GROUNDS[ground]
   if (tile.dataset.size !== size || tile.dataset.ground !== ground) problems.push(`${tile.dataset.size} on ${tile.dataset.ground}`)
   if (style.borderTopLeftRadius !== themed('border-top-left-radius', '--radius-panel') || style.padding !== '16px' || style.overflow !== 'hidden') problems.push(`corner ${style.borderTopLeftRadius}, padded ${style.padding}, ${style.overflow}`)

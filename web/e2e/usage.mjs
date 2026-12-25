@@ -24,19 +24,19 @@
 // a stream of notices, which the stub has not; how the ring looks, and how
 // it is heard, are top-and-box-edges.mjs's and the kit's drive's, and how
 // the bar looks, settings.mjs's and the kit's drive's.
-// USAGE_SHOTS names a folder for a picture of the row in each state, and of
-// the bar's card. Run after `npm run build`: node e2e/usage.mjs.
+// A picture of the row in each state, and of the bar's card, goes to
+// E2E_SHOTS, or to e2e/shots. Run after `npm run build`: node e2e/usage.mjs.
 
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { FREE, QUIET, listen, measure, openSections, quiet } from './drive.mjs'
+import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
-const SHOTS = process.env.USAGE_SHOTS ?? null
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
@@ -144,7 +144,7 @@ async function opened(mode, state, reached) {
       const audit = await page.evaluate(() => window.e2e.audit())
       const problems = [found === meant.ring ? null : `it is ${found}`, line ? null : 'the row is on more than one line', ...audit.problems].filter(Boolean)
       record(`${mode.size}, ${mode.theme}: ${what}: ${meant.ring}`, problems.length === 0, problems.join(' | '))
-      if (SHOTS) await (await page.$('[data-testid=composer-card]')).screenshot({ path: path.join(SHOTS, `${what}, ${mode.size}, ${mode.theme}.png`) })
+      await (await page.$('[data-testid=composer-card]')).screenshot({ path: path.join(SHOTS, `${what}, ${mode.size}, ${mode.theme}.png`) })
 
       await page.click('#open-settings')
       await openSections(page, 'session')
@@ -153,7 +153,7 @@ async function opened(mode, state, reached) {
       const inSettings = await page.evaluate(() => window.e2e.audit())
       const wrong = [bar === meant.bar ? null : `it is ${bar}`, ...inSettings.problems].filter(Boolean)
       record(`${mode.size}, ${mode.theme}: ${what}, in Settings: ${meant.bar}`, wrong.length === 0, wrong.join(' | '))
-      if (SHOTS) await (await page.$('#settings-section-session')).screenshot({ path: path.join(SHOTS, `${what}, in Settings, ${mode.size}, ${mode.theme}.png`) })
+      await (await page.$('#settings-section-session')).screenshot({ path: path.join(SHOTS, `${what}, in Settings, ${mode.size}, ${mode.theme}.png`) })
       await page.click('#back-to-conversation')
       await ready()
     },

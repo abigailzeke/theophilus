@@ -3,10 +3,11 @@ to do their steps with.
 
 A function goes through its steps by itself. Each step begins by begin, which
 counts it in the database before anything of it is done: what a start still
-finds counted is a step that ended the service. It asks a model by ask, and
-what it makes is written by store, in one transaction with the step itself, so
-that a run that is cut off anywhere goes on at the first step that is not
-stored, and nothing is there twice.
+finds counted is a step that ended the service, and a function takes it up
+before any other, by counted_first. It asks a model by ask, and what it makes
+is written by store, in one transaction with the step itself, so that a run
+that is cut off anywhere goes on at the first step that is not stored, and
+nothing is there twice.
 
 No transaction is open while a model is called."""
 
@@ -50,8 +51,8 @@ FAILURES = (PROVIDER_UNAVAILABLE, MODEL_UNAVAILABLE, PROVIDER_LIMITED,
             SERVICE_FAULT)
 
 _NO_ANSWER = Reason("There was no answer in the form that was asked for.")
-
-_Given = TypeVar("_Given")
+_CUT_OFF = Reason(f"The answer was cut off for its length, and may be "
+                  f"{limits.ANSWER:,} tokens long at most.")
 
 
 class RunFailed(Exception):
@@ -74,17 +75,44 @@ class Unanswered(Refused):
     again."""
 
 
+class _NoOutput(Exception):
+    """A call gave nothing that can be looked at, for this reason, and may be
+    made again as one whose answer is refused is."""
+
+    def __init__(self, reason: Reason) -> None:
+        super().__init__(reason.text)
+        self.reason = reason
+
+
+class Step(Protocol):
+    """A step of a function, as a run comes to it."""
+
+    @property
+    def at(self) -> At:
+        """Where it is, which the state of the run is to say."""
+        ...
+
+    def holds(self, at: At) -> bool:
+        """Whether it is the step that a run was at, or has that in it."""
+        ...
+
+
+_Step = TypeVar("_Step", bound=Step)
+
+
 class Function(Protocol):
     """A function of the consolidation, which works through a run after the
     ones before it."""
 
-    # Its name, which its prompt, its steps and the state of the run have.
-    name: str
+    # What its steps are called, by which the state of the run, its prompts
+    # and the log name them.
+    names: tuple[str, ...]
 
     def work(self, running: "Running") -> None:
         """Do every step of the run's that is this function's and is not
-        stored yet. Raises RunFailed, and lets through whatever running
-        raises, but Refused."""
+        stored yet. It may be called again once the functions before it have
+        done more. Raises RunFailed, and lets through whatever running raises,
+        but Refused."""
         ...
 
 
@@ -114,13 +142,26 @@ class Running:
         """Count what the run does before its first step with that step."""
         self._counted(self.at, self._total)
 
-    def begin(self, at: At, left: int, goes_on: bool) -> None:
+    def is_counted(self, step: Step) -> bool:
+        """Whether it is this step that has ended the service."""
+        return self.before > 0 and self.at is not None and \
+            step.holds(self.at)
+
+    def counted_first(self, steps: Iterable[_Step]) -> list[_Step]:
+        """The steps that are left, in their order, but for the one that has
+        ended the service, which comes before them all, so that nothing else
+        is counted, and nothing done, between two tries at it."""
+        return sorted(steps, key=lambda each: not self.is_counted(each))
+
+    def begin(self, step: Step, left: int) -> None:
         """Begin a step. left is how many calls the run is known to need from
-        now on, this one's among them. goes_on is whether it is the step that
-        the count stands at, and goes on with it."""
+        now on, this one's among them. The count goes on where it stands at
+        this step, or at the first that the run comes to, and begins anew at
+        any other."""
         self._access.go_on()
-        self.before = self.before if goes_on else 0
-        self._counted(at, self._done + left)
+        if self.at is not None and not step.holds(self.at):
+            self.before = 0
+        self._counted(step.at, self._done + left)
 
     def _counted(self, at: At | None, total: int) -> None:
         self._access.write(lambda unit: unit.begin_step(
@@ -155,15 +196,18 @@ class Running:
         reasons in it. One that is refused is asked for again, so many times
         in all. Where cut_when_too_much says that less can be asked for, an
         answer that is too long, or was cut off for that, or that did not come
-        by the call's deadline, is not asked for again: it was too much.
-        Raises Refused, and for the last of these Unanswered."""
+        by the call's deadline, is not asked for again: it was too much. Where
+        it does not, the first two are answers that are refused, and the last
+        is a call that failed. Raises Refused, and for an answer that did not
+        come Unanswered."""
         reasons: list[Reason] = []
         for attempt in range(1, attempts + 1):
             text, numbers = told(reasons)
-            answer = self._completed(function, prompt(text), schema, attempt,
-                                     cut_when_too_much)
-            if answer is None:
-                reasons = [_NO_ANSWER]
+            try:
+                answer = self._completed(function, prompt(text), schema,
+                                         attempt, cut_when_too_much)
+            except _NoOutput as none:
+                reasons = [none.reason]
                 continue
             reasons = list(check(answer, numbers))
             size = _size(answer)
@@ -180,19 +224,20 @@ class Running:
     def _completed(self, function: str, prompt: str,
                    schema: Mapping[str, Any], attempt: int,
                    cut_when_too_much: bool) -> Any:
-        """What a call gave, or None where the model declined or gave nothing
-        that fits. One that fails is made again, after the waits there are,
-        and any other end of one is the run's. Raises Refused as ask does."""
+        """What a call gave. One that fails is made again, after the waits
+        there are, and any other end of one is the run's. Raises _NoOutput
+        where the model declined, or gave nothing that fits or that is whole,
+        and Refused as ask does."""
         for again in (*limits.CALL_AGAIN, None):
             self._access.go_on()
             began = time.monotonic()
             try:
                 given = self._provider.complete(function, prompt, schema,
                                                 limits.CALL, self.run.model)
-            except RefusedByModel:
+            except RefusedByModel as error:
                 self._called(function, attempt, began)
                 self._answered(None, None)
-                return None
+                raise _NoOutput(_NO_ANSWER) from error
             except ModelUnavailable as error:
                 raise RunFailed(RunFailure(
                     MODEL_UNAVAILABLE,
@@ -211,6 +256,8 @@ class Running:
                 if cut_when_too_much and isinstance(error, TooMuch):
                     raise (Unanswered if isinstance(error, DeadlinePassed)
                            else Refused) from error
+                if isinstance(error, AnswerCutOff):
+                    raise _NoOutput(_CUT_OFF) from error
                 if again is None:
                     raise RunFailed(
                         RunFailure(PROVIDER_UNAVAILABLE, str(error)),
@@ -239,6 +286,12 @@ class Running:
         """The model that the run calls, for a sentence to its user."""
         return f"The model {self.run.model}" if self.run.model else \
             f"The model that {self._provider.label} has by default"
+
+
+def too_many(refused: int, of: int) -> bool:
+    """Whether a run ends since nothing could be kept of what a model gave
+    about so many, of all that it is asked about."""
+    return refused > limits.ASIDE and refused * limits.ASIDE_IN > of
 
 
 def shown_usage(usage: Usage | None) -> dict[str, Any] | None:

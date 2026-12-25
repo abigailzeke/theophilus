@@ -66,7 +66,7 @@
 // control to audit(), so a row's link is measured where it stands. Nothing
 // may be written to the console or break the page's policy but what a
 // step declares. The pictures of each state, named by what they show, the
-// size and the theme, go to FILES_VIEW_SHOTS, or to e2e/shots, the real
+// size and the theme, go to E2E_SHOTS, or to e2e/shots, the real
 // server's to its folder `real` there: every state at a phone's width, and
 // the view at a desktop's, in light. Its clock is a noon of its own
 // (noon.mjs), so that no hour of the real day moves the days its files
@@ -81,16 +81,14 @@ import { createHash } from 'node:crypto'
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { fromNoon } from './noon.mjs'
 import { DOZEN, daysHeld } from './outputs-dozen.mjs'
 import { SERVERS, fileObject, runJourneys, whereOf } from './servers.mjs'
+import { SHOTS } from './shots.mjs'
 import { atStart, frames, tabBack, topLook, underTheTop } from './top-look.mjs'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SHOTS = path.resolve(process.env.FILES_VIEW_SHOTS ?? path.join(HERE, 'shots'))
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
@@ -152,7 +150,6 @@ const idOf = (where) => createHash('sha256').update(`outputs/${where}`, 'utf8').
 const setClock = fromNoon()
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-files-view-e2e-'))
-await mkdir(SHOTS, { recursive: true })
 const chrome = await launchChrome('theophilus-files-view')
 
 const results = []

@@ -66,6 +66,7 @@ import { inksBack, inksOff, leastUnder, overColour, pictureOf, ringSeen } from '
 import { fileObject } from './servers.mjs'
 import { createStub } from './stub.mjs'
 import { atStart, evenly, frames, furthestFromEven, groundDrawn, heldOver, lettersBetween, lettersSeen, lettersThrough, scrolled, tabBack, topLook, underTheTop } from './top-look.mjs'
+import { askedOfGlass } from './unasked.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -666,8 +667,10 @@ try {
       console.log(`  ${mode}: between the glasses, his letters and then hers, ${passing.map((each) => each.map(({ down, share }) => `${share} of them seen at ${down} of the way down`).join(', ')).join('; ')}`)
       record(`${mode}: as his text and her tile pass beneath the top, their letters are seen between its glasses evenly more the lower they stand, a quarter, half and three quarters of them a quarter, half and three quarters of the way down`, passing.every(evenly), JSON.stringify(passing))
       const rings = await ringsSeen(page)
-      record(`${mode}: each control of the top, reached by the keyboard, draws the kit's ring, on whose inner side is the page's ground, against which it holds 3 to 1, over a view all black and all white`,
-        rings.length === 8 && rings.every((ring) => ring.ok && ring.drawn === 'the theme\'s' && ring.onGround && ring.ratio >= 3), JSON.stringify(rings.filter((ring) => !ring.ok || ring.drawn !== 'the theme\'s' || !ring.onGround || ring.ratio < 3)))
+      record(`${mode}: each control of the top, reached by the keyboard, draws the kit's ring, which holds 3 to 1 against what is on its inner side, over a view all black and all white`,
+        rings.length === 8 && rings.every((ring) => ring.ok && ring.drawn === 'the theme\'s' && ring.ratio >= 3), JSON.stringify(rings.filter((ring) => !ring.ok || ring.drawn !== 'the theme\'s' || ring.ratio < 3)))
+      const ground = await askedOfGlass(page, 'the ground inside a ring', record)
+      ground(`${mode}: on the inner side of the ring of each of them is the page's ground, over a view all black and all white`, rings.filter((ring) => ring.onGround).length === 8, JSON.stringify(rings.filter((ring) => !ring.onGround)))
       const held = await wordsHeld(page, CONVERSATION, [['his text', '[data-testid=agent-message] [data-testid=message-text]', -9], ['her tile', '[data-testid=user-message] [data-testid=message-text]', -6]])
       console.log(`  ${mode}: over his text and her tile, ${heldWords(held)}`)
       record(`${mode}: the top's words hold 4.5 to 1, and its marks 3 to 1, against the least favourable pixel of their boxes while his text and her tile pass behind them`, heldWhole(held), heldWords(held))

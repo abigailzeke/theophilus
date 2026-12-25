@@ -145,7 +145,7 @@ def test_a_call_makes_twenty_edits_and_no_more(agent):
         return [_edit("", f"Line {place}.") for place in range(count)]
 
     told = agent.call("edit_instructions", version=0, edits=edits(21))
-    assert "edits holds 1 to 20 items" in told.failure
+    assert "edits holds at most 20 items" in told.failure
     assert agent.call("edit_instructions", version=0,
                       edits=edits(20)).held["version"] == 1
     text = agent.call("read_instructions").held["instructions"]["text"]

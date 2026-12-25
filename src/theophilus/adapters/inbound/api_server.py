@@ -101,9 +101,11 @@ from theophilus.guardrails import (
     Withdrawn,
 )
 from theophilus.http_guard import (
+    CONNECTIONS_WAITING,
     LOOPBACK,
     PIECE,
     SIZED_REASONS,
+    UNREAD_VERSION,
     BodyRefused,
     StreamedBody,
     allowed_hosts,
@@ -888,6 +890,7 @@ class ApiServer:
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = CONNECTIONS_WAITING
 
     def __init__(self, address: str, port: int, api: ApiServer) -> None:
         self.api = api
@@ -912,6 +915,7 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = "Theophilus"
     sys_version = ""
     protocol_version = "HTTP/1.0"
+    default_request_version = UNREAD_VERSION
     server: _Server
 
     def setup(self) -> None:

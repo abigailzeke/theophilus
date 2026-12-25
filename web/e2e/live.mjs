@@ -16,10 +16,10 @@
 // by its reading of the waiting requests. The requests each page makes are
 // counted, and a check that counts them begins once both pages have
 // settled, so that no read an earlier step set going is counted in it.
-// Pictures go to LIVE_SHOTS, or to e2e/shots.
+// Pictures go to E2E_SHOTS, or to e2e/shots.
 
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
@@ -27,10 +27,10 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { FREE, listen, measure, openRefusals, quiet } from './drive.mjs'
 import { python } from './python.mjs'
+import { SHOTS } from './shots.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '..', '..')
-const SHOTS = path.resolve(process.env.LIVE_SHOTS ?? path.join(HERE, 'shots'))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const PYTHON = python()
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -46,7 +46,6 @@ const BEHIND = 5 * 60000
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const folder = await mkdtemp(path.join(tmpdir(), 'theophilus-live-'))
-await mkdir(SHOTS, { recursive: true })
 const server = spawn(PYTHON, [path.join(HERE, 'live_server.py'), folder], {
   stdio: ['pipe', 'pipe', 'pipe'],
   env: {

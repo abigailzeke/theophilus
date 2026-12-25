@@ -11,8 +11,13 @@ from palace.core import limits
 from palace.core.answers import EXTRACT, wrong_with
 from palace.core.episodes import written
 from palace.core.known import Known, known
-from palace.core.lines import end_line, message_line, part_line, size
-from palace.core.quoting import on_one_line
+from palace.core.lines import (
+    end_line,
+    message_line,
+    names_of_the_parties,
+    part_line,
+    size,
+)
 from palace.core.running import (
     OUTPUT_REFUSED,
     PROVIDER_UNAVAILABLE,
@@ -21,14 +26,20 @@ from palace.core.running import (
     RunFailed,
     Running,
     Unanswered,
+    too_many,
 )
-from palace.core.segments import Read, Segment, parts_of, tried_again
+from palace.core.segments import (
+    FUNCTION,
+    Read,
+    Segment,
+    parts_of,
+    tried_again,
+)
 from palace.core.templates import Template
-from palace.core.times import as_told
+from palace.core.times import unless_repeated
 from palace.core.versions import Clock, made_now
 from palace.ports.db import (
     Aside,
-    At,
     Message,
     NewEpisode,
     NewStep,
@@ -57,12 +68,12 @@ class Extract(Function):
     messages alone. clock gives the time that a person's profile is made
     at."""
 
-    name = "extract"
+    names = (FUNCTION,)
 
     def __init__(self, segment_tokens: int, clock: Clock) -> None:
         self._most = segment_tokens
         self._clock = clock
-        self._template = Template(self.name)
+        self._template = Template(FUNCTION)
 
     def work(self, running: Running) -> None:
         # A stop may have come just after the last that was set aside.
@@ -70,29 +81,23 @@ class Extract(Function):
         left = deque(self._segments(running))
         while left:
             segment = left.popleft()
-            running.begin(
-                At(self.name, segment.first, segment.part), len(left) + 1,
-                running.at is None or segment.holds(running.at))
+            running.begin(segment, len(left) + 1)
             left.extendleft(reversed(self._read(running, segment)))
 
     def _segments(self, running: Running) -> list[Segment]:
         """What the run has to read, in its order: what completed runs set
         aside and is due another try, what the failed runs before it did, and
         the rest; and then what of the first two was late, so that it holds up
-        nothing. The step at which the service failed or ended comes before
-        them all, so that nothing else is counted, and nothing done, between
-        two tries at it."""
+        nothing."""
         run = running.run
         covered, aside = running.read(lambda unit: (
-            unit.covered(run.number, self.name), unit.left_aside()))
+            unit.covered(run.number, FUNCTION), unit.left_aside()))
         read = Read(run.number, run.begins_after, covered)
         own = [each for each in covered if each.run == run.number]
         segments = [*tried_again(aside, run.provider, run.model, own),
                     *read.again, *read.rest(_messages(running), self._most)]
         segments.sort(key=lambda each: each.late)
-        if running.before and running.at is not None:
-            segments.sort(key=lambda each: not each.holds(running.at))
-        return segments
+        return running.counted_first(segments)
 
     def _read(self, running: Running,
               segment: Segment) -> Sequence[Segment]:
@@ -100,10 +105,10 @@ class Extract(Function):
         that are to be read in its place, where its answer was refused and it
         has more than one message."""
         hour = running.run.day_start.hour
-        given = running.read(lambda unit: _given(unit, segment))
+        given = _given(running, segment)
         try:
             answer = running.ask(
-                self.name, lambda reasons: self._prompt(given, hour, reasons),
+                FUNCTION, lambda reasons: self._prompt(given, hour, reasons),
                 EXTRACT, lambda answer, numbers: wrong_with(
                     answer, given.messages, given.known.numbers | numbers,
                     given.people, hour),
@@ -119,12 +124,8 @@ class Extract(Function):
         return ()
 
     def _prompt(self, given: _Given, hour: int, reasons: str) -> str:
-        names = {each.entity.role: on_one_line(each.entity.profile.name)
-                 for each in given.people if each.entity.role}
         return self._template.filled(
-            # A party that has said nothing yet has no name.
-            user=names.get("user", "the user"),
-            agent=names.get("agent", "the agent"),
+            **names_of_the_parties(each.entity for each in given.people),
             day_start=f"{hour:02d}:00",
             entities="\n".join(given.known.entities),
             mentions="\n".join(given.known.mentions),
@@ -134,7 +135,7 @@ class Extract(Function):
     def _write(self, unit: Unit, running: Running, segment: Segment,
                messages: Sequence[Message], answer: Any) -> None:
         """Write the people that are new, and then the episodes."""
-        making = made_now(unit, self._clock, self.name, None)
+        making = made_now(unit, self._clock, FUNCTION, None)
         ids = {alike(each["name"]): unit.add_entity(None, _profile(each),
                                                     making)
                for each in answer["new_entities"]}
@@ -184,7 +185,7 @@ def _see_whether_to_go_on(running: Running) -> None:
             PROVIDER_UNAVAILABLE,
             f"The provider did not answer in time, {run.unanswered} times in "
             f"a row."))
-    if refused > limits.ASIDE and refused * limits.ASIDE_IN > run.messages:
+    if too_many(refused, run.messages):
         raise RunFailed(RunFailure(
             OUTPUT_REFUSED,
             f"{running.model_named()} could not read the conversation: "
@@ -203,7 +204,24 @@ def _messages(running: Running) -> Iterator[Message]:
         after = found[-1].number
 
 
-def _given(unit: Unit, segment: Segment) -> _Given:
+def _given(running: Running, segment: Segment) -> _Given:
+    """Everybody there is and all that was mentioned are each asked for in a
+    unit of its own, since in the memory of years either takes long, and a
+    tool that waits for its turn has it between the two."""
+    messages, lines, before = running.read(lambda unit: _said(unit, segment))
+    people = running.read(lambda unit: unit.people())
+    mentioned = running.read(lambda unit: unit.mentioned(segment.first))
+    return _Given(
+        messages, lines, before,
+        # A message's parts are read without the names of one another, since
+        # what is asked for is what the messages before it named.
+        known(people, mentioned, messages), tuple(people))
+
+
+def _said(unit: Unit, segment: Segment
+          ) -> tuple[tuple[Message, ...], tuple[str, ...], tuple[str, ...]]:
+    """The messages of a segment, a part as a message of that text; the lines
+    of these; and those of the messages before them."""
     messages = unit.messages(segment.first - 1, segment.last,
                              segment.last - segment.first + 1)
     lines = tuple(map(message_line, messages))
@@ -215,13 +233,7 @@ def _given(unit: Unit, segment: Segment) -> _Given:
         messages = [_of_text(whole, texts[segment.part - 1])]
         if segment.part > 1:
             read = _of_text(whole, "".join(texts[:segment.part - 1]))
-    people = unit.people()
-    return _Given(
-        tuple(messages), lines, _before(unit, segment.first, read),
-        # A message's parts are read without the names of one another, since
-        # what is asked for is what the messages before it named.
-        known(people, unit.mentioned(segment.first), messages),
-        tuple(people))
+    return tuple(messages), lines, _before(unit, segment.first, read)
 
 
 def _of_text(message: Message, text: str) -> Message:
@@ -251,7 +263,7 @@ def _before(unit: Unit, first: int, read: Message | None) -> tuple[str, ...]:
 
 
 def _step(segment: Segment, answer: Any) -> NewStep:
-    return NewStep(Extract.name, segment.first, segment.last, segment.part,
+    return NewStep(FUNCTION, segment.first, segment.last, segment.part,
                    segment.cut_by, answer)
 
 
@@ -269,10 +281,8 @@ def _episode(held: Any, run: int, ids: dict[str, int], times: dict[int, Any],
     subjects = {*held["subjects"]}
     about = {*map(alike, held["named_subjects"])}
     new = {*map(alike, held["new_entities"])}
-    begins = held["from"]
-    said = times[min(held["messages"])]
-    if begins is not None and begins == as_told(said, start_hour, begins):
-        begins = None
+    begins = unless_repeated(held["from"], times[min(held["messages"])],
+                             start_hour)
     return NewEpisode(
         run, held["kind"], held["lasting"], held["said_by"], held["text"],
         begins, held["to"], tuple(dict.fromkeys(held["messages"])),

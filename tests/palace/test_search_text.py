@@ -1,6 +1,6 @@
 """search_text: what it finds, in scripts written with spaces and without,
-the part of a text it gives, the days it looks in, the moments and the
-episodes among the messages, and its pages."""
+the part of a text it gives, the days it looks in, the moments, the episodes
+and the events among the messages, and its pages."""
 
 import base64
 import json
@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import unicodedata
+from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import islice, product, zip_longest
 from types import SimpleNamespace
@@ -25,8 +26,10 @@ from palace.ports.db import OutOfTime
 from palace.ports.words import UNSEEN, is_mark
 from support import (
     LONG_TEXT,
+    MAKING,
     SLOW_WORDS,
     begun,
+    joined,
     person,
     record,
     said,
@@ -1299,6 +1302,180 @@ def test_the_largest_match_there_can_be_is_given_whole(memory, database):
             assert len(row["text"]) == 500
 
 
+# The events, by their own text and by their episodes.
+
+def _found(memory, words, *kinds):
+    return [row["id"] for row in memory.search_text(
+        words, kinds or ("event", "episode"))["rows"]]
+
+
+def test_a_price_that_was_put_right_finds_its_event_and_is_not_given(
+        memory, database):
+    """An event is given by its own text alone, whichever of its records holds
+    the words, and says by beginning that its text does not."""
+    for day, text in ((7, "It cost me 600"), (8, "It was 850 after all")):
+        memory.record_message(**said(text, text,
+                                     time=f"2026-12-{day:02}T12:00:00Z"))
+    told(database, "The boat cost Ines \xa3600.", messages=(1,),
+         mentions=("the boat",))
+    told(database, "The boat cost Ines \xa3850, and not \xa3600.",
+         messages=(2,), mentions=("the Petrel",))
+    joined(database, "episode:1", "episode:2",
+           text="The boat cost Ines \xa3850.")
+    row = {"id": "event:1", "day": "2026-12-08", "said_by": None,
+           "text": "The boat cost Ines \xa3850.",
+           "mentions": ["the boat", "the Petrel"], "cut": False,
+           "beginning": False, "stale": False}
+    kinds = ["event", "episode"]
+    for words, beginning in (("850", False), ("boats", False), ("600", True),
+                             ("petrel", True), ("600 850", False)):
+        assert memory.search_text(words, kinds) == {
+            "rows": [{**row, "beginning": beginning}], "next": None}
+
+
+def test_a_word_finds_an_event_once_however_it_is_found(memory, database):
+    """In its text alone, in one of its episodes alone, in several, and in
+    both: it is one row, and no episode that it holds is another."""
+    record(memory, "a")
+    for text, first, second in (
+            ("The harbour.", "One", "Two"), ("One.", "The harbour", "Two"),
+            ("Two.", "The harbour", "A harbour"),
+            ("A harbour.", "The harbour", "A harbour"), ("Three.", "a", "b")):
+        joined(database, told(database, first), told(database, second),
+               text=text)
+    told(database, "A harbour.")
+    rows = memory.search_text("harbour", ["event", "episode"])["rows"]
+    assert sorted(row["id"] for row in rows) == [
+        "episode:11", "event:1", "event:2", "event:3", "event:4"]
+    assert {row["id"]: row["beginning"] for row in rows} == {
+        "event:1": False, "event:2": True, "event:3": True, "event:4": False,
+        "episode:11": False}
+
+
+def test_an_event_stands_at_the_best_of_its_places(memory, database):
+    """Among the events found by their own text, and among those found by an
+    episode; of equals the text goes first, and then the newest."""
+    record(memory, "a")
+    padding = "and a boat, a long way down the coast"
+    for text, first in (
+            ("One.", f"A harbour {padding}."), (f"A harbour {padding}.",
+                                                "Harbour, harbour."),
+            ("Harbour, harbour.", "Two"), ("A harbour.", "Two"),
+            ("Three.", "Harbour."), ("Four.", "Harbour.")):
+        joined(database, told(database, first), told(database, "Nothing."),
+               text=text)
+    # By their text 3, 4, 2, and by an episode 2, 6, 5, 1.
+    assert _found(memory, "harbour") == ["event:3", "event:2", "event:4",
+                                         "event:6", "event:5", "event:1"]
+    # It is the best of an event's episodes that counts, and not the worst.
+    joined(database, told(database, "Harbour, harbour, harbour, harbour."),
+           told(database, f"A harbour {padding}, and {padding}."),
+           text="Five.")
+    assert _found(memory, "harbour")[:3] == ["event:3", "event:7", "event:4"]
+
+
+def test_an_event_is_searched_as_it_is_now(memory, database):
+    """By both indexes: neither by the text of the version before, nor by an
+    episode that it has let go, which is loose and is found by itself."""
+    record(memory, "a")
+    joined(database, told(database, "One"), told(database, "Two"),
+           text=f"The harbour, {MET_AT_TOKYO}")
+    joined(database, told(database, f"A ferry {BRING_WATER}"),
+           event="event:1", text=f"A boat {KYOTO}\u3078")
+    for gone in ("harbour", TOKYO):
+        assert _found(memory, gone) == []
+    for there in ("boat", KYOTO, "\u4eac", "ferry", WATER):
+        assert _found(memory, there) == ["event:1"]
+    with database.writing() as unit:
+        unit.add_event(1, 3, replace(unit.event(1), episodes=(1, 2)),
+                       replace(MAKING, source=2))
+    assert _found(memory, "ferry") == _found(memory, WATER) == ["episode:3"]
+
+
+def test_the_part_given_of_a_long_event_is_round_the_words(memory, database):
+    """And the beginning where an episode alone holds them."""
+    record(memory, "a")
+    text = f"The {'left ' * 90}harbour {'right ' * 60}"[:-1]
+    joined(database, told(database, "A ferry."), told(database), text=text)
+    [row] = memory.search_text("harbour", ["event"])["rows"]
+    assert "harbour" in row["text"] and row["text"] in text
+    assert (row["cut"], row["beginning"]) == (True, False)
+    [row] = memory.search_text("ferry", ["event"])["rows"]
+    assert text.startswith(row["text"]) and 700 < len(row["text"]) <= 800
+    assert (row["cut"], row["beginning"]) == (True, True)
+
+
+def test_the_kinds_event_and_episode_have_nothing_in_common(memory,
+                                                            database):
+    record(memory, "harbour")
+    memory.keep_moment("harbour", "Why")
+    for _ in range(3):
+        told(database, "harbour")
+    joined(database, "episode:1", "episode:2", text="harbour")
+    for kind, found in (("message", ["message:1"]), ("moment", ["moment:1"]),
+                        ("event", ["event:1"]), ("episode", ["episode:3"])):
+        assert _found(memory, "harbour", kind) == found
+    assert _found(memory, "harbour", *KINDS) == ["message:1", "moment:1",
+                                                 "event:1", "episode:3"]
+
+
+@pytest.mark.parametrize("first, last, found", [
+    ("2026-12-03", "2026-12-03", True), ("2026-12-09", None, True),
+    ("2026-12-04", "2026-12-08", False), (None, "2026-10-31", False),
+    ("2026-11-05", "2026-11-05", True), ("2020-01-01", "2020-01-01", False),
+    (None, "2026-11-01", True), ("2026-12-10", None, False)])
+def test_an_event_is_looked_for_in_its_own_days(memory, database, first,
+                                                last, found):
+    """Each on which it was told, whichever episode holds the word, and those
+    of the time that its text tells of; not those that an episode does."""
+    for place, day in enumerate((3, 9)):
+        memory.record_message(**said(f"{place}", "a",
+                                     time=f"2026-12-{day:02}T12:00:00Z"))
+        told(database, "harbour" if day == 3 else "a",
+             messages=(place + 1,), told_from="2020")
+    joined(database, "episode:1", "episode:2", text="A ferry.",
+           told_from="2026-11")
+    for words in ("harbour", "ferry"):
+        page = memory.search_text(words, ["event"], first, last)
+        assert [row["id"] for row in page["rows"]] == ["event:1"] * found
+
+
+def test_the_events_are_given_once_over_the_pages(memory, database):
+    """In turn with the other kinds, whichever way each is found, and none
+    that was made after the first page."""
+    ranked = _of_three(memory, database, 40, 5, 36)
+    for number in range(1, 73, 2):
+        in_an_episode = number % 3
+        joined(database, *(told(database, "harbour" if in_an_episode else "a")
+                           for _ in range(2)),
+               text="a" if in_an_episode == 1 else "harbour")
+    first = memory.search_text("harbour")
+    joined(database, *(told(database, "harbour") for _ in range(2)),
+           text="harbour")
+    pages = [first]
+    while cursor := pages[-1]["next"]:
+        pages.append(memory.search_text("harbour", cursor=cursor))
+    given = [row["id"] for page in pages for row in page["rows"]]
+    assert len(given) == len(set(given)) == 40 + 5 + 36 + 36
+    kinds = [id.split(":")[0] for id in given]
+    assert kinds[:8] == ["message", "moment", "event", "episode"] * 2
+    for kind, each in zip(("message", "moment", "episode"), ranked,
+                          strict=True):
+        assert [id for id in given if id.startswith(kind)] == each
+
+
+def test_the_largest_match_of_an_event_is_given_whole(memory, database):
+    """With thirty of its names, each of two hundred characters."""
+    record(memory, "a")
+    joined(database, *(told(database, '"' * 500, mentions=[
+        f"{part}{place}" + '"' * 198 for place in range(9)])
+        for part in range(4)), text="harbour " + "\\" * 992)
+    [row] = memory.search_text("harbour")["rows"]
+    assert len(row["mentions"]) == 30
+    assert row["mentions"][-1].startswith("38")
+    assert (len(row["text"]), row["cut"]) == (800, True)
+
+
 # The moments among the messages.
 
 def test_a_moment_is_a_row_with_the_day_it_was_kept(database):
@@ -1403,7 +1580,7 @@ def test_what_is_kept_between_two_pages_is_not_given(memory):
 
 
 def test_the_longest_cursor_of_each_search_has_its_room():
-    assert longest(["message"]) == 84 and longest(KINDS) == 220
+    assert longest(["message"]) == 84 and longest(KINDS) == 288
 
 
 def _pages(memory, words, **asked):
@@ -1505,7 +1682,9 @@ def test_a_forged_cursor_is_an_invalid_argument(memory, held):
     [["message", 1, 0]], [["moment", 1, 0]],
     [["message", 1, 0], ["moment", 1, 0]],
     [["message", 1, 0], ["moment", 1, 0], ["event", 1, 0]],
-    [["message", 1, 0], ["moment", 1, 0], ["episode", 1, -1]]])
+    [["message", 1, 0], ["moment", 1, 0], ["episode", 1, 0]],
+    [["message", 1, 0], ["moment", 1, 0], ["event", 1, 0],
+     ["episode", 1, -1]]])
 def test_a_forged_cursor_of_every_kind_holds_each_of_them(memory, held):
     record(memory, "harbour")
     with pytest.raises(Failure) as failure:

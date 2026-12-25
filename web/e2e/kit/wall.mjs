@@ -351,9 +351,9 @@ export default async function wall(kit) {
   check('with less motion asked for, nothing glides', moving.every((count) => count === 0), moving.join())
 
   // The work of one frame at forty, with nothing else on the page, as the App
-  // would have it: the kit's page holds every part there is.
+  // would have it.
   const alone = (isAlone) => page.$eval(root(40), (element, isAlone) => {
-    for (const other of [...document.querySelectorAll('[id^=kit-page-]'), ...element.parentElement.children]) if (!other.contains(element)) other.hidden = isAlone
+    for (const other of element.parentElement.children) if (other !== element) other.hidden = isAlone
   }, isAlone)
   await alone(true)
   const bare = await show(40, 200)

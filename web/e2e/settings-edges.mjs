@@ -29,7 +29,7 @@
 // Pictures go to E2E_SHOTS, or e2e/shots. Chrome opens no window.
 
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -40,11 +40,11 @@ import { faceLook } from './messages-look.mjs'
 import { switchLook } from './kit/controls.mjs'
 import { barLook } from './kit/display.mjs'
 import { settingsLook } from './settings-look.mjs'
+import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
-const SHOTS = path.resolve(process.env.E2E_SHOTS ?? path.join(HERE, 'shots'))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
@@ -52,7 +52,6 @@ const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, h
 const LAPTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
 
 const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-settings-edges-'))
-await mkdir(SHOTS, { recursive: true })
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,

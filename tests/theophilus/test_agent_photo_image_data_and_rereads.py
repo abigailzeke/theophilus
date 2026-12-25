@@ -14,6 +14,7 @@ import json
 import os
 import random
 import struct
+import sys
 import threading
 import time
 import zlib
@@ -500,8 +501,11 @@ def test_setting_and_removing_over_a_folder_answer_as_they_do_and_say_why(
     assert (status, json.loads(body)["error"]) == (500, "failed")
     outcomes = [(entry.name, entry.outcome) for entry in fake_log.entries
                 if entry.component == "agent_photo"]
+    # What a system says of a folder that is removed as a file is.
+    refused = "IsADirectoryError" if sys.platform == "linux" else \
+        "PermissionError"
     assert outcomes == [("agent_photo.save", "IsADirectoryError"),
-                        ("agent_photo.remove", "PermissionError")]
+                        ("agent_photo.remove", refused)]
     assert os.listdir(world.folder) == [FILE_NAME]
 
 

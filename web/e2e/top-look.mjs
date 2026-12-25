@@ -9,6 +9,7 @@
 
 import { glassLook } from './kit/glass.mjs'
 import { inksBack, inksOff, leastRound, leastUnder, overColour, rowsOf, sharpest } from './pixels.mjs'
+import { askedOfGlass } from './unasked.mjs'
 
 // Two frames, so that what follows a move of the focus by a frame has run.
 export const frames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -201,7 +202,8 @@ export async function topLook(page, scroller) {
   const furthest = furthestFromEven(alpha)
   if (!(furthest.off <= 0.02)) problems.push(`the ground is ${at(furthest.value)} in row ${furthest.row} of ${alpha.length}, where an even fade is ${at(furthest.even)}`)
   const shadow = await shadowAtFoot(page, scroller)
-  if (!(shadow.above >= 1 && shadow.below * 2 >= shadow.above)) problems.push(`the shadow of a glass is ${at(shadow.above)} of 255 just above the top's foot and ${at(shadow.below)} just below it, where it is not cut`)
+  const uncut = await askedOfGlass(page, 'the shadow at an edge', (_what, ok, detail) => ok || problems.push(detail))
+  uncut("the top's foot cuts no shadow of a glass", shadow.above >= 1 && shadow.below * 2 >= shadow.above, `the shadow of a glass is ${at(shadow.above)} of 255 just above the top's foot and ${at(shadow.below)} just below it, where it is not cut`)
   for (const over of ['black', 'white']) {
     const inks = await heldOver(page, scroller, over)
     if (!inks.length) problems.push('the top has no words')

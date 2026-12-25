@@ -23,11 +23,12 @@
 // profile of its own in a temporary folder; it opens no window.
 
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 import { FREE, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { HOSTILE, ODD_ID, logEntries, serverTime } from './log-entries.mjs'
@@ -40,7 +41,6 @@ import { fromNoon } from './noon.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
-const SHOTS = path.resolve(process.env.E2E_SHOTS ?? path.join(HERE, 'shots'))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
@@ -56,7 +56,6 @@ const VARIANTS = [
 ]
 
 const browserProfile = await mkdtemp(path.join(tmpdir(), 'theophilus-log-e2e-'))
-await mkdir(SHOTS, { recursive: true })
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,

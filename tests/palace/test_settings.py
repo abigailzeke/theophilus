@@ -2,6 +2,7 @@
 what a value that cannot be used leaves standing; a file that changes while
 the service runs; and the one writer of the file."""
 
+import errno
 import fcntl
 import inspect
 import json
@@ -593,8 +594,9 @@ def test_a_change_by_hand_at_the_same_time_is_not_lost(
 
 
 @pytest.mark.parametrize("number, reason", [
-    (28, "disk_full"), (69, "disk_full"), (13, "no_access"),
-    (30, "no_access"), (5, "failed")])
+    (errno.ENOSPC, "disk_full"), (errno.EDQUOT, "disk_full"),
+    (errno.EACCES, "no_access"), (errno.EROFS, "no_access"),
+    (errno.EIO, "failed")])
 def test_a_file_that_cannot_be_written_says_why_and_is_as_it_was(
         written, monkeypatch, number, reason):
     reader = written('{"port":9000}')

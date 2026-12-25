@@ -12,15 +12,18 @@ from typing import Any, NamedTuple
 
 from palace.core import limits
 from palace.core.cursors import Places
-from palace.core.ids import EPISODE, MESSAGE, MOMENT
+from palace.core.events import event_row
+from palace.core.ids import EPISODE, EVENT, MESSAGE, MOMENT
 from palace.core.times import Days, day_of
-from palace.ports.db import Episode, Message, Moment, Unit
+from palace.ports.db import Episode, Event, Message, Moment, Unit
 
 
 @dataclass(frozen=True)
 class Match:
     """A record that a search found, its text whole. said_by is None for a
-    kind that nobody says, and mentions for one that has none."""
+    kind that nobody says, and mentions for one that has none. by_another is
+    whether the text of another record finds it too, so that its own may hold
+    none of the words."""
 
     kind: str
     number: int
@@ -28,6 +31,7 @@ class Match:
     said_by: str | None
     text: str
     mentions: tuple[str, ...] | None = None
+    by_another: bool = False
 
 
 def _message(found: Message, start_hour: int) -> Match:
@@ -44,6 +48,13 @@ def _episode(found: Episode, start_hour: int) -> Match:
     """Its day is stored with it."""
     return Match(EPISODE, found.number, found.day, found.said_by, found.text,
                  tuple(found.mentions))
+
+
+def _event(found: Event, start_hour: int) -> Match:
+    """It is of the day of its last episode. Its episodes find it, and are not
+    given: one may say what was put right since."""
+    return Match(EVENT, found.number, found.days[-1], None, found.text,
+                 tuple(event_row(found)["mentions"]), by_another=True)
 
 
 def _by_the_clock(days: Days) -> dict[str, Any]:
@@ -71,6 +82,8 @@ _KINDS = {
                    _message),
     MOMENT: _Kind(lambda unit: unit.newest_moment(),
                   lambda unit: unit.search_moments, _by_the_clock, _moment),
+    EVENT: _Kind(lambda unit: unit.newest_event(),
+                 lambda unit: unit.search_events, _by_the_day, _event),
     EPISODE: _Kind(lambda unit: unit.newest_episode(),
                    lambda unit: unit.search_episodes, _by_the_day, _episode)}
 

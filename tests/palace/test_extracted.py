@@ -226,8 +226,9 @@ def test_a_refused_answer_is_asked_for_again_with_the_reasons(runs):
     run = runs(Model(BAD, RefusedByModel("No."), each_told)).start()
     run.say("One", "Two")
     state = run.run()
+    # The segment, and the batch of its episodes.
     assert (state["state"], state["done"], state["set_aside"]) == (
-        "completed", 1, 0)
+        "completed", 2, 0)
     first, second, third = run.model.asked
     assert first.reasons == []
     assert second.reasons == [
@@ -237,8 +238,9 @@ def test_a_refused_answer_is_asked_for_again_with_the_reasons(runs):
     assert third.reasons[1:] == ["- There was no answer in the form that was "
                                  "asked for."]
     assert first.numbers == second.numbers == third.numbers == [1, 2]
-    assert [facts["attempt"] for kind, facts in run.log.lines
-            if kind == "model_called"] == [1, 2, 3]
+    assert [(facts["function"], facts["attempt"])
+            for kind, facts in run.log.lines if kind == "model_called"] == [
+        ("extract", 1), ("extract", 2), ("extract", 3), ("decide", 1)]
     assert run.read() == [1, 2]
 
 
@@ -278,7 +280,7 @@ def test_a_segment_refused_three_times_is_halved_down_to_one_message(runs):
     assert [bool(each.reasons) for each in run.model.asked] == [
         False, True, True, False, False, False, False]
     assert (state["state"], state["set_aside"], state["done"],
-            state["total"]) == ("completed", 1, 3, 3)
+            state["total"]) == ("completed", 1, 4, 4)
     assert run.read() == [1, 2, 4, 5]
     assert ("messages_set_aside", {"count": 1}) in run.log.lines
 
@@ -329,10 +331,11 @@ def test_a_segment_that_took_too_long_is_halved_and_not_asked_for_again(
         [1, 2, 3, 4, 5], [1, 2, 3, 4, 5], [1, 2], [3, 4, 5], [3], [4, 5]]
     assert run.waits.asked == []
     assert (state["state"], state["done"], state["total"],
-            state["set_aside"]) == ("completed", 3, 3, 0)
+            state["set_aside"]) == ("completed", 4, 4, 0)
     assert run.read() == [1, 2, 3, 4, 5]
     # The call was sent, and the log says so.
-    assert sum(kind == "model_called" for kind, _ in run.log.lines) == 6
+    assert [facts["function"] for kind, facts in run.log.lines
+            if kind == "model_called"] == ["extract"] * 6 + ["decide"]
 
 
 CUT_OFF = AnswerCutOff("The model's answer was cut off for its length.")
@@ -624,7 +627,8 @@ def test_an_answer_is_stored_as_it_is_with_its_people(runs, database):
         "SELECT made_by, made_offset FROM entity_profile_versions "
         "WHERE entity = 2").fetchall()
     assert rows == [("extract", 480)]
-    [[step]] = database._connection.execute("SELECT answer FROM steps")
+    [[step]] = database._connection.execute(
+        "SELECT answer FROM steps WHERE function = 'extract'")
     assert json.loads(step) == answer
     assert database._connection.execute(
         "SELECT DISTINCT other_phrasings FROM episodes").fetchall() == [
@@ -820,13 +824,14 @@ def test_a_part_that_was_set_aside_is_read_later_by_the_cut_it_had(
     run.say(text)
     state = run.run()
     assert (state["state"], state["set_aside"], state["done"],
-            state["total"]) == ("completed", 1, 5, 5)
+            state["total"]) == ("completed", 1, 6, 6)
     assert aside(database) == [(1, 2, 1880, 1, None), (1, 3, 1880, 1, None)]
     second = run.model.asked[1].part("messages")
     run.stop()
     later = runs(segment=2350).start()
     state = later.run()
-    assert (state["messages"], state["done"]) == (0, 2)
+    # The two parts, and the batch of what they gave.
+    assert (state["messages"], state["done"]) == (0, 3)
     assert [re_part(each) for each in later.model.asked] == [2, 3]
     assert later.model.asked[0].part("messages") == second
     assert "part 2 of 5 of a message" in second[0]
@@ -849,7 +854,7 @@ def test_a_run_goes_on_in_a_message_by_the_cut_it_began_with(runs):
     first.model.begun(), first.model.begun()
     first.stop()
     second = runs(segment=1500).start()
-    assert second.ended(given)["done"] == 5
+    assert second.ended(given)["done"] == 6
     parts = [*first.model.asked[:1], *second.model.asked]
     texts = ["\n".join(each.part("messages")).split(": ", 1)[1]
              if ", part " in each.part("messages")[0] else

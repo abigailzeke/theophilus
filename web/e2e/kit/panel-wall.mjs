@@ -77,13 +77,9 @@ export default async function panelWall(kit) {
     await page.$eval(kit.section, asOlder, false)
     return { problems, older }
   }
-  // The page's text at a size, or at its own, by "". Meanwhile the kit's other
-  // pages, some of which such text makes wider than a phone, are not there.
+  // The page's text at a size, or at its own, by "".
   const inText = async (size) => {
-    await page.$eval(kit.section, (section, size) => {
-      for (const other of document.querySelectorAll('[id^=kit-page-]')) other.hidden = size !== '' && other !== section
-      document.documentElement.style.fontSize = size
-    }, size)
+    await page.evaluate((size) => (document.documentElement.style.fontSize = size), size)
     await settle()
   }
   for (const width of WIDTHS[byTouch ? 'phone' : 'laptop']) {

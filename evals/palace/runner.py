@@ -1,8 +1,10 @@
-"""A case, run: its messages are recorded in a memory of its own, in a folder
-that goes with it, and each of its days is a run of the service's own
-consolidation. What a day before them left is written by the same way, out of
-an answer that the case gives. The checks are then made on what the memory
-holds."""
+"""A case of extract, run: its messages are recorded in a memory of its own,
+in a folder that goes with it, and each of its days is a run of the service's
+own consolidation. What a day before them left is written by the same way, out
+of an answer that the case gives. The checks are then made on what the memory
+holds.
+
+The set is of extract alone, and here is where a run is made for it."""
 
 import tempfile
 import time
@@ -10,7 +12,8 @@ from collections import namedtuple
 from pathlib import Path
 
 from palace.core.choices import Choices
-from palace.core.consolidation import Consolidation
+from palace.core.consolidation import Consolidation, in_utc
+from palace.core.extract import Extract
 from palace.core.memory import Memory
 from palace.outbound.sqlite import SqliteDatabase
 from palace.settings import SettingsReader
@@ -27,8 +30,8 @@ Episode = namedtuple("Episode", "text kind lasting said_by begins ends names "
 Held = namedtuple("Held", "days people")
 
 # What came of a case: whether each check passed, by its name, or why the run
-# did not complete.
-Outcome = namedtuple("Outcome", "passed failure")
+# did not complete; and why an answer that passed none was refused.
+Outcome = namedtuple("Outcome", "passed failure refused", defaults=((),))
 
 
 class _Silent:
@@ -83,8 +86,8 @@ def _consolidated(database, folder, provider, sent, through):
                       Memory(database, lambda: 4))
     faults = []
     consolidation = Consolidation(
-        database, choices, settings.read().segment_tokens, _Silent(),
-        "evaluation", faults.append)
+        database, choices, [Extract(settings.read().segment_tokens, in_utc)],
+        _Silent(), "evaluation", faults.append)
     consolidation.start()
     try:
         task = consolidation.request_consolidation(
