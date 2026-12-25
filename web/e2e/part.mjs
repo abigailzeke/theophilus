@@ -12,23 +12,24 @@
 
 import { readFileSync } from 'node:fs'
 
-// The minutes of the drives that take more than one, or much less. A drive
-// that is not here counts as one: a wrong number costs time, and no drive.
+// The minutes, on a GitHub runner, of the drives that take more than one. Any
+// other counts as one: a wrong number costs time, and no drive.
 const MINUTES = {
-  kit: 8.3,
-  'under-the-top': 6.5,
-  files: 3.9,
-  'files-view': 3.9,
-  agent: 3.5,
-  reader: 3.5,
+  kit: 17,
+  'under-the-top': 10,
+  files: 4.5,
+  'files-view': 4.1,
+  agent: 3.8,
+  reader: 3.6,
+  'log-edges': 3.3,
   log: 2.1,
-  timing: 1.8,
+  timing: 2,
+  'loggia-edges': 2,
+  'jump-to-latest': 1.8,
   modal: 1.7,
-  'jump-to-latest': 1.7,
-  'log-edges': 1.6,
-  run: 1.5,
-  'request-over': 1.4,
-  top: 1.4,
+  run: 1.6,
+  top: 1.5,
+  'request-over': 1.3,
 }
 
 const DRIVE = /^node e2e\/([\w-]+)\.mjs$/

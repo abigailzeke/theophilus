@@ -7,6 +7,8 @@
 // is read there from a glass's pixels is not what a person sees.
 export const GPU = 'Chrome draws a glass by the GPU, which every machine that runs macOS has, and GitHub\'s Linux runners have none'
 
+export const FACE = 'the widths are those of San Francisco, the typeface of macOS'
+
 export const PACE = 'the limit is one for the processor of a machine that runs macOS, and that of a GitHub runner is slower'
 
 // `record`, which takes a check's name first, and on Linux what skips the
