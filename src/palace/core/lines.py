@@ -10,7 +10,7 @@ A message alone may go on over several lines, as it was written. One that is
 cut keeps its first line, since the first line of a letter says whose it is,
 and its end, since that is what a short answer answers."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable
 from datetime import date, datetime
 
 from palace.core import limits
@@ -123,20 +123,28 @@ def new_episode_line(episode: Episode) -> str:
 
 
 def day_line(episode: Episode, event: int | None, dated: bool) -> str:
-    """An episode among those of its day, with the number of the event that
-    holds it, where one does. dated is whether its date is given too."""
+    """An episode among those of its day: that it lasts, where it does, and
+    the number of the event that holds it, where one does. dated is whether
+    its date is given too."""
     time = episode.time.replace(tzinfo=None)
     said = time.isoformat(sep=" ", timespec="minutes") if dated else \
         f"{time:%H:%M}"
+    lasts = ", lasting" if episode.lasting else ""
     held = "" if event is None else f", event {event}"
-    return f"[{episode.number}] {said}{held}: {on_one_line(episode.text)}"
+    return (f"[{episode.number}] {said}{lasts}{held}: "
+            f"{on_one_line(episode.text)}")
 
 
-def event_line(number: int, days: Sequence[date], told_from: str | None,
-               told_to: str | None, text: str) -> str:
-    """An event, by the days on which it was said, in their order."""
-    said = ", ".join(day.isoformat() for day in days)
-    return (f"[{number}] said {said}{_tells_of(told_from, told_to)}: "
+def event_line(number: int, lasting: bool, days: Collection[date],
+               told_from: str | None, told_to: str | None,
+               text: str) -> str:
+    """An event: that it lasts, where it does, and of the days on which it was
+    said, each once, how many there are, the first and the last, since what is
+    told again for years has too many to be given."""
+    lasts = "lasting, " if lasting else ""
+    said = f"on {min(days)}" if len(days) == 1 else \
+        f"on {len(days):,} days from {min(days)} to {max(days)}"
+    return (f"[{number}] {lasts}said {said}{_tells_of(told_from, told_to)}: "
             f"{on_one_line(text)}")
 
 
