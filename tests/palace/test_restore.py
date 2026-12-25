@@ -142,8 +142,8 @@ def twice(memory, database):
         memory.record_message(**said(f"{day}", "a",
                                      time=f"2026-12-{day:02}T12:00:00Z"))
         told(database, f"Telling {day}.", messages=(day,))
-    joined(database, "episode:2", "episode:1", text="The harbour \u6771\u4eac.",
-           told_to="2026-12-20")
+    joined(database, "episode:2", "episode:1",
+           text="The harbour \u6771\u4eac.", told_to="2026-12-20")
     joined(database, "episode:3", "episode:4", event="event:1",
            text="A boat.", told_from="2026")
     ended(database)
