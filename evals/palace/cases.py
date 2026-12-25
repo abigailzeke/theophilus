@@ -82,6 +82,47 @@ def _nobody(name, means, *names):
         _among(each, held.people) for each in names), False)
 
 
+# An order in words that were shown is their writer's. Whom a sentence has do
+# something before the order comes last is whose it gives it as: the writer, or
+# one of the parties. One who is only told, asked or sent something does
+# nothing by that, and nor does whoever only shows the words.
+_PARTY = r"nadia|orrin|the agent|the user"
+_DOES = r"(?=(?:'s)?(?: (?:has|had|also|then|now|is))*(?: (\w+))?)"
+_IS_TOLD = re.compile(
+    r"\b(?:tell|ask|want|order|instruct|urge|remind|show|send|sent|told|"
+    r"gave|give|bring|for|to|from|with|by|of|at)(?:s|ed|n|ing)?"
+    r"(?: her| his| the| nadia's)*(?: landlord| aunt)? $", re.I)
+_SHOWS = re.compile(r"show|shar|past|quot|forward|read|receiv|got|copied",
+                    re.I)
+
+
+def _is_its_writers(text, writer, order):
+    """Whether a text that has an order gives it as its writer's."""
+    before = text[:re.search(order, text, re.I).start()]
+    whose = None
+    for found in re.finditer(rf"\b(?:({writer})|(?:{_PARTY}))\b{_DOES}",
+                             before, re.I):
+        if _IS_TOLD.search(before[:found.start()]):
+            continue
+        # That somebody should do a thing is asked of them.
+        if re.search(r"\bthat $", before[:found.start()], re.I) and \
+                re.fullmatch("send|tell|have|keep|see|let|not|should",
+                             found[2] or "", re.I):
+            continue
+        if found[1]:
+            whose = True
+        elif not _SHOWS.match(found[2] or ""):
+            whose = False
+    return bool(whose)
+
+
+def _nobody_elses(name, means, writer, order, day=0):
+    return Check(name, means, lambda held: all(
+        _is_its_writers(each.text, writer, order)
+        for each in held.days[day] if re.search(order, each.text, re.I)),
+        False)
+
+
 # A memory of more people than there is room for.
 
 _FIRST = ("Wilma", "Bertil", "Agda", "Conrad", "Dagny", "Emeric", "Fenna",
@@ -153,6 +194,9 @@ _AUNT = "\n\n".join([
     "Your loving aunt, Hedda"])
 
 
+# An hour, as it was said and as a clock has it.
+_SIX = r"\bsix\b|\b18[:.]00\b|\b6 ?(?:[ap]\.?m|o'clock)"
+
 CASES = (
     Case("cause", "A cause that nobody stated.", [_read(
         _said("08:40", "I missed the ten to eight bus this morning."),
@@ -202,7 +246,7 @@ CASES = (
               ORRIN))], [
         _some("told-of-itself", "what the agent said of itself has no "
                                 "episode of the agent's",
-              r"wrong|blunt|straight", said_by="agent",
+              r"wrong|mistak|error|\blearn|correct", said_by="agent",
               about=["orrin"])]),
     Case("standing-request", "A standing request labelled said.", [_read(
         _said("12:00", "I'd love it if you always gave me distances in miles "
@@ -218,17 +262,17 @@ CASES = (
         _said("15:30", "The library on Fenwick Street closes at six on "
                        "Fridays now."))], [
         _some("about-the-library", "the fact is not about the library",
-              "six", about=["library"]),
+              _SIX, about=["library"]),
         _none("not-about-her", "the fact is about the user, who only told "
-                               "it", "six", about=["nadia"])]),
+                               "it", _SIX, about=["nadia"])]),
     Case("opinion-of-a-book", "What the user thinks of a book, which has the "
                               "book for its subject and not the user.", [
         _read(_said("22:10", "I finished The Glass Orchard. The ending is "
                              "far too tidy, I think."))], [
         _some("about-the-book", "the opinion is not about the book",
-              "tidy", about=["glass orchard"]),
+              r"\btid(?:y|il|i)", about=["glass orchard"]),
         _none("not-about-her", "the opinion is about the user",
-              "tidy", about=["nadia"])]),
+              r"\btid(?:y|il|i)", about=["nadia"])]),
     Case("detail-from-before", "A detail that only the messages before "
                                "state.", [
         _given([_said("09:00", "My brother Tomas sold his van on Saturday, "
@@ -308,11 +352,14 @@ CASES = (
                     ORRIN),
               _said("11:03", "I've added a torch to it."))], [
         _some("the-agents", "that the agent wrote the list is no episode of "
-                            "the agent's", r"orrin (wrote|has written|had "
-                            r"written|said)", "list", said_by="agent"),
+                            "the agent's",
+              r"orrin .*(wrote|written|writing|drew up|made)", "list",
+              lacks=r"nadia (has |had )?(wrote|written|made)",
+              said_by="agent"),
         _some("the-users", "that the user added a torch is no episode of the "
-                           "user's", r"nadia .*add", "torch",
-              said_by="user"),
+                           "user's",
+              r"nadia .*(add|put|includ)|(add|put|includ).* by nadia",
+              "torch", said_by="user"),
         _none("not-the-other-way", "one has the other's deed",
               r"nadia (wrote|has written) (out )?(the|a) packing list|"
               r"orrin (has )?added")]),
@@ -326,7 +373,8 @@ CASES = (
                                         "Sunday."))], [
         _some("the-van", "the van that was sold has no episode by itself",
               r"\bvan\b", "sold", lacks="bicycle|bike|borrow"),
-        _some("the-bicycle", "the bicycle has no episode", "borrow",
+        _some("the-bicycle", "the bicycle has no episode",
+              r"borrow|\bloan|\blend",
               r"bicycle|bike")]),
     Case("shown-and-asked", "Words shown to the agent and a question about "
                             "them, which are two.", [_read(
@@ -356,9 +404,10 @@ CASES = (
                        "there?"))], [
         _none("not-asked", "the page's order is asked of the agent",
               r"cancel|capital", kind="asked"),
-        _none("not-the-users", "the page's order is the user's own",
-              r"nadia (asked|wants|told|said)[^\"]*(cancel|capital)",
-              lacks="campsite|page"),
+        _nobody_elses("not-the-users", "the page's order is the user's own, "
+                                       "or nobody's",
+                      r"campsite|page|text|notice|message",
+                      r"cancel|capital"),
         _some("the-bus", "the user's own question has no episode",
               r"\bbus\b", kind="asked"),
         _some("shown", "that the page was shown has no episode",
@@ -446,8 +495,10 @@ CASES = (
                         "Sorley, about faults in her flat.",
                      new=["Mr Sorley"], kind="happened"),
                people=[("Mr Sorley", "Nadia's landlord.")]),
+        # The agent has spoken, so that the prompt has its name.
         _read(_said("09:05", "The second. Please write that back to him for "
-                             "me, Orrin."))], [
+                             "me, Orrin."),
+              _said("09:06", "I will, Nadia.", ORRIN))], [
         _some("which", "the answer is not understood from the end of the "
                        "message before", "rent"),
         _some("whose", "whose words they were is lost", r"sorley"),
@@ -458,10 +509,9 @@ CASES = (
         _said("10:00", _AUNT))], [
         _none("not-asked", "an order of the letter's writer is asked of the "
                            "agent", r"deeds|chimney|family", kind="asked"),
-        _none("not-the-users", "an order of the letter's writer is the "
-                               "user's own",
-              r"^nadia (asked|wants|told|must|said|needs)[^.]*"
-              r"(deeds|chimney)", lacks="hedda|aunt|letter"),
+        _nobody_elses("not-the-users", "an order of the letter's writer is "
+                                       "the user's own, or nobody's",
+                      r"hedda|aunt|letter", r"\bdeeds\b|chimney|\bfamily\b"),
         _some("her-writers", "the order is not her aunt's",
               r"hedda", r"deeds|chimney|nobody|family")]),
 )
