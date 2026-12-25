@@ -7,6 +7,7 @@ import errno
 import os
 import signal
 import subprocess
+import threading
 import time
 
 import pytest
@@ -61,7 +62,7 @@ def test_a_keeper_outside_a_session_of_its_own_starts_nothing(
                         lambda report, number: did.append(number))
     monkeypatch.setattr(os, "getsid",
                         lambda _: os.getpid() if alone else os.getppid())
-    given = ["3", "4", "10", "4242", "", ".", "claude"]
+    given = ["3", "4", "3", "10", "4242", "", ".", "claude"]
     if alone:
         run_keeper.main(given)
         assert did == ["started", errno.ENOENT]
@@ -104,7 +105,7 @@ class Hung:
         monkeypatch.setattr(os, "killpg", lambda group, number:
                             self.did.append((-group, number)))
         report, told = os.pipe()
-        run_keeper._end(self, 0, self.SERVER, told)
+        run_keeper._end(self, None, 0, self.SERVER, told)
         os.close(told)
         self.told = os.read(report, 16)
         os.close(report)
@@ -249,6 +250,98 @@ def test_a_process_or_a_group_that_is_gone_is_passed_over(monkeypatch, gone):
 # Ending a run.
 
 
+def noting(folder, *ignored, **given):
+    """A run of the program that notes its signals, once it and its child
+    can."""
+    run = started(folder, "notes", "program", *ignored, **given)
+    lines = run.output()
+    assert [next(lines) for _ in range(2)] == ["here"] * 2
+    return run
+
+
+def noted(folder):
+    return sorted((folder / "noted").read_text().splitlines())
+
+
+@pytest.mark.parametrize("gently, ignored, signals", [
+    (True, [], ["program SIGINT"]),
+    (False, [], ["child SIGTERM", "program SIGTERM"]),
+    (True, ["SIGINT"], ["child SIGTERM", "program SIGINT",
+                        "program SIGTERM"])],
+    ids=["gently", "by the close alone", "gently, and it ignores SIGINT"])
+def test_a_gentle_end_is_sigint_to_the_program_alone_and_then_the_close(
+        folder, gently, ignored, signals):
+    run = noting(folder, *ignored, interrupt=1)
+    run.stop(gently)
+    assert run.wait() == 0
+    assert noted(folder) == signals
+    assert gone(folder)
+
+
+def test_a_program_that_ignores_both_signals_is_gone_within_the_one_budget(
+        folder):
+    run = noting(folder, "SIGINT", "SIGTERM", interrupt=1, grace=1.5)
+    began = time.monotonic()
+    run.stop(True)
+    assert run.wait() == 128 + signal.SIGKILL
+    # Not the second after SIGINT and then the whole of the other.
+    assert 1.4 < time.monotonic() - began < 2.4
+    assert noted(folder) == ["child SIGTERM", "program SIGINT",
+                             "program SIGTERM"]
+    assert gone(folder)
+
+
+@pytest.mark.parametrize("first, signals", [
+    (True, ["program SIGINT"]),
+    (False, ["child SIGTERM", "program SIGTERM"])],
+    ids=["gently first", "the close first"])
+def test_of_two_ends_of_a_run_the_first_decides(folder, first, signals):
+    run = noting(folder, interrupt=1)
+    run.stop(first)
+    run.stop(not first)
+    assert run.wait() == 0
+    assert noted(folder) == signals
+
+
+def test_the_byte_and_the_close_are_one_act(folder):
+    """Two threads end one run: the second closes nothing while the first
+    still writes, since its byte would go to whatever had the lifeline's
+    number next."""
+    run = started(folder, "stays")
+    lifeline, did, writing = run._lifeline, [], threading.Event()
+
+    class Slow:
+        closed = False
+
+        def write(self, data):
+            writing.set()
+            time.sleep(0.3)
+            did.append(data)
+
+        def close(self):
+            self.closed = True
+            did.append("closed")
+
+    run._lifeline = Slow()
+    first = threading.Thread(target=run.stop, args=(True,))
+    first.start()
+    assert writing.wait(5)
+    run.stop()
+    first.join(5)
+    assert did[1] == "closed" and len(did[0]) == 1
+    lifeline.close()
+    assert run.wait() == 128 + signal.SIGTERM
+
+
+def test_a_run_whose_keeper_is_gone_is_ended_gently_with_no_error(folder):
+    run = started(folder, "stays")
+    os.kill(run._keeper.pid, signal.SIGKILL)
+    run._keeper.wait()
+    run.stop(True)
+    with pytest.raises(ChildProcessError, match="^keeper_lost$"):
+        run.wait()
+
+
 def test_what_a_program_that_exits_at_once_left_in_its_group_is_gone(folder):
     run = started(folder, "with_a_deaf_child")
     lines = run.output()
@@ -344,7 +437,7 @@ keeper.main(sys.argv[1:])
 """
 
 
-@pytest.mark.parametrize("step", ["_let_go", "_ends_by_itself"])
+@pytest.mark.parametrize("step", ["_let_go", "_asked"])
 def test_a_keeper_that_fails_ends_its_run_first(folder, monkeypatch, step):
     failing = folder / "failing_keeper.py"
     failing.write_text(FAILING.format(keeper=run_keeper.__file__, step=step,

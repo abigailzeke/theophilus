@@ -1333,8 +1333,8 @@ class _KeptRun:
     def errors(self) -> str:
         return self._run.errors()
 
-    def stop(self) -> None:
-        self._run.stop()
+    def stop(self, gently: bool = False) -> None:
+        self._run.stop(gently)
 
 
 def _make_private(directory: Path) -> None:

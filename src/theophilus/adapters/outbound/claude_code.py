@@ -504,9 +504,11 @@ class Run(Protocol):
         output."""
         ...
 
-    def stop(self) -> None:
+    def stop(self, gently: bool = False) -> None:
         """Have the run ended, if it has not ended, and return at once: wait
-        says when it has. A second time does nothing."""
+        says when it has. gently has the program sent SIGINT first, alone,
+        so that Claude Code keeps what it was writing; without it, the run
+        is sent SIGTERM. A second time does nothing, whichever it asks."""
         ...
 
 

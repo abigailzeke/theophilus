@@ -25,8 +25,9 @@ def say(line):
     print(line, flush=True)
 
 
-def child(role, **given):
-    subprocess.Popen([sys.executable, __file__, str(FOLDER), role], **given)
+def child(role, *arguments, **given):
+    subprocess.Popen([sys.executable, __file__, str(FOLDER), role,
+                      *arguments], **given)
 
 
 def stays():
@@ -44,6 +45,30 @@ def with_a_deaf_child():
     """Ends at SIGTERM, which its child, in its own group, ignores."""
     child("deaf")
     time.sleep(60)
+
+
+def notes():
+    """Notes each SIGINT and SIGTERM it gets in FOLDER/noted, by its name,
+    its first argument, and ends 0.3 seconds after the first that its other
+    arguments do not name. The one named program has a child in its group
+    that notes the same of itself and ends at neither."""
+    name, *ignored = sys.argv[3:]
+
+    def note(number, _):
+        number = signal.Signals(number).name
+        with open(FOLDER / "noted", "a") as noted:
+            noted.write(f"{name} {number}\n")
+        if number not in ignored:
+            time.sleep(0.3)
+            os._exit(0)
+
+    for number in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(number, note)
+    if name == "program":
+        child("notes", "child", "SIGINT", "SIGTERM")
+    say("here")
+    while True:
+        time.sleep(60)
 
 
 def deaf_with_a_tree():

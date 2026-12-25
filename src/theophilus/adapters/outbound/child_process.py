@@ -6,7 +6,8 @@ Each run is started under a keeper of its own (run_keeper.py), a small
 process that starts the program and holds the reading end of a pipe, the
 lifeline, whose other end is held here. Ending a run, for whatever reason,
 is closing that end, and the keeper does the rest: nothing here signals a
-run. The system closes it too when this process dies, whatever killed it,
+run. One byte written before it closes has the keeper end the run gently.
+The system closes the end too when this process dies, whatever killed it,
 so a server that dies leaves no run behind it.
 
 The keeper tells, by another pipe, that the program has started, or why it
@@ -34,8 +35,15 @@ KEEPER = Path(__file__).with_name("run_keeper.py")
 
 # Seconds a program has to exit once it is told to, before it is killed.
 # Claude Code ends the shell commands it runs in that time, which are in
-# process groups of their own.
+# process groups of their own. Of these, how many it has after SIGINT, where
+# its run is ended gently, before SIGTERM: five times what Claude Code took,
+# 0.52 to 0.56 s.
 GRACE = 10
+INTERRUPT = 3
+
+# What is written to a lifeline to have its run ended gently: one byte,
+# whichever it is.
+GENTLY = b"\1"
 
 # Why something of a run may be at work still: its keeper ended without
 # telling of its end, or not all that a program which had to be killed had
@@ -56,15 +64,18 @@ class ChildProcessRunner:
     holds a shared lock on until the run has ended, so that whoever takes it
     whole knows that no run is left; None is for no lock. While somebody
     holds it whole no run starts, and start raises OSError with EBUSY. grace
-    is how many seconds the program has to exit once it is told to."""
+    is how many seconds the program has to exit once it is told to, and
+    interrupt how many of them it has after SIGINT."""
 
     def __init__(self, program: Sequence[str] = ("claude",),
                  env: Mapping[str, str] | None = None, *,
-                 lock: Path | None = None, grace: float = GRACE) -> None:
+                 lock: Path | None = None, grace: float = GRACE,
+                 interrupt: float = INTERRUPT) -> None:
         self.program = tuple(program)
         self.env = dict(env) if env is not None else None
         self.lock = lock
         self.grace = grace
+        self.interrupt = interrupt
 
     def start(self, args: Sequence[str], input: str,
               cwd: str | None) -> "_ChildRun":
@@ -76,7 +87,8 @@ class ChildProcessRunner:
                 keeper = subprocess.Popen(
                     [sys.executable, "-I", "-S", KEEPER,
                      str(held.fileno()), str(told.fileno()),
-                     str(self.grace), str(os.getpgrp()),
+                     str(self.interrupt), str(self.grace),
+                     str(os.getpgrp()),
                      "" if self.lock is None else self.lock,
                      os.curdir if cwd is None else cwd,
                      *self.program, *args], bufsize=0,
@@ -100,7 +112,9 @@ class ChildProcessRunner:
 class _ChildRun:
     """One run, by its keeper.
 
-    lifeline is the end of the pipe that ends the run as it closes. report
+    lifeline is the end of the pipe that ends the run as it closes, and is
+    written to and closed in stop alone, under a lock of its own, so that
+    the first of two that end the run at once decides how. report
     can be read once the program has ended, whether the keeper gave its exit
     code or died: whatever reads or writes another pipe of the run watches
     it for that, and wait alone reads it, last."""
@@ -109,6 +123,7 @@ class _ChildRun:
                  report: io.FileIO, input: str) -> None:
         self._keeper = keeper
         self._lifeline = lifeline
+        self._ending = threading.Lock()
         self._report = report
         self._told: bytes | None = None
         self._stdout, self._stderr = (
@@ -147,8 +162,9 @@ class _ChildRun:
             self._told = self._report.read()
             self._keeper.wait()
             for pipe in (self._keeper.stdout, self._keeper.stderr,
-                         self._report, self._lifeline):
+                         self._report):
                 pipe.close()
+            self.stop()
         if not self._told:
             raise ChildProcessError(KEEPER_LOST)
         code, *unlisted = self._told
@@ -159,8 +175,13 @@ class _ChildRun:
     def errors(self) -> str:
         return self._errors.decode("utf-8", "replace")
 
-    def stop(self) -> None:
-        self._lifeline.close()
+    def stop(self, gently: bool = False) -> None:
+        with self._ending:
+            if gently and not self._lifeline.closed:
+                # The keeper may be gone already, with its run.
+                with contextlib.suppress(OSError):
+                    self._lifeline.write(GENTLY)
+            self._lifeline.close()
 
 
 class _Written(io.RawIOBase):

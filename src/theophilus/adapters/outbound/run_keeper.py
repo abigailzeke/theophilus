@@ -4,18 +4,22 @@ and ends it.
 child_process.py starts one for each run, by this file's path, in a session
 of its own, so that it leads its process group:
 
-  python -I -S run_keeper.py LIFELINE REPORT GRACE SERVER LOCK FOLDER
-                             PROGRAM [ARGUMENT ...]
+  python -I -S run_keeper.py LIFELINE REPORT INTERRUPT GRACE SERVER LOCK
+                             FOLDER PROGRAM [ARGUMENT ...]
 
   LIFELINE  the descriptor of a pipe's reading end, whose other end the
             server alone holds. It closes by the server's choice or by its
-            death, whatever killed it, and the run is then ended
+            death, whatever killed it, and the run is then ended. One byte
+            before it closes has the run ended gently
   REPORT    the descriptor of a pipe's writing end, which takes a few bytes: 0
             once the program has started, or the number of the error that
             kept it from starting; then its exit code, once it has ended;
             and then UNLISTED, where not all that it had started could be
             listed, so that some of it may be left
-  GRACE     the seconds the program has to exit after SIGTERM
+  INTERRUPT the seconds of GRACE that the program has to exit after
+            SIGINT, where the run is ended gently
+  GRACE     the seconds the program has to exit once its run is ended,
+            whatever it was sent
   SERVER    the server's own process group, which is never signalled
   LOCK      a file that the keeper holds a shared lock on for its whole
             life, made when missing; empty for none. Where somebody else
@@ -34,7 +38,9 @@ nothing ended after it.
 
 A run is ended so: SIGTERM to the group, and GRACE seconds at most for the
 program to exit; then SIGKILL to what is left of the group, the keeper with
-it. A program that has not exited is suspended first, with every process
+it. One that is ended gently has SIGINT first, to the program alone, which
+Claude Code answers by keeping what it was writing, and SIGTERM only where
+it has not exited INTERRUPT seconds later. A program that has not exited is suspended first, with every process
 below it, and the group of each is killed, since a signal to its own group
 reaches none that is in another; and it is killed itself, wherever it has
 gone. A process that has detached itself from the program's tree is out of
@@ -52,6 +58,7 @@ import select
 import signal
 import subprocess
 import sys
+import time
 
 # Every process, with its parent and its process group. Each column has an
 # -o of its own, since ps takes what follows an = for that column's header,
@@ -73,9 +80,10 @@ def main(arguments: list[str]) -> None:
     if os.getsid(0) != os.getpid():
         sys.exit("run_keeper.py was not started: it ends its whole process "
                  "group, so it is only ever started in a session of its own")
-    lifeline, report, grace, server, lock, folder, *command = arguments
+    lifeline, report, interrupt, grace, server, lock, folder, *command = \
+        arguments
     lifeline, report, server = int(lifeline), int(report), int(server)
-    grace = float(grace)
+    interrupt, grace = float(interrupt), float(grace)
     woken = _caught(signal.SIGTERM, signal.SIGINT, signal.SIGHUP,
                     signal.SIGCHLD)
     try:
@@ -85,14 +93,16 @@ def main(arguments: list[str]) -> None:
     except OSError as error:
         _tell(report, error.errno)
         return
-    by_itself = False
+    # A keeper that fails ends its run as the lifeline's closing does.
+    asked: bytes | None = b""
     try:
         _tell(report, 0)
         _let_go()
-        by_itself = _ends_by_itself(program, lifeline, woken)
+        asked = _asked(program, lifeline, woken)
     finally:
-        if not by_itself:
-            _end(program, grace, server, report)
+        if asked is not None:
+            _end(program, interrupt if asked else None, grace, server,
+                 report)
     _tell(report, _exit_code(program.returncode))
 
 
@@ -144,28 +154,38 @@ def _exit_code(code: int) -> int:
     return 128 - code if code < 0 else code
 
 
-def _ends_by_itself(program: subprocess.Popen, lifeline: int,
-                    woken: int) -> bool:
-    """Wait for program to end or for the lifeline to close, and return
-    whether it ended first."""
+def _asked(program: subprocess.Popen, lifeline: int,
+           woken: int) -> bytes | None:
+    """Wait for program to end, or for the server to have its run ended.
+
+    Returns None where the program ended first, and else what the lifeline
+    gives, read once: a byte for a gentle end, or nothing once it has
+    closed. A pipe gives what was written to it before it tells that it was
+    closed."""
     watched = select.poll()
     watched.register(lifeline, select.POLLIN)
     watched.register(woken, select.POLLIN)
     while program.poll() is None:
         if lifeline in dict(watched.poll()):
-            return False
+            return os.read(lifeline, 1)
         os.read(woken, 512)
-    return True
+    return None
 
 
-def _end(program: subprocess.Popen, grace: float, server: int,
-         report: int) -> None:
-    """End the run, the keeper with it."""
+def _end(program: subprocess.Popen, interrupt: float | None, grace: float,
+         server: int, report: int) -> None:
+    """End the run, the keeper with it: gently, where interrupt is the
+    seconds of grace that the program has after SIGINT, and not None."""
     own = os.getpgrp()
+    ends = time.monotonic() + grace
     try:
-        _signal_group(own, signal.SIGTERM, server)
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            program.wait(grace)
+        if interrupt is not None:
+            # Sends nothing to a program that has exited meanwhile.
+            program.send_signal(signal.SIGINT)
+            _exits(program, min(interrupt, grace))
+        if program.returncode is None:
+            _signal_group(own, signal.SIGTERM, server)
+            _exits(program, max(0, ends - time.monotonic()))
         # Sends nothing to a program that has exited after all.
         program.send_signal(signal.SIGSTOP)
         if program.returncode is not None:
@@ -183,6 +203,13 @@ def _end(program: subprocess.Popen, grace: float, server: int,
         # The program too, which may have left the group.
         program.kill()
         _signal_group(own, signal.SIGKILL, server)
+
+
+def _exits(program: subprocess.Popen, seconds: float) -> None:
+    """Wait at most seconds for program to exit. Its returncode says whether
+    it has."""
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        program.wait(seconds)
 
 
 def _suspended(program: int) -> tuple[dict[int, int], bool]:
