@@ -304,6 +304,42 @@ describe('the page’s height', () => {
     await nextTick()
     expect([kept, still, gone, watched, again, least()]).toEqual([['max(100%, 900px)', true], 'max(100%, 900px)', '', null, 'max(100%, 900px)', ''])
   })
+
+  it('is kept across what the page itself changes, the panels, the pick and a refusal, and not as it is drawn again for anything else', async () => {
+    const it = await given({ panels: board('small', 'small'), arranging: true })
+    const least = () => it.one('dashboard')!.style.minHeight
+    standHigh(900)
+    const kept = []
+    for (const change of [{ now: new Date(2027, 3, 15, 8, 17) }, { quoted: [{ panel: it.props.panels[0]!.id, number: 4 }] }, { panels: [...it.props.panels].reverse() }, { refused: 'xa' }, { refused: null }]) {
+      Object.assign(it.props, change)
+      await nextTick()
+      kept.push(least())
+      seen?.says(0)
+    }
+    await it.press(it.pick(it.props.panels[0]!.id))
+    expect([...kept, least()]).toEqual(['', '', ...Array.from({ length: 4 }, () => 'max(100%, 900px)')])
+  })
+
+  it('is let go of as the page is given another width, as by a phone that is turned, and not as it is only made higher', async () => {
+    const heard = new Map<Element, () => void>()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private readonly hear: (entries: unknown[]) => void) {}
+      observe(target: Element) {
+        heard.set(target, () => this.hear([{ target, contentRect: target.getBoundingClientRect() }]))
+      }
+      unobserve() {}
+      disconnect() {}
+    })
+    const it = await given({ panels: board('small', 'small'), arranging: true })
+    const dashboard = it.one('dashboard')!
+    standHigh(900)
+    await it.press(it.pick(it.props.panels[0]!.id))
+    heard.get(dashboard)!()
+    const upright = dashboard.style.minHeight
+    vi.spyOn(dashboard, 'clientWidth', 'get').mockReturnValue(844)
+    heard.get(dashboard)!()
+    expect([upright, dashboard.style.minHeight]).toEqual(['max(100%, 900px)', ''])
+  })
 })
 
 it('gives the focus, as the panel whose tile has it goes, to the next tile, and at last to the page', async () => {

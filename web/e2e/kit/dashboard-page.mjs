@@ -617,6 +617,33 @@ export default async function dashboardPage(kit) {
     check('nor does the page move under a tile that is carried at its very end, though the wall has a row fewer and then as many again', heights.size > 1 && isStill(carriedThere) && carriedThere.before.top > carriedThere.before.end - 1, JSON.stringify([[...heights], movedBy(carriedThere)]))
   }
 
+  if (byTouch) {
+    // The phone turned just after a press that cost the wall a row at the
+    // page's very end.
+    const { width, height } = mode.viewport
+    const stand = async (width, height) => {
+      await page.setViewport({ ...mode.viewport, width, height })
+      await page.$eval(root(40), (stand, height) => (stand.style.height = `${height}px`), height)
+      await settle()
+      await wait(120)
+    }
+    const empty = () => page.$eval(root(40), emptyAtFoot)
+    await edit(40)
+    await onlyShown()
+    await settle()
+    await tap(control(40, NEAR, PICK), middleInView)
+    await tap(part(40, 'arrange-later'))
+    await toEnd()
+    await tap(part(40, 'arrange-earlier'))
+    const upright = await empty()
+    await stand(height, width)
+    await toEnd()
+    const turned = await empty()
+    await shoot(root(40), 'kit-dashboard-40-turned', { captureBeyondViewport: false })
+    await stand(width, height)
+    check('nothing is kept of the height that the page had upright as the phone is turned, so that its end is not empty', least(upright, row) && turned < 1, JSON.stringify([upright, turned]))
+  }
+
   // By a holder that gives what was asked for later, when another tile is in
   // the hand, far from there.
   const given = (name, ids, more = {}) => page.$eval(root(name), (stand, ids, more) => stand.dispatchEvent(new CustomEvent('kit-give', { detail: (stood) => (stood.panels = ids.map((id) => ({ ...stood.panels.find((panel) => panel.id === id), ...more[id] }))) })), ids, more)

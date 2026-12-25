@@ -49,7 +49,7 @@
 // before it, or to the first panel that is not shown; and from the control that
 // showed a panel to its tile.
 import { useResizeObserver } from '@vueuse/core'
-import { computed, nextTick, onBeforeUpdate, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Wall, type Thing } from '@/components/ui/wall'
@@ -253,7 +253,9 @@ function bringClear(id: string) {
 
 const empty = useTemplateRef<HTMLElement>('empty')
 const { keep: keepHeight, letGo: letGoOfHeight } = useKeptHeight(page, empty)
-onBeforeUpdate(() => (isArranging.value ? keepHeight() : letGoOfHeight()))
+// Before each change that is the page's own is drawn, and no other: the wall
+// says of a place it gives to what is carried by itself.
+watch([() => props.panels, () => props.refused, picked, held, isArranging], () => (isArranging.value ? keepHeight() : letGoOfHeight()))
 
 function firstNotShown() {
   const section = elementOf(notShown.value)
