@@ -5,8 +5,9 @@
 // and how old it is, each once and in its place, drawn and heard, and the
 // control that asks for it again; its shapes while it is read for the first
 // time; that it holds nothing; where the focus is once that control has gone;
-// and what it says, once each, as it closes, is asked for again or has a
-// question pressed. That any tool at all is opened so is held by
+// which of its questions takes a press, by what of it is in the open as it is
+// scrolled and as it is read again; and what it says, once each, as it closes,
+// is asked for again or has a question pressed. That any tool at all is opened so is held by
 // panel-unheard.ts, and how it looks, with what a browser alone does, by
 // e2e/kit.mjs.
 
@@ -16,7 +17,8 @@ import PanelDialog from '../../src/components/PanelDialog.vue'
 import type { HeldPanel } from '../../src/lib/dashboard'
 import { isolated } from '../../src/lib/words'
 import { drawnRuns, heldPanel } from './held-panel'
-import { mount, settle } from './kit-mount'
+import { classes, mount, settle } from './kit-mount'
+import { lineBoxes } from './line-boxes'
 import { NOW, type Given } from './made-up-panels'
 import { modalDialogs } from './modal-dialogs'
 
@@ -283,6 +285,41 @@ describe('the focus in an opened panel', () => {
     const { root } = await opened({ ...kept, blocks: [{ kind: 'questions', items: [{ number: 4, question: 'Which night?' }, { number: 5, question: 'Where to?' }] }] }, { takesReplies: true })
     const controls = [...root.querySelectorAll('button, a, input, [tabindex="0"]')].map((control) => control.getAttribute('aria-label'))
     expect(controls).toEqual([`Refresh ${isolated('One')}`, `Reply: ${isolated('Which night?')}`, `Reply: ${isolated('Where to?')}`, 'Close'])
+  })
+})
+
+describe('a question on an opened panel that is scrolled', () => {
+  const ten = (...numbers: number[]) => ({ blocks: [{ kind: 'questions', items: numbers.map((number) => ({ number, question: `Question ${number}` })) }] })
+
+  it('takes a press where its words are between the rows at its edges, or its own edge where nothing has passed under one; and one that takes another’s place takes what stands there', async () => {
+    // The panel's body, 600 high, of 1000; its rows, 66 and 80 high; and the
+    // questions, by how far from its start each stands, whatever its number.
+    const PLACES = [40, 545, 970]
+    const { root, part, becomes } = await opened(ten(4, 5, 6), { takesReplies: true })
+    const body = part('panel-body')!
+    Object.defineProperties(body, { scrollHeight: { value: 1000 }, clientHeight: { value: 600 } })
+    const box = (top: number, bottom: number) => () => new DOMRect(0, top, 100, bottom - top)
+    body.getBoundingClientRect = box(0, 600)
+    part('panel-head-fade')!.parentElement!.getBoundingClientRect = box(0, 66)
+    part('panel-foot-fade')!.parentElement!.getBoundingClientRect = box(520, 600)
+    const questions = () => [...root.querySelectorAll<HTMLElement>('ol button')]
+    const named = (control: HTMLElement) => control.nextElementSibling!.textContent!
+    const boxes = lineBoxes((words) => {
+      const at = questions().map(named).indexOf(words)
+      return at < 0 ? undefined : [PLACES[at] - body.scrollTop, 20]
+    })
+    const taking = () => questions().flatMap((control) => (classes(control).includes('pointer-events-none') ? [] : [named(control)]))
+    const found: Record<number, string[]> = {}
+    for (const top of [0, 60, 390, 400]) {
+      body.scrollTop = top
+      body.dispatchEvent(new Event('scroll'))
+      await nextTick()
+      found[top] = taking()
+    }
+    expect(found).toEqual({ 0: ['Question 4'], 60: ['Question 5'], 390: ['Question 5'], 400: ['Question 5', 'Question 6'] })
+    await becomes(ten(14, 15, 16))
+    expect(taking()).toEqual(['Question 15', 'Question 16'])
+    boxes.end()
   })
 })
 

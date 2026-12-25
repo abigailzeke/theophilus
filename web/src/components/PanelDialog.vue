@@ -18,14 +18,13 @@
 // place: on the one at the foot on a phone, at the thumb, however tall the
 // panel is, and on the one at the head from a tablet's width.
 //
-// Each row is a part of what scrolls, held at its edge, so that a drag begun
-// on it still scrolls the panel, and it takes each press on the whole of its
-// fade, which would else be on what has passed out of sight there. It takes
-// one within half a target of its fade too, since a question that is out from
-// under it by less than that shows its blank edge, and no word that can be
-// read. It is there only while something has passed under it: at either end,
-// and on a panel that has no more than its room, all that is drawn takes a
-// press.
+// Each row is a part of what scrolls, held at its edge, and takes no press but
+// its control's: whether anything is pressed there is for what lies under it to
+// say. For that the panel tells its blocks what of it is in the open, by the
+// kit's OPEN_PART: what stands between the two rows, or up to the panel's own
+// edge where nothing has passed under a row and its fade is not there. A row
+// ends half way down its fade, so that what stands past it is hidden by less
+// than half.
 //
 // The one at the foot has its own room under the last block, so that at the
 // end of a long panel nothing is left beneath it. What a key gives the focus
@@ -44,7 +43,8 @@
 // quoted already. It does none of these itself.
 import { RotateCwIcon } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
-import { computed, reactive, useTemplateRef, watch } from 'vue'
+import { computed, onUpdated, provide, reactive, shallowRef, useTemplateRef, watch } from 'vue'
+import { OPEN_PART, type OpenPart } from '@/components/ui/block'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogClose, DialogTitle } from '@/components/ui/dialog'
 import { Glass } from '@/components/ui/glass'
@@ -82,17 +82,27 @@ const age = computed(() => glance.value.asOf && asOfWords(glance.value.asOf, pro
 const isWhySaid = computed(() => glance.value.failure !== null && status.value === glance.value.failure)
 
 // Whether more than STILL points of it have passed under the row at its head,
-// and under the one at its foot.
+// and under the one at its foot; and what of it is in the open.
 const STILL = 8
 const isPassing = reactive({ head: false, foot: false })
 const body = useTemplateRef<InstanceType<typeof DialogBody>>('body')
 const content = useTemplateRef<HTMLElement>('content')
+const rowAtHead = useTemplateRef<HTMLElement>('rowAtHead')
+const rowAtFoot = useTemplateRef<HTMLElement>('rowAtFoot')
+const openPart = shallowRef<OpenPart | null>(null)
+provide(OPEN_PART, openPart)
 function readEdges() {
   const { scrollTop, scrollHeight, clientHeight } = body.value!.$el as HTMLElement
   isPassing.head = scrollTop > STILL
   isPassing.foot = scrollHeight - clientHeight - scrollTop > STILL
+  const { top, bottom } = body.value!.$el.getBoundingClientRect()
+  openPart.value = {
+    top: isPassing.head ? rowAtHead.value!.getBoundingClientRect().bottom : top,
+    bottom: isPassing.foot ? rowAtFoot.value!.getBoundingClientRect().top : bottom,
+  }
 }
 useResizeObserver([body, content], readEdges)
+onUpdated(readEdges)
 
 // Before the control goes, so that the focus is never on nothing.
 const title = useTemplateRef<InstanceType<typeof DialogTitle>>('title')
@@ -101,10 +111,10 @@ watch(() => glance.value.failure === null, (isGoing) => {
   if (isGoing && control.value && document.activeElement === control.value.$el) (title.value!.$el as HTMLElement).focus({ preventScroll: true })
 })
 
-// The row at either edge, as high as its fade, which is whole but for its last
-// 4 steps; and its ::before, half a target higher, by which it takes a press.
-const ROW = 'group/row sticky z-top flex-none before:absolute before:inset-x-0 before:h-[calc(100%+var(--spacing-target)/2)] data-still:pointer-events-none'
-const FADE = 'absolute inset-0 from-popover from-[calc(100%-var(--spacing)*4)] to-transparent transition-opacity duration-fast group-data-still/row:opacity-0 motion-reduce:transition-none'
+// The row at either edge; and its fade, which is whole up to --half before the
+// row's end, half as much there, and gone --half past it.
+const ROW = 'group/row pointer-events-none sticky z-top flex-none'
+const FADE = 'absolute inset-x-0 from-popover from-[calc(100%-var(--half)*2)] to-transparent transition-opacity duration-fast group-data-still/row:opacity-0 motion-reduce:transition-none'
 </script>
 
 <template>
@@ -112,7 +122,7 @@ const FADE = 'absolute inset-0 from-popover from-[calc(100%-var(--spacing)*4)] t
     open
     scrim-closes
     data-testid="panel-dialog"
-    class="rounded-panel max-md:right-[max(--spacing(2),env(safe-area-inset-right))] max-md:bottom-0 max-md:left-[max(--spacing(2),env(safe-area-inset-left))] max-md:mb-2 max-md:max-h-[calc(100dvh-env(safe-area-inset-top)-var(--spacing)*4)] dark:[--color-border-subtle:var(--color-border)] [--beside:calc(var(--spacing-target)+--spacing(6))] [--head:calc(var(--spacing-target)+--spacing(7.5))] [--under:max(--spacing(3.5),env(safe-area-inset-bottom)-var(--spacing)*2)] [--foot:calc(var(--spacing-target)+var(--under)+--spacing(4))] md:[--foot:--spacing(4)]"
+    class="rounded-panel max-md:right-[max(--spacing(2),env(safe-area-inset-right))] max-md:bottom-0 max-md:left-[max(--spacing(2),env(safe-area-inset-left))] max-md:mb-2 max-md:max-h-[calc(100dvh-env(safe-area-inset-top)-var(--spacing)*4)] dark:[--color-border-subtle:var(--color-border)] [--beside:calc(var(--spacing-target)+--spacing(6))] [--head:calc(var(--spacing-target)+--spacing(7.5))] [--under:max(--spacing(3.5),env(safe-area-inset-bottom)-var(--spacing)*2)] [--foot:calc(var(--spacing-target)+var(--under)+--spacing(4))] [--half:--spacing(2)] md:[--foot:--spacing(4)]"
     @update:open="emit('close')"
   >
     <DialogBody ref="body" data-testid="panel-body" class="scroll-pt-(--head) scroll-pb-(--foot) px-0 pb-0 md:px-2" @scroll.passive="readEdges">
@@ -125,8 +135,8 @@ const FADE = 'absolute inset-0 from-popover from-[calc(100%-var(--spacing)*4)] t
         </div>
         <!-- Heard after why it is there, and drawn at the head, taking no room
              there. From a tablet's width what closes the panel stands on it. -->
-        <div :data-still="isPassing.head ? undefined : ''" :class="[ROW, 'top-0 order-first -mb-(--head) flex h-(--head) items-start justify-end px-4 pt-3.5 before:top-0 md:pr-(--beside)']">
-          <div data-testid="panel-head-fade" aria-hidden="true" :class="[FADE, 'bg-linear-to-b']" />
+        <div ref="rowAtHead" :data-still="isPassing.head ? undefined : ''" :class="[ROW, 'top-0 order-first -mb-[calc(var(--head)-var(--half))] flex h-[calc(var(--head)-var(--half))] items-start justify-end px-4 pt-3.5 md:pr-(--beside)']">
+          <div data-testid="panel-head-fade" aria-hidden="true" :class="[FADE, 'top-0 -bottom-(--half) bg-linear-to-b']" />
           <Button v-if="glance.failure" ref="control" data-testid="panel-refresh" class="pointer-events-auto scroll-mt-[calc(var(--head)*-1)] scroll-mb-(--head)" variant="outline" size="round" type="button" :aria-label="D.refresh(panel.title)" :aria-disabled="panel.refreshing ? 'true' : undefined" @click="emit('retry')"><Spinner v-if="panel.refreshing" /><RotateCwIcon v-else aria-hidden="true" /></Button>
         </div>
 
@@ -140,10 +150,10 @@ const FADE = 'absolute inset-0 from-popover from-[calc(100%-var(--spacing)*4)] t
           <p v-else-if="glance.lead.kind === 'nothing' && glance.failure === null" data-testid="panel-nothing" class="px-4 pt-1 text-sm text-muted-foreground">{{ D.nothing }}</p>
         </template>
 
-        <!-- The room under the last block is the row's, but for 2 steps of its
-             fade on a phone, which lie over that block's own. -->
-        <div :data-still="isPassing.foot ? undefined : ''" :class="[ROW, 'bottom-0 h-(--foot) before:bottom-0 max-md:-mt-2']">
-          <div data-testid="panel-foot-fade" aria-hidden="true" :class="[FADE, 'bg-linear-to-t']" />
+        <!-- The room under the last block is the row's. On a phone the end of
+             its fade lies over that block's own. -->
+        <div ref="rowAtFoot" :data-still="isPassing.foot ? undefined : ''" :class="[ROW, 'bottom-0 h-[calc(var(--foot)-var(--half))] md:mt-(--half)']">
+          <div data-testid="panel-foot-fade" aria-hidden="true" :class="[FADE, '-top-(--half) bottom-0 bg-linear-to-t']" />
         </div>
         <!-- What closes it, last in the order of the focus at every width: on
              the row at the foot on a phone, and from a tablet's width on the

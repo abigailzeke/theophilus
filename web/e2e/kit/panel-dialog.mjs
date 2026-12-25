@@ -11,11 +11,12 @@
 // comes to stands whole in the open, in windows of each size. What passes under
 // the row at its head and the one at its foot, at every width: no letter is
 // read there or cut by the panel's edge, none is any less seen beside them, a
-// press there answers nothing, though a drag scrolls, nor does one near them,
-// wherever it is scrolled to, on a question of which no word can be read, and
-// at the end nothing is left under the cross; and so that, under the longest
-// head and in text twice as large, each block can still be brought whole
-// between the two. How much higher or lower it is once it is read, which is
+// press there answers no question that has passed out of sight, though a drag
+// scrolls, and at the end nothing is left under the cross; and so that, under
+// the longest head and in text twice as large, each block can still be brought
+// whole between the two. That wherever it is scrolled to a question of which no
+// word can be read takes no press, and one of which some can takes it on the
+// whole of its row. How much higher or lower it is once it is read, which is
 // said and held to nothing. The control that asks for it again, by a key, and
 // where the focus and what is heard go with each answer. What a screen reader
 // has of it, and that it has why it could not be read once. And that nothing of
@@ -54,10 +55,12 @@ const SAYS = {
 // any be.
 const LONG_SAYS = /^long-(status|wanting|well|line|brief)$/
 // The room between it and a phone's sides and foot, or a wider window's edge,
-// in points; and an iPhone's own insets.
+// in points; and an iPhone's own insets, upright and on its side.
 const PHONE = 8
 const WINDOW = 16
 const IPHONE = { top: 47, bottom: 34, left: 0, right: 0 }
+const ON_ITS_SIDE = { top: 0, bottom: 21, left: 47, right: 47 }
+const NONE = { top: 0, bottom: 0, left: 0, right: 0 }
 
 export default async function panelDialog(kit) {
   const { page, mode, section, check, state, press, settle, shoot } = kit
@@ -238,7 +241,7 @@ export default async function panelDialog(kit) {
     await past()
     await pressOnce([195, IPHONE.top / 2])
     if (await isOpen()) problems.push('a tap on the page above the longest closed nothing')
-    await inset({ top: 0, bottom: 0, left: 0, right: 0 })
+    await inset(NONE)
     check('with an iPhone\'s own insets, its cross is in one place at the shortest and at the longest, whole in the lowest 80 points of the window and clear of the home indicator, where a tap closes it; and at the longest, which ends 8 below the status bar, a tap on the page above it does too', problems.length === 0 && JSON.stringify(crosses.nothing) === JSON.stringify(crosses['kept-long']), JSON.stringify({ problems, crosses }))
   }
 
@@ -423,29 +426,30 @@ export default async function panelDialog(kit) {
     bare === null && fade?.top === 0 && fade.height === 74 && cut > 60 && under * 50 <= cut && next >= whole * 0.98, JSON.stringify({ bare, fade, under, cut, next, whole }))
 
   // A tap on the blank beside either control, or at a head that has none,
-  // where a question has passed under the row, answers nothing, in a window as
-  // low as 800; the same question in the open is answered; and a drag begun on
-  // that blank, or a wheel over it, scrolls what passes there.
+  // where all that a question says has passed under the row, answers nothing, in
+  // a low window; one in the open is answered; and a drag begun on that blank,
+  // or a wheel over it, scrolls what passes there.
   const strays = []
-  await page.setViewport({ ...mode.viewport, height: 800 })
+  await page.setViewport({ ...mode.viewport, height: isPhone ? 800 : 500 })
   await settle()
   for (const [name, where] of [['kept-asked', 'head'], ['asked', 'head'], ...(isPhone ? [['kept-asked', 'foot']] : [])]) {
     await open(name)
     const { left, top, bottom } = await boxOf(DIALOG)
     const [x, y] = [left + 100, where === 'head' ? top + 14 + 22 : (await boxOf(CLOSE)).top + 22]
-    // Scrolls a question to a height in the window, and gives whether one is
-    // there, in the open or not.
-    const bring = (to) => page.$eval(BODY, (body, { x, to }) => {
-      for (const question of body.querySelectorAll('ol button')) {
-        body.scrollTop += question.closest('li').getBoundingClientRect().top + 16 - to
-        if (document.elementsFromPoint(x, to).some((each) => each === question)) return true
-      }
-      return false
-    }, { x, to })
+    // Scrolls a question's row to a height in the window, by a place further
+    // from its upper edge, or its lower, than half a target, so that a finger
+    // there is on no other; and gives whether one came there.
+    const bring = (to, edge) => page.$eval(BODY, (body, { to, edge }) => {
+      const placeOf = (question) => question.closest('li').getBoundingClientRect()[edge] + (edge === 'top' ? 24 : -24)
+      return [...body.querySelectorAll('ol button')].some((question) => {
+        body.scrollTop += placeOf(question) - to
+        return Math.abs(placeOf(question) - to) <= 1
+      })
+    }, { to, edge })
     const said = {}
     await past()
     for (const [how, at] of [['open', (top + bottom) / 2], ['hidden', y]]) {
-      const isThere = await bring(at)
+      const isThere = await bring(at, where === 'head' ? 'bottom' : 'top')
       await settle()
       const before = await says()
       await pressOnce([x, at])
@@ -472,44 +476,58 @@ export default async function panelDialog(kit) {
   }
   await page.setViewport(mode.viewport)
   await settle()
-  check(`at its head, with a control there or without${isPhone ? ', and beside its cross at the foot' : ''}, a press where a question has passed out of sight answers nothing, and one on that question in the open does; and what is scrolled from there scrolls what passes`, strays.length === 0, strays.join(' | '))
+  check(`at its head, with a control there or without${isPhone ? ', and beside its cross at the foot' : ''}, a press where all that a question says has passed out of sight answers nothing, and one on a question in the open does; and what is scrolled from there scrolls what passes`, strays.length === 0, strays.join(' | '))
 
-  // At every place that two long panels can be scrolled to, a press where a
-  // question shows none of its words, but its blank edge, the end of its circle
-  // or a ghost under a fade, answers none: near either edge, half way over that
-  // strip of it and at the end nearest its words, by a touch a point wide and by
-  // one as wide as a target; on a laptop in a window so low that questions pass
-  // at the foot too. In the light modes alone, since a theme moves nothing.
+  // At every place that two long panels can be scrolled to, a question of which
+  // no word can be read takes a press nowhere on its row, and one of which some
+  // can takes it on the whole of its row. Each row is held at each of its
+  // heights in the panel by what is there to take a press; and near either edge
+  // it is pressed: one that cannot be read half way over what is seen of it, its
+  // blank edge, the end of its circle or a ghost under a fade, and at the end of
+  // that nearest its words, by a touch a point wide and by one as wide as a
+  // target; and one that can on the words that can be read, and at its end that
+  // cannot be. On a phone upright and on its side, with an iPhone's own insets
+  // too; and on a laptop in a window so low that questions pass at the foot. In
+  // the light modes alone, since a theme moves nothing.
   if (!isDark) {
-    if (!isPhone) await page.setViewport({ ...mode.viewport, height: 500 })
-    const answered = []
-    const pressed = { head: 0, foot: 0 }
-    for (const name of ['asked', 'kept-asked']) {
-      await open(name)
-      await past()
-      await page.$eval(DIALOG, beginWalk)
-      const most = await page.$eval(BODY, (body) => body.scrollHeight - body.clientHeight)
-      for (let top = 0; top <= most; top += 1) {
-        const places = await page.evaluate((top) => window.walk.placesAt(top), top)
-        for (const { edge, at } of places) {
-          pressed[edge] += 1
-          for (const radius of mode.viewport.hasTouch ? [1, 22] : [0]) {
-            if (radius) {
-              await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at[0], y: at[1], radiusX: radius, radiusY: radius }] })
-              await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-            } else await page.mouse.click(...at)
-            const [answer] = await page.evaluate(() => window.walk.answered())
-            if (answer) answered.push(`${name} scrolled by ${top}, at its ${edge}, ${at.join(', ')}, ${radius} wide: ${answer}`)
-          }
+    const windows = isPhone ? [[390, 844, NONE], [390, 844, IPHONE], [844, 390, ON_ITS_SIDE]] : [[1280, 500, NONE]]
+    const walked = { places: 0, unread: 0, read: 0 }
+    const [answered, dead] = [[], []]
+    for (const [width, height, insets] of windows) {
+      await page.setViewport({ ...mode.viewport, width, height })
+      if (isPhone) await inset(insets)
+      await settle()
+      for (const name of ['asked', 'kept-asked']) {
+        const where = `${name} at ${width} by ${height}${insets === NONE ? '' : ', with insets'}`
+        await open(name)
+        await past()
+        await page.$eval(DIALOG, beginWalk)
+        for (let presses = []; presses;) {
+          const { found, places } = await page.evaluate(() => window.walk.on())
+          answered.push(...found.answered.map((problem) => `${where}, ${problem}`))
+          dead.push(...found.dead.map((problem) => `${where}, ${problem}`))
+          presses = places?.flatMap(({ at: [x, y], isRead }) => {
+            walked[isRead ? 'read' : 'unread'] += 1
+            if (!mode.viewport.hasTouch) return [page.mouse.click(x, y)]
+            return (isRead ? [1] : [1, 22]).flatMap((radius) => [
+              cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: radius, radiusY: radius }] }),
+              cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+            ])
+          })
+          await Promise.all(presses ?? [])
         }
+        walked.places += await page.$eval(BODY, (body) => body.scrollTop + 1)
+        await page.mouse.move(0, 0)
+        await shut()
       }
-      await page.mouse.move(0, 0)
-      await shut()
     }
+    if (isPhone) await inset(NONE)
     await page.setViewport(mode.viewport)
     await settle()
-    console.log(`  panel-dialog, ${mode.name}: at every place it is scrolled to, ${pressed.head} presses at its head and ${pressed.foot} at its foot where no word of a question can be read`)
-    check(`at every place that ten questions can be scrolled to, a press near its head or its foot${mode.viewport.hasTouch ? ', narrow or as wide as a target,' : ''} answers no question of which no word can be read there`, answered.length === 0 && pressed.head > 20 && pressed.foot > 20, JSON.stringify({ pressed, found: answered.length, answered: answered.slice(0, 8) }))
+    console.log(`  panel-dialog, ${mode.name}: at ${walked.places} places that it is scrolled to, ${walked.unread} places pressed on questions of which no word can be read and ${walked.read} on others that pass under an edge`)
+    const some = (problems) => JSON.stringify({ walked, found: problems.length, some: problems.slice(0, 8) })
+    check(`at every place that ten questions can be scrolled to, ${isPhone ? 'on a phone upright and on its side, with an iPhone\'s insets too, ' : ''}one of which no word can be read takes no press${mode.viewport.hasTouch ? ', narrow or as wide as a target,' : ''} anywhere on its row`, answered.length === 0 && walked.unread > 40, some(answered))
+    check('and one of which some words can be read takes a press on the whole of its row, what is under a fade of it too', dead.length === 0 && walked.read > 40, some(dead))
   }
 
   // At the end of the longest, nothing of its last block is under the cross,
@@ -732,48 +750,94 @@ function standsLook(dialog, { edge, isPhone }) {
   return problems
 }
 
-// Runs in the page, on a dialog: from here on, as window.walk, the places where
-// something is seen of a question of which no word can be read, near either
-// edge, once the dialog is scrolled to a height: the end of that strip nearest
-// the open, and its middle; and what has been answered of such a question. A
-// word can be read where the fade hides less than half of a third of its
-// letters' height, at the least.
+// Runs in the page, on a dialog: from here on, as window.walk, its walk from its
+// start to its end, a point at a time. on() goes on to the next height it is
+// scrolled to at which there is something to press, and gives the places of
+// those presses, each with whether the question there can be read, or null once
+// it is at its end; and with them what was found since it was last asked, by
+// the presses it gave then and on the way: the questions that take a press
+// though none of their words can be read, and those that do not on some of
+// their row though one can. A word can be read where the fade hides less than
+// half of a third of its letters' height, at the least.
 function beginWalk(dialog) {
-  const FADE = 16
-  const answers = []
+  const found = { answered: [], dead: [] }
   const body = dialog.querySelector('[data-testid=panel-body]')
   const box = dialog.getBoundingClientRect()
+  const x = box.left + 100
+  // Each fade is as high as four steps of the theme's grid at its end.
+  const FADE = parseFloat(getComputedStyle(document.documentElement).fontSize)
   const [head, foot] = ['head', 'foot'].map((where) => dialog.querySelector(`[data-testid=panel-${where}-fade]`))
-  // How much of what is at a height in the window is hidden, up to 1.
+  // How the fades are drawn now: how much of what is at a height in the window
+  // is hidden, up to 1; and between which heights that is less than half.
   function hidings() {
     const [over, under] = [head, foot].map((fade) => (window.e2e.unseen(fade) ? null : fade.getBoundingClientRect()))
-    return (y) => Math.max(y < box.top || y > box.bottom ? 1 : 0, over ? (over.bottom - y) / FADE : 0, under ? (y - under.top) / FADE : 0)
+    return {
+      hidden: (y) => Math.min(1, Math.max(y < box.top || y > box.bottom ? 1 : 0, over ? (over.bottom - y) / FADE : 0, under ? (y - under.top) / FADE : 0)),
+      from: over ? over.bottom - FADE / 2 : box.top,
+      to: under ? under.top + FADE / 2 : box.bottom,
+    }
   }
-  function isRead(row, hidden) {
+  // The middle of what is in the open of each line of a question's words that
+  // can be read, from the first; or none.
+  function readAt(row, { from, to }) {
     const range = document.createRange()
-    const lines = [...row.querySelectorAll('h3 bdi, p')].flatMap((words) => {
-      range.selectNodeContents(words)
-      return [...range.getClientRects()]
-    })
-    return lines.some(({ top, height }) => Array.from({ length: 30 }, (_, at) => top + height * (0.22 + (0.54 * (at + 0.5)) / 30)).filter((y) => hidden(y) < 0.5).length >= 10)
+    const words = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+    const lines = []
+    while (words.nextNode()) {
+      if (words.currentNode.parentElement.closest('.sr-only')) continue
+      range.selectNode(words.currentNode)
+      for (const { top, height } of range.getClientRects()) {
+        const [first, last] = [Math.max(from, top + height * 0.22), Math.min(to, top + height * 0.76)]
+        if (last - first >= (height * 0.54) / 3) lines.push((first + last) / 2)
+      }
+    }
+    return lines
   }
-  async function placesAt(top) {
-    body.scrollTop = top
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    const hidden = hidings()
-    return [...body.querySelectorAll('ol button')].map((question) => question.closest('li')).filter((row) => !isRead(row, hidden)).flatMap((row) => {
-      const { top, height } = row.getBoundingClientRect()
-      const seen = Array.from({ length: Math.floor(height) }, (_, at) => top + at + 0.5).filter((y) => hidden(y) < 1)
-      if (!seen.length) return []
-      const edge = hidden(seen[0]) > hidden(seen.at(-1)) ? 'head' : 'foot'
-      return [edge === 'head' ? seen.at(-1) : seen[0], seen[Math.floor(seen.length / 2)]].map((y) => ({ edge, at: [box.left + 100, y] }))
-    })
-  }
-  dialog.addEventListener('click', ({ target }) => {
+  const nameOf = (question) => question.getAttribute('aria-label')
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+  // The presses given and not yet heard, each on a question that can be read.
+  let waited = []
+  let [top, next] = [0, 0]
+  dialog.addEventListener('click', ({ target, clientY }) => {
     const question = target.closest('ol button')
-    if (question && !isRead(question.closest('li'), hidings())) answers.push(question.getAttribute('aria-label'))
+    if (!question) return
+    // Chrome moves a tap at a row's very edge a point or two into it.
+    const [heard] = waited.filter((each) => each.question === question).sort((one, other) => Math.abs(one.y - clientY) - Math.abs(other.y - clientY))
+    waited = waited.filter((each) => each !== heard)
+    if (!readAt(question.closest('li'), hidings()).length) found.answered.push(`scrolled by ${top}, pressed at ${clientY}: ${nameOf(question)}`)
   })
-  window.walk = { placesAt, answered: () => answers.splice(0) }
+  async function on() {
+    const places = []
+    if (waited.length) await frame()
+    found.dead.push(...waited.map(({ question, y }) => `scrolled by ${top}, pressed at ${y}: not ${nameOf(question)}`))
+    waited = []
+    while (!places.length && next <= body.scrollHeight - body.clientHeight) {
+      top = next
+      next += 1
+      body.scrollTop = top
+      await frame()
+      const drawn = hidings()
+      const { hidden } = drawn
+      for (const question of body.querySelectorAll('ol button')) {
+        const row = question.closest('li')
+        const from = row.getBoundingClientRect().top
+        const heights = Array.from({ length: row.clientHeight }, (_, at) => from + at + 0.5).filter((y) => y > box.top && y < box.bottom)
+        if (!heights.length) continue
+        const lines = readAt(row, drawn)
+        const isRead = lines.length > 0
+        const strays = heights.filter((y) => question.contains(document.elementFromPoint(x, y)) !== isRead)
+        if (strays.length) found[isRead ? 'dead' : 'answered'].push(`scrolled by ${top}: ${nameOf(question)}, from ${strays[0]} to ${strays.at(-1)}`)
+        const [isAtHead, seen] = [hidden(heights[0]) > hidden(heights.at(-1)), heights.filter((y) => hidden(y) < 1)]
+        // A point within the panel, whose own edge a tap may be rounded past.
+        const end = isAtHead ? heights[1] : heights.at(-2)
+        const at = isRead ? (hidden(end) < 0.5 ? [] : [isAtHead ? lines[0] : lines.at(-1), end]) : seen.length ? [isAtHead ? seen.at(-1) : seen[0], seen[Math.floor(seen.length / 2)]] : []
+        places.push(...at.map((y) => ({ at: [x, y], isRead })))
+        if (isRead) waited.push(...at.map((y) => ({ question, y })))
+      }
+    }
+    return { found: { answered: found.answered.splice(0), dead: found.dead.splice(0) }, places: places.length ? places : null }
+  }
+  window.walk = { on }
 }
 
 // Runs in the page, on a dialog: what of the question in focus is not in the
