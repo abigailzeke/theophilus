@@ -294,17 +294,27 @@ def test_a_whole_result_stands_though_an_aborted_one_follows_it(world, cause):
     assert "cause" not in facts
 
 
-def test_an_error_that_follows_a_whole_result_is_a_failure(world):
-    """One that is no abort tells of work that failed by itself."""
+@pytest.mark.parametrize("cause", [None, *CAUSES])
+@pytest.mark.parametrize("then", [[], ["aborted"]],
+                         ids=["last", "before an aborted one"])
+def test_an_error_that_follows_a_whole_result_is_a_failure(world, then,
+                                                           cause):
+    """One that is no abort tells of work that failed by itself, and an
+    aborted one after it takes that back no more than it does a reply."""
     def change(event):
         if event["type"] == "result":
             event["terminal_reason"] = "prompt_too_long"
 
+    name = "message-ended-text-sigint"
+    after = [changed(name, change)["stdout"][-1],
+             *(recorded(name)["stdout"][-1] for _ in then)]
     recording = recorded(WHOLE)
-    error = changed("message-ended-text-sigint", change)["stdout"][-1]
-    failed = world.submit(CountedRun(
-        {**recording, "stdout": [*recording["stdout"], error]}))
+    failed = world.submit(world.run(
+        {**recording, "stdout": [*recording["stdout"], *after]},
+        None if cause is None else WHOLE_LINES, cause))
     assert (type(failed), failed.reason) == (CallFailed, "failed")
+    assert world.facts()["terminal_reason"] == "prompt_too_long"
+    assert "cause" not in world.facts()
 
 
 def test_a_whole_reply_is_not_held_up_and_nothing_is_ended_after_it(

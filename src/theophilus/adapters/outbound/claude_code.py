@@ -1814,14 +1814,13 @@ class _Outcome:
                 if event.get("type") == "result"]
 
     def result(self):
-        """The result that tells how the run ended, or None: its last, or,
-        where that one was aborted, the first whole one before it, if there
-        is one, since a reply that was whole stands."""
+        """The result that tells how the run ended, or None: its last. But
+        one that was aborted tells nothing of a run that had given a whole
+        one: the last before it that was not aborted does."""
         results = self.results()
-        last = results[-1] if results else None
-        if last is not None and _aborted(last):
-            return next(filter(_succeeded, results), last)
-        return last
+        if any(map(_succeeded, results)):
+            results = [each for each in results if not _aborted(each)]
+        return results[-1] if results else None
 
     def usage(self):
         """The usage its result gives, or None."""
