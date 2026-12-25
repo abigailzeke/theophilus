@@ -379,7 +379,7 @@ class SqliteUnit(Unit):
              making.source, moment.what, moment.note, *_columns(moment.kept),
              moment.last_message))
 
-    def ready_for_moments(self) -> None:
+    def ready_to_index(self) -> None:
         made, own = schema.rules_of(self.connection), characters.RULES
         if made != own:
             by = "by rules that its file does not name" if made is None else \
