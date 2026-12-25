@@ -5,6 +5,7 @@ The clock of every limit is the test's own, so that an hour takes no time."""
 
 import json
 import threading
+import time
 
 import pytest
 
@@ -274,6 +275,47 @@ def test_the_cause_is_there_before_any_run_is_stopped(world, monkeypatch):
     theophilus.stop()
     sending.join(20)
     assert seen == [["server_stopped"]]
+
+
+class Closing:
+    """part, which calls closes as it is closed."""
+
+    def __init__(self, part, closes):
+        self.part, self.closes = part, closes
+
+    def __getattr__(self, name):
+        return getattr(self.part, name)
+
+    def close(self):
+        self.closes()
+        self.part.close()
+
+
+def test_the_memory_and_the_record_are_closed_once_the_message_has_its_end(
+        world, monkeypatch):
+    """So that what an ended message leaves is still written to both."""
+    theophilus, closed = world.theophilus, []
+    for name in ("memory", "record"):
+        monkeypatch.setattr(theophilus, name, Closing(
+            getattr(theophilus, name), lambda name=name: closed.append(
+                (name, theophilus.api.answering))))
+    name, there = "message-ended-command-sigterm", threading.Event()
+
+    def at(number):
+        if number == CUT[name]:
+            there.set()
+        elif number == CUT[name] + 1:
+            # A run takes a while to end.
+            time.sleep(0.3)
+
+    world.given(CountedRun(recorded(name), at=at, waits=CUT[name]))
+    sending, sent = world.send()
+    assert there.wait(20)
+    assert theophilus.api.answering == "m-1"
+    theophilus.stop()
+    assert closed == [("memory", None), ("record", None)]
+    sending.join(20)
+    assert sent[0][1][-1][1]["error"] == "server_stopped"
 
 
 def test_a_message_that_waits_for_the_first_words_hears_of_the_servers_stop(
