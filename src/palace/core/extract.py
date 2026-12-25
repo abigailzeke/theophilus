@@ -125,7 +125,7 @@ class Extract(Function):
 
     def _prompt(self, given: _Given, hour: int, reasons: str) -> str:
         return self._template.filled(
-            **names_of_the_parties(given.people),
+            **names_of_the_parties(each.entity for each in given.people),
             day_start=f"{hour:02d}:00",
             entities="\n".join(given.known.entities),
             mentions="\n".join(given.known.mentions),

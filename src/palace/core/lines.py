@@ -17,11 +17,11 @@ from palace.core import limits
 from palace.core.limits import tokens
 from palace.core.quoting import LEFT_OUT, PART, on_one_line, quoted
 from palace.ports.db import (
+    Entity,
     Episode,
     Event,
     Message,
     Moment,
-    Person,
     Profile,
 )
 
@@ -94,12 +94,12 @@ def entity_line(number: int, profile: Profile) -> str:
     return f"[{number}] {names}: {on_one_line(profile.line)}"
 
 
-def names_of_the_parties(people: Iterable[Person]) -> dict[str, str]:
-    """What a prompt calls the user and the agent, by these two words. One
-    that has said nothing yet has no name."""
+def names_of_the_parties(entities: Iterable[Entity]) -> dict[str, str]:
+    """What a prompt calls the user and the agent, by these two words, of all
+    whom the memory knows. One that has said nothing yet has no name."""
     return {"user": "the user", "agent": "the agent"} | {
-        each.entity.role: on_one_line(each.entity.profile.name)
-        for each in people if each.entity.role}
+        each.role: on_one_line(each.profile.name)
+        for each in entities if each.role}
 
 
 def mention_line(name: str, text: str) -> str:

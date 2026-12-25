@@ -6,6 +6,7 @@ import re
 from collections import namedtuple
 
 from palace.core.joins import Join, LeftOut, Stated, ToJoin, earlier_given
+from palace.core.lines import names_of_the_parties
 
 from .by_hand import NADIA, ORRIN, PARTIES, START, told
 from .cases import Check
@@ -17,7 +18,8 @@ def _asked(*joins):
     """joins has, for each, what its event states, or None, the episodes of
     that event, and those that join it."""
     return ToJoin(tuple(_join(number, *join) for number, join
-                        in enumerate(joins, 1)), PARTIES, START)
+                        in enumerate(joins, 1)),
+                  names_of_the_parties(each.entity for each in PARTIES), START)
 
 
 def _join(number, stands, earlier, joining):

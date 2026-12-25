@@ -7,7 +7,7 @@ many are left out. These are not read either, since an event may be told for
 years: earlier_given says how many of its episodes are to be asked for, and of
 the others no more is taken than the check of an answer needs."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, NamedTuple
@@ -16,16 +16,11 @@ from palace.core import limits
 from palace.core.answers import wrong_with_events
 from palace.core.decided import EVENTS
 from palace.core.episodes import place_of
-from palace.core.lines import (
-    join_lines,
-    names_of_the_parties,
-    size,
-    standing_line,
-)
+from palace.core.lines import join_lines, size, standing_line
 from palace.core.reasons import Reason
 from palace.core.templates import Template
 from palace.core.times import unless_repeated
-from palace.ports.db import Episode, Person
+from palace.ports.db import Episode
 
 _TEMPLATE = Template(EVENTS)
 
@@ -113,19 +108,18 @@ def calls_of(joins: Sequence[Join]) -> list[tuple[Join, ...]]:
 @dataclass(frozen=True)
 class ToJoin:
     """All that a call of decide_event is asked about, and what is made of
-    its answer. people are those that the memory knows, of whom the parties
-    are named, and start_hour is the hour a day starts."""
+    its answer. names is what the parties are called, by their roles, and
+    start_hour the hour a day starts."""
 
     joins: tuple[Join, ...]
-    people: Sequence[Person]
+    names: Mapping[str, str]
     start_hour: int
 
     def prompt(self, reasons: str) -> str:
         """The prompt, with the reasons for which the answer before was
         refused, or nothing."""
         return _TEMPLATE.filled(
-            **names_of_the_parties(self.people),
-            joins="\n\n".join(join.text for join in self.joins),
+            **self.names, joins="\n\n".join(join.text for join in self.joins),
             reasons=reasons)
 
     def wrong_with(self, answer: Any) -> list[Reason]:

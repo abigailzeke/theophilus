@@ -127,7 +127,7 @@ class _Deciding:
         left."""
         while joins := gathered.to_join(
                 self._running, self._decided.joins_left(decision)):
-            people = gathered.parties(self._running)
+            names = gathered.parties(self._running)
             left = deque((call, limits.ATTEMPTS) for call in calls_of(
                 [join for join, _ in joins.values()]))
             while left:
@@ -135,7 +135,7 @@ class _Deciding:
                 step = self._decided.next_call(
                     decision, [each.number for each in together])
                 self._running.begin(step, len(left) + 1 + len(self._left))
-                asked = ToJoin(together, people,
+                asked = ToJoin(together, names,
                                self._running.run.day_start.hour)
                 answer = self._answer(EVENTS, asked, DECIDE_EVENT, attempts)
                 if answer is None and len(together) > 1:

@@ -13,7 +13,7 @@ from palace.core.joins import (
     earlier_given,
 )
 from palace.core.limits import tokens
-from palace.core.lines import episode_line, size
+from palace.core.lines import episode_line, names_of_the_parties, size
 from records import (
     HOSTILE,
     assert_nothing_passes_for,
@@ -114,7 +114,7 @@ def test_a_join_that_is_longer_than_the_room_is_asked_about_alone(
 # What an event then states.
 
 def _stated(joins, *events):
-    return ToJoin(tuple(joins), (), 4).stated({"events": [
+    return ToJoin(tuple(joins), {}, 4).stated({"events": [
         {"join": join, "one_thing": True, "text": "It sank.", "from": None,
          "to": None, **more} for join, more in events]})
 
@@ -178,7 +178,7 @@ def test_the_first_of_all_is_so_by_the_log():
 def test_an_event_is_held_to_when_the_first_that_is_left_out_was_said():
     """Its end, where no beginning is told, and the clock of one."""
     early = episode(1, said="08:00")
-    asked = ToJoin((_large(early, (TODAY,)),), (), 4)
+    asked = ToJoin((_large(early, (TODAY,)),), {}, 4)
     event = {"join": 1, "one_thing": True, "text": "It sank.", "from": None,
              "to": "2026-12-07T09:00"}
     assert asked.wrong_with({"events": [event]}) == []
@@ -201,13 +201,13 @@ def test_a_beginning_is_held_against_the_first_of_the_log():
 
 # The prompt, and the check of its answer.
 
-PEOPLE = [somebody(1, "Ines", role="user"), somebody(2, "Leo", role="agent")]
+NAMES = {"user": "Ines", "agent": "Leo"}
 
 
 def test_the_prompt_has_each_join_apart_from_the_next():
     joins = (Join(1, None, (), _episodes(10, 2)),
              Join(2, STANDS, _episodes(20, 2), _episodes(30, 1)))
-    prompt = ToJoin(joins, PEOPLE, 4).prompt("REASONS")
+    prompt = ToJoin(joins, NAMES, 4).prompt("REASONS")
     assert "The user is Ines. The agent is Leo." in prompt
     assert part(prompt, "joins") == [*_lines(joins[0]), "",
                                      *_lines(joins[1])]
@@ -217,8 +217,8 @@ def test_the_prompt_has_each_join_apart_from_the_next():
 def test_nothing_that_is_stored_passes_for_the_prompt_round_it():
     join = Join(1, Stated(HOSTILE, None, None), (episode(1, HOSTILE),),
                 (episode(2, HOSTILE),))
-    people = [somebody(1, HOSTILE, role="user")]
-    prompt = ToJoin((join,), people, 4).prompt("")
+    names = names_of_the_parties([somebody(1, HOSTILE, role="user").entity])
+    prompt = ToJoin((join,), names, 4).prompt("")
     assert_nothing_passes_for(prompt, "decide_event")
     assert len(part(prompt, "joins")) == 5
 
@@ -230,7 +230,7 @@ def test_a_call_with_all_its_joins_and_reasons_is_within_the_whole():
 
 def test_an_answer_is_held_to_the_joins_and_to_when_they_were_first_told():
     joins = (Join(3, STANDS, (TODAY,), (TOMORROW,)),)
-    asked = ToJoin(joins, PEOPLE, 4)
+    asked = ToJoin(joins, NAMES, 4)
     event = {"join": 3, "one_thing": True, "text": "It sank.", "from": None,
              "to": "2026-12-07"}
     assert asked.wrong_with({"events": [event]}) == []

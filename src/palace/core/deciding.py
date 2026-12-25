@@ -84,9 +84,9 @@ def beside(batch: Batch, people: Sequence[Person],
     # The two share one room, in which everybody comes before any pair.
     pairs = pairs[:fitting(pairs, limits.PEOPLE - sum(map(size, lines)))]
     kept = fitting(map(moment_line, moments), limits.MOMENTS_GIVEN)
-    return Beside(batch, names_of_the_parties(people), tuple(lines[:count]),
-                  tuple(pairs), numbers, tuple(moments[:kept]),
-                  tuple(moments[kept:]), instructions)
+    return Beside(batch, names_of_the_parties(each.entity for each in people),
+                  tuple(lines[:count]), tuple(pairs), numbers,
+                  tuple(moments[:kept]), tuple(moments[kept:]), instructions)
 
 
 @dataclass(frozen=True)

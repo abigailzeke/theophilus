@@ -18,10 +18,10 @@ from palace.core.decided import EVENTS, FUNCTION, Decided, moments_of
 from palace.core.deciding import Day, ToDecide, beside, the_day
 from palace.core.episodes import place_of
 from palace.core.joins import Join, LeftOut, Stated, earlier_given
-from palace.core.lines import fitting, moment_line
+from palace.core.lines import fitting, moment_line, names_of_the_parties
 from palace.core.running import Running
 from palace.core.standing import joins_that_stand
-from palace.ports.db import Episode, Moment, Person, Unit
+from palace.ports.db import Episode, Moment, Unit
 
 
 def decided(running: Running) -> Decided:
@@ -91,12 +91,9 @@ def about_moments(running: Running, so_far: Decided) -> list[ToDecide]:
     return asked
 
 
-def parties(running: Running) -> list[Person]:
-    """The user and the agent, by whose names decide_event calls them. Which
-    episode named either last is not looked for, since that takes long and
-    nothing there goes by it."""
-    return [Person(each, None) for each in running.read(
-        lambda unit: unit.entities()) if each.role]
+def parties(running: Running) -> dict[str, str]:
+    """What the user and the agent are called, by their roles."""
+    return names_of_the_parties(running.read(lambda unit: unit.entities()))
 
 
 def to_join(running: Running, joins: Mapping[int, Mapping[str, Any]]
