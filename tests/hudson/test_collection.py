@@ -100,6 +100,32 @@ def test_a_new_item_needs_its_name(one, made, refused):
             f"collection {made.id}. {NOTHING_CHANGED} Give it.")
 
 
+@pytest.mark.parametrize("which", ["line", "prose", "time"])
+def test_every_field_that_is_needed_is_and_not_the_name_alone(store, made,
+                                                              which):
+    """Of a new item, and of one that is there, whatever would clear it."""
+    needed = getattr(made, which)
+    made.data["kept"]["fields"][needed]["needed"] = True
+    one = Collection(definition_of(made.data), Once(store.part(made.id)))
+    told = (f"The field {needed} is needed by every item of the collection "
+            f"{made.id}. {NOTHING_CHANGED} Give it.")
+
+    def refuses(**asked):
+        with pytest.raises(Refused) as why:
+            save(one, **asked)
+        assert str(why.value) == told
+    given = {made.name: "x", needed: "2026-12-26"}
+    for fields in {made.name: "x"}, {**given, needed: None}:
+        refuses(fields=fields)
+    assert every(one) == []
+    save(one, fields=given)
+    refuses(number=1, fields={needed: None})
+    if which == "prose":
+        refuses(number=1, edits=[
+            {"field": needed, "old": "2026-12-26", "new": ""}])
+    assert one.item(1)["fields"] == given
+
+
 def test_a_change_changes_what_it_is_given_and_no_more(one, made):
     save(one, fields={made.name: "x", made.line: "a", made.prose: "p",
                       made.time: "2026-12-26"}, status=made.statuses[1])
@@ -541,6 +567,34 @@ def test_a_cursor_that_is_none_of_the_readings_is_refused(one, made):
             "page before, just as it was given, and all else as it was, or "
             "leave cursor out to begin again.")
         assert MARK not in str(told.value)
+
+
+@pytest.mark.parametrize("asked, other", [
+    ({"day": "2026-12-26"}, {"day": "2026-12-27"}),
+    ({"status": 0}, {"status": 1}), ({"words": "thing"}, {"words": "x"}),
+    ({"status": 0, "day": "2026-12-26"}, {"status": 1, "day": "2026-12-26"})])
+def test_a_cursor_of_another_reading_with_the_same_members_is_refused(
+        one, made, asked, other):
+    """Of another day, another status or other words."""
+    asked, other = ({**each, "status": made.statuses[each["status"]]}
+                    if "status" in each else each for each in (asked, other))
+    for _ in range(60):
+        number(one, made, **{made.start: "2026-12-26"})
+    given = one.page(asked)["next"]
+    assert len(one.page({**asked, "cursor": given})["items"]) == 10
+    with pytest.raises(Refused, match="none that this reading gave"):
+        one.page({**other, "cursor": given})
+
+
+def test_what_is_from_before_is_marked_on_every_page_of_a_day(one, made):
+    """On the one where it begins, and on those after it."""
+    for start, count in ("2026-12-26", 30), ("2026-12-20", 90):
+        for _ in range(count):
+            save(one, status=made.open[0],
+                 fields={made.name: "x", made.start: start})
+    items = pages(one, day="2026-12-26")
+    assert [each.get("from_before") for each in items] == \
+        [None] * 30 + [True] * 90
 
 
 def test_a_cursor_that_was_cut_or_changed_is_refused(one, made):
