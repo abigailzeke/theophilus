@@ -685,6 +685,9 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = "Theophilus"
     sys_version = ""
     protocol_version = "HTTP/1.0"
+    # What a request is taken for until its first line has been read, so that
+    # one that cannot be read is answered with a status line too.
+    default_request_version = "HTTP/1.0"
     server: _Server
 
     def setup(self) -> None:

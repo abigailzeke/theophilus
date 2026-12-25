@@ -8,7 +8,6 @@ import json
 import os
 import secrets
 import socket
-import sys
 
 import pytest
 
@@ -157,10 +156,6 @@ def test_an_svg_goes_with_no_policy(world):  # noqa: F811
     assert "content-security-policy" not in headers
 
 
-@pytest.mark.xfail(
-    sys.version_info < (3, 14), strict=True, reason="before Python 3.14 the "
-    "standard library answers a request line it refuses with its page alone, "
-    "with no status line and no header before it")
 def test_the_standard_librarys_error_page_is_html_with_no_policy(
         world):  # noqa: F811
     # A request line that the standard library refuses itself is answered
