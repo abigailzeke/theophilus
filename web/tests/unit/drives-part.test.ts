@@ -30,3 +30,12 @@ describe('the parts of the chain of drives', () => {
     expect(steps).toEqual(chain.filter((step) => !isDrive(step) || steps.includes(step)))
   })
 })
+
+// What the workflow leaves out is said by the tests of tests/deploy, and so
+// that they are left out is said here.
+describe('the workflow', () => {
+  it('runs the tests of what it runs', () => {
+    const workflow = readFileSync(path.join(WEB, '../.github/workflows/whole.yml'), 'utf8')
+    expect(/^ +sets: \[(.+)\]$/m.exec(workflow)[1].split(/,? /)).toContain('deploy')
+  })
+})

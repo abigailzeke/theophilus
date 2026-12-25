@@ -1,9 +1,10 @@
 """The workflow that runs the whole of the tests on GitHub: that a set that
 fails, or is cut off, fails its job, with its own count and its exit code
-kept and what failed said first; and that no set of tests/ is left out of
-it. Its two scripts are run here as a job runs them, on commands made up for
+kept and what failed said first; and that no test and no drive is left out
+of it. Its two scripts are run here as a job runs them, on commands made up for
 the test."""
 
+import json
 import os
 import re
 import subprocess
@@ -13,6 +14,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 GITHUB = REPO / ".github"
+WORKFLOW = (GITHUB / "workflows" / "whole.yml").read_text()
 
 
 @pytest.fixture
@@ -117,9 +119,46 @@ def test_the_count_is_the_set_s_own(job, tmp_path, says, count):
     assert (tmp_path / "results" / "a-set.count").read_text() == f"{count}\n"
 
 
-def test_every_set_of_tests_is_run():
-    workflow = (GITHUB / "workflows" / "whole.yml").read_text()
-    named = re.search(r"^ +sets: \[(.+)\]$", workflow, re.MULTILINE)[1]
-    sets = {folder.name for folder in (REPO / "tests").iterdir()
-            if folder.is_dir() and any(folder.glob("test_*.py"))}
+def job_of(name):
+    """The text of one job of the workflow."""
+    return re.search(rf"^  {name}:\n(.*?)(?=^  \S|\Z)", WORKFLOW,
+                     re.MULTILINE | re.DOTALL)[1]
+
+
+def test_every_test_is_in_a_set_that_is_run():
+    python = job_of("python")
+    named = re.search(r"^ +sets: \[(.+)\]$", python, re.MULTILINE)[1]
+    assert "for set in ${{ matrix.sets }}; do" in python
+    assert '-ra "tests/$set"\n' in python
+    # The set each test lies in, however deep; one that lies in no set stands
+    # here by its own name. pytest takes a file for one by either pattern.
+    tests = REPO / "tests"
+    sets = {path.relative_to(tests).parts[0]
+            for pattern in ("test_*.py", "*_test.py")
+            for path in tests.rglob(pattern)}
     assert set(re.split(r",? ", named)) == sets
+
+
+def test_every_part_of_the_drives_is_run():
+    drives = job_of("drives")
+    parts = re.search(r"^ +part: \[(.+)\]$", drives, re.MULTILINE)[1]
+    numbers = [int(part) for part in parts.split(", ")]
+    assert numbers == list(range(1, len(numbers) + 1))
+    assert "node e2e/part.mjs ${{ matrix.part }} ${{ strategy.job-total }}" \
+        in drives
+
+
+# The files of web/e2e that are run by themselves and are no drive: the
+# captures of `npm run look`, and what shares the drives out.
+NO_DRIVE = {"look.mjs", "part.mjs"}
+
+
+def test_every_file_of_the_drives_is_in_the_chain_or_is_part_of_one():
+    web = REPO / "web"
+    chain = json.loads((web / "package.json").read_text())["scripts"]["e2e"]
+    run = set(re.findall(r"node e2e/([\w-]+\.mjs)", chain))
+    imported = {name for path in (web / "e2e").rglob("*.mjs")
+                for name in re.findall(r"""['"]\.{1,2}/([\w-]+\.mjs)['"]""",
+                                       path.read_text())}
+    files = {path.name for path in (web / "e2e").glob("*.mjs")}
+    assert files - run - imported == NO_DRIVE
