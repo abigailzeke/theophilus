@@ -10,7 +10,14 @@ import pytest
 
 from first_words_support import waits_begun
 from log_support import eventually, fake_log
-from test_claude_code import FakeRunner, Replay, recorded, value
+from test_claude_code import (
+    PROMPT,
+    SCHEMA,
+    FakeRunner,
+    Replay,
+    recorded,
+    value,
+)
 from test_claude_code_ended import CUT, WHOLE, CountedRun, Runs
 from test_composition import placed, request
 from test_composition_permissions import ASKED, call
@@ -25,6 +32,7 @@ from theophilus.composition import (
 from theophilus.guardrails import ENDED
 from theophilus.guardrails import TIMED_OUT as NO_ANSWER
 from theophilus.ports.memory import Parties
+from theophilus.ports.provider import TimedOut
 from theophilus.run_limits import Limits
 from theophilus.user_settings import UserSettings
 
@@ -187,6 +195,31 @@ def test_a_silent_run_is_ended_after_fifteen_minutes(world):
             ended.fields["silent_after"]) == ("error", "silent", 900)
 
 
+def test_a_memory_prompt_is_held_to_its_deadline_by_the_roots_clock(world):
+    recording = recorded("background")
+    there = threading.Event()
+    run = world.given(CountedRun(
+        {**recording, "stdout": recording["stdout"][:1], "code": 143},
+        at=lambda number: there.set(), waits=1))
+    raised = []
+
+    def prompt():
+        try:
+            world.theophilus.memory_provider.background(PROMPT, SCHEMA)
+        except TimedOut as error:
+            raised.append(error.timed_out_after)
+
+    prompting = threading.Thread(target=prompt)
+    prompting.start()
+    assert there.wait(20)
+    world.turn(299)
+    prompting.join(0.2)
+    assert prompting.is_alive()
+    world.turn(1)
+    prompting.join(5)
+    assert raised == [300] and run.did == [False]
+
+
 # ------------------------------------------------- the server's own stop
 
 def test_a_server_stopped_in_order_while_it_answers_logs_that_it_was(world):
@@ -203,6 +236,28 @@ def test_a_server_stopped_in_order_while_it_answers_logs_that_it_was(world):
     assert (ended.level, ended.outcome) == ("info", "Ended")
     assert (ended.fields["cause"], ended.fields["exit_code"]) == (
         "server_stopped", 143)
+
+
+def test_the_cause_is_there_before_any_run_is_stopped(world, monkeypatch):
+    """Else a run could end, and be read, with nothing to say why."""
+    theophilus, held, seen = world.theophilus, [], []
+
+    def holds(message, hold=theophilus.api.stops.hold):
+        held.append(hold(message))
+        return held[-1]
+
+    def stops(stop=theophilus.runs.stop):
+        seen.append([each.cause for each in held])
+        stop()
+
+    monkeypatch.setattr(theophilus.api.stops, "hold", holds)
+    monkeypatch.setattr(theophilus.runs, "stop", stops)
+    run = world.given(cut("message-ended-command-sigterm"))
+    sending, _ = world.send()
+    assert run.there.wait(20)
+    theophilus.stop()
+    sending.join(20)
+    assert seen == [["server_stopped"]]
 
 
 def test_a_message_that_waits_for_the_first_words_hears_of_the_servers_stop(
@@ -303,5 +358,23 @@ def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
     sending.join(20)
     assert words.did == [] and world.runs.starts == 1
     assert sent[0][1][-1][1]["error"] == "stopped"
+    assert [message["sender"] for message in world.http(
+        "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]
+
+
+def test_two_requests_of_one_message_are_stopped_together(world):
+    """It is sent again, as after a reload, while the first still waits for
+    the first words."""
+    words = world.given(CountedRun(recorded(WHOLE), waits=3))
+    assert world.http("GET", "/api/messages")[1]["first_words"] is True
+    begun = waits_begun(world.theophilus.api)
+    both = [world.send() for _ in range(2)]
+    assert all(begun.acquire(timeout=10) for _ in both)
+    assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
+    words.on.set()
+    for sending, sent in both:
+        sending.join(20)
+        assert sent[0][1][-1][1]["error"] == "stopped"
+    assert world.runs.starts == 1
     assert [message["sender"] for message in world.http(
         "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]
