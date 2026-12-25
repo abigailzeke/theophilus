@@ -1619,8 +1619,9 @@ class _Handler(BaseHTTPRequestHandler):
                               request as GET /api/permissions lists it
           permission_settled  {"id", "answer", "by", "withdrawn"}: "by" is
                               "user" or "grant", and "withdrawn" is
-                              "connection_closed", "turn_ended", "stopping"
-                              or "timed_out", or null
+                              "connection_closed", "run_ending",
+                              "turn_ended", "stopping" or "timed_out", or
+                              null
           file                a file the agent presented in this turn,
                               each time it presents one: the file object,
                               {"id", "name", "media_type", "bytes", "width",

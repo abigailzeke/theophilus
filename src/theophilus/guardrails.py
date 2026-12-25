@@ -14,7 +14,8 @@ never as a pattern, and never by comparing serialised text.
 
 A request is answered in this order:
 
-  0. Guardrails has stopped: denied, whatever covers it.
+  0. Guardrails has stopped, or the open turn's run is being ended:
+     denied, whatever covers it.
   1. A tool of the Tool server itself: one of the tools it is told the
      agent calls unasked, the search tool, the present tool and the work
      queue's, is allowed; any other denied.
@@ -94,7 +95,13 @@ Requests are put to the user only while a message's turn runs, inside
 turn(), which the composition root binds round the Chat turn. Its window
 closes TURN_MARGIN seconds before the turn's own limit, so the user's
 time to answer counts against that limit, and a request still waiting
-then is withdrawn.
+then is withdrawn. The margin leaves the agent time to go on without the
+call, a refused subagent to end first, and still to answer.
+
+Once a turn's run is being ended, run_ends has every request of that turn
+refused, those that wait and those that come after, until the turn ends: a
+run that is ended sends its waiting call again as a new one, and the user
+is not asked about a reply that is over.
 
 A waiting request has an ID of 128 random bits from secrets, which never
 reaches Claude Code. It is listed for whoever asks, with the tool, the
@@ -111,8 +118,8 @@ settled or withdrawn. The first answer settles it, under one lock:
 
 A second answer, and an answer to a withdrawn request, each raise an
 error of their own and save nothing. A request is withdrawn, saving
-nothing, when its connection closes, when its turn ends, when Guardrails
-or the Tool server stops, and at its time limit.
+nothing, when its connection closes, when its run is being ended, when its
+turn ends, when Guardrails or the Tool server stops, and at its time limit.
 
 Every deny carries a fixed message that is not empty and holds no ID:
 an empty one would break the session's conversation for good.
@@ -177,7 +184,7 @@ WAITING_LIMIT = 32
 
 # Seconds before the turn's own limit at which a waiting request is
 # withdrawn.
-TURN_MARGIN = 30
+TURN_MARGIN = 120
 
 # Most characters a subject, family, path, host or tool name may hold and
 # be offered.
@@ -205,6 +212,10 @@ UNREADABLE = ("This permission request could not be read, so this call was "
 # The answers a waiting request takes.
 ANSWERS = ("allow", "always", "deny")
 
+# Why a waiting request was withdrawn, and why one that came after was
+# refused: its turn's run is being ended.
+RUN_ENDING = "run_ending"
+
 # Why a waiting request was withdrawn.
 CONNECTION_CLOSED = "connection_closed"
 TURN_ENDED = "turn_ended"
@@ -220,7 +231,7 @@ BY_GRANT = "grant"
 # server's tools the agent calls unasked (allowed); another Tool server
 # tool (cannot be called); a Write or an Edit under OUTPUTS (allowed); the
 # saved grants; Guardrails stopped; an unreadable request; no message's
-# turn running; too many waiting; and no time left in the turn.
+# turn running; too many waiting; no time left in the turn; and RUN_ENDING.
 OWN_TOOL = "own_tool"
 NOT_CALLABLE_TOOL = "not_callable"
 OUTPUTS_WRITE = "outputs"
@@ -232,7 +243,7 @@ TOO_MANY_WAITING = "too_many"
 NO_TIME_LEFT = "timed_out"
 DECIDED_BY = (OWN_TOOL, NOT_CALLABLE_TOOL, OUTPUTS_WRITE, BY_GRANT_AT_ONCE,
               STOPPED, UNREADABLE_REQUEST, NO_TURN_RUNNING, TOO_MANY_WAITING,
-              NO_TIME_LEFT)
+              NO_TIME_LEFT, RUN_ENDING)
 
 # The tools whose write outputs_write may allow.
 WRITING_TOOLS = frozenset({WRITE, EDIT})
@@ -443,6 +454,8 @@ class Guardrails:
         # Whether the open turn's run started with every-shell-command on:
         # False while no turn runs, and until its run starts.
         self._shell_rule = False
+        # Whether the open turn's run is being ended.
+        self._run_ending = False
         self._run_tools: frozenset[str] = frozenset()
         self._waiting: dict[str, _Request] = {}
         self._past: OrderedDict[str, str] = OrderedDict()
@@ -470,6 +483,7 @@ class Guardrails:
             with self._lock:
                 self._closes = None
                 self._shell_rule = False
+                self._run_ending = False
                 self._run_tools = frozenset()
                 self._withdraw_all(TURN_ENDED, ENDED)
 
@@ -501,6 +515,15 @@ class Guardrails:
             count = len(self._run_tools)
         self._record("run_tools", "debug", {"tools": count})
 
+    def run_ends(self) -> None:
+        """Take it that the open turn's run is being ended: withdraw every
+        waiting request, and refuse every later one of the turn, whatever
+        covers it. With no turn open, does nothing."""
+        with self._lock:
+            if self._closes is not None:
+                self._run_ending = True
+                self._withdraw_all(RUN_ENDING, ENDED)
+
     # A request.
 
     def request(self, tool_name: Any, input: Any,
@@ -511,8 +534,8 @@ class Guardrails:
         Returns what the permission tool waits on. tool_use_id is never
         used: nothing is routed by it."""
         with self._lock:
-            if self._stopped:
-                return Decided(deny(ENDED), STOPPED)
+            if (refused := self._refused()) is not None:
+                return refused
             # What this request's run was started with: a shell request of
             # a run started under the setting is the user's to answer, and
             # no grant answers it.
@@ -535,8 +558,8 @@ class Guardrails:
             if subjects and all(subject.key in held for subject in subjects):
                 return Decided(allow(), BY_GRANT_AT_ONCE)
         with self._lock:
-            if self._stopped:
-                return Decided(deny(ENDED), STOPPED)
+            if (refused := self._refused()) is not None:
+                return refused
             if self._closes is None:
                 return Decided(deny(NO_TURN), NO_TURN_RUNNING)
             self._expire()
@@ -665,6 +688,13 @@ class Guardrails:
             self._withdraw_all(STOPPING, ENDED)
 
     # Within.
+
+    def _refused(self) -> Decided | None:
+        """The refusal of any request there is now, whatever covers it, or
+        None. Called with the lock held."""
+        if self._stopped:
+            return Decided(deny(ENDED), STOPPED)
+        return Decided(deny(ENDED), RUN_ENDING) if self._run_ending else None
 
     def _settings(self) -> Settings:
         """Read the settings. When the file cannot be read, returns settings

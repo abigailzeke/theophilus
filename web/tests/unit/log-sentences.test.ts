@@ -343,11 +343,11 @@ describe('a sentence for every entry of the design', () => {
     const said = [
       says('guardrails', 'waiting', asked),
       says('guardrails', 'waiting', { ...asked, run_under_setting: true }),
-      ...['own_tool', 'not_callable', 'outputs', 'grant', 'stopped', 'unreadable', 'no_turn', 'too_many', 'timed_out'].flatMap((by) =>
+      ...['own_tool', 'not_callable', 'outputs', 'grant', 'stopped', 'unreadable', 'no_turn', 'too_many', 'timed_out', 'run_ending'].flatMap((by) =>
         ['allow', 'deny', 'odd'].map((answer) => says('guardrails', 'decided', { ...asked, by, answer })),
       ),
       ...['user', 'grant', 'odd'].map((by) => says('guardrails', 'settled', { by, answer: 'allow' })),
-      ...['timed_out', 'turn_ended', 'connection_closed', 'stopping', 'odd'].map((reason) => says('guardrails', 'withdrawn', { reason })),
+      ...['timed_out', 'turn_ended', 'connection_closed', 'stopping', 'run_ending', 'odd'].map((reason) => says('guardrails', 'withdrawn', { reason })),
     ]
     expect(said.filter((sentence) => /\bagent/i.test(sentence))).toEqual([])
     expect(said.slice(0, 2)).toEqual([
@@ -359,8 +359,10 @@ describe('a sentence for every entry of the design', () => {
       'Denied a request to use the tool approve of the server theophilus (a Theophilus tool that cannot be called).',
     )
     expect(says('guardrails', 'withdrawn', { reason: 'connection_closed' })).toBe('Denied automatically because the connection closed before an answer arrived.')
+    expect(says('guardrails', 'withdrawn', { reason: 'run_ending' })).toBe('Denied automatically because the reply was being ended.')
+    expect(says('guardrails', 'decided', { ...asked, by: 'run_ending', answer: 'deny' })).toBe('Denied a request to run the shell command git push (the reply was being ended).')
     // The conversation gives each reason in the same words.
-    for (const reason of ['timed_out', 'turn_ended', 'connection_closed', 'stopping'] as const) expect(says('guardrails', 'withdrawn', { reason })).toBe(`${W.settled.refused(W.settled[reason])}.`)
+    for (const reason of ['timed_out', 'turn_ended', 'connection_closed', 'stopping', 'run_ending'] as const) expect(says('guardrails', 'withdrawn', { reason })).toBe(`${W.settled.refused(W.settled[reason])}.`)
   })
 
   it('says a call of a subagent whose ID could not be kept as a subagent’s', () => {

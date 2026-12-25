@@ -377,6 +377,38 @@ def test_a_stop_withdraws_what_waits_and_denies_what_comes_after(kit):
     assert kit.file() is None
 
 
+def test_once_its_run_is_being_ended_a_turn_asks_for_nothing_more(kit):
+    kit.settings.add_grants([Grant("WebSearch")])
+    with kit.guardrails.turn():
+        asked = kit.ask()
+        kit.guardrails.run_ends()
+        assert is_deny(result(asked), ENDED)
+        assert kit.events[-1] == Settled(asked.id, withdrawn="run_ending")
+        with pytest.raises(Withdrawn):
+            kit.guardrails.answer(asked.id, "allow")
+        # The same call, sent again as a new one, and what is allowed
+        # unasked at any other time.
+        for tool, input in (("Bash", BASH), ("WebSearch", {"query": "boat"}),
+                            (SEARCH, {"words": "boat"})):
+            again = kit.ask(tool, input)
+            assert is_deny(result(again), ENDED)
+            assert again.by == "run_ending"
+        assert kit.guardrails.waiting() == ()
+    assert len(kit.events) == 2
+    # The next turn asks as before.
+    assert result(kit.ask("WebSearch", {"query": "boat"})) == ALLOW
+    with kit.guardrails.turn():
+        assert result(kit.ask("WebSearch", {"query": "boat"})) == ALLOW
+        assert result(kit.ask()) is None
+        assert len(kit.guardrails.waiting()) == 1
+
+
+def test_a_run_that_ends_outside_a_turn_ends_no_turns_requests(kit):
+    kit.guardrails.run_ends()
+    with kit.guardrails.turn():
+        assert result(kit.ask()) is None
+
+
 def test_a_closed_connection_withdraws_its_request(kit):
     with kit.guardrails.turn():
         asked = kit.ask()
@@ -390,14 +422,14 @@ def test_a_closed_connection_withdraws_its_request(kit):
                     if isinstance(event, Settled)]) == 1
 
 
-def test_a_request_is_withdrawn_thirty_seconds_before_the_turns_limit(kit):
+def test_a_request_is_withdrawn_two_minutes_before_the_turns_limit(kit):
     with kit.guardrails.turn():
         kit.clock.seconds += 100
         asked = kit.ask()
         [waiting] = kit.guardrails.waiting()
-        assert waiting.withdrawn_at == NOW + timedelta(seconds=470)
-        assert waiting.seconds_left == 470
-        kit.clock.seconds += 469.5
+        assert waiting.withdrawn_at == NOW + timedelta(seconds=380)
+        assert waiting.seconds_left == 380
+        kit.clock.seconds += 379.5
         assert asked.wait(0) is None
         assert kit.guardrails.waiting()[0].seconds_left == 0.5
         kit.clock.seconds += 0.5
@@ -420,14 +452,14 @@ def test_an_answer_past_the_time_limit_is_refused_before_it_is_polled(kit):
 def test_a_listing_withdraws_what_is_past_its_time(kit):
     with kit.guardrails.turn():
         asked = kit.ask()
-        kit.clock.seconds += LIMIT - 30
+        kit.clock.seconds += LIMIT - 120
         assert kit.guardrails.waiting() == ()
         assert is_deny(result(asked), TIMED_OUT)
 
 
 def test_a_request_too_late_in_the_turn_is_denied_and_never_listed(kit):
     with kit.guardrails.turn():
-        kit.clock.seconds += LIMIT - 30
+        kit.clock.seconds += LIMIT - 120
         assert is_deny(result(kit.ask()), TIMED_OUT)
         assert kit.guardrails.waiting() == ()
     assert kit.events == []

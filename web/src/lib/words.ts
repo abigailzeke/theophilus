@@ -290,11 +290,13 @@ const DECIDED_BY: Record<string, string> = {
   no_turn: ' (no reply in progress)',
   too_many: ' (too many requests waiting)',
   timed_out: ' (no answer in time)',
+  run_ending: ' (the reply was being ended)',
 }
 
 // Why a request was withdrawn, as the words after "because".
 const WITHDRAWN: Record<string, string> = {
   timed_out: 'nobody answered in time',
+  run_ending: 'the reply was being ended',
   turn_ended: 'the reply finished before an answer arrived',
   connection_closed: 'the connection closed before an answer arrived',
   stopping: 'Theophilus is stopping',
@@ -1573,6 +1575,7 @@ export const W = {
     saved: 'Saved',
     refused: (why: string) => `Denied automatically because ${why}`,
     timed_out: 'nobody answered in time',
+    run_ending: 'the reply was being ended',
     turn_ended: 'the reply finished before an answer arrived',
     connection_closed: 'the connection closed before an answer arrived',
     stopping: 'Theophilus is stopping',

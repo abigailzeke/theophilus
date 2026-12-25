@@ -101,6 +101,8 @@ def test_each_refusal_at_once_is_a_warning_with_its_word(tmp_path, fake_log):
     with kit.guardrails.turn():
         kit.clock.seconds += 31
         kit.request("Read", {"file_path": "/etc/passwd"}, "toolu_4")
+        kit.guardrails.run_ends()
+        kit.request("Read", {"file_path": "/etc/passwd"}, "toolu_4")
     kit.guardrails.stop()
     kit.request("Write", WRITE, "toolu_5")
     kit.unwatch(drain=2)
@@ -108,6 +110,7 @@ def test_each_refusal_at_once_is_a_warning_with_its_word(tmp_path, fake_log):
                              ("no_turn", "deny", "warning"),
                              ("too_many", "deny", "warning"),
                              ("timed_out", "deny", "warning"),
+                             ("run_ending", "deny", "warning"),
                              ("stopped", "deny", "warning")]
 
 
