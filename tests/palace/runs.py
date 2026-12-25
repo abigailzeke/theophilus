@@ -12,7 +12,7 @@ from typing import NamedTuple
 import jsonschema
 
 from palace.core.choices import Choices
-from palace.core.consolidation import Consolidation
+from palace.core.consolidation import Consolidation, functions
 from palace.core.memory import Memory
 from palace.inbound.tools import TOOLS
 from palace.ports.provider import (
@@ -184,8 +184,8 @@ class Runs:
         self.choices = Choices(self.settings, {"claude_code": self.model},
                                self.log, self.memory)
         self.itself = Consolidation(
-            database, self.choices, segment, self.log, release,
-            self.told.append, clock, self.waits)
+            database, self.choices, functions(segment, clock), self.log,
+            release, self.told.append, clock, self.waits)
 
     def start(self):
         self.itself.start()

@@ -16,6 +16,9 @@ from palace.core.limits import tokens
 from palace.core.lines import message_line, size
 from palace.ports.db import Aside, At, Covered, Message
 
+# The function whose steps the segments are.
+FUNCTION = "extract"
+
 
 @dataclass(frozen=True)
 class Segment:
@@ -33,9 +36,13 @@ class Segment:
     again: Aside | None = None
     late: bool = False
 
+    @property
+    def at(self) -> At:
+        return At(FUNCTION, self.first, self.part)
+
     def holds(self, at: At) -> bool:
         """Whether this is where a run was, or has that in it."""
-        return at.message is not None and \
+        return at.function == FUNCTION and \
             self.first <= at.message <= self.last and self.part == at.part
 
     def halves(self) -> tuple["Segment", ...]:

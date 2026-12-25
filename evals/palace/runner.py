@@ -12,7 +12,8 @@ from collections import namedtuple
 from pathlib import Path
 
 from palace.core.choices import Choices
-from palace.core.consolidation import Consolidation
+from palace.core.consolidation import Consolidation, in_utc
+from palace.core.extract import Extract
 from palace.core.memory import Memory
 from palace.outbound.sqlite import SqliteDatabase
 from palace.settings import SettingsReader
@@ -85,8 +86,8 @@ def _consolidated(database, folder, provider, sent, through):
                       Memory(database, lambda: 4))
     faults = []
     consolidation = Consolidation(
-        database, choices, settings.read().segment_tokens, _Silent(),
-        "evaluation", faults.append)
+        database, choices, [Extract(settings.read().segment_tokens, in_utc)],
+        _Silent(), "evaluation", faults.append)
     consolidation.start()
     try:
         task = consolidation.request_consolidation(

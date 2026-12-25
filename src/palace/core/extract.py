@@ -26,14 +26,20 @@ from palace.core.running import (
     RunFailed,
     Running,
     Unanswered,
+    too_many,
 )
-from palace.core.segments import Read, Segment, parts_of, tried_again
+from palace.core.segments import (
+    FUNCTION,
+    Read,
+    Segment,
+    parts_of,
+    tried_again,
+)
 from palace.core.templates import Template
 from palace.core.times import unless_repeated
 from palace.core.versions import Clock, made_now
 from palace.ports.db import (
     Aside,
-    At,
     Message,
     NewEpisode,
     NewStep,
@@ -62,12 +68,12 @@ class Extract(Function):
     messages alone. clock gives the time that a person's profile is made
     at."""
 
-    name = "extract"
+    names = (FUNCTION,)
 
     def __init__(self, segment_tokens: int, clock: Clock) -> None:
         self._most = segment_tokens
         self._clock = clock
-        self._template = Template(self.name)
+        self._template = Template(FUNCTION)
 
     def work(self, running: Running) -> None:
         # A stop may have come just after the last that was set aside.
@@ -75,29 +81,23 @@ class Extract(Function):
         left = deque(self._segments(running))
         while left:
             segment = left.popleft()
-            running.begin(
-                At(self.name, segment.first, segment.part), len(left) + 1,
-                running.at is None or segment.holds(running.at))
+            running.begin(segment, len(left) + 1)
             left.extendleft(reversed(self._read(running, segment)))
 
     def _segments(self, running: Running) -> list[Segment]:
         """What the run has to read, in its order: what completed runs set
         aside and is due another try, what the failed runs before it did, and
         the rest; and then what of the first two was late, so that it holds up
-        nothing. The step at which the service failed or ended comes before
-        them all, so that nothing else is counted, and nothing done, between
-        two tries at it."""
+        nothing."""
         run = running.run
         covered, aside = running.read(lambda unit: (
-            unit.covered(run.number, self.name), unit.left_aside()))
+            unit.covered(run.number, FUNCTION), unit.left_aside()))
         read = Read(run.number, run.begins_after, covered)
         own = [each for each in covered if each.run == run.number]
         segments = [*tried_again(aside, run.provider, run.model, own),
                     *read.again, *read.rest(_messages(running), self._most)]
         segments.sort(key=lambda each: each.late)
-        if running.before and running.at is not None:
-            segments.sort(key=lambda each: not each.holds(running.at))
-        return segments
+        return running.counted_first(segments)
 
     def _read(self, running: Running,
               segment: Segment) -> Sequence[Segment]:
@@ -108,7 +108,7 @@ class Extract(Function):
         given = running.read(lambda unit: _given(unit, segment))
         try:
             answer = running.ask(
-                self.name, lambda reasons: self._prompt(given, hour, reasons),
+                FUNCTION, lambda reasons: self._prompt(given, hour, reasons),
                 EXTRACT, lambda answer, numbers: wrong_with(
                     answer, given.messages, given.known.numbers | numbers,
                     given.people, hour),
@@ -135,7 +135,7 @@ class Extract(Function):
     def _write(self, unit: Unit, running: Running, segment: Segment,
                messages: Sequence[Message], answer: Any) -> None:
         """Write the people that are new, and then the episodes."""
-        making = made_now(unit, self._clock, self.name, None)
+        making = made_now(unit, self._clock, FUNCTION, None)
         ids = {alike(each["name"]): unit.add_entity(None, _profile(each),
                                                     making)
                for each in answer["new_entities"]}
@@ -185,7 +185,7 @@ def _see_whether_to_go_on(running: Running) -> None:
             PROVIDER_UNAVAILABLE,
             f"The provider did not answer in time, {run.unanswered} times in "
             f"a row."))
-    if refused > limits.ASIDE and refused * limits.ASIDE_IN > run.messages:
+    if too_many(refused, run.messages):
         raise RunFailed(RunFailure(
             OUTPUT_REFUSED,
             f"{running.model_named()} could not read the conversation: "
@@ -252,7 +252,7 @@ def _before(unit: Unit, first: int, read: Message | None) -> tuple[str, ...]:
 
 
 def _step(segment: Segment, answer: Any) -> NewStep:
-    return NewStep(Extract.name, segment.first, segment.last, segment.part,
+    return NewStep(FUNCTION, segment.first, segment.last, segment.part,
                    segment.cut_by, answer)
 
 

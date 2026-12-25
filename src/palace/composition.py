@@ -44,7 +44,7 @@ from pathlib import Path
 from palace import keys
 from palace.core import versions
 from palace.core.choices import Choices
-from palace.core.consolidation import Consolidation
+from palace.core.consolidation import Consolidation, functions
 from palace.core.failures import Failure
 from palace.core.log_entries import LogEntries
 from palace.core.memory import Memory
@@ -209,7 +209,8 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     memory = Memory(database, lambda: settings.read().day_start_hour, log)
     providers = _providers(folder, environ, read)
     choices = Choices(settings, providers, log, memory)
-    consolidation = Consolidation(database, choices, read.segment_tokens, log,
+    consolidation = Consolidation(database, choices,
+                                  functions(read.segment_tokens), log,
                                   release(), tell)
     stopping = threading.Event()
     # A signal is met by this thread, which may be half-way into its wait and

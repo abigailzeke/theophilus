@@ -13,7 +13,10 @@ if sys.path[:1] != [SOURCE]:
 import pytest  # noqa: E402
 
 from palace.core.choices import Choices  # noqa: E402
-from palace.core.consolidation import Consolidation  # noqa: E402
+from palace.core.consolidation import (  # noqa: E402
+    Consolidation,
+    functions,
+)
 from palace.core.log_entries import LogEntries  # noqa: E402
 from palace.core.memory import Memory  # noqa: E402
 from palace.inbound.mcp_server import McpServer  # noqa: E402
@@ -93,7 +96,7 @@ def serve(settings_file, providers, log, service_log):
         choices = choices or Choices(SettingsReader(settings_file, {}),
                                      providers, log, memory)
         consolidation = consolidation or Consolidation(
-            memory._database, choices, 1880, log, "0.0.0", _raise)
+            memory._database, choices, functions(1880), log, "0.0.0", _raise)
         core = Core(memory, choices, LogEntries(service_log), consolidation)
         server = McpServer(core, host_key=HOST_KEY, agent_key=AGENT_KEY,
                            address="127.0.0.1", port=0, release="0.0.0",
