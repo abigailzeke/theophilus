@@ -3,6 +3,8 @@ read then, and no other, since an hour of writing gives an event for each
 piece of text. Whatever is read of a run is the same as if every event had
 been kept, on each recording there is."""
 
+import json
+
 import pytest
 
 from test_claude_code import (
@@ -81,6 +83,26 @@ def test_lines_that_are_no_events_are_kept(kept):
     name = "message-resumed"
     assert kept(name, stdout=[*said, *recorded(name)["stdout"]]).others == \
         said
+
+
+@pytest.mark.parametrize("whose", ["the agent's", "a subagent's",
+                                   "a memory prompt's"])
+@pytest.mark.parametrize("carried", ["message_start", ["message_start"], 7,
+                                     None],
+                         ids=["a text", "a list", "a number", "nothing"])
+def test_a_stream_event_that_carries_no_event_is_passed_over(carried, whose):
+    prompt = whose == "a memory prompt's"
+    recording = recorded("background" if prompt else "message-resumed")
+    odd = json.dumps({
+        "type": "stream_event", "event": carried, "parent_tool_use_id":
+        "toolu_made01" if whose == "a subagent's" else None})
+    first, *rest = recording["stdout"]
+    adapter = provider(FakeRunner(
+        recording, {**recording, "stdout": [first, odd, *rest]}))
+    given = [[], []]
+    asked = [adapter.background(PROMPT, SCHEMA) if prompt else
+             adapter.submit(LATER, pieces.append) for pieces in given]
+    assert asked[0] == asked[1] and given[0] == given[1]
 
 
 def read(outcome):

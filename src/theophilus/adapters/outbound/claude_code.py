@@ -1304,6 +1304,13 @@ def _event(line):
     return event if isinstance(event, dict) else None
 
 
+def _carried(event):
+    """The event of the API's that a stream event carries, or {} where what
+    it carries is none."""
+    carried = event.get("event")
+    return carried if isinstance(carried, dict) else {}
+
+
 def _usage_of(event, now):
     """The account's Usage of its week that an event carries: from a
     rate_limit_event that holds the week's window, with its share and its
@@ -1433,7 +1440,7 @@ class _Stream:
         self._activity(event)
         if self.on_text is None or event.get("type") != "stream_event":
             return
-        inner = event.get("event") or {}
+        inner = _carried(event)
         if inner.get("type") == "content_block_start":
             self.fresh = True
             return
@@ -1506,7 +1513,7 @@ class _Stream:
             kind = event.get("type")
             subagent = _subagent_of(event)
             if kind == "stream_event":
-                inner = event.get("event") or {}
+                inner = _carried(event)
                 if inner.get("type") == "message_delta":
                     usage = inner.get("usage") \
                         if isinstance(inner.get("usage"), dict) else {}
@@ -1778,7 +1785,7 @@ def _read_later(event, kept):
     tool results among them, which are most of what a long run gives."""
     kind = event.get("type")
     if kind == "stream_event":
-        return (event.get("event") or {}).get("type") in CALL_EVENTS
+        return _carried(event).get("type") in CALL_EVENTS
     if kind == "system":
         return event.get("subtype") == "init" and \
             not any(each.get("type") == "system" for each in kept)
@@ -1973,7 +1980,7 @@ class _Outcome:
         for event in self.main("assistant"):
             usage = (event.get("message") or {}).get("usage") or usage
         for event in self.main("stream_event"):
-            inner = event.get("event") or {}
+            inner = _carried(event)
             if inner.get("type") == "message_start":
                 model = (inner.get("message") or {}).get("model") or model
             elif inner.get("type") == "message_delta" and inner.get("usage"):
