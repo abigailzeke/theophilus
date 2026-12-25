@@ -151,7 +151,7 @@ def test_an_output_is_json_alone_or_inside_one_fence(palace, queued, output):
     ('{"name": NaN}', "NaN, which is not JSON"),
     ('{"name": Infinity}', "Infinity, which is not JSON"),
     ('{"name": "York", "name": "Hull"}', "twice"),
-    ("[" * 1_001 + "]" * 1_001, "nested more than 1,000 deep"),
+    ("[" * 501 + "]" * 501, "nested more than 500 deep"),
     ('{"name": "\\ud800"}', "half of a surrogate pair"),
     ('{"name": 1e400}', "beyond the range of a double"),
     ('{"name": 1' + "0" * 400 + "}", "beyond the range of a double"),
