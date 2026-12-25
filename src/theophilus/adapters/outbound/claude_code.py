@@ -523,8 +523,8 @@ class Activity:
     gave no result has neither. Its "cause" is what ended it, where it was
     ended, with the seconds of the limit that was reached, "timed_out_after"
     or "silent_after", and with how many calls were cut off, "cut"; and its
-    "reason" is the runner's word for why
-    something of the run may be at work still, where that is so."""
+    "reason" is the runner's word for why something of the run may be at work
+    still, where that is so."""
     kind: str
     tool: str | None = None
     call: str | None = None
@@ -1364,20 +1364,20 @@ def _real(value):
 
 class _Left:
     """What a message leaves where its run is ended: the text that was
-    streamed, what of it the agent may never have been left with, and the
-    calls that were cut off.
+    streamed, what of it Claude Code's own conversation may lack, and the
+    calls that were cut off. ending says whether the run is being ended.
 
-    Claude Code saves a text in its own conversation as the message that
-    holds it ends, and not as the text does; and, where it was sent SIGINT,
-    what it was writing too, before it gives its result. So after a result
-    nothing is missing there, and with none, whatever it was sent, the text
-    of a message that had not ended may be
-    (recordings/message-ended-*.json, Claude Code 2.1.357).
+    Claude Code saves a text in its conversation as the message that holds it
+    ends, and not as the text does; and, where it was sent SIGINT, what it was
+    writing too, before it gives its result. So after a result nothing is
+    missing there, and with none, whatever it was sent, the text of a message
+    that had not ended may be (recordings/message-ended-*.json, Claude Code
+    2.1.357).
 
-    A call was cut where the run's end had begun, which ending says, before
-    its result came: with no result, or with an error, which Claude Code then
-    gives for it whatever became of it. A call that waited for a permission is
-    no different in the stream. An hour of text is held as one."""
+    A call was cut where the end had begun before its result came: with no
+    result, or with an error, which Claude Code then gives for it whatever
+    became of it. One that waited for a permission is no different in the
+    stream."""
 
     def __init__(self, ending):
         self._ending = ending
@@ -1480,9 +1480,9 @@ class _Stream:
     def ended(self, outcome, error):
         """Report the run's end: how it ended, by its result, exit code
         and the kind of its failure; what ended it, where it was ended, the
-        limit that was reached and how many calls were cut; or why something of it may be at work
-        still, as its "reason"; what it took, over every turn's result; and
-        its subagents, once they are told of its end."""
+        limit that was reached and how many calls were cut; or why something
+        of it may be at work still, as its "reason"; what it took, over every
+        turn's result; and its subagents, once they are told of its end."""
         if self.on_activity is None:
             return
         results = outcome.results()

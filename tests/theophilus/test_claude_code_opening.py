@@ -72,7 +72,7 @@ def test_what_is_quoted_is_told_in_both_runs_and_before_the_opening():
     assert given(quoting, "message-resumed") == [tried]
 
 
-def test_how_replies_were_ended_is_told_in_both_runs_and_after_what_is_quoted():
+def test_how_replies_were_ended_is_told_in_both_runs_after_what_is_quoted():
     """And before the opening, after the files."""
     sent = replace(FIRST, attachments=(PIER,), quoting=QUOTING)
     quoted, _ = given(sent, MISSING, "message-resumed")

@@ -1050,10 +1050,10 @@ class Recorder:
         is read for the turns of the RECALL_LOOKS recorded last, by their
         numbers and never by their times, that hold a conversation ID. The
         first with a REPLY_ENTRY of REPLY_PARTS that succeeded, in this
-        session, gives the numbers; a failed turn is passed over, and so is
-        a reply that was ended, which its cause says, before it gave both. A
-        number that is not whole reads as None. Raises LogUnavailable when the log
-        cannot be read."""
+        session, gives the numbers; a failed turn is passed over, and so is a
+        reply that was ended, which its cause says, before it gave both. A
+        number that is not whole reads as None. Raises LogUnavailable when the
+        log cannot be read."""
         looked = 0
         for message in sorted(messages, key=lambda message: message.number,
                               reverse=True):

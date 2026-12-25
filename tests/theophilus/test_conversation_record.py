@@ -350,8 +350,8 @@ def retried(memory):
     assert memory.retry_consolidation("s-failed")
 
 
-STEPS = [user_message, reply, ended_reply, first_words, upload, presented, forgetting,
-         wrap_up, retried_and_done, retried]
+STEPS = [user_message, reply, ended_reply, first_words, upload, presented,
+         forgetting, wrap_up, retried_and_done, retried]
 each_step = pytest.mark.parametrize("step", STEPS,
                                     ids=[step.__name__ for step in STEPS])
 

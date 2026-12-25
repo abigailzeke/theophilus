@@ -1523,15 +1523,16 @@ class _Handler(BaseHTTPRequestHandler):
         """GET /api/messages: the open session's messages.
 
         Returns {"session", "messages", "context_tokens", "context_window",
-        "answering", "earlier", "first_words", "behind"}. Each message is {"id",
-        "sender", "text", "time", "files", "ended"}: "files" its files in
-        their order, each as POST /api/files gives one (see _receive_file),
-        and empty when it has none; and "ended" how the run it belongs to was
-        ended before it ended by itself, "stopped", "silent", "timed_out" or
-        "server_stopped": on a reply, of the run it was kept of; on a message
-        of the user's, of its latest run, where nothing was kept of that and
-        the message has no reply since; and null on any other, and on each
-        while the record is not filled. "earlier" is the first page of earlier
+        "answering", "earlier", "first_words", "behind"}. Each message is
+        {"id", "sender", "text", "time", "files", "ended"}: "files" its files
+        in their order, each as POST /api/files gives one (see
+        _receive_file), and empty when it has none; and "ended" how the run
+        it belongs to was ended before it ended by itself, "stopped",
+        "silent", "timed_out" or "server_stopped": on a reply, of the run it
+        was kept of; on a message of the user's, of its latest run, where
+        nothing was kept of that and the message has no reply since; and null
+        on any other, and on each while the record is not filled.
+        "earlier" is the first page of earlier
         messages (see _earlier_page), "answering" is described in _route,
         and "first_words" in _watch_first_words. With ?before=, returns an
         earlier page instead.
@@ -1550,7 +1551,8 @@ class _Handler(BaseHTTPRequestHandler):
         context_tokens and context_window are the two numbers of the open
         session's last reply, or null when it has had none or its reply
         gave none. A reply that was ended before the agent gave them leaves
-        those of the reply before it. They are held with the reply's conversation ID as soon
+        those of the reply before it.
+        They are held with the reply's conversation ID as soon
         as the Chat turn returns, before the permission events are drained.
         They are returned while that message is in the open session. So a
         reply is listed with the previous reply's numbers only between
@@ -1759,9 +1761,10 @@ class _Handler(BaseHTTPRequestHandler):
         "text" is all of it that was streamed, and its "ended" why it ended,
         "stopped", "silent", "timed_out" or "server_stopped", where a whole
         reply's is null. It is recorded where it has words or files, and else
-        the message has no reply and can be sent again. The context's two
-        numbers are null where the agent was ended before it gave them, and
-        those of the reply before then stand. A message refused for its form is refused with the
+        the message has no reply and can be sent again. Each of the context's
+        two numbers is null where the agent was ended before it gave it, and
+        those of the reply before then stand, unless both are there.
+        A message refused for its form is refused with the
         refusal's kind, "invalid_character" for a text or ID that holds half
         of a surrogate pair and "message_refused" for any other rule. A
         message that names a file it cannot, by the memory's rule, is refused

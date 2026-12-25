@@ -258,8 +258,9 @@ def test_messages_of_one_instant_are_counted(made):
 
 # How the runs that were ended were.
 
-STOPPED = Ending(USER_STOPPED, "On the \u201cquay\u201d\n\n\tat 8:12 \U0001f6a2",
-                 (CutCall("Bash", "make\nall"), CutCall("WebSearch")))
+STOPPED = Ending(
+    USER_STOPPED, "On the \u201cquay\u201d\n\n\tat 8:12 \U0001f6a2",
+    (CutCall("Bash", "make\nall"), CutCall("WebSearch")))
 
 
 class Told:

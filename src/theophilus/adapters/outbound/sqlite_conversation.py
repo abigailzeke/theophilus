@@ -35,7 +35,8 @@ next number up, whatever it comes with. Every table is strict and every
 reference a foreign key. The schema refuses to change a message but for its
 delivery, to delete one, to change or delete an attachment a message carries,
 and to change or delete an ending. An ending's cause is held to be a word and
-no more, so that one more needs no other table. The schema is made by STEPS, each of which takes a file from one version to
+no more, so that one more needs no other table.
+The schema is made by STEPS, each of which takes a file from one version to
 the next, so that a later one adds to what is there. They are taken in a
 copy, which is given the file's name once it is whole. Each write is one
 transaction, on disk when it returns. It is made over a rollback journal,
