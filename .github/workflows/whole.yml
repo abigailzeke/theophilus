@@ -1,0 +1,123 @@
+# The whole of the tests, on GitHub's own Linux runners: every Python set, on
+# the oldest Python the project allows and on the newest, the type check, the
+# unit tests, the build and every drive. It needs no secret and calls no
+# model. ARCHITECTURE.md says how to start it and how to read a failure.
+
+name: Whole
+
+on:
+  push:
+    branches: [main, '**-main']
+  workflow_dispatch:
+
+# A newer push to a branch stops the older run of that branch.
+concurrency:
+  group: whole-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NO_COLOR: '1'
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }}, ${{ matrix.sets }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.14']
+        sets: [theophilus evals, mindpalace palace, deploy]
+    env:
+      RESULTS: python ${{ matrix.python }}, ${{ matrix.sets }}
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - &packages
+        name: The project's packages
+        run: pip install --quiet --editable '.[dev]'
+      # tests/deploy installs the wheel with no network, from a folder of
+      # wheels, and runs what it asks of a login shell in zsh, a Mac's own.
+      - name: zsh, and the wheels for an offline pip
+        run: |
+          sudo apt-get install --quiet --yes zsh
+          needs=$(python -c 'import tomllib; print(*tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"])')
+          pip download --quiet --dest "$RUNNER_TEMP/wheelhouse" hatchling $needs
+          echo "THEOPHILUS_WHEELHOUSE=$RUNNER_TEMP/wheelhouse" >> "$GITHUB_ENV"
+      - name: The sets
+        run: |
+          for set in ${{ matrix.sets }}; do
+            .github/set.sh "$set" python -m pytest -p no:cacheprovider -q -ra "tests/$set"
+          done
+      - &verdict
+        name: Each set's count, and what failed
+        if: always()
+        run: .github/verdict.sh
+      - &keep
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ env.RESULTS }}
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+
+  web:
+    name: Type check, unit tests and build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      RESULTS: web
+    steps:
+      - *checkout
+      - &node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - &modules
+        name: The App's packages
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+      - name: The sets
+        working-directory: web
+        run: |
+          ../.github/set.sh typecheck npm run typecheck
+          ../.github/set.sh unit npm test
+          ../.github/set.sh build npm run build
+      - *verdict
+      - *keep
+
+  drives:
+    name: Drives, part ${{ matrix.part }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7]
+    env:
+      RESULTS: drives, part ${{ matrix.part }}
+      CHROME_PATH: /usr/bin/google-chrome
+      PYTHON: python
+    steps:
+      - *checkout
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - *packages
+      - *node
+      - *modules
+      - name: The drives
+        working-directory: web
+        run: |
+          steps=$(node e2e/part.mjs ${{ matrix.part }} ${{ strategy.job-total }})
+          while IFS=$'\t' read -r name command; do
+            ../.github/set.sh "$name" npx --no-install -c "$command"
+          done <<< "$steps"
+      - *verdict
+      - *keep
