@@ -15,13 +15,14 @@
 // scrolls, and at the end nothing is left under the cross; and so that, under
 // the longest head and in text twice as large, each block can still be brought
 // whole between the two. That wherever it is scrolled to, in larger text too, a
-// question of which no word can be read takes no press, and one of which some
-// can takes it on the whole of its row. How much higher or lower it is once it
-// is read, which is said and held to nothing. The control that asks for it
-// again, by a key, and where the focus and what is heard go with each answer.
-// What a screen reader has of it, and that it has why it could not be read
-// once. And that nothing of it moves where less motion is asked for.
-import { drawnAt, sharpest } from '../pixels.mjs'
+// question of which no word can be seen, by a picture of it there, takes no
+// press, and one of which some can takes it on the whole of its row. How much
+// higher or lower it is once it is read, which is said and held to nothing. The
+// control that asks for it again, by a key, and where the focus and what is heard
+// go with each answer. What a screen reader has of it, and that it has why it
+// could not be read once. And that nothing of it moves where less motion is asked
+// for.
+import { drawnAt, overColour, sharpest } from '../pixels.mjs'
 import { atWidths, fixtures, lowestOf } from './panel-look.mjs'
 import { PAST, pressAt, pressTwice } from './press-twice.mjs'
 
@@ -489,60 +490,75 @@ export default async function panelDialog(kit) {
   check(`at its head, with a control there or without${isPhone ? ', and beside its cross at the foot' : ''}, a press where all that a question says has passed out of sight answers nothing, and one on a question in the open does; and what is scrolled from there scrolls what passes`, strays.length === 0, strays.join(' | '))
 
   // Wherever two long panels are scrolled to, a question of which no word can
-  // be read takes a press nowhere on its row, and one of which some can takes it
-  // on the whole of its row. Each row is held at each of its heights in the
-  // panel by what is there to take a press; and near either edge it is pressed:
-  // one that cannot be read half way over what is seen of it, its blank edge,
-  // the end of its circle or a ghost under a fade, and at the end of that
-  // nearest its words, by a touch a point wide and by one as wide as a target;
-  // and one that can on the words that can be read, and at its end that cannot
-  // be. On a phone upright and on its side, with an iPhone's own insets too; and
-  // on a laptop in a window so low that questions pass at the foot. At every
-  // place, a point apart; and in larger text at every seventh, by which each
-  // edge meets the rows, which are of many heights, at every point of theirs. In
-  // the light modes alone, since a theme moves nothing.
+  // be seen takes a press nowhere on its row, and one of which some can takes it
+  // on the whole of its row. What is seen is read from pictures of the panel, one
+  // at each place. Each row is held at each of its heights in the panel by what
+  // is there to take a press; and near either edge it is pressed: one that cannot
+  // be read half way over what is seen of it, its blank edge, the end of its
+  // circle or a ghost under a fade, and at the end of that nearest its words, by
+  // a touch a point wide and by one as wide as a target; and one that can on the
+  // words that are seen, and at its end that is not. On a phone upright and on
+  // its side, with an iPhone's own insets too; and on a laptop in a window so low
+  // that questions pass at the foot. At every place, a point apart; and in larger
+  // text at every seventh, by which each edge meets the rows, which are of many
+  // heights, at every point of theirs. In the light modes alone, since a theme
+  // moves nothing; and with less motion, so that each fade is there as soon as
+  // something passes under it.
   if (!isDark) {
+    await inMotion(true)
     const windows = isPhone ? [[390, 844, IPHONE], [844, 390, ON_ITS_SIDE]] : [[1280, 500, NONE]]
     for (const [text, by] of [[100, 1], [150, 7], [200, 7]]) {
       await inText(text === 100 ? '' : `${text}%`)
       const walked = { places: 0, unread: 0, read: 0 }
-      const [answered, dead] = [[], []]
+      const found = { unread: [], read: [] }
       for (const [width, height, insets] of [...(isPhone && text === 100 ? [[390, 844, NONE]] : []), ...windows]) {
         await page.setViewport({ ...mode.viewport, width, height })
         if (isPhone) await inset(insets)
         await settle()
         for (const name of ['asked', 'kept-asked']) {
-          const where = `${name} at ${width} by ${height}${insets === NONE ? '' : ', with insets'}`
           await open(name)
           await past()
-          await page.$eval(DIALOG, beginWalk, by)
-          for (let presses = []; presses;) {
-            const { found, places, passed } = await page.evaluate(() => window.walk.on())
-            walked.places += passed
-            answered.push(...found.answered.map((problem) => `${where}, ${problem}`))
-            dead.push(...found.dead.map((problem) => `${where}, ${problem}`))
-            presses = places?.flatMap(({ at: [x, y], isRead }) => {
-              walked[isRead ? 'read' : 'unread'] += 1
+          const { clip, high } = await page.$eval(DIALOG, beginWalk, by)
+          const picture = () => page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: false, optimizeForSpeed: true })
+          const walk = (step, ...given) => page.evaluate((step, given) => window.walk[step](...given), step, given)
+          const fades = (visibility) => page.$$eval(Object.values(FADES).join(), (each, visibility) => each.forEach((fade) => (fade.style.visibility = visibility)), visibility)
+          // All of its words with neither fade over them; and then both fades
+          // over black, where something passes under each.
+          await fades('hidden')
+          for (let top = 0; top < high; top += clip.height / 2) {
+            await scrollTo(top)
+            await walk('weigh', await picture())
+          }
+          await fades('')
+          await scrollTo(60)
+          await walk('see', await overColour(page, `${BODY} > div`, 'black', picture, Object.values(FADES).join()))
+          while (await walk('on')) {
+            walked.places += 1
+            const presses = (await walk('read', await picture())).flatMap(({ at: [x, y], of }) => {
+              walked[of] += 1
               if (!mode.viewport.hasTouch) return [page.mouse.click(x, y)]
-              return (isRead ? [1] : [1, 22]).flatMap((radius) => [
+              return (of === 'read' ? [1] : [1, 22]).flatMap((radius) => [
                 cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: radius, radiusY: radius }] }),
                 cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
               ])
             })
-            await Promise.all(presses ?? [])
+            await Promise.all(presses)
           }
+          const where = `${name} at ${width} by ${height}${insets === NONE ? '' : ', with insets'}`
+          for (const [of, problems] of Object.entries(await walk('found'))) found[of].push(...problems.map((problem) => `${where}, ${problem}`))
           await page.mouse.move(0, 0)
           await shut()
         }
       }
-      console.log(`  panel-dialog, ${mode.name}: with the text at ${text}%, at ${walked.places} places that it is scrolled to, ${walked.unread} places pressed on questions of which no word can be read and ${walked.read} on others that pass under an edge`)
-      const some = (problems) => JSON.stringify({ walked, found: problems.length, some: problems.slice(0, 8) })
-      check(`with the text at ${text}%, wherever ten questions are scrolled to, ${isPhone ? 'on a phone upright and on its side, with an iPhone\'s insets, ' : ''}one of which no word can be read takes no press${mode.viewport.hasTouch ? ', narrow or as wide as a target,' : ''} anywhere on its row`, answered.length === 0 && walked.unread > 40, some(answered))
-      check(`with the text at ${text}%, one of which some words can be read takes a press on the whole of its row, what is under a fade of it too`, dead.length === 0 && walked.read > 40, some(dead))
+      console.log(`  panel-dialog, ${mode.name}: with the text at ${text}%, at ${walked.places} places that it is scrolled to, ${walked.unread} places pressed on questions of which no word can be seen and ${walked.read} on others that pass under an edge`)
+      const holds = (what, of) => check(`with the text at ${text}%, ${what}`, found[of].length === 0 && walked[of] > 40, JSON.stringify({ walked, found: found[of].length, some: found[of].slice(0, 8) }))
+      holds(`wherever ten questions are scrolled to, ${isPhone ? 'on a phone upright and on its side, with an iPhone\'s insets, ' : ''}one of which no word can be seen takes no press${mode.viewport.hasTouch ? ', narrow or as wide as a target,' : ''} anywhere on its row`, 'unread')
+      holds('one of which some words can be seen takes a press on the whole of its row, what is under a fade of it too', 'read')
     }
     if (isPhone) await inset(NONE)
     await page.setViewport(mode.viewport)
     await inText('')
+    await inMotion(false)
   }
 
   // At the end of the longest, nothing of its last block is under the cross,
@@ -758,53 +774,109 @@ function standsLook(dialog, { edge, isPhone }) {
 }
 
 // Runs in the page, on a dialog: from here on, as window.walk, its walk from
-// its start to its end, by so many points at a time. on() goes on to the next
-// height it is scrolled to at which there is something to press, and gives how
-// many it passed, and the places of those presses, each with whether the
-// question there can be read, or null once it is at its end. With them it gives
-// what was found since it was last asked, by the presses it gave then and on
-// the way: the questions that take a press though none of their words can be
-// read, and those that do not on some of their row though one can. A word can
-// be read where the fade hides less than half of any of its letters' height.
+// its start to its end, by so many points at a time. What is seen on the way is
+// read from pictures of a strip of it, from its side, in which each line of
+// words begins: this gives where that is, and how high what is scrolled is.
+// Before the walk weigh() reads how much ink each line of the questions' words
+// has, from pictures without the fades; and see() how much shows through at each
+// height, from one of the fades over black. Then on() goes on to the next place,
+// or says that it is at the end; and read() gives, by the picture there, where
+// to press, and what each press is `of`: a question that cannot be read, or one
+// that can. found() gives, by the same two, what was amiss, by the presses and on
+// the way.
+//
+// How much is seen of a question's words is the ink that the picture has of the
+// line that most is left of, as a share of all that line has. At LITTLE or less
+// next to nothing of them is to be seen, and at CLEAR or more they plainly are.
+// Between those, where one eye reads them and another does not, it may take a
+// press or none, on the whole of its row alike.
 function beginWalk(dialog, by) {
-  const found = { answered: [], dead: [] }
+  const [LITTLE, CLEAR] = [0.1, 0.36]
+  const found = { unread: [], read: [] }
   const body = dialog.querySelector('[data-testid=panel-body]')
   const box = dialog.getBoundingClientRect()
-  const x = box.left + 100
-  // Each fade gives way over four steps of the theme's grid.
-  const FADE = parseFloat(getComputedStyle(document.documentElement).fontSize)
+  const strip = { x: Math.ceil(box.left), y: Math.ceil(box.top), width: 200, height: Math.floor(box.height) }
+  const x = strip.x + 100
   const [head, foot] = ['head', 'foot'].map((where) => dialog.querySelector(`[data-testid=panel-${where}-fade]`))
-  // How the fades are drawn now: how much of what is at a height in the window
-  // is hidden, up to 1; and between which heights that is less than half.
-  function hidings() {
-    const [over, under] = [head, foot].map((fade) => (window.e2e.unseen(fade) ? null : fade.getBoundingClientRect()))
-    return {
-      hidden: (y) => Math.min(1, Math.max(y < box.top || y > box.bottom ? 1 : 0, over ? (over.bottom - y) / FADE : 0, under ? (y - under.top) / FADE : 0)),
-      from: over ? over.bottom - FADE / 2 : box.top,
-      to: under ? under.top + FADE / 2 : box.bottom,
+  const questions = [...body.querySelectorAll('ol button')]
+  const nameOf = (question) => question.getAttribute('aria-label')
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+
+  // The lightness of a picture of the strip at a place in the window, and how
+  // far apart its points are there.
+  async function lightIn(picture) {
+    const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const g = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
+    g.drawImage(image, 0, 0)
+    const { data } = g.getImageData(0, 0, image.width, image.height)
+    const scale = image.width / strip.width
+    const light = (left, top) => {
+      const at = (Math.floor((top - strip.y) * scale) * image.width + Math.floor((left - strip.x) * scale)) * 4
+      return 0.2126 * data[at] + 0.7152 * data[at + 1] + 0.0722 * data[at + 2]
     }
+    return { light, step: 1 / scale }
   }
-  // The middle of what is in the open of each line of a question's words that
-  // can be read, from the first; or none.
-  function readAt(row, { from, to }) {
-    const range = document.createRange()
+  // The lines of a question's words that begin in the strip, a few letters from
+  // its end.
+  function linesOf(question) {
+    const row = question.closest('li')
     const words = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
     const lines = []
     while (words.nextNode()) {
       if (words.currentNode.parentElement.closest('.sr-only')) continue
       range.selectNode(words.currentNode)
-      for (const { top, height } of range.getClientRects()) {
-        const [first, last] = [Math.max(from, top + height * 0.22), Math.min(to, top + height * 0.76)]
-        if (last > first) lines.push((first + last) / 2)
-      }
+      lines.push(...[...range.getClientRects()].filter(({ left }) => left < strip.x + strip.width - 40))
     }
     return lines
   }
-  const nameOf = (question) => question.getAttribute('aria-label')
-  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
-  // The presses given and not yet heard, each on a question that can be read.
+  // How much ink a line has in a picture, by how much darker each point of it is
+  // than the lightest at its height; and how high the middle of that ink is.
+  function inkOf({ left, top, right, bottom }, { light, step }) {
+    let [ink, high] = [0, 0]
+    for (let y = Math.max(top, strip.y) + step / 2; y < Math.min(bottom, strip.y + strip.height); y += step) {
+      let [lightest, sum, count] = [0, 0, 0]
+      for (let at = left + step / 2; at < Math.min(right, strip.x + strip.width); at += step) {
+        const here = light(at, y)
+        lightest = Math.max(lightest, here)
+        sum += here
+        count += 1
+      }
+      ink += lightest * count - sum
+      high += (lightest * count - sum) * y
+    }
+    return { ink, middle: high / ink }
+  }
+
+  // All the ink of each line, by its question and its place there.
+  const whole = new Map()
+  async function weigh(picture) {
+    const drawn = await lightIn(picture)
+    for (const question of questions) {
+      for (const [index, line] of linesOf(question).entries()) {
+        if (line.top >= strip.y && line.bottom <= strip.y + strip.height) whole.set(`${index} ${nameOf(question)}`, inkOf(line, drawn).ink)
+      }
+    }
+  }
+  // What share is seen of what stands at a height: by the picture of the fades,
+  // or all of it where the fade at that edge is not there.
+  let through
+  async function see(picture) {
+    const { light, step } = await lightIn(picture)
+    const ground = light(x, strip.y)
+    through = Array.from({ length: strip.height / step }, (_, at) => 1 - light(x, strip.y + (at + 0.5) * step) / ground)
+  }
+  function shownAt(y) {
+    const at = (y - strip.y) / strip.height
+    return window.e2e.unseen(at < 0.5 ? head : foot) ? 1 : through[Math.floor(at * through.length)]
+  }
+
+  // How much is seen of each question's words at this place; and the presses
+  // given there and not yet heard, each on a question that can be read.
+  let seen = new Map()
   let waited = []
-  let [top, next] = [0, 0]
+  let top = -by
   dialog.addEventListener('click', ({ target, clientY }) => {
     const question = target.closest('ol button')
     if (!question) return
@@ -812,49 +884,56 @@ function beginWalk(dialog, by) {
     // heard is the nearest to it of those given on that question.
     const [heard] = waited.filter((each) => each.question === question).sort((one, other) => Math.abs(one.y - clientY) - Math.abs(other.y - clientY))
     waited = waited.filter((each) => each !== heard)
-    if (!readAt(question.closest('li'), hidings()).length) found.answered.push(`scrolled by ${top}, pressed at ${clientY}: ${nameOf(question)}`)
+    if (seen.get(question) <= LITTLE) found.unread.push(`scrolled by ${top}, pressed at ${clientY}: ${nameOf(question)}`)
   })
   async function on() {
-    const places = []
-    let passed = 0
     if (waited.length) await frame()
-    found.dead.push(...waited.map(({ question, y }) => `scrolled by ${top}, pressed at ${y}: not ${nameOf(question)}`))
+    found.read.push(...waited.map(({ question, y }) => `scrolled by ${top}, pressed at ${y}: not ${nameOf(question)}`))
     waited = []
-    while (!places.length && next <= body.scrollHeight - body.clientHeight) {
-      top = next
-      next += by
-      passed += 1
-      body.scrollTop = top
-      await frame()
-      const drawn = hidings()
-      const { hidden } = drawn
-      for (const question of body.querySelectorAll('ol button')) {
-        const row = question.closest('li')
-        const from = row.getBoundingClientRect().top
-        const heights = Array.from({ length: row.clientHeight }, (_, at) => from + at + 0.5).filter((y) => y > box.top && y < box.bottom)
-        if (!heights.length) continue
-        const lines = readAt(row, drawn)
-        const isRead = lines.length > 0
-        const strays = heights.filter((y) => question.contains(document.elementFromPoint(x, y)) !== isRead)
-        if (strays.length) found[isRead ? 'dead' : 'answered'].push(`scrolled by ${top}: ${nameOf(question)}, from ${strays[0]} to ${strays.at(-1)}`)
-        const isAtHead = hidden(heights[0]) > hidden(heights.at(-1))
-        if (isRead) {
-          // A point within the panel, whose own edge a tap may be rounded past.
-          const end = isAtHead ? heights[1] : heights.at(-2)
-          if (hidden(end) < 0.5) continue
-          for (const y of [isAtHead ? lines[0] : lines.at(-1), end]) {
-            places.push({ at: [x, y], isRead })
-            waited.push({ question, y })
-          }
-        } else {
-          const seen = heights.filter((y) => hidden(y) < 1)
-          if (seen.length) places.push(...[isAtHead ? seen.at(-1) : seen[0], seen[Math.floor(seen.length / 2)]].map((y) => ({ at: [x, y], isRead })))
+    top += by
+    if (top > body.scrollHeight - body.clientHeight) return false
+    body.scrollTop = top
+    await frame()
+    return true
+  }
+  async function read(picture) {
+    const drawn = await lightIn(picture)
+    const places = []
+    seen = new Map()
+    for (const question of questions) {
+      const row = question.closest('li')
+      const from = row.getBoundingClientRect().top
+      const heights = Array.from({ length: row.clientHeight }, (_, at) => from + at + 0.5).filter((y) => y > strip.y && y < strip.y + strip.height)
+      if (!heights.length) continue
+      const lines = linesOf(question).map((line, index) => {
+        const { ink, middle } = inkOf(line, drawn)
+        return { share: ink / whole.get(`${index} ${nameOf(question)}`), middle }
+      })
+      const share = Math.max(...lines.map((line) => line.share))
+      if (Number.isNaN(share)) throw new Error(`a line of ${nameOf(question)} was never whole in a picture`)
+      seen.set(question, share)
+      const takes = heights.filter((y) => question.contains(document.elementFromPoint(x, y)))
+      const open = heights.filter((y) => shownAt(y) > 0)
+      const amiss = (of, strays) => strays.length && found[of].push(`scrolled by ${top}, ${share.toFixed(2)} of it seen: ${nameOf(question)}, from ${strays[0]} to ${strays.at(-1)}`)
+      if (share <= LITTLE) amiss('unread', takes)
+      else if (share >= CLEAR || takes.length) amiss('read', heights.filter((y) => !takes.includes(y)))
+      if (!open.length || heights.every((y) => shownAt(y) === 1)) continue
+      const isAtHead = shownAt(heights[0]) < shownAt(heights.at(-1))
+      if (share <= LITTLE) {
+        places.push(...[isAtHead ? open.at(-1) : open[0], open[Math.floor(open.length / 2)]].map((y) => ({ at: [x, y], of: 'unread' })))
+      } else if (share >= CLEAR) {
+        const clear = lines.filter((line) => line.share >= CLEAR)
+        // A point within the panel, whose own edge a tap may be rounded past.
+        for (const y of [clear.at(isAtHead ? 0 : -1).middle, heights.at(isAtHead ? 1 : -2)]) {
+          places.push({ at: [x, y], of: 'read' })
+          waited.push({ question, y })
         }
       }
     }
-    return { found: { answered: found.answered.splice(0), dead: found.dead.splice(0) }, passed, places: places.length ? places : null }
+    return places
   }
-  window.walk = { on }
+  window.walk = { weigh, see, on, read, found: () => found }
+  return { clip: strip, high: body.scrollHeight }
 }
 
 // Runs in the page, on a dialog: what of the question in focus is not in the
