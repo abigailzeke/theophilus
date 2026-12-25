@@ -75,7 +75,7 @@ class Read:
         self._parts: dict[int, set[int]] = {}
         left: dict[tuple[int, int | None], Segment] = {}
         for each in stored:
-            if each.first <= begins_after:
+            if each.last <= begins_after:
                 continue
             key = each.first, each.part
             if each.part is not None:

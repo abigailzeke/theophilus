@@ -195,6 +195,20 @@ def test_a_failed_first_run_hands_on_what_it_begins_after(runs):
 
 
 def test_a_run_counts_what_no_completed_run_has_taken_in(runs):
+def test_an_after_inside_a_segment_that_is_read_stores_nothing_twice(runs):
+    """The first run failed after that segment, whose last messages the next
+    request takes in, and which is read already."""
+    run = runs(Model(each_told, ModelUnavailable("Gone.")), segment=4).start()
+    run.say(*"abcde")
+    assert run.run()["done"] == 1
+    assert run.read() == [1, 2, 3, 4]
+    state = run.run(after="message:2")
+    assert (state["state"], state["messages"], state["done"]) == (
+        "completed", 3, 1)
+    assert run.model.asked[-1].numbers == [5]
+    assert run.read() == [1, 2, 3, 4, 5]
+
+
     """A failed run's messages are among them, and it reaches at least as far
     as that one did."""
     run = runs(Model(each_told, ModelUnavailable("Gone."))).start()
