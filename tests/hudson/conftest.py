@@ -18,7 +18,14 @@ from hudson.core.scratch_pad import ScratchPad  # noqa: E402
 from hudson.inbound.http import Endpoint  # noqa: E402
 from hudson.inbound.operations import agent_server  # noqa: E402
 from hudson.outbound.sqlite import SqliteStore, begin  # noqa: E402
-from support import AGENT_KEY, STORE_KEY, Clock, Lines, Service  # noqa: E402
+from support import (  # noqa: E402
+    AGENT_KEY,
+    PATIENCE,
+    STORE_KEY,
+    Clock,
+    Lines,
+    Service,
+)
 
 
 @pytest.fixture
@@ -60,9 +67,9 @@ def serve(log):
     stops them all once the test has ended."""
     started = []
 
-    def start(*tools, hosts=()):
+    def start(*tools, hosts=(), deadline=PATIENCE):
         endpoint = Endpoint({AGENT_KEY: agent_server(tools, "0.0.0", log)},
-                            "127.0.0.1", 0, hosts)
+                            "127.0.0.1", 0, deadline, hosts)
         endpoint.start()
         started.append(endpoint)
         return endpoint

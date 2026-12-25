@@ -137,6 +137,7 @@ def test_the_parts_the_rules_name_are_there():
             "hudson.core.tool", "hudson.core.passages",
             "hudson.core.scratch_pad", "hudson.inbound.operations",
             "hudson.inbound.gate", "hudson.inbound.http",
+            "hudson.inbound.arriving",
             "hudson.inbound.check", "hudson.outbound.sqlite.schema"
             } <= set(HUDSON)
     assert {"mcp", "mcp_types", "uvicorn", "starlette", "jsonschema", "anyio",

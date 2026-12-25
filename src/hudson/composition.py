@@ -88,6 +88,9 @@ GIVEN_WRONG = 2
 # What stands for standard input or output in the place of a path.
 _STREAM = "-"
 
+# Seconds that a request has to come whole.
+DEADLINE = 10.0
+
 # Seconds between two tries at opening a store that another process holds.
 _AGAIN = 1.0
 
@@ -164,7 +167,8 @@ def serve(settings: _Settings) -> None:
         store = SqliteStore(folder.store, lambda: _store_key(folder), _now)
         tools = [ScratchPad(store.part("scratch-pad"))]
         endpoint = Endpoint({agent_key: agent_server(tools, release(), log)},
-                            settings.address, settings.port, settings.hosts)
+                            settings.address, settings.port, DEADLINE,
+                            settings.hosts)
         try:
             endpoint.start()
         except OSError as error:

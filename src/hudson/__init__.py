@@ -6,7 +6,8 @@ Protocol and nothing else. Its first tool is a scratch pad.
   ports/        the store's port
   inbound/      the MCP server, over the protocol's own SDK: the operations,
                 the gate that knows a request by its key, the HTTP endpoint,
-                and the client of the command check
+                the deadline of a request, and the client of the command
+                check
   outbound/     the store port's adapter, over SQLite with SQLCipher
   folder        the folder HUDSON_DIR names, and its lock
   keys          the key files

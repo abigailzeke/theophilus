@@ -1,5 +1,6 @@
 """The endpoint: Streamable HTTP at PATH, by the SDK's own app for each
-client's server, behind the gate, on uvicorn. No session is kept.
+client's server, behind the gate, on uvicorn. No session is kept, and a
+request has a deadline to come whole by.
 
 The SDK answers a request only where its Host is one the endpoint answers to,
 and none that has an Origin, since no client is a browser."""
@@ -10,11 +11,13 @@ import socket
 import threading
 from collections.abc import Iterable, Mapping
 from contextlib import AsyncExitStack
+from functools import partial
 
 import uvicorn
 from mcp.server.lowlevel import Server
 from mcp.server.transport_security import TransportSecuritySettings
 
+from hudson.inbound.arriving import Arriving
 from hudson.inbound.gate import Gate
 
 PATH = "/mcp"
@@ -24,14 +27,16 @@ STOP_WAIT = 5
 
 
 class Endpoint:
-    """Serves each server to the client whose key it is under. hosts are the
-    values of Host it answers to beside its address and the loopback names at
-    its port, which is the system's to choose where port is 0."""
+    """Serves each server to the client whose key it is under. deadline is how
+    many seconds a request has to come whole. hosts are the values of Host it
+    answers to beside its address and the loopback names at its port, which is
+    the system's to choose where port is 0."""
 
     def __init__(self, servers: Mapping[str, Server], address: str, port: int,
-                 hosts: Iterable[str] = ()) -> None:
+                 deadline: float, hosts: Iterable[str] = ()) -> None:
         self._servers = dict(servers)
         self._address = address
+        self._deadline = deadline
         self._hosts = list(hosts)
         self.port = port
         self._server: uvicorn.Server | None = None
@@ -47,7 +52,8 @@ class Endpoint:
             else socket.AF_INET)
         self.port = listening.getsockname()[1]
         self._server = uvicorn.Server(uvicorn.Config(
-            self._app(), loop="asyncio", http="h11", ws="none",
+            self._app(), loop="asyncio", ws="none",
+            http=partial(Arriving, deadline=self._deadline),
             interface="asgi3", lifespan="off", log_config=None,
             access_log=False, proxy_headers=False, server_header=False,
             workers=1, timeout_graceful_shutdown=STOP_WAIT))

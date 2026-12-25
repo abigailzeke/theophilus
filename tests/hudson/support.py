@@ -141,12 +141,14 @@ class Service:
                               input=given, capture_output=True,
                               timeout=PATIENCE)
 
-    def start(self, opened=True, **changed):
+    def start(self, opened=True, by=None, **changed):
         """Start it, and wait until it answers, and until its store is open
-        or, where a test says so, for the line of a kind it names."""
+        or, where a test says so, for the line of a kind it names. A script
+        may start it in the command's place."""
         self.written = []
         self.process = subprocess.Popen(
-            self._command("serve"), stderr=subprocess.PIPE,
+            [sys.executable, "-c", by] if by else self._command("serve"),
+            stderr=subprocess.PIPE,
             env={**self.environ, "HUDSON_PORT": "0", **changed})
         self._reading = threading.Thread(target=self._read,
                                          args=(self.process.stderr,))
@@ -261,13 +263,20 @@ def send(port, headers, body=b"", method="POST", path="/mcp"):
         connection.close()
 
 
-def sent_and_left(port, message, key, after=0.0):
-    """Send a request whole, and go after a while without its answer."""
+def as_sent(port, message, key=AGENT_KEY, length=None):
+    """The head and the body of a request, as they go over the wire. The head
+    may say that the body has another length."""
     body = json.dumps(message).encode()
     head = "".join(f"{name}: {value}\r\n" for name, value in [
-        *headers(port, message, key), ("Content-Length", str(len(body)))])
+        *headers(port, message, key),
+        ("Content-Length", str(length or len(body)))])
+    return f"POST /mcp HTTP/1.1\r\n{head}\r\n".encode(), body
+
+
+def sent_and_left(port, message, key, after=0.0):
+    """Send a request whole, and go after a while without its answer."""
     with socket.create_connection(("127.0.0.1", port)) as line:
-        line.sendall(f"POST /mcp HTTP/1.1\r\n{head}\r\n".encode() + body)
+        line.sendall(b"".join(as_sent(port, message, key)))
         time.sleep(after)
 
 
