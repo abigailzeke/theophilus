@@ -300,8 +300,11 @@ def test_a_stop_in_the_last_try_of_a_call_is_no_failure(runs):
     assert runs().start().ended(given)["state"] == "completed"
 
 
-def test_a_deadline_that_comes_with_a_stop_is_no_answer_too_long(runs):
-    """Nothing is halved then: the run goes on with the segment whole."""
+@pytest.mark.parametrize("said", [["One", "Two"], ["One"]],
+                         ids=["a segment", "a lone message"])
+def test_a_deadline_that_comes_with_a_stop_is_no_answer_too_long(runs, said):
+    """Nothing is halved then, and nothing set aside: the run goes on with the
+    segment whole."""
     first = runs(Model()).start()
 
     def late(asked):
@@ -309,12 +312,16 @@ def test_a_deadline_that_comes_with_a_stop_is_no_answer_too_long(runs):
         return DeadlinePassed("The call was ended at its deadline.")
 
     first.model.otherwise = late
-    first.say("One", "Two")
+    first.say(*said)
     given = first.ask()
     first.itself._thread.join(30)
+    state = first.status(given)
+    assert (state["state"], state["done"], state["set_aside"]) == (
+        "working", 0, 0)
     second = runs().start()
-    assert second.ended(given)["state"] == "completed"
-    assert [each.numbers for each in second.model.asked] == [[1, 2]]
+    assert second.ended(given)["set_aside"] == 0
+    assert [each.numbers for each in second.model.asked] == [
+        [*range(1, len(said) + 1)]]
     assert len(first.model.asked) == 1
 
 
