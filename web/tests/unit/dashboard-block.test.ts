@@ -1,7 +1,8 @@
-// An opened panel's blocks as jsdom sees them (DashboardBlock, with the
-// kit's six parts): each kind given to the part of its kind, in words by
-// this device's calendar, whole, every string of it as text. How each looks
-// is held in a browser, by e2e/kit.mjs.
+// A panel's blocks as jsdom sees them (DashboardBlock, with the kit's
+// parts): each kind given to the part of its kind, in words by this device's
+// calendar, whole, or in part with what the rest are, every string of it as
+// text; and a question that can be pressed only where replies are taken. How
+// each looks is held in a browser, by e2e/kit.mjs.
 
 import { h, nextTick, ref } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -29,10 +30,10 @@ function runs(element: Node): string[] {
 
 // What an opened panel of these blocks draws, each block by its handle and
 // its words, its agent named Lark.
-async function drawn(given: Record<string, unknown>, agent = 'Lark') {
+async function drawn(given: Record<string, unknown>, agent = 'Lark', more: { most?: number; count?: number | null; takesReplies?: boolean; quoted?: number[]; old?: boolean; onReply?: (number: number) => void; onMore?: () => void } = {}) {
   const [panel] = panelsOf({ panels: [{ id: 'one', title: 'One', tool: null, state: null, shown: true, failure: null, ...given }] })!
   made?.unmount()
-  made = await mount(() => h('div', drawnBlocks(panel).map((block) => h(DashboardBlock, { block, now: NOW, agent }))))
+  made = await mount(() => h('div', drawnBlocks(panel).map((block) => h(DashboardBlock, { block, now: NOW, agent, ...more }))))
   return [...made.root.querySelectorAll('[data-testid^=block-]')].map((block) => [(block as HTMLElement).dataset.testid, ...runs(block)])
 }
 
@@ -66,6 +67,42 @@ describe('a block of an opened panel', () => {
     expect(made!.root.querySelector('dl + dl > div > dt')?.textContent?.trim()).toBe('Next update')
     expect(await status({ note: 'Open to see where' })).toEqual(['Status', 'Updated', 'Open to see where'])
     expect(await status({ time: here(24, 4) })).toEqual(['Status', 'Updated', 'Tomorrow at 04:00'])
+    // A line alone stands in the state's own row, under it.
+    expect(made!.root.querySelector('dl > dd + dd')?.textContent?.trim()).toBe('Tomorrow at 04:00')
+  })
+
+  it('has a status in grey, on its way, where the panel could not be read again', async () => {
+    const badge = async (old: boolean) => {
+      await drawn({ blocks: [{ kind: 'status', tone: 'good', text: 'Updated' }] }, 'Lark', { old })
+      return made!.root.querySelector<HTMLElement>('[data-slot=badge]')!.dataset.variant
+    }
+    expect([await badge(false), await badge(true)]).toEqual(['default', 'quiet'])
+  })
+
+  it('has how an item stands as a mark at its row’s start, hidden from a screen reader, which hears its words', async () => {
+    await drawn({ blocks: [{ kind: 'list', items: [{ title: 'One', detail: 'Finished', tone: 'good' }, { title: 'Two', detail: 'Failed', tone: 'wrong' }, { title: 'Three' }] }] })
+    const marks = [...made!.root.querySelectorAll('li')].map((row) => row.querySelector('[data-slot=block-tone]'))
+    expect(marks.map((mark) => mark?.getAttribute('aria-hidden') ?? null)).toEqual(['true', 'true', null])
+    expect(marks[0]!.innerHTML).not.toBe(marks[1]!.innerHTML)
+  })
+
+  it('is shown in part where it is told how many rows: the first of them, and one more that says what is left and that it was pressed', async () => {
+    const items = Array.from({ length: 5 }, (_, at) => ({ title: `Thing ${at + 1}` }))
+    let pressed = 0
+    const part = async (most?: number) => (await drawn({ blocks: [{ kind: 'list', items }] }, 'Lark', { most, onMore: () => (pressed += 1) }))[0].slice(1)
+    expect([await part(2), await part(4)]).toEqual([['Thing 1', 'Thing 2', '3 more items'], ['Thing 1', 'Thing 2', 'Thing 3', 'Thing 4', '1 more item']])
+    made!.root.querySelector('button')!.click()
+    expect(pressed).toBe(1)
+    for (const most of [5, 9, undefined]) expect([await part(most), made!.root.querySelector('button')]).toEqual([items.map(({ title }) => title), null])
+  })
+
+  it('counts what is left of all its source counts, where that is more than the block holds, and never fewer than it holds', async () => {
+    const list = { blocks: [{ kind: 'list', items: Array.from({ length: 10 }, (_, at) => ({ title: `Thing ${at + 1}` })) }] }
+    const rest = async (given: Record<string, unknown>, count: number | null, most = 3) => (await drawn(given, 'Lark', { most, count }))[0].at(-1)
+    expect([await rest(list, 34), await rest(list, 1234), await rest(list, 10), await rest(list, 4), await rest(list, null)]).toEqual(['31 more items', '1,231 more items', '7 more items', '7 more items', '7 more items'])
+    // Of questions, it counts those that wait: one answered is counted apart.
+    const asked = { blocks: [{ kind: 'questions', items: Array.from({ length: 6 }, (_, at) => ({ number: at + 1, question: `Question ${at + 1}?`, answered: at < 2 })) }] }
+    expect([await rest(asked, 4), await rest(asked, 20), await rest(asked, 20, 5)]).toEqual(['1 more question · 2 answered', '17 more questions · 2 answered', '1 question answered'])
   })
 
   it('says the tool’s state before its blocks only where it is not connected, or where they are a line alone', async () => {
@@ -122,13 +159,13 @@ describe('a block of an opened panel', () => {
     const by = `${isolated('Lark')} suggests:`
     expect(block).toEqual([
       'block-questions',
-      'To answer:', 'Which night suits dinner with Nina?', by, 'Tuesday at 20:00', '.', 'Wednesday is the night before your early train.',
+      'Which night suits dinner with Nina?', 'To answer:', by, 'Tuesday at 20:00', '.', 'Wednesday is the night before your early train.',
       // A suggestion that ends by itself is given no stop.
-      'To review:', 'Is this map ready to print?', by, 'Yes, print it.', 'map.md',
-      'To comment:', 'What is missing from the packing list?', 'packing-list.md',
-      'To answer:', 'Where to?',
+      'Is this map ready to print?', 'To review:', by, 'Yes, print it.', 'map.md',
+      'What is missing from the packing list?', 'To comment:', 'packing-list.md',
+      'Where to?', 'To answer:',
     ])
-    const said = [...made!.root.querySelectorAll('[data-slot=item-description]')].map((line) => line.textContent!.trim().replace(/\s+/g, ' '))
+    const said = [...made!.root.querySelectorAll('li p')].map((line) => line.textContent!.trim().replace(/\s+/g, ' '))
     expect(said).toEqual([`${by} Tuesday at 20:00. Wednesday is the night before your early train.`, `${by} Yes, print it.`, 'map.md', 'packing-list.md'])
     // The suggestion alone is in the text's colour, and each string of the
     // agent's is isolated from the words beside it.
@@ -139,10 +176,10 @@ describe('a block of an opened panel', () => {
   it('is, of a reason with no suggestion, that reason as the agent’s, all of it in grey, before the file’s name', async () => {
     const why = 'The printer closes at 17:00.'
     const [block] = await drawn(questions({ asks: 'review', question: 'Is this map ready to print?', why, file: 'map.png', file_name: 'map.png' }))
-    expect(block).toEqual(['block-questions', 'To review:', 'Is this map ready to print?', `${isolated('Lark')} says:`, why, 'map.png'])
-    const lines = [...made!.root.querySelectorAll('[data-slot=item-description]')]
+    expect(block).toEqual(['block-questions', 'Is this map ready to print?', 'To review:', `${isolated('Lark')} says:`, why, 'map.png'])
+    const lines = [...made!.root.querySelectorAll('li p')]
     expect(lines.map((line) => line.textContent!.trim())).toEqual([`${isolated('Lark')} says: ${why}`, 'map.png'])
-    expect([lines[0].querySelector('bdi')!.textContent, made!.root.querySelector('[data-slot=item-description] .text-foreground')]).toEqual([why, null])
+    expect([lines[0].querySelector('bdi')!.textContent, made!.root.querySelector('li p .text-foreground')]).toEqual([why, null])
   })
 
   it('names the agent by no name where it is not known', async () => {
@@ -150,24 +187,72 @@ describe('a block of an opened panel', () => {
     expect(block).toEqual(expect.arrayContaining(['The agent suggests:', 'The agent says:']))
   })
 
-  it('has nothing in a question that can be pressed or focused, and the mark of what it asks hidden from a screen reader, one for each', async () => {
+  const CONTROLS = 'a, button, input, textarea, select, [tabindex], [role=button], [role=link], [contenteditable]'
+  it('has nothing in a question that can be pressed or focused, nor any sign of it, where no reply is taken', async () => {
     await drawn(questions({ suggestion: 'Tuesday', why: 'It is free.' }, { asks: 'review', file: 'a.png', file_name: 'a.png', picture: 'a.png' }, { asks: 'comment', file: 'b.md', file_name: 'b.md' }))
-    expect(made!.root.querySelector('a, button, input, textarea, select, [tabindex], [role=button], [role=link], [contenteditable]')).toBeNull()
-    const marks = [...made!.root.querySelectorAll('[data-slot=block-asks]')]
-    expect([marks.map((mark) => mark.getAttribute('aria-hidden')), new Set(marks.map((mark) => mark.innerHTML)).size]).toEqual([['true', 'true', 'true'], 3])
+    expect([made!.root.querySelector(CONTROLS), made!.root.querySelector('[data-slot=block-reply]')]).toEqual([null, null])
     expect([...made!.root.querySelector('ol')!.children].map((row) => row.localName)).toEqual(['li', 'li', 'li'])
   })
 
-  it('has a question’s picture at its row’s end, before the room kept there, with its place kept where it could not be loaded', async () => {
+  it('has, where a reply is taken, each question that waits as one control, heard as a reply to it and by what is under it, whose press says its number and does nothing else', async () => {
+    const said: number[] = []
+    const items = questions({ number: 4, suggestion: 'Tuesday', why: 'It is free.' }, { number: 5, question: 'Is this map ready?' }, { number: 6, answered: true })
+    await drawn(items, 'Lark', { takesReplies: true, quoted: [5], onReply: (number) => said.push(number) })
+    const controls = [...made!.root.querySelectorAll<HTMLElement>(CONTROLS)]
+    expect(controls.map((control) => [control.localName, control.getAttribute('aria-label'), runs(document.getElementById(control.getAttribute('aria-describedby')!)!).join(' ')])).toEqual([
+      ['button', `Reply: ${isolated('Which night suits dinner with Nina?')}`, `To answer: ${isolated('Lark')} suggests: Tuesday . It is free.`],
+      ['button', `Reply: ${isolated('Is this map ready?')}`, 'In your message'],
+    ])
+    for (const control of controls) control.click()
+    expect(said).toEqual([4, 5])
+    expect(made!.root.querySelectorAll('li').length).toBe(3)
+  })
+
+  it('has those that wait before those answered, each with how it stands in place of what is under it, and an answered one with no control', async () => {
+    const [block] = await drawn(questions({ number: 4, answered: true, suggestion: 'Tuesday' }, { number: 5, suggestion: 'Tuesday' }, { number: 6, suggestion: 'Tuesday' }), 'Lark', { quoted: [6], takesReplies: true })
+    const asked = 'Which night suits dinner with Nina?'
+    expect(block).toEqual(['block-questions', asked, 'To answer:', `${isolated('Lark')} suggests:`, 'Tuesday', '.', asked, 'In your message', asked, `Answered · Waiting for ${isolated('Lark')}`])
+    expect([...made!.root.querySelectorAll('li')].map((row) => [row.dataset.state, row.querySelectorAll('button').length])).toEqual([['asked', 1], ['quoted', 1], ['answered', 0]])
+    expect((await drawn(questions({ answered: true }), ''))[0].at(-1)).toBe('Answered · Waiting for the agent')
+  })
+
+  it('is in part each question in short, with one line under it, of what is suggested or else of its file, and what the rest are: how many more, and how many answered', async () => {
+    const by = `${isolated('Lark')} suggests:`
+    const items = questions({ suggestion: 'Tuesday', why: 'It is free.', file: 'a.png', file_name: 'a.png', picture: 'a.png' }, { asks: 'review', why: 'It closes at five.', file: 'b.png', file_name: 'b.png', picture: 'b.png' }, { why: 'It is late.' }, {}, { answered: true }, { answered: true })
+    const asked = 'Which night suits dinner with Nina?'
+    const part = async (most: number) => (await drawn(items, 'Lark', { most }))[0].slice(1)
+    expect(await part(3)).toEqual([asked, 'To answer:', by, 'Tuesday', asked, 'To review:', 'b.png', asked, 'To answer:', '1 more question · 2 answered'])
+    expect(made!.root.querySelector('img')).toBeNull()
+    expect([(await part(4)).at(-1), (await part(5)).at(-1), (await part(2)).at(-1)]).toEqual(['2 questions answered', '1 question answered', '2 more questions · 2 answered'])
+    expect((await part(6)).at(-1)).toBe(`Answered · Waiting for ${isolated('Lark')}`)
+  })
+
+  it('leaves the focus on the question it was on as the one before it leaves', async () => {
+    const read = (...numbers: number[]) => panelsOf({ panels: [{ id: 'one', title: 'One', shown: true, ...questions(...numbers.map((number) => ({ number, question: `Question ${number}?` }))) }] })![0].blocks[0]
+    const block = ref(read(1, 2, 3))
+    made = await mount(() => h(DashboardBlock, { block: block.value, now: NOW, agent: 'Lark', takesReplies: true }))
+    const focused = () => document.activeElement!.getAttribute('aria-label')
+    made.root.querySelectorAll('button')[1].focus()
+    expect(focused()).toBe(`Reply: ${isolated('Question 2?')}`)
+    block.value = read(2, 3)
+    await nextTick()
+    expect(focused()).toBe(`Reply: ${isolated('Question 2?')}`)
+    // One that leaves takes the focus with it, and gives it to no other.
+    block.value = read(3)
+    await nextTick()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('has a question’s picture beside its file’s name, or a file’s icon, which stands in the picture’s place too where it could not be loaded', async () => {
     await drawn(questions({ asks: 'review', file: 'trips/map.png', file_name: 'map.png', picture: 'trips/map.png', changed: here(23, 9) }, { asks: 'comment', file: 'list.md', file_name: 'list.md' }))
-    const parts = (row: Element) => [...row.querySelector('[data-slot=item-link]')!.children].map((part) => (part as HTMLElement).dataset.slot)
+    const parts = (row: Element) => [...row.querySelector('[data-slot=block-file]')!.children].map((part) => (part as HTMLElement).dataset.slot ?? part.localName)
     const [first, second] = [...made!.root.querySelectorAll('li')]
-    expect([parts(first), parts(second)]).toEqual([['block-asks', 'item-content', 'picture', 'block-room'], ['block-asks', 'item-content', 'block-room']])
+    expect([parts(first), parts(second)]).toEqual([['picture', 'bdi'], ['svg', 'bdi']])
     const picture = first.querySelector('img')!
     expect([picture.getAttribute('src'), picture.getAttribute('alt'), picture.parentElement!.getAttribute('aria-hidden')]).toEqual([`/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(here(23, 9))}`, '', 'true'])
     picture.dispatchEvent(new Event('error'))
     await nextTick()
-    expect([first.querySelector('img'), parts(first)[2]]).toEqual([null, 'picture'])
+    expect([first.querySelector('img'), parts(first)[0], Boolean(first.querySelector('[data-slot=picture-lost]'))]).toEqual([null, 'picture', true])
   })
 
   it('keeps each question’s row its own as another is settled, and tries a lost picture again when they are read again and not as time passes', async () => {
@@ -183,6 +268,21 @@ describe('a block of an opened panel', () => {
     block.value = read(2)
     await nextTick()
     expect([rows().length, rows()[0] === second, second.querySelector('img') !== null]).toEqual([1, true, true])
+  })
+
+  it('fetches nothing again as it is redrawn with the same numbers quoted, in an array of their own each time, and draws one that is quoted since', async () => {
+    const [block] = panelsOf({ panels: [{ id: 'one', title: 'One', shown: true, ...questions(...[4, 5].map((number) => ({ number, asks: 'review', question: `Question ${number}`, picture: `${number}.png` }))) }] })![0].blocks
+    const [numbers, redraws] = [ref([4]), ref(0)]
+    made = await mount(() => h('div', { 'data-redraws': redraws.value }, h(DashboardBlock, { block, now: NOW, agent: 'Lark', takesReplies: true, quoted: [...numbers.value] })))
+    const rows = () => [...made!.root.querySelectorAll('li')]
+    rows()[1].querySelector('img')!.dispatchEvent(new Event('error'))
+    await nextTick()
+    redraws.value += 1
+    await nextTick()
+    expect([made!.root.querySelector('[data-redraws="1"]') !== null, rows().map((row) => row.dataset.state), rows()[1].querySelector('img')]).toEqual([true, ['quoted', 'asked'], null])
+    numbers.value = [4, 5]
+    await nextTick()
+    expect(rows().map((row) => row.dataset.state)).toEqual(['quoted', 'quoted'])
   })
 
   it('draws every string as text, and none as markup', async () => {

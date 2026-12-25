@@ -1,10 +1,11 @@
 """A tool nobody has heard of has a panel like any other's: a definition, a
 tool and a source all made up here, with an ID and a title drawn at random,
-give a panel that is read off the wire whole, with its mark, its lead and
-its blocks; and a tool with no definition has the generic one. And no part
-of the dashboard names a panel that ships, and the join passes on a panel's
-mark and its lead and reads neither, so that none is drawn, filled or
-ordered by a case of its own."""
+give a panel that is read off the wire whole, with its mark, its lead, its
+size, its rows, where its tool comes from, how many things in it wait for
+the user, and its blocks; and a tool with no definition has the generic
+one. And no part of the dashboard names a panel that ships, and the join
+passes on a panel's mark, its lead, its size and its rows and reads none of
+them, so that none is drawn, filled or ordered by a case of its own."""
 
 import ast
 import re
@@ -17,13 +18,23 @@ from test_api_server import World
 from test_boundaries import KNOWN
 from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import DashboardFile
-from theophilus.panel_definitions import LEADS, MARKS, definitions_of, shipped
+from theophilus.panel_blocks import Given
+from theophilus.panel_definitions import (
+    LEADS,
+    MARKS,
+    SIZES,
+    definitions_of,
+    shipped,
+)
 from theophilus.tool_registry import (
     CONNECTED,
     CONNECTION,
+    KINDS,
     NEEDS_SIGN_IN,
     Entry,
     Tool,
+    kind_and_name,
+    tool_id,
 )
 
 AT = "2026-12-24T09:30:00+08:00"
@@ -60,28 +71,37 @@ def drawn():
     return f"x{secrets.token_hex(6)}"
 
 
-@pytest.mark.parametrize("lead, mark", [
-    *((lead, "calendar") for lead in (None, *LEADS)),
-    *(("title", mark) for mark in MARKS)])
-def test_a_tool_nobody_has_heard_of_is_read_off_the_wire_whole(tmp_path, lead,
-                                                               mark):
-    id, title, tool = drawn(), f"{drawn()} {drawn()}", f"{drawn()}:{drawn()}"
-    blocks = BLOCKS if lead else BLOCKS[1:]
+@pytest.mark.parametrize("told", [
+    *({"lead": lead} for lead in (None, *LEADS)),
+    *({"mark": mark} for mark in MARKS),
+    *({"size": size, "rows": rows, "count": count} for size in SIZES
+      for rows, count in ((None, None), (4, None), (None, 1), (4, 34))),
+    *({"kind": kind} for kind in KINDS)], ids=repr)
+def test_a_tool_nobody_has_heard_of_is_read_off_the_wire_whole(tmp_path,
+                                                               told):
+    told = {"lead": "title", "mark": "calendar", "size": "wide",
+            "rows": None, "kind": CONNECTION, "count": None, **told}
+    id, title, tool = (drawn(), f"{drawn()} {drawn()}",
+                       tool_id(told["kind"], drawn()))
+    blocks = BLOCKS if told["lead"] else BLOCKS[1:]
     asked = []
 
     def source(definition, entry):
         asked.append((definition.id, entry))
-        return blocks
+        return Given(blocks, told["count"])
 
-    entry = Entry(tool, drawn(), drawn(), NEEDS_SIGN_IN)
+    entry = Entry(tool, told["kind"], drawn(), NEEDS_SIGN_IN)
     definitions = definitions_of({
         "panels": [{
-            "id": id, "title": title, "mark": mark, "source": "own",
+            "id": id, "title": title, "mark": told["mark"],
+            "size": told["size"], "source": "own",
             "shown": True, "tool": tool, "blocks": {
                 block["kind"]: TAKEN[block["kind"]] for block in blocks},
-            **({"lead": lead} if lead else {})}],
-        "tool": {"mark": "tool", "source": "tool", "shown": False,
-                 "blocks": {"text": ["text"]}}})
+            **{key: told[key] for key in ("lead", "rows") if told[key]},
+            **({"count": True} if told["count"] else {})}],
+        "tool": {"mark": "tool", "size": "small", "source": "tool",
+                 "shown": False, "blocks": {"text": ["text"]}}},
+        kind_and_name)
     world = World([], dashboard=Dashboard(
         definitions, registry=lambda: [entry], unseen=lambda id: None,
         choices=DashboardFile(tmp_path), fill=partial(fill,
@@ -91,7 +111,7 @@ def test_a_tool_nobody_has_heard_of_is_read_off_the_wire_whole(tmp_path, lead,
     finally:
         world.server.stop()
     assert (status, body) == (200, {"panels": [{
-        "id": id, "title": title, "mark": mark, "lead": lead, "tool": tool,
+        "id": id, "title": title, **told, "tool": tool,
         "state": "needs sign-in", "shown": True, "failure": None,
         "blocks": blocks}]})
     assert asked == [(id, entry)]
@@ -102,11 +122,12 @@ def test_one_with_no_definition_has_the_generic_panel_and_can_be_first(
     id, title, line = f"connection:{drawn()}", drawn(), f"{drawn()} tools"
     entry = Entry(id, CONNECTION, title, CONNECTED, (Tool("a", "b"),))
     world = World([], dashboard=Dashboard(
-        shipped(), registry=lambda: [entry], unseen=lambda id: None,
+        shipped(kind_and_name), registry=lambda: [entry],
+        unseen=lambda id: None,
         choices=DashboardFile(tmp_path), fill=partial(fill, {
-            "own": lambda definition, tool: [],
-            "tool": lambda definition, tool: [{"kind": "text",
-                                               "text": line}]})))
+            "own": lambda definition, tool: Given([]),
+            "tool": lambda definition, tool: Given([{"kind": "text",
+                                                     "text": line}])})))
     try:
         assert world.request("PUT", f"/api/dashboard/{id}",
                              {"shown": True})[0] == 200
@@ -116,8 +137,9 @@ def test_one_with_no_definition_has_the_generic_panel_and_can_be_first(
         world.server.stop()
     assert status == 200
     assert body["panels"][0] == {
-        "id": id, "title": title, "mark": "tool", "lead": None, "tool": id,
-        "state": "connected", "shown": True, "failure": None,
+        "id": id, "title": title, "mark": "tool", "lead": None,
+        "size": "small", "rows": None, "tool": id, "kind": "connection",
+        "state": "connected", "shown": True, "failure": None, "count": None,
         "blocks": [{"kind": "text", "text": line}]}
 
 
@@ -143,7 +165,7 @@ def words(source, table=None):
 def named(source, table=None):
     """The IDs and the titles of the panels that ship that source's code
     holds, as words, in any case."""
-    names = {name.casefold() for panel in shipped().panels
+    names = {name.casefold() for panel in shipped(kind_and_name).panels
              for name in (panel.id, panel.title)}
     return sorted({name for name in names for word in words(source, table)
                    if re.search(rf"\b{re.escape(name)}\b", word.casefold())})
@@ -162,7 +184,11 @@ def test_no_part_names_a_panel_that_ships_but_in_the_table_of_marks(module,
         assert named(f"{source}\n{case}\n", table) != []
 
 
-def passed_on(source, words=("mark", "lead")):
+# What the join passes on of a definition.
+PASSED = ["mark", "lead", "size", "rows"]
+
+
+def passed_on(source, words=PASSED):
     """Of source's code, by its syntax tree: which of words it returns as a
     member of an object, by that name and as the definition has it; and
     every other place that holds one of them, whether an attribute, a key, a
@@ -186,18 +212,21 @@ def passed_on(source, words=("mark", "lead")):
         if holds(node) and id(node) not in passed]
 
 
-def test_the_join_passes_on_the_mark_and_the_lead_and_reads_neither():
+def test_the_join_passes_on_how_a_panel_is_drawn_and_reads_none_of_it():
     source = KNOWN["theophilus.dashboard"].read_text(encoding="utf-8")
-    assert passed_on(source) == (["mark", "lead"], [])
-    # A case by either would be found, however it reads it.
+    assert passed_on(source) == (PASSED, [])
+    # A case by any would be found, however it reads it.
     for case in ('if definition.mark == "usage": pass',
                  "first = [each for each in panels if each[0].lead]",
                  'first = getattr(definition, "lead")',
                  'wide = panel["mark"]',
+                 'if definition.size == "wide": pass',
+                 "shown = held.blocks[:definition.rows]",
+                 'def least(it): return {"rows": it.rows or 1}',
                  'made = replace(definition, mark="tool")',
                  "match definition:\n    case Definition(mark=word): pass",
                  'def again(definition): return {"mark": "tool"}'):
-        assert passed_on(f"{source}\n{case}\n") != (["mark", "lead"], [])
+        assert passed_on(f"{source}\n{case}\n") != (PASSED, [])
 
 
 def test_the_table_of_marks_is_the_one_place_that_holds_them():

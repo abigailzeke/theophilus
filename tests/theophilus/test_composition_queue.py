@@ -174,7 +174,10 @@ def test_what_the_agent_asks_is_in_the_first_panel_and_is_announced(world):
     assert heard.count("queue") == 2
     # While the reply is written, before it has ended.
     assert "reply_ended" in heard[heard.index("queue"):]
-    assert next(iter(panels(world.theophilus))) == "queue"
+    given = panels(world.theophilus)
+    assert next(iter(given)) == "queue"
+    assert {id: panel["count"] for id, panel in given.items()
+            if panel["count"] is not None} == {"queue": 2}
     assert [{key: item[key] for key in item if key != "time"}
             for item in world.asked()] == [
         {"number": 1, "asks": "answer", "question": DINNER["question"],
@@ -187,6 +190,7 @@ def test_what_the_agent_asks_is_in_the_first_panel_and_is_announced(world):
         text="Thursday suits.")
     assert error is False
     assert [item["question"] for item in world.asked()] == [MAP["question"]]
+    assert panels(world.theophilus)["queue"]["count"] == 1
     assert kinds(stream).count("queue") == 1
 
 

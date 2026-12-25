@@ -5,13 +5,13 @@ import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { BLOCK_TONES } from '.'
 import BlockPairs from './BlockPairs.vue'
-import BlockText from './BlockText.vue'
 
 // How something stands: the name of what is said, in grey, and the state
 // as a badge of its tone at the line's end. A state of more words than the
 // line holds wraps inside its badge. What goes with it, such as when it is
 // next to change, stands as pairs under a hairline, as a meter's does, or,
-// where it is no pair, as a line of words.
+// where it is no pair, as a line of words under the badge, in grey, with no
+// hairline between the two.
 const props = defineProps<{
   label: string
   tone: BlockTone
@@ -37,8 +37,10 @@ const props = defineProps<{
           <bdi class="min-w-0 wrap-anywhere">{{ text }}</bdi>
         </Badge>
       </dd>
+      <dd v-if="line && !pairs?.length" data-slot="block-line" class="w-full text-right text-muted-foreground wrap-anywhere">
+        <bdi>{{ line }}</bdi>
+      </dd>
     </dl>
     <BlockPairs v-if="pairs?.length" :pairs="pairs" />
-    <BlockText v-else-if="line" :text="line" />
   </div>
 </template>

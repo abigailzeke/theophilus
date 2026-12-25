@@ -6,7 +6,8 @@
 // held to the theme as Tailwind compiles it: no part uses a class of a
 // scale the theme clears that then makes no rule, as a part copied in
 // unedited from the registry would; and the base rule the kit's own setup
-// gives every element is there.
+// gives every element is there; and what the theme makes of a class of its
+// own.
 
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -108,5 +109,12 @@ describe('the kit’s parts on the theme', () => {
     // into the base layer; Alert, and a FieldLabel holding a Field, draw a
     // bare `border` and take its colour from it.
     expect(baseLayer()).toMatch(/(^|[\s,{])\*[^{]*\{[^}]*border-color:\s*var\(--color-border\)/)
+  })
+
+  it('counts the lines of words in a room by their own height, one at the least, leaving what is asked for to what stands beside them, and ends them by no part of a line', () => {
+    const rule = rulesFor('line-clamp-room-4/3').replace(/\s+/g, ' ')
+    expect(rule).toContain('--room: calc(100cqh - calc(var(--spacing) * 4) + 0.5px);')
+    expect(rule).toContain('max-height: max(1lh, min(3 * 1lh, round(down, var(--room), 1lh)));')
+    expect(rule).toContain('-webkit-line-clamp: max(1, min(3, round(down, var(--room) / 1lh, 1)));')
   })
 })

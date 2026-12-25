@@ -1,11 +1,12 @@
 import type { Component } from 'vue'
 import type { BadgeVariants } from '@/components/ui/badge'
-import { CheckIcon, CircleAlertIcon, CircleQuestionMarkIcon, ClockIcon, EyeIcon, MessageSquareTextIcon, TriangleAlertIcon } from '@lucide/vue'
+import { CheckIcon, CircleAlertIcon, ClockIcon, TriangleAlertIcon } from '@lucide/vue'
 
 export { default as BlockList } from './BlockList.vue'
 export { default as BlockMeter } from './BlockMeter.vue'
 export { default as BlockPairs } from './BlockPairs.vue'
 export { default as BlockQuestions } from './BlockQuestions.vue'
+export { default as BlockRows } from './BlockRows.vue'
 export { default as BlockStatus } from './BlockStatus.vue'
 export { default as BlockText } from './BlockText.vue'
 
@@ -23,21 +24,15 @@ export interface BlockItem {
   facts?: string | null
   // The address of its picture.
   picture?: string | null
-}
-
-// What a question asks for, each by its mark: an answer, to review a file, or
-// to comment on one.
-export const BLOCK_ASKS: Record<'answer' | 'review' | 'comment', Component> = {
-  answer: CircleQuestionMarkIcon,
-  review: EyeIcon,
-  comment: MessageSquareTextIcon,
+  // How it stands, as a mark, where it has a state of its own. The state's
+  // words are among its facts.
+  tone?: BlockTone | null
 }
 
 export interface BlockQuestion {
   // What tells it from the others of its block.
   number: number
-  asks: keyof typeof BLOCK_ASKS
-  // What it asks for, in words, for whoever cannot see the mark.
+  // What it asks for, in words, as a screen reader hears it.
   says: string
   question: string
   // The answer suggested: whose it is, as "Lark suggests:"; the suggestion,
@@ -50,6 +45,14 @@ export interface BlockQuestion {
   file?: string | null
   // The address of that file's picture.
   picture?: string | null
+  // The words it is heard by as a control, as "Reply: Which night?", where
+  // it can be pressed.
+  reply?: string | null
+  // How it stands: asked, where nothing is said; quoted in the message that
+  // is being written; or answered; and the line that says so, which takes
+  // the place of what is suggested.
+  state?: 'asked' | 'quoted' | 'answered'
+  stands?: string | null
 }
 
 export interface BlockPair {
@@ -57,12 +60,21 @@ export interface BlockPair {
   value: string
 }
 
-// How something stands, as a badge: well in green; on its way or not known
-// yet in grey; wanting something in amber; and wrong in red.
-export const BLOCK_TONES: Record<'good' | 'waiting' | 'wanting' | 'wrong', { variant: NonNullable<BadgeVariants['variant']>, icon: Component }> = {
-  good: { variant: 'default', icon: CheckIcon },
-  waiting: { variant: 'quiet', icon: ClockIcon },
-  wanting: { variant: 'warning', icon: TriangleAlertIcon },
-  wrong: { variant: 'destructive', icon: CircleAlertIcon },
+// How something stands, by its icon, in a badge or, by itself, in its ink:
+// well in green; on its way or not known yet in grey; wanting something in
+// amber; and wrong in red.
+export const BLOCK_TONES: Record<'good' | 'waiting' | 'wanting' | 'wrong', { variant: NonNullable<BadgeVariants['variant']>, ink: string, icon: Component }> = {
+  good: { variant: 'default', ink: 'text-primary-text', icon: CheckIcon },
+  waiting: { variant: 'quiet', ink: 'text-muted-foreground', icon: ClockIcon },
+  wanting: { variant: 'warning', ink: 'text-warning', icon: TriangleAlertIcon },
+  wrong: { variant: 'destructive', ink: 'text-destructive', icon: CircleAlertIcon },
 }
 export type BlockTone = keyof typeof BLOCK_TONES
+
+// The lines of what a row in short says first, which has as many as its row
+// has room for (the theme's `line-clamp-room`), three at the most, over a
+// line under it or by itself.
+export const firstLines = (isOver: boolean) => (isOver ? 'line-clamp-room-7/3' : 'line-clamp-room-2/3')
+// And that line under it, which is heard and not drawn in a row too low for
+// two, as one may be in very large text.
+export const UNDER = '[@container(height<2.5rem)]:sr-only'

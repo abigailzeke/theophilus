@@ -1,6 +1,12 @@
-"""The blocks a panel of the dashboard is made of: their kinds, their
-fields and their limits, and the check that every panel's blocks pass
-before they are answered, whatever filled them.
+"""What a panel of the dashboard holds: the record a source gives of it,
+the kinds of block it is made of, with their fields and their limits, and
+the check that every panel's blocks pass before they are answered, whatever
+filled them.
+
+The record is Given: the blocks, and how many things in the panel wait for
+the user, where its source counts them. That number is the source's own and
+is never worked out from the blocks, since a source may count 34 things and
+give ten. The kinds of block:
 
   text       a line of text               text
   list       items                        title, and any of note, detail,
@@ -52,7 +58,7 @@ all its fields, so that nothing is shown in part. This module knows nothing
 of panels but what they may hold."""
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -106,11 +112,22 @@ class NotFilled(Exception):
 
 
 @dataclass(frozen=True)
+class Given:
+    """What a source gives for a panel: its blocks, each a JSON object, the
+    one a glance shows first; and count, how many things in it wait for the
+    user, or None where the source says nothing of it."""
+    blocks: Sequence[Mapping[str, Any]]
+    count: int | None = None
+
+
+@dataclass(frozen=True)
 class Fitted:
-    """The blocks that fit, each with its known fields alone, and how many
-    blocks, items and pairs were dropped."""
+    """What fits of what a source gave: the blocks, each with its known
+    fields alone; how many blocks, items, pairs and counts were dropped; and
+    how many things wait for the user, or None."""
     blocks: tuple[dict[str, Any], ...]
     dropped: int
+    count: int | None = None
 
 
 def is_time(value: object) -> bool:

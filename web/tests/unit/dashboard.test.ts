@@ -1,14 +1,16 @@
 // The dashboard as the App holds it (lib/dashboard.ts): what its shaping
 // takes and passes over of an untrusted answer; opening it, a failure and
 // trying again; a panel refreshed at its own control and by a notice, what
-// it showed kept, with its time, where it could not be; a panel shown and
+// it showed kept, with its time, where it could not be, and every panel's
+// where the dashboard could not be read at all; a panel shown and
 // hidden, and the panels put in an order, one change at a time; the one
 // dashboard held by two views, whichever opens and closes first; and
 // nothing read or kept once neither holds it.
 
 import { describe, expect, it } from 'vitest'
 import { createApi, type Result } from '../../src/lib/api'
-import { createDashboard, drawnBlocks, panelsOf, type Panel } from '../../src/lib/dashboard'
+import { createDashboard, drawnBlocks, inTurn, panelsOf, type Panel } from '../../src/lib/dashboard'
+import { glanceOf } from '../../src/lib/glance'
 import { W, sentenceFor } from '../../src/lib/words'
 import { settle } from './fake'
 
@@ -64,12 +66,17 @@ describe('an answer', () => {
         panel('all', {
           mark: 'mail',
           lead: 'who',
+          size: 'wide',
+          rows: 3,
           tool: 'account:claude.ai Example Mail',
+          kind: 'account',
           state: 'connected',
+          count: 34,
+          as_of: TIME,
           blocks: [
             { kind: 'text', text: 'A line.' },
-            { kind: 'list', items: [{ title: 'plan.md', time: TIME }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: '2026-12-24', until: '2026-12-25' }] },
-            { kind: 'questions', items: [{ number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', file_name: 'map.png', picture: 'trips/map.png', changed: CHANGED, time: TIME }, { number: 14, asks: 'comment', question: 'What is missing?', file_name: 'a list whose path no block takes.md', time: TIME }] },
+            { kind: 'list', items: [{ title: 'plan.md', time: TIME }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: '2026-12-24', until: '2026-12-25', tone: 'wrong' }] },
+            { kind: 'questions', items: [{ number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', file_name: 'map.png', picture: 'trips/map.png', changed: CHANGED, time: TIME }, { number: 14, asks: 'comment', question: 'What is missing?', file_name: 'a list whose path no block takes.md', time: TIME, answered: true }] },
             { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', time: TIME }] },
             { kind: 'meter', label: 'Week', share: 0.37, resets_at: TIME },
             { kind: 'meter', label: 'Context', share: 0.09 },
@@ -81,15 +88,15 @@ describe('an answer', () => {
     })!
     const time = { date: new Date(TIME), whole: false }
     expect(shaped).toEqual({
-      id: 'all', title: 'The all', mark: 'mail', lead: 'who', tool: 'account:claude.ai Example Mail', state: 'connected', shown: true, failure: null, reason: null,
+      id: 'all', title: 'The all', mark: 'mail', lead: 'who', size: 'wide', rows: 3, tool: 'account:claude.ai Example Mail', kind: 'account', state: 'connected', shown: true, count: 34, asOf: new Date(TIME), failure: null, reason: null,
       blocks: [
         { kind: 'text', text: 'A line.' },
-        { kind: 'list', items: [{ title: 'plan.md', note: null, detail: null, time, picture: null }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: { date: new Date(2026, 11, 24), whole: true }, picture: null }] },
+        { kind: 'list', items: [{ title: 'plan.md', note: null, detail: null, time, picture: null, tone: null }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: { date: new Date(2026, 11, 24), whole: true }, picture: null, tone: 'wrong' }] },
         {
           kind: 'questions',
           items: [
-            { number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', fileName: 'map.png', picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(CHANGED)}`, time },
-            { number: 14, asks: 'comment', question: 'What is missing?', suggestion: null, why: null, file: null, fileName: 'a list whose path no block takes.md', picture: null, time },
+            { number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', fileName: 'map.png', picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(CHANGED)}`, time, answered: false },
+            { number: 14, asks: 'comment', question: 'What is missing?', suggestion: null, why: null, file: null, fileName: 'a list whose path no block takes.md', picture: null, time, answered: true },
           ],
         },
         { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', value: time }] },
@@ -106,6 +113,26 @@ describe('an answer', () => {
     expect([of({}), of({ mark: null, lead: null }), of({ mark: 'weather', lead: 'detail' }), of({ mark: 'constructor', lead: 7 })]).toEqual(Array(4).fill(['tool', 'title']))
     expect(['queue', 'memory', 'usage', 'files', 'calendar', 'mail', 'tool'].map((mark) => of({ mark })[0])).toEqual(['queue', 'memory', 'usage', 'files', 'calendar', 'mail', 'tool'])
     expect(['title', 'time', 'who', 'picture'].map((lead) => of({ lead })[1])).toEqual(['title', 'time', 'who', 'picture'])
+  })
+
+  it('of a server that sends none of what a tile asks for, or what this App does not know, has a small tile with its lead, a tool of no kind, nothing waiting and no time of its own', () => {
+    const of = (given: Record<string, unknown>) => panelsOf({ panels: [panel('one', { tool: 'account:mail', ...given })] })!.map(({ size, rows, kind, count, asOf }) => [size, rows, kind, count, asOf])[0]
+    const NONE = ['small', null, null, null, null]
+    expect([of({}), of({ size: null, rows: null, kind: null, count: null, as_of: null }), of({ size: 'constructor', rows: 0, kind: 'constructor', count: 0, as_of: '2026-12-24' }), of({ size: 2, rows: '3', kind: 7, count: 1.5, as_of: 'soon' }), of({ rows: -1, count: -4, as_of: TIME.slice(0, -6) })]).toEqual(Array(5).fill(NONE))
+    expect(['small', 'wide', 'tall'].map((size) => of({ size })[0])).toEqual(['small', 'wide', 'tall'])
+    expect(['built-in', 'own', 'connection', 'account'].map((kind) => of({ kind })[2])).toEqual(['built-in', 'own', 'connection', 'account'])
+    expect(of({ rows: 1, count: 1 })).toEqual(['small', 1, null, 1, null])
+  })
+
+  it('has how an item stands in a tone a status may have, and a question answered only where the server says so', () => {
+    const [items, asked] = panelsOf({
+      panels: [panel('one', { blocks: [
+        { kind: 'list', items: ['good', 'waiting', 'wrong', 'wanting', 'constructor', 7, null].map((tone) => ({ title: 'It', tone })) },
+        { kind: 'questions', items: [true, false, 'true', 1, null].map((answered, at) => ({ number: at + 1, question: 'Which night?', answered })) },
+      ] })],
+    })![0].blocks
+    expect(items.kind === 'list' && items.items.map(({ tone }) => tone)).toEqual(['good', 'waiting', 'wrong', null, null, null, null])
+    expect(asked.kind === 'questions' && asked.items.map(({ answered }) => answered)).toEqual([true, false, false, false, false])
   })
 
   it('gives an item’s picture the address of the route that serves a file under outputs/, with its time as the version, and one of no such path none', () => {
@@ -132,7 +159,7 @@ describe('an answer', () => {
       ],
     })!
     expect(shaped.map(({ id, title }) => [id, title])).toEqual([['one', 'The one'], ['five', 'The five']])
-    expect(shaped[0].blocks).toEqual([{ kind: 'list', items: [{ title: 'kept', note: null, detail: null, time: null, picture: null }] }, { kind: 'text', text: 'kept' }])
+    expect(shaped[0].blocks).toEqual([{ kind: 'list', items: [{ title: 'kept', note: null, detail: null, time: null, picture: null, tone: null }] }, { kind: 'text', text: 'kept' }])
     expect(shaped[1]).toMatchObject({ blocks: [], failure: null })
     const [refused] = panelsOf({ panels: [panel('six', { blocks: [], failure: 'conversation_unavailable', reason: 'key_missing' })] })!
     expect(refused).toMatchObject({ failure: 'conversation_unavailable', reason: 'key_missing' })
@@ -155,8 +182,8 @@ describe('an answer', () => {
     expect(block).toEqual({
       kind: 'questions',
       items: [
-        { number: 1, asks: 'answer', question: 'Is it ready?', suggestion: null, why: null, file: null, fileName: null, picture: null, time: null },
-        { number: 2, asks: 'answer', question: 'And this?', suggestion: null, why: null, file: 'trips/map.png', fileName: null, picture: '/api/outputs/trips%2Fmap.png', time: null },
+        { number: 1, asks: 'answer', question: 'Is it ready?', suggestion: null, why: null, file: null, fileName: null, picture: null, time: null, answered: false },
+        { number: 2, asks: 'answer', question: 'And this?', suggestion: null, why: null, file: 'trips/map.png', fileName: null, picture: '/api/outputs/trips%2Fmap.png', time: null, answered: false },
       ],
     })
   })
@@ -197,6 +224,11 @@ describe('what a panel draws', () => {
     expect(shown('connected')).toEqual([status('good', 'Connected')])
   })
 
+  it('is of questions those that wait before those answered, each in the order it was asked', () => {
+    const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'questions', items: [[4, true], [5, false], [6, true], [7, false]].map(([number, answered]) => ({ number, answered, question: 'Which night?' })) }] })] })![0].blocks
+    expect(block.kind === 'questions' && inTurn(block.items).map(({ number }) => number)).toEqual([5, 7, 4, 6])
+  })
+
   it('says a failure by its kind, and one it does not know in the other words', () => {
     expect([sentenceFor('gone', { gone: 'It went.' }, 'No.'), sentenceFor('constructor', { gone: 'It went.' }, 'No.')]).toEqual(['It went.', 'No.'])
   })
@@ -226,17 +258,47 @@ describe('the dashboard', () => {
     expect([one.state.phase, one.asked()]).toEqual(['shown', 0])
   })
 
-  it('is read again by a notice with nothing said, and a read of it that fails changes nothing', async () => {
+  it('is read again by a notice with nothing said', async () => {
     const one = await opened(panel('memory'))
-    const { at } = one.state.panels[0]
     one.clock.now = new Date('2026-12-23T12:10:00Z')
     one.dashboard.refresh()
     expect(one.state).toMatchObject({ phase: 'shown', panels: [{ refreshing: false }] })
-    await one.read(UNREACHABLE)
-    expect(one.state).toMatchObject({ phase: 'shown', failure: null, panels: [{ failure: null, at }] })
-    one.dashboard.refresh()
     await one.read(ok(panel('memory', { blocks: [{ kind: 'text', text: 'Newer.' }] })))
     expect([texts(one.state.panels), one.state.panels[0].at]).toEqual([[['Newer.']], one.clock.now])
+  })
+
+  it.each([['no answer', UNREACHABLE, 'unreachable'], ['a refusal', refused('settings_unreadable'), 'settings_unreadable'], ['another body', { ok: true, data: [] } as Result<unknown>, 'failed']])('stays, where a later read of it gets %s, as it was read: each panel with what it held, how many waited, its time and its tool’s state, and why; and the next answer takes that away', async (_, answer, kind) => {
+    const given = [panel('memory', { count: 3, as_of: TIME }), panel('fares', { tool: 'connection:fares', state: 'needs sign-in', blocks: [] })]
+    const one = await opened(...given)
+    const { at } = one.state.panels[0]
+    expect(one.state.panels.map(({ failure, unanswered }) => [failure, unanswered])).toEqual([[null, false], [null, false]])
+    one.clock.now = new Date('2026-12-23T12:10:00Z')
+    one.dashboard.refresh()
+    await one.read(answer)
+    expect(one.state).toMatchObject({ phase: 'shown', failure: null, panels: [{ count: 3, asOf: new Date(TIME), at, state: null }, { count: null, asOf: null, at, state: 'needs sign-in' }] })
+    expect(one.state.panels.map(({ failure, unanswered }) => [failure, unanswered])).toEqual([[kind, true], [kind, true]])
+    expect(texts(one.state.panels)).toEqual([['What memory holds.'], []])
+    one.dashboard.refresh()
+    await one.read(ok(...given))
+    expect(one.state.panels.map(({ failure, unanswered, at }) => [failure, unanswered, at])).toEqual([[null, false, one.clock.now], [null, false, one.clock.now]])
+  })
+
+  it('says of every panel that it could not be read again, the hidden ones too, so that it is known where none is shown', async () => {
+    const one = await opened(...['away', 'gone'].map((id) => panel(id, { shown: false, blocks: [] })))
+    one.dashboard.refresh()
+    await one.read(UNREACHABLE)
+    expect(one.state.panels.map(({ shown, failure, unanswered }) => [shown, failure, unanswered])).toEqual([[false, 'unreachable', true], [false, 'unreachable', true]])
+  })
+
+  it('gives each panel’s glance, once it could not be read again, that it failed and how old what it holds is, but no age to a tool’s state', async () => {
+    const one = await opened(panel('usage'), panel('fares', { tool: 'connection:fares', state: 'needs sign-in', blocks: [] }))
+    const { at } = one.state.panels[0]
+    one.clock.now = new Date('2026-12-23T12:20:00Z')
+    const glances = () => one.state.panels.map((each) => glanceOf(each, one.clock.now)).map(({ failure, asOf, age }) => [failure, asOf, age])
+    expect(glances()).toEqual([[null, null, null], [null, null, null]])
+    one.dashboard.refresh()
+    await one.read(UNREACHABLE)
+    expect(glances()).toEqual([['The server is not responding.', at, '20m ago'], ['The server is not responding.', null, null]])
   })
 
   it('reads once more after a read that was out as a notice came, once for however many came', async () => {
@@ -262,18 +324,18 @@ describe('a panel refreshed at its own control', () => {
     expect(one.state.panels.map(({ refreshing, at }) => [refreshing, at])).toEqual([[false, one.clock.now], [false, one.clock.now]])
   })
 
-  it('says why where the read fails, and keeps what it showed with its time; another panel says nothing', async () => {
+  it('says why where the read fails, and keeps what it showed with its time, as every other does, since none was read', async () => {
     const one = await opened(panel('memory'), panel('usage'))
     const { at } = one.state.panels[1]
     one.clock.now = new Date('2026-12-23T12:10:00Z')
     one.dashboard.refresh('usage')
     await one.read(UNREACHABLE)
-    expect(one.state.panels.map(({ failure, refreshing, at }) => ({ failure, refreshing, at }))).toEqual([{ failure: null, refreshing: false, at }, { failure: 'unreachable', refreshing: false, at }])
+    expect(one.state.panels.map(({ failure, refreshing, at }) => ({ failure, refreshing, at }))).toEqual([{ failure: 'unreachable', refreshing: false, at }, { failure: 'unreachable', refreshing: false, at }])
     expect(texts(one.state.panels)[1]).toEqual(['What usage holds.'])
     // The next answer, by a notice, takes the failure away.
     one.dashboard.refresh()
     await one.read(ok(panel('memory'), panel('usage')))
-    expect(one.state.panels[1]).toMatchObject({ failure: null, at: one.clock.now })
+    expect(one.state.panels.map(({ failure, at }) => [failure, at])).toEqual([[null, one.clock.now], [null, one.clock.now]])
   })
 
   it('waits for a read made after it was asked for, not for one that was out', async () => {
@@ -293,9 +355,13 @@ describe('a panel the server could not fill', () => {
     one.dashboard.refresh('memory')
     expect(one.state.panels[0]).toMatchObject({ refreshing: true, failure: 'conversation_unavailable', reason: 'key_missing' })
     await one.read(UNREACHABLE)
-    expect(one.state.panels[0]).toMatchObject({ refreshing: false, failure: 'unreachable', reason: null })
+    expect(one.state.panels[0]).toMatchObject({ refreshing: false, failure: 'unreachable', reason: null, unanswered: true })
     one.dashboard.refresh('memory')
     expect(one.state.panels[0].failure).toBe('unreachable')
+    // One the server answered is its own again, and not the whole read's.
+    await one.read(ok(panel('memory', { blocks: [], failure: 'memory_unavailable' }), panel('usage')))
+    expect(one.state.panels.map(({ failure, unanswered }) => [failure, unanswered])).toEqual([['memory_unavailable', false], [null, false]])
+    one.dashboard.refresh('memory')
     await one.read(ok(panel('memory'), panel('usage')))
     expect(one.state.panels[0]).toMatchObject({ refreshing: false, failure: null })
   })
@@ -320,6 +386,19 @@ describe('a panel the server could not fill', () => {
     expect(one.state.panels[0]).toMatchObject({ failure: null, at: one.clock.now })
     expect(one.state.panels[1]).toMatchObject({ failure: 'failed', at })
     expect(texts(one.state.panels)).toEqual([['What memory holds.'], ['What usage holds.']])
+  })
+
+  it('keeps with what it showed how many things in it waited and the time it is of, and has neither where it holds nothing', async () => {
+    const read = { count: 3, as_of: TIME }
+    const [stood, gone] = [panel('stood', read), panel('gone', { ...read, shown: false, blocks: [] })]
+    const one = await opened(stood, gone)
+    one.dashboard.refresh()
+    await one.read(ok(...['stood', 'gone'].map((id) => panel(id, { blocks: [], failure: 'failed' }))))
+    expect(one.state.panels.map(({ count, asOf }) => [count, asOf])).toEqual([[3, new Date(TIME)], [null, null]])
+    // What the next answer says is what stands.
+    one.dashboard.refresh()
+    await one.read(ok(panel('stood'), panel('gone', { count: 1 })))
+    expect(one.state.panels.map(({ count, asOf }) => [count, asOf])).toEqual([[null, null], [1, null]])
   })
 })
 

@@ -1,34 +1,49 @@
 """The dashboard's panel definitions (theophilus.panel_definitions): those
 that ship, as data in the package; the form of one, and what it refuses;
-what its mark and its lead may be; and that the form takes a definition the
-provider would fill, of which none ships."""
+what its mark, its lead, its size, its rows, its count and its tool may be;
+and that the form takes a definition the provider would fill, of which none
+ships."""
 
 import json
+from functools import partial
 from importlib import resources
 
 import pytest
 
+from theophilus import panel_definitions
 from theophilus.plain_text import is_line
+from theophilus.panel_blocks import MOST_ITEMS
 from theophilus.panel_definitions import (
     DEFINITIONS,
     LEADS,
     MARKS,
     OWN,
     PROVIDER,
+    SIZES,
+    SOURCES,
     TOOL,
+    TOOL_ID,
     DefinitionRefused,
-    definition_of,
-    definitions_of,
-    shipped,
 )
+from theophilus.tool_registry import KINDS, kind_and_name, tool_id
 
 # A panel as the provider would fill one: made up, and shipped nowhere.
 EVENTS = {"id": "events", "title": "Events", "mark": "calendar",
-          "source": "provider", "shown": False, "lead": "time",
+          "size": "tall", "source": "provider", "shown": False,
+          "lead": "time",
           "tool": "account:claude.ai Example Diary",
           "blocks": {"list": ["title", "note", "time", "until"]},
           "asks": {"instruction": "Give the next five events.",
                    "tools": ["list_events"], "drops_passed": True}}
+
+
+# A stand-in for what reads a tool's ID, which knows the one tool above; and
+# what reads the definitions, each with it.
+READ_TOOL = {EVENTS["tool"]: ("a kind", "a name")}.get
+definition_of, definitions_of, shipped = (
+    partial(read, read_tool=READ_TOOL) for read in (
+        panel_definitions.definition_of, panel_definitions.definitions_of,
+        panel_definitions.shipped))
 
 
 def test_five_panels_ship_shown_and_filled_by_the_server_itself():
@@ -53,6 +68,17 @@ def test_each_that_ships_says_what_it_is_about_and_what_leads_its_list():
     assert (made.mark, made.lead) == ("tool", None)
 
 
+def test_each_that_ships_says_how_its_tile_is_and_whether_it_counts():
+    definitions = shipped()
+    assert [(panel.id, panel.size, panel.rows, panel.count)
+            for panel in definitions.panels] == [
+        ("queue", "wide", 3, True), ("memory", "small", None, False),
+        ("context", "small", None, False), ("usage", "small", None, False),
+        ("files", "wide", None, False)]
+    made = definitions.of_tool("connection:fares", "fares")
+    assert (made.size, made.rows, made.count) == ("small", None, False)
+
+
 def test_what_the_agent_asks_is_a_block_of_questions_and_no_list():
     first, *others = shipped().panels
     assert first.blocks == {"text": {"text"}, "questions": {
@@ -62,12 +88,14 @@ def test_what_the_agent_asks_is_a_block_of_questions_and_no_list():
     assert not any("questions" in panel.blocks for panel in others)
 
 
-def test_the_marks_and_the_leads_are_these():
-    # The App has an icon for each mark, and draws each lead its own way.
-    assert (*MARKS,) == ("queue", "memory", "context", "usage", "files",
-                         "calendar", "mail", "tool")
+def test_the_marks_the_leads_and_the_sizes_are_these():
+    # The App has an icon for each mark, and draws each lead and each size
+    # its own way.
+    assert MARKS == ("queue", "memory", "context", "usage", "files",
+                     "calendar", "mail", "tool")
     assert LEADS == {"title": "title", "time": "time", "who": "note",
                      "picture": "picture"}
+    assert SIZES == ("small", "wide", "tall")
 
 
 def test_no_definition_the_provider_fills_ships():
@@ -134,35 +162,43 @@ def test_a_definition_of_another_form_is_refused(changed):
     assert "lead" not in str(raised.value) or "extra" in changed
 
 
-@pytest.mark.parametrize("missing", ["id", "title", "mark", "source",
-                                     "shown", "blocks"])
-def test_a_definition_without_a_member_it_needs_is_refused(missing):
-    with pytest.raises(DefinitionRefused, match="a definition holds"):
+@pytest.mark.parametrize("missing", ["id", "title", "mark", "size",
+                                     "source", "shown", "blocks"])
+def test_a_definition_without_a_member_it_needs_is_told_which(missing):
+    with pytest.raises(DefinitionRefused) as raised:
         definition_of({key: value for key, value in EVENTS.items()
                        if key != missing})
+    # And whose it is, by its title where the ID is what is missing.
+    whose = "Events" if missing == "id" else "events"
+    assert str(raised.value) == f"{whose}: it has no {missing}"
+
+
+def test_a_definition_is_told_each_member_it_lacks_and_each_it_may_not_hold():
+    for data, said in (
+            ({"id": "events", "title": "Events", "shown": False},
+             "events: it has no blocks, mark, size, source"),
+            ({"mark": "mail"}, "a definition: it has no blocks, id, shown, "
+                               "size, source, title"),
+            ({**EVENTS, "interval": 15, "colour": "green"},
+             "events: it may not hold colour, interval, since each member is "
+             "one of asks, blocks, count, id, lead, mark, rows, shown, size, "
+             "source, title, tool"),
+            (["events"], "a definition is an object of blocks, id, mark, "
+                         "shown, size, source, title")):
+        with pytest.raises(DefinitionRefused) as raised:
+            definition_of(data)
+        assert str(raised.value) == said
 
 
 # What it says it is, and what leads.
 
 
+@pytest.mark.parametrize("source", SOURCES)
 @pytest.mark.parametrize("mark", MARKS)
-def test_a_definition_the_server_fills_by_itself_takes_each_mark(mark):
-    assert definition_of({**ROWS, "mark": mark}).mark == mark
-
-
-@pytest.mark.parametrize("source", [TOOL, PROVIDER])
-def test_a_definition_of_another_source_takes_each_but_what_the_agent_asks_has(
-        source):
-    # So that none is drawn as the panel of what the agent asks.
+def test_a_definition_of_any_source_takes_each_mark(source, mark):
     given = {key: value for key, value in EVENTS.items() if key != "asks"}
-    asking, *others = MARKS
-    for mark in others:
-        assert definition_of({**given, "source": source,
-                              "mark": mark}).mark == mark
-    with pytest.raises(DefinitionRefused) as raised:
-        definition_of({**given, "source": source, "mark": asking})
-    assert str(raised.value) == \
-        "events: the mark queue is of a definition whose source is own"
+    assert definition_of({**given, "source": source,
+                          "mark": mark}).mark == mark
 
 
 @pytest.mark.parametrize("mark", [None, "", "gmail", "Mail", "events", 3,
@@ -177,8 +213,8 @@ def test_a_mark_of_another_word_is_refused_with_the_words_there_are(mark):
 
 
 # A panel the server fills by itself, whose list takes every field.
-ROWS = {"id": "rows", "title": "Rows", "mark": "files", "source": "own",
-        "shown": True, "lead": "title", "blocks": {"list": [
+ROWS = {"id": "rows", "title": "Rows", "mark": "files", "size": "wide",
+        "source": "own", "shown": True, "lead": "title", "blocks": {"list": [
             "title", "note", "detail", "time", "until", "picture"]}}
 
 
@@ -211,6 +247,66 @@ def test_a_lead_is_refused_where_there_is_no_list():
         definition_of({**ROWS, "blocks": {"text": ["text"]}})
     assert str(raised.value) == \
         "rows: lead is of a definition that may hold a list"
+
+
+# How large its tile is, how many rows that shows, and whether it counts.
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_definition_takes_each_size(size):
+    assert definition_of({**EVENTS, "size": size}).size == size
+
+
+@pytest.mark.parametrize("size", [None, "", "large", "Small", 2, ["small"]],
+                         ids=repr)
+def test_a_size_of_another_word_is_refused_with_the_words_there_are(size):
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**EVENTS, "size": size})
+    assert str(raised.value) == "events: its size is one of small, wide, tall"
+
+
+ASKING = {**{key: value for key, value in ROWS.items() if key != "lead"},
+          "blocks": {"text": ["text"], "questions": [
+              "number", "asks", "question", "time"]}}
+
+
+@pytest.mark.parametrize("given", [ROWS, ASKING], ids=["list", "questions"])
+def test_a_definition_that_may_hold_rows_may_say_how_many_are_shown(given):
+    for rows in (1, MOST_ITEMS):
+        assert definition_of({**given, "rows": rows}).rows == rows
+    assert definition_of(given).rows is None
+
+
+@pytest.mark.parametrize("rows", [0, -1, MOST_ITEMS + 1, 2.0, "3", True,
+                                  None, [3]], ids=repr)
+def test_rows_that_are_no_number_a_block_can_hold_are_refused(rows):
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**ROWS, "rows": rows})
+    assert str(raised.value) == "rows: rows is a whole number from 1 to 10"
+
+
+def test_rows_are_refused_where_there_is_no_list_and_no_questions():
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**ASKING, "rows": 3, "blocks": {
+            "text": ["text"], "pairs": ["name", "value"]}})
+    assert str(raised.value) == \
+        "rows: rows is of a definition that may hold a list or questions"
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_a_definition_of_any_source_may_have_it_count_what_waits(source):
+    given = {key: value for key, value in EVENTS.items() if key != "asks"}
+    given["source"] = source
+    assert definition_of({**given, "count": True}).count is True
+    assert definition_of({**given, "count": False}).count is False
+    assert definition_of(given).count is False
+
+
+@pytest.mark.parametrize("count", [None, 1, 0, "true", 34], ids=repr)
+def test_a_count_that_is_not_true_or_false_is_refused(count):
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**EVENTS, "count": count})
+    assert str(raised.value) == "events: count is true or false"
 
 
 @pytest.mark.parametrize("lead", ["title", "picture"])
@@ -249,6 +345,56 @@ def test_a_tool_and_what_is_asked_may_be_left_out():
     assert (made.tool, made.asks) == (None, None)
 
 
+# The tool it shows.
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_definition_may_show_a_tool_of_each_kind_the_registry_has(kind):
+    tool = tool_id(kind, "fares")
+    assert definition_of({**EVENTS, "tool": tool},
+                         read_tool=kind_and_name).tool == tool
+
+
+@pytest.mark.parametrize("tool", ["fares", "account:", ":fares",
+                                  "Account:fares", "harbour:fares"])
+def test_a_tool_whose_id_the_registry_cannot_read_is_refused(tool):
+    # So that where a panel's tool comes from is always known.
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**EVENTS, "tool": tool}, read_tool=kind_and_name)
+    assert str(raised.value) == ("events: its tool is a tool's ID, its kind "
+                                 "and its name, as connection:fares")
+    # What it is told such an ID looks like is one.
+    assert kind_and_name(TOOL_ID) == ("connection", "fares")
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_definition_has_a_tools_id_only_where_it_shows_that_tool(kind):
+    # The tool has a panel of its own by that ID, and an ID is one panel's.
+    id = tool_id(kind, "fares")
+    without = {key: value for key, value in EVENTS.items() if key != "tool"}
+    for data in (without, {**EVENTS, "tool": tool_id(kind, "trains")}):
+        with pytest.raises(DefinitionRefused) as raised:
+            definition_of({**data, "id": id}, read_tool=kind_and_name)
+        assert str(raised.value) == (
+            f"{id}: its ID is that of a tool which it does not show, and "
+            f"which has a panel of its own")
+    made = definition_of({**EVENTS, "id": id, "tool": id},
+                         read_tool=kind_and_name)
+    assert (made.id, made.tool) == (id, id)
+
+
+def test_what_a_tools_id_is_is_for_the_reader_given_to_say():
+    # A definition knows nothing of the registry, nor of its kinds.
+    read_tool = {"a ferry": ("a boat", "")}.get
+    assert definition_of({**EVENTS, "tool": "a ferry"},
+                         read_tool=read_tool).tool == "a ferry"
+    for read in (definition_of,
+                 lambda data: definitions_of(altered(
+                     lambda shipped: shipped["panels"].append(data)))):
+        with pytest.raises(DefinitionRefused, match="a tool's ID"):
+            read({**EVENTS, "tool": "account:claude.ai Another Diary"})
+
+
 def altered(change):
     """The shipped file's data, changed."""
     data = json.loads((resources.files("theophilus") / DEFINITIONS)
@@ -267,7 +413,11 @@ def altered(change):
     lambda data: data.update(tool=None),
     lambda data: data["tool"].pop("mark"),
     lambda data: data["tool"].update(mark="fares"),
-    lambda data: data["tool"].update(mark="queue"),
+    lambda data: data["tool"].pop("size"),
+    lambda data: data["tool"].update(size="large"),
+    lambda data: data["tool"].update(rows=3),
+    lambda data: data["tool"].update(count=True),
+    lambda data: data["tool"].update(count=False),
     lambda data: data["tool"].update(lead="title"),
     lambda data: data["tool"].update(blocks={"list": ["title"]}),
     lambda data: data["tool"].update(blocks={
@@ -275,7 +425,9 @@ def altered(change):
     ids=["no generic", "no panels", "extra", "no list", "one id twice",
          "one tool twice", "generic with an id", "generic of null",
          "generic with no mark", "generic of another mark",
-         "generic with the mark of what is asked",
+         "generic with no size", "generic of another size",
+         "generic with rows and no list", "generic that counts",
+         "generic that says it does not count",
          "generic with a lead and no list",
          "generic with a list and no lead", "generic that asks"])
 def test_definitions_of_another_form_are_refused(change):
@@ -283,7 +435,20 @@ def test_definitions_of_another_form_are_refused(change):
         definitions_of(altered(change))
 
 
+@pytest.mark.parametrize("change, said", [
+    (lambda data: data["tool"].pop("size"), "it has no size"),
+    (lambda data: data["tool"].update(count=True),
+     "it may not hold count, since each member is one of blocks, lead, mark, "
+     "rows, shown, size, source")], ids=["no size", "a count"])
+def test_the_generic_definition_is_told_as_its_own_what_is_wrong(change,
+                                                                 said):
+    with pytest.raises(DefinitionRefused) as raised:
+        definitions_of(altered(change))
+    assert str(raised.value) == f"the generic definition: {said}"
+
+
 def test_the_generic_panel_may_hold_a_list_with_a_lead_as_any_other():
     made = definitions_of(altered(lambda data: data["tool"].update(
-        blocks={"list": ["title", "time"]}, lead="time")))
-    assert made.of_tool("connection:fares", "fares").lead == "time"
+        blocks={"list": ["title", "time"]}, lead="time", rows=3)))
+    fares = made.of_tool("connection:fares", "fares")
+    assert (fares.lead, fares.rows) == ("time", 3)

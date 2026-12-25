@@ -37,10 +37,13 @@ export async function atWidths({ page, mode, settle }, look) {
 // faint behind the words, counts as it is drawn. With `isShaded` something is
 // laid over the words too, as the pointer's shade is, and each one's ink is
 // read from a second picture, in which its box is filled with it; without,
-// it is the ink the page computes.
+// it is the ink the page computes. For a picture that goes past the window
+// Chrome lays the page out again, and the pointer is on nothing until it has
+// told the page where it is once more: so under the pointer a picture keeps
+// to the window, where pointedAt() has put the whole of what is read.
 async function fromPixels(page, selector, isShaded) {
   const { items, clip } = await page.$eval(selector, hide)
-  const picture = () => page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: true })
+  const picture = () => page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: !isShaded })
   const behind = await picture()
   if (isShaded) await page.$eval(selector, fill)
   const filled = isShaded ? await picture() : null
@@ -72,9 +75,16 @@ export async function lowestOf(page, selectors, { at = null } = {}) {
   return found
 }
 
-// Puts the mouse on the control that `control` finds in what a selector
-// finds, and gives what says whether it is there still.
+// Puts what a selector finds whole in the window, and the mouse on the
+// control that `control` finds in it, and gives what says whether it is
+// there still.
 export const pointedAt = ({ page, settle }, control) => async (selector) => {
+  const isWhole = await page.$eval(selector, (root) => {
+    root.scrollIntoView({ block: 'center' })
+    const { top, bottom } = root.getBoundingClientRect()
+    return top >= 0 && bottom <= window.innerHeight
+  })
+  if (!isWhole) throw new Error(`${selector} is not whole in the window`)
   await page.hover(`${selector} ${control}`)
   await settle()
   return () => page.$eval(`${selector} ${control}`, (element) => element.matches(':hover'))
@@ -174,6 +184,83 @@ async function leastOf(behind, filled, clip, items) {
     }
     return { what, meant, least }
   })
+}
+
+// Runs in the page, on tiles: every line of words that goes on past the side
+// of what cuts it there ends in an ellipsis, so that none is cut through a
+// letter from the side either.
+export function endedLines(root) {
+  const problems = []
+  for (const element of window.e2e.texts(root, { anywhere: true })) {
+    if (window.kit.cutAway(element)) continue
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const words = range.getBoundingClientRect()
+    let [right, isEnded] = [Infinity, false]
+    for (let at = element; at && at !== root; at = at.parentElement) {
+      const { overflow, textOverflow, webkitLineClamp } = getComputedStyle(at)
+      if (overflow === 'visible') continue
+      const clip = at.getBoundingClientRect()
+      if (clip.right < right - 0.5) [right, isEnded] = [clip.right, false]
+      if (clip.right < right + 0.5) isEnded ||= textOverflow === 'ellipsis' || webkitLineClamp !== 'none'
+    }
+    if (words.right > right + 0.5 && !isEnded) problems.push(`"${element.textContent.trim().slice(0, 24)}" goes on ${(words.right - right).toFixed(1)} past what cuts it`)
+  }
+  return problems
+}
+
+// Runs in the page, on tiles that show rows: all that is drawn of a row, its
+// words, its picture and the circle at its end, stands inside it, so that no
+// hairline runs through any of it.
+export function keptToRows(root) {
+  const problems = []
+  for (const row of root.querySelectorAll('[data-testid=tile-rows] li')) {
+    const box = row.getBoundingClientRect()
+    for (const part of row.querySelectorAll('h3 bdi, p, [data-slot=item-content] > *, [data-slot=block-reply], [data-slot=block-tone], [data-slot=picture]')) {
+      if (window.e2e.unseen(part)) continue
+      const { top, bottom } = part.getBoundingClientRect()
+      if (top < box.top - 0.5 || bottom > box.top + row.clientHeight + 0.5) problems.push(`"${(part.textContent.trim() || part.dataset.slot).slice(0, 24)}" from ${(top - box.top).toFixed(1)} to ${(bottom - box.top).toFixed(1)}, in a row ${row.clientHeight} high`)
+    }
+  }
+  return problems
+}
+
+// Runs in the page, on tiles: what a title of two lines and the words that run
+// on under it, those that lead or the first of each row, owe each other. Where
+// a title has two lines, none of those words would have more lines with it at
+// one; and where one has a line alone for their sake, they would have fewer
+// with it at two. A title over its age has one all the same, and so has one
+// over one row of more.
+export function givesWay(root) {
+  const problems = []
+  for (const tile of root.querySelectorAll('[data-testid=panel-tile]:not([data-brief])')) {
+    const title = tile.querySelector('[data-testid=tile-title] bdi')
+    const words = [...tile.querySelectorAll('[class*=line-clamp-room]')]
+    if (!words.length) continue
+    const drawn = () => words.reduce((sum, each) => sum + each.clientHeight, 0)
+    const lines = () => Math.round(title.clientHeight / parseFloat(getComputedStyle(title).lineHeight))
+    const inLines = (count) => {
+      title.style.webkitLineClamp = count
+      const found = [lines(), drawn()]
+      title.style.removeProperty('-webkit-line-clamp')
+      return found
+    }
+    const [has, isCut, now] = [lines(), words.some((each) => each.scrollHeight > each.clientHeight + 1), drawn()]
+    const said = `"${words[0].textContent.trim().slice(0, 24)}" under "${title.textContent.trim().slice(0, 24)}"`
+    if (has === 2 && isCut && inLines('1')[1] > now) problems.push(`${said} is cut to ${now} for a second line of the title's, of ${inLines('1')[1]}`)
+    const isHeld = tile.querySelector('[data-testid=tile-age]') || (tile.querySelector('[data-slot=block-more]') && tile.querySelectorAll('li').length === 1)
+    if (has === 1 && !isHeld && inLines('2')[0] === 2 && inLines('2')[1] >= now) problems.push(`${said} gains nothing by the title's second line, which is not drawn`)
+  }
+  return problems
+}
+
+// Runs in the page, on tiles: draws them as an older browser does, which
+// cannot divide one length by another and so cannot count the lines a room
+// has, or, by `isOlder` false, as this one does again. Such a browser drops
+// the one declaration of the theme's `line-clamp-room` that it cannot read,
+// and keeps the rest.
+export function asOlder(root, isOlder) {
+  for (const words of root.querySelectorAll('[class*=line-clamp-room]')) words.style.webkitLineClamp = isOlder ? 'none' : ''
 }
 
 // Runs in the page, on a tile's state: every line of words that is drawn is
