@@ -208,8 +208,8 @@ export interface HeldPanel extends ReadPanel {
 
 // A change that the server did not keep: whether it was of one panel, which was
 // to be shown or hidden, or of the order of them all; that panel, or the one
-// that was moved, by its ID; and the kind of the failure. Where that panel has
-// gone it is of the panel, which is unknown to the server.
+// that was moved, by its ID; and the kind of the failure. Of a panel that has
+// gone it is of that panel, whatever was asked of it, and `unknown_panel`.
 export interface NotKept {
   of: 'panel' | 'order'
   id: string

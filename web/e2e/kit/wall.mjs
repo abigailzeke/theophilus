@@ -11,14 +11,14 @@
 // to, and though what stands under the wall goes up and down with it; it
 // moves near the foot and just below the top, never past its own end, but not
 // under a box that is lifted there and held still; in every frame the box is
-// under the finger; each of a dozen drops
-// lands where the dashes were; one let go stays over the others until it is
-// home; one brought back to its own place leaves the order as it was; Escape,
-// and a gesture the system takes, put it back; what lifted a box presses
-// nothing; and under reduced motion nothing glides. By single presses a box
-// goes later, earlier and first, and keeps the focus where it has it. And what
-// had the focus in a box that is carried, which is inert there, has it again
-// once the box is let go or put back, and a press on it then is one.
+// under the finger; each of a dozen drops lands where the dashes were; one let
+// go stays over the others until it is home; one brought back to its own place
+// leaves the order as it was; Escape, and a gesture the system takes, put it
+// back; what lifted a box presses nothing; and under reduced motion nothing
+// glides. By single presses a box goes later, earlier and first, and keeps the
+// focus where it has it. And what had the focus in a box that is carried, which
+// is inert there, has it again once the box is let go or put back, and a press
+// on it then is one.
 //
 // Last, the work of one frame of a drag at forty is measured with the
 // processor slowed four times, and said.
