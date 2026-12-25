@@ -259,7 +259,7 @@ It removes the program, the launch agents, `Runs` and `modules.json`, and asks f
 
 ## Hudson
 
-Hudson is a suite of life tools for an agent. It is a service of its own, with one encrypted file, and speaks MCP. Neither the App nor Theophilus's agent uses it yet. Any MCP client on the same machine can, with its key.
+Hudson is a suite of life tools for an agent. It is a service of its own, with one encrypted file, and speaks MCP. Neither the App nor Theophilus's agent uses it yet. Any MCP client on the same machine can, with its key. It keeps for the user:
 
 - **A scratch pad.** One page of plain text that an agent reads, and writes on at the user's word.
 - **Collections.** Lists of items, each with fields and a status, and at most 5,000 items to a list. An agent saves an item as the user speaks of it and says that it did, finds and changes the items, and removes one only when the user asks.
@@ -281,7 +281,7 @@ claude mcp add --transport http hudson http://127.0.0.1:8644/mcp --header "Autho
 
 ### Back up and restore
 
-`backup` copies what Hudson keeps while Hudson runs. The copy is encrypted and opens only with Hudson's key, which is not in it. Keep a copy of the key too, in another place. `restore` puts a copy in place of what Hudson keeps, which it sets aside in the same folder. It needs Hudson stopped, and refuses while Hudson runs.
+`backup` copies what Hudson keeps while Hudson runs. The copy is encrypted and opens only with Hudson's key, which is not in it. Keep a copy of the key too, in another place. `restore` puts a copy in place of what Hudson keeps, which it sets aside in the same folder. It needs Hudson stopped, and refuses while Hudson runs. Where what Hudson kept cannot be read, as in new volumes, `restore` says that the numbers of items may be given again.
 
 From source on macOS, back up into a folder, here `~/Documents`. The key is `~/Library/Application Support/Theophilus/Hudson/keys/hudson.key`.
 
