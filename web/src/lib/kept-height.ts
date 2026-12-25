@@ -17,6 +17,7 @@ export function useKeptHeight(page: Ref<HTMLElement | null>, empty: Ref<HTMLElem
     // A part that only touches what is seen shows nothing of itself.
     if (seen.at(-1)!.intersectionRect.height < 1) letGo()
   }, { immediate: false })
+  // How wide the page was as its height was kept.
   let width = 0
   // Keeps the height the page has now. It is never less than its view's.
   function keep() {

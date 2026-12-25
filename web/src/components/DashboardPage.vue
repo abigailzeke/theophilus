@@ -148,7 +148,7 @@ const shapes = useTemplateRef<HTMLElement>('shapes')
 const columns = useColumns(shapes)
 
 const isSilent = computed(() => props.panels.some(({ unanswered }) => unanswered))
-// What is said over the tiles, for all of them: why the server was not reached,
+// What is said once, for all of the tiles: why the server was not reached,
 // which is every panel's, and when the last of them was read; or how many
 // could not be; or nothing.
 const notice = computed(() => {
