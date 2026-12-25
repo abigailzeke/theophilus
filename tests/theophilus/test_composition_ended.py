@@ -524,6 +524,12 @@ def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
     assert sent[0][1][-1] == NOTHING_KEPT("stopped")
     assert said_of_each(world.http("GET", "/api/messages")[1][
         "messages"]) == [("user", "stopped"), ("agent", None)]
+    # Its log says of no agent that it was stopped, nor that it was sent it.
+    [*_, ended] = world.log.named("provider", "run_ended")
+    assert (ended.message_id, ended.level, ended.outcome) == (
+        "m-1", "info", "EndedBeforeStart")
+    [sent] = world.log.named("chat_turn", "provider.submit")
+    assert dict(sent.fields) == {"cause": "stopped", "started": False}
     assert world.answered("m-2", whole())[1] == NEVER_BEGUN
 
 

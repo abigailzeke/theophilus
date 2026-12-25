@@ -215,7 +215,8 @@ def test_a_run_ended_before_claude_code_began_is_ended_by_its_cause(world):
         {**recorded(WHOLE), "stdout": ["starting"], "code": 130}, 1,
         USER_STOPPED))
     assert reply == Reply("", ended=Ending(USER_STOPPED, started=False))
-    assert world.facts()["exit_code"] == 130
+    assert (world.facts()["outcome"], world.facts()["exit_code"]) == (
+        "EndedBeforeStart", 130)
 
 
 @pytest.mark.parametrize("word", ["keeper_lost", "not_listed"])
@@ -647,7 +648,8 @@ def test_a_stop_before_the_start_starts_nothing(world):
     assert world.submit() == Reply("", ended=Ending(USER_STOPPED,
                                                     started=False))
     assert world.runner.starts == 0 and world.did == []
-    assert world.facts()["cause"] == USER_STOPPED
+    assert (world.facts()["outcome"], world.facts()["cause"]) == (
+        "EndedBeforeStart", USER_STOPPED)
 
 
 def test_a_stop_between_the_two_processes_starts_no_second(world):

@@ -224,7 +224,7 @@ describe('a sentence for every entry of the design', () => {
     expect(says('chat_turn', 'memory.record_message', { sender: 'agent', created: true }, 'ok')).toBe('Recorded the agent’s reply.')
     expect(says('chat_turn', 'ended', {}, 'ok')).toBe('Replied to your message.')
     expect(says('chat_turn', 'ended', { cause: 'stopped', created: true }, 'ok')).toBe('Ended the reply to your message before it was complete.')
-    expect(says('chat_turn', 'ended', { cause: 'stopped', created: false }, 'ok')).toBe('Stopped replying to your message before there was a reply.')
+    expect(says('chat_turn', 'ended', { cause: 'stopped', created: false }, 'ok')).toBe('Stopped before replying to your message.')
     expect(says('chat_turn', 'memory.record_ended', { cause: 'stopped', created: true }, 'ok')).toBe('Recorded the agent’s incomplete reply.')
     expect(says('chat_turn', 'memory.record_ended', { cause: 'stopped', created: false }, 'ok')).toBe('Recorded that your message has no reply.')
     expect(says('tool_server', 'memory.retrieve', { key: 'entity', next_page: false, rows: 7 }, 'ok')).toBe('Searched the memory by name: 7 rows.')
@@ -449,6 +449,20 @@ describe('a sentence for every entry of the design', () => {
     expect(says('provider', 'run_ended', { ...left, unfinished: true, subagents_failed: 1 }, 'Ended')).toBe(`${said} 1 subagent failed. Some work was left unfinished.`)
     expect(says('provider', 'run_ended', { ...left, reason: 'not_listed' }, 'Ended')).toBe(`${said} Some of what it started may still be running.`)
     expect(says('provider', 'run_ended', { cause, ...limit, reason: 'keeper_lost' }, 'Ended')).toBe(`${said} Lost track of the agent, as the process that oversees it ended first. The agent may still be running.`)
+  })
+
+  // The agent was not there to be stopped: the message waited for its turn,
+  // or Claude Code was still starting. A limit is of a run all the same.
+  it('says of a message that was ended before the agent began that it was, and not that the agent was stopped', () => {
+    const unbegun = (cause: string, more = {}) => says('provider', 'run_ended', { cause, ...more }, 'EndedBeforeStart')
+    expect(unbegun('stopped')).toBe('The message was stopped at your request before the agent began.')
+    expect(unbegun('stopped', { exit_code: 130 })).toBe('The message was stopped at your request before the agent began.')
+    expect(unbegun('server_stopped')).toBe('The message was stopped before the agent began, because Theophilus was stopping.')
+    expect(unbegun('silent', { silent_after: 900 })).toBe('The agent was stopped after 900 seconds of silence.')
+    expect(unbegun('timed_out', { timed_out_after: 3600 })).toBe('The agent timed out after 3,600 seconds.')
+    expect(W.log.failureWords('EndedBeforeStart')).toBe('the message was stopped before the agent began')
+    expect(says('chat_turn', 'provider.submit', { cause: 'stopped', started: false }, 'ok')).toBe('Stopped sending your message to the agent.')
+    expect(says('chat_turn', 'provider.submit', { cause: 'stopped' }, 'ok')).toBe('Sent your message to the agent.')
   })
 
   it('says of the call whose run was ended why it came to nothing, and never its exit code, which is 0 after a gentle end', () => {

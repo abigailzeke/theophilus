@@ -79,7 +79,7 @@ _BOOL = ("created", "open", "next_page", "stored", "retried", "removed",
          "on", "ran", "wrapped", "resumed", "background", "connectors",
          "app_files", "names_saved", "every_shell_command", "in_time",
          "scheduler_stopped", "worker_stopped", "run_under_setting",
-        "present", "unfinished")
+        "present", "unfinished", "started")
 _WORD = ("method", "kind", "rpc", "result", "key", "period", "sender",
          "task_kind", "answer", "by", "reason", "cause", "why", "failure",
          "what",

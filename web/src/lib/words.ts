@@ -56,6 +56,7 @@ const FAILURES: Record<string, string> = {
   CallFailed: 'the agent stopped with an error',
   TimedOut: 'the agent reached the time limit',
   Ended: 'the agent was stopped before it finished',
+  EndedBeforeStart: 'the message was stopped before the agent began',
   // The agent's first message, and the names.
   NothingSaid: 'the agent wrote nothing',
   NamesChanged: 'a name was changed while it was being written',
@@ -352,9 +353,17 @@ const ENDED_BY: Record<string, (facts: Facts) => string> = {
   },
   server_stopped: () => 'The agent was stopped because Theophilus was stopping.',
 }
+// The same of a message that somebody ended before the agent had begun, so
+// that there was no agent to stop: it waited for its turn, or the agent was
+// still being started.
+const ENDED_BEFORE_START: Record<string, string> = {
+  stopped: 'The message was stopped at your request before the agent began.',
+  server_stopped: 'The message was stopped before the agent began, because Theophilus was stopping.',
+}
 const endedBy = (facts: Facts): string | null => {
   const cause = facts.text('cause')
   if (cause === null) return null
+  if (facts.outcome === 'EndedBeforeStart' && Object.hasOwn(ENDED_BEFORE_START, cause)) return ENDED_BEFORE_START[cause]
   return Object.hasOwn(ENDED_BY, cause) ? ENDED_BY[cause](facts) : 'The agent was stopped before it finished.'
 }
 // How many tool calls it cut off, after why it was ended; or nothing.
@@ -529,7 +538,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
     began: () => [t('Started replying to your message.')],
     ended: (f) => {
       if (f.outcome !== null) return [t('Stopped replying to your message: '), failure(f.outcome), t('.')]
-      if (f.succeeded && f.text('cause') !== null) return [t(f.flag('created') === false ? 'Stopped replying to your message before there was a reply.' : 'Ended the reply to your message before it was complete.')]
+      if (f.succeeded && f.text('cause') !== null) return [t(f.flag('created') === false ? 'Stopped before replying to your message.' : 'Ended the reply to your message before it was complete.')]
       return [t(f.succeeded ? 'Replied to your message.' : 'Ended the reply to your message, outcome unknown.')]
     },
     // What hears a panel's quotes failed, by the panel's ID: the message
@@ -1014,6 +1023,9 @@ const CALLS: Record<string, Call> = {
     done: (f) => {
       const tokens = f.count('context_tokens')
       const window = f.count('context_window')
+      // One that was ended before the agent had begun was not sent, or
+      // nobody knows.
+      if (f.flag('started') === false) return [t('Stopped sending your message to the agent')]
       return [t('Sent your message to the agent'), ...(tokens !== null && window !== null ? [t(`. Context: ${figure(tokens)} of ${figure(window)} tokens`)] : [])]
     },
     doing: () => [t('Sending your message to the agent')],

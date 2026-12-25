@@ -525,13 +525,21 @@ CONVERSATION = Table(Conversation, "conversation", (), {
         (call.result.filled or call.result.added > 0)),
 })
 
+
+def _ended(ending: Ending) -> dict[str, Value]:
+    """How the reply to a message was ended: by which cause, and that no run
+    of the message had started, where none had."""
+    return {"cause": ending.cause,
+            **({} if ending.started else {"started": False})}
+
+
 PROVIDER = Table(Provider, "provider", (Unavailable,), {
     "submit": Member(
         "info",
         lambda call: {"context_tokens": call.result.context_tokens,
                       "context_window": call.result.context_window,
-                      "cause": None if call.result.ended is None
-                      else call.result.ended.cause}
+                      **({} if call.result.ended is None
+                         else _ended(call.result.ended))}
         if _ok(call) else _failure(call.error),
         session=lambda call: call.arg(0, "submission").session),
     "background": Member(
