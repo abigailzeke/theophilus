@@ -23,12 +23,18 @@
 // it. An end that comes up to them, as content under them goes or is wrapped
 // anew, is not one they went back to.
 //
+// What the user reads stays where it stands as older messages are added above
+// it. It is known by the first message or note in view, each of which carries
+// data-place, and never by a day's heading, which moves when what is added
+// holds more of its day: by how far into the content it stood, and stands.
+//
 // A view that is hidden, as behind another of the App's, stands nowhere and
 // has no end. One that does not follow is not read while it is, so that it is
-// shown again as it was left; one that follows is taken along once it is
-// shown, as from any other size.
+// shown again as it was left: what was added above it meanwhile is made up for
+// then, by the message that was in view as it was last read. One that follows
+// is taken along once it is shown, as from any other size.
 import { useResizeObserver } from '@vueuse/core'
-import { onScopeDispose, readonly, ref, type Ref } from 'vue'
+import { nextTick, onScopeDispose, readonly, ref, type Ref } from 'vue'
 
 // How far from the end the view may stand and be at it, in points: a browser
 // gives its place in fractions of one, and its heights in whole ones.
@@ -45,15 +51,18 @@ function roomOf(box: HTMLElement): number {
   return box.clientHeight - (parseFloat(paddingTop) || 0) - (parseFloat(paddingBottom) || 0)
 }
 
+// How far into what the scroller holds a part of it stands.
+const depthOf = (part: Element, scroller: HTMLElement) => part.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+
 // For a scroller and the `content` in it. `following` says whether the view
 // follows, to be read alone. `told` hears it whenever that or the end may
 // have changed, and with it whether anything has arrived below since the
 // view left its end. scrolled() is for a scroll of the user's, and changed()
 // for a change of the content, once it is on the page; a change of either's
-// size is seen here. The App moves the view by toEnd(), from wherever it
-// stands, and by moveBy(), over content that may have been added above it,
-// and says placed() where it has moved it otherwise: it then follows if it
-// was put at the end.
+// size is seen here. The App adds what is above what is read by addAbove(),
+// and moves the view by toEnd(), from wherever it stands, and by moveBy(), and
+// says placed() where it has moved it otherwise: it then follows if it was put
+// at the end.
 export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTMLElement | null>, told: (following: boolean, arrived: boolean) => void) {
   const following = ref(true)
   let arrived = false
@@ -66,6 +75,11 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   // frame it is looked at on.
   let stood = 0
   let looking = 0
+  // The message or note that was read in a view that does not follow as it
+  // last stood still, and how far into the content it stood; and whether the
+  // view has been hidden since.
+  let reading: { message: Element; depth: number } | null = null
+  let away = false
 
   function tell() {
     arrived &&= !following.value
@@ -73,15 +87,42 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     if (!following.value) looking ||= requestAnimationFrame(look)
   }
   // Frame by frame, until the view stands where it stood on the frame before.
+  // One that is shown again is first put where it was, by read().
   function look() {
     looking = 0
     const element = scroller.value
-    if (!element || following.value || hidden(element)) return
-    if (element.scrollTop === stood) end = endOf(element)
-    else {
+    if (!element || following.value || away || hidden(element)) return
+    if (element.scrollTop === stood) {
+      end = endOf(element)
+      mark(element)
+    } else {
       stood = element.scrollTop
       looking = requestAnimationFrame(look)
     }
+  }
+  function mark(element: HTMLElement) {
+    const { top } = element.getBoundingClientRect()
+    const message = [...element.querySelectorAll('[data-place]')].find((each) => each.getBoundingClientRect().bottom > top)
+    reading = message ? { message, depth: depthOf(message, element) } : null
+  }
+  // How much further into the content what is read stands than it did, and
+  // where it stands from now on. Nothing is known of what has left the page.
+  function sunk(element: HTMLElement): number {
+    if (!reading?.message.isConnected) return 0
+    const was = reading.depth
+    reading.depth = depthOf(reading.message, element)
+    return reading.depth - was
+  }
+  // Leaves a view that is shown again where it was, over what was added above
+  // it while it was hidden, which moved its end too and is not what has
+  // arrived below.
+  function shownAgain(element: HTMLElement) {
+    away = false
+    const by = sunk(element)
+    element.scrollTop += by
+    stood += by
+    end += by
+    sizes.content += Math.ceil(by)
   }
   // Reads the sizes, and says whether the view has another one since they
   // were last read, whether it has opened over the same content, and whether
@@ -98,7 +139,14 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   // goes on to where it is.
   function read(byScroll: boolean) {
     const element = scroller.value
-    if (!element || (!following.value && hidden(element))) return
+    if (!element) return
+    if (!following.value) {
+      if (hidden(element)) {
+        away = true
+        return
+      }
+      if (away) shownAgain(element)
+    }
     const { scrollTop } = element
     const now = endOf(element)
     const { resized, opened, grown } = measure(element)
@@ -126,6 +174,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   function placed() {
     const element = scroller.value
     if (!element) return
+    away = false
     measure(element)
     end = endOf(element)
     following.value = element.scrollTop >= end - ROUNDING
@@ -139,7 +188,19 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     if (scroller.value) scroller.value.scrollTop += distance
     placed()
   }
+  // `add` puts older messages in, and calls what it is given just before it
+  // does, which is when a view that is shown is read: not as they were asked
+  // for, so that a message sent meanwhile stays in view.
+  async function addAbove(add: (adding: () => void) => Promise<void>) {
+    let added = false
+    await add(() => {
+      added = true
+      if (scroller.value && !hidden(scroller.value)) mark(scroller.value)
+    })
+    await nextTick()
+    if (added && scroller.value && !hidden(scroller.value)) moveBy(sunk(scroller.value))
+  }
   useResizeObserver([scroller, content], () => read(false))
   onScopeDispose(() => cancelAnimationFrame(looking))
-  return { following: readonly(following), scrolled, changed, placed, toEnd, moveBy }
+  return { following: readonly(following), scrolled, changed, placed, toEnd, moveBy, addAbove }
 }

@@ -1,8 +1,9 @@
-// Whether the conversation follows its end (lib/following.ts), over a
-// scroller whose sizes the test sets, padded by what lies under the App's
-// top, and whose place is clamped as a browser clamps it, on frames held by
-// fake timers, with a ResizeObserver that calls back when the test says that
-// a size changed.
+// Whether the conversation follows its end, and that what the user reads stays
+// where it stands as older messages are added above it (lib/following.ts),
+// over a scroller whose sizes the test sets, padded by what lies under the
+// App's top, and whose place is clamped as a browser clamps it, on frames held
+// by fake timers, with a ResizeObserver that calls back when the test says
+// that a size changed.
 
 import { effectScope, isReadonly, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -644,6 +645,161 @@ describe('a view the App moves', () => {
       return { told, top: top() }
     })
     expect(put).toEqual([{ told: false, top: 4370 }, { told: true, top: 4520 }])
+  })
+})
+
+// Messages down a conversation, each 200 high and carrying data-place as the
+// view's do, and laid out nowhere while the view is hidden. above() adds older
+// messages over them, `by` high, and leaves the view where it stands.
+function messagesOf(view: View, count: number) {
+  let over = 0
+  const messages = Array.from({ length: count }, (_, at) => {
+    const message = view.column.appendChild(document.createElement('p'))
+    message.dataset.place = ''
+    message.getBoundingClientRect = () => {
+      const [top, height] = view.element.clientHeight ? [over + at * 200 - view.element.scrollTop, 200] : [0, 0]
+      return { top, bottom: top + height } as DOMRect
+    }
+    return message
+  })
+  return {
+    messages,
+    above: (by: number) => {
+      over += by
+      view.grow(by)
+    },
+  }
+}
+
+describe('what the user reads, as older messages are added above it', () => {
+  // A view of 25 messages scrolled up to its tenth.
+  const scrolledUp = () => {
+    const view = conversation(5000)
+    const { messages, above } = messagesOf(view, 25)
+    view.scroll(-2550)
+    view.scrolled()
+    view.rest()
+    return { ...view, messages, above }
+  }
+  const stands = (view: Pick<View, 'top' | 'follows' | 'arrived'>) => ({ top: view.top(), follows: view.follows(), arrived: view.arrived() })
+
+  it('stays where it stands, from where the view was as they were added, also where it is hidden and shown at once, and only where they were', async () => {
+    const view = scrolledUp()
+    // As the control says above them that none could be read.
+    await view.addAbove(async () => view.above(28))
+    const none = view.top()
+    await view.addAbove(async (adding) => {
+      view.scroll(-300)
+      adding()
+      view.above(2500)
+    })
+    for (const away of [true, false]) {
+      view.hide(away)
+      view.resized()
+    }
+    view.rest()
+    view.scope.stop()
+    expect({ none, after: stands(view) }).toEqual({ none: 1850, after: { top: 4050, follows: false, arrived: false } })
+  })
+
+  it.each([
+    { how: 'told by its size', by: 0, told: (view: View) => view.resized() },
+    { how: 'scrolled up in the frame it is shown in', by: -40, told: (view: View) => (view.scrolled(), view.resized()) },
+    { how: 'scrolled down in it', by: 40, told: (view: View) => (view.scrolled(), view.resized()) },
+    { how: 'as a reply is drawn in it', by: 0, told: (view: View) => (view.changed(), vi.advanceTimersToNextFrame(), view.resized()) },
+  ])('stays where it stands where the view is hidden as they are added, once it is shown again, $how, and once', async ({ by, told }) => {
+    const seen = await Promise.all([0, 120].map(async (reply) => {
+      const view = scrolledUp()
+      view.hide(true)
+      view.resized()
+      await view.addAbove(async (adding) => {
+        adding()
+        view.above(2600.6)
+      })
+      view.grow(reply)
+      view.hide(false)
+      view.scroll(by)
+      told(view)
+      view.rest()
+      const shown = { ...stands(view), top: Math.round(view.top()) }
+      view.hide(true)
+      view.resized()
+      view.hide(false)
+      view.resized()
+      view.rest()
+      view.scope.stop()
+      return { shown, again: Math.round(view.top()) }
+    }))
+    const top = Math.round(4450.6 + by)
+    expect(seen).toEqual([false, true].map((arrived) => ({ shown: { top, follows: false, arrived }, again: top })))
+  })
+
+  it('is not taken along where it was at the end and not followed as the view was hidden', async () => {
+    const view = scrolledUp()
+    // What was under it goes, and the end comes up to it.
+    view.grow(-2600)
+    view.resized()
+    view.rest()
+    view.hide(true)
+    view.resized()
+    await view.addAbove(async (adding) => {
+      adding()
+      view.above(2500)
+    })
+    view.hide(false)
+    view.scrolled()
+    view.resized()
+    view.scope.stop()
+    expect({ ...stands(view), below: view.below() }).toEqual({ top: 4300, follows: false, arrived: false, below: 0 })
+  })
+
+  it('is left to the App where it moves the view as it is shown again', async () => {
+    const view = scrolledUp()
+    view.hide(true)
+    view.resized()
+    await view.addAbove(async (adding) => {
+      adding()
+      view.above(2500)
+    })
+    view.hide(false)
+    view.moveBy(-600)
+    view.resized()
+    view.rest()
+    view.scope.stop()
+    expect(stands(view)).toEqual({ top: 1250, follows: false, arrived: false })
+  })
+
+  it('is not made up for by a message that has left the page meanwhile', async () => {
+    const view = scrolledUp()
+    view.hide(true)
+    view.resized()
+    for (const message of view.messages) message.remove()
+    await view.addAbove(async (adding) => {
+      adding()
+      view.above(2500)
+    })
+    view.hide(false)
+    view.resized()
+    view.scope.stop()
+    expect(view.top()).toBe(1850)
+  })
+
+  it('goes to the end where the view follows it, hidden or not', async () => {
+    const below = await Promise.all([false, true].map(async (away) => {
+      const view = conversation(5000)
+      const { above } = messagesOf(view, 25)
+      view.hide(away)
+      view.resized()
+      await view.addAbove(async (adding) => {
+        adding()
+        above(2500)
+      })
+      view.hide(false)
+      view.resized()
+      view.scope.stop()
+      return { below: view.below(), follows: view.follows() }
+    }))
+    expect(below).toEqual([{ below: 0, follows: true }, { below: 0, follows: true }])
   })
 })
 

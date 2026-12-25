@@ -177,28 +177,14 @@ const opening = computed(() => state.server.length < 1000 && !more.value)
 const none = computed(() => !state.server.length && !state.pending.length && !state.firstWords && !runs.value.length && !state.renewing && state.shut === null && !state.behind)
 
 // "Show earlier messages": the older page is inserted above, and what the
-// reader is looking at stays where it is on screen. The anchor is the first
-// message or note in view, each of which carries data-place, and never a
-// day's heading, which moves when the page holds more of its day. It is
-// measured as the page is inserted, not when it was requested, so a
-// message sent meanwhile stays in view. While the page loads, the control is marked
-// busy and ignores presses. It uses aria-disabled rather than disabled, so
-// it keeps the focus.
+// reader is looking at stays where it is on screen (lib/following.ts), also
+// where the view is hidden as the page arrives. While the page loads, the
+// control is marked busy and ignores presses. It uses aria-disabled rather
+// than disabled, so it keeps the focus.
 const earlierSection = ref<HTMLElement | null>(null)
 async function readEarlier() {
   if (state.earlier?.loading) return
-  const element = scroller.value
-  let anchor: HTMLElement | undefined
-  let was: number | undefined
-  const placing = () => {
-    if (!element) return
-    const view = element.getBoundingClientRect()
-    anchor = [...element.querySelectorAll<HTMLElement>('[data-place]')].find((each) => each.getBoundingClientRect().bottom > view.top)
-    was = anchor?.getBoundingClientRect().top
-  }
-  await store.readEarlier(placing)
-  await nextTick()
-  if (anchor && was !== undefined && anchor.isConnected) moveBy(anchor.getBoundingClientRect().top - was)
+  await addAbove(store.readEarlier)
   // When no older page remains, the control is removed: move the focus to
   // the earlier messages.
   if (!more.value && document.activeElement === document.body) earlierSection.value?.focus({ preventScroll: true })
@@ -361,7 +347,7 @@ function actionLabel(action: string | null): string {
 // it once something has arrived there since, or the user is far from it
 // (lib/latest.ts), whose travel there is no scroll of the user's own.
 const { shown: latestShown, see: seeLatest, travel: toLatest, travelling } = useLatest(scroller)
-const { scrolled, changed, placed, toEnd, moveBy } = useFollowing(scroller, column, seeLatest)
+const { scrolled, changed, placed, toEnd, moveBy, addAbove } = useFollowing(scroller, column, seeLatest)
 function onScroll() {
   if (!travelling()) scrolled()
 }

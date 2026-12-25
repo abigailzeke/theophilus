@@ -24,7 +24,8 @@
 // whole height after them. A conversation that could not be read opens at
 // its end too once it can be again, wherever the user had scrolled it and
 // whatever was left of it; and a user who has scrolled up is left where they
-// stand by a view that is hidden and shown again, and by Update now. A
+// stand by a view that is hidden and shown again, also where an older page
+// arrives meanwhile, and by Update now. A
 // press travels, through more than one place, to
 // the end, while a reply goes on arriving, and the conversation follows it
 // again; the button goes, and the focus is left on the latest message's own
@@ -921,7 +922,45 @@ try {
     }
   }
 
-  // 12. Update now, whose messages leave the page for as long as the App
+  // 12. An older page that arrives while the view is hidden, as where the user
+  // asked for it and went to another of the App's: once the view is shown
+  // again, the message they were reading stands where it stood.
+  for (const [size, viewport] of [['phone', PHONE], ['desktop', DESKTOP]]) {
+    const { page, stub, close } = await open({ viewport, theme: 'light' })
+    try {
+      stub.state.earlier = conversation(75).map((message) => ({ ...message, id: null, session: 'before' })).reverse()
+      await readAgain(page)
+      await messages(page, 90)
+      await page.$eval(SCROLLER, (scroller) => (scroller.scrollTop = 0))
+      await sleep(SETTLED)
+      const stood = await page.$$eval('[data-place]', (places) => {
+        const read = places.find((place) => place.getBoundingClientRect().top >= window.e2e.topEdge())
+        read.dataset.read = ''
+        return read.getBoundingClientRect().top
+      })
+      const seen = []
+      for (const count of [120, 135]) {
+        // Asked for and hidden at once, so that the page finds it hidden.
+        await page.$eval(SCROLLER, (scroller) => {
+          document.querySelector('#earlier-messages').click()
+          scroller.style.display = 'none'
+        })
+        await messages(page, count)
+        await sleep(SETTLED)
+        await page.$eval(SCROLLER, (scroller) => (scroller.style.display = ''))
+        await sleep(SETTLED)
+        seen.push(await page.$eval('[data-read]', (read) => read.getBoundingClientRect().top))
+      }
+      record(`${size}: an older page that arrives while the view is hidden leaves the message the user was reading where it stood, once it is shown again, and so does the last`,
+        seen.every((top) => Math.abs(top - stood) <= 1), JSON.stringify({ stood, seen }))
+    } catch (error) {
+      record(`${size}: an older page that arrives while the view is hidden, the walk`, false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+
+  // 13. Update now, whose messages leave the page for as long as the App
   // takes to read them again, now as earlier ones: that is no conversation
   // that could not be read, and it takes no user who has scrolled up to the
   // end.
