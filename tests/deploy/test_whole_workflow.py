@@ -253,7 +253,7 @@ def test_every_python_test_is_found_by_a_set_that_is_run():
     assert holding("^ *(async )?def test", "*.py") - found == set()
 
 
-def test_every_unit_test_is_found_by_its_runner():
+def test_every_unit_test_is_found_by_vitest():
     web = REPO / "web"
     settings = (web / "vite.config.ts").read_text()
     assert "exclude" not in settings
