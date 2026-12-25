@@ -6,8 +6,9 @@ opens Mind Palace with the directory, the key and the store adapter's
 name; close closes it. Each operation is Mind Palace's of the same name.
 The adapter translates the port's values to Mind Palace's and back, and
 each Mind Palace refusal the port names into the port's error. It holds
-nothing of its own but the open memory. Besides the composition root, it
-is the only module of the package that imports mindpalace.
+nothing of its own but the open memory, and which message that recorded
+last. Besides the composition root, it is the only module of the package
+that imports mindpalace.
 
 Refused messages. Mind Palace raises one error, WriteRefusedError, for a
 conversation ID held by another message, for a session whose

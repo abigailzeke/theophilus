@@ -21,10 +21,10 @@ function, requests the memory's rollups, and calls the Forgetting.
                recorded, and never stops the wrap-up, the rollups or the
                start.
 
-The hour a day starts is the memory's own setting, read by day_start_hour
-each time the next start is computed, in the process's time zone. It is
-04:00 by default, so a day runs from 04:00 to 04:00 the next morning, as
-the memory counts it.
+The hour a day starts is the memory's own setting, in the process's time
+zone, read by day_start_hour at start, and once for each start of a day that
+the timer waits for. It is 04:00 by default, so a day runs from 04:00 to
+04:00 the next morning, as the memory counts it.
 
 A wrap-up never closes a session under a turn in flight. It holds turn,
 the lock a message's turn holds from before its session is chosen until
