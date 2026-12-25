@@ -1,16 +1,16 @@
 // The kit's Dialog, as jsdom sees it, which has no modal dialog of its own:
-// a stand-in for the browser's showModal and close counts them. It opens as
-// the browser's modal dialog as `open` becomes true, and where it is true
-// from the start, named by its title, which takes the focus, and holds
-// what it is given only while it is open; it closes by its close control,
-// by the browser, as on Escape, and as `open` becomes false, and says so;
-// and a file field's own `cancel`, which rises through it, closes nothing.
-// With scrimCloses, a press that begins and ends on the scrim closes it,
-// and no other, nor one that begins within 400 ms of its being shown, by a
-// clock held by fake timers; without, none does. Held, its close control is
-// held, and neither that nor the scrim nor Escape closes it; and where the
-// browser closes it all the same, it opens again, but not where its caller
-// does.
+// a stand-in for the browser's (modal-dialogs.ts) counts how often one opens
+// and closes. It opens as the browser's modal dialog as `open` becomes true,
+// and where it is true from the start, named by its title, which takes the
+// focus, and holds what it is given only while it is open; it closes by its
+// close control, by the browser, as on Escape, and as `open` becomes false,
+// and says so; and a file field's own `cancel`, which rises through it,
+// closes nothing. With scrimCloses, a press that begins and ends on the scrim
+// closes it, and no other, nor one that begins within 400 ms of its being
+// shown, by a clock held by fake timers; without, none does. Held, its close
+// control is held, and neither that nor the scrim nor Escape closes it; and
+// where the browser closes it all the same, it opens again, but not where its
+// caller does.
 // What only a browser does, the focus held and given back, the page behind
 // it inert, and how it looks, is e2e/kit.mjs's to hold.
 
@@ -18,23 +18,12 @@ import { h, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle } from '../../src/components/ui/dialog'
 import { mount, pastTheMountingMillisecond, settle } from './kit-mount'
+import { modalDialogs } from './modal-dialogs'
 
-const kept = { showModal: HTMLDialogElement.prototype.showModal, close: HTMLDialogElement.prototype.close }
-const calls = { opened: 0, closed: 0 }
+let calls: ReturnType<typeof modalDialogs>
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['performance'] })
-  calls.opened = 0
-  calls.closed = 0
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    calls.opened += 1
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    if (!this.open) return
-    calls.closed += 1
-    this.removeAttribute('open')
-    setTimeout(() => this.dispatchEvent(new Event('close')))
-  }
+  calls = modalDialogs()
 })
 
 let made: Awaited<ReturnType<typeof mount>> | null = null
@@ -42,8 +31,7 @@ afterEach(() => {
   made?.unmount()
   made = null
   vi.useRealTimers()
-  HTMLDialogElement.prototype.showModal = kept.showModal
-  HTMLDialogElement.prototype.close = kept.close
+  calls.end()
 })
 
 async function dialog(first = false, options: { scrimCloses?: boolean } = {}) {
