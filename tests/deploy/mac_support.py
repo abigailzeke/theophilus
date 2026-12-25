@@ -9,6 +9,10 @@ launchctl, the login shell, Claude Code and npm itself, and runs plutil,
 python -m venv and pip for real against the temporary folder. Any other
 command fails the test.
 
+plutil comes with macOS alone. Where it is missing the Recorder checks a
+launch agent itself, by Python's own reader of property lists, and the test
+of plutil's own answer is skipped.
+
 pip has no network here. It builds and installs offline from the folder
 that THEOPHILUS_WHEELHOUSE names, which holds the wheels of hatchling, the
 packages hatchling needs, and sqlcipher3 for this Python. Without that
@@ -28,6 +32,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 import pytest
 
@@ -42,6 +47,10 @@ WHEELHOUSE = os.environ.get("THEOPHILUS_WHEELHOUSE") or None
 needs_wheelhouse = pytest.mark.skipif(
     WHEELHOUSE is None, reason="THEOPHILUS_WHEELHOUSE names no folder of "
     "wheels, and pip has no network")
+
+PLUTIL = "/usr/bin/plutil"
+needs_plutil = pytest.mark.skipif(
+    not os.access(PLUTIL, os.X_OK), reason="plutil comes with macOS alone")
 
 UID = 777
 # The locales locale -a gives, in part, as this Mac gives them.
@@ -70,7 +79,7 @@ def kind(argv: list[str]) -> str:
         return "login shell"
     if program == "/bin/launchctl":
         return f"launchctl {argv[1]} {argv[-1].rsplit('/', 1)[-1]}"
-    if program == "/usr/bin/plutil":
+    if program == PLUTIL:
         return f"plutil {Path(argv[-1]).name}"
     if program == "/usr/bin/locale":
         return "locale " + " ".join(argv[1:])
@@ -229,10 +238,12 @@ class Recorder(deployment.System):
             built.mkdir(parents=True, exist_ok=True)
             (built / "index.html").write_text("<!doctype html>")
             return deployment.Done(0)
-        if what in ("venv", "plutil local.theophilus.plist",
+        if what == "venv":
+            return self.really(argv, env, cwd)
+        if what in ("plutil local.theophilus.plist",
                     "plutil local.theophilus.awake.plist",
                     "plutil local.theophilus.consents.plist"):
-            return self.really(argv, env, cwd)
+            return self.plutil(argv, env, cwd)
         if what == "pip wheel":
             return self.pip_wheel(argv, env, cwd)
         if what == "pip install":
@@ -246,6 +257,15 @@ class Recorder(deployment.System):
         done = super().run(argv, env=env, cwd=cwd, capture=True)
         self.outputs.append(done.out + done.err)
         return done
+
+    def plutil(self, argv, env, cwd):
+        if os.access(PLUTIL, os.X_OK):
+            return self.really(argv, env, cwd)
+        try:
+            plistlib.loads(Path(argv[-1]).read_bytes())
+        except (OSError, plistlib.InvalidFileException, ExpatError) as error:
+            return deployment.Done(1, "", str(error))
+        return deployment.Done(0)
 
     def offline(self, env):
         return {**(env if env is not None else self.environ),

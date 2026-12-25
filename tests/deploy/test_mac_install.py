@@ -20,6 +20,7 @@ import deployment
 from mac_support import (
     DEPLOY,
     LAUNCHER,
+    PLUTIL,
     REPO,
     TARGET,
     UID,
@@ -27,6 +28,7 @@ from mac_support import (
     Recorder,
     copy_repository,
     install,
+    needs_plutil,
     needs_wheelhouse,
     put_data,
     snapshot,
@@ -197,11 +199,12 @@ def test_the_awake_launch_agent_is_caffeinate_alone_while_it_is_loaded(
             'the background.') in rec.said
 
 
+@needs_plutil
 def test_both_launch_agents_pass_plutil(home, repo, recorder):
     rec = recorder()
     assert install(rec, repo) == 0
     for label in (LABEL, AWAKE_LABEL):
-        done = subprocess.run(["/usr/bin/plutil", "-lint",
+        done = subprocess.run([PLUTIL, "-lint",
                                str(Paths(home).plist(label))],
                               capture_output=True, text=True)
         assert done.returncode == 0, done.stdout
