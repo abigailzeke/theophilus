@@ -8,6 +8,7 @@
 // positions its scripts set in window.__scrolled, where tabBack() is asked.
 
 import { glassLook } from './kit/glass.mjs'
+import { GPU, onAMac } from './on-a-mac.mjs'
 import { inksBack, inksOff, leastRound, leastUnder, overColour, rowsOf, sharpest } from './pixels.mjs'
 
 // Two frames, so that what follows a move of the focus by a frame has run.
@@ -199,7 +200,8 @@ export async function topLook(page, scroller) {
   if (!(strongest <= strength + 0.03)) problems.push(`the ground below that is up to ${at(strongest)}, where the theme gives ${strength}`)
   if (alpha.at(-1) > 0.08) problems.push(`the ground at the top's foot is ${at(alpha.at(-1))}, where it is at most 0.08`)
   const shadow = await shadowAtFoot(page, scroller)
-  if (!(shadow.above >= 1 && shadow.below * 2 >= shadow.above)) problems.push(`the shadow of a glass is ${at(shadow.above)} of 255 just above the top's foot and ${at(shadow.below)} just below it, where it is not cut`)
+  const cut = (_what, ok, detail) => ok || problems.push(detail)
+  onAMac(cut, GPU)("the top's foot cuts no shadow of a glass", shadow.above >= 1 && shadow.below * 2 >= shadow.above, `the shadow of a glass is ${at(shadow.above)} of 255 just above the top's foot and ${at(shadow.below)} just below it, where it is not cut`)
   for (const over of ['black', 'white']) {
     const inks = await heldOver(page, scroller, over)
     if (!inks.length) problems.push('the top has no words')

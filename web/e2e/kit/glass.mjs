@@ -18,6 +18,7 @@
 // whatever size that is. glassLook is
 // exported, and the drives of the App read its glasses by it.
 
+import { GPU, onAMac } from '../on-a-mac.mjs'
 import { edgeDrawn, inksBack, inksOff, leastRound, leastUnder, lineSeen, ringSeen, sharpest } from '../pixels.mjs'
 
 const STATES = ['glass-named', 'glass-named-long', 'glass-controls', 'glass-control', 'glass-words', 'glass-spinner']
@@ -203,7 +204,7 @@ export default async function glass(kit) {
       seen.push(...(await overBoth(each, async () => [await ringSeen(page)])))
       if (!at) await shoot(state(each), `kit-${each}-focused`)
     }
-    check(`${each}: each control, focused by the keyboard, draws the theme's ring, on whose inner side is the page's ground, against which it holds 3 to 1 over black and over white`,
+    onAMac(check, GPU)(`${each}: each control, focused by the keyboard, draws the theme's ring, on whose inner side is the page's ground, against which it holds 3 to 1 over black and over white`,
       seen.length === 2 * controls && seen.every((ring) => ring.drawn === 'the theme\'s' && ring.onGround && ring.ratio >= 3), JSON.stringify(seen))
   }
   await page.evaluate(() => document.activeElement?.blur())
@@ -229,7 +230,7 @@ export default async function glass(kit) {
   }
   const unread = ({ edge, below }) => below > 100 && edge * 10 <= below
   const letters = await lettersOver(await page.evaluate(() => parseFloat(window.e2e.themed('width', '--spacing-top-foot'))))
-  check('scroll-edge: no letter of what passes beneath it is a tenth as sharp, above its last 9 points, as it is below its foot', letters.foot === 9 && unread(letters), JSON.stringify(letters))
+  onAMac(check, GPU)('scroll-edge: no letter of what passes beneath it is a tenth as sharp, above its last 9 points, as it is below its foot', letters.foot === 9 && unread(letters), JSON.stringify(letters))
   console.log(`  ${kit.mode.name}: scroll-edge, a letter's sharpness ${letters.edge} above its last 9 points, ${letters.below} below its foot`)
   const others = []
   for (const foot of [4, 16]) {
@@ -237,7 +238,7 @@ export default async function glass(kit) {
     others.push(await lettersOver(foot))
   }
   await page.evaluate(() => document.documentElement.style.removeProperty('--spacing-top-foot'))
-  check('scroll-edge: with a top-foot of 4 and of 16, no letter is a tenth as sharp above it either', others.every(unread), JSON.stringify(others))
+  onAMac(check, GPU)('scroll-edge: with a top-foot of 4 and of 16, no letter is a tenth as sharp above it either', others.every(unread), JSON.stringify(others))
 }
 
 // Runs in the page: each of the glasses given, against the theme: its tint

@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, listen, measure, quiet } from './drive.mjs'
 import { glassLook } from './kit/glass.mjs'
+import { GPU, onAMac } from './on-a-mac.mjs'
 import { inksBack, inksOff, leastUnder, overColour, ringSeen } from './pixels.mjs'
 import { createStub } from './stub.mjs'
 
@@ -314,7 +315,7 @@ try {
         const rings = []
         for (const over of ['black', 'white']) rings.push(await overColour(page, SCROLLER, over, () => ringSeen(page), GLASS))
         const focused = await page.$eval(BUTTON, (button) => button.matches(':focus-visible'))
-        record(`${mode}: the way back, reached by Tab, has the kit's ring, on whose inner side is the page's ground, against which it holds 3 to 1, over a conversation all black and all white`, focused && rings.every((ring) => ring.drawn === 'the theme\'s' && ring.onGround && ring.ratio >= 3), `${focused} ${JSON.stringify(rings)}`)
+        onAMac(record, GPU)(`${mode}: the way back, reached by Tab, has the kit's ring, on whose inner side is the page's ground, against which it holds 3 to 1, over a conversation all black and all white`, focused && rings.every((ring) => ring.drawn === 'the theme\'s' && ring.onGround && ring.ratio >= 3), `${focused} ${JSON.stringify(rings)}`)
         await page.$eval(BUTTON, (button) => button.blur())
 
         // It keeps its place above the box as the box grows, and comes back
