@@ -21,7 +21,7 @@ const emit = defineEmits<{ open: [id: string]; reply: [question: { panel: string
 </script>
 
 <template>
-  <div data-testid="dashboard-tile" :data-panel="panel.id" class="relative grid min-w-0" :inert="held">
+  <div data-testid="dashboard-tile" :data-panel="panel.id" class="relative grid min-w-0 scroll-mt-1.75 scroll-mb-[var(--foot-height)]" :inert="held">
     <button
       v-if="arranging"
       type="button"

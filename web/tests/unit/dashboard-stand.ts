@@ -53,7 +53,9 @@ export const lost = ({ id }: HeldPanel, more: Partial<NotKept> = {}): NotKept =>
 
 type OfThePage = InstanceType<typeof DashboardPage>['$props']
 type PageProps = { -readonly [Name in keyof OfThePage]: OfThePage[Name] }
-export async function stand(given: Partial<PageProps> & { panels: readonly HeldPanel[] }, takes = true) {
+// `again` is what whoever holds the page gives once what was not kept is asked
+// for again.
+export async function stand(given: Partial<PageProps> & { panels: readonly HeldPanel[] }, takes = true, again: () => Partial<PageProps> = () => ({})) {
   const props = reactive({ phase: 'shown', failure: null, now: NOW, agent: 'Lark', takesReplies: true, arranges: true, arranging: false, ...given }) as PageProps
   const said: unknown[][] = []
   const change = (id: string, more: Partial<HeldPanel>) => {
@@ -80,7 +82,10 @@ export async function stand(given: Partial<PageProps> & { panels: readonly HeldP
       said.push(['choose', id, shown])
       change(id, { shown })
     },
-    onAgain: () => said.push(['again']),
+    onAgain: () => {
+      said.push(['again'])
+      Object.assign(props, again())
+    },
   }))
   const all = (handle: string) => [...page.root.querySelectorAll<HTMLElement>(`[data-testid=${handle}]`)]
   const one = (handle: string) => all(handle)[0] ?? null

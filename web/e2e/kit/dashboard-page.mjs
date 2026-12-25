@@ -41,7 +41,8 @@
 // and an answer moves nothing, also under a tile in the hand and after Done, and
 // where it brings what a panel just shown holds. A change that was not kept is
 // said, whatever is done meanwhile and kept after it, until its Retry has it
-// made again where the tiles are by then, or the server says that it has it.
+// made again where the tiles are by then, or the server says that it has it. The
+// page follows that tile wherever it goes, after Done too.
 //
 // Last, the work of one frame of a drag at forty real tiles is measured with
 // the processor slowed four times, and said.
@@ -824,6 +825,32 @@ export default async function dashboardPage(kit) {
   await answerAll('kept')
   const there = await look(40)
   check('and one that the server kept, though its answer was lost, is there once it is reached again, and nothing is said of it', unheard.refused !== null && unheard.given !== stepped && there.given === stepped && there.refused === null, JSON.stringify([unheard.refused, unheard.given, there.given, there.refused]))
+  // A step that was not kept, and what it went past made last since, so that its
+  // Retry takes it there too, out of sight.
+  const lostSight = []
+  for (const isDone of [false, true]) {
+    await edit(40)
+    await give(40, { served: true })
+    await pick(ONE)
+    const { given: before } = await look(40)
+    await tap(part(40, 'arrange-later'))
+    await answer('refused')
+    await answerAll('kept')
+    const next = before.split(',')[before.split(',').indexOf(ONE) + 1]
+    await page.$eval(root(40), (stand, id) => stand.dispatchEvent(new CustomEvent('kit-give', { detail: (_, { dashboard }) => {
+      const others = dashboard.state.panels.map((panel) => panel.id).filter((each) => each !== id)
+      void dashboard.arrange([...others, id], id)
+    } })), next)
+    await settle()
+    await answerAll('kept')
+    if (isDone) await tap(part(40, 'dashboard-edit'))
+    const said = await look(40)
+    await tap(`${part(40, 'dashboard-refused')} button`)
+    const now = await look(40)
+    if (!said.isClear(ONE) || said.given.endsWith(ONE) || !now.given.endsWith(`,${next},${ONE}`) || !now.isClear(ONE) || !now.spoken.endsWith(': 40 of 40') || now.picked !== (isDone ? null : ONE) || now.refused !== null) lostSight.push(`${isDone ? 'after Done' : 'arranged'}: ${JSON.stringify([said.given, now.given, now.isClear(ONE), now.spoken, now.picked, now.refused])}`)
+    await answerAll('kept')
+  }
+  check('and a tile that its Retry takes out of sight is brought clear, heard where it stands and the one picked, and after Done brought clear and heard', lostSight.length === 0, lostSight.join(' | '))
   // A panel just shown, whose rows come under a tile in the hand.
   await edit(40)
   await give(40, { served: true })

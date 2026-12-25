@@ -201,18 +201,20 @@ const orders = computed<Record<Move, string[] | null>>(() => {
 
 // What is asked for is followed only as it is given back, which is at once: a
 // tile that a press moves, sizes or shows is brought clear, and one that was
-// moved is heard, where it now stands. Of what is not taken, or is given later,
-// when the user is at something else, neither is done.
+// moved is heard, where it now stands. So is one of a change that is asked for
+// again. Of what is not taken, or is given later, when the user is at something
+// else, neither is done.
 const said = ref('')
 async function follow(isGiven: () => boolean, then: () => void) {
   await nextTick()
   if (isGiven()) then()
 }
+const sayPlace = (id: string) => (said.value = D.spoken.of(isolated(tiles.value.get(id)!.title), D.place(wall.value!.drawn.indexOf(id) + 1, tiles.value.size)))
 function arrange(id: string, order: readonly string[], byPress: boolean) {
   emit('arrange', order, id)
   void follow(() => isSame(idsOf(props.panels), order), () => {
     if (byPress) bringClear(id)
-    said.value = D.spoken.of(isolated(tiles.value.get(id)!.title), D.place(wall.value!.drawn.indexOf(id) + 1, tiles.value.size))
+    sayPlace(id)
   })
 }
 function resize(id: string, size: PanelSize) {
@@ -223,6 +225,19 @@ function show(id: string) {
   picked.value = id
   emit('choose', id, true)
   void follow(() => tiles.value.has(id), () => bringClear(id))
+}
+// Of a change that is asked for again, the tile is followed that is moved, or is
+// not there yet, since it is to be shown. One that is to be hidden, or was moved
+// and is hidden by now, leaves none to follow.
+function again(asked: NotKept) {
+  const { of, id } = asked
+  const isFollowed = tiles.value.has(id) === (of === 'order')
+  if (isFollowed && isArranging.value) picked.value = id
+  emit('again')
+  if (isFollowed) void follow(() => props.notKept !== asked && tiles.value.has(id), () => {
+    bringClear(id)
+    if (of === 'order') sayPlace(id)
+  })
 }
 // A tile that is still in the hand as arranging ends is put down first, so that
 // no order is asked for after.
@@ -271,7 +286,7 @@ useResizeObserver(foot, holdFoot, { box: 'border-box' })
 watch(foot, holdFoot, { flush: 'post' })
 function bringClear(id: string) {
   holdFoot()
-  controlOf(id)?.scrollIntoView({ block: 'nearest' })
+  boxes.get(id)?.scrollIntoView({ block: 'nearest' })
 }
 
 const empty = useTemplateRef<HTMLElement>('empty')
@@ -376,7 +391,7 @@ useKeptFocus(page, (had): Heir => {
            over to every look it is given. -->
       <div v-if="hasFoot" ref="foot" data-testid="dashboard-foot" class="pointer-events-none sticky bottom-0 z-5 mx-auto w-full max-w-96 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))]" :style="{ minHeight: held === null ? undefined : 'var(--foot-height)' }">
         <div v-show="held === null" class="flex flex-col gap-2 *:pointer-events-auto">
-          <PageNotice v-if="notice !== null && isNoticeAtFoot" :data-testid="isOfChange ? 'dashboard-refused' : 'dashboard-notice'" :says="notice" :busy="refreshing && !isOfChange" class="shadow-lg" @retry="isOfChange ? emit('again') : emit('retry')" />
+          <PageNotice v-if="notice !== null && isNoticeAtFoot" :data-testid="isOfChange ? 'dashboard-refused' : 'dashboard-notice'" :says="notice" :busy="refreshing && !isOfChange" class="shadow-lg" @retry="notKept ? again(notKept) : emit('retry')" />
           <DashboardArrange
             v-if="hasBar"
             ref="bar"

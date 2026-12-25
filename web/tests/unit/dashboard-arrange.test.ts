@@ -140,6 +140,49 @@ describe('the bar', () => {
   })
 })
 
+describe('what was not kept, asked for again', () => {
+  const [a, b, c, hidden] = [...board('small', 'small', 'small'), ...away(board('small'))]
+  const ORDER = [b!, c!, hidden!, a!]
+  const SHOWN = [a!, b!, c!, { ...hidden!, shown: true }]
+  const pressed = async (given: Parameters<typeof stand>[0], again?: Parameters<typeof stand>[2], by?: 'key') => {
+    const it = page = await stand({ arranging: true, ...given }, true, again)
+    if (given.arranging !== false) await it.press(it.pick(b!.id))
+    vi.mocked(Element.prototype.scrollIntoView).mockClear()
+    await it.press(it.one('dashboard-refused')!.querySelector('button')!, by)
+    const brought = vi.mocked(Element.prototype.scrollIntoView).mock.contexts.map((element) => (element as HTMLElement).dataset.panel)
+    return { it, now: [brought, picked(it), heard(it.one('dashboard-said'))] }
+  }
+
+  it('is followed as the press that first asked for it was: a tile that is moved is picked, brought clear whole and heard where it stands, and one that is shown is picked and brought clear', async () => {
+    const panels = [a!, b!, c!, hidden!]
+    const moved = await pressed({ panels, notKept: lost(a!, { of: 'order' }) }, () => ({ panels: ORDER, notKept: null }), 'key')
+    const seen = [[...moved.now, focus()]]
+    moved.it.unmount()
+    const shown = await pressed({ panels, notKept: lost(hidden!) }, () => ({ panels: SHOWN, notKept: null }), 'key')
+    seen.push([...shown.now, focus()])
+    expect(seen).toEqual([[[a!.id], a!.title, `${a!.title}: 3 of 3`, `arrange-first of ${a!.id}`], [[hidden!.id], hidden!.title, '', `arrange-first of ${hidden!.id}`]])
+  })
+
+  it('is followed after Done too, where it is said still, and leaves no tile picked as Edit begins again', async () => {
+    const { it, now } = await pressed({ panels: [a!, b!, c!, hidden!], arranging: false, notKept: lost(a!, { of: 'order' }) }, () => ({ panels: ORDER, notKept: null }))
+    it.props.arranging = true
+    await nextTick()
+    expect([now, picked(it)]).toEqual([[[a!.id], null, `${a!.title}: 3 of 3`], null])
+  })
+
+  it('moves nothing and picks no other where it leaves no tile to follow, as of one that is hidden, or where it is not taken', async () => {
+    const panels = [a!, b!, c!, hidden!]
+    const seen = []
+    for (const [notKept, more] of [[lost(a!), { panels: [...away([a!]), b!, c!, hidden!], notKept: null }], [lost(hidden!, { of: 'order' }), { panels: [hidden!, a!, b!, c!], notKept: null }], [lost(b!, { of: 'order' }), {}]] as const) {
+      const { it, now } = await pressed({ panels, notKept }, () => more)
+      seen.push(now)
+      it.unmount()
+    }
+    page = null
+    expect(seen).toEqual(Array(3).fill([[], b!.title, '']))
+  })
+})
+
 describe('what is not shown', () => {
   const groups = (it: Stand) => it.all('not-shown-group').map((group) => [heard(group.querySelector('h3')), ...[...group.querySelectorAll('[data-panel]')].map((panel) => heard(panel))])
 
