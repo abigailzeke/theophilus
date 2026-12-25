@@ -6,6 +6,7 @@ The clock of every limit is the test's own, so that an hour takes no time."""
 import json
 import threading
 import time
+import types
 from datetime import datetime
 
 import pytest
@@ -479,8 +480,9 @@ def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
     sending.join(20)
     assert words.did == [] and world.runs.starts == 1
     assert sent[0][1][-1] == NOTHING_KEPT("stopped")
-    assert [message["sender"] for message in world.http(
-        "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]
+    assert said_of_each(world.http("GET", "/api/messages")[1][
+        "messages"]) == [("user", "stopped"), ("agent", None)]
+    assert world.answered("m-2", whole())[1] == NEVER_REACHED
 
 
 def test_two_requests_of_one_message_are_stopped_together(world):
@@ -495,6 +497,37 @@ def test_two_requests_of_one_message_are_stopped_together(world):
     assert world.runs.starts == 1
     assert [message["sender"] for message in world.http(
         "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]
+    # It is one message all the same.
+    assert world.answered("m-2", whole())[1] == NEVER_REACHED
+
+
+def test_a_stopped_message_is_recorded_though_another_took_its_turn(world):
+    """It waited for the first words, and the turn that they let go of went
+    to another message: the record has how it was ended once that is
+    answered."""
+    words, [(sending, sent)] = waiting_for_the_first_words(world)
+    turn = world.theophilus.api.turn
+    assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
+    took = threading.Event()
+
+    def released(release=turn.release):
+        # Another message has the turn the moment that it is free.
+        release()
+        if not took.is_set() and turn.acquire(blocking=False):
+            took.set()
+
+    world.theophilus.api.turn = types.SimpleNamespace(
+        acquire=turn.acquire, release=released)
+    words.on.set()
+    assert took.wait(20)
+    sending.join(0.3)
+    assert sending.is_alive()
+    turn.release()
+    sending.join(20)
+    assert sent[0][1][-1] == NOTHING_KEPT("stopped")
+    assert said_of_each(world.http("GET", "/api/messages")[1][
+        "messages"]) == [("user", "stopped"), ("agent", None)]
+    assert world.answered("m-2", whole())[1] == NEVER_REACHED
 
 
 # ------------------------------------------------ what each device is told
@@ -588,6 +621,8 @@ def test_with_no_record_the_stream_alone_tells_it(tmp_path, fake_log,
 
 ADDED = "Added by Theophilus, not written by the user. "
 BY_THE_USER = f"{ADDED}The user stopped your last reply."
+NEVER_REACHED = (f"{ADDED}The user stopped a message of theirs before it "
+                 "reached you.")
 CUT_OFF = ("These were cut off before they had finished, and may be half "
            "done. The user did not reject them. Check what each completed "
            "before you run it again:")

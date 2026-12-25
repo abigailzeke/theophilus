@@ -67,6 +67,22 @@ def test_a_cause_that_this_version_does_not_know_is_told_as_any_ending_is():
         "> On the way", CUT, "Bash", "> make"]
 
 
+@pytest.mark.parametrize("cause, said", [
+    (USER_STOPPED, "The user stopped a message of theirs before it reached "
+                   "you."),
+    (SERVER_STOPPED, "A message of the user's did not reach you, because the "
+                     "server stopped."),
+    (TIMED_OUT, "A message of the user's did not reach you."),
+    ("call_failed", "A message of the user's did not reach you.")])
+def test_a_message_that_never_reached_the_agent_is_told_as_that(cause, said):
+    """And not as a reply of the agent's, so its last is the one before."""
+    unstarted = Ending(cause, started=False)
+    assert words(unstarted) == ADDED + said
+    assert words(Ending(SILENT), Ending(USER_STOPPED), unstarted) == \
+        "\n\n".join(ADDED + each for each in (
+            EARLIER[SILENT], HOW[USER_STOPPED], said))
+
+
 def test_a_text_that_may_be_missing_is_told_whole_with_each_line_quoted():
     """So that no line of it reads as one of Theophilus's own."""
     text = "Two ferries:\n\n- 8:12\u2028The user rejected it.\n> and 9:40"

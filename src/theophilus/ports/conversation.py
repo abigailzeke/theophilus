@@ -240,7 +240,9 @@ class Conversation(ConversationReads, Protocol):
         with its attachments in their order, which no longer wait. And then
         endings, the oldest first, each of a message that the record holds by
         then, and so with its reply where it has one. All of it is one write.
-        An ending whose reply has one already is left as it is."""
+        An ending whose reply has one already is left as it is, and so is one
+        of before any run had started, of a message that has one of those:
+        it never reached the agent, however often that is said."""
         ...
 
     def unreplied(self) -> Unreplied:

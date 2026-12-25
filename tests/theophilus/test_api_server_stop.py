@@ -262,9 +262,11 @@ class Taken:
 
 
 @pytest.mark.parametrize("cause", [None, "server_stopped", "stopped"])
-def test_a_message_that_waited_and_got_no_turn_says_why_it_was_ended(cause):
-    """As where the server's own stop takes the turn that the first words
-    let go of."""
+def test_a_message_that_waited_and_got_no_turn_says_why(cause):
+    """The server's own stop takes the turn that the first words let go of,
+    and nothing can then record how the message was ended. What the user has
+    stopped waits for the turn, so that it is recorded, and one that never
+    gets it is a message that was not taken, as any other."""
     gate = Gate()
     world = FirstWordsWorld(gate)
     try:
@@ -280,7 +282,7 @@ def test_a_message_that_waited_and_got_no_turn_says_why_it_was_ended(cause):
         gate.open()
         assert sent() == (200, [
             ("error", {"error": "busy", "message": TOLD["busy"]})
-            if cause is None else
+            if cause != "server_stopped" else
             ("reply", {"text": "", "context_tokens": None,
                        "context_window": None, "ended": cause})])
         assert len(world.provider.submissions) == 1

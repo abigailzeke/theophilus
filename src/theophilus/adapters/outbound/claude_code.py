@@ -817,7 +817,7 @@ class ClaudeCodeProvider:
             if ended is None:
                 return Reply(outcome.text(), *numbers)
             return Reply(left.text, *numbers, ended=left.ending(
-                ended.cause, saved=bool(result)))
+                ended.cause, saved=bool(result), started=outcome.started))
 
     def background(self, prompt: str, schema: dict[str, Any]) -> Answer:
         try:
@@ -1422,11 +1422,12 @@ class _Left:
     def cut(self):
         return tuple(self._open.values())
 
-    def ending(self, cause, saved):
+    def ending(self, cause, saved, started):
         """The Ending of a run that cause ended, where saved is whether it
-        gave a result."""
+        gave a result, and started whether there was one at all."""
         missing = "" if saved else self.text[self._saved:]
-        return Ending(cause, missing.removeprefix(BETWEEN_BLOCKS), self.cut)
+        return Ending(cause, missing.removeprefix(BETWEEN_BLOCKS), self.cut,
+                      started)
 
 
 def _known_by(given):
@@ -1914,6 +1915,12 @@ class _Outcome:
     errors: str
     left: str | None
     end: _End | None
+
+    @property
+    def started(self):
+        """Whether there was a run: each has an exit code, or a word for why
+        it has none."""
+        return self.code is not None or self.left is not None
 
     def first(self, kind, subtype=None):
         for event in self.events:

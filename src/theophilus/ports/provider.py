@@ -161,10 +161,13 @@ class Ending:
     a later one recorded the ending: whoever reads it takes any. missing is
     the text of the reply that the provider's own conversation may lack, the
     empty text for none; and cut the calls that were cut off and may be half
-    done, in the order they were made."""
+    done, in the order they were made. started is whether a run of the
+    message had started: where none had, as while the message waited for its
+    turn, it never reached the agent, and there is no reply to tell of."""
     cause: str
     missing: str = ""
     cut: tuple[CutCall, ...] = ()
+    started: bool = True
 
 
 @dataclass(frozen=True)

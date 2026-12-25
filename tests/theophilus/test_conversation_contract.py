@@ -362,8 +362,13 @@ def test_an_ending_is_given_whole_until_a_reply_was_recorded_after_it(told):
     told.ended("m-2", Ending(SERVER_STOPPED), kept=False)
     assert told.record.unreplied() == Unreplied(
         (STOPPED, Ending(SERVER_STOPPED)))
-    # What was kept of the next is a reply after them both.
-    told.ended("m-2", Ending(SILENT))
+    # One whose run never started says so.
+    told.asks("m-2b")
+    unstarted = Ending(USER_STOPPED, started=False)
+    told.ended("m-2b", unstarted, kept=False)
+    assert told.record.unreplied().endings[2:] == (unstarted,)
+    # What was kept of the next is a reply after them all.
+    told.ended("m-2b", Ending(SILENT))
     assert told.record.unreplied() == Unreplied((Ending(SILENT),))
     told.asks("m-3")
     told.replies()
@@ -429,6 +434,23 @@ def test_the_ending_of_a_reply_that_has_one_is_left_as_it_is(told):
     told.record.add_messages((), (RecordedEnding(
         "m-1", Ending(SILENT), reply.id),))
     assert told.record.unreplied() == Unreplied((STOPPED,))
+
+
+def test_a_message_never_reached_the_agent_once_however_often_it_was_sent(
+        told):
+    """As where two requests of one message wait for its turn, and are
+    stopped together: the second adds nothing."""
+    unstarted = Ending(USER_STOPPED, started=False)
+    for id in ("m-1", "m-2"):
+        told.asks(id)
+        for _ in range(2):
+            told.ended(id, unstarted, kept=False)
+    assert told.how() == [USER_STOPPED] * 2
+    assert told.record.unreplied() == Unreplied((unstarted,) * 2)
+    # A run that did start is one more.
+    told.ended("m-2", Ending(SILENT), kept=False)
+    assert told.how() == [USER_STOPPED, SILENT]
+    assert told.record.unreplied().endings[2:] == (Ending(SILENT),)
 
 
 def test_with_no_record_nothing_is_known_to_have_had_no_reply(tmp_path):

@@ -153,6 +153,7 @@ from theophilus.ports.memory import (
 from theophilus.ports import notices as noticed
 from theophilus.ports.provider import (
     ROLES,
+    SERVER_STOPPED,
     USER_STOPPED,
     CallFailed,
     Ending,
@@ -1812,13 +1813,13 @@ class _Handler(BaseHTTPRequestHandler):
             # The first words are being written: open the stream, wait for
             # them, then answer in the session they began.
             events.begin()
-            if not _waited(api, writing):
+            if not _waited(api, writing, stop):
                 events.end()
-                if stop.cause is not None:
-                    # Why it goes no further, whoever has the turn: the
-                    # server's stop takes it.
-                    return self._replied(
-                        events, Reply("", ended=Ending(stop.cause)))
+                if stop.cause == SERVER_STOPPED:
+                    # The server's stop takes the turn, and closes the record
+                    # that would have it: the stream alone can say it.
+                    return self._replied(events, Reply("", ended=Ending(
+                        stop.cause, started=False)))
                 self._kind = "busy"
                 events.send("error", {"error": "busy",
                                       "message": TOLD["busy"]})
@@ -1981,9 +1982,13 @@ class _Handler(BaseHTTPRequestHandler):
         A message sent meanwhile waits for each run, its stream open, and
         is then answered in the session they began. It ends with an "error"
         of kind "busy" if another message takes the turn in between, or if
-        the first words take more than FIRST_WORDS_WAIT seconds in all; and
-        of the kind its end has, "server_stopped" or "stopped", if it was to
-        end by then. "Update now" during a run is 409 "busy"."""
+        the first words take more than FIRST_WORDS_WAIT seconds in all. One
+        that the user stops meanwhile goes on waiting, for that other message
+        too, so that it is recorded with how it was ended, and then ends with
+        a "reply" of no words, "ended" as "stopped" (see _stop_message). One
+        that the server's own stop finds waiting ends with such a "reply",
+        "ended" as "server_stopped", and is not recorded. "Update now" during
+        a run is 409 "busy"."""
         writing = api.first.writing()
         events = _Events(self, api.keep_alive)
         ended: tuple[str, dict[str, Any]] = ("none", {})
@@ -3300,21 +3305,27 @@ def _wrapping(api: ApiServer) -> bool:
     return api.renewing.is_set() or bool(api.wrapping_up())
 
 
-def _waited(api: ApiServer, writing: Writing | None) -> bool:
+def _waited(api: ApiServer, writing: Writing | None, stop: Stop) -> bool:
     """Wait for the first words, then try to take the turn.
 
     Also waits for each run begun again because a name changed, at most
     FIRST_WORDS_WAIT seconds in all. Returns whether the turn is now held:
     False when the wait ran out, or when another caller took the turn
-    once the words were done."""
+    once the words were done. A message that the user has stopped meanwhile,
+    by stop, waits for that caller too, for what is left of the time: it wants
+    the turn for no answer, but so that how it was ended is recorded."""
     ends = time.monotonic() + FIRST_WORDS_WAIT
+
+    def left() -> float:
+        return max(0.0, ends - time.monotonic())
+
     while writing is not None:
-        if not writing.wait(max(0.0, ends - time.monotonic())):
+        if not writing.wait(left()):
             return False
         if api.turn.acquire(blocking=False):
             return True
         writing = api.first.writing()
-    return False
+    return stop.cause == USER_STOPPED and api.turn.acquire(timeout=left())
 
 
 def _names(api: ApiServer) -> dict[str, Any]:

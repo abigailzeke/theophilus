@@ -6,8 +6,9 @@ user has read may be missing there, and a command that had run for a while
 may stand there as one that the user rejected. That conversation is never
 written by anyone but the provider, so the next message tells the agent how
 its reply was ended, what the user saw of it that may be missing, and which
-calls were cut off. It is told with every message until the agent has replied
-to one, and then no more: which endings those are is the conversation
+calls were cut off; and that a message which was ended before any run of it
+had started never reached the agent. It is told with every message until the
+agent has replied to one, and then no more: which endings those are is the conversation
 record's to say (the Conversation port's unreplied). A message whose server
 was killed as it was answered, and one whose call failed, leave no ending,
 and nothing tells the two apart, so what is told of such a one is true of
@@ -52,6 +53,15 @@ LAST_ENDED = "Your last reply was ended before it was finished."
 EARLIER_ENDED = ("An earlier reply of yours was ended before it was "
                  "finished.")
 
+# How a message was ended that never reached the agent, so that there is no
+# reply of the agent's to speak of; and what is true of it by any other cause.
+UNREACHED = {
+    USER_STOPPED: "The user stopped a message of theirs before it reached "
+                  "you.",
+    SERVER_STOPPED: "A message of the user's did not reach you, because the "
+                    "server stopped."}
+NOT_REACHED = "A message of the user's did not reach you."
+
 # What the user saw of it, and what was cut off, each before the lines of it.
 SAW = ("The user saw this part of it, which may be missing from this "
        "conversation:")
@@ -69,10 +79,13 @@ def told(unreplied: Callable[[], Unreplied]) -> str:
     """Return what the agent is told of what unreplied returns: each ending
     by itself, the oldest first, and then that the last reply was never
     finished, where it was not, with a blank line between two; or "" for
-    nothing. So the last reply is the newest of these alone. What unreplied
-    raises is raised."""
+    nothing. So the last reply is the newest of these alone, and a message
+    that never reached the agent has none. What unreplied raises is
+    raised."""
     since = unreplied()
-    last = None if since.unfinished else len(since.endings) - 1
+    replies = [number for number, ending in enumerate(since.endings)
+               if ending.started]
+    last = None if since.unfinished or not replies else replies[-1]
     parts = [*(_of(ending, last=number == last)
                for number, ending in enumerate(since.endings)),
              *([UNFINISHED] if since.unfinished else [])]
@@ -83,6 +96,8 @@ def _of(ending: Ending, last: bool) -> str:
     """What is told of one ending, a line for each thing said: how it was,
     of the last reply or of an earlier one; and a call that was cut by its
     tool, and under it by what the agent knows it."""
+    if not ending.started:
+        return UNREACHED.get(ending.cause, NOT_REACHED)
     lines = [LAST.get(ending.cause, LAST_ENDED) if last else
              EARLIER.get(ending.cause, EARLIER_ENDED)]
     if ending.missing:

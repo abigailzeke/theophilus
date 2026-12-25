@@ -21,7 +21,8 @@ The file:
   endings      one row a run that was ended before it ended by itself, in
                the order they were recorded, with the user's message, the
                reply that was kept of it or none, and what the agent is still
-               to be told
+               to be told; and at most one a message that was ended before
+               any run of it had started
   filled       one row, once the record is filled, with how many messages
                it was filled with
   written      one row: the mark of the file's last write, and that of the
@@ -214,9 +215,14 @@ _FIRST = (
         reply TEXT UNIQUE REFERENCES messages (id),
         cause TEXT NOT NULL CHECK (cause <> ''),
         missing TEXT NOT NULL,
-        cut TEXT NOT NULL CHECK (json_valid(cut))
+        cut TEXT NOT NULL CHECK (json_valid(cut)),
+        started INTEGER NOT NULL CHECK (started IN (0, 1))
     ) STRICT""",
     "CREATE INDEX endings_of_a_message ON endings (message)",
+    # Two requests of one message may wait for its turn, and be ended there
+    # together.
+    "CREATE UNIQUE INDEX endings_before_a_run ON endings (message) "
+    "WHERE NOT started",
     """CREATE TABLE filled (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         messages INTEGER NOT NULL
@@ -334,10 +340,11 @@ class SqliteConversation:
                 f"{_IS_REPLY} ORDER BY number DESC LIMIT 1), 0)").fetchone()
             endings = tuple(
                 Ending(cause, missing, tuple(
-                    CutCall(*call) for call in json.loads(cut)))
-                for cause, missing, cut in db.execute(
-                    "SELECT cause, missing, cut FROM endings JOIN messages "
-                    "ON id = coalesce(reply, message) "
+                    CutCall(*call) for call in json.loads(cut)),
+                    bool(started))
+                for cause, missing, cut, started in db.execute(
+                    "SELECT cause, missing, cut, started FROM endings "
+                    "JOIN messages ON id = coalesce(reply, message) "
                     "WHERE messages.number >= ? ORDER BY endings.number",
                     (replied,)))
             asked = db.execute(
@@ -851,13 +858,15 @@ def _add_message(db: Any, message: RecordedMessage,
 
 
 def _add_ending(db: Any, ended: RecordedEnding) -> None:
-    """Add how a run was ended, unless its reply has its ending."""
+    """Add how a run was ended, unless its reply has its ending, or it never
+    started and its message has one of that kind."""
     ending = ended.ending
     db.execute(
-        "INSERT INTO endings (message, reply, cause, missing, cut) "
-        "VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+        "INSERT INTO endings (message, reply, cause, missing, cut, started) "
+        "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
         (ended.message, ended.reply, ending.cause, ending.missing,
-         json.dumps([(call.tool, call.what) for call in ending.cut])))
+         json.dumps([(call.tool, call.what) for call in ending.cut]),
+         ending.started))
 
 
 def _add_attachment(db: Any, attachment: Attachment) -> None:

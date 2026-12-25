@@ -615,7 +615,8 @@ def test_an_hour_covers_both_processes_of_one_message(world):
 
 def test_a_stop_before_the_start_starts_nothing(world):
     world.stop.set(USER_STOPPED)
-    assert world.submit() == Reply("", ended=Ending(USER_STOPPED))
+    assert world.submit() == Reply("", ended=Ending(USER_STOPPED,
+                                                    started=False))
     assert world.runner.starts == 0 and world.did == []
     assert world.facts()["cause"] == USER_STOPPED
 
@@ -623,7 +624,8 @@ def test_a_stop_before_the_start_starts_nothing(world):
 def test_a_stop_between_the_two_processes_starts_no_second(world):
     reply = world.submit(not_found(
         world, lambda: world.stop.set(USER_STOPPED)))
-    assert reply == Reply("", ended=Ending(USER_STOPPED))
+    # Nor has the agent the message, since the first had no conversation.
+    assert reply == Reply("", ended=Ending(USER_STOPPED, started=False))
     assert world.runner.starts == 1
     assert "conversation_started" not in [
         each.kind for each in world.activities]
