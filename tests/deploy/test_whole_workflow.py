@@ -1,13 +1,15 @@
 """The workflow that runs the whole of the tests on GitHub: that a set that
 fails, or is cut off, fails its job, with its own count and its exit code
-kept and what failed said first; and that no test and no drive is left out
-of it. Its two scripts are run here as a job runs them, on commands made up for
-the test."""
+kept and what failed said first; that a commit that is green already is not
+run again; and that no test, no Python and no drive is left out of it. Its
+scripts are run here as a job runs them, on commands made up for the
+test."""
 
 import json
 import os
 import re
 import subprocess
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -119,6 +121,54 @@ def test_the_count_is_the_set_s_own(job, tmp_path, says, count):
     assert (tmp_path / "results" / "a-set.count").read_text() == f"{count}\n"
 
 
+@pytest.fixture
+def asked(tmp_path):
+    """Runs the step that asks whether the commit is green already, as the
+    workflow has it, against a gh of the test's own: gives how it ended, what
+    gh was asked, and the step's output."""
+    step = textwrap.dedent(re.search(
+        r"- id: asked\n.*?run: \|\n(.*?)\n\n", WORKFLOW, re.DOTALL)[1])
+    gh = tmp_path / "bin" / "gh"
+    gh.parent.mkdir()
+    gh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$ASKED"\n'
+                  'printf "%s" "$FOUND"\nexit "$CODE"\n')
+    gh.chmod(0o755)
+
+    def run(found="", code=0):
+        output = tmp_path / "output"
+        output.write_text("")
+        done = subprocess.run(
+            ["bash", "-e", "-c", step], capture_output=True, text=True, env={
+                **os.environ, "PATH": f"{gh.parent}:{os.environ['PATH']}",
+                "ASKED": str(tmp_path / "asked"), "FOUND": found,
+                "CODE": str(code), "GITHUB_OUTPUT": str(output),
+                "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+                "GITHUB_REPOSITORY": "ana/boat", "GITHUB_SHA": "abc123"})
+        return done, (tmp_path / "asked").read_text(), output.read_text()
+    return run
+
+
+def test_a_commit_that_is_green_already_names_its_run_and_says_so(
+        asked, tmp_path):
+    done, query, output = asked(found="https://github.example/runs/7")
+    assert done.returncode == 0
+    assert "repos/ana/boat/actions/workflows/whole.yml/runs" \
+        "?head_sha=abc123&status=success" in query
+    assert output == "run=https://github.example/runs/7\n"
+    assert "https://github.example/runs/7" in \
+        (tmp_path / "summary.md").read_text()
+
+
+def test_a_commit_that_is_not_green_is_run(asked):
+    done, _, output = asked()
+    assert done.returncode == 0 and output == "run=\n"
+
+
+def test_a_question_that_github_does_not_answer_fails_the_run(asked):
+    done, _, output = asked(code=1)
+    assert done.returncode != 0 and output == ""
+
+
 def job_of(name):
     """The text of one job of the workflow."""
     return re.search(rf"^  {name}:\n(.*?)(?=^  \S|\Z)", WORKFLOW,
@@ -137,6 +187,16 @@ def test_every_test_is_in_a_set_that_is_run():
             for pattern in ("test_*.py", "*_test.py")
             for path in tests.rglob(pattern)}
     assert set(re.split(r",? ", named)) == sets
+
+
+def test_the_newest_python_is_always_run_and_the_oldest_where_it_is_free():
+    oldest = re.search(r'^requires-python = ">=([\d.]+)"$',
+                       (REPO / "pyproject.toml").read_text(),
+                       re.MULTILINE)[1]
+    assert ("python: ${{ fromJSON((!github.event.repository.private || "
+            "github.event_name == 'workflow_dispatch') && "
+            f"""'["{oldest}", "3.14"]' || '["3.14"]') }}}}\n""") in \
+        job_of("python")
 
 
 def test_every_part_of_the_drives_is_run():

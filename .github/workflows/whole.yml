@@ -1,7 +1,7 @@
-# The whole of the tests, on GitHub's own Linux runners: every Python set, on
-# the oldest Python the project allows and on the newest, the type check, the
-# unit tests, the build and every drive. It needs no secret and calls no
-# model. ARCHITECTURE.md says how to start it and how to read a failure.
+# The whole of the tests, on GitHub's own Linux runners: every Python set, the
+# type check, the unit tests, the build and every drive. It needs no secret and
+# calls no model. ARCHITECTURE.md says what runs when, how to start it and how
+# to read a failure.
 
 name: Whole
 
@@ -26,14 +26,42 @@ env:
   TMPDIR: /tmp
 
 jobs:
+  # A commit whose whole run is green is not run again at a push, as where
+  # main takes a line that was tested on its own branch: the output is that
+  # run's address, or nothing. A run started by hand always runs.
+  green:
+    name: Whether this commit is green already
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.asked.outputs.run }}
+    steps:
+      - id: asked
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/whole.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq '.workflow_runs[-1].html_url // empty')
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ -n "$run" ]; then
+            echo "Nothing is run: this commit is green already, by $run" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # The newest Python always, and the oldest that the project allows where its
+  # minutes cost nothing, in a public repository, and in a run started by
+  # hand, as before a release.
   python:
     name: Python ${{ matrix.python }}, ${{ matrix.sets }}
+    needs: green
+    if: needs.green.outputs.run == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.11', '3.14']
+        python: ${{ fromJSON((!github.event.repository.private || github.event_name == 'workflow_dispatch') && '["3.11", "3.14"]' || '["3.14"]') }}
         sets: [theophilus palace, mindpalace evals deploy]
     env:
       JOB: Python ${{ matrix.python }}, ${{ matrix.sets }}
@@ -76,6 +104,8 @@ jobs:
 
   web:
     name: Type check, unit tests and build
+    needs: green
+    if: needs.green.outputs.run == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     # A zone that is neither UTC, a runner's own, nor its developers', in which
@@ -104,6 +134,8 @@ jobs:
 
   drives:
     name: Drives, part ${{ matrix.part }}
+    needs: green
+    if: needs.green.outputs.run == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
