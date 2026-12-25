@@ -123,14 +123,14 @@ Once it has ended it is not changed, but that the count of a failed one is
 cleared. steps has a row for each thing a run has stored: the function; the
 first and the last of the messages it was given; of one that was read in parts
 the part, from 1, and cut_by, the most tokens of a part that it was cut by, so
-that a part is the same part whatever a segment may hold later; and answer, a JSON
-value, which is the model's of a step that reads messages, and null where they
-could not be read, and of any other what its function keeps. set_aside has the
-messages that could not be, each with the part and cut_by, where it was read in
-parts, the run that set it aside, how often the model answered about it, which
-is not at all where each call came to its deadline, the provider and the model
-of the last such time, or of the first call, as the run has them, and late,
-whether the last call about it came to its deadline.
+that a part is the same part whatever a segment may hold later; and answer, a
+JSON value, which is the model's of a step that reads messages, and null where
+they could not be read, and of any other what its function keeps. set_aside
+has the messages that could not be, each with the part and cut_by, where it
+was read in parts, the run that set it aside, how often the model answered
+about it, which is not at all where each call came to its deadline, the
+provider and the model of the last such time, or of the first call, as the run
+has them, and late, whether the last call about it came to its deadline.
 
 day_start holds, in its one row, the hour a day starts and what gave it, as it
 was with the first episode, which is refused without it. Until that row is
