@@ -382,7 +382,13 @@ try {
         const streaming = await view(page)
         record(`${mode}: while a reply streams in view, the conversation follows it and no way back is drawn`, streaming.below < 1 && !(await everShown(page)), JSON.stringify({ ...streaming, everShown: await everShown(page) }))
 
-        await page.$eval(SCROLLER, (scroller) => (scroller.scrollTop = 0))
+        // The App is told at once. Of a script's scroll it would hear on the
+        // next frame alone, and a piece of the reply that came before that
+        // would take the view back to its end.
+        await page.$eval(SCROLLER, (scroller) => {
+          scroller.scrollTop = 0
+          scroller.dispatchEvent(new Event('scroll'))
+        })
         await sleep(SETTLED)
         const up = await view(page)
         await sleep(800)
