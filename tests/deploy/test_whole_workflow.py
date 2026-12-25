@@ -190,7 +190,7 @@ def test_a_push_to_main_starts_it_whatever_the_push_changes():
 
 def test_a_job_is_turned_off_by_a_commit_that_is_green_already_alone():
     def conditions(name):
-        return re.findall(r"\bif: (.+)", job_of(name))
+        return re.findall(r"\bif:\s*(.+)", job_of(name))
 
     assert conditions(ASKING) == ["github.event_name == 'push'"]
     for name in TESTING:
