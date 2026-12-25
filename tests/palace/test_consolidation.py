@@ -888,6 +888,17 @@ def test_a_request_that_is_not_valid_is_not_made_again_without_end(killer):
     assert after.run()["state"] == "completed" and after.read() == [1, 2]
 
 
+@pytest.mark.parametrize("error", [
+    ProviderUnavailable("Busy."), CallFailed("It ended without an answer.")],
+    ids=["unavailable", "failed"])
+def test_any_other_call_that_fails_may_be_made_again_by_itself(killer, error):
+    """However often it did: what is wrong may be over by then."""
+    each = killer.start(otherwise=error)
+    for _ in range(4):
+        assert each.run()["failure"]["retryable"] is True
+        assert killer.count() == 0
+
+
 def test_a_request_that_is_valid_the_next_time_counts_nothing(killer):
     """Within the waits of one run, and in the run after it."""
     each = killer.start(INVALID, INVALID, INVALID, each_told, INVALID,

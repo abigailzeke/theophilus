@@ -135,5 +135,5 @@ def tried_again(aside: Sequence[Aside], provider: str, model: str | None,
     return [Segment(each.message, each.message, each.part, each.cut_by, 1,
                     each, each.late) for each in aside
             if (each.message, each.part) not in tried and (
-                each.late or each.tries <= 1 or
+                each.late or each.tries == 1 or
                 (each.provider, each.model) != (provider, model))]

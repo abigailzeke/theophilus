@@ -403,6 +403,8 @@ def test_a_message_that_reaches_the_deadline_by_itself_is_due_at_every_run(
     # A change of model that comes to no answer is not used up by it.
     assert asked(model="small-2") == [[2]] and asked() == [[2]]
     assert aside(database) == [(2, None, None, 2, "large")]
+    # Nor by a change back to the one that did answer.
+    assert asked(model="large") == [[2]] and asked() == [[2]]
     slow.clear()
     assert asked() == [[2]]
     assert aside(database) == [] and run.read() == [1, 2, 3, 4]
@@ -511,8 +513,8 @@ def test_messages_that_always_take_too_long_hold_up_nothing_behind_them(
 
 
 @pytest.mark.parametrize("answer", [
-    BAD, RefusedByModel("No."), each_told], ids=["refused", "declined",
-                                                 "taken"])
+    BAD, RefusedByModel("No."), CUT_OFF, each_told],
+    ids=["refused", "declined", "cut off", "taken"])
 def test_any_answer_between_them_shows_that_the_provider_does_not_hang(
         runs, answer):
     """Though nothing of it can be kept. It is that about 3 and 4, once 1 and
