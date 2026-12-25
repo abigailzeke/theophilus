@@ -124,12 +124,12 @@ const isAlone = computed(() => (lead.value.kind === 'status' ? lead.value.note =
           <div :class="['font-heading text-figure font-semibold tabular-nums', inks.words]">{{ lead.says }}</div>
           <Progress :model-value="lead.filled" :label="lead.label" class="size-[min(--spacing(11),30cqw)]" />
         </div>
-        <div :class="['flex flex-wrap gap-x-1 text-xs', inks.small]"><bdi v-if="lead.note !== null || !lead.time" class="truncate">{{ lead.note ?? lead.label }}</bdi><span v-if="lead.time" class="whitespace-nowrap">{{ second(lead.note, lead.time) }}</span></div>
+        <div :class="['flex flex-wrap gap-x-1 text-xs', inks.small]"><bdi v-if="lead.note !== null || !lead.time" class="truncate">{{ lead.note ?? lead.label }}</bdi><span v-if="lead.time" class="max-w-full truncate">{{ second(lead.note, lead.time) }}</span></div>
       </template>
 
       <template v-else-if="lead.kind === 'status'">
         <div :class="['font-heading font-semibold text-balance wrap-anywhere', isAlone ? 'line-clamp-room-0/3' : 'line-clamp-room-4/3', glance.old ? 'text-base' : 'text-lead', inks.words]"><bdi>{{ lead.text }}</bdi></div>
-        <div v-if="lead.note !== null || lead.time" :class="['flex flex-wrap gap-x-1 text-xs', inks.small]"><bdi v-if="lead.note !== null" :class="tall ? 'line-clamp-2 wrap-anywhere' : 'truncate'">{{ lead.note }}</bdi><span v-if="lead.time" class="whitespace-nowrap">{{ second(lead.note, lead.time) }}</span></div>
+        <div v-if="lead.note !== null || lead.time" :class="['flex flex-wrap gap-x-1 text-xs', inks.small]"><bdi v-if="lead.note !== null" :class="tall ? 'line-clamp-2 wrap-anywhere' : 'truncate'">{{ lead.note }}</bdi><span v-if="lead.time" class="max-w-full truncate">{{ second(lead.note, lead.time) }}</span></div>
       </template>
 
       <template v-else-if="lead.kind === 'pair'">
