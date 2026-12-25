@@ -7,6 +7,10 @@
 // on a light system. The pages are driven one after another, and the one
 // that is driven is the only one laid out.
 //
+//   node e2e/kit.mjs [page ...]
+//
+// drives the pages that are named, or all of them.
+//
 // The frame holds, for every page in every mode, each check named by the
 // page and the mode: that it comes with the App's policy and on the
 // theme's ground; that every state of it is pictured, at rest; that every
@@ -29,17 +33,17 @@
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
 // profile of its own in a temporary folder; it opens no window.
 
-import { access, readdir, readFile } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { KIT_PAGES } from './kit-pages.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const KIT = path.resolve(HERE, '../kit/dist')
-const PAGES = path.resolve(HERE, '../kit/pages')
 const STEPS = path.join(HERE, 'kit')
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
@@ -56,11 +60,17 @@ const MODES = [
 // The theme's ground, --color-background, as Chrome computes it.
 const GROUND = { light: 'rgb(243, 245, 244)', dark: 'rgb(14, 19, 17)' }
 
-// The pages, by the names of their files, each with its own steps, or none,
-// and the fixtures its module gives the stub.
-const names = (await readdir(PAGES)).filter((file) => /\.vue$/.test(file)).map((file) => file.replace(/\.vue$/, '')).sort()
+// The pages, each with its own steps, or none, and the fixtures its module
+// gives the stub; and those that are driven.
 const pages = []
-for (const name of names) pages.push({ name, ...(await moduleOf(name)) })
+for (const name of KIT_PAGES) pages.push({ name, ...(await moduleOf(name)) })
+const named = process.argv.slice(2)
+const unknown = named.filter((name) => !KIT_PAGES.includes(name))
+if (unknown.length) {
+  console.error(`no page of the kit is named ${unknown.join(' or ')}`)
+  process.exit(2)
+}
+const driven = pages.filter(({ name }) => !named.length || named.includes(name))
 
 // The stub's fixtures: the drives' own, with each page's laid over them in
 // the order of the pages, the files every page serves together, and always
@@ -89,7 +99,7 @@ function tell(from) {
 }
 
 try {
-  for (const { name, steps } of pages) record(`${name}: has steps of its own, in e2e/kit/${name}.mjs`, Boolean(steps))
+  for (const { name, steps } of driven) record(`${name}: has steps of its own, in e2e/kit/${name}.mjs`, Boolean(steps))
   for (const mode of MODES) await drive(mode)
   const left = quiet().filter((_line, at) => at >= heard.length || !told.has(at))
   record(QUIET, left.length === 0, left.join(' | '))
@@ -130,7 +140,7 @@ async function drive(mode) {
     await page.evaluateOnNewDocument(looks)
     const loading = heard.length
     const response = await page.goto(stub.url, { waitUntil: 'networkidle0' })
-    await page.waitForFunction((wanted) => wanted.every((name) => document.getElementById(`kit-page-${name}`)), {}, names)
+    await page.waitForFunction((wanted) => wanted.every((name) => document.getElementById(`kit-page-${name}`)), {}, KIT_PAGES)
     if (mode.chosen) {
       await page.evaluate((chosen) => document.documentElement.setAttribute('data-theme', chosen), mode.chosen)
       await page.evaluate(() => window.kit.settle())
@@ -138,7 +148,7 @@ async function drive(mode) {
     const loaded = tell(loading)
     record(`the kit, ${mode.name}: loads with nothing heard`, loaded.length === 0, loaded.join(' | '))
 
-    for (const { name, steps } of pages) {
+    for (const { name, steps } of driven) {
       const section = `#kit-page-${name}`
       const from = heard.length
       place = `${name}, ${mode.name}`
