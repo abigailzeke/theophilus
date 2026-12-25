@@ -32,6 +32,12 @@ _STATEMENTS = (
         until TEXT NOT NULL,
         PRIMARY KEY (tool, call)
     ) STRICT""",
+    # The last number that each tool gave, whether its record is still there or
+    # not.
+    """CREATE TABLE numbers (
+        tool TEXT NOT NULL PRIMARY KEY,
+        last INTEGER NOT NULL CHECK (last >= 1)
+    ) STRICT""",
     f"PRAGMA application_id = {APPLICATION_ID}",
     f"PRAGMA user_version = {VERSION}",
 )
@@ -54,3 +60,17 @@ def look(connection: Connection) -> None:
         raise StoreUnavailable(KEY_OR_FILE)
     if version > VERSION:
         raise StoreUnavailable(NEWER_VERSION)
+
+
+def write_nothing(connection: Connection) -> None:
+    """See that the file can be written: write its version, as it stands, and
+    take that back, so that the journal of a write is made and filled beside
+    the file, and the file is left as it was, byte for byte. Raises the
+    driver's own error."""
+    connection.execute("BEGIN")
+    try:
+        connection.execute(f"PRAGMA user_version = {VERSION}")
+    finally:
+        # Some failures have ended it already.
+        if connection.in_transaction:
+            connection.execute("ROLLBACK")

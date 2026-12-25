@@ -6,9 +6,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from hudson.ports.store import StoreUnavailable
+from hudson.ports.store import HIGHEST, StoreUnavailable
 
-__all__ = ["Operation", "Refused", "StoreUnavailable", "Tool"]
+__all__ = ["HIGHEST", "NOTHING_CHANGED", "Operation", "Refused",
+           "StoreUnavailable", "Tool"]
+
+# What a refusal of a change says of what is kept.
+NOTHING_CHANGED = "Nothing was changed."
 
 
 @dataclass(frozen=True)

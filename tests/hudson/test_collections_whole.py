@@ -1,0 +1,179 @@
+"""The whole path of a collection, as a user has it: one more file in
+collections/, python -m hudson in a process of its own, and the SDK's client.
+Its words and what is kept of it are drawn at random, and no code changes."""
+
+import asyncio
+import json
+import random
+import signal
+
+import pytest
+
+from support import (
+    CALL,
+    EDIT,
+    READ,
+    Service,
+    a_word,
+    as_it_lies,
+    drawn,
+    drawn_line,
+    made_up,
+    message,
+    seeds,
+    sent_and_left,
+)
+
+READ_ALL = "read_collection"
+SAVE = "save_to_collection"
+REMOVE = "remove_from_collection"
+MARK = "xanthippe"
+THE_DAY = "2026-12-26"
+
+
+@pytest.fixture
+def ships(source):
+    """Has a definition ship, and gives where its file is."""
+    def ships(made):
+        file = source / "hudson" / "core" / "collections" / f"{made.id}.json"
+        file.write_text(json.dumps(made.data))
+        return file
+    return ships
+
+
+@pytest.fixture
+def its_service(tmp_path, source):
+    """The service, from the copy of the source."""
+    service = Service(tmp_path / "hudson", str(source))
+    yield service
+    service.end(signal.SIGKILL)
+
+
+@pytest.mark.parametrize("seed", seeds(2))
+@pytest.mark.parametrize("how", [signal.SIGTERM, signal.SIGKILL])
+def test_two_more_collections_are_two_more_files(its_service, ships, how,
+                                                 seed):
+    """Each listed, saved to, read by page, by day, by status and by words,
+    changed and removed, and as it was after a restart."""
+    chance = random.Random(seed)
+    both = made_up(chance), made_up(chance)
+    for made in both:
+        ships(made)
+    agent = its_service.start().agent
+    listed = {each["id"]: each
+              for each in agent.call(READ_ALL)["collections"]}
+    before = {}
+    for made in both:
+        of, there = {"collection": made.id}, listed[made.id]
+        assert there["holds"] == made.data["kept"]["holds"]
+        assert f"- {made.id}: {there['holds']}" in \
+            agent.operations()[SAVE].description
+        word = a_word()
+        fields = {made.name: f"{word} {drawn_line(seed, 40)}",
+                  made.prose: f"{MARK} {drawn(seed + 1, 3_000)}",
+                  made.start: f"{THE_DAY}T09:30+08:00"}
+        assert agent.call(SAVE, {**of, "fields": fields})["number"] == 1
+        agent.call(SAVE, {**of, "fields": {made.name: "another"},
+                          "status": made.statuses[1]})
+        for asked in ({"day": THE_DAY}, {"words": f"{word.upper()} {MARK}"},
+                      {"status": made.statuses[0]}):
+            [item] = agent.call(READ_ALL, {**of, **asked})["items"]
+            assert item["number"] == 1 and item["prose"] == [made.prose]
+            assert MARK not in json.dumps(item)
+        assert agent.call(READ_ALL, {**of, "number": 1})["item"][
+            "fields"] == fields
+        changed = agent.call(SAVE, {
+            **of, "number": 1, "status": made.statuses[1],
+            "fields": {made.start: None},
+            "edits": [{"field": made.prose, "old": MARK, "new": word}]})
+        assert changed["was"]["fields"][made.prose] == fields[made.prose]
+        assert agent.call(READ_ALL, {**of, "day": THE_DAY}) == {"items": []}
+        agent.call(REMOVE, {**of, "number": 2})
+        [each] = agent.call(READ_ALL, of)["items"]
+        assert each == changed["item"]
+        before[made.id] = agent.call(READ_ALL, {**of, "number": 1})
+
+    assert its_service.end(how) == (0 if how is signal.SIGTERM else -how)
+    agent = its_service.start().agent
+    for made in both:
+        of = {"collection": made.id}
+        assert agent.call(READ_ALL, {**of, "number": 1}) == before[made.id]
+        assert agent.call(SAVE, {**of, "fields": {made.name: "x"}})[
+            "number"] == 3
+
+
+@pytest.mark.parametrize("wrong, told", [
+    (lambda data: data["kept"].update(name="nowhere"), "kept.name is not"),
+    (lambda data: data.update(id="scratch-pad"), "its own name is not"),
+    (None, "another tool's part")])
+def test_a_definition_that_is_wrong_starts_nothing_and_is_named(
+        its_service, ships, wrong, told):
+    made = made_up()
+    if wrong is None:
+        made.data["id"] = "scratch-pad"
+    file = ships(made)
+    if wrong is not None:
+        wrong(made.data)
+        file.write_text(json.dumps(made.data))
+    done = its_service.run("serve")
+    [line] = done.stderr.splitlines()
+    why = json.loads(line)["facts"]["why"]
+    assert done.returncode == 1 and file.name in why and told in why
+    assert not its_service.store.exists()
+
+
+def test_nothing_of_an_item_or_an_argument_is_told(service):
+    """In standard error, whether it was saved or refused."""
+    agent = service.start().agent
+    of = {"collection": "planner"}
+    agent.call(SAVE, {**of, "fields": {
+        "title": f"see {MARK}", "note": f"{MARK}\n{MARK}"}}, call="toolu_1")
+    agent.call(SAVE, {**of, "number": 1, "edits": [
+        {"field": "note", "old": f"{MARK}\n", "new": f"not {MARK}"}]})
+    assert MARK in str(agent.call(READ_ALL, {**of, "words": MARK}))
+    for operation, asked in [
+            (READ_ALL, {"collection": MARK}), (READ_ALL, {"words": MARK}),
+            (READ_ALL, {**of, "cursor": MARK}),
+            (READ_ALL, {**of, "status": MARK}),
+            (READ_ALL, {**of, "day": MARK}),
+            (SAVE, {**of, "fields": {MARK: MARK}}),
+            (SAVE, {**of, "fields": {"title": f"{MARK}\n"}}),
+            (SAVE, {**of, "fields": {"title": "x", "when": MARK}}),
+            (SAVE, {**of, "number": 1, "edits": [
+                {"field": "note", "old": f"no {MARK}", "new": MARK}]}),
+            (REMOVE, {**of, "number": 9, MARK: MARK})]:
+        result = agent.result(operation, asked)
+        assert result.is_error and MARK not in str(result.content)
+    agent.call(REMOVE, {**of, "number": 1})
+    assert service.end() == 0
+    assert MARK.encode() not in b"".join(service.written)
+    # A removed item is in the file no more, whoever has its key.
+    assert MARK.encode() not in as_it_lies(service.store, service.store_key)
+
+
+def test_an_item_and_the_page_stand_beside_each_other(service):
+    agent = service.start().agent
+    agent.call(EDIT, {"add": "the page"})
+    agent.call(SAVE, {"collection": "planner", "fields": {"title": "x"}})
+    agent.call(REMOVE, {"collection": "planner", "number": 1})
+    assert agent.call(READ)["text"] == "the page"
+
+
+def test_a_save_that_is_sent_at_once_or_whose_caller_goes_is_made_once(
+        service):
+    agent = service.start().agent
+    asked = {"collection": "planner", "fields": {"title": "x"}}
+
+    async def together(client):
+        return await asyncio.gather(*(client.call_tool(
+            SAVE, asked, meta={CALL: "toolu_1"}) for _ in range(6)))
+    answers = [each.structured_content for each in agent.ask(together)]
+    assert sorted("already" in each for each in answers) == \
+        [False] + [True] * 5
+    sent_and_left(service.port, message("tools/call", {
+        "name": SAVE, "arguments": asked, "_meta": {CALL: "toolu_2"}}),
+        service.key)
+    # Whether that one came before this or not, the two are one.
+    assert agent.call(SAVE, asked, call="toolu_2")["number"] == 2
+    items = agent.call(READ_ALL, {"collection": "planner"})["items"]
+    assert [each["number"] for each in items] == [2, 1]

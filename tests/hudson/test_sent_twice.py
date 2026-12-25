@@ -1,18 +1,16 @@
-"""A write that is sent twice, by its caller's own ID of the call: it is done
-once, and the second is told so, with what the first came to and none of the
-page's words."""
+"""A write that is sent twice, as each tool's operations have it by Once, and
+as the service has it from its caller. What Once does by itself is in
+test_once.py."""
 
 import asyncio
-import time
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from threading import Barrier
 
 import pytest
 
-from hudson.core.scratch_pad import ScratchPad
+from hudson.core.collection import Collection
+from hudson.core.definitions import definition_of
+from hudson.core.once import Once
 from hudson.core.tool import Refused
-from hudson.outbound.sqlite import SqliteStore, copied
+from hudson.outbound.sqlite import copied
 from support import (
     CALL,
     EDIT,
@@ -21,21 +19,13 @@ from support import (
     Agent,
     as_it_lies,
     connected,
+    made_up,
 )
 
 FIRST = {"revision": 1, "room": 19_996}
 AGAIN = {**FIRST, "already": (
     "This change was made when the same call came before, and was not made "
-    "again. The revision and the room are as it left them. Read the page for "
-    "what it says now.")}
-
-
-def test_it_is_done_once_in_turn(pad):
-    assert pad.call(EDIT, {"add": "milk"}, "toolu_1") == FIRST
-    pad.call(EDIT, {"add": "eggs"}, "toolu_2")
-    for _ in range(2):
-        assert pad.call(EDIT, {"add": "milk"}, "toolu_1") == AGAIN
-    assert pad.call(READ, {}, None)["text"] == "milk\neggs"
+    "again. The numbers are as it left them. Read it for what it says now.")}
 
 
 @pytest.mark.parametrize("given", [
@@ -67,28 +57,62 @@ def test_what_a_write_took_from_the_page_is_kept_nowhere(
         assert b"socrates" in lies and b"xanthippe" not in lies
 
 
-@pytest.mark.parametrize("other", [
-    {"add": "eggs"}, {"edits": [{"old": "milk", "new": "eggs"}]},
-    {"whole": {"text": "eggs", "revision": 1}}])
-def test_an_id_that_comes_again_with_other_arguments_is_refused(pad, clock,
-                                                                other):
-    """So that a client which gives one twice is not told that what it asks
-    now was done."""
-    pad.call(EDIT, {"add": "milk"}, "toolu_1")
-    page = pad.call(READ, {}, None)
-    with pytest.raises(Refused) as told:
-        pad.call(EDIT, other, "toolu_1")
-    assert str(told.value) == (
-        "This call has the ID of an earlier one, which was carried out with "
-        "other arguments, so this one was not. Nothing was changed by it. "
-        "Send it as a new call, with an ID of its own.")
-    assert pad.call(READ, {}, None) == page
-    # The first is still known, and the other is done as what it says.
-    assert pad.call(EDIT, {"add": "milk"}, "toolu_1") == AGAIN
-    assert pad.call(EDIT, other, "toolu_2")["revision"] == 2
-    # An ID counts for its ten minutes, and then it is anybody's.
-    clock.pass_(minutes=10)
-    assert pad.call(EDIT, {"add": "bread"}, "toolu_1")["revision"] == 3
+@pytest.fixture
+def one(store):
+    """A made-up collection of one item, whose prose is on many pages of the
+    file, and what it is made up of."""
+    made = made_up()
+    one = Collection(definition_of(made.data), Once(store.part(made.id)))
+    one.save({"fields": {made.name: "alcibiades",
+                         made.prose: "xanthippe " * 700}}, None)
+    return one, made
+
+
+def writes(made):
+    """Each write that a collection has, on an item that is there."""
+    return {
+        "a new item": lambda one, call: one.save(
+            {"fields": {made.name: "socrates"}}, call),
+        "a change": lambda one, call: one.save(
+            {"number": 1, "fields": {made.name: "socrates",
+                                     made.prose: None}}, call),
+        "an edit": lambda one, call: one.save(
+            {"number": 1, "edits": [{"field": made.prose, "new": "socrates",
+                                     "old": "xanthippe " * 700}]}, call),
+        "a removal": lambda one, call: one.remove(1, call)}
+
+
+@pytest.mark.parametrize("write", writes(made_up()))
+def test_each_write_of_a_collection_is_done_once(one, write):
+    one, made = one
+    do = writes(made)[write]
+    first = do(one, "toolu_1")
+    items = one.page({})
+    assert do(one, "toolu_1") == {
+        "number": first["number"], "revision": first["revision"],
+        "already": AGAIN["already"]}
+    assert one.page({}) == items
+    # An ID that comes again as any other write is refused.
+    for name, other in writes(made).items():
+        if name != write:
+            with pytest.raises(Refused, match="ID of an earlier one"):
+                other(one, "toolu_1")
+    assert one.page({}) == items
+
+
+@pytest.mark.parametrize("write", ["a change", "an edit", "a removal"])
+@pytest.mark.parametrize("call", ["toolu_1", None])
+def test_what_a_write_took_from_an_item_is_kept_nowhere(
+        one, path, tmp_path, write, call):
+    """Nor is it in a copy. The first answer alone gives it."""
+    one, made = one
+    assert b"xanthippe" in as_it_lies(path, STORE_KEY)
+    assert "xanthippe" in str(writes(made)[write](one, call))
+    copied(path, STORE_KEY, tmp_path / "a copy.db")
+    for each in (path, tmp_path / "a copy.db"):
+        lies = as_it_lies(each, STORE_KEY)
+        assert b"xanthippe" not in lies
+        assert (b"alcibiades" in lies) == (write == "an edit")
 
 
 def test_through_the_service_an_id_with_other_arguments_is_refused(serve, pad,
@@ -99,92 +123,6 @@ def test_through_the_service_an_id_with_other_arguments_is_refused(serve, pad,
     assert result.is_error and result.structured_content is None
     assert "Send it as a new call" in result.content[0].text
     assert [facts["ended"] for _, facts in log.lines] == ["done", "refused"]
-
-
-def test_one_with_no_id_is_done_each_time(pad):
-    for _ in range(2):
-        pad.call(EDIT, {"add": "milk"}, None)
-    assert pad.call(READ, {}, None)["text"] == "milk\nmilk"
-
-
-def test_one_that_was_refused_was_not_carried_out(pad):
-    given = {"edits": [{"old": "milk", "new": "rye"}]}
-    with pytest.raises(Refused):
-        pad.call(EDIT, given, "toolu_1")
-    pad.call(EDIT, {"add": "milk"}, None)
-    assert pad.call(EDIT, given, "toolu_1")["revision"] == 2
-
-
-class Unhurried:
-    """A part of the store whose caller, once it has ended a transaction,
-    lets the others go first."""
-
-    def __init__(self, part):
-        self._part = part
-        self.reading = part.reading
-
-    @contextmanager
-    def writing(self):
-        with self._part.writing() as writing:
-            yield writing
-        time.sleep(0.05)
-
-
-def test_it_is_done_once_at_once(store):
-    """Eight threads send it together, each through the one store."""
-    pad = ScratchPad(Unhurried(store.part("scratch-pad")))
-    together = Barrier(8)
-
-    def write(_):
-        together.wait()
-        return pad.call(EDIT, {"add": "milk"}, "toolu_1")
-
-    with ThreadPoolExecutor(8) as threads:
-        answers = list(threads.map(write, range(8)))
-    assert sorted(answers, key=len) == [FIRST] + [AGAIN] * 7
-    assert pad.call(READ, {}, None)["text"] == "milk"
-
-
-def test_it_is_done_once_within_ten_minutes_and_again_after(pad, clock):
-    pad.call(EDIT, {"add": "milk"}, "toolu_1")
-    clock.pass_(minutes=9, seconds=59)
-    assert pad.call(EDIT, {"add": "milk"}, "toolu_1")["revision"] == 1
-    clock.pass_(seconds=1)
-    assert pad.call(EDIT, {"add": "milk"}, "toolu_1")["revision"] == 2
-    # The ten minutes are now counted from this one.
-    clock.pass_(minutes=9)
-    assert pad.call(EDIT, {"add": "milk"}, "toolu_1")["revision"] == 2
-
-
-def test_what_is_kept_of_it_is_gone_with_its_ten_minutes(pad, clock, path):
-    """What was asked cannot be guessed at from the file any longer than the
-    call is known."""
-    pad.call(EDIT, {"add": "the door's code is 314159"}, "toolu_1")
-    clock.pass_(minutes=9, seconds=59)
-    pad.call(EDIT, {"whole": {"text": "", "revision": 1}}, None)
-    assert b"toolu_1" in as_it_lies(path, STORE_KEY)
-    clock.pass_(seconds=1)
-    pad.call(EDIT, {"add": "milk"}, None)
-    assert b"toolu_1" not in as_it_lies(path, STORE_KEY)
-
-
-def test_it_is_done_once_over_a_store_that_was_opened_again(pad, store, path,
-                                                            clock):
-    pad.call(EDIT, {"add": "milk"}, "toolu_1")
-    store.close()
-    again = SqliteStore(path, lambda: STORE_KEY, clock)
-    pad = ScratchPad(again.part("scratch-pad"))
-    assert pad.call(EDIT, {"add": "milk"}, "toolu_1") == AGAIN
-    clock.pass_(minutes=10)
-    assert pad.call(EDIT, {"add": "milk"}, "toolu_1")["revision"] == 2
-    again.close()
-
-
-def test_what_a_write_of_another_tool_was_answered_is_its_own(store):
-    one, other = (ScratchPad(store.part(tool)) for tool in ("one", "other"))
-    one.call(EDIT, {"add": "milk"}, "toolu_1")
-    other.call(EDIT, {"add": "eggs"}, "toolu_1")
-    assert other.call(READ, {}, None)["text"] == "eggs"
 
 
 def test_through_the_service_at_once_and_after_a_restart(service):

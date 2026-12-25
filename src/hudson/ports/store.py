@@ -1,17 +1,21 @@
 """The store's port: numbered records, which every tool has a part of its own
 of, so that a new tool changes no schema. The store knows no tool's shape,
-and what a record holds is JSON.
+and what a record holds is JSON. A number is given once within a part, and
+never again.
 
 A part is read and written in a with block, which is one transaction: what is
 read in it is of one moment, and what is written in it is kept whole as the
 block ends, or taken back when the block raises. The store has one writer at
 a time, and the others wait their turn."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
+
+# The highest number that a record may have.
+HIGHEST = 2 ** 63 - 1
 
 OPENING = "opening"
 KEY_MISSING = "key_missing"
@@ -84,6 +88,10 @@ class Reading(Protocol):
 
     def record(self, number: int) -> Record | None: ...
 
+    def records(self) -> Iterator[Record]:
+        """Every record of the part, by their numbers, for as long as its
+        block lasts."""
+
 
 class Writing(Reading, Protocol):
     """A part of the store while it is written, by nobody else."""
@@ -91,6 +99,13 @@ class Writing(Reading, Protocol):
     def put(self, number: int, held: Mapping[str, Any]) -> Record:
         """Keep a record under a number, in place of the one there: its
         revision is one more than that one's, or 1."""
+
+    def add(self, held: Mapping[str, Any]) -> Record:
+        """Keep a new record, under the number after the last that the part
+        ever gave, whatever has been removed since."""
+
+    def remove(self, number: int) -> None:
+        """Take a record away, where there is one, with all that it held."""
 
     def answered(self, call: str, operation: str, asked: Mapping[str, Any]
                  ) -> Answer | None:

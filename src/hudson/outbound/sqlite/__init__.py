@@ -17,8 +17,13 @@ key or a file that was put right. To open it waits for no other process: a
 file that one holds is told as held to each call that comes, and not only to
 the first, with the others waiting for that one.
 
-copied, cleared, proved and put_in_place are what a backup and a restore are
-made of."""
+As the file is opened it is written too, by a write that is taken back before
+it comes to the file, so that a store which can only be read, as on a full
+disk, is known for that before a write is lost to it. It is read all the same,
+and opened anew at each use until it can be written.
+
+copied, cleared, proved, last_numbers, raised and put_in_place are what a
+backup and a restore are made of."""
 
 import errno
 import hashlib
@@ -27,7 +32,7 @@ import os
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing, contextmanager, suppress
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -66,6 +71,8 @@ class SqliteStore:
         self._clock = clock
         self._guard = threading.Lock()
         self._connection: Connection | None = None
+        # Why the open file cannot be written, where it can only be read.
+        self._unwritable: str | None = None
         # When the opening under way began, by the monotonic clock.
         self._opening: float | None = None
         self._unusable: str | None = OPENING
@@ -79,9 +86,10 @@ class SqliteStore:
 
     def unusable(self) -> str | None:
         """What the last use of the store came to: why it could not be used,
-        by one of the port's reasons, or None where it could, whatever became
-        of what it was used for. It is OPENING until the first. Given at
-        once, though the store is being opened or used."""
+        by one of the port's reasons, or why it can be read alone and not
+        written, or None where it can be both, whatever became of what it was
+        used for. It is OPENING until the first. Given at once, though the
+        store is being opened or used."""
         return self._unusable
 
     def close(self) -> None:
@@ -100,9 +108,12 @@ class SqliteStore:
             try:
                 with translated(self._path):
                     connection = self._opened()
+                    before = connection.total_changes
                     connection.execute(begin)
                     yield connection
                     connection.execute("COMMIT")
+                    if connection.total_changes > before:
+                        self._unwritable = None
             except BaseException:
                 self._let_go()
                 raise
@@ -124,12 +135,14 @@ class SqliteStore:
             came_to = error.reason
             raise
         finally:
-            self._unusable = came_to
+            self._unusable = came_to or self._unwritable
             self._guard.release()
 
     def _opened(self) -> Connection:
         if self._closed:
             raise StoreUnavailable(FAILED)
+        if self._unwritable is not None:
+            self._let_go()
         if self._connection is None:
             self._opening = time.monotonic()
             try:
@@ -145,15 +158,24 @@ class SqliteStore:
         connection = connect(self._path, key, waiting=False)
         try:
             schema.look(connection)
-            # A file that cannot be written now can still be read, and is
-            # cleared at the next write or opening that finds it so.
-            with suppress(StoreUnavailable), translated(self._path):
-                _clear(connection, self._clock())
+            self._unwritable = self._not_written(connection)
             wait(connection)
         except BaseException:
             connection.close()
             raise
         return connection
+
+    def _not_written(self, connection: Connection) -> str | None:
+        """Why a file that is being opened cannot be written, or None. What
+        is to be cleared there is, or at the next opening that finds it can
+        be."""
+        try:
+            with translated(self._path):
+                _clear(connection, self._clock())
+                schema.write_nothing(connection)
+        except StoreUnavailable as error:
+            return error.reason
+        return None
 
     def _let_go(self) -> None:
         if self._connection is not None:
@@ -196,7 +218,25 @@ class _Records:
                          "FROM records WHERE tool = ? AND number = ?",
                          self._tool, number)
 
+    def records(self) -> Iterator[Record]:
+        for row in self._connection.execute(
+                "SELECT number, revision, held, made, changed FROM records "
+                "WHERE tool = ? ORDER BY number", (self._tool,)):
+            yield _record(row)
+
+    def add(self, held: Mapping[str, Any]) -> Record:
+        last = self._connection.execute(
+            "SELECT last FROM numbers WHERE tool = ?", (self._tool,)
+        ).fetchone()
+        return self.put(last[0] + 1 if last else 1, held)
+
+    def remove(self, number: int) -> None:
+        self._connection.execute(
+            "DELETE FROM records WHERE tool = ? AND number = ?",
+            (self._tool, number))
+
     def put(self, number: int, held: Mapping[str, Any]) -> Record:
+        _raise(self._connection, {self._tool: number})
         now = _told(self._clock())
         return self._one(
             "INSERT INTO records (tool, number, revision, held, made, "
@@ -231,13 +271,7 @@ class _Records:
 
     def _one(self, statement: str, *given: Any) -> Record | None:
         found = self._connection.execute(statement, given).fetchall()
-        if not found:
-            return None
-        [(number, revision, held, made, changed)] = found
-        with _as_written():
-            return Record(number, revision, json.loads(held),
-                          datetime.fromisoformat(made),
-                          datetime.fromisoformat(changed))
+        return _record(found[0]) if found else None
 
 
 def copied(path: Path, key: str, to: Path) -> None:
@@ -289,6 +323,25 @@ def proved(path: Path, key: str) -> None:
                 connection.execute("PRAGMA integrity_check(1)"
                                    ).fetchall() != [("ok",)]:
             raise StoreUnavailable(KEY_OR_FILE)
+
+
+def last_numbers(path: Path, key: str) -> Mapping[str, int]:
+    """The last number that each tool gave in the store at path, by the
+    tool. Raises StoreUnavailable."""
+    with translated(path), closing(connect(path, key)) as connection:
+        schema.look(connection)
+        return dict(connection.execute(
+            "SELECT tool, last FROM numbers").fetchall())
+
+
+def raised(path: Path, key: str, numbers: Mapping[str, int]) -> None:
+    """Have each tool of the store at path go on from no lower a number than
+    the one it has here. Raises StoreUnavailable, with none of them raised."""
+    with translated(path), closing(connect(path, key)) as connection:
+        schema.look(connection)
+        connection.execute("BEGIN IMMEDIATE")
+        _raise(connection, numbers)
+        connection.execute("COMMIT")
 
 
 def begin(path: Path) -> None:
@@ -379,6 +432,24 @@ def _flush_folder(folder: Path) -> None:
 def _clear(connection: Connection, now: datetime) -> None:
     """Clear the answers, of every tool, that count no longer."""
     connection.execute("DELETE FROM answers WHERE until <= ?", (_told(now),))
+
+
+def _raise(connection: Connection, numbers: Mapping[str, int]) -> None:
+    """Take each tool's number for one that it gave, so that the next is
+    higher."""
+    connection.executemany(
+        "INSERT INTO numbers (tool, last) VALUES (?, ?) "
+        "ON CONFLICT (tool) DO UPDATE SET last = excluded.last "
+        "WHERE excluded.last > last",
+        list(numbers.items()))
+
+
+def _record(row: tuple[Any, ...]) -> Record:
+    number, revision, held, made, changed = row
+    with _as_written():
+        return Record(number, revision, json.loads(held),
+                      datetime.fromisoformat(made),
+                      datetime.fromisoformat(changed))
 
 
 def _hash(operation: str, asked: Mapping[str, Any]) -> bytes:

@@ -31,7 +31,8 @@ store that takes long to open, or does not, still leaves an endpoint that
 says so. A file that another process holds is tried again until it opens, and
 any other that did not open is tried at the next call. serve ends at once
 when another service holds the folder, when the folder is open to others,
-when the agent's key is refused, or when the port cannot be had.
+when the agent's key or a definition of a collection is refused, or when the
+port cannot be had.
 
 check is told what the last use of the store came to, at once. Where that is a
 reason why it cannot be used, the service opens the store again beside the
@@ -39,10 +40,12 @@ answer, so that the next check knows of what was put right meanwhile.
 
 backup copies the store as it is at one moment, while the service runs or
 not. The copy has its name, or goes out, only once it is whole. restore needs
-the service stopped, and proves a copy before anything is moved for it. What
-is left of one that was killed is cleared by the next that works in the same
-folder: for a restore, and for a backup that goes out, that is the service's
-own, where serve clears it too."""
+the service stopped, and proves a copy before anything is moved for it. The
+last number that each tool gave goes from the store that was there into the
+copy, so that none is given again, and where no store that can be read was
+there the command says so. What is left of one that was killed is cleared by
+the next that works in the same folder: for a restore, and for a backup that
+goes out, that is the service's own, where serve clears it too."""
 
 import argparse
 import contextlib
@@ -52,14 +55,19 @@ import shutil
 import signal
 import sys
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from hudson import keys
+from hudson.core.collecting import Collections
+from hudson.core.collection import Collection
+from hudson.core.definitions import DefinitionRefused, shipped
+from hudson.core.once import Once
 from hudson.core.scratch_pad import ScratchPad
+from hudson.core.tool import Tool
 from hudson.folder import Folder, FolderRefused
 from hudson.inbound.check import NoAnswer, found
 from hudson.inbound.http import Endpoint
@@ -73,8 +81,10 @@ from hudson.outbound.sqlite import (
     cleared,
     copied,
     give_up,
+    last_numbers,
     proved,
     put_in_place,
+    raised,
 )
 from hudson.passing import clear, passing, settle
 from hudson.ports.store import FAILED as NONE_OF_THE_OTHERS
@@ -106,6 +116,9 @@ DEADLINE = 10.0
 
 # Seconds between two tries at opening a store that another process holds.
 _AGAIN = 1.0
+
+# The scratch pad's part of the store. A collection's is its own ID.
+_PAD = "scratch-pad"
 
 _STOPS = {signal.SIGTERM, signal.SIGINT}
 
@@ -176,12 +189,12 @@ def serve(settings: _Settings) -> None:
         with _failing():
             clear(folder.path)
             agent_key = keys.made_key(folder.agent_key)
+            store = SqliteStore(folder.store, _StoreKey(folder), _now)
+            tools = _tools(store)
         log = Log()
         log.take_the_libraries()
-        store = SqliteStore(folder.store, _StoreKey(folder), _now)
         opening = _Opening(store, log)
-        server = agent_server([ScratchPad(store.part("scratch-pad"))],
-                              release(), log, opening.unusable)
+        server = agent_server(tools, release(), log, opening.unusable)
         endpoint = Endpoint({agent_key: server}, settings.address,
                             settings.port, DEADLINE, settings.hosts)
         try:
@@ -200,6 +213,14 @@ def serve(settings: _Settings) -> None:
         log.add("stopped")
     finally:
         os.close(lock)
+
+
+def _tools(store: SqliteStore) -> list[Tool]:
+    """The tools there are, each over a part of the store that no other
+    has."""
+    return [ScratchPad(Once(store.part(_PAD))), Collections(
+        Collection(definition, Once(store.part(definition.id)))
+        for definition in shipped(taken=[_PAD]))]
 
 
 def check(settings: _Settings) -> None:
@@ -256,27 +277,36 @@ def restore(folder: Folder, copy: str) -> None:
                     taken.flush()
                     os.fsync(taken.fileno())
                 proved(new, key)
-                _clear_what_goes_aside(folder.store, key)
+                numbers = _of_what_goes_aside(last_numbers, folder.store, key)
+                raised(new, key, numbers or {})
+                _of_what_goes_aside(cleared, folder.store, key)
                 aside = folder.store.with_name(
                     f"{CODE}.replaced-{_stamp()}.db")
                 if put_in_place(new, folder.store, aside):
                     _say(f"{aside}: what the store was until now.")
         finally:
             os.close(lock)
+    if numbers is None:
+        _say("No store that could be read was here, so the numbers that were "
+             "given since the copy was made may be given again.")
     _say("The copy is in the store's place. Start the service again.")
 
 
-def _clear_what_goes_aside(store: Path, key: str) -> None:
-    """Clear what is kept of the writes of a store that is about to be set
-    aside, which nothing would clear there. One that cannot be used for what
-    it is itself, as where it is damaged, goes as it lies. Raises
-    StoreUnavailable where it is only another process or a full disk that
-    stands in the way, which the user can end first."""
+def _of_what_goes_aside(do: Callable[[Path, str], Any], store: Path,
+                        key: str) -> Any:
+    """Do a thing to a store that is about to be set aside, and give what it
+    gives: its last numbers are asked for, so that none is given again, and
+    what is kept of its writes is cleared, which nothing would clear there.
+    One that cannot be used for what it is itself, as where it is damaged,
+    goes as it lies, and gives None. Raises StoreUnavailable where it is only
+    another process or a full disk that stands in the way, which the user can
+    end first."""
     try:
-        cleared(store, key)
+        return do(store, key)
     except StoreUnavailable as error:
         if error.reason in (IN_USE, DISK_FULL):
             raise
+        return None
 
 
 def _settings(environ: Mapping[str, str]) -> _Settings:
@@ -423,11 +453,11 @@ class _Opening:
 
 @contextlib.contextmanager
 def _failing() -> Iterator[None]:
-    """End the command by what the folder, a key, the store or the system
-    refuses."""
+    """End the command by what the folder, a key, a definition, the store or
+    the system refuses."""
     try:
         yield
-    except (FolderRefused, keys.KeyRefused) as refused:
+    except (FolderRefused, keys.KeyRefused, DefinitionRefused) as refused:
         raise _Ended(str(refused)) from refused
     except StoreUnavailable as error:
         raise _Ended(f"Nothing was done, since a file of {PRODUCT}'s store "

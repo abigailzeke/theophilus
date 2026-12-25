@@ -1,0 +1,21 @@
+{
+  "id": "planner",
+  "title": "Planner",
+  "one": "plan",
+  "kept": {
+    "holds": "What the user plans to do or has coming up, each on its day or on none yet.",
+    "name": "title",
+    "fields": {
+      "title": {"type": "line", "needed": true},
+      "when": {"type": "time"},
+      "until": {"type": "time"},
+      "note": {"type": "prose"}
+    },
+    "statuses": [
+      {"id": "planned", "title": "Planned"},
+      {"id": "done", "title": "Done"},
+      {"id": "dropped", "title": "Dropped"}
+    ],
+    "day": {"from": "when", "to": "until", "open": ["planned"]}
+  }
+}

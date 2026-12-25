@@ -2,10 +2,12 @@
 agent: the SDK's low-level server, over any tools there are.
 
 An operation's arguments are held to its schema before the tool has them, and
-its answer to the other. An answer is given as structured content, with the
-same JSON as one block of text. What the model can put right, an argument or
-what a tool refuses, is a result that says it is an error, in one sentence.
-Whatever else ends a call is the protocol's own error.
+its answer to the other. A whole number is one only where it is written so:
+10.0, which JSON Schema takes for one, fits neither. An answer is given as
+structured content, with the same JSON as one block of text. What the model
+can put right, an argument or what a tool refuses, is a result that says it is
+an error, in one sentence. Whatever else ends a call is the protocol's own
+error.
 
 Each call runs in a thread of its own, and one that has begun is carried out
 whether its caller waits for it or not."""
@@ -17,6 +19,8 @@ from typing import Any, NamedTuple, Protocol
 from anyio import to_thread
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
+from jsonschema.protocols import Validator
+from jsonschema.validators import extend
 from mcp.server.lowlevel import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import (
@@ -49,6 +53,12 @@ INSTRUCTIONS = (
     f"where an operation refused.")
 
 
+_Schema = extend(
+    Draft202012Validator,
+    type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
+        "integer", lambda checker, given: type(given) is int))
+
+
 class Log(Protocol):
     def add(self, kind: str, **facts: Any) -> None: ...
 
@@ -58,8 +68,8 @@ class _Served(NamedTuple):
 
     operation: Operation
     call: Callable[..., Mapping[str, Any]]
-    takes: Draft202012Validator
-    gives: Draft202012Validator
+    takes: Validator
+    gives: Validator
 
 
 def agent_server(tools: Iterable[Tool], release: str, log: Log,
@@ -68,8 +78,8 @@ def agent_server(tools: Iterable[Tool], release: str, log: Log,
     its operation's name and how it ended. unusable gives, at once, the one
     word of why the store cannot be used, or None where it can."""
     served = {operation.name: _Served(
-        operation, tool.call, Draft202012Validator(operation.takes),
-        Draft202012Validator(operation.gives))
+        operation, tool.call, _Schema(operation.takes),
+        _Schema(operation.gives))
         for tool in tools for operation in tool.operations()}
 
     async def listed(ctx: Any, params: Any) -> ListToolsResult:
@@ -133,7 +143,7 @@ def _carried_out(served: _Served, given: Mapping[str, Any], call: str | None,
         structured_content=answer)
 
 
-def _fit(schema: Draft202012Validator, given: Mapping[str, Any]) -> None:
+def _fit(schema: Validator, given: Mapping[str, Any]) -> None:
     """See that arguments fit their schema. Raises Refused, which says where
     they do not and by which rule, and nothing of what was given."""
     wrong = best_match(schema.iter_errors(given))

@@ -1,0 +1,28 @@
+"""What a text may hold, by one rule for whatever the suite keeps: so many
+characters, and no control character but the line feed and the tab. Nothing
+else is asked of it, and it is kept as it is written."""
+
+import unicodedata
+
+from hudson.core.tool import NOTHING_CHANGED, Refused
+
+
+def seen(text: str, most: int, where: str) -> None:
+    """See that a text can be kept. most is how many characters it may have,
+    and where says in a sentence what it would be the text of, as "the page".
+    Raises Refused, with nothing of the text."""
+    if len(text) > most:
+        raise Refused(f"{where[0].upper()}{where[1:]} would have "
+                      f"{len(text):,} characters, which is "
+                      f"{len(text) - most:,} more than it holds. "
+                      f"{NOTHING_CHANGED} Write less, or ask the user what "
+                      f"may go from {where}.")
+    for place, character in enumerate(text):
+        # Half of a surrogate pair is no character, and no file can hold it.
+        if character not in "\n\t" and \
+                unicodedata.category(character) in ("Cc", "Cs"):
+            line = text.count("\n", 0, place) + 1
+            raise Refused(f"Line {line} of {where} would hold "
+                          f"U+{ord(character):04X}, and {where} keeps no "
+                          f"control character but the line feed and the tab. "
+                          f"{NOTHING_CHANGED} Write it without that.")

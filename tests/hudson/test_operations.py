@@ -87,6 +87,8 @@ def test_arguments_are_held_to_the_schema(serve, log, era):
             ({tool.takes: 1, "word": "of-the-users"}, "What was given"),
             ({tool.takes: "of-the-users"}, tool.takes),
             ({tool.takes: 1.5}, tool.takes),
+            # A whole number, and not written as one.
+            ({tool.takes: 1.0}, tool.takes),
             ({tool.takes: tool.most + 1}, tool.takes)]:
         result = agent.result(tool.name, given)
         [block] = result.content

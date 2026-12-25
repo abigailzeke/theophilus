@@ -4,7 +4,7 @@ changing it does at its limit and one past it."""
 import pytest
 
 from hudson.core.passages import edited
-from hudson.core.tool import Refused
+from hudson.core.tool import NOTHING_CHANGED, Refused
 from support import EDIT, READ, drawn, seeds
 
 
@@ -160,7 +160,7 @@ def test_an_edit_that_cannot_be_made_is_named_and_refuses_them_all(
     write(pad, text)
     told = refused(edits=[{"old": old, "new": new} for old, new in edits])
     assert f"edits[{place}].old" in told and why in told
-    assert "None of the edits was made" in told
+    assert NOTHING_CHANGED in told
 
 
 def test_a_passage_that_is_there_once_only_after_an_earlier_edit(pad):
