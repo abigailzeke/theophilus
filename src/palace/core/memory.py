@@ -75,6 +75,7 @@ from palace.core.moments import (
 )
 from palace.core.parties import named
 from palace.core.people import meant
+from palace.core.requests import no_request, request_number, request_row
 from palace.core.storage import read, stored, waiting
 from palace.core.texts import kept_text, seen_text, with_line_feeds
 from palace.core.times import Days, given_days, given_time, shown_time
@@ -386,11 +387,15 @@ class Memory:
             asked, {MESSAGE: (newest, given)})
             if given < len(episode.messages) else None}}
 
-    def read_instructions(self, version: int | None = None, *,
-                          gone: Gone = waiting) -> dict[str, Any]:
-        """The instructions as they are, or as that version has them, and
-        the requests that wait to be kept in them, of which there are none
-        yet."""
+    def read_instructions(self, version: int | None = None,
+                          cursor: str | None = None, *, gone: Gone = waiting
+                          ) -> dict[str, Any]:
+        """The instructions as they are, or as that version has them, and a
+        page of the requests that wait to be kept in them, the last in the
+        order of the log first. What one event holds is one request."""
+        asked = ["read_instructions", version]
+        before = None if cursor is None else \
+            places_of(asked, (EPISODE,), cursor)[EPISODE]
         with read(_KEPT_LATE), self._database.reading(limits.READING,
                                                        gone) as unit:
             held = unit.instructions() or _NO_INSTRUCTIONS
@@ -400,50 +405,83 @@ class Memory:
                               f"instructions as they are now.")
             if version is not None and version < held.version:
                 held = unit.instructions(version) or _NO_INSTRUCTIONS
-        return {"instructions": {"version": held.version, "text": held.text},
-                "pending": {"rows": [], "next": None}}
+            newest, after = before or (unit.newest_episode(), None)
+            requests = unit.requests(newest=newest, after=after,
+                                     most=limits.PAGE + 1)
+            given = [request_row(unit, each)
+                     for each in requests[:limits.PAGE]]
+        result = {"instructions": {"version": held.version,
+                                   "text": held.text}, "pending": _EMPTY}
+        rows = _fitting(given, (EPISODE,), result)
+        return {**result, "pending": {"rows": rows, "next": cursor_of(asked, {
+            EPISODE: (newest, requests[len(rows) - 1].number)})
+            if len(rows) < len(requests) else None}}
 
-    def edit_instructions(self, version: int, edits: Sequence[dict[str, str]]
-                          ) -> dict[str, Any]:
+    def edit_instructions(self, version: int, edits: Sequence[dict[str, str]],
+                          settles: Sequence[str] = ()) -> dict[str, Any]:
         """Make edits of the current version of the instructions, which is
         version, and write what they make of it as the next. The same edits
         sent again return the version they made, as long as it is the
-        current one. Edits that change nothing write nothing."""
+        current one. Edits that change nothing write nothing.
+
+        What settles names is settled with it, by the version that the edits
+        made, or where there is none by no version: each of these requests,
+        and every one that an event holds with it. One that is settled
+        already stays so."""
+        if not edits and not settles:
+            raise invalid("edits is empty, which it may be only where settles "
+                          "names a request. Give an edit, or the ID of a "
+                          "request to settle.")
         given = tuple(_given(each, f"edits[{place}]")
                       for place, each in enumerate(edits))
+        numbers = [request_number(id, f"settles[{place}]")
+                   for place, id in enumerate(settles)]
         with stored(_NOT_KEPT), self._database.writing() as unit:
-            held = unit.instructions() or _NO_INSTRUCTIONS
-            written = False
-            if version == held.version:
-                text = edited(held.text, given)
-                over = len(text) - limits.INSTRUCTIONS
-                if over > 0:
-                    raise Failure(
-                        LIMIT_REACHED,
-                        f"The instructions would be {len(text):,} characters "
-                        f"long, which is {over:,} more than they may be. "
-                        f"Nothing was kept. Shorten or remove what matters "
-                        f"least in them by an edit more, and send them all "
-                        f"again.")
-                if text != held.text:
-                    making = made_now(unit, self._clock, "edit_instructions",
-                                      held.version or None)
-                    held = Instructions(held.version + 1, text, given,
-                                        making.source)
-                    unit.add_instructions(held.version, text, given, making)
-                    written = True
-            elif (version, given) != (held.source or 0, held.edits):
-                raise Failure(
-                    VERSION_CONFLICT,
-                    f"The version given is not the current one, which is "
-                    f"{held.version}. Nothing was changed. Read the "
-                    f"instructions as they are now with read_instructions, "
-                    f"and make the edits on that version.")
-        if written:
+            before = unit.instructions() or _NO_INSTRUCTIONS
+            held = self._edited(unit, before, version, given)
+            by = held.version or None if given else None
+            settled = 0
+            for place, number in enumerate(numbers):
+                waited = unit.settle(number, by)
+                if waited is None:
+                    raise no_request(f"settles[{place}]")
+                settled += waited
+        if held is not before or settled:
             self._log.add("instructions_edited", version=held.version,
-                          settled=0)
+                          settled=settled)
         return {"version": held.version, "characters": len(held.text),
                 "limit": limits.INSTRUCTIONS}
+
+    def _edited(self, unit: Unit, held: Instructions, version: int,
+                edits: tuple[Edit, ...]) -> Instructions:
+        """The current version of the instructions once these edits of that
+        version are made. It is held, which is the current one before, where
+        they change nothing, and where it is what they made already."""
+        if version != held.version:
+            # A version that no edit made is not what a call with none did.
+            if edits and (version, edits) == (held.source or 0, held.edits):
+                return held
+            raise Failure(
+                VERSION_CONFLICT,
+                f"The version given is not the current one, which is "
+                f"{held.version}. Nothing was changed. Read the instructions "
+                f"as they are now with read_instructions, and go on from "
+                f"that version.")
+        text = edited(held.text, edits) if edits else held.text
+        over = len(text) - limits.INSTRUCTIONS
+        if over > 0:
+            raise Failure(
+                LIMIT_REACHED,
+                f"The instructions would be {len(text):,} characters long, "
+                f"which is {over:,} more than they may be. Nothing was kept. "
+                f"Shorten or remove what matters least in them by an edit "
+                f"more, and send them all again.")
+        if text == held.text:
+            return held
+        making = made_now(unit, self._clock, "edit_instructions",
+                          held.version or None)
+        unit.add_instructions(held.version + 1, text, edits, making)
+        return Instructions(held.version + 1, text, edits, making.source)
 
     def read_moments(self, id: str | None = None, cursor: str | None = None,
                      *, gone: Gone = waiting) -> dict[str, Any]:

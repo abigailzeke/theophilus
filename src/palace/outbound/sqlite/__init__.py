@@ -845,6 +845,36 @@ class SqliteUnit(Unit):
         self._execute("INSERT INTO pending_requests (episode, waits) "
                       "VALUES (?, 1)", (episode,))
 
+    def requests(self, *, newest: int, most: int, after: int | None = None
+                 ) -> list[Episode]:
+        # Those of one event are one request, and each loose one is by itself.
+        return self._episodes(
+            f"""SELECT id FROM (
+                SELECT episodes.id, first_message, row_number() OVER (
+                    PARTITION BY ifnull({_HELD_BY}, -episodes.id)
+                    ORDER BY {_LAST_FIRST}) AS place
+                FROM pending_requests JOIN episodes
+                    ON episodes.id = pending_requests.episode
+                WHERE waits) AS episodes
+            WHERE place = 1 AND {_FROM_HERE}
+            ORDER BY {_LAST_FIRST} LIMIT :most""",
+            newest=newest, after=after, most=most)
+
+    def settle(self, episode: int, version: int | None) -> int | None:
+        if self._execute("SELECT 1 FROM pending_requests WHERE episode = ?",
+                         (episode,)).fetchone() is None:
+            return None
+        return len(self._execute(
+            f"""UPDATE pending_requests SET waits = 0, closed_by = :version
+            WHERE waits AND episode IN (
+                SELECT :episode UNION
+                SELECT event_episodes.episode FROM events
+                    JOIN event_episodes ON {_OF_ITS_OWN}
+                WHERE events.id = (
+                    SELECT event FROM joined WHERE episode = :episode))
+            RETURNING episode""",
+            {"episode": episode, "version": version}).fetchall())
+
     def episodes_of_run(self, run: int, *, most: int,
                         after: Place | None = None) -> list[Episode]:
         message, episode = after or (None, None)

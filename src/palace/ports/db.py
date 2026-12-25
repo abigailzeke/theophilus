@@ -784,6 +784,20 @@ class Unit(Protocol):
         and is lasting, and was left to wait by nobody yet."""
         ...
 
+    def requests(self, *, newest: int, most: int, after: int | None = None
+                 ) -> list[Episode]:
+        """The episodes of the requests that wait, by their places as episodes
+        has them. Of those that one event holds it is the last alone, since
+        they are one request."""
+        ...
+
+    def settle(self, episode: int, version: int | None) -> int | None:
+        """Settle the request that an episode is, and every one that waits and
+        that the same event holds, by this version of the instructions, or by
+        none. Returns how many of them waited, or None when the episode is no
+        request."""
+        ...
+
     # What a run asks for that decides which episodes are one thing. to_come
     # has, for each run some of whose episodes are still to be decided about,
     # the first place where one is: neither that episode nor any that stands

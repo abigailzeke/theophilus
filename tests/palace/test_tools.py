@@ -395,7 +395,8 @@ def test_each_result_holds_to_its_schema_and_is_told_twice(
     ("read_instructions", {"version": 1}, "version"),
     ("read_instructions", {"version": -1}, "version"),
     ("read_instructions", {"version": "0"}, "version"),
-    ("read_instructions", {"cursor": "abc"}, "version"),
+    ("read_instructions", {"cursor": "abc"}, "cursor"),
+    ("read_instructions", {"id": "episode:1"}, "version, cursor"),
     ("keep_moment", {"what": "a"}, "note"),
     ("keep_moment", {"note": "a"}, "what"),
     ("keep_moment", {"what": "", "note": "a"}, "what"),
@@ -419,8 +420,23 @@ def test_each_result_holds_to_its_schema_and_is_told_twice(
     ("edit_instructions", {"version": 0, "edits": [
         {"find": "", "replace": "a"}, {"find": "", "replace": "b\x1b"}]},
      "edits[1].replace holds a control"),
-    ("edit_instructions", {"version": 0, "settles": [], "edits": [
-        {"find": "", "replace": "a"}]}, "version, edits")])
+    ("edit_instructions", {"version": 0, "edits": [], "settles": []},
+     "edits is empty"),
+    ("edit_instructions", {"version": 0, "settles": ["episode:1"]}, "edits"),
+    ("edit_instructions", {"version": 0, "edits": [], "settles": "episode:1"},
+     "settles"),
+    ("edit_instructions", {"version": 0, "edits": [], "settles": [1]},
+     "settles[0]"),
+    ("edit_instructions", {"version": 0, "edits": [],
+                           "settles": ["event:1"]},
+     "settles[0] is the ID of a pending request"),
+    ("edit_instructions", {"version": 0, "edits": [],
+                           "settles": ["episode:1"]},
+     "settles[0] is the ID of no request"),
+    ("edit_instructions", {"version": 0, "edits": [],
+                           "settles": ["episode:1"] * 31}, "settles"),
+    ("edit_instructions", {"version": 0, "keeps": [], "edits": [
+        {"find": "", "replace": "a"}]}, "version, edits, settles")])
 def test_an_argument_that_does_not_fit_is_told_to_the_agent_in_words(
         agent, host, name, arguments, told):
     host.call("record_message", **said("k", "a"))

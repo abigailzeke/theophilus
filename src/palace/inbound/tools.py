@@ -544,7 +544,10 @@ TOOLS = (
              "version": {**_VERSION, "description":
                          "An earlier version, to read what they were. Leave "
                          "it out for the instructions as they are now."},
-         }, optional=("version",)),
+             "cursor": _text("The next of the page of requests before, for "
+                             "the page after it. Give the same version with "
+                             "it, if any.", 1, limits.WORDS),
+         }, optional=("version", "cursor")),
          _object({
              "instructions": _object({"version": _VERSION,
                                       "text": {"type": "string"}}),
@@ -596,7 +599,9 @@ TOOLS = (
                          "The version you read, which is the current one: 0 "
                          "while there are no instructions."},
              "edits": {
-                 "type": "array", "minItems": 1, "maxItems": limits.EDITS,
+                 "type": "array", "maxItems": limits.EDITS, "description":
+                 "Empty only where settles names what is to be settled with "
+                 "no edit.",
                  "items": _object({
                      "find": _text(
                          "A passage of the text, word for word, that is in "
@@ -606,7 +611,13 @@ TOOLS = (
                      "replace": _text(
                          "What takes its place. Empty to remove the "
                          "passage.", 0, limits.INSTRUCTIONS)})},
-         }),
+             "settles": {
+                 "type": "array", "maxItems": limits.PAGE,
+                 "items": {"type": "string"}, "description":
+                 "The IDs of the pending requests, such as episode:31, that "
+                 "these edits keep, or with no edit those that the user does "
+                 "not want kept."},
+         }, optional=("settles",)),
          _object({"version": _VERSION,
                   "characters": {"type": "integer", "minimum": 0},
                   "limit": {"type": "integer"}}),

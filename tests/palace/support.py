@@ -270,6 +270,12 @@ def told(database, text="Something happened.", *, messages=(1,), about=(1,),
              **dict.fromkeys(mentions_only, False)}), start))
 
 
+def ended(database):
+    """End the run that told left at work, as one that has completed."""
+    with database.writing() as unit:
+        unit.end_run(unit.last_run().number, MADE, None, 0)
+
+
 def joined(database, *ids, text="What is known now.", event=None,
            told_from=None, told_to=None):
     """Write what is known of one thing, which these episodes are, each by its
