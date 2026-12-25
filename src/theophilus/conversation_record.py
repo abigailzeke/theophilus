@@ -61,6 +61,14 @@ until the record is level. No read of the App's waits for it.
               recorded them, since a record that is behind takes no other
               until it is level.
 
+How a run was ended is a fact of the conversation that the memory is told
+nothing of, so nothing but this process can bring it to a record that did not
+take it. record_ended, KeptMemory's own, gives the memory the reply as any
+other, and the record both. Where the record fails then, or is behind, the
+ending waits here, and goes in with its reply as the record is brought level.
+With a record that is not filled there is nowhere to keep it, and a process
+that ends first takes it along: the reply then reads as a whole one.
+
 A record that is filled and cannot be brought level raises, so that whoever
 called takes no message. What is under way is not stopped by it: a write
 that follows the memory's never raises, and leaves the record behind. An
@@ -88,6 +96,7 @@ from theophilus.ports.conversation import (
     Conversation,
     ConversationReads,
     ConversationUnavailable,
+    RecordedEnding,
     RecordedMessage,
     SessionUpdate,
     message_id,
@@ -100,6 +109,7 @@ from theophilus.ports.memory import (
     Parties,
     Recorded,
 )
+from theophilus.ports.provider import Ending
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.user_settings import SettingsUnreadable
 
@@ -128,6 +138,16 @@ class Levelled:
     messages it added."""
     filled: bool
     added: int
+
+
+@dataclass(frozen=True)
+class _Waiting:
+    """An ending that the record has yet to take: of the message whose ID is
+    message, and with the reply that has this number of the memory's, or None
+    where nothing was kept."""
+    message: str
+    ending: Ending
+    reply: int | None
 
 
 class KeptMemory:
@@ -181,6 +201,8 @@ class KeptMemory:
         self._failure: Exception | None = None
         # The class of the error last told, until the record is level.
         self._told: type[Exception] | None = None
+        # The endings the record has yet to take, the oldest first.
+        self._endings: list[_Waiting] = []
 
     # The writes the record follows.
 
@@ -189,6 +211,25 @@ class KeptMemory:
             recorded = self._inner.record_message(message)
             if recorded.created:
                 self._follow(self._add, recorded.message)
+            return recorded
+
+    def record_ended(self, message: str, ending: Ending,
+                     reply: Message | None = None) -> Recorded | None:
+        """Record how a run of the message whose ID is message was ended,
+        with the reply that was kept of it; or alone, with None, where
+        nothing was. Return the reply as the memory recorded it, or None.
+
+        The memory takes the reply as any other, and is told nothing of how it
+        ended. What it raises is raised, and nothing is then recorded. Once
+        it has taken it, nothing is raised: an ending that the record does
+        not take waits until it is brought level."""
+        with self._lock:
+            recorded = None if reply is None else \
+                self._inner.record_message(reply)
+            held = None if recorded is None else recorded.message
+            if not self._follow(self._add_ended, message, ending, held):
+                self._endings.append(_Waiting(
+                    message, ending, None if held is None else held.number))
             return recorded
 
     def record_attachment(self, attachment: Attachment) -> Attachment:
@@ -231,23 +272,25 @@ class KeptMemory:
             return result
 
     def _follow(self, step: Callable[..., Any], *args: Any,
-                took: bool = True) -> None:
+                took: bool = True) -> bool:
         """Take what the memory has just taken into a record that is filled,
-        by step; took is whether it is known to have taken anything. Never
-        raises: the memory holds it, and a record it fails, or that is behind
-        already, is left behind."""
+        by step; took is whether it is known to have taken anything. Return
+        whether the record is owed nothing of it, since it has it, or is not
+        filled. Never raises: the memory holds it, and a record it fails, or
+        that is behind already, is left behind."""
         try:
             if not self._record.filled():
-                return
+                return True
             if self._is_level():
                 step(*args)
-                return
+                return True
             error = None
         except Exception as raised:
             error = raised
         if took:
             self._now_lacks()
         self._behind(error)
+        return False
 
     # Bringing it level.
 
@@ -318,7 +361,9 @@ class KeptMemory:
     def _levelled(self, opening: int, same: bool, done: Levelled) -> Levelled:
         """Take the record as level with the memory in this opening of it,
         and return what was done. same is whether the memory holds every
-        message of the record too."""
+        message of the record too. No ending waits any longer: the record has
+        taken each, or was filled again, and has none of before."""
+        self._endings.clear()
         self._level = opening
         self._same = same
         self._lacks = False
@@ -396,13 +441,20 @@ class KeptMemory:
         opening = self._record.openings
         held = 0
         missing: list[RecordedMessage] = []
+        replies = dict.fromkeys(ended.reply for ended in self._endings)
         for instant in self._instants(names):
             held += len(instant)
             missing += (message for message in instant
                         if not self._record.holds(message.id))
-        if missing:
+            replies.update((message.number, message.id)
+                           for message in instant
+                           if message.number in replies)
+        if missing or self._endings:
             missing.sort(key=lambda message: message.number)
-            self._write(self._record.add_messages, missing)
+            self._write(self._record.add_messages, missing, [
+                RecordedEnding(ended.message, ended.ending,
+                               replies[ended.reply])
+                for ended in self._endings])
         waited = {attachment.id for attachment in self._record.waiting()}
         for attachment in self._waiting():
             if attachment.id not in waited:
@@ -433,11 +485,22 @@ class KeptMemory:
     # What the memory holds, as the record keeps it.
 
     def _add(self, message: Message) -> None:
+        self._record.add_messages((self._as_kept(message),))
+
+    def _add_ended(self, message: str, ending: Ending,
+                   reply: Message | None) -> None:
+        kept = () if reply is None else (self._as_kept(reply),)
+        self._record.add_messages(kept, (RecordedEnding(
+            message, ending, kept[0].id if kept else None),))
+
+    def _as_kept(self, message: Message) -> RecordedMessage:
+        """Return a message the memory has just recorded as the record is to
+        keep it, as the newest of its instant."""
         names = self._names()
         if names is None:
             raise ConversationUnavailable("the names are not confirmed")
-        self._record.add_messages((_recorded(
-            message, self._record.count_at(message.time) + 1, names),))
+        return _recorded(message, self._record.count_at(message.time) + 1,
+                         names)
 
     def _instants(self, names: Parties | None
                   ) -> Iterator[list[RecordedMessage]]:

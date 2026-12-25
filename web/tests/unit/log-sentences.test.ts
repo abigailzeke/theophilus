@@ -99,6 +99,8 @@ const LISTED: Array<[string, string]> = [
   ['chat_turn', 'memory.open_session'],
   ['chat_turn', 'memory.build_context'],
   ['chat_turn', 'memory.record_message'],
+  ['chat_turn', 'memory.record_ended'],
+  ['chat_turn', 'conversation.unreplied'],
   ['chat_turn', 'memory.read_messages'],
   ['chat_turn', 'provider.submit'],
   ['naming', 'ran'],
@@ -220,6 +222,8 @@ describe('a sentence for every entry of the design', () => {
   it('says the design’s examples', () => {
     expect(says('chat_turn', 'memory.record_message', { sender: 'user', created: true }, 'ok')).toBe('Recorded your message.')
     expect(says('chat_turn', 'memory.record_message', { sender: 'agent', created: true }, 'ok')).toBe('Recorded the agent’s reply.')
+    expect(says('chat_turn', 'memory.record_ended', { cause: 'stopped', created: true }, 'ok')).toBe('Recorded the agent’s incomplete reply.')
+    expect(says('chat_turn', 'memory.record_ended', { cause: 'stopped', created: false }, 'ok')).toBe('Recorded that your message has no reply.')
     expect(says('tool_server', 'memory.retrieve', { key: 'entity', next_page: false, rows: 7 }, 'ok')).toBe('Searched the memory by name: 7 rows.')
     expect(says('chat_turn', 'provider.submit', { exit_code: 1 }, 'CallFailed')).toBe('Sending your message to the agent failed: exit code 1.')
     expect(says('guardrails', 'waiting', { tool: 'Write', path: '/Users/sample/itinerary.md' })).toBe('Asked you for permission to write /Users/sample/itinerary.md.')

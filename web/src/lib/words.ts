@@ -892,6 +892,11 @@ const CALLS: Record<string, Call> = {
     ],
     doing: (f) => [t(sender(f, 'Recording your message', 'Recording the agent’s reply', 'Recording a message'))],
   },
+  // How a reply was ended is its run's entry to say.
+  'memory.record_ended': {
+    done: (f) => [t(f.flag('created') === false ? 'Recorded that your message has no reply' : 'Recorded the agent’s incomplete reply')],
+    doing: () => [t('Recording the agent’s incomplete reply')],
+  },
   'memory.read_messages': {
     done: (f) => [t('Read the session’s messages'), ...(f.count('count') !== null ? [t(`: ${figure(f.count('count') ?? 0)}`)] : [])],
     doing: () => [t('Reading the session’s messages')],
@@ -1072,6 +1077,7 @@ const CALLS: Record<string, Call> = {
   'conversation.add_waiting': plainCall('Added a file to the conversation', 'Adding a file to the conversation'),
   'conversation.forget_attachment': plainCall('Removed a file from the conversation', 'Removing a file from the conversation'),
   'conversation.unfinished': plainCall('Read the conversation’s memory updates', 'Reading the conversation’s memory updates'),
+  'conversation.unreplied': plainCall('Checked how the agent’s last reply ended', 'Checking how the agent’s last reply ended'),
   'conversation.save_update': plainCall('Recorded a memory update in the conversation', 'Recording a memory update in the conversation'),
   'conversation.attachment': {
     done: (f) => [t('Looked up a file in the conversation'), ...foundOne(f)],

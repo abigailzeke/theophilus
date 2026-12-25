@@ -379,6 +379,16 @@ MEMORY = Table(Memory, "memory", (
         session=lambda call: call.result.message.session if _ok(call)
         else call.arg(0, "message").session,
         correlate=_recorded_session),
+    # KeptMemory's own, beside the port's: how a run was ended, by its cause
+    # and whether a reply was kept of it, and nothing of what the agent is
+    # still to be told.
+    "record_ended": Member(
+        "info",
+        lambda call: {"cause": _word(call.arg(1, "ending").cause),
+                      **({"created": call.result is not None}
+                         if _ok(call) else {})},
+        session=lambda call: call.result.message.session
+        if _ok(call) and call.result is not None else None),
     "read_messages": Member(
         "debug",
         lambda call: {"limit": call.arg(0, "limit", 100),
@@ -495,7 +505,7 @@ CONVERSATION = Table(Conversation, "conversation", (), {
     **{name: Member(recorded=_failed_alone) for name in (
         "filled", "add_messages", "holds", "count", "count_at", "waiting",
         "add_waiting", "forget_attachment", "unfinished", "save_update",
-        "close", "behind", "waits_in_both")},
+        "unreplied", "close", "behind", "waits_in_both")},
     "bring_level": Member(
         "info", lambda call: {"created": call.result.filled,
                               "count": call.result.added}

@@ -34,7 +34,12 @@ from theophilus.adapters.outbound.key_file import (
     KeyExists,
     create_conversation_key,
 )
-from theophilus.ports.conversation import ConversationUnavailable
+from theophilus.ports.conversation import (
+    ConversationUnavailable,
+    RecordedEnding,
+    Unreplied,
+)
+from theophilus.ports.provider import USER_STOPPED, CutCall, Ending
 
 # The bytes of one page of the file.
 PAGE = 4096
@@ -82,6 +87,29 @@ def test_a_message_is_never_changed(kept, change):
     "WHERE id = '0000000000000006'"])
 def test_a_message_is_never_deleted_and_keeps_its_files(kept, statement):
     with pytest.raises(sqlcipher.IntegrityError):
+        raw(kept).execute(statement)
+
+
+def test_an_ending_is_there_once_the_record_is_opened_again(kept):
+    ended = Ending(USER_STOPPED, "On the way", (CutCall("Bash", "make"),))
+    reply = recorded("s-open", 900, "On the way", id="r-1", sender="agent")
+    kept.record.add_messages((reply,), (RecordedEnding(
+        "s-open-219", ended, "r-1"),))
+    again = kept.again()
+    assert again.record.unreplied() == Unreplied((ended,))
+    assert again.record.read_messages(1)[0].ended == USER_STOPPED
+    again.close()
+
+
+@pytest.mark.parametrize("statement", [
+    "UPDATE endings SET cause = 'silent'",
+    "UPDATE endings SET reply = NULL",
+    "UPDATE endings SET number = 9",
+    "DELETE FROM endings"])
+def test_an_ending_is_never_changed_and_never_deleted(kept, statement):
+    kept.record.add_messages((), (RecordedEnding(
+        "f-1", Ending(USER_STOPPED)),))
+    with pytest.raises(sqlcipher.IntegrityError, match="an ending"):
         raw(kept).execute(statement)
 
 

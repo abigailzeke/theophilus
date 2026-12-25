@@ -1,7 +1,7 @@
 """The Conversation port's contract, on its adapter over a real file: each
 read gives what the Memory port's of the same name gives, on the same
-conversation, and refuses what it refuses; then the writes, and the ID that
-every message has."""
+conversation, and refuses what it refuses; then the writes, the ID that every
+message has, and how the runs that were ended were."""
 
 import pytest
 
@@ -16,7 +16,21 @@ from conversation_support import (
     said,
     shape,
 )
-from theophilus.ports.conversation import SessionUpdate
+from theophilus.ports.conversation import (
+    ConversationUnavailable,
+    RecordedEnding,
+    SessionUpdate,
+    Unreplied,
+)
+from theophilus.ports.provider import (
+    CAUSES,
+    SERVER_STOPPED,
+    SILENT,
+    TIMED_OUT,
+    USER_STOPPED,
+    CutCall,
+    Ending,
+)
 
 
 @pytest.fixture(scope="module")
@@ -191,7 +205,6 @@ def test_a_fill_keeps_the_number_each_message_comes_with_in_any_order(
 
 
 def test_several_messages_are_added_whole_or_not_at_all(made):
-    from theophilus.ports.conversation import ConversationUnavailable
     first = recorded("s-1", 1, "One.", id="m-1")
     with pytest.raises(ConversationUnavailable):
         made.record.add_messages((first, recorded("s-1", 2, "", id="m-1")))
@@ -241,3 +254,184 @@ def test_messages_of_one_instant_are_counted(made):
     assert made.record.count_at(said("s-1", 1, "").time) == 2
     assert made.record.count_at(said("s-1", 2, "").time) == 0
     assert made.record.holds("m-1") and not made.record.holds("m-2")
+
+
+# How the runs that were ended were.
+
+STOPPED = Ending(USER_STOPPED, "On the \u201cquay\u201d\n\n\tat 8:12 \U0001f6a2",
+                 (CutCall("Bash", "make\nall"), CutCall("WebSearch")))
+
+
+class Told:
+    """A record that a conversation is written in: a message of the user's,
+    and what became of each."""
+
+    def __init__(self, record):
+        self.record = record
+        self.minutes = 0
+
+    def _next(self, text, id=None, minutes=None, **more):
+        self.minutes += 1
+        return recorded("s-1", self.minutes if minutes is None else minutes,
+                        text, **({"id": id} if id else {}), **more)
+
+    def asks(self, id, **more):
+        self.record.add_messages((self._next(f"Question {id}.", id, **more),))
+
+    def replies(self, **more):
+        self.record.add_messages((self._next("Done.", sender="agent",
+                                             **more),))
+
+    def ended(self, id, ending, kept=True):
+        """The run of message id is ended, with a reply kept of it or not."""
+        reply = self._next("On the way", sender="agent") if kept else None
+        self.record.add_messages(
+            () if reply is None else (reply,), (RecordedEnding(
+                id, ending, None if reply is None else reply.id),))
+
+    def how(self):
+        """How each message says it was ended, the oldest first."""
+        return [message.ended for message in
+                reversed(self.record.read_messages(100))]
+
+
+@pytest.fixture
+def told(made):
+    return Told(made.record)
+
+
+@pytest.mark.parametrize("cause", CAUSES)
+def test_a_reply_that_was_kept_says_how_it_was_ended(told, cause):
+    told.asks("m-1")
+    told.ended("m-1", Ending(cause))
+    told.asks("m-2")
+    told.replies()
+    assert told.how() == [None, cause, None, None]
+
+
+@pytest.mark.parametrize("cause", CAUSES)
+def test_a_message_of_which_nothing_was_kept_says_it_until_it_has_a_reply(
+        told, cause):
+    told.asks("m-1")
+    told.ended("m-1", Ending(cause), kept=False)
+    assert told.how() == [cause]
+    told.replies()
+    assert told.how() == [None, None]
+
+
+def test_the_latest_of_a_messages_runs_says_how_it_was_ended(told):
+    told.asks("m-1")
+    told.ended("m-1", Ending(SILENT), kept=False)
+    told.ended("m-1", Ending(TIMED_OUT), kept=False)
+    assert told.how() == [TIMED_OUT]
+    # And once one has a reply, the reply alone does.
+    told.ended("m-1", STOPPED)
+    assert told.how() == [None, USER_STOPPED]
+
+
+def test_the_line_stays_with_its_message_whatever_is_said_after_it(told):
+    """The first words of the session after it, which no message asked for,
+    are no reply to it."""
+    told.asks("m-1")
+    told.ended("m-1", Ending(SILENT), kept=False)
+    told.replies(job="first_words")
+    told.asks("m-2")
+    told.replies()
+    assert told.how() == [SILENT, None, None, None]
+
+
+def test_an_earlier_page_says_it_as_the_newest_does(told):
+    told.asks("m-1")
+    told.ended("m-1", STOPPED)
+    told.asks("m-2")
+    told.ended("m-2", Ending(SILENT), kept=False)
+    told.asks("m-3")
+    assert [message.ended for message in
+            told.record.read_messages(100, "m-3")] == \
+        [SILENT, USER_STOPPED, None]
+
+
+def test_an_ending_is_given_whole_until_a_reply_was_recorded_after_it(told):
+    assert told.record.unreplied() == Unreplied()
+    told.asks("m-1")
+    told.ended("m-1", STOPPED)
+    # The reply that was kept of the run itself is not one after it.
+    assert told.record.unreplied() == Unreplied((STOPPED,))
+    told.asks("m-2")
+    told.ended("m-2", Ending(SERVER_STOPPED), kept=False)
+    assert told.record.unreplied() == Unreplied(
+        (STOPPED, Ending(SERVER_STOPPED)))
+    # What was kept of the next is a reply after them both.
+    told.ended("m-2", Ending(SILENT))
+    assert told.record.unreplied() == Unreplied((Ending(SILENT),))
+    told.asks("m-3")
+    told.replies()
+    assert told.record.unreplied() == Unreplied()
+
+
+def test_the_first_words_are_no_reply_after_an_ending(told):
+    told.asks("m-1")
+    told.ended("m-1", STOPPED)
+    told.replies(job="first_words")
+    assert told.record.unreplied() == Unreplied((STOPPED,))
+
+
+def test_a_message_with_neither_a_reply_nor_an_ending_is_unfinished(told):
+    told.replies(job="first_words")
+    assert not told.record.unreplied().unfinished
+    told.asks("m-1")
+    assert told.record.unreplied() == Unreplied((), True)
+    # Only the newest is asked for: nothing came of the one before it.
+    told.asks("m-2")
+    told.replies()
+    assert told.record.unreplied() == Unreplied()
+    told.asks("m-3")
+    told.ended("m-3", STOPPED, kept=False)
+    assert told.record.unreplied() == Unreplied((STOPPED,), False)
+    told.asks("m-4")
+    assert told.record.unreplied() == Unreplied((STOPPED,), True)
+
+
+def test_what_has_had_no_reply_goes_by_the_order_of_recording(told):
+    """A message dated ahead, by a clock that ran fast, comes before it, and
+    so does its reply."""
+    told.asks("m-1", minutes=900)
+    told.replies(minutes=901)
+    told.asks("m-2", minutes=5)
+    told.ended("m-2", STOPPED)
+    assert told.record.unreplied() == Unreplied((STOPPED,))
+    told.asks("m-3", minutes=-60)
+    assert told.record.unreplied() == Unreplied((STOPPED,), True)
+    told.replies(minutes=-59)
+    assert told.record.unreplied() == Unreplied()
+
+
+@pytest.mark.parametrize("broken", [
+    RecordedEnding("m-1", Ending("")), RecordedEnding("m-9", STOPPED)],
+    ids=["no cause", "no such message"])
+def test_a_reply_and_its_ending_are_added_whole_or_not_at_all(told, broken):
+    told.asks("m-1")
+    reply = recorded("s-1", 9, "On the way", id="r-1", sender="agent")
+    with pytest.raises(ConversationUnavailable):
+        told.record.add_messages((reply,), (broken,))
+    assert not told.record.holds("r-1")
+    assert told.record.unreplied() == Unreplied((), True)
+    told.record.add_messages((reply,), (RecordedEnding(
+        "m-1", STOPPED, "r-1"),))
+    assert told.how() == [None, USER_STOPPED]
+
+
+def test_the_ending_of_a_reply_that_has_one_is_left_as_it_is(told):
+    told.asks("m-1")
+    told.ended("m-1", STOPPED)
+    [reply, _] = told.record.read_messages(2)
+    told.record.add_messages((), (RecordedEnding(
+        "m-1", Ending(SILENT), reply.id),))
+    assert told.record.unreplied() == Unreplied((STOPPED,))
+
+
+def test_with_no_record_nothing_is_known_to_have_had_no_reply(tmp_path):
+    made = Kept(tmp_path / "theo")
+    assert made.record.unreplied() == Unreplied()
+    assert not made.file.exists()
+    made.close()
