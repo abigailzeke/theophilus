@@ -1,0 +1,70 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 5.4,
+   "prompt_characters": 7882,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4115,
+    "written": 399
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia said the wall of Nadia's bedroom is damp again.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Nadia's bedroom wall"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Nadia's bedroom wall"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Orrin advised Nadia to run the fan for an hour every evening and to move the wardrobe away from Nadia's bedroom wall, which is damp.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "agent",
+      "from": null,
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Nadia's bedroom wall"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Nadia's bedroom wall"
+      ],
+      "messages": [
+       2
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,98 @@
+"""What of the memory extract is given beside the messages, so that it calls
+whoever and whatever they name as the memory does: the people, and the names
+that earlier episodes mention.
+
+The two share one room, which is filled in one order until something does not
+fit: the parties; the people whose name, or another of whose names, stands in
+the segment; the mentions that do; and then the rest of both. Of those that
+are alike in this the ones that were named last come first, by the place in
+the log of the last episode that names them."""
+
+from collections.abc import Iterable, Sequence
+from typing import NamedTuple
+
+from palace.core import limits
+from palace.core.lines import entity_line, mention_line, size
+from palace.ports.db import Mentioned, Message, Person, Place
+from palace.ports.names import alike
+from palace.ports.words import is_mark, is_unspaced
+
+
+# The parties, by their roles, in the order they are given.
+_PARTIES = ("user", "agent")
+
+
+class Known(NamedTuple):
+    """The lines that are given, and the numbers of the people among them."""
+
+    entities: tuple[str, ...]
+    mentions: tuple[str, ...]
+    numbers: frozenset[int]
+
+
+def known(people: Iterable[Person], mentioned: Iterable[Mentioned],
+          messages: Sequence[Message]) -> Known:
+    """What is given beside these messages."""
+    said = alike("\n".join(text for message in messages for text in (
+        message.text, *(each.name for each in message.attachments))))
+    ranked = sorted([*((_rank_of(each, said), each) for each in people),
+                     *(((2 if stands_in(each.name, said) else 3,
+                         *_last_first(each.last), 0, each.name), each)
+                       for each in mentioned)], key=lambda each: each[0])
+    entities, mentions, numbers = [], [], set()
+    room = limits.KNOWN
+    for _, each in ranked:
+        is_person = isinstance(each, Person)
+        line = entity_line(each.entity.number, each.entity.profile) \
+            if is_person else mention_line(each.name, each.text)
+        room -= size(line)
+        if room < 0:
+            break
+        (entities if is_person else mentions).append(line)
+        if is_person:
+            numbers.add(each.entity.number)
+    return Known(tuple(entities), tuple(mentions), frozenset(numbers))
+
+
+def _rank_of(person: Person, said: str) -> tuple[int, int, int, int, str]:
+    """Where a person comes among those that are given."""
+    number, role = person.entity.number, person.entity.role
+    profile = person.entity.profile
+    if role:
+        return 0, _PARTIES.index(role), 0, number, ""
+    named = any(stands_in(name, said)
+                for name in (profile.name, *profile.other_names))
+    return (1 if named else 3, *_last_first(person.last or Place(0, 0)),
+            number, "")
+
+
+def _last_first(place: Place) -> tuple[int, int]:
+    return -place.message, -place.episode
+
+
+def stands_in(name: str, text: str) -> bool:
+    """Whether a name stands in a text, which is given as alike gives it, and
+    not as a part of a longer word. In a script written without spaces nothing
+    shows where a word ends, and a name is found wherever its characters
+    are."""
+    name = alike(name)
+    start = text.find(name) if name else -1
+    while start >= 0:
+        end = start + len(name)
+        if _divided(text[max(start - 1, 0):start], name[0]) and \
+                _divided(name[-1], text[end:end + 1]):
+            return True
+        start = text.find(name, start + 1)
+    return False
+
+
+def _divided(before: str, after: str) -> bool:
+    """Whether a word may end between two characters, either of which may be
+    none."""
+    return not (before and after and _in_a_word(before) and
+                _in_a_word(after)) or \
+        is_unspaced(before) or is_unspaced(after)
+
+
+def _in_a_word(character: str) -> bool:
+    return character.isalnum() or is_mark(character)

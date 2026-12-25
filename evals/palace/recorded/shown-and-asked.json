@@ -1,0 +1,65 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 10.9,
+   "prompt_characters": 7836,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4072,
+    "written": 974
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia showed the agent a notice sent by Nadia's letting agency, which stated that all bicycles will be taken out of the hallway on Friday 2027-02-12.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2027-02-12",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Nadia's letting agency"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Nadia's letting agency"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia asked the agent whether Nadia's letting agency is allowed to take all bicycles out of the hallway, as its notice said it would do.",
+      "other_phrasings": [],
+      "kind": "asked",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Nadia's letting agency"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Nadia's letting agency"
+      ],
+      "messages": [
+       1
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

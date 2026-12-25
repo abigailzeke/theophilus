@@ -1,0 +1,43 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 4.1,
+   "prompt_characters": 31616,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 13869,
+    "written": 221
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Wilma Astley says that Juniper, Nadia's sailing boat, leaks at the bow.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       2,
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Juniper"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Juniper"
+      ],
+      "messages": [
+       4
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

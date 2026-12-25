@@ -1,0 +1,333 @@
+"""A run of the consolidation in the service as a user starts it: python -m
+palace, in a process of its own, with a program in the place of Claude Code.
+What it stored is there however the process ends, and goes on by itself."""
+
+import json
+import os
+import signal
+import sys
+import time
+
+import pytest
+
+from palace.names import release
+from runs import AT
+from stand_in import StandIn, gone
+from support import said
+from test_serve import Service
+
+LONG = "word " * 1200                     # A segment by itself: 1,500 tokens.
+
+
+class Consolidating(Service):
+    """The service, with the program that it calls."""
+
+    def __init__(self, folder):
+        super().__init__(folder / "palace")
+        self.program = StandIn(folder / "stand-in")
+        self.environ["PALACE_CLAUDE_PROGRAM"] = str(self.program.path)
+
+    def say(self, *texts):
+        for place, text in enumerate(texts, 1):
+            assert self.host.call("record_message", **said(
+                f"{place} {text[:20]}", text)).held["created"]
+
+    def ask(self, through):
+        return self.host.call(
+            "request_consolidation", through=f"message:{through}", time=AT,
+            requested_by="user").held
+
+    def status(self, given):
+        return self.host.call("consolidation_status",
+                              task_id=given["task_id"]).held
+
+    def ended(self, given):
+        until = time.monotonic() + 60
+        while (held := self.status(given))["state"] == "working":
+            assert time.monotonic() < until, held
+            time.sleep(0.02)
+        return held
+
+    def read(self):
+        """The messages of every episode, one for each."""
+        rows = self.agent.call("list_episodes").held["rows"]
+        return sorted(each["id"] for row in rows for each in self.agent.call(
+            "read_episode", id=row["id"]).held["messages"]["rows"])
+
+    def extracts(self):
+        self.program.does(extracts=True)
+
+    def never_ends(self):
+        self.program.does({"type": "system", "subtype": "init",
+                           "model": "small"}, then="waits")
+
+    def calls(self):
+        """The processes of the calls that were made."""
+        return [each["process"] for each in
+                self.program.seen(self.program.starts())]
+
+    def kill(self):
+        """End it outright, and what it left running: the program has a
+        group of its own."""
+        assert self.end(signal.SIGKILL)[0] == -signal.SIGKILL
+        for process in self.calls():
+            try:
+                os.kill(process, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+@pytest.fixture
+def service(tmp_path):
+    service = Consolidating(tmp_path)
+    yield service
+    service.end(signal.SIGKILL)
+
+
+def test_the_log_becomes_episodes_that_are_listed_read_and_found(service):
+    service.extracts()
+    service.start()
+    service.say("The boat", "The pier", LONG)
+    given = service.ask(3)
+    state = service.ended(given)
+    assert (state["state"], state["messages"], state["done"],
+            state["total"], state["model"]) == ("completed", 3, 2, 2, "small")
+    assert service.read() == ["message:1", "message:2", "message:3"]
+    [row] = service.agent.call("search_text", words="2",
+                               kinds=["episode"]).held["rows"]
+    assert row["text"] == "Message 2 told of the harbour."
+    assert service.end() == (0, "")
+    assert list((service.folder / "calls").iterdir()) == []
+    assert service.log() == ["started", "consolidation_started",
+                             "model_called", "model_called",
+                             "consolidation_ended", "stopped"]
+    assert "harbour" not in (service.folder / "log.jsonl").read_text()
+
+
+@pytest.mark.parametrize("size, calls", [(None, 2), ("1000", 1),
+                                         ("500", 2)])
+def test_a_segment_is_as_large_as_the_settings_say(service, size, calls):
+    """1,500 tokens where they say nothing, and as few as 500."""
+    if size:
+        service.environ["PALACE_SEGMENT_TOKENS"] = size
+    service.extracts()
+    service.start()
+    text = "word " * (400 if size else 601)     # 500 tokens, or 752
+    service.say(text, text)
+    assert service.ended(service.ask(2))["done"] == calls
+
+
+@pytest.mark.parametrize("how", ["killed", "stopped"])
+def test_a_run_goes_on_after_the_service_ended_in_a_call(service, how):
+    """In the first and in the second, under its own task ID, and every
+    message is read once. A stop leaves no program running, keeps to the
+    seconds that it had, and is no failure."""
+    service.extracts()
+    service.start()
+    service.say(LONG, "The boat " * 600, "The pier")
+    service.never_ends()
+    given = service.ask(3)
+    for done in (0, 1):
+        service.program.seen(2 * done + 1)
+        assert service.status(given)["done"] == done
+        if how == "killed":
+            service.kill()
+        else:
+            began = time.monotonic()
+            assert service.end() == (0, "")
+            assert time.monotonic() - began < 10
+            assert gone(service.calls()[-1])
+        if not done:
+            # The first is stored, and the second does not come to an end.
+            service.extracts()
+            service.start(wait=False)
+            until = time.monotonic() + 30
+            while service.program.starts() < 2:
+                assert time.monotonic() < until
+                time.sleep(0.001)
+            service.never_ends()
+            while service.program.starts() < 3 and \
+                    service.status(given)["state"] == "working":
+                assert time.monotonic() < until
+                time.sleep(0.005)
+    service.extracts()
+    service.start()
+    assert service.ended(given)["state"] == "completed"
+    assert service.read() == ["message:1", "message:2", "message:3"]
+    assert service.log().count("consolidation_started") == 1
+
+
+def _of_a_release(service, folder, version):
+    """Have the service be of this release, as an installed one is."""
+    held = folder / version / "theophilus-0.dist-info"
+    held.mkdir(parents=True)
+    (held / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: theophilus\nVersion: {version}\n")
+    path = service.environ["PYTHONPATH"].split(os.pathsep)[-1]
+    service.environ["PYTHONPATH"] = os.pathsep.join(
+        [str(folder / version), path])
+
+
+def test_a_step_that_ends_the_service_is_not_called_without_end(service,
+                                                                tmp_path):
+    """After three ends no start begins it, and the first start of another
+    release says that the run may be tried again."""
+    _of_a_release(service, tmp_path, "9.1.0")
+    service.never_ends()
+    service.start()
+    service.say("The boat")
+    given = service.ask(1)
+    for count in (1, 2, 3):
+        service.program.seen(count)
+        service.kill()
+        service.start()
+    failure = service.ended(given)["failure"]
+    assert (failure["kind"], failure["retryable"]) == ("service_fault", False)
+    assert "not tried again by itself" in failure["message"]
+    assert service.program.starts() == 3
+    # A restore is free again, since no run works.
+    assert "no instructions yet" in service.run("restore", "instructions",
+                                                "1").stderr
+    service.end()
+    _of_a_release(service, tmp_path, "9.2.0")
+    assert service.start().lines()[-1]["facts"]["release"] == "9.2.0"
+    until = time.monotonic() + 30
+    while not (failure := service.status(given)["failure"])["retryable"]:
+        assert time.monotonic() < until
+    assert "not tried again" not in failure["message"]
+    assert service.program.starts() == 3 and release() != "9.2.0"
+
+
+def test_restore_is_refused_while_a_run_is_cut_off(service):
+    service.never_ends()
+    service.start()
+    service.say("The boat")
+    service.agent.call("keep_moment", what="a", note="b")
+    service.ask(1)
+    service.program.seen(1)
+    for _ in range(2):
+        ended = service.run("restore", "moment:1", "1")
+        assert ended.returncode == 1 and "Nothing was restored" in \
+            ended.stderr
+        service.end()
+
+
+def test_an_account_that_is_signed_out_fails_the_run_at_once(service):
+    service.program.does(
+        {"type": "system", "subtype": "init", "model": "small"},
+        {"type": "assistant", "error": "authentication_failed",
+         "message": {}},
+        {"type": "result", "subtype": "success", "is_error": True,
+         "result": "Zelda"}, code=1)
+    service.start()
+    service.say("The boat")
+    failure = service.ended(service.ask(1))["failure"]
+    assert (failure["kind"], failure["until"], failure["retryable"]) == (
+        "provider_limited", None, True)
+    assert "is signed out" in failure["message"]
+    assert service.program.starts() == 1
+
+
+def test_a_fault_of_the_codes_own_is_told_on_standard_error(service):
+    """By its class and its place, with no word of what it held."""
+    service.start()
+    service.say("The boat")
+    service.end()
+    script = """if True:
+        import sys
+        from palace import composition
+        from palace.core import extract
+
+        def fault(*given):
+            raise KeyError("Zelda")
+
+        extract.known = fault
+        sys.exit(composition.main(["serve"]))"""
+    service._command = lambda *arguments: [sys.executable, "-c", script]
+    service.start()
+    failure = service.ended(service.ask(1))["failure"]
+    assert failure["kind"] == "service_fault"
+    code, errors = service.end()
+    assert code == 0 and "Zelda" not in errors
+    assert errors.startswith("Mind Palace met a fault: KeyError, ")
+    assert "extract.py:" in errors and errors.count("\n") == 1
+
+
+def _with_a_deadline(service, seconds):
+    """Have the calls of a service be ended after so many seconds."""
+    script = f"""if True:
+        import sys
+        from palace import composition
+        from palace.core import limits
+
+        limits.CALL = {seconds}
+        sys.exit(composition.main(["serve"]))"""
+    service._command = lambda *arguments: [sys.executable, "-c", script]
+
+
+def test_a_program_that_hangs_is_told_of_and_what_it_left_is_read_later(
+        service):
+    """After three messages in a row by themselves, with nothing left
+    running."""
+    _with_a_deadline(service, 0.5)
+    service.never_ends()
+    service.start()
+    service.say("The boat", "The pier", "The harbour")
+    failure = service.ended(service.ask(3))["failure"]
+    assert (failure["kind"], failure["retryable"]) == (
+        "provider_unavailable", True)
+    assert "did not answer in time" in failure["message"]
+    assert service.program.starts() == 5
+    assert all(gone(process) for process in service.calls())
+    assert service.end() == (0, "")
+    del service._command
+    service.extracts()
+    service.start()
+    assert service.ended(service.ask(3))["state"] == "completed"
+    assert service.read() == ["message:1", "message:2", "message:3"]
+
+
+@pytest.mark.parametrize("error, halved", [("max_output_tokens", True),
+                                           ("invalid_request", False)])
+def test_a_program_that_fails_each_time_is_not_asked_without_end(
+        service, error, halved):
+    """An answer that is cut off is asked for in halves. The waits after a
+    call that failed are not waited for here."""
+    script = """if True:
+        import sys
+        from palace import composition
+        from palace.core import limits
+
+        limits.CALL_AGAIN = (0.0, 0.0, 0.0)
+        sys.exit(composition.main(["serve"]))"""
+    service._command = lambda *arguments: [sys.executable, "-c", script]
+    service.program.does(
+        {"type": "system", "subtype": "init", "model": "small"},
+        {"type": "assistant", "error": error, "message": {}},
+        {"type": "result", "subtype": "success", "is_error": True}, code=1)
+    service.start()
+    service.say("The boat", "The pier")
+    asked = [service.ended(service.ask(2))]
+    while asked[-1]["failure"] and asked[-1]["failure"]["retryable"]:
+        assert len(asked) < 5
+        asked.append(service.ended(service.ask(2)))
+    if halved:
+        assert (len(asked), asked[0]["set_aside"]) == (1, 2)
+        assert service.program.starts() == 3
+    else:
+        assert len(asked) == 3 and service.program.starts() == 12
+
+
+def test_the_prompt_goes_in_by_standard_input_and_no_argument(service):
+    service.extracts()
+    service.start()
+    service.say("The boat")
+    service.ended(service.ask(1))
+    [seen] = service.program.seen(1)
+    assert "[1] Monday 2026-12-07 18:15, user, Ines: The boat" in \
+        seen["input"]
+    assert not any("The boat" in each for each in seen["arguments"])
+    schema = next(each for each in seen["arguments"]
+                  if each.startswith("--json-schema="))
+    assert list(json.loads(schema.split("=", 1)[1])["properties"]) == [
+        "new_entities", "episodes"]

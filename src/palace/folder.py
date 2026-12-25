@@ -6,6 +6,9 @@
   log.jsonl       the service's log
   lock            the file that serve locks
   settings.json   the settings
+  settings.lock   the file that whoever writes the settings locks
+  calls/          an empty folder for each call of a model under way that
+                  is a process of its own
   keys/           memory.key
   clients/        host.key and agent.key, which the clients read
 
@@ -35,6 +38,7 @@ class Folder:
         self.log = self.path / "log.jsonl"
         self.lock_file = self.path / "lock"
         self.settings = self.path / "settings.json"
+        self.calls = self.path / "calls"
         self.memory_key = self.path / "keys" / "memory.key"
         self.host_key = self.path / "clients" / "host.key"
         self.agent_key = self.path / "clients" / "agent.key"

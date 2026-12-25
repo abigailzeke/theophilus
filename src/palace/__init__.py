@@ -2,9 +2,11 @@
 one agent, which speaks the Model Context Protocol and nothing else.
 
   core/         the memory's functions, which know the ports alone
-  ports/        the db port and the log's
+  ports/        the ports: the db's, the log's, the settings' and the model
+                provider's
   inbound/      the MCP server, the one place that knows the protocol
-  outbound/     the db port's adapter, over SQLite with SQLCipher
+  outbound/     the db port's adapter, over SQLite with SQLCipher, and the
+                model provider port's, over Claude Code
   folder        the folder PALACE_DIR names, and its lock
   keys          the key files
   settings      the settings, from variables, settings.json and defaults

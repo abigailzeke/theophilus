@@ -45,44 +45,12 @@ import unicodedata
 from collections.abc import Iterator
 
 from palace.outbound.sqlite import spellings
-from palace.ports.words import INSIDE, UNSEEN, is_mark, words_in
+from palace.ports.words import INSIDE, SCRIPTS, UNSEEN, is_mark, words_in
 
 # What the forms are made by: the number of this code's own rules, which goes
 # up by one with every change of what any text is made into, and the version of
 # Unicode that says what is a letter, a digit or a mark.
 RULES = (2, unicodedata.unidata_version)
-
-# Han, Hiragana, Katakana, Bopomofo and Yi, and the scripts of Unicode's
-# line-breaking class SA, by the blocks they are in: the first and the last
-# code point of each. What is neither a letter, a digit nor a mark there is
-# in no word. Korean is written with spaces, and is not among them.
-SCRIPTS = (
-    (0x0E00, 0x0E7F, "Thai"),
-    (0x0E80, 0x0EFF, "Lao"),
-    (0x1000, 0x109F, "Myanmar"),
-    (0x1780, 0x17FF, "Khmer"),
-    (0x1950, 0x197F, "Tai Le"),
-    (0x1980, 0x19DF, "New Tai Lue"),
-    (0x1A20, 0x1AAF, "Tai Tham"),
-    (0x3005, 0x303C, "Han, its iteration mark, its zero and its numerals"),
-    (0x3040, 0x309F, "Hiragana"),
-    (0x30A0, 0x30FF, "Katakana"),
-    (0x3100, 0x312F, "Bopomofo"),
-    (0x31A0, 0x31BF, "Bopomofo, extended"),
-    (0x31F0, 0x31FF, "Katakana, phonetic extensions"),
-    (0x3400, 0x4DBF, "Han, extension A"),
-    (0x4E00, 0x9FFF, "Han"),
-    (0xA000, 0xA4CF, "Yi"),
-    (0xA9E0, 0xA9FF, "Myanmar, extended B"),
-    (0xAA60, 0xAA7F, "Myanmar, extended A"),
-    (0xAA80, 0xAADF, "Tai Viet"),
-    (0xF900, 0xFAFF, "Han, compatibility ideographs"),
-    (0xFF66, 0xFF9F, "Katakana, halfwidth"),
-    (0x116D0, 0x116FF, "Myanmar, extended C"),
-    (0x11700, 0x1174F, "Ahom"),
-    (0x1AFF0, 0x1B16F, "Kana, extended and supplement"),
-    (0x20000, 0x3FFFF, "Han, the supplementary planes"),
-)
 
 # The scripts in everyday use, those that Unicode's Annex 31 recommends, that
 # are written with spaces, or as Tibetan with a mark after each syllable, and
@@ -102,8 +70,9 @@ _LEFT = ("<fraction>", "<super>")
 TOKENIZE = ("tokenize = \"porter unicode61 remove_diacritics 2 "
             "categories 'L* N* Co M*'\"")
 
-# A character for private use, which is a token and is in no word.
-_DIVIDER = "\ue000"
+# A character for private use, which is a token in both indexes and is in no
+# word.
+DIVIDER = "\ue000"
 
 # The categories, in Unicode 3.2, of what the first index may take for a
 # letter though it is none: what that version did not have, and what is for
@@ -160,14 +129,14 @@ def plain(word: str) -> str:
 def indexed(text: str) -> str:
     """What the second index holds of a text: its tokens, with a space after
     each but the last."""
-    return " ".join(f"{looked_for(word)} {_DIVIDER}"
+    return " ".join(f"{looked_for(word)} {DIVIDER}"
                     for _, word in _held(text))
 
 
 def looked_for(word: str) -> str:
     """The tokens of a word, in whatever script it is written, with a space
     between them."""
-    return " ".join(each.strip(INSIDE) or _DIVIDER
+    return " ".join(each.strip(INSIDE) or DIVIDER
                     for each in _TOKEN.findall(plain(word)))
 
 

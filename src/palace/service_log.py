@@ -8,28 +8,31 @@ which its callers see to by the facts they give.
 
 As the log opens, lines over KEPT_DAYS old are dropped, but for the newest,
 whose number the next follows, and so is anything that is not a whole line,
-as one that a stop cut off. From then on lines are only added. A line that
+as one that a stop cut off. From then on lines are only added. What no text
+can hold, half of a surrogate pair, is a question mark in a line. A line that
 cannot be written is lost, and said on standard error: the log never stops
-the work it tells of."""
+the work it tells of.
+
+It is read while lines are added, and gives those that are whole by then."""
 
 import json
 import sys
 import threading
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from palace.ports.files import file_used
+from palace.ports.log import Entry
 from palace.whole_file import write_whole
 
 KEPT_DAYS = 90
 
 
 class _Line(NamedTuple):
-    number: int
-    time: datetime
-    kind: str
-    facts: Any
+    entry: Entry
     written: bytes
 
 
@@ -76,6 +79,19 @@ class ServiceLog:
         with self._guard:
             return self._standing(kind, over) is not None
 
+    def entries(self, after: int | None, most: int
+                ) -> tuple[list[Entry], bool]:
+        """At most `most` lines, the oldest first, and whether there are more
+        after them: those that follow the number given, or for None the
+        newest."""
+        with file_used("its file cannot be read"):
+            held = self._path.read_bytes()
+        found = [line.entry for line in _lines(held)]
+        if after is None:
+            return found[-most:], False
+        newer = [entry for entry in found if entry.number > after]
+        return newer[:most], len(newer) > most
+
     def _standing(self, kind: str, over: str) -> _Said | None:
         said, ended = self._newest.get(kind), self._newest.get(over)
         return said if said and (ended is None or
@@ -87,12 +103,12 @@ class ServiceLog:
             standing = self._standing(kind, over) if over else None
             if standing and standing.facts == facts:
                 return
-            entry = {"number": self._number + 1,
-                     "time": _written(self._clock()), "kind": kind,
-                     "facts": facts}
-            line = json.dumps(entry, ensure_ascii=False,
-                              separators=(",", ":")).encode("utf-8")
             try:
+                line = json.dumps(
+                    {"number": self._number + 1,
+                     "time": _written(self._clock()), "kind": kind,
+                     "facts": facts}, ensure_ascii=False, allow_nan=False,
+                    separators=(",", ":")).encode("utf-8", "replace")
                 with open(self._path, "ab", buffering=0) as file:
                     data = (b"\n" if self._torn else b"") + line + b"\n"
                     self._torn = True
@@ -100,7 +116,7 @@ class ServiceLog:
                         self._torn = False
                         self._number += 1
                         self._newest[kind] = _Said(self._number, facts)
-            except OSError as error:
+            except Exception as error:
                 self._lost(error)
 
     def _open(self) -> None:
@@ -110,26 +126,34 @@ class ServiceLog:
         except FileNotFoundError:
             write_whole(self._path, b"")
             return
-        lines = [line for each in held.split(b"\n")
-                 if (line := _line(each)) is not None]
+        lines = _lines(held)
         if lines:
-            newest = max(lines, key=lambda line: line.number)
-            self._number = newest.number
+            newest = lines[-1]
+            self._number = newest.entry.number
             oldest = self._clock() - timedelta(days=KEPT_DAYS)
             lines = [line for line in lines
-                     if line.time >= oldest or line is newest]
-            self._newest = {line.kind: _Said(line.number, line.facts)
-                            for line in sorted(lines, key=lambda line:
-                                               line.number)}
+                     if line.entry.time >= oldest or line is newest]
+            self._newest = {entry.kind: _Said(entry.number, entry.facts)
+                            for entry, _ in lines}
         kept = b"".join(line.written + b"\n" for line in lines)
         self._torn = bool(held) and not held.endswith(b"\n")
         if kept != held:
             write_whole(self._path, kept)
             self._torn = False
 
-    def _lost(self, error: OSError) -> None:
-        print(f"{self._path}: the service's log cannot be written "
-              f"({error.strerror}).", file=sys.stderr, flush=True)
+    def _lost(self, error: Exception) -> None:
+        why = getattr(error, "strerror", None) or type(error).__name__
+        # Where nobody can be told, the work goes on all the same.
+        with suppress(OSError, ValueError):
+            print(f"{self._path}: the service's log cannot be written "
+                  f"({why}).", file=sys.stderr, flush=True)
+
+
+def _lines(held: bytes) -> list[_Line]:
+    """The whole lines of the file, by their numbers."""
+    return sorted((line for each in held.split(b"\n")
+                   if (line := _line(each)) is not None),
+                  key=lambda line: line.entry.number)
 
 
 def _line(written: bytes) -> _Line | None:
@@ -137,11 +161,11 @@ def _line(written: bytes) -> _Line | None:
     try:
         entry = json.loads(written)
         number, time = entry["number"], datetime.fromisoformat(entry["time"])
-        kind = entry["kind"]
+        kind, facts = entry["kind"], entry["facts"]
         if type(number) is not int or time.tzinfo is None or \
-                type(kind) is not str:
+                type(kind) is not str or type(facts) is not dict:
             return None
-        return _Line(number, time, kind, entry["facts"], written)
+        return _Line(Entry(number, time, kind, facts), written)
     except (ValueError, KeyError, TypeError, RecursionError):
         return None
 

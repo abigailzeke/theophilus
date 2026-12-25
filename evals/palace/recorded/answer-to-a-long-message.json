@@ -1,0 +1,89 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 12.2,
+   "prompt_characters": 13796,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 5862,
+    "written": 1129
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia chose the second of the two offers from her landlord Mr Sorley, to have the rent held as it is until the end of 2027, rather than have the whole of Nadia's flat painted in March.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": "2027-12",
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Nadia's flat"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Nadia's flat"
+      ],
+      "messages": [
+       2
+      ]
+     },
+     {
+      "text": "Nadia asked the agent to write back to her landlord Mr Sorley for her that she would rather have the rent held as it is until the end of the year.",
+      "other_phrasings": [],
+      "kind": "asked",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [],
+      "subjects": [
+       1,
+       2
+      ],
+      "named_subjects": [],
+      "messages": [
+       2
+      ]
+     },
+     {
+      "text": "Nadia addressed the agent by the name Orrin.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [],
+      "messages": [
+       2
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

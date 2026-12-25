@@ -1,0 +1,87 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 8.0,
+   "prompt_characters": 7901,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4123,
+    "written": 738
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia asked Orrin whether Nadia had been too blunt with Orrin the day before.",
+      "other_phrasings": [],
+      "kind": "asked",
+      "lasting": false,
+      "said_by": "user",
+      "from": "2027-02-07",
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [],
+      "subjects": [
+       1,
+       2
+      ],
+      "named_subjects": [],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Orrin told Nadia that Nadia had not been too blunt with Orrin at all the day before.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": false,
+      "said_by": "agent",
+      "from": "2027-02-07",
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [],
+      "subjects": [
+       1,
+       2
+      ],
+      "named_subjects": [],
+      "messages": [
+       2
+      ]
+     },
+     {
+      "text": "Orrin told Nadia that Orrin likes being told straight out when Orrin is wrong, and that Orrin never learns as fast any other way.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "agent",
+      "from": null,
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [],
+      "subjects": [
+       2
+      ],
+      "named_subjects": [],
+      "messages": [
+       2
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

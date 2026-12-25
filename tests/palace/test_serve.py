@@ -16,10 +16,12 @@ import pytest
 
 from conftest import SOURCE
 from palace import composition
+from palace.folder import Folder
 from palace.names import release
-from palace.outbound.sqlite import driver
-from palace.ports.db import REASONS, StorageUnavailable
-from support import MEMORY_KEY, Client, added, message, said
+from palace.outbound.sqlite import SqliteDatabase, driver
+from palace.ports.db import REASONS, DayStart, StorageUnavailable
+from palace.settings import PROVIDERS, SettingsReader
+from support import MEMORY_KEY, Client, added, message, said, told
 from test_upgrade import COPY, TEXTS, make_first
 
 
@@ -205,6 +207,82 @@ def test_the_log_tells_of_what_was_written_and_of_nothing_in_it(service):
     assert "Zelda" not in (service.folder / "log.jsonl").read_text()
 
 
+def _beside(service):
+    """The memory of a service that is not running, opened by this
+    process."""
+    key = (service.folder / "keys" / "memory.key").read_text()
+    database = SqliteDatabase(service.folder / "memory.db", lambda: key)
+    database.open()
+    return database
+
+
+def test_the_parties_are_as_they_were_after_a_stop(service):
+    """Of messages of both, one of whom took a new name just before the
+    service was killed; and the episodes that are written while it is stopped
+    are listed, read and found once it runs."""
+    service.start()
+    for key, sender, name in (("1", "user", "Ines"), ("2", "agent", "Leo"),
+                              ("3", "user", "Zoe")):
+        assert service.host.call("record_message", **said(
+            key, "The harbour", sender=sender, name=name)).held["created"]
+    assert service.end(signal.SIGKILL)[0] == -signal.SIGKILL
+    database = _beside(service)
+    told(database, "The two met at the pier.", messages=(1, 3), about=(1, 2),
+         mentions=("the Petrel",), start=lambda: DayStart(4, "default"))
+    database.close()
+    service.start()
+    agent = service.agent
+    for name in ("ines", "ZOE", "leo", "entity:1"):
+        [row] = agent.call("list_episodes", about=[name]).held["rows"]
+        assert row["entities"] == [{"id": "entity:1", "name": "Zoe"},
+                                   {"id": "entity:2", "name": "Leo"}]
+    [found] = agent.call("search_text", words="petrel").held["rows"]
+    read = agent.call("read_episode", id=found["id"]).held
+    assert [each["name"] for each in read["messages"]["rows"]] == ["Ines",
+                                                                   "Zoe"]
+    assert "Zoe" in agent.call("list_episodes", about=["Zo"]).failure
+
+
+def test_the_hour_that_the_memory_keeps_holds_over_the_settings(service):
+    """Over the file, and over the variable, from the first episode on. It is
+    the one that the host is given, with what gave it then, and it can no
+    longer be changed."""
+    service.start()
+    service.host.call("record_message", **said(
+        "k", "The harbour", time="2026-12-07T03:30:00Z"))
+
+    def days():
+        return {row["day"] for row in service.agent.call(
+            "search_text", words="harbour").held["rows"]}
+
+    def seen_to_be_kept():
+        assert days() == {"2026-12-07"}
+        assert service.host.call("read_settings").held["settings"][2] == {
+            "name": "day_start_hour", "value": 3, "default": 4,
+            "set_by": "file", "changeable": False}
+        told = json.loads(service.host.call("change_settings", changes={
+            "day_start_hour": 5}).failure)
+        assert told["kind"] == "setting_fixed"
+        assert "until the memory holds its first episode" in told["message"]
+
+    assert days() == {"2026-12-06"}
+    (service.folder / "settings.json").write_text('{"day_start_hour": 3}')
+    assert days() == {"2026-12-07"}
+    service.end()
+    database = _beside(service)
+    told(database, "The harbour", start=lambda: DayStart(3, "file"))
+    database.close()
+    (service.folder / "settings.json").write_text('{"day_start_hour": 9}')
+    service.start()
+    seen_to_be_kept()
+    service.end()
+    service.environ["PALACE_DAY_START_HOUR"] = "9"
+    service.start()
+    seen_to_be_kept()
+    assert (service.folder / "settings.json").read_text() == \
+        '{"day_start_hour": 9}'
+
+
 def _an_older_memory(service):
     """A folder with a memory of version 1, and its key."""
     service.folder.mkdir(mode=0o700)
@@ -233,7 +311,7 @@ def test_a_memory_that_cannot_be_upgraded_leaves_an_answer_that_says_so(
     (service.folder / f".{COPY}.new").mkdir()
     before = (service.folder / "memory.db").read_bytes()
     service.start()
-    assert len(service.agent.ask("tools/list").result["tools"]) == 6
+    assert len(service.agent.ask("tools/list").result["tools"]) == 8
     told = json.loads(service.host.call("record_message",
                                         **said("k", "a")).failure)
     assert (told["kind"], told["reason"]) == ("storage_unavailable",
@@ -241,6 +319,8 @@ def test_a_memory_that_cannot_be_upgraded_leaves_an_answer_that_says_so(
     for tool, given in (("read_moments", {}), ("read_instructions", {}),
                         ("search_text", {"words": "a"}),
                         ("read_message", {"id": "message:1"}),
+                        ("list_episodes", {}),
+                        ("read_episode", {"id": "episode:1"}),
                         ("keep_moment", {"what": "a", "note": "b"}),
                         ("edit_instructions", {"version": 0,
                                                "edits": added("a")})):
@@ -338,6 +418,10 @@ def test_the_endpoint_answers_within_a_second_while_the_memory_opens(
             assert (told["kind"], told["reason"]) == (
                 "storage_unavailable", "opening")
             assert set(told) == {"kind", "message", "reason"}
+            # What rests on no database is answered all the same.
+            assert _hour(service.host) == 4
+            assert service.host.call("read_log", after=None, limit=1
+                                     ).held["entries"] == []
             time.sleep(0.1)
         assert service.log() == []
         holding.execute("ROLLBACK")
@@ -349,6 +433,99 @@ def test_the_endpoint_answers_within_a_second_while_the_memory_opens(
         time.sleep(0.01)
     assert service.lines()[0]["facts"]["memory_opened"] is True
     assert service.host.call("record_message", **given).held["created"]
+
+
+def _hour(host):
+    """The hour a day starts, as the host reads it."""
+    return host.call("read_settings").held["settings"][2]["value"]
+
+
+def test_a_choice_is_kept_through_a_restart_and_told_in_the_log(service):
+    """The other settings of the file stand as they were."""
+    service.folder.mkdir(mode=0o700)
+    path = service.folder / "settings.json"
+    path.write_text('{"segment_tokens": 1600}')
+    service.start()
+    changed = service.host.call("change_settings", changes={
+        "provider": "claude_code", "model": "haiku", "day_start_hour": 5})
+    assert service.end() == (0, "")
+    service.start()
+    assert service.host.call("read_settings").held == changed.held
+    assert [row["value"] for row in changed.held["settings"]] == \
+        ["claude_code", "haiku", 5]
+    assert json.loads(path.read_text()) == {
+        "segment_tokens": 1600, "provider": "claude_code",
+        "day_start_hour": 5, "providers": {"claude_code": {
+            "model": "haiku"}}}
+    page = service.host.call("read_log", after=0, limit=200).held
+    assert [(entry["number"], entry["kind"]) for entry in page["entries"]] \
+        == [(1, "started"), (2, "settings_changed"), (3, "stopped"),
+            (4, "started")]
+    assert "haiku" not in (service.folder / "log.jsonl").read_text()
+
+
+def test_the_hour_that_is_chosen_is_the_memorys_at_once(service):
+    service.start()
+    service.host.call("record_message", **said(
+        "k", "The harbour", time="2026-12-07T03:30:00Z"))
+    for hour, day in ((4, "2026-12-06"), (3, "2026-12-07"),
+                      (None, "2026-12-06")):
+        service.host.call("change_settings", changes={
+            "day_start_hour": hour})
+        [row] = service.agent.call("search_text", words="harbour"
+                                   ).held["rows"]
+        assert row["day"] == day
+
+
+def test_the_settings_and_the_log_answer_while_the_memory_is_shut(service):
+    """And the log says that it is. The hour a day starts alone is not
+    changed then, since the memory may keep one."""
+    service.start()
+    service.end()
+    (service.folder / "keys" / "memory.key").unlink()
+    service.start()
+    host = service.host
+    assert json.loads(host.call("record_message", **said("k", "a")
+                                ).failure)["reason"] == "key_missing"
+    assert host.call("change_settings", changes={"model": "haiku"}).held
+    refused = json.loads(host.call("change_settings", changes={
+        "day_start_hour": 5}).failure)
+    assert (refused["kind"], refused["reason"]) == ("storage_unavailable",
+                                                    "key_missing")
+    assert _hour(host) == 4
+    entries = host.call("read_log", after=None, limit=2).held["entries"]
+    assert [entry["kind"] for entry in entries] == ["started",
+                                                    "settings_changed"]
+    assert entries[0]["facts"]["memory_opened"] is False
+
+
+def test_a_file_damaged_and_mended_by_hand_is_told_through_the_endpoint(
+        service):
+    service.start()
+    host = service.host
+    host.call("change_settings", changes={"day_start_hour": 5})
+    path = service.folder / "settings.json"
+    path.write_text('{\n  "day_start_hour": 5,\n  "zelda": 1\n}')
+    told = json.loads(host.call("change_settings", changes={
+        "day_start_hour": 6}).failure)
+    assert told["kind"] == "settings_unreadable"
+    assert "Line 3 " in told["message"]
+    assert _hour(host) == 5 and "zelda" in path.read_text()
+    path.write_text('{"day_start_hour": 7}')
+    assert _hour(host) == 7
+    kinds = [entry["kind"] for entry in host.call(
+        "read_log", after=1, limit=9).held["entries"]]
+    assert kinds == ["settings_changed", "settings_refused",
+                     "settings_mended"]
+
+
+def test_what_a_killed_service_left_of_a_call_is_gone_at_the_next_start(
+        service):
+    service.folder.mkdir(mode=0o700)
+    left = service.folder / "calls" / "tmpabc"
+    left.mkdir(parents=True)
+    service.start()
+    assert not left.exists()
 
 
 def test_a_memory_whose_key_is_gone_is_given_no_other(service):
@@ -612,6 +789,71 @@ def test_an_address_that_others_can_reach_is_told_of_once(tmp_path, capfd,
     finally:
         for each, handler in before.items():
             signal.signal(each, handler)
+
+
+def test_a_stop_ends_the_run_the_calls_of_a_model_and_the_server_in_turn(
+        tmp_path, monkeypatch):
+    """A run hears of it before its call is ended, and is over before the
+    database is closed. What the server waits for at a stop may itself wait
+    for a model."""
+    ended = []
+
+    class Consolidation:
+        def __init__(self, *given):
+            pass
+
+        def start(self):
+            ended.append("the run is begun")
+
+        def stop(self):
+            ended.append("the run hears of it")
+
+        def join(self):
+            ended.append("the run")
+
+    closing = SqliteDatabase.close
+
+    def close(database):
+        ended.append("the database")
+        closing(database)
+
+    monkeypatch.setattr(SqliteDatabase, "close", close)
+    monkeypatch.setattr(composition, "Consolidation", Consolidation)
+
+    class Server:
+        def __init__(self, core, **given):
+            pass
+
+        def start(self):
+            signal.raise_signal(signal.SIGTERM)
+
+        def stop(self):
+            ended.append("the server")
+
+    class Provider:
+        def stop(self):
+            ended.append("the provider")
+
+    monkeypatch.setattr(composition, "McpServer", Server)
+    monkeypatch.setattr(composition, "_providers",
+                        lambda *given: {"claude_code": Provider()})
+    before = {each: signal.getsignal(each)
+              for each in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        assert composition.main(["serve"], {
+            "PALACE_DIR": str(tmp_path / "palace")}) == 0
+    finally:
+        for each, handler in before.items():
+            signal.signal(each, handler)
+    # The stop came before the memory was opened, so that no run was begun.
+    assert ended == ["the run hears of it", "the provider", "the run",
+                     "the server", "the database"]
+
+
+def test_the_providers_are_those_that_the_settings_name(tmp_path):
+    folder = Folder(tmp_path)
+    assert list(composition._providers(folder, {}, SettingsReader(
+        folder.settings, {}).read())) == list(PROVIDERS)
 
 
 def test_check_says_why_it_looks_at_another_port_than_the_services(

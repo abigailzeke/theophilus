@@ -6,11 +6,19 @@ once its unit has ended. The core counts and names records and knows what a
 day is, and the adapter knows how records are stored, searched and
 encrypted."""
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Protocol
+from datetime import date, datetime
+from typing import Any, NamedTuple, Protocol
+
+from palace.ports.provider import Usage
 
 # Why the database could not be read or written, each in one word that a
 # host can act on.
@@ -137,12 +145,239 @@ class Instructions:
     source: int | None
 
 
+@dataclass(frozen=True)
+class Profile:
+    """What a version of the profile of an entity, which is a person, holds:
+    the name; the other names; the line that says who it is; and its three
+    parts, each prose, and empty while nothing is known. A name is one line
+    of 1 to 200 characters, and so is the line."""
+
+    name: str
+    other_names: tuple[str, ...]
+    line: str
+    facts: str = ""
+    state: str = ""
+    essence: str = ""
+
+
+@dataclass(frozen=True)
+class Entity:
+    """An entity, with the version of its profile that is the current one.
+    role is user or agent for the two parties, and None for anyone else."""
+
+    number: int
+    role: str | None
+    version: int
+    profile: Profile
+
+
+class Place(NamedTuple):
+    """Where an episode stands in the order of the log: by the number of its
+    first message, and then by its own."""
+
+    message: int
+    episode: int
+
+
+@dataclass(frozen=True)
+class Person:
+    """An entity, and the last episode that names it by the order of the log,
+    or None when none does."""
+
+    entity: Entity
+    last: Place | None
+
+
+@dataclass(frozen=True)
+class Mentioned:
+    """A name that episodes mention, as the last of them by the order of the
+    log has it, with that episode and its text."""
+
+    name: str
+    last: Place
+    text: str
+
+
+@dataclass(frozen=True)
+class DayStart:
+    """The hour a day starts, and what gave it: default, file or
+    variable."""
+
+    hour: int
+    set_by: str
+
+
+@dataclass(frozen=True)
+class At:
+    """A step of a run, by where it is: the function; the first of the
+    messages it is given, None for one that is given none; and of a message
+    that is read in parts the number of the part, from 1."""
+
+    function: str
+    message: int | None = None
+    part: int | None = None
+
+
+@dataclass(frozen=True)
+class NewRun:
+    """A run as it starts. task is its ID to the host, 32 hexadecimal digits.
+    requested_by is user, share, clock or full, and requested the time of the
+    request. It takes in the messages up to through, and none up to after,
+    where that is given. at is the step that it takes up, and count how often
+    that step has ended the service, or failed as it would again: both are
+    those of the failed run that it finishes, and None and 0 for any other.
+    release is the one of the service that counted it. provider and model are
+    what it is to call, the first by the name that the settings have it by,
+    and the second None for the provider's own. day_start is the hour a day
+    starts as the run does. Every time is an aware one, as Making has it."""
+
+    task: str
+    requested_by: str
+    requested: datetime
+    through: int
+    after: int | None
+    started: datetime
+    provider: str
+    model: str | None
+    at: At | None
+    count: int
+    release: str
+    day_start: DayStart
+
+
+@dataclass(frozen=True)
+class RunFailure:
+    """Why a run failed: the kind, in one word; the sentence that says it;
+    and when a limit ends, where that was told."""
+
+    kind: str
+    message: str
+    until: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Run(NewRun):
+    """A run as it stands. state is working, completed or failed. begins_after
+    is the last message that it need not take in: the last one that the last
+    completed run before it took in, or where none has completed the one that
+    after names, or 0. done is how many calls it has stored, and total how
+    many it is known to need. set_aside counts the messages of its own that it
+    could not read. unanswered is how many messages in a row, each asked
+    about by itself, have come to a call's deadline since a call was last
+    answered, but for those that tell_unanswered leaves out. last_model and
+    usage are what its last call that told of each told."""
+
+    number: int
+    state: str
+    begins_after: int
+    done: int
+    total: int
+    set_aside: int
+    unanswered: int
+    last_model: str | None
+    usage: Usage | None
+    ended: datetime | None
+    failure: RunFailure | None
+
+    @property
+    def messages(self) -> int:
+        """How many messages, up to through, no completed run had taken
+        in."""
+        return max(0, self.through - self.begins_after)
+
+
+@dataclass(frozen=True)
+class NewStep:
+    """What a run has stored of one step: the first and the last of the
+    messages it was given, and of a message that is read in parts the number
+    of the part, with cut_by, the most tokens of a part that the message was
+    cut by. answer is the model's, a JSON value, and None where the messages
+    could not be read and were set aside."""
+
+    function: str
+    first: int
+    last: int
+    part: int | None
+    cut_by: int | None
+    answer: Any
+
+
+class Covered(NamedTuple):
+    """The messages of a step that a run has stored, as NewStep has them;
+    whether they were read, and not set aside; and whether what is set aside
+    is late, as Aside has it."""
+
+    run: int
+    first: int
+    last: int
+    part: int | None
+    cut_by: int | None
+    read: bool
+    late: bool = False
+
+
+@dataclass(frozen=True)
+class Aside:
+    """A message that could not be read, or the part of it, as NewStep has
+    one; how often the model answered about it, and nothing of that could be
+    kept; the provider and the model of the last such time, or of the first
+    time it was asked about, as a run has them; and whether it is late, which
+    is that the last call about it came to its deadline."""
+
+    message: int
+    part: int | None
+    cut_by: int | None
+    tries: int
+    provider: str
+    model: str | None
+    late: bool
+
+
+@dataclass(frozen=True)
+class NewEpisode:
+    """An episode to write, of the run of this number. kind is happened, said
+    or asked, and said_by user or agent. text is one line of 1 to 500
+    characters. told_from and told_to are the time it tells of, each as it was
+    told, as YYYY, YYYY-MM, YYYY-MM-DD or YYYY-MM-DDTHH:MM.
+
+    messages are the numbers of those it came from, at least one. entities
+    are those it names, by their numbers, and mentions the names of whatever
+    else it names, each a line as a profile's name is. Each has whether the
+    episode is about it, as at least one is, and there are at most twelve of
+    the two together, so that a result always holds an episode's row beside
+    the largest message."""
+
+    run: int
+    kind: str
+    lasting: bool
+    said_by: str
+    text: str
+    told_from: str | None
+    told_to: str | None
+    messages: tuple[int, ...]
+    entities: Mapping[int, bool]
+    mentions: Mapping[str, bool]
+
+
+@dataclass(frozen=True)
+class Episode(NewEpisode):
+    """An episode of the memory, with its number. time is that of its first
+    message, the first in the log, and day the one it was said on. messages
+    are in the order of the log, and names has the name that each of its
+    entities has now, by its number."""
+
+    number: int
+    time: datetime
+    day: date
+    names: Mapping[int, str]
+
+
 class Unit(Protocol):
     """One transaction."""
 
     def add_message(self, message: NewMessage) -> int:
-        """Append a message to the log, and return its number, which is
-        above every other's. No message holds its key."""
+        """Append a message to the log, and return its number, which is one
+        above the last, and 1 for the first. No message holds its key."""
         ...
 
     def message_of_key(self, key: str) -> Message | None:
@@ -155,6 +390,11 @@ class Unit(Protocol):
 
     def newest_message(self) -> int:
         """The number of the newest message, or 0 for an empty log."""
+        ...
+
+    def messages(self, after: int, through: int, most: int) -> list[Message]:
+        """The messages that follow the one of the number after, up to the
+        one of the number through, and at most `most` of them."""
         ...
 
     def search_messages(self, words: Sequence[str], *, newest: int,
@@ -227,6 +467,189 @@ class Unit(Protocol):
                      ) -> Instructions | None:
         """That version of the instructions, or the current one. None when
         there is none."""
+        ...
+
+    def add_entity(self, role: str | None, profile: Profile,
+                   making: Making) -> int:
+        """Add an entity with the first version of its profile, and return
+        its number, which is above every other's. There is one of each
+        role."""
+        ...
+
+    def add_profile(self, entity: int, version: int, profile: Profile,
+                    making: Making) -> None:
+        """Write the next version of the profile of an entity, which is the
+        current one from then on. Its number is one more than the last."""
+        ...
+
+    def party(self, role: str) -> Entity | None:
+        """The entity of this role."""
+        ...
+
+    def entities(self) -> list[Entity]:
+        """Every entity, in the order of their numbers."""
+        ...
+
+    def people(self) -> list[Person]:
+        """Every entity, in the order of their numbers, each with the last
+        episode that names it."""
+        ...
+
+    def add_relationship(self, one: int, other: int, line: str,
+                         making: Making) -> int:
+        """Add the relationship of two entities, with the first version of
+        its profile, which holds this line and nothing else, and return its
+        number. The two have none yet."""
+        ...
+
+    def add_run(self, run: NewRun) -> int:
+        """Add a run, which is working from then on, and return its number.
+        No other is working."""
+        ...
+
+    def run_is_working(self) -> bool:
+        """Whether a run is working, one that a stop cut off among them."""
+        ...
+
+    def last_run(self) -> Run | None:
+        """The run that was added last, which is the one that works, where
+        one does."""
+        ...
+
+    def run(self, task: str) -> Run | None:
+        """The run of this ID to the host."""
+        ...
+
+    def consolidated(self) -> int | None:
+        """The last message that a completed run took in, or None while no run
+        has completed."""
+        ...
+
+    def choose(self, run: int, provider: str, model: str | None) -> None:
+        """Have a run that is working call this provider and this model from
+        then on, each as NewRun has it."""
+        ...
+
+    def begin_step(self, run: int, at: At | None, count: int, release: str,
+                   total: int) -> None:
+        """Have a run that is working be at this step, which is counted so
+        often, by this release, with so many calls in all known to be
+        needed. at is None before its first."""
+        ...
+
+    def clear_count(self, run: int, release: str) -> None:
+        """Count nothing any more of the step that a run is at, or failed at.
+        It is this release that does so."""
+        ...
+
+    def tell_answer(self, run: int, model: str | None,
+                    usage: Usage | None) -> None:
+        """Keep what a call of a run that the model answered told, each but
+        where it is None. None is unanswered from then on."""
+        ...
+
+    def tell_unanswered(self, run: int, was_late: bool) -> None:
+        """Count one message more in a row that the run came to no answer
+        about. One that was late before says nothing of the provider where a
+        call of the run was answered, and is then not counted."""
+        ...
+
+    def add_step(self, run: int, step: NewStep) -> None:
+        """Add what a run has stored of a step, which is done from then on,
+        and counted no more."""
+        ...
+
+    def covered(self, run: int, function: str) -> list[Covered]:
+        """The messages of each step of this function that the run has
+        stored, and the failed runs that it finishes, in their order."""
+        ...
+
+    def put_aside(self, run: int, aside: Aside) -> None:
+        """Set a message aside, or a part of one, that this run could not
+        read, in the place of what is said of it already."""
+        ...
+
+    def refused(self, run: int) -> int:
+        """How many messages this run, which is working, has set aside since
+        nothing that the model answered about them could be kept."""
+        ...
+
+    def tried_again(self, aside: Aside) -> None:
+        """Say of a message that is set aside, or of the part of one, how
+        often it was tried by now, and with what."""
+        ...
+
+    def take_back(self, message: int, part: int | None) -> None:
+        """Say no more that a message is set aside, or a part of one, where
+        it is."""
+        ...
+
+    def left_aside(self) -> list[Aside]:
+        """What the runs that have completed set aside and none has read
+        since, in the order of the log."""
+        ...
+
+    def end_run(self, run: int, ended: datetime, failure: RunFailure | None,
+                count: int) -> None:
+        """End a run that is working, as one that has completed or for this
+        failure. count is that of the step it failed at, and 0 for one that
+        has completed."""
+        ...
+
+    def day_start(self) -> DayStart | None:
+        """The hour a day starts, as it was kept with the first episode, or
+        None while there is no episode."""
+        ...
+
+    def keep_day_start(self, start: DayStart) -> None:
+        """Keep the hour a day starts, for good. It is kept once, before the
+        first episode is added."""
+        ...
+
+    def add_episode(self, episode: NewEpisode, day: date,
+                    told: tuple[date, date] | None) -> int:
+        """Add an episode, said on this day, and return its number, which is
+        above every other's. told is the first day and the last of the time
+        that it tells of, or None when it tells of none. No two of its
+        mentions are of one name."""
+        ...
+
+    def newest_episode(self) -> int:
+        """The number of the newest episode, or 0 when there is none."""
+        ...
+
+    def episode(self, number: int) -> Episode | None:
+        """The episode of this number."""
+        ...
+
+    def episodes(self, *, newest: int, most: int, after: int | None = None,
+                 about: Sequence[Collection[int]] = (),
+                 first: date | None = None, last: date | None = None,
+                 kind: str | None = None, lasting: bool | None = None
+                 ) -> list[Episode]:
+        """At most `most` episodes of those numbered up to newest, the last
+        in the order of the log first, and only those that come after the one
+        of the number after in that.
+
+        about has, for each of those that an episode is to name, the numbers
+        of the entities any one of which will do. first and last bound an
+        episode's days, both included: it is one of them when the day it was
+        said on is, or a day of the time it tells of."""
+        ...
+
+    def search_episodes(self, words: Sequence[str], *, newest: int,
+                        skip: int, most: int, first: date | None = None,
+                        last: date | None = None) -> list[Episode]:
+        """The episodes whose text or whose mentions hold any of the words,
+        as search_messages has it, of the days that episodes has. No word is
+        found that begins in one name and ends in the next."""
+        ...
+
+    def mentioned(self, before: int) -> list[Mentioned]:
+        """Every name that is mentioned by the episodes whose first message
+        stands before the one of this number in the log, each once. They are
+        the same whenever they are asked for, once all that stands before
+        that message was read."""
         ...
 
 

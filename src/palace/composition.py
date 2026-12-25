@@ -17,7 +17,8 @@ serve takes the folder's lock, makes the keys of the two clients that are
 absent, binds the endpoint and starts to answer. Only then does it open the
 memory, so that a memory that takes long to open, or does not, still leaves
 an endpoint that says so. A file that another process holds is tried again
-until it opens. serve ends at once when another service holds the folder,
+until it opens. A run of the consolidation that a stop cut off goes on by
+itself once it has. serve ends at once when another service holds the folder,
 when a client's key is refused, which the service's log then tells, or when
 the endpoint cannot be bound.
 
@@ -41,12 +42,17 @@ from pathlib import Path
 
 from palace import keys
 from palace.core import versions
+from palace.core.choices import Choices
+from palace.core.consolidation import Consolidation
 from palace.core.failures import Failure
+from palace.core.log_entries import LogEntries
 from palace.core.memory import Memory
 from palace.folder import Folder, FolderRefused
 from palace.inbound.mcp_check import answers
-from palace.inbound.mcp_server import PATH, McpServer
+from palace.inbound.mcp_server import PATH, McpServer, tell
+from palace.inbound.tools import Core
 from palace.names import CODE, PRODUCT, release
+from palace.outbound.claude_code import ClaudeCode
 from palace.outbound.sqlite import SqliteDatabase
 from palace.ports.db import (
     IN_USE,
@@ -54,8 +60,9 @@ from palace.ports.db import (
     KEY_REFUSED,
     StorageUnavailable,
 )
+from palace.ports.provider import Provider
 from palace.service_log import ServiceLog
-from palace.settings import Fault, Settings, SettingsReader
+from palace.settings import VARIABLE, Fault, Settings, SettingsReader
 
 DIR = "PALACE_DIR"
 
@@ -195,8 +202,12 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     database = SqliteDatabase(folder.database, lambda: _memory_key(
         folder, lambda path: keys.memory_key(path, folder.database)))
     # The hour a day starts is read each time it is needed, since it takes
-    # effect at once.
+    # effect at once, until the memory keeps one.
     memory = Memory(database, lambda: settings.read().day_start_hour, log)
+    providers = _providers(folder, environ, read)
+    choices = Choices(settings, providers, log, memory)
+    consolidation = Consolidation(database, choices, read.segment_tokens, log,
+                                  release(), tell)
     stopping = threading.Event()
     # A signal is met by this thread, which may be half-way into its wait and
     # then holds the event's own lock. So another thread sets it.
@@ -204,7 +215,9 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
         signal.signal(each, lambda *_: threading.Thread(
             target=stopping.set, name="palace-stop").start())
     try:
-        server = McpServer(memory, host_key=host_key, agent_key=agent_key,
+        server = McpServer(Core(memory, choices, LogEntries(log),
+                                consolidation),
+                           host_key=host_key, agent_key=agent_key,
                            address=read.address, port=read.port,
                            hosts=read.hosts, release=release())
     except OSError as error:
@@ -215,12 +228,31 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     print(f"{PRODUCT} answers at http://{_shown(read.address)}:{read.port}"
           f"{PATH}", flush=True)
     opened = _opened(database, stopping)
+    if opened:
+        consolidation.start()
     log.add("started", release=release(), memory_opened=opened)
     stopping.wait()
+    # The run first, so that it takes the end of its call for no failure; then
+    # the calls of a model, since what the server waits for may wait for one.
+    consolidation.stop()
+    for provider in providers.values():
+        provider.stop()
+    consolidation.join()
     server.stop()
     database.close()
     log.add("stopped", release=release(), memory_opened=opened)
     return 0
+
+
+def _providers(folder: Folder, environ: Mapping[str, str],
+               read: Settings) -> dict[str, Provider]:
+    """The providers of this release, by the names that the settings have
+    them by. None is given a variable of this service's."""
+    theirs = {name: value for name, value in environ.items()
+              if not name.startswith(VARIABLE)}
+    return {"claude_code": ClaudeCode(read.claude_program,
+                                      read.claude_config_dir, theirs,
+                                      folder.calls)}
 
 
 def _faults_told(log: ServiceLog, faults: Sequence[Fault],

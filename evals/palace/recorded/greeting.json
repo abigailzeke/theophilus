@@ -1,0 +1,44 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 3.8,
+   "prompt_characters": 7963,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4171,
+    "written": 198
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia paid the water bill in full.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "water bill"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "water bill"
+      ],
+      "messages": [
+       3
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

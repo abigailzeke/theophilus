@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from palace import service_log
-from palace.ports.log import Log
+from palace.ports.log import Entries, Log
 from palace.service_log import ServiceLog
 
 NOW = datetime(2026, 12, 24, 2, 30, 0, 123456, tzinfo=UTC)
@@ -73,7 +73,8 @@ def test_the_newest_line_is_kept_however_old_and_its_number_goes_on(path):
 
 @pytest.mark.parametrize("cut", [
     '{"number":3,"ti', '{"number":3}', "{}", "[" * 100_000,
-    '{"number":3,"time":"2026-12-24T02:30:00Z","kind":[],"facts":{}}'])
+    '{"number":3,"time":"2026-12-24T02:30:00Z","kind":[],"facts":{}}',
+    '{"number":3,"time":"2026-12-24T02:30:00Z","kind":"a","facts":[]}'])
 def test_a_line_that_was_cut_off_is_passed_over(path, cut):
     log = _log(path)
     log.add("a"), log.add("b")
@@ -171,11 +172,52 @@ def test_what_is_still_met_once_its_line_was_dropped_is_written_again(path):
 
 
 def test_it_is_the_cores_log_by_its_shape():
-    """It imports no port, so this alone holds the two to each other."""
+    """And the log that a host reads. It imports the port for an entry
+    alone, so this holds its functions to it."""
     assert inspect.signature(ServiceLog.add) == inspect.signature(Log.add)
+    assert list(inspect.signature(ServiceLog.entries).parameters) == \
+        list(inspect.signature(Entries.entries).parameters)
 
 
 def test_a_log_that_cannot_be_written_stops_nothing(tmp_path, capfd):
     log = ServiceLog(tmp_path / "none" / "log.jsonl")
     log.add("a")
     assert "cannot be written" in capfd.readouterr().err
+
+
+class _Unshown:
+    """Standard error with nobody to read it."""
+
+    def write(self, text):
+        raise OSError("closed")
+
+    def flush(self):
+        raise OSError("closed")
+
+
+@pytest.mark.parametrize("facts, kept", [
+    ({"model": "small\ud800"}, {"model": "small?"}),
+    ({"model": object()}, None), ({"used": float("nan")}, None)])
+def test_a_line_that_cannot_be_written_as_it_is_ends_nothing(
+        tmp_path, capsys, facts, kept):
+    """What no text can hold is left out of it, and one that is no JSON is
+    lost, which standard error says. The lines after it go on."""
+    log = ServiceLog(tmp_path / "log.jsonl")
+    log.add("model_called", **facts)
+    log.add_once("settings_refused", "settings_mended", **facts)
+    log.add("stopped")
+    told = [(entry.kind, entry.facts) for entry in log.entries(0, 9)[0]]
+    assert told == [*[(kind, kept) for kind in (
+        "model_called", "settings_refused") if kept], ("stopped", {})]
+    assert [entry.number for entry in log.entries(0, 9)[0]] == \
+        list(range(1, len(told) + 1))
+    assert capsys.readouterr().err.count("cannot be written") == \
+        (0 if kept else 2)
+
+
+def test_a_log_that_nobody_can_be_told_of_never_raises_either(tmp_path,
+                                                              monkeypatch):
+    log = ServiceLog(tmp_path / "gone" / "log.jsonl")
+    monkeypatch.setattr("sys.stderr", _Unshown())
+    log.add("started")
+    log.add("model_called", model=object())

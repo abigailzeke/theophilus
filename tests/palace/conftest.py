@@ -12,9 +12,17 @@ if sys.path[:1] != [SOURCE]:
 
 import pytest  # noqa: E402
 
+from palace.core.choices import Choices  # noqa: E402
+from palace.core.consolidation import Consolidation  # noqa: E402
+from palace.core.log_entries import LogEntries  # noqa: E402
 from palace.core.memory import Memory  # noqa: E402
 from palace.inbound.mcp_server import McpServer  # noqa: E402
+from palace.inbound.tools import Core  # noqa: E402
+from palace.outbound.claude_code import ClaudeCode  # noqa: E402
 from palace.outbound.sqlite import SqliteDatabase  # noqa: E402
+from palace.service_log import ServiceLog  # noqa: E402
+from palace.settings import SettingsReader  # noqa: E402
+from runs import Runs  # noqa: E402
 from support import (  # noqa: E402
     AGENT_KEY,
     HOST_KEY,
@@ -22,6 +30,16 @@ from support import (  # noqa: E402
     Client,
     Lines,
 )
+
+
+def _raise(error):
+    raise error
+
+
+def alone(memory):
+    """A core whose memory is all of it, for a server that is asked for
+    nothing else."""
+    return Core(memory, None, None, None)
 
 
 @pytest.fixture
@@ -45,13 +63,39 @@ def memory(database, log):
 
 
 @pytest.fixture
-def serve():
+def settings_file(tmp_path):
+    """Where the settings that a server gives lie. No file is there yet."""
+    return tmp_path / "settings.json"
+
+
+@pytest.fixture
+def providers(tmp_path):
+    """The providers that a server gives, by their names. No program is where
+    theirs should be, so that no test calls a model."""
+    return {"claude_code": ClaudeCode(str(tmp_path / "no-program"), None, {},
+                                      tmp_path / "calls")}
+
+
+@pytest.fixture
+def service_log(tmp_path):
+    """The service's own log, in its file, which a server reads."""
+    return ServiceLog(tmp_path / "log.jsonl")
+
+
+@pytest.fixture
+def serve(settings_file, providers, log, service_log):
     """Starts servers over a memory, each on a port of its own, and stops
-    them once the test has ended."""
+    them once the test has ended. choices takes the place of those over the
+    settings' file, and consolidation of one that is never started."""
     started = []
 
-    def start(memory, **options):
-        server = McpServer(memory, host_key=HOST_KEY, agent_key=AGENT_KEY,
+    def start(memory, choices=None, consolidation=None, **options):
+        choices = choices or Choices(SettingsReader(settings_file, {}),
+                                     providers, log, memory)
+        consolidation = consolidation or Consolidation(
+            memory._database, choices, 1880, log, "0.0.0", _raise)
+        core = Core(memory, choices, LogEntries(service_log), consolidation)
+        server = McpServer(core, host_key=HOST_KEY, agent_key=AGENT_KEY,
                            address="127.0.0.1", port=0, release="0.0.0",
                            **options)
         server.start()
@@ -61,6 +105,21 @@ def serve():
     yield start
     for server in started:
         server.stop()
+
+
+@pytest.fixture
+def runs(database, settings_file):
+    """Makes a consolidation over the memory, each time the one after another
+    where a test says so, and stops them all once the test has ended."""
+    made = []
+
+    def make(model=None, **options):
+        made.append(Runs(database, settings_file, model, **options))
+        return made[-1]
+
+    yield make
+    for each in made:
+        each.stop()
 
 
 @pytest.fixture

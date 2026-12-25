@@ -3,15 +3,22 @@
 Each has a kind, which a host acts on, and a message. A function of the
 agent's words its message for the model: what is wrong, and what to do
 next. No message holds a value it was given, nor anything that is stored,
-but for a LIMIT_REACHED, which gives the agent the moments to choose from. A
-character that cannot be seen is named by its code point."""
+but for a LIMIT_REACHED, which gives the agent the moments to choose from, and
+an UNKNOWN_NAME, which gives it the names that are nearest. A character that
+cannot be seen is named by its code point."""
 
 INVALID_ARGUMENT = "invalid_argument"
 KEY_CONFLICT = "key_conflict"
+NOTHING_TO_CONSOLIDATE = "nothing_to_consolidate"
 UNKNOWN_MESSAGE = "unknown_message"
+UNKNOWN_TASK = "unknown_task"
 UNKNOWN_RECORD = "unknown_record"
 VERSION_CONFLICT = "version_conflict"
 LIMIT_REACHED = "limit_reached"
+UNKNOWN_NAME = "unknown_name"
+SETTING_FIXED = "setting_fixed"
+SETTINGS_UNREADABLE = "settings_unreadable"
+BUSY = "busy"
 OUT_OF_TIME = "out_of_time"
 STORAGE_UNAVAILABLE = "storage_unavailable"
 

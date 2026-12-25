@@ -21,7 +21,7 @@ from palace.outbound.sqlite import (
 from palace.ports.db import StorageUnavailable
 from support import MEMORY_KEY, added, at_once, record, said
 from test_serve import service  # noqa: F401
-from test_upgrade import make_first
+from test_upgrade import make_older
 
 
 def _edit(find, replace):
@@ -119,6 +119,27 @@ def test_a_record_or_a_version_there_is_not_is_refused(memory, database,
         restore(database, _clock, name, version)
     assert failure.value.kind == kind
     assert memory.read_instructions()["instructions"]["version"] == 2
+
+
+def test_nothing_is_restored_while_a_run_is_recorded_as_working(
+        memory, database, runs):
+    """One that a stop cut off among them. It is looked for within the
+    restore's own transaction."""
+    memory.edit_instructions(0, added("One."))
+    memory.edit_instructions(1, _edit("One", "Two"))
+    run = runs().start()
+    run.model.otherwise = run.model.waits
+    run.say("a")
+    given = run.ask()
+    run.model.begun()
+    for _ in range(2):
+        with pytest.raises(Failure, match="Nothing was restored"):
+            restore(database, _clock, "instructions", 1)
+        run.stop()
+        assert run.status(given)["state"] == "working"
+    assert memory.read_instructions()["instructions"]["version"] == 2
+    runs().start().ended(given)
+    assert restore(database, _clock, "instructions", 1) == (3, True)
 
 
 def test_an_edit_sent_again_after_a_restore_is_a_conflict(memory, database):
@@ -296,21 +317,25 @@ def _an_empty_file(service):
     return "earlier version"
 
 
-def _version_1(service):
+def _version_1(service, version=1):
     service.start()
     service.end()
     (service.folder / "memory.db").unlink()
     (service.folder / "keys" / "memory.key").write_text(MEMORY_KEY)
-    make_first(service.folder, "The harbour")
+    make_older(service.folder, version, "The harbour")
     return "earlier version, which the service upgrades as it starts"
 
 
-def _version_3(service):
+def _version_2(service):
+    return _version_1(service, 2)
+
+
+def _a_later_version(service):
     _two_versions(service)
     service.end()
     key = (service.folder / "keys" / "memory.key").read_text()
     connection = driver.connect(service.folder / "memory.db", key)
-    connection.execute("PRAGMA user_version = 3")
+    connection.execute(f"PRAGMA user_version = {schema.VERSION + 1}")
     connection.close()
     return "written by a newer release"
 
@@ -324,7 +349,7 @@ def _nothing_kept(service):
 @pytest.mark.parametrize("wrong", [
     _no_folder, _an_empty_folder, _a_folder_open_to_others,
     _a_key_open_to_others, _no_key, _another_key, _an_empty_file, _version_1,
-    _version_3, _nothing_kept])
+    _version_2, _a_later_version, _nothing_kept])
 def test_a_memory_it_cannot_use_exits_with_1_and_is_left_as_it_was(service,
                                                                    wrong):
     """It makes no folder, no key and no memory, and upgrades none."""
@@ -377,8 +402,8 @@ def test_a_moment_is_restored_by_the_rules_of_its_index_alone(
         f"Python has Unicode {characters.RULES[1]} (rules "
         f"{characters.RULES[0]}). The service makes its index anew when it "
         f"first starts after an update, which can take a while. If it has "
-        f"not started since, start it. Then run this again with the "
-        f"service's Python. Nothing was restored.\n")
+        f"not started since, stop it if it runs, and start it. Then run "
+        f"this again with the service's Python. Nothing was restored.\n")
     assert _files(service) == before
     restored = service.run("restore", "instructions", "1")
     assert (restored.returncode, restored.stderr) == (0, "")

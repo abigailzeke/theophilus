@@ -1,0 +1,90 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 7.5,
+   "prompt_characters": 7874,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4094,
+    "written": 712
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia said she is so tired today, again.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "From February 2027 on, Nadia works nights at the bakery where Nadia works, for good.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2027-02",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "the bakery where Nadia works"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "the bakery where Nadia works"
+      ],
+      "messages": [
+       2
+      ]
+     },
+     {
+      "text": "The bakery where Nadia works gave Nadia the contract for working nights.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "the bakery where Nadia works"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "the bakery where Nadia works"
+      ],
+      "messages": [
+       2
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

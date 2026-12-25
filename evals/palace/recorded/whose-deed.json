@@ -1,0 +1,94 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 9.9,
+   "prompt_characters": 7973,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4157,
+    "written": 956
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia asked Orrin whether Orrin had got round to the packing list for the Faroes.",
+      "other_phrasings": [],
+      "kind": "asked",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [
+       "packing list for the Faroes",
+       "Faroes"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "packing list for the Faroes"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Orrin wrote out the packing list for the Faroes for Nadia, a list of twelve things.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "agent",
+      "from": null,
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [
+       "packing list for the Faroes",
+       "Faroes"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "packing list for the Faroes"
+      ],
+      "messages": [
+       2
+      ]
+     },
+     {
+      "text": "Nadia added a torch to the packing list for the Faroes that Orrin wrote out.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [
+       "packing list for the Faroes",
+       "Faroes"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "packing list for the Faroes"
+      ],
+      "messages": [
+       3
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}
