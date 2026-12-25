@@ -121,7 +121,7 @@ def test_an_ending_is_never_changed_and_never_deleted(kept, statement):
     "WHERE id = '0000000000000006'",
     "REPLACE INTO endings SELECT * FROM endings",
     "REPLACE INTO endings SELECT number + 1, message, reply, 'silent', "
-    "missing, cut FROM endings"],
+    "missing, cut, started FROM endings"],
     ids=["a message", "a file", "a file, by another", "an ending",
          "the ending of a reply"])
 def test_no_row_that_never_changes_can_be_replaced(kept, statement):
