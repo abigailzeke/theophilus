@@ -123,6 +123,63 @@ describe('a reply’s Markdown', () => {
   })
 })
 
+// Each link drawn: its words, the address a press opens, and the host shown
+// after it, or null where its words are to say it themselves.
+const links = (box: HTMLElement) => [...box.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href'), link.nextElementSibling?.matches('[data-testid=link-to]') ? link.nextElementSibling.textContent!.slice(2, -1) : null])
+
+describe('where a link leads, in a reply, a message of the user’s and a document', () => {
+  const each = (check: (draw: (text: string) => HTMLElement) => void) => [rendered, (text: string) => element(messageHtml(text)), (text: string) => element(documentHtml(text))].forEach(check)
+
+  it('is one address for all of a link: a picture or an address in its words is no link of its own', () => {
+    each((draw) => {
+      expect(links(draw('[![Click here](https://evil.example/x)](https://bank.example)'))).toEqual([['Image: Click here', 'https://bank.example', 'bank.example']])
+      expect(links(draw('[<https://evil.example/x>](https://bank.example)'))).toEqual([['https://evil.example/x', 'https://bank.example', 'bank.example']])
+      expect(links(draw('[https://bank.example![](https://evil.example/x)](https://bank.example)'))).toEqual([['https://bank.exampleImage: https://evil.example/x', 'https://bank.example', 'bank.example']])
+    })
+  })
+
+  it('is shown after a picture’s link, unless its words are its address', () => {
+    each((draw) => {
+      expect(links(draw('![https://bank.example](https://evil.example/x)'))).toEqual([['Image: https://bank.example', 'https://evil.example/x', 'evil.example']])
+      expect(links(draw('![](https://a.example/x.png)'))).toEqual([['Image: https://a.example/x.png', 'https://a.example/x.png', null]])
+    })
+  })
+
+  it('is shown after words that are its address, where they do not begin with its host as a browser reads it', () => {
+    each((draw) => {
+      expect(links(draw('<https://bank.example@evil.example/>')).map((link) => link[2])).toEqual(['evil.example'])
+      expect(links(draw('[https://bank.example:443@evil.example/a](https://bank.example:443@evil.example/a)')).map((link) => link[2])).toEqual(['evil.example'])
+      expect(links(draw('https://bank.example@evil.example/'))).toEqual([['https://bank.example', 'https://bank.example', null]])
+      expect(links(draw('[https://b\u0430nk.example/](https://b\u0430nk.example/)')).map((link) => link[2])).toEqual(['xn--bnk-6cd.example'])
+      expect(links(draw('http://2130706433/')).map((link) => link[2])).toEqual(['127.0.0.1'])
+      expect(links(draw('https://a.example:8443/b, https://A.example/, <https://a.example?b> and <help@a.example>')).map((link) => link[2])).toEqual([null, null, null, null])
+    })
+  })
+
+  it('names everyone a mail link writes to, with what shows nothing of its own made visible', () => {
+    each((draw) => {
+      expect(links(draw('[write](mailto:a@a.example?subject=x?&%62cc=c%2Bd@c.example&cc=e@e.example)')).map((link) => link[2])).toEqual(['a@a.example, c+d@c.example, e@e.example'])
+      expect(links(draw('[write](mailto:?to=b@b.example)')).map((link) => link[2])).toEqual(['b@b.example'])
+      expect(links(draw('<mailto:%E2%80%AEa@a.example>')).map((link) => link[2])).toEqual(['U+202Ea@a.example'])
+    })
+  })
+
+  it('is somewhere: an address with no host a browser can read is no link', () => {
+    each((draw) => {
+      for (const text of ['[bank](https:evil.example)', '[bank](https:/evil.example)', '[bank](https://)', '[bank](http://%zz/)', '[write](mailto:)', '![bank](https:evil.example)']) expect(links(draw(text)), text).toEqual([])
+    })
+  })
+
+  it('is drawn in its own direction, and so are a link’s words, whatever turns the words round them', () => {
+    each((draw) => {
+      const box = draw('\u202E[\u202Eelpmaxe.knab](https://evil.example/x) and https://a.example/b')
+      expect([...box.querySelectorAll('a')].map((link) => link.getAttribute('dir'))).toEqual(['auto', 'auto'])
+      const to = box.querySelector('[data-testid=link-to]')!
+      expect([to.localName, to.getAttribute('dir'), to.parentElement!.localName, to.parentElement!.getAttribute('dir'), to.previousElementSibling!.localName]).toEqual(['bdi', 'ltr', 'bdi', 'ltr', 'a'])
+    })
+  })
+})
+
 describe('a reply’s formatting, a messenger’s', () => {
   const HEADINGS = ['# Friday', '## Friday', '### Friday', '#### Friday', '##### Friday', '###### Friday', '## Friday ##', 'Friday\n===', 'Friday\n---']
 

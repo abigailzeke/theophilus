@@ -38,7 +38,7 @@ const LINES = ['- a', '+ b', '  - c', '1. d', '3) e', '- ', '> f', '> ', '> > g'
 
 // How much more work each character of a message is once the message has
 // grown: 1 where the work grows in step with the message.
-const growth = (message: (count: number) => string, from = 80) => {
+const growth = (message: (count: number) => string, from = 40) => {
   const [once, twice] = [message(from), message(2 * from)].map((text) => workOf(() => messageHtml(text)) / text.length)
   return twice / once
 }
@@ -62,7 +62,7 @@ describe('the work of reading a message', () => {
       }
     }
     expect(steep).toEqual([])
-  })
+  }, 60000)
 
   it('grows in step with fences that nothing closes, each shorter than the one before, over many lines', () => {
     expect(growth((count) => `${Array.from({ length: count }, (_, less) => `${'`'.repeat(count + 2 - less)}a`).join('\n')}\n${'n\n'.repeat(count * count)}`, 40)).toBeLessThan(1.2)

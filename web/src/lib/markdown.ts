@@ -10,7 +10,9 @@
 // - an image is never loaded, and is shown as its link;
 // - no element gets a style or an event handler, so nothing in them can
 //   run, load, or draw over the App's own controls;
-// - a link whose text is not its address is followed by its destination.
+// - a link leads to one address, whatever its words hold, and is followed by
+//   that address's host unless its words are the address and begin with it;
+//   the host is drawn in its own direction, whatever stands round it.
 // With HTML off, markdown-it sets a style only for a table column's
 // alignment, which is turned into a class here, and never sets a handler.
 //
@@ -25,8 +27,11 @@
 //   load, "Image: " and its alternative text, and is no link.
 
 import markdownIt, { type Env, type MarkdownIt, type StateBlock, type Token } from 'markdown-it'
+import { codePoint, isHidden } from './visible'
 
-const LINK = /^(https?:|mailto:)/i
+// An http or https address without its two slashes is read by a browser as a
+// place on the App's own host.
+const LINK = /^(https?:\/\/|mailto:)/i
 
 // markdown-it's helpers, the same for every instance.
 const { utils } = markdownIt()
@@ -55,15 +60,67 @@ function asWords(address: string): string {
     .toLowerCase()
 }
 
-// A link's destination in brief: the host a browser would read, or a
-// mailto link's address.
-function whereTo(href: string): string {
-  if (/^mailto:/i.test(href)) return decodeComponent(href.slice(7).split('?')[0]).trim()
+// A link's destination in brief: the host a browser would read, or everyone
+// a mailto link writes to, a character of theirs that shows nothing given as
+// its code point; or '' where there is none, which is an address of no link.
+function whereTo(address: string): string {
+  const href = address.trim()
+  if (!LINK.test(href)) return ''
+  if (/^mailto:/i.test(href)) {
+    const [, first, fields] = /^([^?]*)\??(.*)$/s.exec(href.slice(7))!
+    const named = fields.split('&').map((field) => /^([^=]*)=?(.*)$/s.exec(field)!).filter(([, name]) => /^(?:to|b?cc)$/i.test(decodeComponent(name)))
+    const everyone = [first, ...named.map(([, , to]) => to)].map((to) => decodeComponent(to).trim()).filter(Boolean)
+    return [...everyone.join(', ')].map((character) => (isHidden(character) ? codePoint(character.codePointAt(0)!) : character)).join('')
+  }
   try {
     return new URL(href).hostname
   } catch {
     return ''
   }
+}
+
+// Whether words that are an address begin with where it leads, so that who
+// reads them reads that first.
+function beginsWith(words: string, to: string): boolean {
+  const said = asWords(words)
+  return said.startsWith(to.toLowerCase()) && /^(?:[/?#:]|$)/.test(said.slice(to.length))
+}
+
+// Where a link leads, drawn after it: the two stand in one box, and the
+// words, a link's own `dir`, and the host each in one inside it, so that no
+// mark of direction in the words, or before them, turns the host or parts
+// it from its link.
+const TOGETHER = '<bdi dir="ltr">'
+const leadsTo = (to: string) => `<bdi dir="ltr" data-testid="link-to" class="text-sm text-muted-foreground"> (${escape(to)})</bdi></bdi>`
+
+// What a link's token is told: that it stands `within` another link, and is
+// only words there, or that it is drawn as its words alone; that its words
+// are its `own` address, typed by itself; and, at its close, where it leads,
+// if that is to be shown.
+interface Told {
+  within?: boolean
+  own?: boolean
+  to?: string
+}
+const told = (token: Token): Told => (token.meta ?? {}) as Told
+
+// Where the link_close stands that closes the link_open at `index`.
+function closing(tokens: Token[], index: number): number {
+  let at = index
+  for (let depth = 1; depth; ) if (/^link_(?:open|close)$/.test(tokens[(at += 1)].type)) depth += tokens[at].nesting
+  return at
+}
+
+// The words of the link from `index` to its close at `end`, each link and
+// picture among them told that it stands within one.
+function wordsWithin(tokens: Token[], index: number, end: number): string {
+  let words = ''
+  for (const token of tokens.slice(index + 1, end)) {
+    if (/^(?:link_open|link_close|image)$/.test(token.type)) token.meta = { ...told(token), within: true }
+    if (token.type === 'image') words += 'Image: '
+    if (token.type === 'text' || token.type === 'code_inline') words += token.content
+  }
+  return words
 }
 
 // A markdown-it with the App's rules, which takes as an address what
@@ -76,32 +133,26 @@ function withRules(validate: (url: string) => boolean, table: string): MarkdownI
 
   md.renderer.rules.link_open = (tokens, index, options, _env, self) => {
     const token = tokens[index]
+    if (told(token).within) return ''
     const href = attr(token, 'href')
-    if (!LINK.test(href.trim())) token.attrs = (token.attrs ?? []).filter(([name]) => name !== 'href')
+    const to = whereTo(href)
+    if (!to) token.attrs = (token.attrs ?? []).filter(([name]) => name !== 'href')
     token.attrSet('target', '_blank')
     token.attrSet('rel', 'noopener noreferrer')
+    token.attrSet('dir', 'auto')
     // If a link's text is not its address, its destination is shown after
     // it, so it is visible before the link is pressed.
-    let words = ''
-    let depth = 0
-    for (let next = index + 1; next < tokens.length; next += 1) {
-      const inside = tokens[next]
-      if (inside.type === 'link_open') depth += 1
-      else if (inside.type === 'link_close') {
-        if (depth === 0) {
-          const to = LINK.test(href.trim()) ? whereTo(href) : ''
-          if (to && asWords(words) !== asWords(md.normalizeLinkText(href))) inside.meta = { to }
-          break
-        }
-        depth -= 1
-      } else if (inside.type === 'text' || inside.type === 'code_inline') words += inside.content
-    }
-    return self.renderToken(tokens, index, options)
+    const end = closing(tokens, index)
+    const words = wordsWithin(tokens, index, end)
+    const itself = (told(token).own || asWords(words) === asWords(md.normalizeLinkText(href))) && beginsWith(words, to)
+    if (!to || itself) return self.renderToken(tokens, index, options)
+    tokens[end].meta = { to }
+    return `${TOGETHER}${self.renderToken(tokens, index, options)}`
   }
 
   md.renderer.rules.link_close = (tokens, index, options, _env, self) => {
-    const to = (tokens[index].meta as { to?: string } | null)?.to
-    return `${self.renderToken(tokens, index, options)}${to ? `<span data-testid="link-to" class="text-sm text-muted-foreground"> (${escape(to)})</span>` : ''}`
+    const { within, to } = told(tokens[index])
+    return within ? '' : `${self.renderToken(tokens, index, options)}${to ? leadsTo(to) : ''}`
   }
 
   md.renderer.rules.image = (tokens, index, options, env, self) => {
@@ -109,10 +160,10 @@ function withRules(validate: (url: string) => boolean, table: string): MarkdownI
     const src = attr(token, 'src')
     const alt = token.children ? self.renderInlineAsText(token.children, options, env) : token.content
     const label = escape(`Image: ${alt || src || 'no address'}`)
-    if (src && LINK.test(src.trim())) {
-      return `<a href="${escape(src)}" target="_blank" rel="noopener noreferrer" class="italic">${label}</a>`
-    }
-    return `<span class="italic">${label}</span>`
+    const to = told(token).within ? '' : whereTo(src)
+    if (!to) return `<span class="italic">${label}</span>`
+    const link = `<a href="${escape(src)}" target="_blank" rel="noopener noreferrer" dir="auto" class="italic">${label}</a>`
+    return asWords(alt || src) === asWords(src) && beginsWith(src, to) ? link : `${TOGETHER}${link}${leadsTo(to)}`
   }
 
   // A table scrolls inside its own box, so the page never has to, its words
@@ -150,7 +201,7 @@ const ALIGN: Record<string, string> = { left: 'text-left', center: 'text-center'
 // them to give (lib/tiles.ts). A document keeps its headings, its rules and
 // its bare words.
 function messenger(): MarkdownIt {
-  const md = withRules((url) => LINK.test(url.trim()), 'reply-table')
+  const md = withRules((url) => whereTo(url) !== '', 'reply-table')
   md.renderer.rules.paragraph_open = (tokens, index) => (tokens[index].hidden ? '<div>' : '<p>')
   md.renderer.rules.paragraph_close = (tokens, index) => (tokens[index].hidden ? '</div>\n' : '</p>\n')
   md.renderer.rules.heading_open = () => '<p><strong>'
@@ -351,13 +402,12 @@ function closes(state: StateBlock, line: number, end: number): boolean {
 }
 
 // An address typed by itself keeps its spelling, and is a link whose text
-// is its address, so that nothing is shown after it.
+// is its address.
 typed.normalizeLinkText = (address) => address
 const linked = typed.renderer.rules.link_open!
 typed.renderer.rules.link_open = (tokens, index, ...rest) => {
-  const drawn = linked(tokens, index, ...rest)
-  if (tokens[index].info === 'auto') tokens[index + 2].meta = null
-  return drawn
+  if (tokens[index].info === 'auto') tokens[index].meta = { ...told(tokens[index]), own: true }
+  return linked(tokens, index, ...rest)
 }
 
 // A line of marks with no words, such as a > or a - alone, marks nothing.
@@ -523,46 +573,29 @@ const headingsOf = (env: Env | undefined): Map<string, string> => (env?.headings
 // A document's Markdown: an address is a link's where a reply's would be,
 // and also where it points at a place in the document or beside it, for
 // the reader's own rules to decide.
-const doc = withRules((url) => LINK.test(url.trim()) || pointing(url) !== 'absolute', 'document-table')
-const replied = {
-  link_open: doc.renderer.rules.link_open!,
-  link_close: doc.renderer.rules.link_close!,
-}
+const doc = withRules((url) => whereTo(url) !== '' || pointing(url) !== 'absolute', 'document-table')
+const replied = doc.renderer.rules.link_open!
 
 // The heading a link points at, as the id it has in the page, or null.
 function headingOf(href: string, env: Env | undefined): string | null {
   return headingsOf(env).get(decodeComponent(href.trim().slice(1)).toLowerCase()) ?? null
 }
 
-// The link_close that closes the link_open at `index`.
-function closing(tokens: Token[], index: number): Token | null {
-  for (let next = index + 1, depth = 0; next < tokens.length; next += 1) {
-    if (tokens[next].type === 'link_open') depth += 1
-    else if (tokens[next].type === 'link_close' && depth-- === 0) return tokens[next]
-  }
-  return null
-}
-
 doc.renderer.rules.link_open = (tokens, index, options, env, self) => {
   const token = tokens[index]
   const href = attr(token, 'href')
   const kind = pointing(href)
-  if (kind === 'absolute') return replied.link_open(tokens, index, options, env, self)
+  if (told(token).within || kind === 'absolute') return replied(tokens, index, options, env, self)
   const heading = kind === 'heading' ? headingOf(href, env) : null
-  const close = closing(tokens, index)
+  const end = closing(tokens, index)
   if (heading === null) {
     // Drawn as its words: the link's own tags are left out.
-    if (close) close.meta = { words: true }
+    tokens[end].meta = { within: true }
     return ''
   }
+  wordsWithin(tokens, index, end)
   token.attrs = [['href', `#${heading}`]]
   return self.renderToken(tokens, index, options)
-}
-
-doc.renderer.rules.link_close = (tokens, index, options, env, self) => {
-  const meta = tokens[index].meta as { words?: boolean } | null
-  if (meta?.words) return ''
-  return replied.link_close(tokens, index, options, env, self)
 }
 
 // A picture, relative or remote, is drawn by the reply's own rule: a link
