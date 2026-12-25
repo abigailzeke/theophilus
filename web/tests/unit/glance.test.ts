@@ -63,9 +63,10 @@ describe('what leads a panel at a glance', () => {
   })
 
   it('is a meter’s share, a status with its second line, the first pair’s value over its name, or a line', () => {
-    expect(glance({ blocks: [{ kind: 'meter', label: 'Week', share: 0.244, resets_at: at(18, 9) }] }).lead).toEqual({ kind: 'share', label: 'Week', value: 24, filled: 24, says: '24%', note: 'Resets', time: { day: 'Sunday', hour: '09:00' } })
+    expect(glance({ blocks: [{ kind: 'meter', label: 'Week', share: 0.244, resets_at: at(18, 9) }] }).lead).toEqual({ kind: 'share', label: 'Week', value: 24, filled: 24, says: '24%', note: 'Resets', time: 'Sunday at 09:00' })
     expect(glance({ blocks: [{ kind: 'meter', label: 'Context', share: 0.001 }] }).lead).toEqual({ kind: 'share', label: 'Context', value: 0, filled: 1, says: '<1%', note: null, time: null })
-    expect(glance({ blocks: [status({ note: 'Next update', time: at(16, 4) }), { kind: 'pairs', pairs: [{ name: 'Last update', time: at(15, 4) }] }] }).lead).toEqual({ kind: 'status', tone: 'good', text: 'Updated', note: 'Next update', time: { day: 'Tomorrow', hour: '04:00' } })
+    expect(glance({ blocks: [status({ note: 'Next update', time: at(16, 4) }), { kind: 'pairs', pairs: [{ name: 'Last update', time: at(15, 4) }] }] }).lead).toEqual({ kind: 'status', tone: 'good', text: 'Updated', note: 'Next update', time: 'tomorrow at 04:00' })
+    expect(glance({ blocks: [status({ time: at(16, 4) })] }).lead).toMatchObject({ note: null, time: 'Tomorrow at 04:00' })
     expect(glance({ blocks: [{ kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Servers', value: '2' }] }] }).lead).toEqual({ kind: 'pair', name: 'Tools', value: '7' })
     expect(glance({ blocks: [{ kind: 'pairs', pairs: [{ name: 'Last update', time: '2027-04-14' }] }] }).lead).toEqual({ kind: 'pair', name: 'Last update', value: { day: 'Yesterday', hour: null } })
     expect(glance({ blocks: [text('No files yet.')] }).lead).toEqual({ kind: 'line', text: 'No files yet.' })

@@ -54,10 +54,10 @@ import { relativeTime } from './relative'
 import { W, conversationShut, endsSentence, isolated, sentenceFor } from './words'
 
 // A second line: what is said of a time, as "Next update" or "Resets", and
-// the time; or either alone.
+// the time, in words, as it reads after those or by itself; or either alone.
 interface SecondLine {
   note: string | null
-  time: MomentParts | null
+  time: string | null
 }
 
 // What leads, by its kind. Of a list's first item, `by` is the field that
@@ -229,9 +229,9 @@ function leadOf(block: Block, by: ListLead, now: Date): Lead {
       return { kind: 'pair', name, value: typeof value === 'string' ? value : momentParts(value, now, W.dashboard) }
     }
     case 'meter':
-      return { kind: 'share', label: block.label, ...shareReading(block.share), note: block.resetsAt && W.dashboard.resets, time: apart(block.resetsAt, now) }
+      return { kind: 'share', label: block.label, ...shareReading(block.share), ...secondOf(block.resetsAt && W.dashboard.resets, block.resetsAt, now) }
     case 'status':
-      return { ...block, time: apart(block.time, now) }
+      return { ...block, ...secondOf(block.note, block.time, now) }
   }
 }
 
@@ -251,17 +251,17 @@ const joined = (...sentences: (string | null)[]) => sentences.filter((each) => e
 // "today at 18:30".
 const NAMED = new Map<string, string>([[W.dashboard.today, spoken.today], [W.dashboard.yesterday, spoken.yesterday], [W.dashboard.tomorrow, spoken.tomorrow]])
 export const timed = ({ day, hour }: MomentParts): string => (hour === null ? day : W.dashboard.at(day, hour))
-export const within = ({ day, hour }: MomentParts): string => timed({ day: NAMED.get(day) ?? day, hour })
+const within = ({ day, hour }: MomentParts): string => timed({ day: NAMED.get(day) ?? day, hour })
 
 function dated(name: string, time: MomentParts | null): string {
   if (!time) return closed(name)
   return endsSentence(name) ? `${name} ${timed(time)}.` : `${spoken.dated(name, within(time))}.`
 }
 
-function secondLine({ note, time }: SecondLine): string[] {
-  if (note === null) return time ? [`${timed(time)}.`] : []
-  return [time ? `${isolated(note)} ${within(time)}.` : closed(isolated(note))]
-}
+// A second line of a note and a time as they are given; and, for whoever says
+// it in one, the whole of it, or "" where there is neither.
+const secondOf = (note: string | null, time: Moment | null, now: Date): SecondLine => ({ note, time: time && (note === null ? timed : within)(momentParts(time, now, W.dashboard)) })
+export const secondLine = ({ note, time }: SecondLine): string => [note && isolated(note), time].filter(Boolean).join(' ')
 
 // The leads a panel may name whose sentence says the first item's time,
 // whether or not that item has the field that leads. After a title that
@@ -279,9 +279,9 @@ function sentenceOf(lead: Lead, after: readonly Following[], more: number, when:
     case 'pair':
       return closed(spoken.of(isolated(lead.name), typeof lead.value === 'string' ? isolated(lead.value) : within(lead.value)))
     case 'share':
-      return [closed(spoken.of(isolated(lead.label), lead.says)), ...secondLine(lead)].join(' ')
+      return [spoken.of(isolated(lead.label), lead.says), secondLine(lead)].filter(Boolean).map(closed).join(' ')
     case 'status':
-      return [closed(isolated(lead.text)), ...secondLine(lead)].join(' ')
+      return [isolated(lead.text), secondLine(lead)].filter(Boolean).map(closed).join(' ')
     case 'item': {
       const [name, [second]] = [isolated(lead.title), after]
       const wrote = lead.by === 'who' && lead.note !== null ? spoken.of(name, isolated(lead.note)) : name

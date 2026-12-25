@@ -44,7 +44,7 @@ import { Dialog, DialogBody, DialogClose, DialogTitle } from '@/components/ui/di
 import { Glass } from '@/components/ui/glass'
 import { Spinner } from '@/components/ui/spinner'
 import { drawnBlocks, onlyLine, stateFirst, type HeldPanel } from '../lib/dashboard'
-import { asOfWords, timed, within } from '../lib/glance'
+import { asOfWords, secondLine } from '../lib/glance'
 import { usePanelGlance } from '../lib/panel-glance'
 import { W, isolated } from '../lib/words'
 import DashboardBlock from './DashboardBlock.vue'
@@ -67,7 +67,7 @@ const says = computed(() => {
   const { lead, kind } = glance.value
   if (lead.kind !== 'status') return line.value === null ? null : { text: line.value, line: '' }
   if (isOfATool.value) return { text: lead.text, line: [kind && D.kindOf[kind], line.value && isolated(line.value)].filter(Boolean).join(D.between) }
-  return { text: lead.text, line: [lead.note && isolated(lead.note), lead.time && (lead.note === null ? timed : within)(lead.time)].filter(Boolean).join(' ') }
+  return { text: lead.text, line: secondLine(lead) }
 })
 const blocks = computed(() => (line.value === null ? drawnBlocks(props.panel).slice(says.value ? 1 : 0) : []))
 const age = computed(() => glance.value.asOf && asOfWords(glance.value.asOf, props.now))
