@@ -253,6 +253,31 @@ def test_every_python_test_is_found_by_a_set_that_is_run():
     assert holding("^ *(async )?def test", "*.py") - found == set()
 
 
+def test_the_packages_are_those_that_an_install_takes_each_by_its_hash():
+    """And so is the folder of wheels that this folder's own tests use. Pytest
+    alone, which neither list names, is taken by the extra dev."""
+    assert """
+      - &packages
+        name: The project's packages
+        run: |
+          pip install --quiet --require-hashes --only-binary :all: -r deploy/requirements.txt -r deploy/build-requirements.txt
+          pip install --quiet --no-build-isolation --check-build-dependencies '.[dev]'
+""" in job_of("python")
+    assert """
+      - name: zsh, and the wheels for an offline pip
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --quiet --yes zsh
+          pip download --quiet --require-hashes --only-binary :all: --dest "$RUNNER_TEMP/wheelhouse" -r deploy/requirements.txt -r deploy/build-requirements.txt
+          echo "THEOPHILUS_WHEELHOUSE=$RUNNER_TEMP/wheelhouse" >> "$GITHUB_ENV"
+      - name: The sets
+""" in job_of("python")
+    assert "\n      - *packages\n" in job_of("drives")
+    # No other line of the workflow has pip fetch anything.
+    assert len(re.findall(r"\bpip\S* (?:install|download|wheel) ",
+                          WORKFLOW)) == 3
+
+
 def test_every_unit_test_is_found_by_vitest():
     web = REPO / "web"
     settings = (web / "vite.config.ts").read_text()
