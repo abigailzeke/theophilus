@@ -1542,7 +1542,7 @@ export const W = {
     size: 'Size',
     sizes: { small: 'Small', wide: 'Wide', tall: 'Tall' },
     hide: 'Hide',
-    stands: (title: string, at: number, of: number) => `${isolated(title)}: ${figure(at)} of ${figure(of)}`,
+    place: (at: number, of: number) => `${figure(at)} of ${figure(of)}`,
     notShown: 'Not shown',
     kinds: { 'account': 'Account connectors', 'connection': 'Connections', 'built-in': 'Built-in tools', 'own': 'Theophilus', 'other': 'Other tools' },
     show: (title: string) => `Show ${isolated(title)}`,

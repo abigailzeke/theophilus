@@ -57,7 +57,7 @@ import { useKeptFocus, type Heir } from '../lib/kept-focus'
 import { useKeptHeight } from '../lib/kept-height'
 import { acrossOf, heightOf } from '../lib/panel-glance'
 import { idsOf } from '../lib/place'
-import { W, sentenceFor } from '../lib/words'
+import { W, isolated, sentenceFor } from '../lib/words'
 import DashboardArrange from './DashboardArrange.vue'
 import DashboardNotShown from './DashboardNotShown.vue'
 import DashboardTile from './DashboardTile.vue'
@@ -197,7 +197,8 @@ onUpdated(() => {
   const { id, byPress, moves } = asked
   asked = null
   if (byPress) bringClear(id)
-  if (moves && tiles.value.has(id)) said.value = D.stands(tiles.value.get(id)!.title, wall.value!.drawn.indexOf(id) + 1, tiles.value.size)
+  const moved = moves && tiles.value.get(id)
+  if (moved) said.value = D.spoken.of(isolated(moved.title), D.place(wall.value!.drawn.indexOf(id) + 1, tiles.value.size))
 })
 watch(isArranging, (now) => {
   if (now) return
