@@ -21,6 +21,7 @@ from theophilus.ports.memory import (
 from theophilus.ports.provider import (
     USER_STOPPED,
     CallFailed,
+    Ended,
     Reply,
     Stop,
     Submission,
@@ -283,7 +284,8 @@ def test_a_message_submitted_again_is_heard_again_at_its_own_time(memory):
 
 @pytest.mark.parametrize("fails", [
     Unavailable("the provider is not signed in"), CallFailed("exit code 1"),
-    KeyboardInterrupt()], ids=["not started", "midway", "stopped"])
+    Ended(USER_STOPPED), KeyboardInterrupt()],
+    ids=["not started", "midway", "ended", "stopped"])
 def test_what_was_heard_is_told_of_a_message_that_ends_with_no_reply(memory,
                                                                      fails):
     log, heard = [], Heard()

@@ -10,8 +10,9 @@ an item reaches the memory or the log. What the user answers, by a message
 that quotes an item, marks it as answered, on every device and after a
 restart, and is told to the agent; what has changed since it was quoted, or
 is gone, is not; and no quote costs the user the message. An answer stands
-with its message: where that fails, or is cut off by a stop or a crash, the
-item waits again. Every item is made up."""
+with its message: where that fails, is stopped by the user or with the
+server, or is cut off by a crash, the item waits again. Every item is made
+up."""
 
 import json
 import os
@@ -731,6 +732,46 @@ def being_answered(world, **sent):
     return sending, ended
 
 
+@pytest.mark.parametrize("whole", [False, True],
+                         ids=["before its reply", "once it was whole"])
+def test_an_answer_whose_message_the_user_stops_stands_only_with_a_reply(
+        world, whole):
+    """The queue goes by whether the message has a reply, and never by why
+    it has none."""
+    world.message(("queue_item", DINNER))
+    [dinner] = world.asked()
+    before = world.file.read_bytes()
+    sent = {"id": "m-9", "text": "Tuesday.", "quotes": [quoted(dinner)]}
+    sending, ended = being_answered(world, **sent)
+    assert how(world) == ([(1, 1, True)], None)
+    if whole:
+        # Its run had said all of it by the time it was to end.
+        world.runner.runs[-1].stop = lambda gently=False: None
+    stream = world.theophilus.notices.listen()
+    assert request(world.theophilus, "POST", "/api/messages/m-9/stop", {}) \
+        == (202, {"id": "m-9", "stopping": True})
+    world.runner.gate.set()
+    sending.join(20)
+    [(_, events)] = ended
+    if whole:
+        assert events[-1][0] == "reply"
+        assert how(world) == ([(1, 1, True)], None)
+        return
+    assert events[-1][1]["error"] == "stopped"
+    # It waits as it did, and every open App is told before the end.
+    assert world.file.read_bytes() == before
+    assert how(world) == ([(1, 1, None)], 1)
+    heard = kinds(stream)
+    assert heard.index("queue") < heard.index("reply_ended")
+    [entry] = log_of(world, "work_queue.wait_again")
+    assert (entry.message_id, dict(entry.fields)) == (
+        "m-9", {"caller": "chat_turn", "item": 1})
+    # The same message sent again answers it, and has its reply.
+    status, events = request(world.theophilus, "POST", "/api/messages", sent)
+    assert (status, events[-1][0]) == (200, "reply")
+    assert how(world) == ([(1, 1, True)], None)
+
+
 def test_an_answer_whose_message_is_stopped_with_the_server_waits_again(
         world):
     world.message(("queue_item", DINNER))
@@ -742,7 +783,8 @@ def test_an_answer_whose_message_is_stopped_with_the_server_waits_again(
     world.theophilus.stop()
     sending.join(20)
     [(_, stream)] = ended
-    assert stream[-1][0] == "error"
+    assert stream[-1][1]["error"] == "server_stopped"
+    # Before the start after it looks for any.
     assert world.file.read_bytes() == before
     world.restart()
     assert how(world) == ([(1, 1, None)], 1)
