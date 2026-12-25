@@ -59,10 +59,11 @@ async function dialog(first = false, options: { scrimCloses?: boolean } = {}) {
   // jsdom lays nothing out: the dialog is given a box, 100 by 100 at 50.
   element.getBoundingClientRect = () => ({ left: 50, top: 50, right: 150, bottom: 150, width: 100, height: 100, x: 50, y: 50, toJSON: () => ({}) })
   // An event of the mouse's on an element at a place, stamped by the page's
-  // clock, as a browser stamps it and jsdom does not: whether what it does by
+  // clock, as a browser stamps it and jsdom does not, and which counts so many
+  // presses, as a browser counts those of a click: whether what it does by
   // itself was refused.
-  const send = (type: string, [on, at]: [Element, number], stamp = performance.now()) => {
-    const event = new MouseEvent(type, { bubbles: true, cancelable: true, detail: type === 'click' ? 1 : 0, clientX: at, clientY: at })
+  const send = (type: string, [on, at]: [Element, number], stamp = performance.now(), presses = type === 'click' ? 1 : 0) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, detail: presses, clientX: at, clientY: at })
     Object.defineProperty(event, 'timeStamp', { value: stamp })
     on.dispatchEvent(event)
     return event.defaultPrevented
@@ -70,11 +71,16 @@ async function dialog(first = false, options: { scrimCloses?: boolean } = {}) {
   // The first half of a press.
   const down = (at: [Element, number], began?: number) => send('pointerdown', at, began)
   // A press: down on one element at a place, and its click on another, as
-  // the browser gives one that ends elsewhere to what holds both. A browser
-  // counts the click of a press, and that of a key as none.
+  // the browser gives one that ends elsewhere to what holds both.
   const press = async (from: [Element, number], to: [Element, number] = from, began?: number) => {
     down(from, began)
     send('click', to)
+    await settle()
+  }
+  // A key on a control, whose click a browser stamps as any other and counts as
+  // no press.
+  const key = async (on: Element) => {
+    send('click', [on, 80], performance.now(), 0)
     await settle()
   }
   // Escape, as the browser asks first: whether it was refused.
@@ -83,7 +89,7 @@ async function dialog(first = false, options: { scrimCloses?: boolean } = {}) {
     element.dispatchEvent(event)
     return event.defaultPrevented
   }
-  return { open, held, said, element, send, down, press, escape }
+  return { open, held, said, element, send, down, press, key, escape }
 }
 
 // Past the time after it is shown in which a press on the scrim closes
@@ -219,12 +225,11 @@ describe('the kit’s dialog', () => {
   })
 
   it('holds back no key within that time, after a press that it did not take too', async () => {
-    const { said, element, press } = await dialog(true)
+    const { said, element, press, key } = await dialog(true)
     const control = element.querySelector('button')!
     await press([control, 80])
     expect([element.open, said]).toEqual([true, []])
-    control.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await settle()
+    await key(control)
     expect([element.open, said]).toEqual([false, [false]])
   })
 
