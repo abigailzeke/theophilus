@@ -703,6 +703,7 @@ export default async function dashboardPage(kit) {
       const { order: first } = await ofServer()
       await answerAll(fate)
       const [end, { order }] = [await look(40), await ofServer()]
+      if (end.wallAt !== late.wallAt) strayed.not.push(`${what}, ${fate}: the wall from ${late.wallAt} to ${end.wallAt}`)
       if (fate === 'kept' && (end.given !== asked.given || order !== asked.given || end.refused !== null)) strayed.kept.push(`${what}: ${end.given}, and at the server ${order}`)
       if (fate !== 'kept' && (end.given !== first || order !== first || (end.refused === null) !== (first === asked.given) || end.top !== late.top)) strayed.not.push(`${what}, ${fate}: ${end.given}, and at the server ${order}, "${end.refused?.words}"`)
     }
@@ -743,6 +744,31 @@ export default async function dashboardPage(kit) {
   check('and the answer to the first, which comes after the others were asked for, moves no tile and no page', strayed.late.length === 0, strayed.late.join(' | '))
   check('and once it has answered all, the server has the order that is drawn', strayed.kept.length === 0, strayed.kept.join(' | '))
   check('and what it refuses, or is not reached for, is as it was last kept, with why, and the page where it was', strayed.not.length === 0, strayed.not.join(' | '))
+
+  // ----- What is said of all the tiles as they are arranged, which moves none.
+  const isSilent = (stand, isSilent) => stand.dispatchEvent(new CustomEvent('kit-give', { detail: (stood) => (stood.panels = stood.panels.map((panel) => ({ ...panel, failure: isSilent ? 'unreachable' : null, unanswered: isSilent }))) }))
+  const notice = () => page.$eval(root(12), (stand) => {
+    const [notice, bar] = ['dashboard-notice', 'arrange-bar'].map((name) => stand.querySelector(`[data-testid=${name}]`)?.getBoundingClientRect())
+    return notice && { top: notice.top, bottom: notice.bottom, isOverBar: bar ? notice.bottom <= bar.top : null }
+  })
+  const shifted = []
+  const stays = async (what, act, isMeant) => {
+    const { before, after, tops } = await watched(12, act)
+    const now = await notice()
+    if (after.wallAt !== before.wallAt || tops.length > 1 || !before.tiles.every((tile, at) => samePlace(tile, after.tiles[at])) || !isMeant(now, after)) shifted.push(`${what}: ${JSON.stringify([before.wallAt, after.wallAt, tops, now])}`)
+  }
+  await edit(12)
+  await tap(control(12, ID, PICK))
+  await stays('the server lost', () => page.$eval(root(12), isSilent, true), (now) => now?.isOverBar === true)
+  await shoot(root(12), 'kit-dashboard-12-silent-arranged', { captureBeyondViewport: false })
+  await stays('and reached again', () => page.$eval(root(12), isSilent, false), (now) => !now)
+  const read = await bring(12)
+  await page.$eval(root(12), isSilent, true)
+  await settle()
+  const noticed = await look(12)
+  await stays('Edit, under a notice', () => tap(part(12, 'dashboard-edit')), (now, { isArranging }) => isArranging && now.top > noticed.seen.to / 2)
+  await stays('and Done', () => tap(part(12, 'dashboard-edit')), (now, { isArranging }) => !isArranging && now.bottom <= noticed.tiles[0].y)
+  check('a notice stands at the foot while the page is arranged, over the bar, and over the tiles as it is read; and as it comes or goes there, and as Edit begins under one and ends, no tile moves', shifted.length === 0 && noticed.wallAt > read.wallAt, JSON.stringify([read.wallAt, noticed.wallAt, ...shifted]))
 
   // ----- What the page says once, and each control of it.
   const notices = []
@@ -921,7 +947,7 @@ function focusNow() {
 // its place, how many rows that is and how many are its own, and how high it is
 // by itself; the height of a row and the gap, as the wall has them; the one in
 // the hand, with how many controls it holds and those of them that would
-// answer; the one picked; where the bar stands, where it is seen; between what
+// answer; the one picked; where the wall and the bar stand, where it is seen; between what
 // the page is seen; where it is scrolled to, and how far it can be; what has
 // the focus; what the page was given, and the last order it asked for; what it
 // and its top said; and what a screen reader heard of a tile.
@@ -961,6 +987,8 @@ function pageNow(root) {
     order: tiles.map(({ id }) => id).join(),
     given: given.filter(({ shown }) => shown).map(({ id }) => id).join(),
     asked: said.split(' | ').findLast((each) => each.startsWith('arrange '))?.slice('arrange '.length).split(',') ?? [],
+    // Where the wall stands on the page, however that is scrolled.
+    wallAt: corner && corner.y + view.scrollTop,
     width: corner?.width,
     height: corner?.height,
     columns: wall && getComputedStyle(wall).gridTemplateColumns.split(' ').length,

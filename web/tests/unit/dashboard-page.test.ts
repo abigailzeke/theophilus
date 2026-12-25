@@ -128,6 +128,26 @@ describe('the states of the page', () => {
     expect([words(it.one('dashboard-notice')!.querySelector('[role=alert]')), words(it.one('dashboard-empty'))]).toEqual(['The server is not responding. As of today at 07:56.', 'No panels are shown.'])
   })
 
+  // Over the tiles it would take each of them down by its own height.
+  it('says it at the foot while it is arranged, over the bar or by itself, and over the tiles again as it is read', async () => {
+    const silent = { failure: 'unreachable', unanswered: true, at: EARLIER }
+    const panels = [unheard(silent), unheard(silent)]
+    const it = await given({ panels })
+    const isAtFoot = () => it.all('dashboard-notice').map((notice) => notice.closest('[data-testid=dashboard-foot]') !== null)
+    const seen = [isAtFoot()]
+    it.props.arranging = true
+    await nextTick()
+    seen.push(isAtFoot())
+    expect(it.one('dashboard-notice')!.compareDocumentPosition(it.one('arrange-hint')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await it.press(it.one('dashboard-notice')!.querySelector('button')!)
+    it.props.panels = away(panels)
+    await nextTick()
+    seen.push(isAtFoot())
+    it.props.arranging = false
+    await nextTick()
+    expect([[...seen, isAtFoot()], it.said]).toEqual([[[false], [true], [true], [false]], [['retry']]])
+  })
+
   it('says that nothing is shown, with Edit where arranging is offered', async () => {
     const it = await given({ panels: away([unheard()]) })
     const edit = () => it.one('dashboard-empty')!.parentElement!.querySelector('button')

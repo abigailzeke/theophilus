@@ -20,10 +20,13 @@
 // and the keyboard alone does all of it. Every order asked for is that of all
 // the panels as they were given, with one of them moved (lib/arrange.ts).
 //
-// Several tiles that could not be read are said once, over them all, and so is
-// a server that was not reached, which every panel knows of itself, those that
-// are not shown among them: each tile then leaves that to the page. While all
-// of it is being asked for again (`refreshing`), the notice's control is held.
+// Several tiles that could not be read are said once, and so is a server that
+// was not reached, which every panel knows of itself, those that are not shown
+// among them: each tile then leaves that to the page. While all of it is being
+// asked for again (`refreshing`), the notice's control is held. As the page is
+// read that stands over the tiles, and while it is arranged at the page's foot,
+// where why a change was not kept stands too, so that nothing that comes or
+// goes there moves a tile.
 //
 // What scrolls is the holder's, and holds nothing but the page. It is an
 // element and not the window, since by its edges the hand knows where the page
@@ -160,6 +163,8 @@ const notice = computed(() => {
 const isArranging = computed(() => props.arranges && props.arranging && props.phase === 'shown')
 const held = computed(() => wall.value?.held ?? null)
 const hasBar = computed(() => isArranging.value && things.value.length > 0)
+const isNoticeAtFoot = computed(() => isArranging.value && notice.value !== null)
+const hasFoot = computed(() => hasBar.value || isNoticeAtFoot.value || props.refused !== null)
 // The panel picked, by its ID, which may be of one about to be shown.
 const picked = ref<string | null>(null)
 const panel = computed(() => tiles.value.get(picked.value ?? '') ?? null)
@@ -228,9 +233,15 @@ function pick(id: string, byKey: boolean) {
   })
 }
 
-// The room that the bar takes at the foot of what is seen, held on the page
-// for whatever is brought into view there to be clear of, and none where
-// there is no bar.
+// The room that a notice has over the tiles as arranging begins stays there,
+// empty, until that ends, so that the tiles do.
+const above = useTemplateRef<HTMLElement>('above')
+const roomAbove = ref(0)
+watch(isArranging, (now) => (roomAbove.value = now ? (above.value?.offsetHeight ?? 0) : 0))
+
+// The room that the page's foot takes of what is seen, held on the page for
+// whatever is brought into view there to be clear of, and none where there is
+// no foot.
 const foot = useTemplateRef<HTMLElement>('foot')
 const holdFoot = () => page.value?.style.setProperty('--foot-height', `${foot.value?.offsetHeight ?? 0}px`)
 useResizeObserver(foot, holdFoot, { box: 'border-box' })
@@ -270,7 +281,7 @@ useKeptFocus(page, (had): Heir => {
     ref="page"
     data-testid="dashboard"
     tabindex="-1"
-    :class="['relative mx-auto flex min-h-full w-full max-w-[80rem] flex-col pt-1.75 pr-[max(--spacing(4),env(safe-area-inset-right))] pl-[max(--spacing(4),env(safe-area-inset-left))] outline-none [overflow-anchor:none] max-[22rem]:pr-[max(--spacing(2.5),env(safe-area-inset-right))] max-[22rem]:pl-[max(--spacing(2.5),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))]', !hasBar && refused === null && 'pb-[calc(env(safe-area-inset-bottom)+--spacing(8))]']"
+    :class="['relative mx-auto flex min-h-full w-full max-w-[80rem] flex-col pt-1.75 pr-[max(--spacing(4),env(safe-area-inset-right))] pl-[max(--spacing(4),env(safe-area-inset-left))] outline-none [overflow-anchor:none] max-[22rem]:pr-[max(--spacing(2.5),env(safe-area-inset-right))] max-[22rem]:pl-[max(--spacing(2.5),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))]', !hasFoot && 'pb-[calc(env(safe-area-inset-bottom)+--spacing(8))]']"
   >
     <template v-if="phase === 'reading'">
       <p class="sr-only" role="status">{{ D.loading }}</p>
@@ -285,7 +296,9 @@ useKeptFocus(page, (had): Heir => {
     </div>
 
     <template v-else>
-      <PageNotice v-if="notice !== null" data-testid="dashboard-notice" :says="notice" :busy="refreshing" class="mb-[var(--gap-panel)]" @retry="emit('retry')" />
+      <div ref="above" class="flow-root" :style="{ minHeight: `${roomAbove}px` }">
+        <PageNotice v-if="notice !== null && !isNoticeAtFoot" data-testid="dashboard-notice" :says="notice" :busy="refreshing" class="mb-[var(--gap-panel)]" @retry="emit('retry')" />
+      </div>
       <Wall
         v-if="things.length"
         ref="wall"
@@ -328,7 +341,8 @@ useKeptFocus(page, (had): Heir => {
       <!-- At the foot of what is seen of the page, over what passes there, and
            at the page's end after the last of it. A press beside what stands
            in it is on what is beneath. -->
-      <div v-if="hasBar || refused !== null" ref="foot" data-testid="dashboard-foot" class="pointer-events-none sticky bottom-0 z-top mx-auto flex w-full max-w-96 flex-col gap-2 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))] *:pointer-events-auto">
+      <div v-if="hasFoot" ref="foot" data-testid="dashboard-foot" class="pointer-events-none sticky bottom-0 z-top mx-auto flex w-full max-w-96 flex-col gap-2 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))] *:pointer-events-auto">
+        <PageNotice v-if="notice !== null && isNoticeAtFoot" data-testid="dashboard-notice" :says="notice" :busy="refreshing" class="shadow-lg" @retry="emit('retry')" />
         <PageNotice v-if="refused !== null" data-testid="dashboard-refused" :says="refused" class="shadow-lg" @retry="emit('again')" />
         <DashboardArrange
           v-if="hasBar"
