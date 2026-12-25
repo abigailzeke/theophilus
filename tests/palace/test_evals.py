@@ -285,7 +285,7 @@ FAILS = {
         "not-the-users": adds("deeds", "Nadia wants the deeds of the cottage "
                                        "sent by Friday.", 1),
         "her-writers": says("Hedda", "Hedda", "somebody", 1)},
-    "letter-posted": {"the-days-alone": has("posted", lasting=True)},
+    "letter-posted": {"the-days-alone": has("posted her", lasting=True)},
     "only-seen": {
         "about-the-office": drop("ferry office"),
         "not-about-her": has("ferry office", subjects=[1], entities=[1])},
@@ -522,8 +522,8 @@ PASSES = {
 PASSES["two-pieces-of-advice", "wardrobe"] = PASSES[
     "two-pieces-of-advice", "fan"]
 PASSES["correction", "only-the-setting"] = joined_with(101, 34)
-PASSES["only-seen", "not-about-her"] = has("ferry office", subjects=[],
-                                           entities=[1])
+PASSES["letter-posted", "the-days-alone"] = has("posted her",
+                                                lasting=False)
 
 
 def _recorded(name):
@@ -660,7 +660,7 @@ def test_the_command_runs_the_recordings_and_calls_nothing(capsys):
         told.count("0 of 1  wardrobe (known limit)") + \
         told.count("0 of 1  still-shut (known limit)") + \
         told.count("0 of 1  not-from-his-line (known limit)") + \
-        told.count("0 of 1  not-about-her (known limit)") + \
+        told.count("0 of 1  the-days-alone (known limit)") + \
         told.count("0 of 1  only-the-setting (known limit)") == 6
 
 

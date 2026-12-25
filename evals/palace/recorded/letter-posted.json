@@ -2,29 +2,79 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 9.0,
-   "prompt_characters": 7839,
-   "model": "claude-haiku-5-5",
+   "seconds": 11.7,
+   "prompt_characters": 7886,
+   "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4112,
-    "written": 1711
+    "read": 4106,
+    "written": 1094
    },
    "answer": {
     "new_entities": [
      {
-      "name": "Hedda",
-      "other_names": [
-       "aunt Hedda"
-      ],
-      "line": "Nadia's aunt."
+      "name": "Mr Sorley",
+      "other_names": [],
+      "line": "Nadia's landlord."
      }
     ],
     "episodes": [
      {
-      "text": "Nadia posted a letter to her aunt Hedda on the way to the bakery.",
+      "text": "Nadia posted her letter to Mr Sorley, her landlord, about the damp.",
       "other_phrasings": [],
       "kind": "happened",
-      "lasting": false,
+      "lasting": true,
+      "said_by": "user",
+      "from": "2027-02-08",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Mr Sorley"
+      ],
+      "mentions": [
+       "Nadia's letter to Mr Sorley"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Nadia's letter to Mr Sorley"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia's letter to Mr Sorley about the damp had been lying on the hall table since Christmas before Nadia posted it.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2026-12-25",
+      "to": "2027-02-08",
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Mr Sorley"
+      ],
+      "mentions": [
+       "Nadia's letter to Mr Sorley"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Nadia's letter to Mr Sorley"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Mr Sorley is Nadia's landlord.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
       "said_by": "user",
       "from": null,
       "to": null,
@@ -32,34 +82,15 @@
        1
       ],
       "new_entities": [
-       "Hedda"
+       "Mr Sorley"
       ],
       "mentions": [],
       "subjects": [
        1
       ],
-      "named_subjects": [],
-      "messages": [
-       1
-      ]
-     },
-     {
-      "text": "Nadia said it was raining sideways.",
-      "other_phrasings": [],
-      "kind": "said",
-      "lasting": false,
-      "said_by": "user",
-      "from": null,
-      "to": null,
-      "entities": [
-       1
+      "named_subjects": [
+       "Mr Sorley"
       ],
-      "new_entities": [],
-      "mentions": [],
-      "subjects": [
-       1
-      ],
-      "named_subjects": [],
       "messages": [
        2
       ]

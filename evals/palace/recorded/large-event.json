@@ -2,20 +2,20 @@
  "calls": [
   {
    "function": "decide_event",
-   "seconds": 6.6,
+   "seconds": 7.1,
    "prompt_characters": 4715,
-   "model": "claude-haiku-5-5",
+   "model": "claude-fable-5-2",
    "tokens": {
-    "read": 2903,
-    "written": 1154
+    "read": 2880,
+    "written": 602
    },
    "answer": {
     "events": [
      {
       "join": 1,
       "one_thing": true,
-      "text": "Nadia's back, hurt since she moved the wardrobe by herself on 3 January 2027, was diagnosed by Dr Amsel as a strained muscle and nothing worse. He gave her six exercises, of which the one with the rolled towel helped most. Through January the back was stiff in the mornings, hurt when she bent to the oven, and kept her awake. By 11 February 2027 it had improved enough that she could row again for the first time since she hurt it, for half an hour, aching only afterwards.",
-      "from": "2027-02-11",
+      "text": "Nadia's back has hurt since she moved the wardrobe by herself on 3 January 2027. Dr Amsel told her that it is a strained muscle and nothing worse, and gave her six exercises, of which the one with the rolled towel helps the most. It has been stiff in the mornings, has hurt when she bends to the oven, and has kept her awake, and on 25 January 2027 she said it was no better. On 11 February 2027 her back let her row again for the first time since she hurt it, for half an hour, and it only ached afterwards.",
+      "from": "2027-01-03",
       "to": null
      }
     ]

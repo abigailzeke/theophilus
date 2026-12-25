@@ -516,12 +516,16 @@ CASES = (
               r"hedda", r"deeds|chimney|nobody|family")]),
     Case("letter-posted", "Known limit: a happening of one day, called "
                           "lasting.", [_read(
-        _said("13:10", "I posted the letter to my aunt Hedda on the way to "
-                       "the bakery."),
-        _said("13:12", "It was raining sideways."))], [
-        _some("the-days-alone", "that the letter was posted is called "
+        _said("13:10", "I finally posted my letter to Mr Sorley about the "
+                       "damp. It has been lying on the hall table since "
+                       "Christmas."),
+        _said("13:12", "Mr Sorley is my landlord."))], [
+        Check("the-days-alone", "that the letter was posted is called "
                                 "lasting, or has no episode",
-              r"post|sent|mail", "letter", lasting=False, limit=True)]),
+              lambda held: {each.lasting for each in held.days[0]
+                            if _fits(each, r"\b(?:post|sent|send|mail)",
+                                     lacks=r"\b(?:lying|lain|table)\b")
+                            } == {False}, True)]),
     Case("only-seen", "Known limit: a person who only sees a thing, given as "
                       "what its episode is about.", [_read(
         _said("12:40", "I went down to the harbour for stamps, and saw that "
