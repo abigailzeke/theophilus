@@ -1,0 +1,266 @@
+"""What Hudson's tests share: the service as a process, the SDK's client, a
+request as it goes over the wire, and pages drawn at random."""
+
+import asyncio
+import http.client
+import json
+import os
+import random
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from contextlib import asynccontextmanager
+from datetime import timedelta
+
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.exceptions import MCPError
+
+AGENT_KEY = "b2" * 32
+STORE_KEY = "c3" * 32
+
+CALL = "claudecode/toolUseId"
+READ, EDIT = "read_scratch_pad", "edit_scratch_pad"
+
+# How long a test waits for what is to come, in seconds.
+PATIENCE = 30
+
+
+class Clock:
+    def __init__(self, now):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+    def pass_(self, **time):
+        self.now += timedelta(**time)
+
+
+class Lines:
+    """A log that keeps what it is told."""
+
+    def __init__(self):
+        self.lines = []
+
+    def add(self, kind, **facts):
+        self.lines.append((kind, facts))
+
+
+def until(found, patience=PATIENCE):
+    """What found gives, once it gives anything that is true."""
+    end = time.monotonic() + patience
+    while not (given := found()):
+        assert time.monotonic() < end, "it did not come"
+        time.sleep(0.01)
+    return given
+
+
+@asynccontextmanager
+async def connected(port, key, mode="auto"):
+    """The SDK's client of a service, which opens in the newest era, or in
+    the one before with mode legacy."""
+    async with httpx2.AsyncClient(
+            headers={"Authorization": f"Bearer {key}"}, trust_env=False,
+            timeout=PATIENCE) as http_client, \
+            Client(streamable_http_client(
+                f"http://127.0.0.1:{port}/mcp", http_client=http_client),
+                mode=mode) as client:
+        yield client
+
+
+class Agent:
+    """The agent's client, by the SDK's, a connection for each call."""
+
+    def __init__(self, port, key=AGENT_KEY, mode="auto"):
+        self.port, self.key, self.mode = port, key, mode
+
+    def ask(self, asked):
+        """What an async function gives, of a client that is connected, or
+        the protocol's error that it met."""
+        async def asking():
+            async with connected(self.port, self.key, self.mode) as client:
+                try:
+                    return await asked(client), None
+                except MCPError as error:
+                    # Raised in here, it would leave the client in a group.
+                    return None, error
+        given, error = asyncio.run(asking())
+        if error is not None:
+            raise error
+        return given
+
+    def operations(self):
+        return {each.name: each for each in
+                self.ask(lambda client: client.list_tools()).tools}
+
+    def result(self, operation, given=None, call=None):
+        """The result of a call, whether it is an error or not."""
+        meta = {} if call is None else {"meta": {CALL: call}}
+        return self.ask(lambda client: client.call_tool(
+            operation, given, **meta))
+
+    def call(self, operation, given=None, call=None):
+        """What an operation gives, where it was carried out."""
+        result = self.result(operation, given, call)
+        assert not result.is_error, result.content
+        [block] = result.content
+        assert json.loads(block.text) == result.structured_content
+        return result.structured_content
+
+
+class Service:
+    """The service on a folder, started as a user starts it."""
+
+    def __init__(self, folder, source):
+        self.folder = folder
+        self.port = 0
+        self.environ = {"PYTHONPATH": source, "HUDSON_DIR": str(folder),
+                        "PYTHONPYCACHEPREFIX": sys.pycache_prefix or
+                        str(folder.parent / "pycache")}
+        self.process = None
+        self.written = []
+
+    def _command(self, *arguments):
+        return [sys.executable, "-m", "hudson", *map(str, arguments)]
+
+    def run(self, *arguments, given=None, **changed):
+        """Run a command to its end, and give what it gave."""
+        environ = {name: value for name, value in
+                   {**self.environ, "HUDSON_PORT": str(self.port),
+                    **changed}.items() if value is not None}
+        return subprocess.run(self._command(*arguments), env=environ,
+                              input=given, capture_output=True,
+                              timeout=PATIENCE)
+
+    def start(self, opened=True, **changed):
+        """Start it, and wait until it answers, and until its store is open
+        or, where a test says so, for the line of a kind it names."""
+        self.written = []
+        self.process = subprocess.Popen(
+            self._command("serve"), stderr=subprocess.PIPE,
+            env={**self.environ, "HUDSON_PORT": "0", **changed})
+        self._reading = threading.Thread(target=self._read,
+                                         args=(self.process.stderr,))
+        self._reading.start()
+        self.port = until(lambda: self.lines("started"))[0]["port"]
+        if opened:
+            until(lambda: self.lines(
+                opened if isinstance(opened, str) else "store_opened"))
+        return self
+
+    def _read(self, errors):
+        with errors:
+            self.written.extend(errors)
+
+    def lines(self, kind=None):
+        """The facts of the log's lines of a kind, or every line."""
+        lines = [json.loads(line) for line in list(self.written)
+                 if line.endswith(b"\n")]
+        return lines if kind is None else \
+            [line["facts"] for line in lines if line["kind"] == kind]
+
+    def end(self, how=signal.SIGTERM):
+        """End it, and give its exit code."""
+        if self.process is None:
+            return None
+        process, self.process = self.process, None
+        process.send_signal(how)
+        try:
+            return process.wait(PATIENCE)
+        finally:
+            process.kill()
+            process.wait()
+            self._reading.join()
+
+    @property
+    def key(self):
+        return (self.folder / "clients" / "agent.key").read_text()
+
+    @property
+    def store_key(self):
+        return (self.folder / "keys" / "hudson.key").read_text()
+
+    @property
+    def store(self):
+        return self.folder / "hudson.db"
+
+    @property
+    def agent(self):
+        return Agent(self.port, self.key)
+
+
+REVISION = "2026-07-28"
+_META = "io.modelcontextprotocol/"
+
+
+def message(method, params=None, id=1):
+    """A request of the newest era."""
+    return {"jsonrpc": "2.0", "id": id, "method": method, "params": {
+        **(params or {}), "_meta": {
+            f"{_META}protocolVersion": REVISION,
+            f"{_META}clientCapabilities": {},
+            **(params or {}).get("_meta", {})}}}
+
+
+def headers(port, message, key=AGENT_KEY):
+    """The headers that a request of the newest era is sent with."""
+    name = message["params"].get("name")
+    return [("Host", f"127.0.0.1:{port}"),
+            ("Authorization", f"Bearer {key}"),
+            ("Content-Type", "application/json"),
+            ("Accept", "application/json, text/event-stream"),
+            ("MCP-Protocol-Version", REVISION),
+            ("Mcp-Method", message["method"]),
+            *([("Mcp-Name", name)] if name else [])]
+
+
+def send(port, headers, body=b"", method="POST", path="/mcp"):
+    """Send a request just as it is given, and give its status, its headers
+    and its body."""
+    connection = http.client.HTTPConnection("127.0.0.1", port,
+                                            timeout=PATIENCE)
+    try:
+        connection.putrequest(method, path, skip_host=True,
+                              skip_accept_encoding=True)
+        for name, value in [*headers, ("Content-Length", str(len(body)))]:
+            connection.putheader(name, value)
+        connection.endheaders(body or None)
+        answer = connection.getresponse()
+        return answer.status, dict(
+            (name.lower(), value) for name, value in answer.getheaders()), \
+            answer.read()
+    finally:
+        connection.close()
+
+
+def sent_and_left(port, message, key, after=0.0):
+    """Send a request whole, and go after a while without its answer."""
+    body = json.dumps(message).encode()
+    head = "".join(f"{name}: {value}\r\n" for name, value in [
+        *headers(port, message, key), ("Content-Length", str(len(body)))])
+    with socket.create_connection(("127.0.0.1", port)) as line:
+        line.sendall(f"POST /mcp HTTP/1.1\r\n{head}\r\n".encode() + body)
+        time.sleep(after)
+
+
+# Letters of many scripts, signs outside the basic plane, one that joins and
+# one that turns the direction, and what a page may be laid out with.
+_SIGNS = ("abcdefghijklmnopqrstuvwxyzABCXYZ0123456789" * 3 + " " * 30 +
+          "\n" * 8 + "\t.,;:!?'\"\\/{}[]<>%$&`*_#-+=" + "éßñøΩжחعหक你好日本"
+          "\u0301\u200d\u200f\ufeff\u2028\U0001f95b\U0001f469\U00020000")
+
+
+def drawn(seed, length):
+    """A text of a length, drawn at random."""
+    chance = random.Random(seed)
+    return "".join(chance.choices(_SIGNS, k=length))
+
+
+def seeds(count):
+    """Seeds that no run has twice, each named by the test it fails."""
+    return [int.from_bytes(os.urandom(4)) for _ in range(count)]

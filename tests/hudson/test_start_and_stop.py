@@ -1,0 +1,349 @@
+"""How the service starts and stops, and the command check, each as a process
+of its own."""
+
+import json
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+
+from hudson import composition
+from support import (
+    EDIT,
+    READ,
+    drawn,
+    headers,
+    message,
+    send,
+    sent_and_left,
+    until,
+)
+
+
+def not_started(done):
+    """Why a start did not come to be, by the one line it wrote."""
+    assert done.stdout == b""
+    [line] = done.stderr.splitlines()
+    told = json.loads(line)
+    assert told["kind"] == "not_started"
+    return told["facts"]["why"]
+
+
+def test_a_start_and_a_stop_are_told_in_the_log(service):
+    service.start()
+    assert service.folder.stat().st_mode & 0o777 == 0o700
+    assert service.end() == 0
+    kinds = [line["kind"] for line in service.lines()]
+    assert kinds == ["started", "store_opened", "stopped"]
+    assert service.lines("started") == [{
+        "release": composition.release(), "address": "127.0.0.1",
+        "port": service.port}]
+    assert all(set(line) == {"time", "kind", "facts"} and
+               line["time"].endswith("+00:00") for line in service.lines())
+
+
+@pytest.mark.parametrize("how", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("given", [signal.SIG_DFL, signal.SIG_IGN])
+def test_an_interrupt_and_a_stop_end_it(service, how, given):
+    """Also where whatever started it ignores the two, as a shell has a job
+    in its background ignore an interrupt."""
+    was = signal.signal(how, given)
+    try:
+        service.start()
+    finally:
+        signal.signal(how, was)
+    assert service.end(how) == 0
+    assert service.lines("stopped") == [{}]
+
+
+def test_a_stop_that_comes_as_it_starts_is_met(service):
+    """From its first line on, in which its store is not yet open."""
+    for _ in range(5):
+        service.start(opened=False)
+        assert service.end() == 0
+        assert service.lines()[-1]["kind"] == "stopped"
+
+
+def test_two_services_on_one_folder(service):
+    agent = service.start().agent
+    done = service.run("serve", HUDSON_PORT="0")
+    assert done.returncode == 1
+    assert "running on this folder already" in not_started(done)
+    agent.call(EDIT, {"add": "x"})
+    # The lock goes with the process, however that ends.
+    service.end(signal.SIGKILL)
+    assert service.start().agent.call(READ)["text"] == "x"
+
+
+def test_a_port_that_is_taken(service):
+    with socket.create_server(("127.0.0.1", 0)) as listening:
+        port = listening.getsockname()[1]
+        done = service.run("serve", HUDSON_PORT=str(port))
+    assert done.returncode == 1
+    why = not_started(done)
+    assert f"port {port}" in why and "in use" in why
+    assert not service.store.exists()
+
+
+def test_a_folder_that_others_can_reach(service):
+    service.folder.mkdir()
+    service.folder.chmod(0o755)
+    done = service.run("serve")
+    assert done.returncode == 1 and "chmod 700" in not_started(done)
+    assert list(service.folder.iterdir()) == []
+
+
+def test_an_agents_key_that_is_refused(service):
+    service.start()
+    service.end()
+    key = service.folder / "clients" / "agent.key"
+    key.write_text("a secret word")
+    done = service.run("serve")
+    why = not_started(done)
+    assert done.returncode == 1 and str(key) in why and "secret" not in why
+    assert key.read_text() == "a secret word"
+
+
+@pytest.mark.parametrize("command", [
+    ("serve",), ("check",), ("backup", "-"), ("restore", "-")])
+@pytest.mark.parametrize("given", [
+    {"HUDSON_DIR": None}, {"HUDSON_DIR": ""}, {"HUDSON_PORT": "65536"},
+    {"HUDSON_PORT": "-1"}, {"HUDSON_PORT": "http"}, {"HUDSON_PORT": "٣"},
+    {"HUDSON_ADDRESS": "localhost"}])
+def test_a_variable_that_is_given_wrong(service, capfd, command, given):
+    environ = {**service.environ, "HUDSON_PORT": "0", **given}
+    assert composition.main(command, {
+        name: value for name, value in environ.items()
+        if value is not None}) == 2
+    out, errors = capfd.readouterr()
+    assert out == "" and errors.count("\n") == 1
+    assert next(iter(given)) in errors
+    assert errors.startswith("{") == (command == ("serve",))
+    assert not service.folder.exists()
+
+
+@pytest.mark.parametrize("arguments", [
+    (), ("start",), ("backup",), ("restore",), ("serve", "now")])
+def test_a_command_that_is_given_wrong(service, arguments):
+    done = service.run(*arguments)
+    assert done.returncode == 2 and b"usage: python -m hudson" in done.stderr
+
+
+def test_the_hosts_and_the_address_are_the_variables(service):
+    """An address of every interface is called at the loopback one."""
+    service.start(HUDSON_ADDRESS="0.0.0.0",
+                  HUDSON_HOSTS=" hudson:8644, box:1 ,")
+    asked = message("server/discover")
+    sent = headers(service.port, asked, service.key)[1:]
+    for host, status in [("hudson:8644", 200), ("box:1", 200),
+                         (f"127.0.0.1:{service.port}", 200),
+                         ("other:1", 421), ("", 421)]:
+        assert send(service.port, [("Host", host), *sent],
+                    json.dumps(asked).encode())[0] == status
+    assert service.run("check", HUDSON_ADDRESS="0.0.0.0").returncode == 0
+
+
+def test_check_says_whether_the_service_answers_the_agents_key(service):
+    assert service.run("check").returncode == 1
+    assert not service.folder.exists()
+    service.start()
+    done = service.run("check")
+    assert (done.returncode, done.stderr) == (0, b"Hudson answers.\n")
+    # What a proxy of the environment's would be asked for, it is not.
+    assert service.run("check", HTTP_PROXY="http://127.0.0.1:9",
+                       ALL_PROXY="http://127.0.0.1:9").returncode == 0
+    key = service.folder / "clients" / "agent.key"
+    was = key.read_text()
+    key.write_text("a1" * 32)
+    done = service.run("check")
+    assert done.returncode == 1 and b"does not answer" in done.stderr
+    key.write_text(was)
+    service.end()
+    done = service.run("check")
+    assert done.returncode == 1 and b"does not answer" in done.stderr
+    assert b"Traceback" not in done.stderr
+
+
+def test_check_waits_for_no_answer_for_ever(service):
+    service.start()
+    service.end()
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        now = time.monotonic()
+        done = service.run("check",
+                           HUDSON_PORT=str(silent.getsockname()[1]))
+    assert done.returncode == 1 and time.monotonic() - now < 15
+
+
+def held_by_another(service):
+    """A process that holds the store's file until its input is closed."""
+    script = """if True:
+        import sys
+        from pathlib import Path
+        from hudson.outbound.sqlite import driver
+        connection = driver.connect(Path(sys.argv[1]), sys.argv[2])
+        connection.execute(sys.argv[3])
+        connection.execute("SELECT count(*) FROM records").fetchall()
+        print("held", flush=True)
+        sys.stdin.read()
+        """
+
+    def hold(begin):
+        process = subprocess.Popen(
+            [sys.executable, "-c", script, str(service.store),
+             service.store_key, begin], env=service.environ,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        assert process.stdout.readline() == b"held\n"
+        return process
+    return hold
+
+
+@pytest.fixture
+def holder(service):
+    held = []
+
+    def hold(begin):
+        held.append(held_by_another(service)(begin))
+        return held[-1]
+    yield hold
+    for process in held:
+        process.communicate()
+
+
+def test_the_endpoint_answers_while_the_store_is_held(service, holder):
+    service.start().agent.call(EDIT, {"add": "x"})
+    service.end()
+    held = holder("BEGIN EXCLUSIVE")
+    now = time.monotonic()
+    agent = service.start(opened=False).agent
+    assert set(agent.operations()) == {READ, EDIT}
+    assert service.run("check").returncode == 0
+    assert time.monotonic() - now < 10
+    assert not service.lines("store_opened")
+    with pytest.raises(Exception, match="Nothing was read or changed"):
+        agent.call(READ)
+    assert until(lambda: service.lines("store_unavailable")) == [{
+        "reason": "in_use", "why": "another process holds its file. Try "
+                                   "again once that has let go of it"}]
+    held.communicate()
+    # By itself, with no call.
+    until(lambda: service.lines("store_opened"))
+    assert agent.call(READ)["text"] == "x"
+    # It is told once, however often it was tried.
+    assert len(service.lines("store_unavailable")) == 1
+
+
+def test_a_stop_ends_the_wait_for_a_store_that_is_held(service, holder):
+    service.start()
+    service.end()
+    holder("BEGIN EXCLUSIVE")
+    service.start(opened="store_unavailable")
+    now = time.monotonic()
+    assert service.end() == 0
+    assert time.monotonic() - now < 12
+
+
+def test_a_key_that_is_put_back_is_used_at_the_next_call(service):
+    service.start().agent.call(EDIT, {"add": "x"})
+    service.end()
+    key = service.folder / "keys" / "hudson.key"
+    key.rename(key.with_name("away"))
+    agent = service.start(opened="store_unavailable").agent
+    for operation, given in ((READ, {}), (EDIT, {"add": "y"})):
+        with pytest.raises(Exception, match="its key file is missing"):
+            agent.call(operation, given)
+    assert not key.exists()
+    key.with_name("away").rename(key)
+    assert agent.call(READ)["text"] == "x"
+
+
+def test_a_stop_during_a_write_waits_for_it(service, holder):
+    """The write waits for another process, which reads: it is carried out
+    and answered once that has let go, and the service ends after it."""
+    service.start().agent.call(EDIT, {"add": "one"})
+    held = holder("BEGIN")
+    asked = message("tools/call", {"name": EDIT, "arguments": {"add": "two"}})
+    answered = []
+    writer = threading.Thread(target=lambda: answered.append(send(
+        service.port, headers(service.port, asked, service.key),
+        json.dumps(asked).encode())))
+    writer.start()
+    until(lambda: (service.folder / "hudson.db-journal").exists())
+    process = service.process
+    process.send_signal(signal.SIGTERM)
+    time.sleep(0.5)
+    assert process.poll() is None and not answered
+    held.communicate()
+    writer.join()
+    status, _, body = answered[0]
+    assert status == 200 and json.loads(body)["result"][
+        "structuredContent"]["revision"] == 2
+    assert service.end() == 0
+    assert service.start().agent.call(READ)["text"] == "one\ntwo"
+
+
+def test_a_stop_during_a_write_that_does_not_end(service, holder):
+    """It is taken back, and the service ends all the same."""
+    agent = service.start().agent
+    agent.call(EDIT, {"add": "one"})
+    held = holder("BEGIN")
+    sent_and_left(service.port, message("tools/call", {
+        "name": EDIT, "arguments": {"add": "two"}}), service.key)
+    until(lambda: (service.folder / "hudson.db-journal").exists())
+    now = time.monotonic()
+    assert service.end() == 0
+    assert time.monotonic() - now < 13
+    held.communicate()
+    assert service.start().agent.call(READ)["text"] == "one"
+
+
+def test_a_stop_does_not_wait_for_ever_for_a_request(service):
+    """As for one whose body never comes."""
+    service.start()
+    asked = message("server/discover")
+    head = "".join(f"{name}: {value}\r\n" for name, value in [
+        *headers(service.port, asked, service.key),
+        ("Content-Length", "1000")])
+    with socket.create_connection(("127.0.0.1", service.port)) as line:
+        line.sendall(f"POST /mcp HTTP/1.1\r\n{head}\r\n{{".encode())
+        time.sleep(0.5)
+        now = time.monotonic()
+        assert service.end() == 0
+        assert 4 < time.monotonic() - now < 13
+
+
+def test_stops_at_any_moment_of_many_writes(service):
+    """The page is whole, and has every write that was answered."""
+    revision, pages = 0, {0: ""}
+    for turn in range(6):
+        agent = service.start().agent
+        ended = threading.Event()
+        said = []
+
+        def write():
+            at = revision
+            while not ended.is_set():
+                text = drawn(at, 5_000)
+                pages[at + 1] = text
+                try:
+                    at = agent.call(EDIT, {"whole": {
+                        "text": text, "revision": at}})["revision"]
+                    said.append(at)
+                except Exception:  # The service has gone.
+                    return
+        writer = threading.Thread(target=write)
+        writer.start()
+        until(lambda: len(said) >= 2)
+        time.sleep(turn / 50)
+        how = signal.SIGTERM if turn % 2 else signal.SIGKILL
+        assert service.end(how) == (0 if turn % 2 else -how)
+        ended.set()
+        writer.join()
+        page = service.start().agent.call(READ)
+        service.end()
+        assert page["revision"] in (said[-1], said[-1] + 1)
+        assert page["text"] == pages[page["revision"]]
+        revision = page["revision"]

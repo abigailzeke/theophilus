@@ -1,0 +1,469 @@
+"""The store: what each thing that can be wrong with it is told as, that the
+file is then left as it was byte for byte, and that it is over at the next
+call once it is put right."""
+
+import errno
+import os
+import tempfile
+import threading
+import time
+from contextlib import closing, contextmanager
+
+import pytest
+
+from hudson import composition, whole_file
+from hudson.composition import _store_key
+from hudson.folder import Folder
+from hudson.outbound import sqlite
+from hudson.outbound.sqlite import SqliteStore, driver, schema
+from hudson.ports.store import (
+    DISK_FULL,
+    IN_USE,
+    KEY_MISSING,
+    KEY_OR_FILE,
+    KEY_REFUSED,
+    NEWER_VERSION,
+    NO_ACCESS,
+    OPENING,
+    REASONS,
+    StoreUnavailable,
+)
+from support import STORE_KEY, until
+
+TOOL = "a tool"
+
+
+def put(store, held, number=1):
+    with store.part(TOOL).writing() as writing:
+        return writing.put(number, held)
+
+
+def record(store, number=1):
+    with store.part(TOOL).reading() as reading:
+        return reading.record(number)
+
+
+# What is kept.
+
+def test_a_record_is_put_read_and_put_again(store):
+    assert record(store) is None
+    first = put(store, {"text": "one é \U0001f95b"})
+    assert (first.number, first.revision, first.held) == \
+        (1, 1, {"text": "one é \U0001f95b"})
+    assert first.made == first.changed and first.made.tzinfo
+    time.sleep(0.002)
+    second = put(store, {"text": "two"})
+    assert (second.revision, second.held) == (2, {"text": "two"})
+    assert second.made == first.made and second.changed > first.changed
+    assert record(store) == second
+
+
+def test_a_part_has_its_own_records_and_no_others(store):
+    put(store, {"n": 1})
+    with store.part("another").writing() as writing:
+        assert writing.record(1) is None
+        writing.put(1, {"n": 2})
+        writing.answer("toolu_1", {"n": 2})
+    assert record(store).held == {"n": 1}
+    with store.part(TOOL).writing() as writing:
+        assert writing.answered("toolu_1") is None
+
+
+def test_what_a_block_wrote_is_taken_back_when_it_raises(store):
+    before = put(store, {"n": 1})
+    with pytest.raises(ZeroDivisionError):
+        with store.part(TOOL).writing() as writing:
+            writing.put(1, {"n": 2})
+            writing.answer("toolu_1", {"n": 2})
+            1 / 0
+    assert record(store) == before
+    with store.part(TOOL).writing() as writing:
+        assert writing.answered("toolu_1") is None
+
+
+def test_an_answer_is_kept_for_a_day_and_goes_after_it(store):
+    with store.part(TOOL).writing() as writing:
+        for call in ("new", "old"):
+            writing.answer(call, {"is": call})
+    for hours, left in ((23, {"is": "old"}), (25, None)):
+        with store.transaction("BEGIN IMMEDIATE") as connection:
+            connection.execute(
+                f"UPDATE answers SET at = strftime('%Y-%m-%dT%H:%M:%fZ', "
+                f"'now', '-{hours} hours') WHERE call = 'old'")
+        with store.part(TOOL).writing() as writing:
+            writing.answer("newest", {})
+            assert writing.answered("old") == left
+            assert writing.answered("new") == {"is": "new"}
+
+
+def test_the_file_at_rest_is_the_whole_store_and_its_owners_alone(store,
+                                                                  path):
+    put(store, {"text": "x" * 20_000})
+    assert [each.name for each in path.parent.iterdir()] == ["hudson.db"]
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_the_file_is_encrypted_and_marked(store, path):
+    put(store, {"text": "a marked word"})
+    held = path.read_bytes()
+    assert b"marked" not in held and not held.startswith(b"SQLite format")
+    with closing(driver.connect(path, STORE_KEY)) as connection:
+        assert connection.execute("PRAGMA application_id").fetchall() == \
+            [(schema.APPLICATION_ID,)]
+        assert connection.execute("PRAGMA user_version").fetchall() == [(1,)]
+        strict = connection.execute(
+            "SELECT name, strict FROM pragma_table_list "
+            "WHERE name IN ('records', 'answers') ORDER BY name").fetchall()
+        assert strict == [("answers", 1), ("records", 1)]
+
+
+def test_a_store_that_was_cut_off_as_it_was_made_is_made_anew(path):
+    (path.parent / ".hudson.db.new").write_bytes(b"half")
+    (path.parent / ".hudson.db.new-journal").write_bytes(b"half")
+    with closing(SqliteStore(path, lambda: STORE_KEY)) as store:
+        assert put(store, {}).revision == 1
+        assert [each.name for each in path.parent.iterdir()] == ["hudson.db"]
+
+
+# What can be wrong with it.
+
+@pytest.fixture
+def folder(tmp_path):
+    folder = Folder(tmp_path / "hudson")
+    folder.make()
+    return folder
+
+
+@pytest.fixture
+def kept(folder):
+    """A store on a folder, as the service has it, with one record that
+    takes several pages of the file. It is not open."""
+    store = SqliteStore(folder.store, lambda: _store_key(folder))
+    put(store, {"text": "x" * 20_000})
+    store._let_go()
+    yield store
+    store.close()
+
+
+@contextmanager
+def moved(path):
+    """A file that is away for a while."""
+    away = path.with_name("away")
+    path.rename(away)
+    yield
+    away.rename(path)
+
+
+@contextmanager
+def holding(path, held, mode=0o600):
+    """A file that holds something else for a while."""
+    was, was_mode = path.read_bytes(), path.stat().st_mode
+    path.write_bytes(held)
+    path.chmod(mode)
+    yield
+    path.write_bytes(was)
+    path.chmod(was_mode)
+
+
+@contextmanager
+def without_permission(path, mode=0):
+    was = path.stat().st_mode
+    path.chmod(mode)
+    yield
+    path.chmod(was)
+
+
+@contextmanager
+def of_version(folder, version):
+    key = folder.store_key.read_text()
+    for each in (version, None):
+        with closing(driver.connect(folder.store, key)) as connection:
+            connection.execute(
+                f"PRAGMA user_version = {each or schema.VERSION}")
+        if each:
+            yield
+
+
+@contextmanager
+def held_by_another(folder):
+    key = folder.store_key.read_text()
+    with closing(driver.connect(folder.store, key)) as connection:
+        connection.execute("BEGIN EXCLUSIVE")
+        yield
+
+
+def damaged(folder, page):
+    """The store's file with a few bytes of one of its pages turned."""
+    held = bytearray(folder.store.read_bytes())
+    for place in range(4096 * page + 200, 4096 * page + 240):
+        held[place] ^= 0xFF
+    return bytes(held)
+
+
+WRONG = {
+    "the key is missing": (KEY_MISSING, lambda f: moved(f.store_key)),
+    "the key is another": (KEY_OR_FILE,
+                           lambda f: holding(f.store_key, b"d4" * 32)),
+    "the key is no key": (KEY_REFUSED,
+                          lambda f: holding(f.store_key, b"secret")),
+    "the key is open to others": (
+        KEY_REFUSED, lambda f: without_permission(f.store_key, 0o644)),
+    "the file is missing": (NO_ACCESS, lambda f: moved(f.store)),
+    "the file is not to be read": (NO_ACCESS,
+                                   lambda f: without_permission(f.store)),
+    "the file is empty": (KEY_OR_FILE, lambda f: holding(f.store, b"")),
+    "the file is noise": (KEY_OR_FILE,
+                          lambda f: holding(f.store, os.urandom(9_000))),
+    "the file is cut": (KEY_OR_FILE, lambda f: holding(
+        f.store, f.store.read_bytes()[:-4096])),
+    "the file's first page is damaged": (
+        KEY_OR_FILE, lambda f: holding(f.store, damaged(f, 0))),
+    "the file is newer": (NEWER_VERSION, lambda f: of_version(f, 2)),
+    "the file has no version": (KEY_OR_FILE, lambda f: of_version(f, -1)),
+    "another process holds the file": (IN_USE, held_by_another),
+}
+
+
+def told(store, do):
+    with pytest.raises(StoreUnavailable) as raised:
+        do(store)
+    return raised.value.reason
+
+
+@pytest.mark.parametrize("wrong", WRONG)
+def test_each_wrong_has_its_reason_changes_nothing_and_ends(
+        folder, kept, wrong, monkeypatch):
+    monkeypatch.setattr(driver, "BUSY_TIMEOUT", 0.05)
+    reason, make = WRONG[wrong]
+    before = folder.store.read_bytes()
+    with make(folder):
+        lies = {path: os.path.lexists(path) and path.stat().st_mode & 0o400
+                and path.read_bytes()
+                for path in (folder.store, folder.store_key)
+                } if reason != IN_USE else {}
+        for do in (SqliteStore.open, record, lambda s: put(s, {"n": 2})):
+            assert told(kept, do) == reason
+        for path, was in lies.items():
+            assert (os.path.lexists(path) and path.stat().st_mode & 0o400
+                    and path.read_bytes()) == was
+        assert {each.name for each in folder.path.rglob("*")} <= \
+            {"hudson.db", "keys", "hudson.key", "clients", "away"}
+    if "version" in wrong or "newer" in wrong:
+        before = folder.store.read_bytes()
+    assert folder.store.read_bytes() == before
+    assert record(kept).revision == 1
+    assert put(kept, {"n": 2}).revision == 2
+
+
+def test_a_page_that_is_damaged_further_on_is_found_as_it_is_read(folder,
+                                                                  kept):
+    """Whichever of the record's pages it is: none is read as anything but
+    what was written."""
+    whole = folder.store.read_bytes()
+    found = 0
+    for page in range(len(whole) // 4096):
+        with holding(folder.store, damaged(folder, page)):
+            lies = folder.store.read_bytes()
+            try:
+                assert record(kept).held == {"text": "x" * 20_000}
+            except StoreUnavailable as unavailable:
+                found += 1
+                assert unavailable.reason == KEY_OR_FILE
+                with pytest.raises(StoreUnavailable):
+                    with kept.part(TOOL).writing() as writing:
+                        writing.put(1, {"after": writing.record(1).revision})
+            assert folder.store.read_bytes() == lies
+        kept._let_go()
+    # Its first page, the tables' and the record's own.
+    assert found >= 6
+    assert record(kept).held == {"text": "x" * 20_000}
+
+
+@pytest.mark.parametrize("column", ["held", "made", "changed"])
+def test_zeros_in_any_part_of_a_record_are_damage(folder, kept, column):
+    """As SQLCipher gives them of a damaged page, whatever stood on it."""
+    with kept.transaction("BEGIN IMMEDIATE") as connection:
+        connection.execute("PRAGMA ignore_check_constraints = ON")
+        connection.execute(
+            f"UPDATE records SET {column} = CAST(zeroblob(24) AS TEXT)")
+    assert told(kept, record) == KEY_OR_FILE
+
+
+def test_a_disk_with_no_room_takes_the_write_back(folder, kept):
+    before = record(kept)
+    was = folder.store.read_bytes()
+    [[pages]] = kept._connection.execute("PRAGMA page_count").fetchall()
+    kept._connection.execute(f"PRAGMA max_page_count = {pages}")
+    assert told(kept, lambda store: put(store, {"text": "y" * 90_000})) == \
+        DISK_FULL
+    assert folder.store.read_bytes() == was
+    # The next call opens the file again, and there is room.
+    assert record(kept) == before
+    assert put(kept, {"text": "y" * 90_000}).revision == 2
+
+
+@pytest.mark.parametrize("error, reason", [
+    (errno.ENOSPC, DISK_FULL), (errno.EDQUOT, DISK_FULL),
+    (errno.EACCES, NO_ACCESS), (None, NO_ACCESS)])
+def test_a_file_that_sqlite_cannot_open_is_told_by_what_the_system_says(
+        path, monkeypatch, error, reason):
+    """SQLite says only that it could not, as it does of the journal that it
+    has no room to make."""
+    if error:
+        def refused(*_, **__):
+            raise OSError(error, os.strerror(error))
+        monkeypatch.setattr(tempfile, "TemporaryFile", refused)
+    with pytest.raises(StoreUnavailable) as told:
+        with driver.translated(path):
+            driver.connect(path, STORE_KEY)
+    assert told.value.__cause__.sqlite_errorname == "SQLITE_CANTOPEN"
+    assert told.value.reason == reason
+
+
+def test_a_folder_that_takes_no_file_takes_no_write(folder, kept):
+    with without_permission(folder.path, 0o500):
+        assert told(kept, lambda store: put(store, {})) == NO_ACCESS
+    assert put(kept, {}).revision == 2
+
+
+def test_a_file_that_is_swapped_beneath_an_open_store_is_not_written(
+        folder, kept):
+    """A write to a file that no longer has its name would be lost."""
+    record(kept)
+    with moved(folder.store):
+        assert told(kept, lambda store: put(store, {"n": 2})) == NO_ACCESS
+        assert told(kept, record) == NO_ACCESS
+    assert put(kept, {"n": 3}).revision == 2
+
+
+def test_a_lost_file_is_not_begun_anew(folder, kept):
+    folder.store.unlink()
+    for _ in range(2):
+        assert told(kept, SqliteStore.open) == NO_ACCESS
+    assert not folder.store.exists()
+
+
+# A first start.
+
+def begin(folder):
+    """Open a store on a folder that may have none, and put a record."""
+    with closing(SqliteStore(folder.store,
+                             lambda: _store_key(folder))) as store:
+        return put(store, {"n": 1}).revision
+
+
+# Each step at which a first start can be ended, by the function that takes
+# it, from the first to the last.
+STEPS = [(composition, "begin"), (whole_file.os, "fsync"),
+         (whole_file.os, "replace"), (sqlite, "connect"),
+         (schema, "make"), (sqlite.os, "rename"), (sqlite, "_flush_folder")]
+
+
+def test_a_folder_with_no_store_and_no_key_is_given_both(folder):
+    assert begin(folder) == 1
+    assert {each.name for each in folder.path.rglob("*")} == {
+        "hudson.db", "keys", "hudson.key", "clients"}
+
+
+@pytest.mark.parametrize("module, step", STEPS)
+def test_a_first_start_that_is_cut_off_is_gone_on_with(
+        folder, monkeypatch, module, step):
+    """As a kill cuts it off, which no code hears of."""
+    class Cut(BaseException):
+        pass
+
+    def cut(*_):
+        raise Cut
+    with monkeypatch.context() as patched:
+        patched.setattr(module, step, cut)
+        with pytest.raises(Cut):
+            begin(folder)
+    assert begin(folder) in (1, 2)
+    assert {each.name for each in folder.path.rglob("*")} == {
+        "hudson.db", "keys", "hudson.key", "clients"}
+
+
+@pytest.mark.parametrize("module, step", STEPS)
+def test_a_first_start_with_no_room_is_over_once_there_is_some(
+        folder, monkeypatch, module, step):
+    def full(*_):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    with closing(SqliteStore(folder.store,
+                             lambda: _store_key(folder))) as store:
+        with monkeypatch.context() as patched:
+            patched.setattr(module, step, full)
+            assert told(store, SqliteStore.open) == DISK_FULL
+        assert put(store, {"n": 1}).revision == 1
+
+
+def test_a_store_that_is_lost_after_a_restore_is_not_begun_anew(folder,
+                                                                 tmp_path):
+    """Though its first start was cut off before the copy was put there."""
+    sqlite.begin(folder.store)
+    _store_key(folder)
+    copy = tmp_path / "copy"
+    copy.write_bytes(b"a copy")
+    sqlite.put_in_place(copy, folder.store, tmp_path / "aside.db")
+    folder.store.unlink()
+    with closing(SqliteStore(folder.store,
+                             lambda: _store_key(folder))) as store:
+        assert told(store, SqliteStore.open) == NO_ACCESS
+
+
+# Turns.
+
+def test_a_call_that_comes_as_the_store_opens_is_told_so(path):
+    """Within about a second, whatever the opening takes."""
+    begun, go_on = threading.Event(), threading.Event()
+
+    def key():
+        begun.set()
+        assert go_on.wait(20)
+        return STORE_KEY
+    store = SqliteStore(path, key)
+    opening = threading.Thread(target=store.open)
+    opening.start()
+    assert begun.wait(20)
+    now = time.monotonic()
+    assert told(store, record) == OPENING
+    assert time.monotonic() - now < 3
+    go_on.set()
+    opening.join()
+    assert record(store) is None
+    store.close()
+
+
+def test_a_call_waits_for_the_write_before_it_however_long(store,
+                                                           monkeypatch):
+    monkeypatch.setattr(sqlite, "_PATIENCE", 0.01)
+    begun, go_on, found = threading.Event(), threading.Event(), []
+
+    def write():
+        with store.part(TOOL).writing() as writing:
+            writing.put(1, {"n": 1})
+            begun.set()
+            assert go_on.wait(20)
+    writer = threading.Thread(target=write)
+    reader = threading.Thread(target=lambda: found.append(record(store)))
+    writer.start()
+    assert begun.wait(20)
+    reader.start()
+    time.sleep(0.1)
+    assert found == []
+    go_on.set()
+    writer.join()
+    assert until(lambda: found)[0].held == {"n": 1}
+    reader.join()
+
+
+def test_a_store_that_was_closed_stays_closed(store, path):
+    store.close()
+    with pytest.raises(StoreUnavailable):
+        record(store)
+    assert store._connection is None
+
+
+def test_every_reason_is_told_in_words():
+    for reason, words in REASONS.items():
+        assert str(StoreUnavailable(reason)) == words
+        assert not words.endswith(".")

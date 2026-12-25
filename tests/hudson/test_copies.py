@@ -1,0 +1,312 @@
+"""The two commands for a copy, backup and restore, as a user runs them."""
+
+import re
+import subprocess
+import sys
+import threading
+from contextlib import closing
+
+import pytest
+
+from hudson.outbound.sqlite import (
+    SqliteStore,
+    copied,
+    driver,
+    proved,
+    put_in_place,
+)
+from hudson.ports.store import KEY_OR_FILE, NEWER_VERSION, StoreUnavailable
+from support import EDIT, READ, STORE_KEY, drawn
+
+
+@pytest.fixture
+def kept(service):
+    """The service with a page on it, stopped."""
+    agent = service.start().agent
+    agent.call(EDIT, {"add": "the page as it was"})
+    service.end()
+    return service
+
+
+@pytest.fixture
+def copies(tmp_path):
+    folder = tmp_path / "copies"
+    folder.mkdir()
+    return folder
+
+
+def backed_up(service, copies):
+    done = service.run("backup", copies)
+    assert done.returncode == 0 and done.stdout == b"", done.stderr
+    [copy] = copies.iterdir()
+    return copy, done.stderr.decode()
+
+
+def page(service):
+    """The page as the service has it once it is started, and stopped."""
+    text = service.start().agent.call(READ)["text"]
+    assert service.end() == 0
+    return text
+
+
+def lies(folder):
+    """Every file of a folder, byte for byte, but for the lock."""
+    return {each.relative_to(folder).as_posix(): each.read_bytes()
+            for each in folder.rglob("*")
+            if each.is_file() and each.name != "lock"}
+
+
+def test_a_copy_is_taken_and_put_back(kept, copies):
+    copy, said = backed_up(kept, copies)
+    assert re.fullmatch(r"hudson-\d{4}-\d\d-\d\dT\d{6}Z\.db", copy.name)
+    assert copy.stat().st_mode & 0o777 == 0o600
+    assert str(copy) in said
+    assert str(kept.folder / "keys" / "hudson.key") in said
+    kept.start().agent.call(EDIT, {"whole": {"text": "new", "revision": 1}})
+    kept.end()
+    was = kept.store.read_bytes()
+
+    done = kept.run("restore", copy)
+    assert done.returncode == 0, done.stderr
+    assert page(kept) == "the page as it was"
+    [aside] = kept.folder.glob("hudson.replaced-*.db")
+    assert str(aside) in done.stderr.decode()
+    assert aside.read_bytes() == was
+    assert copy.exists()
+
+
+def test_a_copy_goes_out_and_comes_back_through_the_streams(kept):
+    done = kept.run("backup", "-")
+    assert done.returncode == 0
+    assert str(kept.folder / "keys" / "hudson.key").encode() in done.stderr
+    assert sorted(lies(kept.folder)) == [
+        "clients/agent.key", "hudson.db", "keys/hudson.key"]
+    kept.start().agent.call(EDIT, {"add": "more"})
+    kept.end()
+    back = kept.run("restore", "-", given=done.stdout)
+    assert back.returncode == 0 and back.stdout == b""
+    assert page(kept) == "the page as it was"
+
+
+def test_a_copy_taken_while_writes_go_on_is_of_one_moment(service, copies,
+                                                          tmp_path):
+    """Each write turns the whole page, on many pages of the file, so that a
+    copy of two moments would be of no page that there was."""
+    agent = service.start().agent
+    agent.call(EDIT, {"add": "零" * 20_000})
+    ended = threading.Event()
+
+    async def write(client):
+        number = 1
+        while not ended.is_set():
+            await client.call_tool(EDIT, {"whole": {
+                "text": "零一二三四五六七八九"[number % 10] * 20_000,
+                "revision": number}})
+            number += 1
+    writer = threading.Thread(target=agent.ask, args=(write,))
+    writer.start()
+    try:
+        taken = [service.run("backup", "-") for _ in range(6)]
+    finally:
+        ended.set()
+        writer.join()
+    revisions = []
+    for number, done in enumerate(taken):
+        assert done.returncode == 0, done.stderr
+        copy = tmp_path / f"{number}.db"
+        copy.write_bytes(done.stdout)
+        proved(copy, service.store_key)
+        with closing(SqliteStore(copy, lambda: service.store_key)) as store:
+            with store.part("scratch-pad").reading() as reading:
+                record = reading.record(1)
+        assert record.held["text"] == \
+            "零一二三四五六七八九"[(record.revision - 1) % 10] * 20_000
+        revisions.append(record.revision)
+    assert revisions == sorted(revisions) and len(set(revisions)) > 1
+    assert service.lines("operation")
+    assert {each["ended"] for each in service.lines("operation")} == {"done"}
+
+
+def test_a_copy_is_in_no_place_of_another_file(store, path, tmp_path):
+    to = tmp_path / "a copy.db"
+    to.write_bytes(b"somebody's")
+    with pytest.raises(FileExistsError):
+        copied(path, STORE_KEY, to)
+    assert to.read_bytes() == b"somebody's"
+
+
+def test_a_copy_that_fails_leaves_nothing(store, path, tmp_path):
+    store.close()
+    path.write_bytes(path.read_bytes()[:-4096])
+    to = tmp_path / "copies"
+    to.mkdir()
+    with pytest.raises(StoreUnavailable):
+        copied(path, STORE_KEY, to / "copy.db")
+    assert list(to.iterdir()) == []
+
+
+@pytest.mark.parametrize("to", ["nowhere", "a file"])
+def test_a_folder_that_is_none_takes_no_copy(kept, tmp_path, to):
+    (tmp_path / "a file").write_text("")
+    done = kept.run("backup", tmp_path / to)
+    assert done.returncode == 1 and to.encode() in done.stderr
+    assert b"Traceback" not in done.stderr
+
+
+def test_a_restore_while_the_service_runs_is_refused(kept, copies):
+    copy, _ = backed_up(kept, copies)
+    agent = kept.start().agent
+    agent.call(EDIT, {"add": "more"})
+    before = lies(kept.folder)
+    for given in (copy, "-"):
+        done = kept.run("restore", given, given=copy.read_bytes())
+        assert done.returncode == 1
+        assert b"running on this folder already" in done.stderr
+        assert lies(kept.folder) == before
+    assert agent.call(READ)["revision"] == 2
+
+
+def damage(held):
+    held = bytearray(held)
+    # A page that no read of the scratch pad comes to.
+    held[-2_000] ^= 0xFF
+    return bytes(held)
+
+
+@pytest.mark.parametrize("wrong", [
+    damage, lambda held: held[:-4096], lambda held: held[:-1], lambda _: b"",
+    lambda _: b"SQLite format 3\0" + bytes(4080), lambda _: None])
+def test_a_copy_that_is_not_whole_is_refused_with_nothing_changed(
+        kept, copies, wrong):
+    copy, _ = backed_up(kept, copies)
+    before = lies(kept.folder)
+    held = wrong(copy.read_bytes())
+    copy.unlink() if held is None else copy.write_bytes(held)
+    done = kept.run("restore", copy)
+    assert done.returncode == 1 and b"Traceback" not in done.stderr
+    assert done.stderr.count(b"\n") == 1
+    assert lies(kept.folder) == before
+    assert page(kept) == "the page as it was"
+
+
+def test_a_copy_under_another_key_is_refused(kept, copies):
+    copy, _ = backed_up(kept, copies)
+    key = kept.folder / "keys" / "hudson.key"
+    was = key.read_text()
+    key.write_text("d4" * 32)
+    before = lies(kept.folder)
+    done = kept.run("restore", copy)
+    assert done.returncode == 1 and b"its key does not open" in done.stderr
+    key.unlink()
+    done = kept.run("restore", copy)
+    assert done.returncode == 1 and b"the key file is missing" in done.stderr
+    assert not key.exists()
+    key.write_text(was)
+    key.chmod(0o600)
+    assert {**before, "keys/hudson.key": was.encode()} == lies(kept.folder)
+
+
+def test_a_newer_copy_and_another_programs_file_are_refused(store, path):
+    store.close()
+    for pragma, reason in (("user_version = 2", NEWER_VERSION),
+                           ("application_id = 7", KEY_OR_FILE)):
+        with closing(driver.connect(path, STORE_KEY)) as connection:
+            connection.execute(f"PRAGMA {pragma}")
+        before = path.read_bytes()
+        with pytest.raises(StoreUnavailable) as told:
+            proved(path, STORE_KEY)
+        assert told.value.reason == reason
+        assert path.read_bytes() == before
+        with closing(driver.connect(path, STORE_KEY)) as connection:
+            connection.execute("PRAGMA user_version = 1")
+
+
+def test_the_file_and_its_journal_are_set_aside_together(kept, copies):
+    """As a kill in the middle of a write leaves the two: the journal is that
+    file's, and would be played into the copy."""
+    copy, _ = backed_up(kept, copies)
+    script = """if True:
+        import os, sys
+        from pathlib import Path
+        from hudson.outbound.sqlite import driver
+        connection = driver.connect(Path(sys.argv[1]), sys.argv[2])
+        connection.execute("PRAGMA cache_size = 1")
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("UPDATE records SET held = json_object("
+                           "'text', hex(randomblob(9000)))")
+        connection.execute("INSERT INTO answers SELECT 't', value, "
+                           "json_quote(hex(randomblob(3000))), '' "
+                           "FROM json_each('[1,2,3,4,5,6,7,8,9]')")
+        os._exit(0)
+        """
+    subprocess.run([sys.executable, "-c", script, str(kept.store),
+                    kept.store_key], env=kept.environ, check=True)
+    journal = kept.folder / "hudson.db-journal"
+    pair = kept.store.read_bytes(), journal.read_bytes()
+    assert any(pair[1])
+
+    assert kept.run("restore", copy).returncode == 0
+    assert not journal.exists()
+    [aside] = kept.folder.glob("hudson.replaced-*.db")
+    beside = aside.with_name(f"{aside.name}-journal")
+    assert (aside.read_bytes(), beside.read_bytes()) == pair
+    assert page(kept) == "the page as it was"
+    # The two still belong together: what the kill cut off is taken back.
+    with closing(SqliteStore(aside, lambda: kept.store_key)) as store:
+        with store.part("scratch-pad").reading() as reading:
+            assert reading.record(1).held["text"] == "the page as it was"
+
+
+def test_a_restore_that_was_cut_off_can_be_made_again(tmp_path):
+    """Its journal is left where the file is gone already."""
+    path, new = tmp_path / "hudson.db", tmp_path / "new"
+    journal = tmp_path / "hudson.db-journal"
+    journal.write_bytes(b"the old one's")
+    new.write_bytes(b"new")
+    assert put_in_place(new, path, tmp_path / "aside.db")
+    assert path.read_bytes() == b"new" and not journal.exists()
+    assert (tmp_path / "aside.db-journal").read_bytes() == b"the old one's"
+    path.unlink()
+    new.write_bytes(b"new")
+    assert not put_in_place(new, path, tmp_path / "aside2.db")
+
+
+@pytest.mark.parametrize("name", ["aside.db", "aside.db-journal"])
+def test_what_was_set_aside_before_is_never_written_over(tmp_path, name):
+    """As by two restores in one second."""
+    path, new = tmp_path / "hudson.db", tmp_path / "new"
+    before = {path: b"now", new: b"new", tmp_path / name: b"before"}
+    for each, held in before.items():
+        each.write_bytes(held)
+    with pytest.raises(FileExistsError):
+        put_in_place(new, path, tmp_path / "aside.db")
+    assert {each: each.read_bytes() for each in tmp_path.iterdir()} == before
+
+
+def test_a_lost_file_is_put_back_from_a_copy(kept, copies):
+    copy, _ = backed_up(kept, copies)
+    kept.store.unlink()
+    done = kept.run("restore", copy)
+    assert done.returncode == 0 and b"until now" not in done.stderr
+    assert page(kept) == "the page as it was"
+
+
+@pytest.mark.parametrize("command", ["backup", "restore"])
+def test_a_copy_of_nothing_is_none(service, tmp_path, command):
+    """Neither command makes a folder, a key or a store."""
+    done = service.run(command, tmp_path)
+    assert done.returncode == 1 and b"Traceback" not in done.stderr
+    assert not service.folder.exists()
+    service.folder.mkdir(mode=0o700)
+    done = service.run(command, tmp_path)
+    assert done.returncode == 1 and b"the key file is missing" in done.stderr
+    assert {each.name for each in service.folder.iterdir()} <= {"lock"}
+
+
+def test_a_long_page_is_the_same_after_a_copy(kept, copies):
+    text = drawn(7, 19_000)
+    kept.start().agent.call(EDIT, {"whole": {"text": text, "revision": 1}})
+    copy, _ = backed_up(kept, copies)
+    kept.end()
+    assert kept.run("restore", copy).returncode == 0
+    assert page(kept) == text
