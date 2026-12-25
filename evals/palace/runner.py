@@ -1,8 +1,10 @@
-"""A case of extract, run: its messages are recorded in a memory of its own, in a folder
-that goes with it, and each of its days is a run of the service's own
-consolidation. What a day before them left is written by the same way, out of
-an answer that the case gives. The checks are then made on what the memory
-holds."""
+"""A case of extract, run: its messages are recorded in a memory of its own,
+in a folder that goes with it, and each of its days is a run of the service's
+own consolidation. What a day before them left is written by the same way, out
+of an answer that the case gives. The checks are then made on what the memory
+holds.
+
+The set is of extract alone, and here is where a run is made for it."""
 
 import tempfile
 import time

@@ -33,7 +33,6 @@ from palace.core.standing import standing
 from palace.core.templates import Template
 from palace.ports.db import Episode, Moment, Person, Place
 
-
 _TEMPLATE = Template("decide")
 
 

@@ -7,7 +7,8 @@ some of them, or some of their cases.
                            [--most N] [--save DIR] [NAME ...]
     python -m evals.palace --list
 
-A NAME is that of a set, extract, decide or decide_event, or of a case. Without --live it calls nothing, and checks the recordings of the repository,
+A NAME is that of a set, extract, decide or decide_event, or of a case.
+Without --live it calls nothing, and checks the recordings of the repository,
 or those in DIR. With it each case is asked of the model, one call or more,
 which costs what the account's calls cost. It says of each check how often it
 passed. A known limit is counted by itself. It exits with 0 when every other
