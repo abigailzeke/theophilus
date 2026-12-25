@@ -68,7 +68,9 @@
 // step declares. The pictures of each state, named by what they show, the
 // size and the theme, go to FILES_VIEW_SHOTS, or to e2e/shots, the real
 // server's to its folder `real` there: every state at a phone's width, and
-// the view at a desktop's, in light.
+// the view at a desktop's, in light. Its clock is a noon of its own
+// (noon.mjs), so that no hour of the real day moves the days its files
+// stand under.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
 // profile of its own in a temporary folder; it opens no window. The real
@@ -82,6 +84,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { fromNoon } from './noon.mjs'
+import { DOZEN, daysHeld } from './outputs-dozen.mjs'
 import { SERVERS, fileObject, runJourneys, whereOf } from './servers.mjs'
 import { atStart, frames, tabBack, topLook, underTheTop } from './top-look.mjs'
 
@@ -142,6 +146,10 @@ const versioned = (address, where) => address.startsWith(`${addressOf(where)}?`)
 // A file's ID under outputs/, as the server gives it (outputs.py,
 // output_id).
 const idOf = (where) => createHash('sha256').update(`outputs/${where}`, 'utf8').digest('hex').slice(0, 16)
+
+// The drive's clock, for its files, its messages and the stub, and for each
+// page.
+const setClock = fromNoon()
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-files-view-e2e-'))
 await mkdir(SHOTS, { recursive: true })
@@ -213,23 +221,6 @@ async function makeSamples() {
   return { at }
 }
 
-// The dozen files, newest first: each its path under outputs/, the sample
-// it is made of, and how many minutes before now it was last changed, over
-// today, yesterday and three days before.
-const DOZEN = [
-  ['plan.md', 'plan.md', 3],
-  ['Florence/days/day-2.md', 'day-2.md', 9],
-  ['map.png', 'map.png', 20],
-  ['Florence/days/day-1.md', 'day-1.md', 60 * 24 + 5],
-  ['packing.txt', 'packing.txt', 60 * 24 + 30],
-  ['Florence/fares.csv', 'fares.csv', 60 * 24 + 50],
-  ['Florence/photos/duomo.png', 'duomo.png', 60 * 72],
-  ['tickets.pdf', 'tickets.pdf', 60 * 72 + 10],
-  ['itinerary.docx', 'itinerary.docx', 60 * 72 + 20],
-  ['scan.png', 'scan.png', 60 * 96],
-  ['notes/ideas.txt', 'ideas.txt', 60 * 120],
-  ['budget.csv', 'budget.csv', 60 * 120 + 15],
-]
 // Files whose name, or a folder's, begins with a dot, which are never
 // listed.
 const HIDDEN = [['.DS_Store', 'itinerary.docx', 1], ['Florence/.draft.md', 'plan.md', 2], ['.cache/plan.md', 'plan.md', 4]]
@@ -290,6 +281,7 @@ async function openedIn(context, served, server, { size, viewport, theme }, coun
   await page.emulate({ viewport, userAgent: await chrome.browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
   await page.emulateTimezone('Europe/London')
+  await setClock(page)
   await page.evaluateOnNewDocument(() => {
     window.__scrolled = 0
     const native = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
@@ -503,7 +495,7 @@ async function walk(server, mode, samples) {
     const folders = Object.fromEntries(DOZEN.filter(([path]) => path.includes('/')).map(([path]) => [nameOf(path), WORDS.folder(path.split('/').slice(0, -1).join('/'))]))
     record(`${where}: the folder control opens the Files view, a view of the frame of its own with the way back in its top, its title focused, each file a row under the day it was last changed on, newest first, its folder where it lies in one`,
       held.shown && !held.conversation && held.title === WORDS.title && held.focus === 'files-title' && held.back.join(' / ') === `${WORDS.back} / ${WORDS.backShort}` &&
-        JSON.stringify(held.rows.map((row) => row.name)) === JSON.stringify(meant) && held.days.length >= 3 && held.days.length <= 6 && held.days[0] === 'Today' &&
+        JSON.stringify(held.rows.map((row) => row.name)) === JSON.stringify(meant) && daysHeld(held.days) &&
         held.rows.every((row) => row.folder === (folders[row.name] ?? null)),
       JSON.stringify(held))
     const facts = Object.fromEntries(held.rows.map((row) => [row.name, row.facts.split(' · ').slice(0, 2).join(' · ')]))
