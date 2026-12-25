@@ -395,6 +395,34 @@ describe('a sentence for every entry of the design', () => {
     expect(says('provider', 'run_ended', { turns: 1, exit_code: 1 }, 'CallFailed')).toBe('The agent finished after 1 turn, exit code 1. Outcome: the agent stopped with an error.')
   })
 
+  // A run that was ended is known by its cause, so nothing it left is said
+  // beside it, its exit code among them, but what may be running still.
+  it.each([
+    ['stopped', {}, 'The agent was stopped at your request.'],
+    ['silent', { silent_after: 900 }, 'The agent was stopped after 900 seconds of silence.'],
+    ['timed_out', { timed_out_after: 3600 }, 'The agent timed out after 3,600 seconds.'],
+    ['server_stopped', {}, 'The agent was stopped because Theophilus was stopping.'],
+  ])('says of a run ended by %s why, alone and beside what may be left of it', (cause, limit, said) => {
+    const left = { cause, ...limit, exit_code: 0, turns: 2, denials: 0, subtype: 'error_during_execution', terminal_reason: 'aborted_tools' }
+    expect(says('provider', 'run_ended', { cause, ...limit }, 'Ended')).toBe(said)
+    expect(says('provider', 'run_ended', left, 'Ended')).toBe(said)
+    expect(says('provider', 'run_ended', { ...left, unfinished: true, subagents_failed: 1 }, 'Ended')).toBe(`${said} 1 subagent failed. Some work was left unfinished.`)
+    expect(says('provider', 'run_ended', { ...left, reason: 'not_listed' }, 'Ended')).toBe(`${said} Some of what it started may still be running.`)
+    expect(says('provider', 'run_ended', { cause, ...limit, reason: 'keeper_lost' }, 'Ended')).toBe(`${said} Lost track of the agent, as the process that oversees it ended first. The agent may still be running.`)
+  })
+
+  it('says of the call whose run was ended why it came to nothing, and never its exit code, which is 0 after a gentle end', () => {
+    expect(says('chat_turn', 'provider.submit', { reason: 'stopped', exit_code: 0 }, 'Ended')).toBe('Sending your message to the agent failed: the agent was stopped before it replied.')
+    expect(says('chat_turn', 'provider.submit', { reason: 'timed_out', timed_out_after: 3600, exit_code: 0 }, 'Ended')).toBe('Sending your message to the agent failed: timed out after 3,600 seconds.')
+    expect(says('chat_turn', 'ended', {}, 'Ended')).toBe('Stopped replying to your message: the agent was stopped before it replied.')
+  })
+
+  it('says of a limit that the log did not keep, and of a cause it does not know, no more than it knows', () => {
+    expect(says('provider', 'run_ended', { cause: 'silent' }, 'Ended')).toBe('The agent was stopped after a silence.')
+    expect(says('provider', 'run_ended', { cause: 'timed_out' }, 'Ended')).toBe('The agent timed out.')
+    expect(says('provider', 'run_ended', { cause: 'constructor', exit_code: 1 }, 'Ended')).toBe('The agent finished. Outcome: the agent was stopped before it replied.')
+  })
+
   it('says that a run whose keeper was lost may still be at work, and not how it ended', () => {
     expect(says('provider', 'run_ended', { reason: 'keeper_lost' }, 'CallFailed')).toBe('Lost track of the agent, as the process that oversees it ended first. The agent may still be running.')
     expect(says('provider', 'run_ended', { exit_code: 137 }, 'CallFailed')).toBe('The agent finished, exit code 137. Outcome: the agent stopped with an error.')

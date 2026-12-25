@@ -11,6 +11,7 @@ import time
 
 import pytest
 
+from log_support import fake_log
 from test_claude_code import (
     LATER,
     PROMPT,
@@ -34,6 +35,7 @@ from theophilus.ports.provider import (
     Submission,
     TimedOut,
 )
+from theophilus.recording import Recorder
 from theophilus.run_limits import Limits
 
 # Each run that was ended, and the line after which its end began.
@@ -195,14 +197,31 @@ def test_a_run_ended_before_claude_code_began_is_ended_by_its_cause(world):
 
 
 @pytest.mark.parametrize("word", ["keeper_lost", "not_listed"])
-def test_what_may_be_left_of_an_ended_run_is_said_beside_its_cause(world,
-                                                                   word):
+def test_what_may_be_left_of_an_ended_run_is_said_beside_its_cause(
+        world, fake_log, word):
     name = "message-ended-text-sigterm"
     ended = world.submit(world.run(recorded(name), CUT[name], SILENT,
-                                   lost=word))
+                                   lost=word),
+                         on_activity=Recorder(fake_log).activity)
     assert (type(ended), ended.cause, ended.exit_code) == (Ended, SILENT,
                                                            None)
-    assert (world.facts()["cause"], world.facts()["reason"]) == (SILENT, word)
+    [entry] = fake_log.named("provider", "run_ended")
+    assert entry.fields == {"cause": SILENT, "silent_after": 900,
+                            "reason": word}
+
+
+@pytest.mark.parametrize("cause", CAUSES)
+def test_the_log_keeps_an_end_that_was_asked_for_as_no_fault(world, fake_log,
+                                                             cause):
+    name = "message-ended-subagent-sigint"
+    world.submit(world.run(recorded(name), CUT[name], cause),
+                 on_activity=Recorder(fake_log).activity)
+    [entry] = fake_log.named("provider", "run_ended")
+    assert (entry.outcome, entry.fields["cause"]) == ("Ended", cause)
+    assert entry.level == ("info" if cause in (USER_STOPPED, SERVER_STOPPED)
+                           else "error")
+    # A subagent was cut off, which makes no warning of it.
+    assert entry.fields["unfinished"] is True
 
 
 def test_a_run_is_ended_though_what_is_told_of_it_raises(world):

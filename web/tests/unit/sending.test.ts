@@ -6,7 +6,7 @@ import { fake, settle } from './fake'
 
 describe('the sentence of each failure', () => {
   it('is a sentence of its own for every error event and every refusal of a sent message', () => {
-    const errors = ['no_names', 'provider_unavailable', 'call_failed', 'timed_out', 'memory_unavailable', 'already_sent', 'id_taken', 'failed']
+    const errors = ['no_names', 'provider_unavailable', 'call_failed', 'stopped', 'silent', 'timed_out', 'server_stopped', 'memory_unavailable', 'already_sent', 'id_taken', 'failed']
     const refusals = [
       'bad_request', 'not_json', 'message_refused', 'origin_refused', 'not_found', 'method_not_allowed', 'request_timeout',
       'busy', 'wrapping_up', 'length_required', 'too_large', 'unsupported_media_type', 'host_refused', 'memory_unavailable', 'unreadable', 'invalid_character',
@@ -53,7 +53,10 @@ describe('what a message does on each failure', () => {
   for (const [kind, sentence] of [
     ['provider_unavailable', W.failure.provider_unavailable],
     ['call_failed', W.failure.call_failed],
+    ['stopped', 'This message was stopped before a reply. Any changes the agent made remain.'],
+    ['silent', 'The agent stopped responding, so this message has no reply. Any changes it made remain.'],
     ['timed_out', 'The agent reached the time limit before replying, so this message has no reply. Any changes it made remain.'],
+    ['server_stopped', 'The server stopped, so this message has no reply. Any changes the agent made remain.'],
     ['memory_unavailable', W.failure.memory_unavailable],
     ['failed', W.failure.failed],
   ] as const) {

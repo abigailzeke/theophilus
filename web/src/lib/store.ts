@@ -308,7 +308,10 @@ export function failureFor(outcome: Outcome, models: ModelRole | null = null): F
       return { sentence: W.failure.no_names, action: 'confirm_names' }
     case 'provider_unavailable':
     case 'call_failed':
+    case 'stopped':
+    case 'silent':
     case 'timed_out':
+    case 'server_stopped':
     case 'memory_unavailable':
     case 'failed':
     case 'busy':

@@ -199,9 +199,10 @@ def test_a_reply_stopped_at_the_time_limit_says_so_and_so_does_its_log(
     ended = shown["run_ended"]
     assert (ended["level"], ended["outcome"]) == ("error", "Ended")
     assert {name: ended["fields"].get(name) for name in (
-        "timed_out_after", "exit_code", "subagents", "unfinished")} == {
-        "timed_out_after": 1, "exit_code": 143, "subagents": 1,
-        "unfinished": True}
+        "cause", "timed_out_after", "exit_code", "subagents",
+        "unfinished")} == {
+        "cause": "timed_out", "timed_out_after": 1, "exit_code": 143,
+        "subagents": 1, "unfinished": True}
 
 
 def test_what_they_do_is_logged_and_no_word_of_theirs_and_a_restart_has_none(

@@ -319,15 +319,51 @@ const SKIPPED_FOR: Record<string, string> = {
 }
 
 // How a run of the agent ended: the time limit that stopped it, if one did,
-// then the exit code it left.
+// then the exit code it left, which says nothing of a run that was ended.
 const timedOut = (after: number) => `timed out after ${counted(after, 'second', 'seconds')}`
 const exitCode = (facts: Facts): string[] => {
-  const exit = facts.count('exit_code')
+  const exit = facts.outcome === 'Ended' ? null : facts.count('exit_code')
   return exit !== null ? [`exit code ${exit}`] : []
 }
 const limitAndExit = (facts: Facts): string[] => {
   const after = facts.count('timed_out_after')
   return [...(after !== null ? [timedOut(after)] : []), ...exitCode(facts)]
+}
+
+// Why a run of the agent was ended before it ended by itself, by its cause.
+// A limit's length is the log's to say, and is left out where it is missing.
+const ENDED_BY: Record<string, (facts: Facts) => string> = {
+  stopped: () => 'The agent was stopped at your request.',
+  silent: (facts) => {
+    const after = facts.count('silent_after')
+    return `The agent was stopped after ${after !== null ? `${counted(after, 'second', 'seconds')} of` : 'a'} silence.`
+  },
+  timed_out: (facts) => {
+    const after = facts.count('timed_out_after')
+    return `The agent ${after !== null ? timedOut(after) : 'timed out'}.`
+  },
+  server_stopped: () => 'The agent was stopped because Theophilus was stopping.',
+}
+const endedBy = (facts: Facts): string | null => {
+  const cause = facts.text('cause')
+  return cause !== null && Object.hasOwn(ENDED_BY, cause) ? ENDED_BY[cause](facts) : null
+}
+
+// How a run that no cause ended came to its end: what it took, and what it
+// left.
+const finished = (facts: Facts): Said => {
+  const turns = facts.count('turns')
+  const denials = facts.count('denials')
+  const subtype = facts.text('subtype')
+  const after = facts.count('timed_out_after')
+  return [
+    t(`The agent ${after !== null ? timedOut(after) : 'finished'}`),
+    ...(turns !== null ? [t(` after ${counted(turns, 'turn', 'turns')}`)] : []),
+    ...(denials ? [t(`, with ${counted(denials, 'denial', 'denials')}`)] : []),
+    ...(subtype !== null && subtype !== 'success' ? [t(': '), s(subtype)] : []),
+    ...exitCode(facts).map((each) => t(`, ${each}`)),
+    t('.'),
+  ]
 }
 
 const providerFailed = (lead: string): Say => (facts) => {
@@ -635,25 +671,19 @@ const BY_PART: Record<string, Record<string, Say>> = {
     ],
     conversation_started: () => [t('Started a new conversation with the agent for the session’s first message.')],
     run_ended: (f) => {
+      // A run that was ended is known by its cause, and never by what it
+      // left, its exit code among it.
+      const ended = endedBy(f)
       // Nobody saw how this run ended, so nothing else is said of its end.
-      if (f.text('reason') === 'keeper_lost') return [t('Lost track of the agent, as the process that oversees it ended first. The agent may still be running.')]
-      const turns = f.count('turns')
-      const denials = f.count('denials')
-      const subtype = f.text('subtype')
+      if (f.text('reason') === 'keeper_lost') return [...(ended !== null ? [t(`${ended} `)] : []), t('Lost track of the agent, as the process that oversees it ended first. The agent may still be running.')]
       const failed = f.count('subagents_failed')
-      const after = f.count('timed_out_after')
       return [
-        t(`The agent ${after !== null ? timedOut(after) : 'finished'}`),
-        ...(turns !== null ? [t(` after ${counted(turns, 'turn', 'turns')}`)] : []),
-        ...(denials ? [t(`, with ${counted(denials, 'denial', 'denials')}`)] : []),
-        ...(subtype !== null && subtype !== 'success' ? [t(': '), s(subtype)] : []),
-        ...exitCode(f).map((each) => t(`, ${each}`)),
-        t('.'),
+        ...(ended !== null ? [t(ended)] : finished(f)),
         ...(failed ? [t(` ${counted(failed, 'subagent', 'subagents')} failed.`)] : []),
         ...(f.flag('unfinished') === true ? [t(' Some work was left unfinished.')] : []),
         ...(f.text('reason') === 'not_listed' ? [t(' Some of what it started may still be running.')] : []),
-        // The time limit, once named, is the outcome.
-        ...(f.outcome !== null && after === null ? outcomeSaid(f.outcome) : []),
+        // The cause, or the time limit, once named, is the outcome.
+        ...(f.outcome !== null && ended === null && f.count('timed_out_after') === null ? outcomeSaid(f.outcome) : []),
       ]
     },
     slow_to_start: (f) => {
@@ -1471,7 +1501,10 @@ export const W = {
     no_names: 'Enter both names before you send a message.',
     provider_unavailable: 'The agent is unavailable, so this message has no reply.',
     call_failed: 'The agent failed before replying, so this message has no reply.',
+    stopped: 'This message was stopped before a reply. Any changes the agent made remain.',
+    silent: 'The agent stopped responding, so this message has no reply. Any changes it made remain.',
     timed_out: 'The agent reached the time limit before replying, so this message has no reply. Any changes it made remain.',
+    server_stopped: 'The server stopped, so this message has no reply. Any changes the agent made remain.',
     memory_unavailable: 'The memory is unavailable, so this message was not answered.',
     already_sent: 'This message was already sent, so it is not sent again.',
     id_taken: 'This message’s ID is already in use, so it was not sent.',
