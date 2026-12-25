@@ -470,14 +470,13 @@ def test_an_ending_the_record_did_not_take_goes_in_as_it_is_brought_level(
     assert how(kept)[0][0] is None
     record.failing.clear()
     assert kept.memory.bring_level() == Levelled(False, int(held is not None))
-    # Another reply finds it already told of, and every App has read it.
-    assert how(kept) == ([USER_STOPPED, None], Unreplied((STOPPED,)))
+    # Every App is told to read it, and it goes in once, however often the
+    # record is brought level after it.
     assert told == ["disk_full", None] and level(kept)
-    kept.memory.record_message(said("s-open", 802, "And?", "after"))
-    reply_at(kept.memory, 803)
-    kept.record._drop()
-    kept.memory.bring_level()
-    assert kept.record.unreplied() == Unreplied()
+    for _ in range(2):
+        assert how(kept) == ([USER_STOPPED, None], Unreplied((STOPPED,)))
+        kept.record._drop()
+        kept.memory.bring_level()
 
 
 def test_the_endings_that_wait_go_in_each_with_its_own_reply(kept):

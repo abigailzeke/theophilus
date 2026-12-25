@@ -356,6 +356,19 @@ def test_only_the_message_being_written_may_be_missing(world):
     assert reply.ended.missing == "The second"
 
 
+def test_nothing_is_missing_once_the_run_has_given_its_result(world):
+    """Though the message it was writing gave no end of its own."""
+    def change(event):
+        if (event.get("event") or {}).get("type") == "message_stop":
+            event["event"]["type"] = "ping"
+
+    name = "message-ended-text-sigint"
+    reply = world.submit(world.run(changed(name, change), CUT[name],
+                                   USER_STOPPED))
+    assert len(reply.text) == 1951
+    assert reply.ended == Ending(USER_STOPPED)
+
+
 @pytest.mark.parametrize("then, cut", [
     ([], True), ([returned("toolu_b", error=True)], True),
     ([returned("toolu_b")], False)],
