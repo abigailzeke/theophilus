@@ -148,6 +148,40 @@ describe('the states of the page', () => {
     expect([[...seen, isAtFoot()], it.said]).toEqual([[[false], [true], [true], [false]], [['retry']]])
   })
 
+  // As arranging ends, a place over the tiles would take each of them down.
+  it('stays at the foot until it goes, after Done too, where it came while the page was arranged; and one that comes as the page is read again stands over the tiles', async () => {
+    const it = await given({ panels: [unheard(), unheard()], arranging: true })
+    const isAtFoot = () => it.all('dashboard-notice').map((notice) => notice.closest('[data-testid=dashboard-foot]') !== null)
+    const [well, silent] = [false, true].map((is) => it.props.panels.map((panel) => ({ ...panel, ...(is && { failure: 'unreachable', unanswered: true, at: EARLIER }) })))
+    const seen = []
+    for (const change of [{ panels: silent }, { arranging: false }, { arranging: true }, { arranging: false }, { panels: well }, { panels: silent }]) {
+      Object.assign(it.props, change)
+      await nextTick()
+      seen.push(isAtFoot())
+    }
+    expect(seen).toEqual([[true], [true], [true], [true], [], [false]])
+  })
+
+  it('leaves its room over the tiles as it goes from there to the foot, which stays there, empty, though it goes, and after Done, until one stands there again', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.querySelector(':scope > [data-testid=dashboard-notice]') ? 94 : 0
+    })
+    const it = await given({ panels: [unheard(), unheard()] })
+    const [well, silent] = [false, true].map((is) => it.props.panels.map((panel) => ({ ...panel, ...(is && { failure: 'unreachable', unanswered: true, at: EARLIER }) })))
+    const room = () => {
+      const above = it.one('dashboard')!.firstElementChild as HTMLElement
+      return [above.style.minHeight, above.contains(it.one('dashboard-notice') ?? document.body)]
+    }
+    const seen = []
+    for (const change of [{ panels: silent }, { arranging: true }, { arranging: false }, { arranging: true }, { panels: well }, { arranging: false }, { panels: silent }, { panels: well }, { panels: silent }, { refused: 'xa xb.' }, { refused: null }, { panels: well }]) {
+      Object.assign(it.props, change)
+      await nextTick()
+      seen.push(room())
+    }
+    const [OVER, NONE, LEFT] = [['0px', true], ['0px', false], ['94px', false]]
+    expect(seen).toEqual([OVER, LEFT, OVER, LEFT, LEFT, LEFT, OVER, NONE, OVER, LEFT, LEFT, LEFT])
+  })
+
   // Two would stand over Done on a small phone, in large text.
   it('says one thing at a time, of one control: that a change was not kept in place of how many could not be read, together with a server that was not reached for as long as that is so, and by itself then', async () => {
     const panels = [unheard(missed), unheard(missed)]

@@ -28,9 +28,10 @@
 // kept is said in place of how many tiles could not be read, each of which has
 // its own mark, and together with a server that was not reached: what asks for
 // the change again asks for all of it, since the whole dashboard is its answer.
-// As the page is read the notice stands over the tiles, but for one that is of
-// a change, and while it is arranged at the page's foot, so that nothing that
-// comes or goes there moves a tile.
+// As the page is read the notice stands over the tiles, and while it is arranged
+// at the page's foot, so that nothing that comes or goes there moves a tile. One
+// that came there stays there until it goes, after Done too, and so does one
+// that is of a change.
 //
 // What scrolls is the holder's, and holds nothing but the page. It is an
 // element and not the window, since by its edges the hand knows where the page
@@ -48,7 +49,7 @@
 // of it. And a page scrolled to its end never becomes shorter there by a change
 // of its own (lib/kept-height.ts), but as arranging ends, which leaves it at its
 // last tile. As the page is read, though, a notice that comes over the tiles
-// takes them down, and so does one that stood at the foot, as arranging ends.
+// takes them down, and lets them up again as it goes.
 //
 // The focus stays with what has it, or goes to what takes its place
 // (lib/kept-focus.ts): from a tile that has gone to the next, or the last
@@ -153,26 +154,33 @@ const shapes = useTemplateRef<HTMLElement>('shapes')
 const columns = useColumns(shapes)
 
 const isSilent = computed(() => props.panels.some(({ unanswered }) => unanswered))
-const isRefused = computed(() => props.refused !== null)
-// What is said once: why the server was not reached, which is every panel's,
-// and when the last of them was read, after that a change was not kept where one
-// was not; why one was not; how many tiles could not be read; or nothing.
+const missed = computed(() => [...tiles.value.keys()].map((id) => glances.value.get(id)!).filter(({ failure }) => failure !== null))
+// What the notice is of: a change that was not kept; the server, which was not
+// reached for any panel; tiles that could not be read; or nothing.
+const about = computed(() => (props.refused !== null ? 'change' : isSilent.value ? 'server' : missed.value.length >= TOLD_ONCE ? 'tiles' : null))
+const isOfChange = computed(() => about.value === 'change')
+// What it says: of the server why that was not reached and when the last of the
+// panels was read, after that a change was not kept where one was not.
 const notice = computed(() => {
+  if (about.value === null) return null
   if (isSilent.value) {
     const last = props.panels.filter(({ unanswered }) => unanswered).reduce((one, other) => (Number(other.at) > Number(one.at) ? other : one))
     const why = glances.value.get(last.id)!.failure!
-    return [isRefused.value && D.notSaved, why, last.at && `${asOfWords(last.at, props.now)}.`].filter(Boolean).join(' ')
+    return [isOfChange.value && D.notSaved, why, last.at && `${asOfWords(last.at, props.now)}.`].filter(Boolean).join(' ')
   }
-  if (isRefused.value) return props.refused
-  const missed = [...tiles.value.keys()].map((id) => glances.value.get(id)!).filter(({ failure }) => failure !== null)
-  if (missed.length < TOLD_ONCE) return null
-  return missed.every(({ wasRead }) => wasRead) ? D.notRefreshedCount(missed.length) : D.notLoadedCount(missed.length)
+  if (isOfChange.value) return props.refused
+  return missed.value.every(({ wasRead }) => wasRead) ? D.notRefreshedCount(missed.value.length) : D.notLoadedCount(missed.value.length)
 })
 
 const isArranging = computed(() => props.arranges && props.arranging && props.phase === 'shown')
 const held = computed(() => wall.value?.held ?? null)
 const hasBar = computed(() => isArranging.value && things.value.length > 0)
-const isNoticeAtFoot = computed(() => notice.value !== null && (isArranging.value || isRefused.value))
+// Whether the notice stays at the foot until it goes: it came there, or is of a
+// change. Any other has its place over the tiles again once arranging ends.
+const isToStay = ref(false)
+watch(about, (now) => (isToStay.value = now !== null && (isToStay.value || now === 'change' || Boolean(isArranging.value))), { immediate: true })
+const isNoticeAtFoot = computed(() => about.value !== null && (isArranging.value || isToStay.value))
+const isNoticeAbove = computed(() => about.value !== null && !isNoticeAtFoot.value)
 const hasFoot = computed(() => hasBar.value || isNoticeAtFoot.value)
 // The panel picked, by its ID, which may be of one about to be shown.
 const picked = ref<string | null>(null)
@@ -245,11 +253,12 @@ function pick(id: string, byKey: boolean) {
   })
 }
 
-// The room that a notice has over the tiles as arranging begins stays there,
-// empty, until that ends, so that the tiles do.
+// The room that a notice has over the tiles stays there, empty, as it goes from
+// there to the foot, so that no tile moves then, or as it goes from the foot, or
+// as arranging ends; until one stands there again.
 const above = useTemplateRef<HTMLElement>('above')
 const roomAbove = ref(0)
-watch(isArranging, (now) => (roomAbove.value = now ? (above.value?.offsetHeight ?? 0) : 0))
+watch(isNoticeAbove, () => (roomAbove.value = isNoticeAtFoot.value ? (above.value?.offsetHeight ?? 0) : 0))
 
 // The room that the page's foot takes of what is seen, held on the page for
 // whatever is brought into view there to be clear of, and none where there is
@@ -315,7 +324,7 @@ useKeptFocus(page, (had): Heir => {
 
     <template v-else>
       <div ref="above" class="flow-root" :style="{ minHeight: `${roomAbove}px` }">
-        <PageNotice v-if="notice !== null && !isNoticeAtFoot" data-testid="dashboard-notice" :says="notice" :busy="refreshing" class="mb-[var(--gap-panel)]" @retry="emit('retry')" />
+        <PageNotice v-if="notice !== null && isNoticeAbove" data-testid="dashboard-notice" :says="notice" :busy="refreshing" class="mb-[var(--gap-panel)]" @retry="emit('retry')" />
       </div>
       <Wall
         v-if="things.length"
@@ -365,7 +374,7 @@ useKeptFocus(page, (had): Heir => {
            kit's button passes over to every look it is given. -->
       <div v-if="hasFoot" ref="foot" data-testid="dashboard-foot" class="pointer-events-none sticky bottom-0 z-5 mx-auto w-full max-w-96 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))]" :style="{ minHeight: held === null ? undefined : 'var(--foot-height)' }">
         <div v-show="held === null" class="flex flex-col gap-2 *:pointer-events-auto">
-          <PageNotice v-if="notice !== null && isNoticeAtFoot" :data-testid="isRefused ? 'dashboard-refused' : 'dashboard-notice'" :says="notice" :busy="refreshing && !isRefused" class="shadow-lg" @retry="isRefused ? emit('again') : emit('retry')" />
+          <PageNotice v-if="notice !== null && isNoticeAtFoot" :data-testid="isOfChange ? 'dashboard-refused' : 'dashboard-notice'" :says="notice" :busy="refreshing && !isOfChange" class="shadow-lg" @retry="isOfChange ? emit('again') : emit('retry')" />
           <DashboardArrange
             v-if="hasBar"
             ref="bar"
