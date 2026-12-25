@@ -581,15 +581,17 @@ def test_a_moment_does_not_go_with_a_message_that_is_read_late(runs,
 
 def test_a_moment_kept_after_a_run_and_before_the_next_message_is_the_nexts(
         runs):
-    """And is asked about once where nothing tells of it."""
+    """And is asked about once where nothing tells of it, as is one that was
+    kept at the same message before that run."""
     run = runs(Model(otherwise=each_told)).start()
     run.say("One")
+    run.memory.keep_moment(what="Before it", note="A note.")
     run.run()
     run.memory.keep_moment(what="After it", note="A note.")
     for text in ("Two", "Three"):
         run.say(text)
         run.run()
-    assert given_moments(run) == [([1], []), ([2], []), ([1], [1]),
+    assert given_moments(run) == [([1], [1]), ([2], []), ([1], [2]),
                                   ([3], [])]
 
 

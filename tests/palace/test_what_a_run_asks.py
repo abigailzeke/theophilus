@@ -85,6 +85,18 @@ def test_a_step_that_reads_no_message_sets_none_aside(memory, database):
     assert (_run(database).set_aside, _run(database).done) == (1, 2)
 
 
+def test_the_last_run_that_completed_is_none_that_failed_or_works(memory,
+                                                                  database):
+    record(memory, "a")
+    assert _asked(database, "last_completed") is None
+    with database.writing() as unit:
+        unit.add_run(RUN)
+    assert _asked(database, "last_completed") is None
+    assert [_ended(database), _ended(database), _ended(
+        database, completed=False)] == [2, 3, 4]
+    assert _asked(database, "last_completed").number == 2
+
+
 def test_what_a_run_has_stored_is_given_with_the_answers(memory, database):
     """Its own and that of the failed runs that it finishes, of the one
     function, in the order it was stored in."""

@@ -124,6 +124,22 @@ class Decision:
             "kept": self.kept}, self.at.call)
 
 
+def moments_of(run: int, decisions: Iterable[Stored]
+               ) -> set[tuple[int, int]]:
+    """The moments that a run settled, each by its number and its version.
+    decisions are its own, and those of the failed runs that it finished."""
+    return {moment for each in _standing(run, decisions)
+            for moment in each.moments}
+
+
+def _standing(run: int, decisions: Iterable[Stored]) -> list[Decision]:
+    """Those that stand for a run, of its own and of the failed runs that it
+    finishes."""
+    return [decision for by, decision in (
+        (by, _of(step)) for by, step in decisions)
+        if by == run or decision.answer is not None]
+
+
 def _of(step: NewStep) -> Decision:
     held = step.answer
     return Decision(
@@ -173,18 +189,20 @@ class Decided:
     """The episodes of a run, which are all that it made or that the failed
     runs before it did, in the order of the log, and what is decided of them.
     read are the steps by which the messages were read, decisions those of
-    decide, and events those of decide_event, each of the same runs."""
+    decide, and events those of decide_event, each of the same runs. moments
+    are those that the last run which completed had settled."""
 
     def __init__(self, run: Run, episodes: Sequence[Episode],
-                 read: Iterable[Covered], decisions: Iterable[Stored],
-                 events: Iterable[Stored]) -> None:
+                 read: Iterable[Covered], decisions: Sequence[Stored],
+                 events: Iterable[Stored],
+                 moments: Iterable[tuple[int, int]]) -> None:
         self._run = run
         self._episodes = episodes
         self._own = [each for each in episodes
                      if each.messages[0] > run.begins_after]
         self._read_to = max((run.begins_after, *(each.last for each in read)))
         self._left = {each.number for each in episodes}
-        self._moments: set[tuple[int, int]] = set()
+        self._moments = set(moments)
         self._standing: list[Decision] = []
         # Of each decision, by the first of its episodes, the joins that
         # decide_event was asked about; and how many calls of that began at
@@ -195,21 +213,19 @@ class Decided:
         # run could keep nothing of some piece, each by its number.
         self.batches: set[int] = set()
         self.refused: set[int] = set()
-        # The requests that were left to wait, by their episodes, by whichever
-        # decision it was.
-        self.waiting: set[int] = set()
-        for number, step in decisions:
-            self.add(_of(step), number)
+        # The requests that were left to wait, by their episodes, also by a
+        # decision that does not stand.
+        self.waiting = {episode for _, step in decisions
+                        for episode in _of(step).kept["pending"]}
+        for each in _standing(run.number, decisions):
+            self.add(each)
         for _, step in events:
             self.add_events(step)
 
-    def add(self, decision: Decision, by: int | None = None) -> None:
-        """Take in a decision that is stored, by this run, or by the one of
-        the number by."""
-        own = by in (None, self._run.number)
+    def add(self, decision: Decision) -> None:
+        """Take in a decision that stands, as one that this run has just
+        stored does."""
         self.waiting.update(decision.kept["pending"])
-        if decision.answer is None and not own:
-            return
         self._left.difference_update(decision.episodes)
         self._moments.update(decision.moments)
         self._standing.append(decision)
@@ -268,7 +284,7 @@ class Decided:
         """The messages by which the run's moments are asked for, those that
         follow the first up to the second. One that was kept when the newest
         message was the last that a completed run had taken in may have been
-        kept since, and is this run's too."""
+        kept since that run, and is then this one's."""
         return self._run.begins_after - 1, self._read_to
 
     def is_open(self, moment: Moment) -> bool:

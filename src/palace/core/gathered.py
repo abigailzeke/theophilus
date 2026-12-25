@@ -21,7 +21,7 @@ from palace.core.candidates import (
     chosen,
     sought,
 )
-from palace.core.decided import EVENTS, FUNCTION, Decided
+from palace.core.decided import EVENTS, FUNCTION, Decided, moments_of
 from palace.core.deciding import (
     Day,
     OfTheDay,
@@ -45,9 +45,12 @@ def decided(running: Running) -> Decided:
             run.number, most=limits.RUN_EPISODES, after=after)):
         episodes += found
         after = place_of(found[-1])
+    before = running.read(lambda unit: unit.last_completed())
     return Decided(run, episodes, *running.read(lambda unit: (
         unit.covered(run.number, segments.FUNCTION),
-        unit.stored(run.number, FUNCTION), unit.stored(run.number, EVENTS))))
+        unit.stored(run.number, FUNCTION), unit.stored(run.number, EVENTS),
+        moments_of(before.number, unit.stored(before.number, FUNCTION))
+        if before else ())))
 
 
 def to_decide(running: Running, so_far: Decided, batch: Batch) -> ToDecide:

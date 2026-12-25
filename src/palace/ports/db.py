@@ -609,6 +609,10 @@ class Unit(Protocol):
         has completed."""
         ...
 
+    def last_completed(self) -> Run | None:
+        """The last run that completed."""
+        ...
+
     def choose(self, run: int, provider: str, model: str | None) -> None:
         """Have a run that is working call this provider and this model from
         then on, each as NewRun has it."""
