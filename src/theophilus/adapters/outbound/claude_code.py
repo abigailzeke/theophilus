@@ -137,7 +137,8 @@ EXECUTION_ERROR = "error_during_execution"
 ABORTED = "aborted"
 
 # The outcomes that a message's run which was ended is told of with, in place
-# of the class of a failure: the second where it had not started.
+# of the class of a failure: the second where the message was called off
+# before the agent had started.
 ENDED = "Ended"
 ENDED_BEFORE_START = "EndedBeforeStart"
 
@@ -537,10 +538,10 @@ class Activity:
     gave no result has neither. Its "cause" is what ended it, where it was
     ended, with the seconds of the limit that was reached, "timed_out_after"
     or "silent_after", and with how many calls were cut off, "cut"; its
-    "outcome" is then ENDED, or ENDED_BEFORE_START where it had not started,
-    as of a message that was ended before any run of it; and its
-    "reason" is the runner's word for why something of the run may be at work
-    still, where that is so."""
+    "outcome" is then ENDED, or ENDED_BEFORE_START where the message was
+    called off (Ending.called_off), whether or not a run of it was begun;
+    and its "reason" is the runner's word for why something of the run may be
+    at work still, where that is so."""
     kind: str
     tool: str | None = None
     call: str | None = None
@@ -823,13 +824,14 @@ class ClaudeCodeProvider:
                     self._ran(outcome, CONVERSATION, error)
                     stream.ended(outcome, error)
                     raise
+            ending = None if ended is None else left.ending(
+                ended.cause, saved=bool(result), started=outcome.started)
             self._ran(outcome, CONVERSATION, None)
-            stream.ended(outcome, None)
+            stream.ended(outcome, None, ending)
             numbers = outcome.context(result)
-            if ended is None:
+            if ending is None:
                 return Reply(outcome.text(), *numbers)
-            return Reply(left.text, *numbers, ended=left.ending(
-                ended.cause, saved=bool(result), started=outcome.started))
+            return Reply(left.text, *numbers, ended=ending)
 
     def background(self, prompt: str, schema: dict[str, Any]) -> Answer:
         try:
@@ -1544,12 +1546,13 @@ class _Stream:
         self._tell(Activity("server_skipped", facts={
             "server": name, "reason": reason}))
 
-    def ended(self, outcome, error):
+    def ended(self, outcome, error, ending=None):
         """Report the run's end: how it ended, by its result, exit code
-        and the kind of its failure; what ended it, where it was ended, the
-        limit that was reached and how many calls were cut; or why something
-        of it may be at work still, as its "reason"; what it took, over every
-        turn's result; and its subagents, once they are told of its end."""
+        and the kind of its failure, or by the Ending of its message, where
+        that was ended; what ended it, where it was ended, the limit that
+        was reached and how many calls were cut; or why something of it may
+        be at work still, as its "reason"; what it took, over every turn's
+        result; and its subagents, once they are told of its end."""
         if self.on_activity is None:
             return
         results = outcome.results()
@@ -1558,8 +1561,8 @@ class _Stream:
         ended = outcome.ended()
         self._tell(Activity("run_ended", facts={
             "outcome": type(error).__name__ if error is not None else
-            "ok" if ended is None else
-            ENDED if outcome.started else ENDED_BEFORE_START,
+            "ok" if ending is None else
+            ENDED_BEFORE_START if ending.called_off else ENDED,
             "subtype": _text_of(result.get("subtype")),
             "turns": _total(results, "num_turns"),
             "terminal_reason": _text_of(result.get("terminal_reason")),

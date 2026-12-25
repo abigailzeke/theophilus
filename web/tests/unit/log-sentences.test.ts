@@ -452,17 +452,26 @@ describe('a sentence for every entry of the design', () => {
   })
 
   // The agent was not there to be stopped: the message waited for its turn,
-  // or Claude Code was still starting. A limit is of a run all the same.
+  // or Claude Code was still starting.
   it('says of a message that was ended before the agent began that it was, and not that the agent was stopped', () => {
     const unbegun = (cause: string, more = {}) => says('provider', 'run_ended', { cause, ...more }, 'EndedBeforeStart')
     expect(unbegun('stopped')).toBe('The message was stopped at your request before the agent began.')
     expect(unbegun('stopped', { exit_code: 130 })).toBe('The message was stopped at your request before the agent began.')
     expect(unbegun('server_stopped')).toBe('The message was stopped before the agent began, because Theophilus was stopping.')
-    expect(unbegun('silent', { silent_after: 900 })).toBe('The agent was stopped after 900 seconds of silence.')
-    expect(unbegun('timed_out', { timed_out_after: 3600 })).toBe('The agent timed out after 3,600 seconds.')
     expect(W.log.failureWords('EndedBeforeStart')).toBe('the message was stopped before the agent began')
     expect(says('chat_turn', 'provider.submit', { cause: 'stopped', started: false }, 'ok')).toBe('Stopped sending your message to the agent.')
     expect(says('chat_turn', 'provider.submit', { cause: 'stopped' }, 'ok')).toBe('Sent your message to the agent.')
+  })
+
+  // The agent was running when it reached the limit, whether it had begun or
+  // not, so the server tells the two apart in none of these.
+  it.each([
+    ['silent', { silent_after: 900 }, 'The agent was stopped after 900 seconds of silence.'],
+    ['timed_out', { timed_out_after: 3600 }, 'The agent timed out after 3,600 seconds.'],
+  ])('says of the limit %s that the agent was stopped by it, in the run, in its outcome and in the call', (cause, limit, said) => {
+    expect(says('provider', 'run_ended', { cause, ...limit, exit_code: 143 }, 'Ended')).toBe(said)
+    expect(W.log.failureWords('Ended')).toBe('the agent was stopped before it finished')
+    expect(says('chat_turn', 'provider.submit', { cause }, 'ok')).toBe('Sent your message to the agent.')
   })
 
   it('says of the call whose run was ended why it came to nothing, and never its exit code, which is 0 after a gentle end', () => {

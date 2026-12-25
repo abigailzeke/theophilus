@@ -22,7 +22,7 @@ from test_claude_code import (
     recorded,
     value,
 )
-from test_claude_code_ended import CUT, WHOLE, CountedRun, Runs
+from test_claude_code_ended import CUT, LIMIT_OF, WHOLE, CountedRun, Runs
 from test_composition import placed, request
 from test_composition_permissions import ASKED, call
 from test_present_whole_path import tool_call
@@ -276,6 +276,22 @@ def test_a_silent_run_is_ended_after_fifteen_minutes(world):
     ended = world.ended()
     assert (ended.level, ended.fields["cause"],
             ended.fields["silent_after"]) == ("error", "silent", 900)
+
+
+@pytest.mark.parametrize("cause", LIMIT_OF)
+def test_the_log_says_of_a_limit_before_the_agent_began_what_it_says_of_any(
+        world, cause):
+    """Claude Code was running, though it had given nothing yet: the agent
+    was stopped, and no message was before it began."""
+    starting = held({**recorded(WHOLE), "stdout": ["starting"],
+                     "code": 143}, 1)
+    assert world.ended_by("m-1", starting, by(world, cause))[0] == \
+        NOTHING_KEPT(cause)
+    ended = world.ended()
+    [sent] = world.log.named("chat_turn", "provider.submit")
+    assert (ended.outcome, dict(ended.fields), dict(sent.fields)) == (
+        "Ended", {"cause": cause, **LIMIT_OF[cause], "exit_code": 143},
+        {"cause": cause})
 
 
 def test_a_memory_prompt_is_held_to_its_deadline_by_the_roots_clock(world):

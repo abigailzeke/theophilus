@@ -100,8 +100,7 @@ from theophilus.ports.memory import (
 )
 from theophilus.ports.notices import Notices
 from theophilus.ports.provider import (
-    SERVER_STOPPED,
-    USER_STOPPED,
+    ASKED_FOR,
     CallFailed,
     Ending,
     Provider,
@@ -156,10 +155,6 @@ RECALL_LOOKS = 20
 # Immediate decisions logged as warnings: Guardrails' own refusals.
 REFUSING = frozenset({"not_callable", "stopped", "unreadable", "no_turn",
                       "too_many", "timed_out", "run_ending"})
-
-# The causes by which a run is ended because somebody asked for it: no fault
-# of the run's, so its end is kept as information.
-ASKED_FOR = frozenset({USER_STOPPED, SERVER_STOPPED})
 
 # What a subagent's call is kept under when its ID is not a word an entry
 # may hold: without it, the call would read as the agent's own.
@@ -527,10 +522,10 @@ CONVERSATION = Table(Conversation, "conversation", (), {
 
 
 def _ended(ending: Ending) -> dict[str, Value]:
-    """How the reply to a message was ended: by which cause, and that no run
-    of the message had started, where none had."""
+    """How the reply to a message was ended: by which cause, and that the
+    agent had not started, where the message was called off before it had."""
     return {"cause": ending.cause,
-            **({} if ending.started else {"started": False})}
+            **({"started": False} if ending.called_off else {})}
 
 
 PROVIDER = Table(Provider, "provider", (Unavailable,), {
@@ -1480,7 +1475,8 @@ class Recorder:
                 outcome, cause = facts.get("outcome"), facts.get("cause")
                 # A run that ended well with work it had begun not done, or
                 # with a subagent that failed, is a warning, since its reply
-                # may show no sign of it.
+                # may show no sign of it. One that somebody asked to end is
+                # no fault, so its end is kept as information.
                 unfinished = facts.get("unfinished") is True
                 lost = unfinished or _count(facts.get("subagents_failed"))
                 level = "info" if cause in ASKED_FOR else \

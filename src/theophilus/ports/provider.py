@@ -69,6 +69,9 @@ TIMED_OUT = "timed_out"
 USER_STOPPED = "stopped"
 SERVER_STOPPED = "server_stopped"
 CAUSES = (SILENT, TIMED_OUT, USER_STOPPED, SERVER_STOPPED)
+# Of these, the two that somebody asks for. The others are a run's limits,
+# which are reached only while one goes on.
+ASKED_FOR = frozenset({USER_STOPPED, SERVER_STOPPED})
 
 
 class Stop:
@@ -170,6 +173,13 @@ class Ending:
     missing: str = ""
     cut: tuple[CutCall, ...] = ()
     started: bool = True
+
+    @property
+    def called_off(self) -> bool:
+        """Whether the message was ended while there was no agent to stop:
+        somebody asked for it, and no run of it had started. At a limit the
+        agent was running, though it may have given nothing yet."""
+        return not self.started and self.cause in ASKED_FOR
 
 
 @dataclass(frozen=True)
