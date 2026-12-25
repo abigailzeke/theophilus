@@ -16,7 +16,7 @@
 // each answer. What a screen reader has of it. And that nothing of it moves
 // where less motion is asked for.
 import { drawnAt, sharpest } from '../pixels.mjs'
-import { atWidths, fixtures, lowestOf, pointedAt } from './panel-look.mjs'
+import { atWidths, fixtures, lowestOf } from './panel-look.mjs'
 
 export { fixtures }
 
@@ -44,6 +44,9 @@ const SAYS = {
   'tool-over-blocks': ['Needs sign-in', 'Connection', 'wanting'],
   'tool-with-status': ['On time', 'Checked today at 07:50', 'plain'],
 }
+// Of the rest, those that say it large, in words as long as the server lets
+// any be.
+const LONG_SAYS = /^long-(status|wanting|well|line|brief)$/
 // The room between it and a phone's sides and foot, or a wider window's edge,
 // in points; and an iPhone's own insets.
 const PHONE = 8
@@ -120,6 +123,7 @@ export default async function panelDialog(kit) {
     least.marks = Math.min(least.marks, marks)
     least.problems.push(...problems.map((problem) => `${name}: ${problem}`))
   }
+  const sides = () => page.$eval(DIALOG, (dialog) => [...window.e2e.controls(dialog).problems, ...window.e2e.pastTheSide(dialog.querySelectorAll('*'))])
   const narrow = []
   const heights = {}
   for (const name of names) {
@@ -127,8 +131,8 @@ export default async function panelDialog(kit) {
     await page.waitForFunction((where) => [...document.querySelectorAll(`${where} [data-slot=picture] img`)].every((img) => img.complete), {}, DIALOG)
     const problems = await page.$eval(DIALOG, standsLook, { edge: isPhone ? PHONE : WINDOW, isPhone })
     const large = await page.$eval(DIALOG, saysLook, SAYS[name] ?? null)
-    if (name in SAYS || /^long-(status|wanting|well|line|brief)$/.test(name) !== (large.found === null)) problems.push(...(name in SAYS ? large.problems : []))
-    else problems.push(`it says ${large.found}, large`)
+    if (name in SAYS) problems.push(...large.problems)
+    else if (LONG_SAYS.test(name) !== (large.found !== null)) problems.push(`it says "${large.found}", large`)
     heights[name] = (await boxOf(DIALOG)).height
     await shoot(DIALOG, `kit-panel-dialog-${name}-open`, { captureBeyondViewport: false })
     reckon(name, await contrastNow())
@@ -139,7 +143,6 @@ export default async function panelDialog(kit) {
       reckon(`${name}, its cross at its end`, await lowestOf(page, [GLASS]))
       await scrollTo(0)
     }
-    const sides = () => page.$eval(DIALOG, (dialog) => [...window.e2e.controls(dialog).problems, ...window.e2e.pastTheSide(dialog.querySelectorAll('*'))])
     if (isPhone) narrow.push(...(await atWidths(kit, sides)).map((problem) => `${name}: ${problem}`))
     else narrow.push(...(await sides()).map((problem) => `${name}: ${problem}`))
     await shut()
@@ -285,13 +288,6 @@ export default async function panelDialog(kit) {
     await settle()
     const ring = await page.evaluate(() => ({ at: document.activeElement.dataset.testid, ...window.kit.focusRing(), meant: window.kit.token('ring') }))
     if (!control.includes(ring.at) || ring.style !== 'solid' || ring.width !== 3 || ring.colour !== ring.meant || ring.contrast < 3) rings.push(JSON.stringify(ring))
-    // What scrolls takes the focus from the keys too where nothing in it does.
-    if (control === REFRESH) await page.$eval(CLOSE, (cross) => cross.focus())
-    if (control === REFRESH) {
-      await page.keyboard.down('Shift')
-      await page.keyboard.press('Tab')
-      await page.keyboard.up('Shift')
-    }
   }
   check('Tab goes from its title to the control that asks again, and last to its cross, each with the theme\'s ring, 3 to 1 or more against what is round it', rings.length === 0, rings.join(' | '))
 
@@ -356,9 +352,10 @@ export default async function panelDialog(kit) {
   }
   check('at the end of the longest nothing of the last block is under its cross, or past its foot; and a press beside its cross is not that row\'s', ends.length === 0, ends.join(' | '))
 
-  // At a phone's narrowest, with the text twice as large, under the longest
-  // title and the longest cause. Meanwhile the kit's other pages, some of
-  // which such text makes wider than a phone, are not there.
+  // At a phone's narrowest, with the text twice as large: each of them, by its
+  // sides and its controls; and what is under the longest title and the
+  // longest cause. Meanwhile the kit's other pages, some of which such text
+  // makes wider than a phone, are not there.
   if (isPhone) {
     const inText = async (size) => {
       await page.$eval(section, (section, size) => {
@@ -368,6 +365,16 @@ export default async function panelDialog(kit) {
       await settle()
     }
     await inText('200%')
+    await inMotion(true)
+    await page.setViewport({ ...mode.viewport, width: 320 })
+    const large = []
+    for (const name of names) {
+      await open(name)
+      large.push(...(await sides()).map((problem) => `${name}: ${problem}`))
+      await shut()
+    }
+    check('at 320, the text at 200%, every control of each is 44 by 44 at the least too, and nothing of any runs past the side', large.length === 0, large.join(' | '))
+    await inMotion(false)
     const problems = []
     for (const height of [mode.viewport.height, 568]) {
       await page.setViewport({ ...mode.viewport, width: 320, height })
@@ -375,8 +382,6 @@ export default async function panelDialog(kit) {
       const { found, high, room } = await page.$eval(DIALOG, broughtWhole)
       if (high < 2 * height) problems.push(`at ${height}, a head only ${high} high`)
       problems.push(...found.map((problem) => `at ${height}, in a room of ${room}: ${problem}`))
-      const wrong = await page.$eval(DIALOG, (dialog) => [...window.e2e.controls(dialog).problems, ...window.e2e.pastTheSide(dialog.querySelectorAll('*'))])
-      problems.push(...wrong.map((problem) => `at ${height}: ${problem}`))
       if (height === 568) await shoot(DIALOG, 'kit-panel-dialog-long-head-twice-as-large', { captureBeyondViewport: false })
       await shut()
     }
@@ -561,8 +566,9 @@ function saysLook(dialog, meant) {
 
 // Runs in the page, on a dialog scrolled so that each of its blocks begins
 // under the row at its head, or as near as it goes: each line of words of a
-// block that is not whole between that row and the one at the foot; how high
-// what is over the blocks is, and how much room there is.
+// block that is not whole between that row and the one at the foot, and what
+// is over the blocks where it has not passed with them; how high that is, and
+// how much room there is.
 function broughtWhole(dialog) {
   const body = dialog.querySelector('[data-testid=panel-body]')
   const from = dialog.querySelector('[data-testid=panel-head-fade]').getBoundingClientRect().bottom
@@ -571,6 +577,8 @@ function broughtWhole(dialog) {
   const found = []
   for (const block of blocks) {
     body.scrollTop += block.getBoundingClientRect().top - from
+    const [head, begins] = [dialog.querySelector('[data-testid=panel-head]').getBoundingClientRect().bottom, block.getBoundingClientRect().top]
+    if (head > begins + 0.5) found.push(`the head down to ${head}, over a block from ${begins}`)
     for (const element of window.e2e.texts(block, { anywhere: true })) {
       const range = document.createRange()
       range.selectNodeContents(element)
