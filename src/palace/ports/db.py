@@ -120,10 +120,13 @@ class NewMoment:
 
 @dataclass(frozen=True)
 class Moment(NewMoment):
-    """A version of the moment of this number."""
+    """A version of the moment of this number, with the numbers of the
+    episodes that it belongs to, in the order of the log, once a run has found
+    them."""
 
     number: int
     version: int
+    episodes: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -189,6 +192,20 @@ class Person:
 
 
 @dataclass(frozen=True)
+class Relationship:
+    """The relationship of two entities, by their numbers, the lower first,
+    with the line of its current profile, which says what the two are to each
+    other, and the last episode that names both by the order of the log, or
+    None when none does."""
+
+    number: int
+    first: int
+    second: int
+    line: str
+    last: Place | None
+
+
+@dataclass(frozen=True)
 class Mentioned:
     """A name that episodes mention, as the last of them by the order of the
     log has it, with that episode and its text."""
@@ -210,12 +227,14 @@ class DayStart:
 @dataclass(frozen=True)
 class At:
     """A step of a run, by where it is: the function; the first of the
-    messages it is given, None for one that is given none; and of a message
-    that is read in parts the number of the part, from 1."""
+    messages it is given, None for one that is given none; of a message that
+    is read in parts the number of the part, from 1; and where several calls
+    of the function begin at that message, the number of this one, from 1."""
 
     function: str
     message: int | None = None
     part: int | None = None
+    call: int | None = None
 
 
 @dataclass(frozen=True)
@@ -292,7 +311,8 @@ class NewStep:
     messages it was given, and of a message that is read in parts the number
     of the part, with cut_by, the most tokens of a part that the message was
     cut by. answer is the model's, a JSON value, and None where the messages
-    could not be read and were set aside."""
+    could not be read and were set aside. call is the number of one of several
+    that begin at one message, as At has it."""
 
     function: str
     first: int
@@ -300,6 +320,14 @@ class NewStep:
     part: int | None
     cut_by: int | None
     answer: Any
+    call: int | None = None
+
+
+class Stored(NamedTuple):
+    """A step as the run of this number has stored it."""
+
+    run: int
+    step: NewStep
 
 
 class Covered(NamedTuple):
@@ -364,12 +392,47 @@ class Episode(NewEpisode):
     """An episode of the memory, with its number. time is that of its first
     message, the first in the log, and day the one it was said on. messages
     are in the order of the log, and names has the name that each of its
-    entities has now, by its number."""
+    entities has now, by its number. event is the number of the event that
+    holds it now, and None for a loose one."""
 
     number: int
     time: datetime
     day: date
     names: Mapping[int, str]
+    event: int | None = None
+
+
+@dataclass(frozen=True)
+class NewEvent:
+    """What a version of an event holds. text says what is now known of one
+    thing, in one line of 1 to 1,000 characters. told_from and told_to are the
+    time it tells of, as NewEpisode has them, and told_days the first day and
+    the last of that, or None when it tells of none. episodes are the numbers
+    of those that are the one thing, two at the least, each once."""
+
+    text: str
+    told_from: str | None
+    told_to: str | None
+    told_days: tuple[date, date] | None
+    episodes: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Event(NewEvent):
+    """A version of the event of this number, with what its episodes make it.
+    They are in the order of the log. lasting is whether one of them is. days
+    are those on which one was said, names the people that they name, as
+    Episode has them, and mentions the names of whatever else they do. Each of
+    these is there once, in the order in which an episode last had it, and as
+    that one has it: the last is the newest, and the last day is that of the
+    last episode."""
+
+    number: int
+    version: int
+    lasting: bool
+    days: tuple[date, ...]
+    names: Mapping[int, str]
+    mentions: tuple[str, ...]
 
 
 class Unit(Protocol):
@@ -432,10 +495,11 @@ class Unit(Protocol):
         1 for a moment there was not."""
         ...
 
-    def ready_for_moments(self) -> None:
-        """Raises StorageUnavailable when a moment written now would not be
-        found as the others are, because what a search finds them by was made
-        by other rules than those it would be written by."""
+    def ready_to_index(self) -> None:
+        """Raises StorageUnavailable when a record that is searched for would
+        not be found as the others are if it were written now, because what a
+        search finds them by was made by other rules than those it would be
+        written by."""
         ...
 
     def moments(self) -> list[Moment]:
@@ -454,6 +518,18 @@ class Unit(Protocol):
         """The versions of a moment, the newest first, of those numbered up
         to newest. Skips the first skip of them, and gives at most
         `most`."""
+        ...
+
+    def moments_kept(self, after: int, through: int) -> list[Moment]:
+        """The current version of every moment that was kept when the newest
+        message was one of those that follow the one of the number after, up to
+        the one of the number through, in the order of these messages."""
+        ...
+
+    def link_moment(self, number: int, version: int,
+                    episodes: Collection[int]) -> None:
+        """Say which episodes that version of a moment belongs to, each once
+        and for good."""
         ...
 
     def add_instructions(self, version: int, text: str,
@@ -500,6 +576,11 @@ class Unit(Protocol):
         """Add the relationship of two entities, with the first version of
         its profile, which holds this line and nothing else, and return its
         number. The two have none yet."""
+        ...
+
+    def relationships(self, among: Collection[int]) -> list[Relationship]:
+        """The relationships there are between two of these entities, in the
+        order of their numbers."""
         ...
 
     def add_run(self, run: NewRun) -> int:
@@ -564,6 +645,10 @@ class Unit(Protocol):
         stored, and the failed runs that it finishes, in their order."""
         ...
 
+    def stored(self, run: int, function: str) -> list[Stored]:
+        """The same steps, each whole, with its answer."""
+        ...
+
     def put_aside(self, run: int, aside: Aside) -> None:
         """Set a message aside, or a part of one, that this run could not
         read, in the place of what is said of it already."""
@@ -625,11 +710,11 @@ class Unit(Protocol):
     def episodes(self, *, newest: int, most: int, after: int | None = None,
                  about: Sequence[Collection[int]] = (),
                  first: date | None = None, last: date | None = None,
-                 kind: str | None = None, lasting: bool | None = None
-                 ) -> list[Episode]:
-        """At most `most` episodes of those numbered up to newest, the last
-        in the order of the log first, and only those that come after the one
-        of the number after in that.
+                 kind: str | None = None, lasting: bool | None = None,
+                 joined: bool = False) -> list[Episode]:
+        """At most `most` loose episodes, or with joined of all there are, of
+        those numbered up to newest, the last in the order of the log first,
+        and only those that come after the one of the number after in that.
 
         about has, for each of those that an episode is to name, the numbers
         of the entities any one of which will do. first and last bound an
@@ -640,9 +725,9 @@ class Unit(Protocol):
     def search_episodes(self, words: Sequence[str], *, newest: int,
                         skip: int, most: int, first: date | None = None,
                         last: date | None = None) -> list[Episode]:
-        """The episodes whose text or whose mentions hold any of the words,
-        as search_messages has it, of the days that episodes has. No word is
-        found that begins in one name and ends in the next."""
+        """The loose episodes whose text or whose mentions hold any of the
+        words, as search_messages has it, of the days that episodes has. No
+        word is found that begins in one name and ends in the next."""
         ...
 
     def mentioned(self, before: int) -> list[Mentioned]:
@@ -650,6 +735,110 @@ class Unit(Protocol):
         stands before the one of this number in the log, each once. They are
         the same whenever they are asked for, once all that stands before
         that message was read."""
+        ...
+
+    def newest_event(self) -> int:
+        """The number of the newest event, or 0 when there is none."""
+        ...
+
+    def add_event(self, number: int, version: int, event: NewEvent,
+                  making: Making) -> None:
+        """Write a version of an event, which is its current one from then
+        on, whole, with its episodes, none of which another event holds. Its
+        number is one more than that of the version before it, and 1 for an
+        event there was not. An episode that the version before had, and this
+        one has not, is loose again."""
+        ...
+
+    def event(self, number: int, version: int | None = None) -> Event | None:
+        """That version of an event, or its current one. None when there is
+        none."""
+        ...
+
+    def search_events(self, words: Sequence[str], *, newest: int, skip: int,
+                      most: int, first: date | None = None,
+                      last: date | None = None) -> list[Event]:
+        """The events that hold any of the words, as search_messages has it:
+        in the text of their current version, or in an episode that this
+        holds, as search_episodes finds one. Each is there once, at the best
+        of its places. first and last bound an event's days, both included: it
+        is one of them when one of its episodes was said on it, or when it is
+        a day of the time that the event tells of."""
+        ...
+
+    def what_happened(self, *, newest: int, most: int,
+                      after: int | None = None,
+                      about: Sequence[Collection[int]] = (),
+                      first: date | None = None, last: date | None = None
+                      ) -> list[Event | Episode]:
+        """At most `most` current events and loose episodes, the last in the
+        order of the log first, where an event stands at its last episode. Of
+        these places only those that episodes has by newest and by after.
+
+        An event names whomever one of its episodes does, and is of the days
+        that search_events has. For the rest about, first and last are as in
+        episodes."""
+        ...
+
+    def leave_pending(self, episode: int) -> None:
+        """Have the request that an episode is wait to be settled. It asks,
+        and is lasting, and was left to wait by nobody yet."""
+        ...
+
+    def requests(self, *, newest: int, most: int, after: int | None = None
+                 ) -> list[Episode]:
+        """The episodes of the requests that wait, by their places as episodes
+        has them. Of those that one event holds it is the last alone, since
+        they are one request."""
+        ...
+
+    def settle(self, episode: int, version: int | None) -> int | None:
+        """Settle the request that an episode is, and every one that waits and
+        that the same event holds, by this version of the instructions, or by
+        none. Returns how many of them waited, or None when the episode is no
+        request."""
+        ...
+
+    # What a run asks for that decides which episodes are one thing. to_come
+    # has, for each run some of whose episodes are still to be decided about,
+    # the first place where one is: neither that episode nor any that stands
+    # after it and that the same run made is given.
+
+    def episodes_of_run(self, run: int, *, most: int,
+                        after: Place | None = None) -> list[Episode]:
+        """At most `most` of the episodes that a run made, or a failed run
+        that it finishes, the first in the order of the log first, and only
+        those that stand after a place in it."""
+        ...
+
+    def episodes_of_days(self, days: Collection[date],
+                         before: Place) -> list[Episode]:
+        """The episodes that were said on one of these days and that stand
+        before a place in the log, in its order."""
+        ...
+
+    def events_by_words(self, words: Sequence[str], *, most: int,
+                        without: Collection[int] = ()) -> list[Event]:
+        """The events whose own text holds any of the words, ranked as
+        search_messages has it, but for those of the numbers without."""
+        ...
+
+    def episodes_by_words(self, words: Sequence[str], *, most: int,
+                          to_come: Mapping[int, Place],
+                          without: Collection[int] = ()) -> list[Episode]:
+        """The loose episodes that search_episodes finds, ranked as there,
+        but for those to come and for those of the numbers without."""
+        ...
+
+    def by_name(self, people: Collection[int], names: Collection[str], *,
+                most: int, to_come: Mapping[int, Place],
+                without_events: Collection[int] = (),
+                without_episodes: Collection[int] = ()
+                ) -> list[Event | Episode]:
+        """The events and the loose episodes that name one of these entities
+        or hold a mention that is one with one of these names, the last in the
+        order of the log first, as what_happened has it, but for those to come
+        and for those of the numbers without."""
         ...
 
 

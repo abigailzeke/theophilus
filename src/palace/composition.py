@@ -6,8 +6,9 @@ commands.
                            the service answers, and tells of the faults it
                            met in the settings
   python -m palace restore <record> <version>
-                           makes an earlier version of a moment, by its ID,
-                           or of the instructions current again
+                           makes an earlier version of a moment or of an
+                           event, by its ID, or of the instructions current
+                           again
 
 Every command needs PALACE_DIR, which names the service's folder, and is the
 one module that reads the environment. A command exits with 2 when it is
@@ -26,9 +27,9 @@ restore writes straight to the memory's file, in the same way whether the
 service runs or not, and takes no part in the folder's lock. It makes no
 folder, no key and no memory, upgrades none, and leaves no line in the
 service's log. What it prints holds nothing of what a version says. A moment
-is restored by the service's own Python alone, since another may have other
-rules for the index of a search, and the instructions, which are in none, by
-any."""
+and an event are restored by the service's own Python alone, since another may
+have other rules for the index of a search, and the instructions, which are in
+none, by any."""
 
 import argparse
 import ipaddress
@@ -92,8 +93,9 @@ def main(argv: Sequence[str] | None = None,
     commands.add_parser("check", help="exit 0 when the service answers")
     restoring = commands.add_parser(
         "restore", help="make an earlier version current again")
-    restoring.add_argument("record", type=_record, help="a moment's ID, such "
-                           "as moment:3, or instructions")
+    restoring.add_argument("record", type=_record, help="the ID of a moment "
+                           "or of an event, such as moment:3 or event:12, or "
+                           "instructions")
     restoring.add_argument("version", type=_number, help="the number of the "
                            "version, from 1")
     given = parser.parse_args(argv)
@@ -174,7 +176,8 @@ def restore(folder: Folder, record: str, version: int) -> int:
 def _record(text: str) -> str:
     if not versions.may_be_restored(text):
         raise argparse.ArgumentTypeError(
-            "it is a moment's ID, such as moment:3, or instructions")
+            "it is the ID of a moment or of an event, such as moment:3 or "
+            "event:12, or instructions")
     return text
 
 

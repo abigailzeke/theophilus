@@ -10,7 +10,7 @@ import pytest
 from palace.core import cursors, limits
 from palace.core.failures import Failure
 from palace.core.memory import Memory
-from support import Uncommitted, at_once, record
+from support import Uncommitted, at_once, record, told
 
 
 def _kept(memory, *whats, **shared):
@@ -81,6 +81,26 @@ def test_a_control_character_is_refused(memory, name, character):
     assert kind == "invalid_argument"
     assert told.startswith(f"{name} holds a control character")
     assert memory.read_moments()["rows"] == []
+
+
+def test_a_moment_has_the_episodes_that_a_run_found_for_it(memory, database):
+    """In the order of the log, and each version its own: one that takes its
+    place has none until a run has looked for them."""
+    record(memory, "a", "b")
+    _kept(memory, "One", "Two")
+    for message in (2, 1, 1):
+        told(database, messages=(message,))
+    with database.writing() as unit:
+        unit.link_moment(1, 1, (1, 2))
+        unit.link_moment(2, 1, (3,))
+
+    def episodes(id=None):
+        return [row["episodes"] for row in memory.read_moments(id)["rows"]]
+
+    assert episodes() == [["episode:2", "episode:1"], ["episode:3"]]
+    memory.keep_moment("One again", "Why", "moment:1")
+    assert episodes() == [[], ["episode:3"]]
+    assert episodes("moment:1") == [[], ["episode:2", "episode:1"]]
 
 
 # Replaced.

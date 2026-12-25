@@ -1,17 +1,22 @@
-"""The upgrade that brings the records of a run: the parties of a log that is
-there already, from files made by the statements of the versions before, and
-what a process that is killed on the way leaves."""
+"""The upgrades that bring the records of a run and of the events: the parties
+of a log that is there already, from files made by the statements of the
+versions before; a run half done, and what it made; and what a process that is
+killed on the way leaves."""
 
 import os
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
+from itertools import product
 from pathlib import Path
 
 import pytest
 
 from palace.core.memory import Memory
+from palace.outbound import sqlite
 from palace.outbound.sqlite import driver, schema
+from palace.ports.db import At
+from runs import Runs
 from support import MEMORY_KEY, said
 from test_parties import _relationships, parties
 from test_upgrade import COPY, _opened, _version, make_older
@@ -124,13 +129,96 @@ def test_an_upgrade_of_many_names_takes_no_longer_for_each(tmp_path):
     database.close()
 
 
-@pytest.mark.parametrize("where", [
-    "CREATE TABLE episodes ", "INSERT INTO entities ",
-    "INSERT INTO relationship_profile_versions "])
-@pytest.mark.parametrize("version", [1, 2])
+# A run that was at work as the service of the release before was stopped.
+AT = "'2026-12-07T10:15:00.000Z', 480"
+HALF_DONE = (
+    "INSERT INTO day_start VALUES (1, 4, 'file')",
+    f"INSERT INTO runs VALUES (1, '{'1' * 32}', 'failed', 'user', {AT}, 1, "
+    f"NULL, {AT}, {AT}, 'claude_code', NULL, NULL, NULL, 2, 0, 1, 'extract', "
+    f"1, NULL, 1, '0.4.0', 'service_fault', 'It ended.', NULL, NULL, 4, "
+    f"'file')",
+    f"INSERT INTO runs VALUES (2, '{'2' * 32}', 'working', 'clock', {AT}, 3, "
+    f"NULL, {AT}, NULL, NULL, 'claude_code', 'a-model', 'small', NULL, 3, 1, "
+    f"1, 'extract', 3, NULL, 1, '0.5.0', NULL, NULL, NULL, NULL, 4, 'file')",
+    "INSERT INTO steps VALUES (1, 2, 'extract', 1, 1, NULL, NULL, "
+    "'{\"new_entities\":[],\"episodes\":[]}')",
+    "INSERT INTO steps VALUES (2, 2, 'extract', 2, 2, NULL, NULL, 'null')",
+    "INSERT INTO set_aside VALUES (2, NULL, NULL, 2, 1, 'claude_code', "
+    "'a-model', 0)",
+    "INSERT INTO episode_messages VALUES (1, 1)",
+    "INSERT INTO episode_entities VALUES (1, 1, 1)",
+    "INSERT INTO episode_mentions VALUES (1, 1, 'the Petrel', 'the petrel', "
+    "0)",
+    "INSERT INTO episodes (id, run, first_message, day, kind, lasting, "
+    "said_by, text) VALUES (1, 2, 1, '2026-12-07', 'asked', 1, 'user', "
+    "'Ines asked to be called Nes.')",
+    f"INSERT INTO moment_versions VALUES (1, 1, {AT}, 'keep_moment', NULL, "
+    f"'The harbour', 'Why', {AT}, 1)",
+    f"INSERT INTO instructions_versions VALUES (1, {AT}, "
+    f"'edit_instructions', NULL, 'Be brief.', '[]')")
+
+
+def _rows(connection):
+    """Every row of every table, but for the indexes' own."""
+    return {table: connection.execute(f"SELECT * FROM {table}").fetchall()
+            for table, in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND sql "
+                "NOT LIKE 'CREATE VIRTUAL%' AND name NOT LIKE '%\\_text\\_%' "
+                "ESCAPE '\\' AND name NOT LIKE '%\\_characters\\_%' "
+                "ESCAPE '\\'").fetchall()}
+
+
+def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
+    """With all that it had made, and all that was there beside it: no row is
+    lost, and none has another value. The run then goes on from there to its
+    end."""
+    make_older(tmp_path, 3, (USER, "Ines", "Call me Nes."),
+               (AGENT, "Leo", "b"), (USER, "Ines", "c"))
+    connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
+    sqlite._configure(connection)
+    connection.execute("BEGIN")
+    for statement in HALF_DONE:
+        connection.execute(statement)
+    connection.execute("COMMIT")
+    before = _rows(connection)
+    connection.close()
+    assert all(map(before.get, ("runs", "steps", "set_aside", "episodes",
+                                "entities", "relationships", "day_start")))
+    database = _opened(tmp_path)
+    after = _rows(database._connection)
+    # What is new is empty, and so is what a row has more.
+    assert {table for table in after.keys() - before.keys()
+            if after[table]} == set()
+    assert after.keys() - before.keys() == {
+        "event_versions", "event_episodes", "moment_episodes",
+        "pending_requests"}
+    for table, rows in before.items():
+        more = ((None,) if table in ("runs", "steps") else ())
+        assert after[table] == [(*row, *more) for row in rows], table
+    assert database._connection.execute("PRAGMA foreign_key_check"
+                                        ).fetchall() == []
+    with database.reading(60, lambda: False) as unit:
+        assert unit.last_run().at == At("extract", 3)
+        assert unit.last_run().set_aside == 1
+        assert unit.episode(1).text == "Ines asked to be called Nes."
+    run = Runs(database, tmp_path / "settings.json").start()
+    ended = run.ended({"task_id": "2" * 32})
+    run.stop()
+    assert (ended["state"], ended["done"], ended["set_aside"]) == (
+        "completed", 3, 1)
+    assert run.model.asked[0].numbers == [3] and run.read() == [1, 3]
+    database.close()
+
+
+@pytest.mark.parametrize("version, where", [
+    *product((1, 2), ("CREATE TABLE episodes ", "INSERT INTO entities ",
+                      "INSERT INTO relationship_profile_versions ")),
+    *product((1, 2, 3), ("CREATE TABLE event_versions ",
+                         "DROP TRIGGER runs_not_changed_once_ended",
+                         "CREATE INDEX episodes_of_a_day "))])
 def test_a_process_killed_in_the_upgrade_leaves_the_older_memory(
         tmp_path, version, where):
-    """At any statement of the step, and the next start makes the whole."""
+    """At any statement of a step, and the next start makes the whole."""
     make_older(tmp_path, version, (USER, "Ines", "a"), (AGENT, "Leo", "b"))
     path = tmp_path / "memory.db"
     script = f"""if True:

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from palace.core import episodes
+from palace.core import episodes, events
 from palace.core.ids import shown_id
 from palace.outbound.sqlite import driver
 from palace.ports.db import DayStart, Making, NewEpisode, NewRun, Profile
@@ -268,6 +268,26 @@ def told(database, text="Something happened.", *, messages=(1,), about=(1,),
             {**dict.fromkeys(names, False), **dict.fromkeys(about, True)},
             {**dict.fromkeys(mentions, True),
              **dict.fromkeys(mentions_only, False)}), start))
+
+
+def ended(database):
+    """End the run that told left at work, as one that has completed."""
+    with database.writing() as unit:
+        unit.end_run(unit.last_run().number, MADE, None, 0)
+
+
+def joined(database, *ids, text="What is known now.", event=None,
+           told_from=None, told_to=None):
+    """Write what is known of one thing, which these episodes are, each by its
+    ID: a new event, or the next version of the one of this ID. Returns the
+    event's ID."""
+    def number(id):
+        return int(id.split(":")[1])
+
+    with database.writing() as unit:
+        return shown_id("event", events.written(
+            unit, lambda: MADE, "decide_event", text, told_from, told_to,
+            [*map(number, ids)], event and number(event)))
 
 
 def pages_of(call, **asked):

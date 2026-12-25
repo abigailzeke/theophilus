@@ -11,8 +11,8 @@ on what to do then.
 
 A function that writes reads what it rests on in the unit that writes, so
 that a call sent twice, one after the other or at once, writes once. The log
-is told of a version once it is on disk, and of nothing that was not
-written.
+is told of a version, and of how many requests were settled, once that is on
+disk, and of nothing that was not written.
 
 Of the hour a day starts the memory also answers whatever shows the settings
 or changes them, by read_kept_hour and hold_kept_hour."""
@@ -33,6 +33,13 @@ from palace.core.episodes import (
     no_episode,
     start_hour,
 )
+from palace.core.events import (
+    event_number,
+    event_row,
+    happened_row,
+    no_event,
+    stands_at,
+)
 from palace.core.excerpts import excerpt
 from palace.core.failures import (
     KEY_CONFLICT,
@@ -43,7 +50,14 @@ from palace.core.failures import (
     Failure,
     invalid,
 )
-from palace.core.ids import EPISODE, MESSAGE, MOMENT, number_of, shown_id
+from palace.core.ids import (
+    EPISODE,
+    EVENT,
+    MESSAGE,
+    MOMENT,
+    number_of,
+    shown_id,
+)
 from palace.core.json_text import size
 from palace.core.matches import (
     KINDS,
@@ -61,6 +75,7 @@ from palace.core.moments import (
 )
 from palace.core.parties import named
 from palace.core.people import meant
+from palace.core.requests import no_request, request_number, request_row
 from palace.core.storage import read, stored, waiting
 from palace.core.texts import kept_text, seen_text, with_line_feeds
 from palace.core.times import Days, given_days, given_time, shown_time
@@ -70,6 +85,8 @@ from palace.ports.db import (
     Attachment,
     Database,
     Edit,
+    Episode,
+    Event,
     Gone,
     Instructions,
     Message,
@@ -77,6 +94,7 @@ from palace.ports.db import (
     NewMessage,
     OutOfTime,
     StorageUnavailable,
+    Unit,
 )
 from palace.ports.log import Log
 
@@ -103,6 +121,9 @@ _KEPT_LATE = ("They could not be read in time, because the memory was at "
 _HOUR_LATE = ("The memory was at work on something else, and did not say in "
               "time which hour a day starts at. Nothing was changed. Ask "
               "again.")
+
+# A page with no row.
+_EMPTY: dict[str, Any] = {"rows": [], "next": None}
 
 # What the instructions are before their first version.
 _NO_INSTRUCTIONS = Instructions(0, "", (), None)
@@ -188,15 +209,16 @@ class Memory:
                  gone: Gone) -> list[dict[str, Any]]:
         """The row of each match: the record's text, or when it is long
         the part of it round the words found, or its beginning, which the row
-        then says, when none was."""
-        long = [match.text for match in found
-                if len(match.text) > limits.MATCH]
-        places = iter(self._places(long, words, gone) if long else ())
+        then says, when none was. So it says of the text of an event too that
+        an episode of it alone holds the words, however short it is."""
+        looked_in = [match.text for match in found if _is_looked_in(match)]
+        places = iter(self._places(looked_in, words, gone) if looked_in
+                      else ())
         rows = []
         for match in found:
             text, start, end = match.text, 0, len(match.text)
             beginning = False
-            if end > limits.MATCH:
+            if _is_looked_in(match):
                 where = next(places)
                 start, end = excerpt(text, where, limits.MATCH)
                 beginning = not where
@@ -256,30 +278,89 @@ class Memory:
     def list_episodes(self, about: Sequence[str] = (),
                       first_day: str | None = None,
                       last_day: str | None = None, kind: str | None = None,
-                      lasting: bool | None = None, cursor: str | None = None,
-                      *, gone: Gone = waiting) -> dict[str, Any]:
-        """A page of the episodes, the last in the order of the log first: of
-        those that name everyone in about, that were said on a day from
-        first_day to last_day, both included, or tell of one, and that are of
-        the kind and lasting or not, as each of these is given."""
+                      lasting: bool | None = None, joined: bool = False,
+                      cursor: str | None = None, *, gone: Gone = waiting
+                      ) -> dict[str, Any]:
+        """A page of the loose episodes, or with joined of every one, the last
+        in the order of the log first: of those that name everyone in about,
+        that were said on a day from first_day to last_day, both included, or
+        tell of one, and that are of the kind and lasting or not, as each of
+        these is given."""
         first, last = given_days(first_day, last_day)
-        asked = ["list_episodes", about, first_day, last_day, kind, lasting]
+        return self._last_first(
+            ["list_episodes", about, first_day, last_day, kind, lasting,
+             joined], cursor, gone, about, lambda unit: unit.episodes,
+            first=first, last=last, kind=kind, lasting=lasting,
+            joined=joined)
+
+    def list_what_happened(self, about: Sequence[str] = (),
+                           first_day: str | None = None,
+                           last_day: str | None = None,
+                           cursor: str | None = None, *,
+                           gone: Gone = waiting) -> dict[str, Any]:
+        """A page of the events and of the episodes that none of them holds,
+        the last in the order of the log first, where an event stands at its
+        last episode: of those that name everyone in about, an event in
+        whichever of its episodes, and that are of a day from first_day to
+        last_day, both included, or tell of one."""
+        first, last = given_days(first_day, last_day)
+        return self._last_first(
+            ["list_what_happened", about, first_day, last_day], cursor, gone,
+            about, lambda unit: unit.what_happened, first=first, last=last)
+
+    def _last_first(self, asked: Any, cursor: str | None, gone: Gone,
+                    about: Sequence[str],
+                    lists: Callable[[Unit], Callable[..., Sequence[Any]]],
+                    **which: Any) -> dict[str, Any]:
+        """A page of what one of a unit's operations lists by the order of
+        the log, the last first. asked is what the tool was asked, for the
+        cursor, and which is given to the operation beside those in about."""
         before = None if cursor is None else \
             places_of(asked, (EPISODE,), cursor)[EPISODE]
         with read(_KEPT_LATE), self._database.reading(limits.READING,
                                                        gone) as unit:
             people = unit.entities() if about else []
             newest, after = before or (unit.newest_episode(), None)
-            found = unit.episodes(
+            found = lists(unit)(
                 newest=newest, after=after, most=limits.PAGE + 1,
                 about=[meant(people, each, f"about[{place}]")
-                       for place, each in enumerate(about)],
-                first=first, last=last, kind=kind, lasting=lasting)
-        rows = _fitting([episode_row(episode) for episode in
+                       for place, each in enumerate(about)], **which)
+        rows = _fitting([happened_row(each) for each in
                          found[:limits.PAGE]], (EPISODE,))
         return {"rows": rows, "next": cursor_of(asked, {
-            EPISODE: (newest, found[len(rows) - 1].number)})
+            EPISODE: (newest, stands_at(found[len(rows) - 1]))})
             if len(rows) < len(found) else None}
+
+    def read_event(self, id: str, version: int | None = None,
+                   cursor: str | None = None, *, gone: Gone = waiting
+                   ) -> dict[str, Any]:
+        """One event, as it is or as that version of it has it, and a page of
+        the episodes of the same version, in the order of the log. A page
+        after the first is of the version that the first was of."""
+        number = event_number(id)
+        asked = ["read_event", id, version]
+        before = None if cursor is None else \
+            places_of(asked, (EVENT,), cursor)[EVENT]
+        with read(_KEPT_LATE), self._database.reading(limits.READING,
+                                                       gone) as unit:
+            event = unit.event(number)
+            if event is None:
+                raise no_event()
+            shown, given = before or (
+                event.version if version is None else version, 0)
+            if not 0 < shown <= event.version:
+                raise invalid(f"version is none of this event's, of which the "
+                              f"last is {event.version}. Leave it out for the "
+                              f"event as it is now.")
+            if shown != event.version:
+                event = unit.event(number, shown)
+            episodes = [unit.episode(each) for each in
+                        event.episodes[given:given + limits.PAGE]]
+        row, rows = _with_episodes(event, episodes)
+        given += len(rows)
+        return {"event": row, "episodes": {"rows": rows, "next": cursor_of(
+            asked, {EVENT: (shown, given)})
+            if given < len(event.episodes) else None}}
 
     def read_episode(self, id: str, cursor: str | None = None, *,
                      gone: Gone = waiting) -> dict[str, Any]:
@@ -306,11 +387,15 @@ class Memory:
             asked, {MESSAGE: (newest, given)})
             if given < len(episode.messages) else None}}
 
-    def read_instructions(self, version: int | None = None, *,
-                          gone: Gone = waiting) -> dict[str, Any]:
-        """The instructions as they are, or as that version has them, and
-        the requests that wait to be kept in them, of which there are none
-        yet."""
+    def read_instructions(self, version: int | None = None,
+                          cursor: str | None = None, *, gone: Gone = waiting
+                          ) -> dict[str, Any]:
+        """The instructions as they are, or as that version has them, and a
+        page of the requests that wait to be kept in them, the last in the
+        order of the log first. What one event holds is one request."""
+        asked = ["read_instructions", version]
+        before = None if cursor is None else \
+            places_of(asked, (EPISODE,), cursor)[EPISODE]
         with read(_KEPT_LATE), self._database.reading(limits.READING,
                                                        gone) as unit:
             held = unit.instructions() or _NO_INSTRUCTIONS
@@ -320,50 +405,83 @@ class Memory:
                               f"instructions as they are now.")
             if version is not None and version < held.version:
                 held = unit.instructions(version) or _NO_INSTRUCTIONS
-        return {"instructions": {"version": held.version, "text": held.text},
-                "pending": {"rows": [], "next": None}}
+            newest, after = before or (unit.newest_episode(), None)
+            requests = unit.requests(newest=newest, after=after,
+                                     most=limits.PAGE + 1)
+            given = [request_row(unit, each)
+                     for each in requests[:limits.PAGE]]
+        result = {"instructions": {"version": held.version,
+                                   "text": held.text}, "pending": _EMPTY}
+        rows = _fitting(given, (EPISODE,), result)
+        return {**result, "pending": {"rows": rows, "next": cursor_of(asked, {
+            EPISODE: (newest, requests[len(rows) - 1].number)})
+            if len(rows) < len(requests) else None}}
 
-    def edit_instructions(self, version: int, edits: Sequence[dict[str, str]]
-                          ) -> dict[str, Any]:
+    def edit_instructions(self, version: int, edits: Sequence[dict[str, str]],
+                          settles: Sequence[str] = ()) -> dict[str, Any]:
         """Make edits of the current version of the instructions, which is
         version, and write what they make of it as the next. The same edits
         sent again return the version they made, as long as it is the
-        current one. Edits that change nothing write nothing."""
+        current one. Edits that change nothing write nothing.
+
+        What settles names is settled with it, by the version that the edits
+        made, or where there is none by no version: each of these requests,
+        and every one that an event holds with it. One that is settled
+        already stays so."""
+        if not edits and not settles:
+            raise invalid("edits is empty, which it may be only where settles "
+                          "names a request. Give an edit, or the ID of a "
+                          "request to settle.")
         given = tuple(_given(each, f"edits[{place}]")
                       for place, each in enumerate(edits))
+        numbers = [request_number(id, f"settles[{place}]")
+                   for place, id in enumerate(settles)]
         with stored(_NOT_KEPT), self._database.writing() as unit:
-            held = unit.instructions() or _NO_INSTRUCTIONS
-            written = False
-            if version == held.version:
-                text = edited(held.text, given)
-                over = len(text) - limits.INSTRUCTIONS
-                if over > 0:
-                    raise Failure(
-                        LIMIT_REACHED,
-                        f"The instructions would be {len(text):,} characters "
-                        f"long, which is {over:,} more than they may be. "
-                        f"Nothing was kept. Shorten or remove what matters "
-                        f"least in them by an edit more, and send them all "
-                        f"again.")
-                if text != held.text:
-                    making = made_now(unit, self._clock, "edit_instructions",
-                                      held.version or None)
-                    held = Instructions(held.version + 1, text, given,
-                                        making.source)
-                    unit.add_instructions(held.version, text, given, making)
-                    written = True
-            elif (version, given) != (held.source or 0, held.edits):
-                raise Failure(
-                    VERSION_CONFLICT,
-                    f"The version given is not the current one, which is "
-                    f"{held.version}. Nothing was changed. Read the "
-                    f"instructions as they are now with read_instructions, "
-                    f"and make the edits on that version.")
-        if written:
+            before = unit.instructions() or _NO_INSTRUCTIONS
+            held = self._edited(unit, before, version, given)
+            by = held.version or None if given else None
+            settled = 0
+            for place, number in enumerate(numbers):
+                waited = unit.settle(number, by)
+                if waited is None:
+                    raise no_request(f"settles[{place}]")
+                settled += waited
+        if held is not before or settled:
             self._log.add("instructions_edited", version=held.version,
-                          settled=0)
+                          settled=settled)
         return {"version": held.version, "characters": len(held.text),
                 "limit": limits.INSTRUCTIONS}
+
+    def _edited(self, unit: Unit, held: Instructions, version: int,
+                edits: tuple[Edit, ...]) -> Instructions:
+        """The current version of the instructions once these edits of that
+        version are made. It is held, which is the current one before, where
+        they change nothing, and where it is what they made already."""
+        if version != held.version:
+            # A version that no edit made is not what a call with none did.
+            if edits and (version, edits) == (held.source or 0, held.edits):
+                return held
+            raise Failure(
+                VERSION_CONFLICT,
+                f"The version given is not the current one, which is "
+                f"{held.version}. Nothing was changed. Read the instructions "
+                f"as they are now with read_instructions, and go on from "
+                f"that version.")
+        text = edited(held.text, edits) if edits else held.text
+        over = len(text) - limits.INSTRUCTIONS
+        if over > 0:
+            raise Failure(
+                LIMIT_REACHED,
+                f"The instructions would be {len(text):,} characters long, "
+                f"which is {over:,} more than they may be. Nothing was kept. "
+                f"Shorten or remove what matters least in them by an edit "
+                f"more, and send them all again.")
+        if text == held.text:
+            return held
+        making = made_now(unit, self._clock, "edit_instructions",
+                          held.version or None)
+        unit.add_instructions(held.version + 1, text, edits, making)
+        return Instructions(held.version + 1, text, edits, making.source)
 
     def read_moments(self, id: str | None = None, cursor: str | None = None,
                      *, gone: Gone = waiting) -> dict[str, Any]:
@@ -454,6 +572,11 @@ class Memory:
             yield kept_hour(unit)
 
 
+def _is_looked_in(match: Match) -> bool:
+    """Whether the words are looked for in the text of a match."""
+    return match.by_another or len(match.text) > limits.MATCH
+
+
 def _given(edit: dict[str, str], name: str) -> Edit:
     """An edit of the instructions as it is made, all of which the user sees
     who is asked to approve it."""
@@ -472,11 +595,12 @@ def _content(message: NewMessage) -> tuple:
     return message.sender, message.text, message.attachments
 
 
-def _fitting(rows: Sequence[dict[str, Any]],
-             kinds: Sequence[str]) -> list[dict[str, Any]]:
+def _fitting(rows: Sequence[dict[str, Any]], kinds: Sequence[str],
+             empty: dict[str, Any] = _EMPTY) -> list[dict[str, Any]]:
     """The rows of a page of these kinds of record, up to the one that would
-    pass a result's limit, with room for its cursor."""
-    room = limits.RESULT - size({"rows": [], "next": None}) - longest(kinds)
+    pass a result's limit, with room for its cursor. empty is the result with
+    no row on its page."""
+    room = limits.RESULT - size(empty) - longest(kinds)
     kept: list[dict[str, Any]] = []
     for row in rows:
         room -= size(row) + 1
@@ -484,6 +608,20 @@ def _fitting(rows: Sequence[dict[str, Any]],
             break
         kept.append(row)
     return kept
+
+
+def _with_episodes(event: Event, episodes: Sequence[Episode]
+                   ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The row of an event, and those of these episodes of it that have room
+    beside it. One has, so that every page goes on: where the names of an
+    event are so long that none would, the event gives fewer of each."""
+    given = [episode_row(episode) for episode in episodes]
+    for most in range(limits.PAGE, 0, -1):
+        row = event_row(event, most)
+        rows = _fitting(given, (EVENT,), {"event": row, "episodes": _EMPTY})
+        if rows or not given:
+            break
+    return row, rows
 
 
 def _part(message: Message, text: str, part: int,
