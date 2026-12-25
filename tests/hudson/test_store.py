@@ -851,23 +851,69 @@ def test_a_file_that_another_process_holds_is_told_as_held_to_every_call(
     assert record(kept).revision == 1
 
 
+class Watched:
+    """What the adapter measures an opening by, which stands until a test
+    moves it on. It knows how often it was read, and gives others a moment to
+    go on before it is."""
+
+    def __init__(self):
+        self.now = 0.0
+        self.reads = 0
+
+    def monotonic(self):
+        self.reads += 1
+        time.sleep(0.001)
+        return self.now
+
+
+class Passing:
+    """A connection to the store's file on which an hour passes before each
+    write."""
+
+    def __init__(self, connection, watch):
+        self._connection = connection
+        self._watch = watch
+        self.close = connection.close
+
+    def execute(self, statement, *given):
+        if statement == "BEGIN IMMEDIATE":
+            self._watch.now += 3_600
+        return self._connection.execute(statement, *given)
+
+
 def test_a_file_that_another_process_writes_is_told_as_held_to_every_write(
         folder, kept, monkeypatch):
     """It can be opened and read, and each write waits for it in its turn.
-    Between two of them the store is opened again, which is told as an
-    opening only where that takes long."""
-    monkeypatch.setattr(driver, "BUSY_TIMEOUT", 0.05)
-    monkeypatch.setattr(sqlite, "_PATIENCE", 0.3)
-    opened = kept._key
+    Between two of them the store is opened again, while the others wait. That
+    is told as an opening only where it takes long itself, however long they
+    have waited by then."""
+    watch, told_so, opened = Watched(), [], kept._key
+    monkeypatch.setattr(driver, "BUSY_TIMEOUT", 0)
+    monkeypatch.setattr(sqlite, "_PATIENCE", 0.001)
+    monkeypatch.setattr(sqlite, "time", watch)
+    monkeypatch.setattr(sqlite, "connect", lambda *given, **how: Passing(
+        driver.connect(*given, **how), watch))
+    writes = [lambda store: put(store, {"n": 2})] * 16
 
-    def slowly():
-        time.sleep(0.05)
+    def looked_at():
+        """The key, once another that waits has looked how long this opening
+        has lasted, where there is another."""
+        reads = watch.reads
+        until(lambda: watch.reads > reads or
+              len(told_so) >= len(writes) - 1)
         return opened()
-    monkeypatch.setattr(kept, "_key", slowly)
+
+    def told_as(do):
+        def one(store):
+            try:
+                do(store)
+            finally:
+                told_so.append(do)
+        return one
     with held_by_another(folder, "BEGIN IMMEDIATE"):
         assert record(kept).revision == 1
-        assert set(at_once(kept, *[
-            lambda store: put(store, {"n": 2})] * 16)) == {IN_USE}
+        monkeypatch.setattr(kept, "_key", looked_at)
+        assert set(at_once(kept, *map(told_as, writes))) == {IN_USE}
     assert put(kept, {"n": 2}).revision == 2
 
 

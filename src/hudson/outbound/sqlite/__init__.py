@@ -112,8 +112,10 @@ class SqliteStore:
         """Wait for the connection, however long the calls before this one
         take, but not for an opening that takes long."""
         while not self._guard.acquire(timeout=_PATIENCE):
-            began = self._opening
-            if began is not None and time.monotonic() - began >= _PATIENCE:
+            # The time first, so that an opening which ends between the two is
+            # not taken for one that lasts.
+            now, began = time.monotonic(), self._opening
+            if began is not None and now - began >= _PATIENCE:
                 raise StoreUnavailable(OPENING)
         came_to = None
         try:
