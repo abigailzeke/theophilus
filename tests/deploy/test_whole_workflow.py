@@ -1,14 +1,16 @@
 """The workflow that runs the whole of the tests on GitHub: that a set that
 fails, or is cut off, fails its job, with its own count and its exit code
 kept and what failed said first; that a commit that is green already is not
-run again; and that no test, no Python and no drive is left out of it. Its
-scripts are run here as a job runs them, on commands made up for the
-test."""
+run again; that a push to main starts it, with no job and no step turned off
+and no failure let pass; and that no test, no Python and no drive is left out
+of it. Its scripts are run here as a job runs them, on commands made up for
+the test."""
 
 import json
 import os
 import re
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -17,6 +19,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 GITHUB = REPO / ".github"
 WORKFLOW = (GITHUB / "workflows" / "whole.yml").read_text()
+SCRIPTS = json.loads((REPO / "web" / "package.json").read_text())["scripts"]
 
 
 @pytest.fixture
@@ -58,8 +61,8 @@ def test_a_set_that_failed_fails_its_job_and_keeps_its_log(job, tmp_path):
         "2 failed, 5 passed in 0.12s\n"
 
 
-def test_a_job_that_ran_no_set_fails(job, tmp_path):
-    (tmp_path / "results").mkdir()
+def test_a_job_that_ran_no_set_fails(job):
+    # As where an install failed: set.sh, which makes the folder, never ran.
     done = job("verdict.sh")
     assert done.returncode == 1
     assert "::error::no set ran" in done.stdout
@@ -175,18 +178,90 @@ def job_of(name):
                      re.MULTILINE | re.DOTALL)[1]
 
 
-def test_every_test_is_in_a_set_that_is_run():
+# The first job asks whether the commit is green already, and the others test.
+ASKING, *TESTING = re.findall(
+    r"^  ([\w-]+):$", WORKFLOW.partition("\njobs:\n")[2], re.MULTILINE)
+
+
+def test_a_push_to_main_starts_it_whatever_the_push_changes():
+    assert ("\non:\n  push:\n    branches: [main, '**-main']\n"
+            "  workflow_dispatch:\n\n") in WORKFLOW
+
+
+def test_a_job_is_turned_off_by_a_commit_that_is_green_already_alone():
+    def conditions(name):
+        return re.findall(r"\bif:\s*(.+)", job_of(name))
+
+    assert conditions(ASKING) == ["github.event_name == 'push'"]
+    for name in TESTING:
+        of_the_job, *of_its_steps = conditions(name)
+        assert of_the_job == "needs.green.outputs.run == ''"
+        assert set(of_its_steps) <= {"always()"}
+
+
+def test_no_failure_is_let_pass():
+    assert "continue-on-error" not in WORKFLOW
+    # What fails a job is its verdict, since set.sh ends with 0.
+    assert "        run: .github/verdict.sh\n" in WORKFLOW
+    for name in TESTING:
+        assert re.search(r"^      - [&*]verdict$", job_of(name), re.MULTILINE)
+
+
+def test_no_job_is_left_out_of_a_matrix():
+    assert "exclude" not in WORKFLOW
+
+
+def holding(pattern, files):
+    """Those of these files of the repository that hold a line of this
+    pattern, whatever they are named and however deep they lie."""
+    return set(subprocess.run(
+        ["git", "grep", "--untracked", "-lE", pattern, "--", files],
+        cwd=REPO, check=True, capture_output=True, text=True
+    ).stdout.splitlines())
+
+
+def test_every_python_test_is_found_by_a_set_that_is_run():
     python = job_of("python")
-    named = re.search(r"^ +sets: \[(.+)\]$", python, re.MULTILINE)[1]
-    assert "for set in ${{ matrix.sets }}; do" in python
-    assert '-ra "tests/$set"\n' in python
-    # The set each test lies in, however deep; one that lies in no set stands
-    # here by its own name. pytest takes a file for one by either pattern.
-    tests = REPO / "tests"
-    sets = {path.relative_to(tests).parts[0]
-            for pattern in ("test_*.py", "*_test.py")
-            for path in tests.rglob(pattern)}
-    assert set(re.split(r",? ", named)) == sets
+    sets = re.search(r"^ +sets: \[(.+)\]$", python, re.MULTILINE)[1]
+    # A step that runs tests is held whole, here and below, so that a line of
+    # it that is turned off is seen.
+    assert """
+      - name: The sets
+        run: |
+          for set in ${{ matrix.sets }}; do
+            .github/set.sh "$set" python -m pytest -p no:cacheprovider -q -ra "tests/$set"
+          done
+      - &verdict
+""" in python
+    command = re.search(r'set\.sh "\$set" python (.+)$', python,
+                        re.MULTILINE)[1]
+    # The command is run here with one of the test's own, which would hide it.
+    assert "PYTEST_ADDOPTS" not in WORKFLOW
+    found = set()
+    for name in re.split(r",? ", sets):
+        # The job's own command, told to say what it would run and run none.
+        done = subprocess.run(
+            ["bash", "-c", f'"{sys.executable}" {command}'], cwd=REPO,
+            capture_output=True, text=True, env={
+                **os.environ, "set": name,
+                "PYTEST_ADDOPTS": "--collect-only --rootdir=. --color=no"})
+        assert done.returncode == 0, done.stdout + done.stderr
+        # Where it is told to leave some of them out it says "5/7 tests".
+        assert re.search(r"^\d+ tests? collected", done.stdout, re.MULTILINE)
+        found |= set(re.findall(r"^(tests/.+?\.py)::", done.stdout,
+                                re.MULTILINE))
+    assert holding("^ *(async )?def test", "*.py") - found == set()
+
+
+def test_every_unit_test_is_found_by_its_runner():
+    web = REPO / "web"
+    settings = (web / "vite.config.ts").read_text()
+    assert "exclude" not in settings
+    include = re.search(r"include: \['(.+)'\]", settings)[1]
+    found = {str(path.relative_to(REPO)) for path in web.glob(include)}
+    # What takes `it` or `test` from Vitest holds a test.
+    assert holding(r"^import \{(.*,)? (it|test)[ ,].*\} from 'vitest'",
+                   "web") - found == set()
 
 
 def test_the_newest_python_is_always_run_and_the_oldest_where_it_is_free():
@@ -200,10 +275,20 @@ def test_the_newest_python_is_always_run_and_the_oldest_where_it_is_free():
 
 
 def test_the_type_check_the_unit_tests_and_the_build_are_run():
-    web = job_of("web")
-    for step in ("typecheck npm run typecheck", "unit npm test",
-                 "build npm run build"):
-        assert f"set.sh {step}\n" in web
+    assert """
+      - name: The sets
+        working-directory: web
+        run: |
+          ../.github/set.sh typecheck npm run typecheck
+          ../.github/set.sh unit npm test
+          ../.github/set.sh build npm run build
+      - *verdict
+""" in job_of("web")
+    # The types of the App, and those of the kit.
+    assert SCRIPTS["typecheck"] == \
+        "vue-tsc --noEmit && vue-tsc --noEmit -p kit/tsconfig.json"
+    assert SCRIPTS["test"] == "vitest run"
+    assert SCRIPTS["build"] == "vite build"
 
 
 def test_every_part_of_the_drives_is_run():
@@ -211,8 +296,16 @@ def test_every_part_of_the_drives_is_run():
     parts = re.search(r"^ +part: \[(.+)\]$", drives, re.MULTILINE)[1]
     numbers = [int(part) for part in parts.split(", ")]
     assert numbers == list(range(1, len(numbers) + 1))
-    assert "node e2e/part.mjs ${{ matrix.part }} ${{ strategy.job-total }}" \
-        in drives
+    assert r"""
+      - name: The drives
+        working-directory: web
+        run: |
+          steps=$(node e2e/part.mjs ${{ matrix.part }} ${{ strategy.job-total }})
+          while IFS=$'\t' read -r name command; do
+            ../.github/set.sh "$name" npx --no-install -c "$command"
+          done <<< "$steps"
+      - *verdict
+""" in drives
 
 
 # The files of web/e2e that are run by themselves and are no drive: the
@@ -222,10 +315,15 @@ NO_DRIVE = {"look.mjs", "part.mjs"}
 
 def test_every_file_of_the_drives_is_in_the_chain_or_is_part_of_one():
     web = REPO / "web"
-    chain = json.loads((web / "package.json").read_text())["scripts"]["e2e"]
-    run = set(re.findall(r"node e2e/([\w-]+\.mjs)", chain))
-    imported = {name for path in (web / "e2e").rglob("*.mjs")
-                for name in re.findall(r"""['"]\.{1,2}/([\w-]+\.mjs)['"]""",
-                                       path.read_text())}
-    files = {path.name for path in (web / "e2e").glob("*.mjs")}
-    assert files - run - imported == NO_DRIVE
+    drives = web / "e2e"
+    files = set(drives.rglob("*.mjs"))
+    run = {drives / name
+           for name in re.findall(r"node e2e/([\w/-]+\.mjs)", SCRIPTS["e2e"])}
+    imported = {(path.parent / name).resolve() for path in files
+                for name in re.findall(
+                    r"""['"](\.{1,2}/[\w/-]+\.mjs)['"]""", path.read_text())}
+    # kit.mjs drives each page of the kit by the steps of the page's name.
+    steps = {drives / "kit" / f"{page.stem}.mjs"
+             for page in (web / "kit" / "pages").glob("*.vue")}
+    assert {str(path.relative_to(drives))
+            for path in files - run - imported - steps} == NO_DRIVE

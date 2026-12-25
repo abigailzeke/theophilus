@@ -11,6 +11,8 @@ set -euo pipefail
 # how the type check, Vite and Node say an error.
 FAILING='^ *(FAIL|FAILED|ERROR)[ :]|^[A-Za-z]*Error( \[[A-Z_]+\])?:|: error TS[0-9]+:|^error during build'
 
+# set.sh makes the folder, so there is none where an install failed before it.
+mkdir -p "$RESULTS"
 cd "$RESULTS"
 {
   echo "### $JOB"
