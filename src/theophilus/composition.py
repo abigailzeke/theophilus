@@ -224,11 +224,11 @@ The start, in order:
    the system picks, and the Chat turn's provider is given its address.
 7. The orchestrator's start: the conversation record is filled from the
    memory, at its first start, or brought level with it; the memory is
-   given the saved names, if any, by set_parties; each item of the work
-   queue whose answer a crash cut off waits again; the Worker starts and
-   recovers the tasks left running; the Scheduler does what is due at
-   start, the forgetting of files among it; Levelling starts; the Tool
-   server serves; and the API server serves.
+   given the saved names, if any, by set_parties; the Worker starts and
+   recovers the tasks left running; Levelling starts; each item of the work
+   queue whose answer a crash cut off waits again; the Scheduler does what
+   is due at start, the forgetting of files among it; the Tool server
+   serves; and the API server serves.
 
 A memory whose database is missing or empty, while the conversation record
 holds a message or cannot be read, is gone, and cannot be used: none is made
@@ -241,6 +241,8 @@ memory: the App shows the conversation, a message is refused as
 memory_unavailable, and what of the start is left to do with the memory is
 tried again every MEMORY_RETRY seconds until it is done. Then every open
 App is told. A try that fails as the one before it did is not logged again.
+A message may be sent as soon as the memory is back, and holds the turn while
+it is answered: only the look for answers and the Scheduler wait for it.
 
 The stop, on SIGINT or SIGTERM, in order: the API server takes no more
 requests; Guardrails withdraws every waiting permission request and
@@ -1125,9 +1127,11 @@ class Theophilus:
                             fields={"setting": bounded(key, NAME_LENGTH)})
         self._empty_directory = tempfile.mkdtemp(prefix="theophilus-memory-")
         self.memory_provider.empty_directory = self._empty_directory
+        # The last two take the turn, which a message may hold once the memory
+        # is back: whatever needs no turn comes before them.
         self._memory_steps += [self._level_the_record, self._name_parties,
-                               self._look_for_cut_off, self.worker.start,
-                               self.scheduler.start, self.levelling.start]
+                               self.worker.start, self.levelling.start,
+                               self._look_for_cut_off, self.scheduler.start]
         if not self._memory_started(first=True):
             self._memory_thread = threading.Thread(
                 target=self._await_memory, name="memory-start", daemon=True)

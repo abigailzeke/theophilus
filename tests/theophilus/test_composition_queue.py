@@ -843,8 +843,10 @@ def test_an_answer_that_a_crash_left_waits_again_once_the_memory_is_back(
     world.restart()
     # Only the memory says that its message has no reply.
     assert how(world) == ([(1, 1, True)], None)
+    # It is the look that puts it right, by itself: no message has been
+    # sent since, and nothing that the start does after it is needed.
     held, steps = [], world.theophilus._memory_steps
-    steps.insert(steps.index(world.theophilus.worker.start),
+    steps.insert(steps.index(world.theophilus._look_for_cut_off) + 1,
                  lambda: held.append(how(world)))
     back()
     assert eventually(lambda: not steps, 60)
@@ -901,6 +903,19 @@ def left_waiting(world, monkeypatch):
         assert eventually(lambda: done and steps[0] == step, 60)
         return theophilus
     return leave
+
+
+def test_what_needs_no_turn_starts_while_a_message_is_being_answered(
+        world, left_waiting):
+    """The Worker and Levelling, which would else wait for as long as a run
+    may take."""
+    theophilus = left_waiting("the look", world.theophilus.turn.acquire)
+    assert theophilus.worker._thread.is_alive()
+    assert theophilus.levelling._thread.is_alive()
+    # The Scheduler's start wraps up, and so takes the turn.
+    assert theophilus.scheduler._thread is None
+    theophilus.turn.release()
+    assert eventually(lambda: theophilus.scheduler._thread is not None, 20)
 
 
 def test_a_stop_waits_for_no_start_that_waits_for_the_message_it_ends(
