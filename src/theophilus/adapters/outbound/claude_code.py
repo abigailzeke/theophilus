@@ -48,7 +48,8 @@ process, on a Mac and in the container alike.
 
 Every flag and event shape is Claude Code's own, from its CLI reference
 and the Agent SDK reference at code.claude.com, as verified with Claude
-Code 2.1.341, and what is of subagents with 2.1.357."""
+Code 2.1.341, and what is of subagents, and of a run that is ended, with
+2.1.357."""
 
 import json
 import os
