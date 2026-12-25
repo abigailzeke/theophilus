@@ -158,6 +158,59 @@ def test_a_run_goes_on_after_the_service_ended_in_a_call(service, how):
     assert service.log().count("consolidation_started") == 1
 
 
+def _happened(service):
+    """What the agent is given of what happened: each row by its ID, and for
+    an event by the messages of its episodes."""
+    held = {}
+    for row in service.agent.call("list_what_happened").held["rows"]:
+        held[row["id"]] = [message["id"] for each in service.agent.call(
+            "read_event", id=row["id"]).held["episodes"]["rows"]
+            for message in service.agent.call(
+                "read_episode", id=each["id"]).held["messages"]["rows"]] \
+            if "told" in row else row["text"]
+    return held
+
+
+@pytest.mark.parametrize("how", ["killed", "stopped"])
+@pytest.mark.parametrize("call", ["decide", "decide_event"])
+def test_what_is_told_twice_is_once_there_however_the_service_ended(
+        service, how, call):
+    """In a call of either function of the deciding, which is made again, and
+    no other. It is one event, on the first day and with what the second
+    adds."""
+    service.program.does(extracts=True, joins=True)
+    service.start()
+    service.say("The boat", "The pier")
+    assert service.ended(service.ask(2))["done"] == 3
+    assert _happened(service) == {"event:1": ["message:1", "message:2"]}
+    service.host.call("record_message", **said(
+        "again", "The harbour", time="2026-12-08T09:00:00+08:00"))
+    service.program.does(extracts=True, joins=True, waits=call)
+    given = service.ask(3)
+    until = time.monotonic() + 30
+    while not service.program.waits():
+        assert time.monotonic() < until
+        time.sleep(0.005)
+    assert service.status(given)["step"] == call
+    if how == "killed":
+        service.kill()
+    else:
+        assert service.end() == (0, "")
+    service.program.does(extracts=True, joins=True)
+    starts = service.program.starts()
+    service.start()
+    state = service.ended(given)
+    assert (state["state"], state["done"], state["total"]) == (
+        "completed", 3, 3)
+    assert service.program.starts() - starts == (
+        2 if call == "decide" else 1)
+    assert _happened(service) == {"event:1": [
+        "message:1", "message:2", "message:3"]}
+    event = service.agent.call("read_event", id="event:1").held["event"]
+    assert (event["version"], event["days"], event["text"]) == (
+        2, ["2026-12-07", "2026-12-08"], "All that is known of the harbour.")
+
+
 def _of_a_release(service, folder, version):
     """Have the service be of this release, as an installed one is."""
     held = folder / version / "theophilus-0.dist-info"

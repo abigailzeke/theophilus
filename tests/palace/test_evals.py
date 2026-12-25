@@ -616,6 +616,21 @@ def test_a_pass_of_the_set_of_extract_is_twenty_nine_calls():
                for case in cases) == 28
 
 
+def test_a_case_of_extract_ends_with_extract(monkeypatch):
+    """No other function is called for it, though its episodes are there to be
+    decided about."""
+    asked, complete = [], sources.Replay.complete
+
+    def told(self, function, *given):
+        asked.append(function)
+        return complete(self, function, *given)
+
+    monkeypatch.setattr(sources.Replay, "complete", told)
+    case = next(case for case in SETS[0].cases if len(case.days) > 1)
+    assert _outcome(case.name, _recorded(case.name))
+    assert set(asked) == {"extract"} and len(asked) >= len(case.days)
+
+
 def test_a_pass_of_each_other_set_is_a_call_a_case():
     assert [each.name for each in SETS] == ["extract", "decide",
                                             "decide_event"]

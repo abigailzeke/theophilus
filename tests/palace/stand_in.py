@@ -37,7 +37,9 @@ class StandIn:
              says its number; decide with nothing that is one thing; and
              decide_event with every join as one
     joins    whether it answers decide with all that it is given as one
-             thing"""
+             thing
+    waits    the one function of the three that it answers by waiting for
+             ever"""
 
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -58,6 +60,10 @@ class StandIn:
         new.write_text(json.dumps({"events": events, **plan}))
         new.replace(self._plan)
         return self
+
+    def waits(self):
+        """Whether one waits that was told to by its function."""
+        return bool(list(self._seen.glob("*.waits")))
 
     def starts(self):
         """How many times it was started."""
@@ -142,17 +148,23 @@ def _lines(prompt, tag):
             for line in held.splitlines() if line.startswith("[")]
 
 
+def _function(prompt):
+    """What a run of the consolidation asks by this prompt."""
+    return "decide_event" if "<joins>\n" in prompt else \
+        "decide" if "<episodes>\n" in prompt else "extract"
+
+
 def _answered(prompt, joins):
-    """The events of a run of Claude Code that answers what a run of the
-    consolidation asks."""
-    if "<joins>\n" in prompt:
+    """The events of a run of Claude Code that answers it."""
+    function = _function(prompt)
+    if function == "decide_event":
         held = prompt.rsplit("<joins>\n", 1)[1].split("\n</joins>")[0]
         output = {"events": [{
             "join": int(line[5:]), "one_thing": True,
             "text": "All that is known of the harbour.", "from": None,
             "to": None} for line in held.splitlines()
             if line.startswith("Join ")]}
-    elif "<episodes>\n" in prompt:
+    elif function == "decide":
         events = [number for number, _ in _lines(prompt, "earlier_events")]
         events += [int(line.split(", event ")[1].split(":")[0]) for _, line
                    in _lines(prompt, "same_day") if ", event " in line]
@@ -208,15 +220,18 @@ def _run(folder, arguments):
     seen = {"arguments": arguments, "environ": dict(os.environ),
             "folder": os.getcwd(), "inside": os.listdir(), "input": given,
             "process": os.getpid(), "child": child}
-    for event in _answered(given, plan.get("joins", False)) \
-            if plan.get("extracts") else plan["events"]:
+    waits = plan.get("extracts") and plan.get("waits") == _function(given)
+    for event in plan["events"] if waits or not plan.get("extracts") else \
+            _answered(given, plan.get("joins", False)):
         print(event if isinstance(event, str) else json.dumps(event),
               flush=True)
     new = folder / "seen" / f"{os.getpid()}.new"
     new.write_text(json.dumps(seen), "utf-8")
     new.rename(new.with_suffix(".json"))
     then = plan.get("then")
-    if then == "waits":
+    if waits:
+        (folder / "seen" / f"{os.getpid()}.waits").touch()
+    if waits or then == "waits":
         while True:
             signal.pause()
     while then in ("floods", "pours"):

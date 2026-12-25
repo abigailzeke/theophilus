@@ -16,7 +16,7 @@ from palace.core.memory import Memory
 from palace.outbound import sqlite
 from palace.outbound.sqlite import driver, schema
 from palace.ports.db import At
-from runs import Runs
+from runs import Model, Runs, decision
 from support import MEMORY_KEY, said
 from test_parties import _relationships, parties
 from test_upgrade import COPY, _opened, _version, make_older
@@ -171,7 +171,7 @@ def _rows(connection):
 def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
     """With all that it had made, and all that was there beside it: no row is
     lost, and none has another value. The run then goes on from there to its
-    end."""
+    end, and decides about all that it has made, before the upgrade too."""
     make_older(tmp_path, 3, (USER, "Ines", "Call me Nes."),
                (AGENT, "Leo", "b"), (USER, "Ines", "c"))
     connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
@@ -201,12 +201,19 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
         assert unit.last_run().at == At("extract", 3)
         assert unit.last_run().set_aside == 1
         assert unit.episode(1).text == "Ines asked to be called Nes."
-    run = Runs(database, tmp_path / "settings.json").start()
+    run = Runs(database, tmp_path / "settings.json", Model(decides=[
+        decision((None, 1, 2), moments=[(1, 1)], pending=[1])])).start()
     ended = run.ended({"task_id": "2" * 32})
     run.stop()
     assert (ended["state"], ended["done"], ended["set_aside"]) == (
-        "completed", 3, 1)
+        "completed", 5, 1)
     assert run.model.asked[0].numbers == [3] and run.read() == [1, 3]
+    assert [each.function for each in run.model.calls] == [
+        "extract", "decide", "decide_event"]
+    assert [each.event for each in run.episodes()] == [1, 1]
+    assert run.memory.read_moments()["rows"][0]["episodes"] == ["episode:1"]
+    assert [each["id"] for each in run.memory.read_instructions()["pending"][
+        "rows"]] == ["episode:1"]
     database.close()
 
 
