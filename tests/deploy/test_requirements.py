@@ -84,15 +84,8 @@ def test_each_package_is_named_with_the_hashes_of_its_machines_wheels(name):
             if any(machine.takes(wheel) for machine in machines)], each
 
 
-# rpds-py stands at one version for every Python, though a newer one has
-# wheels for all but the oldest: the one package that the rule is not kept for.
-WAITING = pytest.mark.xfail(strict=True, reason="rpds-py stands at the last "
-                            "version for Python 3.11 on every Python")
-
-
 @pytest.mark.parametrize("name, package", [
-    pytest.param(name, package, marks=[WAITING] * (package == "rpds-py"))
-    for name in ASKED
+    (name, package) for name in ASKED
     for package in sorted({each.name for each, _ in locked(name)})])
 def test_a_package_stands_at_the_newest_version_each_machine_has_a_wheel_for(
         name, package):
