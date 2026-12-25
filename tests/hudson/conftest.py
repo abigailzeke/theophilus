@@ -14,6 +14,7 @@ import signal  # noqa: E402
 
 import pytest  # noqa: E402
 
+from hudson.core.once import Once  # noqa: E402
 from hudson.core.scratch_pad import ScratchPad  # noqa: E402
 from hudson.inbound.http import Endpoint  # noqa: E402
 from hudson.inbound.operations import agent_server  # noqa: E402
@@ -52,7 +53,7 @@ def store(path, clock):
 
 @pytest.fixture
 def pad(store):
-    return ScratchPad(store.part("scratch-pad"))
+    return ScratchPad(Once(store.part("scratch-pad")))
 
 
 @pytest.fixture

@@ -4,38 +4,23 @@ on at the user's word.
 The page holds MOST characters at the most. Its lines are kept as they are
 written, nothing in it is markup, and it has no control character but the
 line feed and the tab. A page that was never written is empty, at revision 0,
-and each change raises the revision by one.
-
-A write may be sent twice, by a client that did not hear the first answered.
-One whose ID was carried out within ANSWERED_FOR is not done again, and is
-answered that it was done, with the revision and the room that the first came
-to, which are kept for as long, in the same transaction as what it wrote. No
-word of the page is kept with them: the first answer alone gives the page as
-it was, and a page that was cleared is gone. One that has the ID of a write
-with other arguments is refused, since it is no second of that one."""
+and each change raises the revision by one."""
 
 import unicodedata
 from collections.abc import Mapping
-from datetime import timedelta
 from typing import Any
 
+from hudson.core.once import ALREADY, Came, Once
 from hudson.core.passages import edited
 from hudson.core.tool import Operation, Refused
-from hudson.ports.store import Answer, Part, Writing
+from hudson.ports.store import Writing
 
 MOST = 20_000
-ANSWERED_FOR = timedelta(minutes=10)
 
 # The page is the one record of its part.
 _PAGE = 1
 
 _NOTHING_CHANGED = "Nothing was changed."
-_ALREADY = ("This change was made when the same call came before, and was not "
-            "made again. The revision and the room are as it left them. Read "
-            "the page for what it says now.")
-_ANOTHER = ("This call has the ID of an earlier one, which was carried out "
-            "with other arguments, so this one was not. Nothing was changed "
-            "by it. Send it as a new call, with an ID of its own.")
 
 _REVISION = {"type": "integer", "minimum": 0,
              "description": "The page's number, which each change raises."}
@@ -114,18 +99,15 @@ _EDIT = Operation(
             "revision": _REVISION, "room": _ROOM,
             "was": {"type": "string",
                     "description": "After `whole`, the page as it was."},
-            "already": {"type": "string",
-                        "description": "Only where this same call had made "
-                                       "the change before, which says so. "
-                                       "`was` is not given again."}}},
+            **ALREADY}},
     changes=True)
 
 
 class ScratchPad:
     """The tool, over its part of the store."""
 
-    def __init__(self, part: Part) -> None:
-        self._part = part
+    def __init__(self, once: Once) -> None:
+        self._once = once
         self._does = {_READ.name: self._read, _EDIT.name: self._edit}
 
     def operations(self) -> tuple[Operation, ...]:
@@ -137,7 +119,7 @@ class ScratchPad:
 
     def _read(self, given: Mapping[str, Any],
               call: str | None) -> Mapping[str, Any]:
-        with self._part.reading() as reading:
+        with self._once.reading() as reading:
             page = reading.record(_PAGE)
         text = page.held["text"] if page else ""
         return {"text": text, "revision": page.revision if page else 0,
@@ -146,33 +128,12 @@ class ScratchPad:
 
     def _edit(self, given: Mapping[str, Any],
               call: str | None) -> Mapping[str, Any]:
-        with self._part.writing() as writing:
-            before = _answered(writing, given, call)
-            if before is not None:
-                return {**before.came_to, "already": _ALREADY}
-            came_to, words = _changed(writing, given)
-            if call is not None:
-                writing.answer(call, _EDIT.name, given, came_to,
-                               ANSWERED_FOR)
-        return {**came_to, **words}
+        return self._once.write(_EDIT.name, given, call,
+                                lambda writing: _changed(writing, given))
 
 
-def _answered(writing: Writing, given: Mapping[str, Any], call: str | None
-              ) -> Answer | None:
-    """What this same write came to, where it was carried out and still
-    counts. Raises Refused where another has its ID."""
-    if call is None:
-        return None
-    before = writing.answered(call, _EDIT.name, given)
-    if before is not None and not before.same:
-        raise Refused(_ANOTHER)
-    return before
-
-
-def _changed(writing: Writing, given: Mapping[str, Any]
-             ) -> tuple[Mapping[str, int], Mapping[str, str]]:
-    """Change the page as one of the three ways has it, and give what that
-    came to and, apart from it, the words that are given back."""
+def _changed(writing: Writing, given: Mapping[str, Any]) -> Came:
+    """Change the page as one of the three ways has it."""
     page = writing.record(_PAGE)
     text = page.held["text"] if page else ""
     words = {}
@@ -190,7 +151,7 @@ def _changed(writing: Writing, given: Mapping[str, Any]
         new, words = given["whole"]["text"], {"was": text}
     _look(new)
     kept = writing.put(_PAGE, {"text": new})
-    return {"revision": kept.revision, "room": MOST - len(new)}, words
+    return Came({"revision": kept.revision, "room": MOST - len(new)}, words)
 
 
 def _look(text: str) -> None:

@@ -59,6 +59,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from hudson import keys
+from hudson.core.once import Once
 from hudson.core.scratch_pad import ScratchPad
 from hudson.folder import Folder, FolderRefused
 from hudson.inbound.check import NoAnswer, found
@@ -180,7 +181,7 @@ def serve(settings: _Settings) -> None:
         log.take_the_libraries()
         store = SqliteStore(folder.store, _StoreKey(folder), _now)
         opening = _Opening(store, log)
-        server = agent_server([ScratchPad(store.part("scratch-pad"))],
+        server = agent_server([ScratchPad(Once(store.part("scratch-pad")))],
                               release(), log, opening.unusable)
         endpoint = Endpoint({agent_key: server}, settings.address,
                             settings.port, DEADLINE, settings.hosts)
