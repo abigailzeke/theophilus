@@ -2,10 +2,12 @@
 Theophilus's and Hudson's. Theophilus's port alone is published, on the
 loopback address and at the number the server listens on, the volumes keep
 their names and mount points, the containers run as theo, and every image and
-Claude Code are pinned. Nothing is built and nothing is run."""
+Claude Code are pinned. Nothing is built, and of what the build runs its last
+read alone is run here."""
 
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -99,9 +101,31 @@ def test_theophilus_calls_hudson_at_the_one_port_that_it_listens_on():
     assert f'"127.0.0.1:{port}:{port}"' in PUBLISHES
     assert not any("HUDSON_PORT" in line for line in given)
     # Where the image says that the list is, is where it is copied to.
-    assert "COPY --chmod=0644 deploy/docker/modules.json " \
-        "/etc/theophilus/modules.json" in DOCKERFILE
-    assert "THEOPHILUS_MODULES=/etc/theophilus/modules.json" in DOCKERFILE
+    [to] = re.findall(r"^COPY .*deploy/docker/modules\.json (\S+)$",
+                      DOCKERFILE, re.M)
+    assert f"THEOPHILUS_MODULES={to} " in DOCKERFILE
+
+
+def test_the_build_stops_where_theo_cannot_read_the_list(tmp_path):
+    """By a read of it once the build is theo, where the image says it is."""
+    [read] = re.findall(r"^RUN (.*)$",
+                        DOCKERFILE.split("\nUSER theo:theo\n")[1], re.M)
+    place = tmp_path / "theophilus" / "modules.json"
+
+    def reads():
+        return subprocess.run(
+            ["/bin/sh", "-c", read], capture_output=True,
+            env={"THEOPHILUS_MODULES": str(place)}).returncode == 0
+    place.parent.mkdir()
+    assert not reads()
+    place.write_text("{}")
+    assert reads()
+    # As COPY makes a folder that is not there, by the file's own mode.
+    place.parent.chmod(0o644)
+    try:
+        assert not reads()
+    finally:
+        place.parent.chmod(0o755)
 
 
 def test_hudson_is_a_container_of_the_same_build_with_a_command_of_its_own():

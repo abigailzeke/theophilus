@@ -176,7 +176,9 @@ ordered = sqlcipher3.connect(':memory:').execute( \
 assert ordered == '[3,2,1]', ordered"
 
 # What tells Theophilus of Hudson, by the name and the port that compose.yaml
-# gives its container.
+# gives its container. Its folder is made first, since COPY would give it the
+# file's mode, by which theo could not enter it.
+RUN install -d -m 0755 /etc/theophilus
 COPY --chmod=0644 deploy/docker/modules.json /etc/theophilus/modules.json
 
 # The account and the folders its volumes are mounted on. A new named
@@ -211,6 +213,10 @@ ENV THEOPHILUS_SETTINGS_DIR=/var/lib/theophilus/settings \
 USER theo:theo
 WORKDIR /home/theo
 EXPOSE 8642
+
+# Theophilus reads the list of the services as theo: one that theo cannot read
+# fails the build here.
+RUN cat "$THEOPHILUS_MODULES" > /dev/null
 
 # Theophilus's: a TCP connection to the API server's port, which makes no
 # request and so adds nothing to the log. Hudson's is in compose.yaml.
