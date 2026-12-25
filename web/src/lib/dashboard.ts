@@ -31,20 +31,30 @@
 //   control asks, that panel is `refreshing` until the answer. The server
 //   gives every panel in one answer, so each is as fresh as the one asked
 //   for, and one that does not come is every panel's `failure`;
-// - choose() shows or hides a panel. While the server answers, the panel
-//   is `saving`, and a choice it did not keep says why (`notSaved`);
-// - arrange() puts the panels in the order of the IDs given. Until the
-//   server has answered the last order asked for, the dashboard is
-//   `arranging`, its panels in the order the server last gave, and an order
-//   it did not keep says why (`notArranged`);
+// - choose() shows or hides a panel, at once. Until the server has answered,
+//   the panel is `saving`, and a choice it did not keep says why
+//   (`notSaved`);
+// - arrange() puts the panels in the order of the IDs given, at once. Until
+//   the server has answered the last order asked for, that is being saved
+//   (`savingOrder`), and an order it did not keep says why (`notArranged`);
 // - lapsed() says whether a share shown is of a window that has started
 //   again since it was read, which no notice tells.
 //
-// The choices and the orders go to the server one at a time, in turn,
-// since each answer is the whole dashboard. A second choice of a panel that
-// is saving is none: the control that would ask for it is held meanwhile.
-// An order asked for while one is on its way is kept, and of several the
-// last alone, since each is the whole order.
+// What is given is what the server last confirmed, with every change it has
+// not answered yet, a choice or an order, made on it in the order they were
+// asked for. So a change is there as it is asked for; an answer that comes
+// late undoes none that was asked for since; and one that the server did not
+// keep is gone from what is given, with the others still there. They go to
+// the server one at a time, in that order, since each answer is the whole
+// dashboard, and whoever has asked for one may let go of the dashboard: it is
+// sent all the same, and is there as the dashboard is held again. A choice of
+// what is given already is none. Of orders that wait one after another the
+// last alone is sent, since each is the whole order; and of one that was not
+// kept nothing is said while a later one of the same panel, or of the order,
+// has yet to be answered, which then says how it ended.
+//
+// A panel that is shown holds nothing before the server has answered, and is
+// as one that is read for the first time.
 //
 // Each panel says when what it shows was read (`at`), or that it never was.
 // Where a later answer says that a panel could not be filled, or none
@@ -55,10 +65,10 @@
 //
 // The dashboard is read once at a time. A read asked for while one is out,
 // or before whose answer a choice or an order was answered, is made once
-// that one has, since what it reads may be older; and an answer applies
-// only to the dashboard it was asked of.
+// that one has, since what it reads may be older; and what a read gives
+// applies only to the dashboard it was asked of.
 
-import { reactive } from 'vue'
+import { computed, reactive, shallowReactive, shallowRef } from 'vue'
 import type { Result } from './api'
 import { momentOf, type Moment } from './moments'
 import { kindOf, markOf, type Kind, type Mark } from './panel-mark'
@@ -335,48 +345,86 @@ export type ArrangePanels = (order: readonly string[]) => Promise<Result<unknown
 // What is held of a panel that was never read.
 const NEVER_READ: Pick<ReadPanel, 'blocks' | 'count' | 'asOf' | 'at'> = { blocks: [], count: null, asOf: null, at: null }
 
-const nothingHeld = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null, panels: [] as HeldPanel[], arranging: false, notArranged: null as string | null })
+// A change the user has asked for: what it is of, a panel by its ID, or null
+// for the order of them all; what it makes of the panels; and what asks the
+// server for it.
+interface Change {
+  of: string | null
+  made: (panels: HeldPanel[]) => HeldPanel[]
+  ask: () => Promise<Result<unknown>>
+}
+
+// The panels with one of them shown or hidden, which is being saved.
+const chosen = (id: string, shown: boolean): Change['made'] => (panels) =>
+  panels.map((panel) => {
+    if (panel.id !== id) return panel
+    const isNew = shown && !panel.shown
+    return { ...panel, ...(isNew && { ...NEVER_READ, failure: null, reason: null, unanswered: false }), shown, saving: true }
+  })
+
+// The panels in the order of `ids`, and any other after those, as the server
+// puts them.
+const arranged = (ids: readonly string[]): Change['made'] => (panels) => {
+  const places = new Map(ids.map((id, at) => [id, at]))
+  const placeOf = ({ id }: HeldPanel) => places.get(id) ?? ids.length
+  return [...panels].sort((one, other) => placeOf(one) - placeOf(other))
+}
+
+const nothingRead = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null })
 
 export function createDashboard(read: ReadDashboard, show: ShowPanel, order: ArrangePanels, now: () => Date = () => new Date()) {
-  const held = reactive(nothingHeld())
+  // The panels as the server last confirmed them; the changes it has not
+  // answered yet, in the order they were asked for; and why the last of a
+  // panel, or of the order, was not kept, by what it was of.
+  const confirmed = shallowRef<HeldPanel[]>([])
+  const changes = shallowRef<Change[]>([])
+  const refusals = shallowReactive(new Map<string | null, string>())
+  const held = reactive({
+    ...nothingRead(),
+    panels: computed(() => {
+      const kept = confirmed.value.map((panel) => (refusals.has(panel.id) ? { ...panel, notSaved: refusals.get(panel.id)! } : panel))
+      return changes.value.reduce((panels, { made }) => made(panels), kept)
+    }),
+    savingOrder: computed(() => changes.value.some(({ of }) => of === null)),
+    notArranged: computed(() => refusals.get(null) ?? null),
+  })
   // How many views hold the dashboard, and whether it is held, which it is
   // still for a tick after the last of them has closed; the number of the
   // one held, which begins again as it is first opened and as it is let go
   // of; whether it is being read, and whether it is to be read once more
-  // after that; how many choices and orders the server has answered; those
-  // still to be sent, in turn; and the order among them, while it waits.
+  // after that; how many changes the server has answered; the one it is asked
+  // for now; and the last of them all, once it is answered.
   let views = 0
   let isHeld = false
   let dashboard = 0
   let isReading = false
   let isDue = false
   let answered = 0
+  let sent: Change | null = null
   let sending: Promise<void> = Promise.resolve()
-  let waiting: { ids: readonly string[] } | null = null
-
-  const panelOfId = (id: string) => held.panels.find((panel) => panel.id === id)
 
   function begin(isOpened: boolean) {
     dashboard += 1
     isHeld = isOpened
     isReading = false
     isDue = false
-    waiting = null
-    Object.assign(held, nothingHeld())
+    confirmed.value = []
+    refusals.clear()
+    Object.assign(held, nothingRead())
   }
 
   function take(panels: Panel[]) {
     const at = now()
-    held.panels = panels.map((panel) => {
-      const before = panelOfId(panel.id)
-      const kept = { unanswered: false, refreshing: before?.refreshing ?? false, saving: before?.saving ?? false, notSaved: before?.notSaved ?? null }
+    const had = new Map(confirmed.value.map((panel) => [panel.id, panel]))
+    confirmed.value = panels.map((panel) => {
+      const before = had.get(panel.id)
+      const kept = { unanswered: false, refreshing: before?.refreshing ?? false, saving: false, notSaved: null }
       if (panel.failure === null) return { ...panel, ...kept, at }
       // One that was hidden was not read, whatever its time.
       const { blocks, count, asOf, at: since } = panel.shown && before?.shown ? before : NEVER_READ
       return { ...panel, ...kept, blocks, count, asOf, at: since }
     })
-    held.phase = 'shown'
-    held.failure = null
+    Object.assign(held, { phase: 'shown', failure: null })
   }
 
   async function readNow() {
@@ -391,16 +439,13 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     else if ('panels' in answer) take(answer.panels)
     if (isDue) return void readNow()
     if ('kind' in answer && held.phase !== 'shown') Object.assign(held, { phase: 'failed', failure: answer.kind })
-    for (const panel of held.panels) {
-      if ('kind' in answer) Object.assign(panel, { failure: answer.kind, reason: null, unanswered: true })
-      panel.refreshing = false
-    }
+    const missed = 'kind' in answer && { failure: answer.kind, reason: null, unanswered: true }
+    confirmed.value = confirmed.value.map((panel) => ({ ...panel, ...missed, refreshing: false }))
   }
 
   function refresh(id?: string) {
     if (!views) return
-    const panel = id === undefined ? undefined : panelOfId(id)
-    if (panel) panel.refreshing = true
+    if (id !== undefined) confirmed.value = confirmed.value.map((panel) => (panel.id === id ? { ...panel, refreshing: true } : panel))
     if (isReading) isDue = true
     else void readNow()
   }
@@ -411,19 +456,28 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     refresh()
   }
 
-  // Sends a choice or an order once every one before it has been answered,
-  // and takes its answer. `said` hears why it was not kept, or null.
-  function send(ask: () => Promise<Result<unknown>>, said: (kind: string | null) => void): Promise<void> {
-    const mine = dashboard
-    sending = sending.then(async () => {
-      const answer = answerOf(await ask())
-      answered += 1
-      if (mine !== dashboard) return
-      if ('panels' in answer) take(answer.panels)
-      said('kind' in answer ? answer.kind : null)
-      // What the server holds after one it did not say it kept.
-      if ('kind' in answer) refresh()
-    })
+  // Asks the server for the first change that waits, once every one before it
+  // has been answered, and takes its answer.
+  async function send() {
+    const [change] = changes.value
+    sent = change
+    const answer = answerOf(await change.ask())
+    sent = null
+    answered += 1
+    changes.value = changes.value.slice(1)
+    if (!isHeld) return
+    if ('panels' in answer) return take(answer.panels)
+    if (!changes.value.some(({ of }) => of === change.of)) refusals.set(change.of, answer.kind)
+    // What the server holds after one it did not say it kept.
+    refresh()
+  }
+
+  function ask(change: Change): Promise<void> {
+    refusals.delete(change.of)
+    const last = changes.value.at(-1)
+    const isInPlace = change.of === null && last?.of === null && last !== sent
+    changes.value = [...(isInPlace ? changes.value.slice(0, -1) : changes.value), change]
+    if (!isInPlace) sending = sending.then(send)
     return sending
   }
 
@@ -451,34 +505,11 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     retry,
     refresh,
     choose(id: string, shown: boolean): Promise<void> {
-      const panel = panelOfId(id)
-      if (!panel || panel.saving) return sending
-      Object.assign(panel, { saving: true, notSaved: null })
-      return send(
-        () => show(id, shown),
-        (notSaved) => {
-          const chosen = panelOfId(id)
-          if (chosen) Object.assign(chosen, { saving: false, notSaved })
-        },
-      )
+      const panel = held.panels.find((each) => each.id === id)
+      return !panel || panel.shown === shown ? sending : ask({ of: id, made: chosen(id, shown), ask: () => show(id, shown) })
     },
     arrange(ids: readonly string[]): Promise<void> {
-      if (held.phase !== 'shown') return sending
-      Object.assign(held, { arranging: true, notArranged: null })
-      if (waiting) {
-        waiting.ids = ids
-        return sending
-      }
-      const mine = (waiting = { ids })
-      return send(
-        () => {
-          if (waiting === mine) waiting = null
-          return order(mine.ids)
-        },
-        (notArranged) => {
-          if (!waiting) Object.assign(held, { arranging: false, notArranged })
-        },
-      )
+      return held.phase === 'shown' ? ask({ of: null, made: arranged(ids), ask: () => order(ids) }) : sending
     },
     lapsed: (at: Date): boolean =>
       held.panels.some((panel) => panel.at !== null && panel.blocks.some((block) => block.kind === 'meter' && block.resetsAt !== null && block.resetsAt.date > panel.at! && block.resetsAt.date <= at)),
