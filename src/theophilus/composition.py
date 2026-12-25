@@ -1800,6 +1800,22 @@ START_REFUSALS = (StartRefused, MemoryUnavailable, MemoryKeyUnavailable,
 REFUSED = 0
 
 
+def _caught(*numbers: int) -> int:
+    """Catch each signal, and return a descriptor that gives the number of
+    each that comes, as a byte.
+
+    The handler does nothing, and Python writes the number itself. A handler
+    runs on the main thread, between any two of its instructions, so one that
+    waited for a lock which that thread holds, as an event's is while it is
+    waited for, would wait for ever."""
+    told, tell = os.pipe()
+    os.set_blocking(tell, False)
+    signal.set_wakeup_fd(tell)
+    for number in numbers:
+        signal.signal(number, lambda *_: None)
+    return told
+
+
 def main(environ: Mapping[str, str] | None = None) -> int:
     """Wire the parts as the environment places them, and serve.
 
@@ -1811,15 +1827,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     Python does for it. The log is closed last, and a start refused once
     it is open is recorded in it. A refused configuration names where the
     log is, so it goes to standard error only."""
-    stopping = threading.Event()
-    signalled: list[int] = []
-
-    def stop(signal_number: int, frame: Any) -> None:
-        signalled.append(signal_number)
-        stopping.set()
-
-    for signal_number in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(signal_number, stop)
+    told = _caught(signal.SIGINT, signal.SIGTERM)
     try:
         config = configuration(os.environ if environ is None else environ)
     except StartRefused as refused:
@@ -1846,9 +1854,10 @@ def main(environ: Mapping[str, str] | None = None) -> int:
             print(f"theophilus: started without the memory, which is tried "
                   f"again every {MEMORY_RETRY:.0f} seconds: "
                   f"{theophilus.memory_down}", file=sys.stderr, flush=True)
-        while not stopping.wait(0.5):
-            pass
-        theophilus.stopping(signalled[0] if signalled else None)
+        # The first to come, since the start. Any after it is caught, and
+        # changes nothing.
+        [signal_number] = os.read(told, 1)
+        theophilus.stopping(signal_number)
         theophilus.stop()
         print("theophilus: stopped", file=sys.stderr, flush=True)
         return 0
