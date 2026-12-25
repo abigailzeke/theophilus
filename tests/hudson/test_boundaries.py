@@ -239,6 +239,8 @@ OF_THE_CORE = {
     "hudson.core.collection": {
         "hudson.core.definitions", "hudson.core.fields", "hudson.core.once",
         "hudson.core.passages", "hudson.ports.store"},
+    "hudson.core.collecting": {"hudson.core.collection",
+                               "hudson.core.once"},
     "hudson.core.scratch_pad": {"hudson.core.once", "hudson.core.passages",
                                 "hudson.core.text", "hudson.ports.store"},
 }
