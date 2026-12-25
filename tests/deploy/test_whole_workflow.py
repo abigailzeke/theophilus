@@ -199,6 +199,13 @@ def test_the_newest_python_is_always_run_and_the_oldest_where_it_is_free():
         job_of("python")
 
 
+def test_the_type_check_the_unit_tests_and_the_build_are_run():
+    web = job_of("web")
+    for step in ("typecheck npm run typecheck", "unit npm test",
+                 "build npm run build"):
+        assert f"set.sh {step}\n" in web
+
+
 def test_every_part_of_the_drives_is_run():
     drives = job_of("drives")
     parts = re.search(r"^ +part: \[(.+)\]$", drives, re.MULTILINE)[1]
