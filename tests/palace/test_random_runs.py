@@ -8,9 +8,9 @@ completes leaves none of its own that was neither read nor set aside. No
 episode is in two events, no version of an event says again what the one
 before it did, and what is in an event is one thing. A run that completes
 leaves no episode, of its own or of a failed run that it finishes, that was
-decided about by neither, none is decided about twice, and every request waits
-once. Once every call is answered, the next run completes, and nothing is left
-that there was no answer about.
+decided about by neither, none is decided about twice, none is of two batches,
+and every request waits once. Once every call is answered, the next run
+completes, and nothing is left that there was no answer about.
 
 Each chain is made of its number alone, so that one that fails is the same
 chain when it is made again."""
@@ -167,7 +167,7 @@ class Chain:
         assert len(current) == len(set(current))
         # What is decided about: by the last run that has, whatever came of
         # it, and by a run before it where there was an answer.
-        stands, asks = {}, set()
+        stands, batches, asks = {}, {}, set()
         steps = read("SELECT steps.run, state, answer FROM steps JOIN runs "
                      "ON runs.id = steps.run WHERE steps.function = 'decide' "
                      "ORDER BY steps.id").fetchall()
@@ -178,6 +178,10 @@ class Chain:
                 for episode in held["episodes"]:
                     assert episode not in stands
                     stands[episode] = by
+                    assert episode in held["batch"]
+                for episode in held["batch"] or ():
+                    assert batches.setdefault(
+                        episode, held["batch"]) == held["batch"]
         assert {episode for episode, in read(
             "SELECT episode FROM pending_requests")} == asks
         if run.state == "completed":
