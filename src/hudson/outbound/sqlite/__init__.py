@@ -190,7 +190,8 @@ class _Records:
             "RETURNING number, revision, held, made, changed",
             self._tool, number, _written(held), now, now)
 
-    def answered(self, call: str, asked: Mapping[str, Any]) -> Answer | None:
+    def answered(self, call: str, operation: str, asked: Mapping[str, Any]
+                 ) -> Answer | None:
         found = self._connection.execute(
             "SELECT asked, came_to FROM answers "
             "WHERE tool = ? AND call = ?", (self._tool, call)).fetchall()
@@ -198,16 +199,17 @@ class _Records:
             return None
         [(before, came_to)] = found
         with _as_written():
-            return Answer(before == _hash(asked), json.loads(came_to))
+            return Answer(before == _hash(operation, asked),
+                          json.loads(came_to))
 
-    def answer(self, call: str, asked: Mapping[str, Any],
+    def answer(self, call: str, operation: str, asked: Mapping[str, Any],
                came_to: Mapping[str, int], counts_for: timedelta) -> None:
         if any(type(number) is not int for number in came_to.values()):
             raise TypeError("what a write came to is kept in whole numbers")
         self._connection.execute(
             "REPLACE INTO answers (tool, call, asked, came_to, until) "
             "VALUES (?, ?, ?, ?, ?)",
-            (self._tool, call, _hash(asked), _written(came_to),
+            (self._tool, call, _hash(operation, asked), _written(came_to),
              _told(self._clock() + counts_for)))
 
     def _one(self, statement: str, *given: Any) -> Record | None:
@@ -340,11 +342,11 @@ def _clear(connection: Connection, now: datetime) -> None:
     connection.execute("DELETE FROM answers WHERE until <= ?", (_told(now),))
 
 
-def _hash(asked: Mapping[str, Any]) -> bytes:
+def _hash(operation: str, asked: Mapping[str, Any]) -> bytes:
     """What tells whether two calls ask for the same, whatever the order of
     their arguments."""
-    return hashlib.sha256(json.dumps(asked, sort_keys=True).encode("ascii")
-                          ).digest()
+    return hashlib.sha256(json.dumps([operation, asked], sort_keys=True
+                                     ).encode("ascii")).digest()
 
 
 def _told(at: datetime) -> str:

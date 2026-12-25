@@ -72,8 +72,8 @@ class Record:
 class Answer:
     """What is kept of a write that was carried out under a caller's own ID,
     so that the same call is known when it is sent again: whether it asked for
-    the same, and what the write came to, as whole numbers by their names,
-    such as a revision."""
+    the same operation with the same arguments, and what the write came to, as
+    whole numbers by their names, such as a revision."""
 
     same: bool
     came_to: Mapping[str, int]
@@ -92,12 +92,13 @@ class Writing(Reading, Protocol):
         """Keep a record under a number, in place of the one there: its
         revision is one more than that one's, or 1."""
 
-    def answered(self, call: str, asked: Mapping[str, Any]) -> Answer | None:
+    def answered(self, call: str, operation: str, asked: Mapping[str, Any]
+                 ) -> Answer | None:
         """What is kept of the write that a call last carried out, held to
-        what the call asks now. None where there is none that still
-        counts."""
+        the operation and the arguments that the call asks for now. None
+        where there is none that still counts."""
 
-    def answer(self, call: str, asked: Mapping[str, Any],
+    def answer(self, call: str, operation: str, asked: Mapping[str, Any],
                came_to: Mapping[str, int], counts_for: timedelta) -> None:
         """Keep what the write that a call carries out came to, for as long
         as the tool has it count. No word of the user's is kept with it,

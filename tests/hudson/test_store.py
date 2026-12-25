@@ -39,6 +39,7 @@ from hudson.ports.store import (
 from support import STORE_KEY, Clock, as_it_lies, until
 
 TOOL = "a tool"
+SAVE, REMOVE = "save", "remove"
 TEN_MINUTES = timedelta(minutes=10)
 
 
@@ -87,10 +88,10 @@ def test_a_part_has_its_own_records_and_no_others(store):
     with store.part("another").writing() as writing:
         assert writing.record(1) is None
         writing.put(1, {"n": 2})
-        writing.answer("toolu_1", {}, {"n": 2}, TEN_MINUTES)
+        writing.answer("toolu_1", SAVE, {}, {"n": 2}, TEN_MINUTES)
     assert record(store).held == {"n": 1}
     with store.part(TOOL).writing() as writing:
-        assert writing.answered("toolu_1", {}) is None
+        assert writing.answered("toolu_1", SAVE, {}) is None
 
 
 def test_what_a_block_wrote_is_taken_back_when_it_raises(store):
@@ -98,16 +99,16 @@ def test_what_a_block_wrote_is_taken_back_when_it_raises(store):
     with pytest.raises(ZeroDivisionError):
         with store.part(TOOL).writing() as writing:
             writing.put(1, {"n": 2})
-            writing.answer("toolu_1", {}, {"n": 2}, TEN_MINUTES)
+            writing.answer("toolu_1", SAVE, {}, {"n": 2}, TEN_MINUTES)
             1 / 0
     assert record(store) == before
     with store.part(TOOL).writing() as writing:
-        assert writing.answered("toolu_1", {}) is None
+        assert writing.answered("toolu_1", SAVE, {}) is None
 
 
 def answer(store, call, came_to, asked=None, counts_for=TEN_MINUTES):
     with store.part(TOOL).writing() as writing:
-        writing.answer(call, asked or {}, came_to, counts_for)
+        writing.answer(call, SAVE, asked or {}, came_to, counts_for)
 
 
 def kept_answers(store):
@@ -120,9 +121,9 @@ def kept_answers(store):
 def test_an_answer_is_what_a_write_came_to(store):
     answer(store, "toolu_1", {"revision": 7, "room": 0})
     with store.part(TOOL).writing() as writing:
-        assert writing.answered("toolu_1", {}) == Answer(
+        assert writing.answered("toolu_1", SAVE, {}) == Answer(
             True, {"revision": 7, "room": 0})
-        assert writing.answered("toolu_2", {}) is None
+        assert writing.answered("toolu_2", SAVE, {}) is None
 
 
 def test_an_answer_knows_what_was_asked_and_does_not_hold_it(store, path):
@@ -135,8 +136,17 @@ def test_an_answer_knows_what_was_asked_and_does_not_hold_it(store, path):
                  True),
                 ({**asked, "add": "xanthippe "}, False),
                 ({**asked, "at": {"line": 2}}, False), ({}, False)]:
-            assert writing.answered("toolu_1", again).same is same
+            assert writing.answered("toolu_1", SAVE, again).same is same
     assert b"xanthippe" not in as_it_lies(path, STORE_KEY)
+
+
+def test_an_answer_knows_which_operation_was_asked_for(store):
+    """A removal that has the ID and the arguments of a save is no second of
+    it, and is not to be answered as done."""
+    answer(store, "toolu_1", {"number": 3}, {"number": 3})
+    with store.part(TOOL).writing() as writing:
+        assert writing.answered("toolu_1", SAVE, {"number": 3}).same
+        assert not writing.answered("toolu_1", REMOVE, {"number": 3}).same
 
 
 @pytest.mark.parametrize("came_to", [

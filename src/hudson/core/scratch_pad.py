@@ -152,7 +152,8 @@ class ScratchPad:
                 return {**before.came_to, "already": _ALREADY}
             came_to, words = _changed(writing, given)
             if call is not None:
-                writing.answer(call, given, came_to, ANSWERED_FOR)
+                writing.answer(call, _EDIT.name, given, came_to,
+                               ANSWERED_FOR)
         return {**came_to, **words}
 
 
@@ -160,7 +161,9 @@ def _answered(writing: Writing, given: Mapping[str, Any], call: str | None
               ) -> Answer | None:
     """What this same write came to, where it was carried out and still
     counts. Raises Refused where another has its ID."""
-    before = writing.answered(call, given) if call is not None else None
+    if call is None:
+        return None
+    before = writing.answered(call, _EDIT.name, given)
     if before is not None and not before.same:
         raise Refused(_ANOTHER)
     return before
