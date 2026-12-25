@@ -16,12 +16,12 @@
 // the longest head and in text twice as large, each block can still be brought
 // whole between the two. That wherever it is scrolled to, in larger text too, a
 // question of which no word can be seen, by a picture of it there, takes no
-// press, and one of which some can takes it on the whole of its row. How much
-// higher or lower it is once it is read, which is said and held to nothing. The
-// control that asks for it again, by a key, and where the focus and what is heard
-// go with each answer. What a screen reader has of it, and that it has why it
-// could not be read once. And that nothing of it moves where less motion is asked
-// for.
+// press, and one of which some can takes it wherever any of its row is seen, and
+// nowhere that the panel is drawn whole over it. How much higher or lower it is
+// once it is read, which is said and held to nothing. The control that asks for
+// it again, by a key, and where the focus and what is heard go with each answer.
+// What a screen reader has of it, and that it has why it could not be read
+// once. And that nothing of it moves where less motion is asked for.
 import { drawnAt, overColour, sharpest } from '../pixels.mjs'
 import { atWidths, fixtures, lowestOf } from './panel-look.mjs'
 import { PAST, pressAt, pressTwice } from './press-twice.mjs'
@@ -491,26 +491,28 @@ export default async function panelDialog(kit) {
 
   // Wherever two long panels are scrolled to, a question of which no word can
   // be seen takes a press nowhere on its row, and one of which some can takes it
-  // on the whole of its row. What is seen is read from pictures of the panel, one
-  // at each place. Each row is held at each of its heights in the panel by what
-  // is there to take a press; and near either edge it is pressed: one that cannot
-  // be read half way over what is seen of it, its blank edge, the end of its
-  // circle or a ghost under a fade, and at the end of that nearest its words, by
-  // a touch a point wide and by one as wide as a target; and one that can on the
-  // words that are seen, and at its end that is not. On a phone upright and on
-  // its side, with an iPhone's own insets too; and on a laptop in a window so low
-  // that questions pass at the foot. At every place, a point apart; and in larger
-  // text at every seventh, by which each edge meets the rows, which are of many
-  // heights, at every point of theirs. In the light modes alone, since a theme
-  // moves nothing; and with less motion, so that each fade is there as soon as
-  // something passes under it.
+  // wherever any of its row is seen, and nowhere that the panel is drawn whole
+  // over it, as beside its controls. What is seen is read from pictures of the
+  // panel, one at each place. Each row is held at each of its heights in the
+  // panel by what is there to take a press; and near either edge it is pressed:
+  // one that cannot be read half way over what is seen of it, its blank edge,
+  // the end of its circle or a ghost under a fade, and at the end of that
+  // nearest its words, by a touch a point wide and by one as wide as a target;
+  // and one that can on the words that are seen, at the end of what is seen of
+  // it, and where none of it is, as far from that as no finger there reaches. On
+  // a phone upright and on its side, with an iPhone's own insets too; and on a
+  // laptop in a window so low that questions pass at the foot. At every place, a
+  // point apart; and in larger text at every seventh, by which each edge meets
+  // the rows, which are of many heights, at every point of theirs. In the light
+  // modes alone, since a theme moves nothing; and with less motion, so that each
+  // fade is there as soon as something passes under it.
   if (!isDark) {
     await inMotion(true)
     const windows = isPhone ? [[390, 844, IPHONE], [844, 390, ON_ITS_SIDE]] : [[1280, 500, NONE]]
     for (const [text, by] of [[100, 1], [150, 7], [200, 7]]) {
       await inText(text === 100 ? '' : `${text}%`)
-      const walked = { places: 0, unread: 0, read: 0 }
-      const found = { unread: [], read: [] }
+      const walked = { places: 0, unread: 0, read: 0, under: 0 }
+      const found = { unread: [], read: [], under: [] }
       for (const [width, height, insets] of [...(isPhone && text === 100 ? [[390, 844, NONE]] : []), ...windows]) {
         await page.setViewport({ ...mode.viewport, width, height })
         if (isPhone) await inset(insets)
@@ -550,10 +552,11 @@ export default async function panelDialog(kit) {
           await shut()
         }
       }
-      console.log(`  panel-dialog, ${mode.name}: with the text at ${text}%, at ${walked.places} places that it is scrolled to, ${walked.unread} places pressed on questions of which no word can be seen and ${walked.read} on others that pass under an edge`)
+      console.log(`  panel-dialog, ${mode.name}: with the text at ${text}%, at ${walked.places} places that it is scrolled to, ${walked.unread} places pressed on questions of which no word can be seen, ${walked.read} on others that pass under an edge, and ${walked.under} where the panel is drawn whole over one of those`)
       const holds = (what, of) => check(`with the text at ${text}%, ${what}`, found[of].length === 0 && walked[of] > 40, JSON.stringify({ walked, found: found[of].length, some: found[of].slice(0, 8) }))
       holds(`wherever ten questions are scrolled to, ${isPhone ? 'on a phone upright and on its side, with an iPhone\'s insets, ' : ''}one of which no word can be seen takes no press${mode.viewport.hasTouch ? ', narrow or as wide as a target,' : ''} anywhere on its row`, 'unread')
-      holds('one of which some words can be seen takes a press on the whole of its row, what is under a fade of it too', 'read')
+      holds('one of which some words can be seen takes a press wherever any of its row is seen, what is under a fade of it too', 'read')
+      holds('and none where the panel is drawn whole over it, as on the blank beside its controls', 'under')
     }
     if (isPhone) await inset(NONE)
     await page.setViewport(mode.viewport)
@@ -781,18 +784,19 @@ function standsLook(dialog, { edge, isPhone }) {
 // has, from pictures without the fades; and see() how much shows through at each
 // height, from one of the fades over black. Then on() goes on to the next place,
 // or says that it is at the end; and read() gives, by the picture there, where
-// to press, and what each press is `of`: a question that cannot be read, or one
-// that can. found() gives, by the same two, what was amiss, by the presses and on
-// the way.
+// to press, and what each press is `of`: a question that cannot be read, one
+// that can, or a part of that one that is under the panel where it is drawn
+// whole. found() gives, by the same three, what was amiss, by the presses and
+// on the way.
 //
 // How much is seen of a question's words is the ink that the picture has of the
 // line that most is left of, as a share of all that line has. At LITTLE or less
 // next to nothing of them is to be seen, and at CLEAR or more they plainly are.
 // Between those, where one eye reads them and another does not, it may take a
-// press or none, on the whole of its row alike.
+// press or none, on all that is seen of its row alike.
 function beginWalk(dialog, by) {
   const [LITTLE, CLEAR] = [0.1, 0.36]
-  const found = { unread: [], read: [] }
+  const found = { unread: [], read: [], under: [] }
   const body = dialog.querySelector('[data-testid=panel-body]')
   const box = dialog.getBoundingClientRect()
   const strip = { x: Math.ceil(box.left), y: Math.ceil(box.top), width: 200, height: Math.floor(box.height) }
@@ -885,6 +889,7 @@ function beginWalk(dialog, by) {
     const [heard] = waited.filter((each) => each.question === question).sort((one, other) => Math.abs(one.y - clientY) - Math.abs(other.y - clientY))
     waited = waited.filter((each) => each !== heard)
     if (seen.get(question) <= LITTLE) found.unread.push(`scrolled by ${top}, pressed at ${clientY}: ${nameOf(question)}`)
+    else if (shownAt(clientY) === 0) found.under.push(`scrolled by ${top}, pressed at ${clientY}: ${nameOf(question)}`)
   })
   async function on() {
     if (waited.length) await frame()
@@ -913,10 +918,14 @@ function beginWalk(dialog, by) {
       if (Number.isNaN(share)) throw new Error(`a line of ${nameOf(question)} was never whole in a picture`)
       seen.set(question, share)
       const takes = heights.filter((y) => question.contains(document.elementFromPoint(x, y)))
-      const open = heights.filter((y) => shownAt(y) > 0)
+      // Where the one becomes the other Chrome takes a press a point either way.
+      const [open, under] = [(share) => share > 0, (share) => share === 0].map((is) => heights.filter((y) => [y - 1, y, y + 1].every((near) => is(shownAt(near)))))
       const amiss = (of, strays) => strays.length && found[of].push(`scrolled by ${top}, ${share.toFixed(2)} of it seen: ${nameOf(question)}, from ${strays[0]} to ${strays.at(-1)}`)
       if (share <= LITTLE) amiss('unread', takes)
-      else if (share >= CLEAR || takes.length) amiss('read', heights.filter((y) => !takes.includes(y)))
+      else {
+        if (share >= CLEAR || takes.length) amiss('read', open.filter((y) => !takes.includes(y)))
+        amiss('under', takes.filter((y) => under.includes(y)))
+      }
       if (!open.length || heights.every((y) => shownAt(y) === 1)) continue
       const isAtHead = shownAt(heights[0]) < shownAt(heights.at(-1))
       if (share <= LITTLE) {
@@ -924,10 +933,13 @@ function beginWalk(dialog, by) {
       } else if (share >= CLEAR) {
         const clear = lines.filter((line) => line.share >= CLEAR)
         // A point within the panel, whose own edge a tap may be rounded past.
-        for (const y of [clear.at(isAtHead ? 0 : -1).middle, heights.at(isAtHead ? 1 : -2)]) {
+        for (const y of [clear.at(isAtHead ? 0 : -1).middle, open.at(isAtHead ? 1 : -2)]) {
           places.push({ at: [x, y], of: 'read' })
           waited.push({ question, y })
         }
+        // Further from what is seen of it than half a target.
+        const [far] = under.filter((y) => open.every((other) => Math.abs(other - y) > 24))
+        if (far) places.push({ at: [x, far], of: 'under' })
       }
     }
     return places

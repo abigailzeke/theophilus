@@ -18,13 +18,15 @@
 // place: on the one at the foot on a phone, at the thumb, however tall the
 // panel is, and on the one at the head from a tablet's width.
 //
-// Each row is a part of what scrolls, held at its edge, and takes no press but
-// its control's: whether anything is pressed there is for what lies under it to
-// say. For that the panel tells its blocks what of it is in the open, by the
-// kit's OPEN_PART: what stands between the two rows, or up to the panel's own
-// edge where nothing has passed under a row and its fade is not there. A row
-// ends half way down its fade, so that what stands past it is hidden by less
-// than half.
+// Each row is a part of what scrolls, held at its edge. Where it wholly covers
+// what has passed under it, it takes every press but its control's, for nobody,
+// so that one which misses that control answers no question that is not seen
+// there. Where its fade lets anything be seen it takes none: whether that is
+// pressed is for what lies under it to say. For that the panel tells its blocks
+// what of it is in the open, by the kit's OPEN_PART: what stands between the two
+// rows, or up to the panel's own edge where nothing has passed under a row and
+// its fade is not there. A row ends half way down its fade, so that what stands
+// past it is hidden by less than half.
 //
 // The one at the foot has its own room under the last block, so that at the
 // end of a long panel nothing is left beneath it. What a key gives the focus
@@ -112,9 +114,10 @@ watch(() => glance.value.failure === null, (isGoing) => {
 })
 
 // The row at either edge; and its fade, which is whole up to --half before the
-// row's end, half as much there, and gone --half past it.
+// row's end, half as much there, and gone --half past it. As far as it is whole
+// its ::before takes what is pressed there.
 const ROW = 'group/row pointer-events-none sticky z-top flex-none'
-const FADE = 'absolute inset-x-0 from-popover from-[calc(100%-var(--half)*2)] to-transparent transition-opacity duration-fast group-data-still/row:opacity-0 motion-reduce:transition-none'
+const FADE = 'absolute inset-x-0 [--whole:calc(100%-var(--half)*2)] from-popover from-(percentage:--whole) to-transparent transition-opacity duration-fast group-data-still/row:opacity-0 motion-reduce:transition-none before:absolute before:inset-x-0 before:h-(--whole) group-not-data-still/row:before:pointer-events-auto'
 </script>
 
 <template>
@@ -136,7 +139,7 @@ const FADE = 'absolute inset-x-0 from-popover from-[calc(100%-var(--half)*2)] to
         <!-- Heard after why it is there, and drawn at the head, taking no room
              there. From a tablet's width what closes the panel stands on it. -->
         <div ref="rowAtHead" :data-still="isPassing.head ? undefined : ''" :class="[ROW, 'top-0 order-first -mb-[calc(var(--head)-var(--half))] flex h-[calc(var(--head)-var(--half))] items-start justify-end px-4 pt-3.5 md:pr-(--beside)']">
-          <div data-testid="panel-head-fade" aria-hidden="true" :class="[FADE, 'top-0 -bottom-(--half) bg-linear-to-b']" />
+          <div data-testid="panel-head-fade" aria-hidden="true" :class="[FADE, 'top-0 -bottom-(--half) bg-linear-to-b before:top-0']" />
           <Button v-if="glance.failure" ref="control" data-testid="panel-refresh" class="pointer-events-auto scroll-mt-[calc(var(--head)*-1)] scroll-mb-(--head)" variant="outline" size="round" type="button" :aria-label="D.refresh(panel.title)" :aria-disabled="panel.refreshing ? 'true' : undefined" @click="emit('retry')"><Spinner v-if="panel.refreshing" /><RotateCwIcon v-else aria-hidden="true" /></Button>
         </div>
 
@@ -153,7 +156,7 @@ const FADE = 'absolute inset-x-0 from-popover from-[calc(100%-var(--half)*2)] to
         <!-- The room under the last block is the row's. On a phone the end of
              its fade lies over that block's own. -->
         <div ref="rowAtFoot" :data-still="isPassing.foot ? undefined : ''" :class="[ROW, 'bottom-0 h-[calc(var(--foot)-var(--half))] md:mt-(--half)']">
-          <div data-testid="panel-foot-fade" aria-hidden="true" :class="[FADE, '-top-(--half) bottom-0 bg-linear-to-t']" />
+          <div data-testid="panel-foot-fade" aria-hidden="true" :class="[FADE, '-top-(--half) bottom-0 bg-linear-to-t before:bottom-0']" />
         </div>
         <!-- What closes it, last in the order of the focus at every width: on
              the row at the foot on a phone, and from a tablet's width on the
