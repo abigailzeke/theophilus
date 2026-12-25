@@ -281,7 +281,7 @@ describe('what is held, with the pause on', () => {
     fake.world.messages = { session: 's1', messages: [{ id: null, sender: 'agent', text: WHOLE, time }, { id: mine.id, sender: 'user', text: mine.text, time }] }
     await fake.store.readMessages()
     await drawnNow()
-    const hers = [...root.querySelectorAll('[data-testid=user-message] [data-testid=message-text]')].map((each) => each.textContent?.replace('You: ', ''))
+    const hers = [...root.querySelectorAll('[data-testid=user-message] [data-testid=message-text]')].map((each) => each.textContent?.replace('You: ', '').trim())
     expect(hers).toEqual(['Plan my Friday.', 'And the train?'])
     expect(his()).toEqual({ tiles: [FIRST], dots: 1, timed: false, busy: 'true' })
     await pass(2030)

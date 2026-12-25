@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { createStub } from './stub.mjs'
 import { FREE, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
-import { faceLook, failureLook, formattingLook, noteLook, repliesLook } from './messages-look.mjs'
+import { codeLinesLook, faceLook, failureLook, formattingLook, noteLook, repliesLook } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -50,6 +50,7 @@ const REPLY = [
   '',
   '```',
   `curl -s "${LONG_URL}?with=a-very-long-line-of-code-that-must-scroll-inside-its-own-box"`,
+  'echo done',
   '```',
   '',
   '#### Before you leave',
@@ -262,6 +263,7 @@ async function run(variant) {
     // mark the agent did not write, neither the double marks of a quotation
     // nor the single ones of a quotation inside it.
     assert.deepEqual(await page.evaluate(formattingLook, ['Five days in Florence', 'Before you leave', 'Opening hours (example.com)']), [], `${variant.name}: a reply's formatting`)
+    assert.deepEqual(await page.evaluate(codeLinesLook), [], `${variant.name}: the lines of a reply's code`)
     const announced = await rolesIn(page, '[data-testid=agent-message]')
     assert.deepEqual(announced.filter(({ role, name }) => role === 'heading' || role === 'separator' || /[“”‘’]/.test(name)), [], `${variant.name}: a reply announces no heading, no separator and no quotation mark added`)
     for (const words of ['Five days in Florence', 'Before you leave', 'Opening hours']) assert.ok(announced.some(({ role, name }) => role === 'StaticText' && name === words), `${variant.name}: "${words}" is heard as text`)

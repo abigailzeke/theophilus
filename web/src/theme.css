@@ -12,7 +12,7 @@
 @import 'tailwindcss' source('.');
 @source not './lib/utils.ts';
 @import 'tw-animate-css';
-/* A reply's Markdown is set by the typography plugin (ReplyText). */
+/* A message's Markdown is set by the typography plugin (lib/tiles.ts). */
 @plugin '@tailwindcss/typography';
 
 /* Dark when the system is dark and the user has not chosen Light in
@@ -152,6 +152,10 @@
   --color-primary-text: var(--bottle-700);
   --color-user-tile: var(--bottle-700);
   --color-user-tile-foreground: #f2f7f4;
+  /* The bed of code on her green, as sunken is on his tile, and on the pale
+     green of an earlier session's, where sunken is too near it in light. */
+  --color-user-tile-sunken: var(--bottle-800);
+  --color-user-tile-quiet-sunken: var(--bottle-200);
   --color-agent-tile: var(--stone-0);
   --color-agent-tile-edge: var(--stone-150);
   --color-agent-tile-foreground: var(--stone-ink);
@@ -435,6 +439,7 @@
       --color-primary-subtle: #1c2f26;
       --color-primary-text: var(--bottle-300);
       --color-user-tile-foreground: var(--bottle-on-soft);
+      --color-user-tile-quiet-sunken: var(--night-950);
       --color-agent-tile: var(--night-800);
       --color-agent-tile-edge: transparent;
       --color-agent-tile-foreground: var(--night-ink);
@@ -469,7 +474,7 @@
   }
 }
 
-/* A reply's Markdown in A's colours, and a document's, through the
+/* A message's Markdown in A's colours, and a document's, through the
    typography plugin's own variables: its words, links, bold and code in the
    tile's own colour, whether his tile or an earlier session's pale one, and
    a document's headings with them; its list's marks and its quotation in
@@ -494,6 +499,39 @@
   --tw-prose-pre-bg: var(--color-sunken);
   --tw-prose-th-borders: var(--color-border);
   --tw-prose-td-borders: var(--color-border-subtle);
+}
+
+/* The same on the user's green tile, where A's greys, its edges and the
+   focus ring's blue do not read: whatever a mark, or a link that has the
+   focus, takes of them is the tile's own colour there, and code's bed the
+   green sunken. */
+@utility prose-user-tile {
+  --color-muted-foreground: currentcolor;
+  --color-border: currentcolor;
+  --color-ring: currentcolor;
+  --color-sunken: var(--color-user-tile-sunken);
+}
+
+/* And on her pale green, where the rest of A's reads as it does on his. */
+@utility prose-user-tile-quiet {
+  --color-sunken: var(--color-user-tile-quiet-sunken);
+}
+
+/* An item of a numbered list in which the browser would draw a number
+   otherwise than it was typed: its own, as its data-number gives it, drawn
+   as the browser draws one and beside the words. */
+@utility typed-number {
+  position: relative;
+  list-style: none;
+
+  &::before {
+    position: absolute;
+    right: 100%;
+    content: attr(data-number) ' ';
+    color: var(--tw-prose-counters);
+    font-variant-numeric: tabular-nums;
+    white-space: pre;
+  }
 }
 
 /* Words in a room (ui/room), in as many whole lines as it has room for, the

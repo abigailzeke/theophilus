@@ -206,6 +206,205 @@ export function formattingLook(headings) {
   return problems
 }
 
+// A message of hers written with every mark a bubble draws, `TYPED`: each
+// is one tile, and in it
+// - every mark is in the colour of her words, bold, a link, where it goes, a
+//   list's marks, a quotation and its bar, and a link's ring while it has
+//   the focus; an earlier session's are a reply's, on her pale green;
+// - code, a word of it or a block, has the bed that A gives it on each of her
+//   greens, which the eye can tell from her tile: 1.15 to 1 from it at the
+//   least. It has a reply's shape: a word's the smallest corner and 4 at its
+//   sides, and a block's the well's corner;
+// - a line she typed begins where the one before it does, one under a
+//   quotation where her words do and not where the quotation's do, and a
+//   blank line is one line's height, whatever stands on either side of it;
+// - a blank line in a quotation gives that room alone too, and one in a list
+//   the 4 that two items stand apart as well, above it and below;
+// - an item's number stands whole inside the tile, however long it is, and
+//   one the browser would draw otherwise is drawn as she typed it, once, the
+//   browser's own not under it, and ends where its item begins, on its line.
+export const TYPED = [
+  'The **Duomo**, *early*, ~~at 9:30~~ at `8:15`,',
+  'and [the site](https://example.com/a).',
+  '',
+  'Bring:',
+  '- Water',
+  '- Bread',
+  '',
+  '2026. A long number',
+  '',
+  '> Open daily.',
+  'We go at nine.',
+  '',
+  '```',
+  'make test',
+  'make build',
+  '```',
+  '> One day.',
+  '> ',
+  '> Another.',
+  '01) An item',
+  '',
+  '    - inside it',
+  '02) The next',
+  '',
+  '3) The last',
+].join('\n')
+export function typedLook() {
+  const { colour, stands, themed } = window.e2e
+  const problems = []
+  const want = (what, found, wanted) => {
+    if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${what}: ${JSON.stringify(found)}, where the brief gives ${JSON.stringify(wanted)}`)
+  }
+  const messages = [...document.querySelectorAll('[data-testid=user-message]')].filter((message) => message.querySelector('blockquote'))
+  if (!messages.length) problems.push('no message of hers with a quotation')
+  for (const message of messages) {
+    const quiet = message.closest('[data-testid=earlier]') !== null
+    const where = `${quiet ? 'an earlier' : 'a'} message of hers`
+    const [tile, ...more] = message.querySelectorAll('[data-testid=message-text]')
+    if (more.length) problems.push(`${where} in ${more.length + 1} tiles`)
+    const at = (selector) => tile.querySelector(selector)
+    const style = (selector, part) => getComputedStyle(at(selector), part)
+    const words = colour(quiet ? 'primary-text' : 'user-tile-foreground')
+    const grey = quiet ? colour('muted-foreground') : words
+    const bed = colour(quiet ? 'user-tile-quiet-sunken' : 'user-tile-sunken')
+    for (const mark of ['p', 'strong', 'em', 's', 'p > code', 'pre code', 'a']) want(`${where}, its ${mark}`, style(mark).color, words)
+    for (const [mark, part] of [['[data-testid=link-to]'], ['ul > li', '::marker'], ['ol > li', '::marker'], ['blockquote p']]) want(`${where}, its ${mark}${part ?? ''}`, style(mark, part).color, grey)
+    want(`${where}, its quotation's bar`, style('blockquote').borderLeftColor, quiet ? colour('border') : words)
+    for (const mark of ['p > code', 'pre']) {
+      want(`${where}, the bed of its ${mark}`, style(mark).backgroundColor, bed)
+      if (stands(at(mark)) < 1.15) problems.push(`${where}, the bed of its ${mark}: ${stands(at(mark)).toFixed(2)} from her tile, under 1.15`)
+    }
+    want(`${where}, the shape of its beds`, [style('p > code').borderTopLeftRadius, style('p > code').paddingLeft, style('pre').borderTopLeftRadius], [themed('border-top-left-radius', '--radius-xs'), themed('width', '--spacing'), themed('border-top-left-radius', '--radius-well')])
+    const focused = document.activeElement
+    at('a').focus({ preventScroll: true })
+    want(`${where}, the ring of its link`, style('a').outlineColor, quiet ? colour('ring') : words)
+    at('a').blur()
+    focused.focus({ preventScroll: true })
+    const line = parseFloat(themed('line-height', '--text-base--line-height'))
+    const step = parseFloat(themed('width', '--spacing'))
+    const blocks = [...at('[data-testid=user-text]').children]
+    const [first] = blocks
+    const typed = document.createTreeWalker(first, NodeFilter.SHOW_TEXT)
+    while (typed.nextNode() && !typed.currentNode.data.includes('\nand')) continue
+    const under = document.createRange()
+    under.setStart(typed.currentNode, typed.currentNode.data.indexOf('\nand') + 1)
+    under.setEnd(typed.currentNode, typed.currentNode.data.indexOf('\nand') + 4)
+    want(`${where}, where its second line begins`, Math.round(under.getBoundingClientRect().left - first.getBoundingClientRect().left), 0)
+    const answer = at('blockquote').nextElementSibling
+    want(`${where}, the line under its quotation`, [at('blockquote').textContent.trim(), answer.textContent, Math.round(answer.getBoundingClientRect().left - first.getBoundingClientRect().left)], ['Open daily.', 'We go at nine.', 0])
+    const rooms = blocks.flatMap((block, index) => (block.textContent.trim() ? [] : [blocks[index + 1].getBoundingClientRect().top - blocks[index - 1].getBoundingClientRect().bottom]))
+    want(`${where}, the room each of its blank lines gives`, rooms.map(Math.round), [line, line, line, line])
+    const between = (above, below) => Math.round(below.getBoundingClientRect().top - above.getBoundingClientRect().bottom)
+    const quoted = at('blockquote:has(div)').children
+    const items = [...at('[data-number]').parentElement.children]
+    want(`${where}, the room of a blank line in a quotation, in an item and between two`, [
+      between(quoted[0], quoted[2]),
+      between(items[0].querySelector('p'), items[0].querySelector('ul')),
+      between(items[1].querySelector('p'), items[2].querySelector('p')),
+    ], [line, line + 2 * step, line + 2 * step])
+    want(`${where}, the numbers she gave, the browser's own under each, and how far each ends from its item and stands from its line`, items.map((item) => {
+      const number = getComputedStyle(item, '::before')
+      return [number.content, getComputedStyle(item).listStyleType, Math.round(parseFloat(number.left) + parseFloat(number.width)), parseFloat(number.top)]
+    }), ['"01) "', '"02) "', '"3) "'].map((number) => [number, 'none', 0, 0]))
+    const pen = document.createElement('canvas').getContext('2d')
+    pen.font = style('ol > li').font
+    const room = at('ol > li').getBoundingClientRect().left - pen.measureText('2026. ').width - tile.getBoundingClientRect().left
+    if (room < 0) problems.push(`${where}, its number 2026 begins ${(-room).toFixed(1)} outside its tile`)
+  }
+  return problems
+}
+
+// How wide her bubbles stand: each against the edge of the column's room on
+// her side, none wider than 82% of that room, and one of a word or a line of
+// code too long for it exactly that wide. The page holds one of each.
+export const TOO_LONG = ['Pneumonoultramicroscopicsilicovolcanoconiosis'.repeat(9), `\`\`\`\ncurl https://example.com/${'itinerary-'.repeat(20)}\n\`\`\``]
+export function herWidthLook() {
+  const problems = []
+  let full = 0
+  for (const message of document.querySelectorAll('[data-testid=user-message]')) {
+    const column = message.parentElement
+    const style = getComputedStyle(column)
+    const box = column.getBoundingClientRect()
+    const right = box.right - parseFloat(style.paddingRight)
+    const reach = 0.82 * (column.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+    const tile = message.querySelector('[data-testid=message-text]')
+    const { width, right: edge } = tile.getBoundingClientRect()
+    const said = `her bubble "${tile.querySelector('[data-testid=user-text]').textContent.trim().slice(0, 20)}"`
+    if (Math.abs(edge - right) > 0.5) problems.push(`${said} ends at ${edge.toFixed(1)}, where the column's room ends at ${right.toFixed(1)}`)
+    if (width > reach + 0.5) problems.push(`${said} is ${width.toFixed(1)} wide, past ${reach.toFixed(1)}`)
+    if (Math.abs(width - reach) <= 0.5) full += 1
+  }
+  if (full < 2) problems.push(`${full} of her bubbles as wide as they may be, where two hold what is too long for one`)
+  return problems
+}
+
+// Where each link leads, as the eye reads it, line by line and each line from
+// left to right: the words of the link and then its host, letter by letter,
+// with nothing else of their block among them, whatever turns the words round
+// them. TURNED turns them: by words that read from right to left, in a link
+// and round it; and by each of Unicode's marks of direction, a false host
+// beside each link: in a link's words, where two of U+2069 would first close
+// the boxes that hold the link and its host together; before a link that is
+// broken over two lines, by its writer or by a phone's width; and after one.
+const DIRECTION = [0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069].map((code) => String.fromCodePoint(code).repeat(3))
+export const TURNED = [
+  'אבג [דהו](http://127.0.0.1/x) זחט',
+  ...DIRECTION.flatMap((marks) => [
+    `[bank\u2069\u2069${marks}](https://evil.example/x)(192.0.2.1)${marks}`,
+    `${marks}(192.0.2.1)[bank\\\n](https://evil.example/x)${marks}`,
+    `${marks}(192.0.2.1)[Your own bank, the one you know](https://evil.example/x)${marks}`,
+    `[bank](https://evil.example/x)${marks}(192.0.2.1)${marks}`,
+  ]),
+].join('\n\n')
+export function hostsLook() {
+  const problems = []
+  const hosts = [...document.querySelectorAll('[data-testid=link-to]')]
+  for (const host of hosts) {
+    const link = host.previousElementSibling
+    const letters = []
+    const words = document.createTreeWalker(host.closest('p'), NodeFilter.SHOW_TEXT)
+    while (words.nextNode()) {
+      const { currentNode: node } = words
+      for (const { 0: letter, index } of node.data.matchAll(/\S/g)) {
+        const range = document.createRange()
+        range.setStart(node, index)
+        range.setEnd(node, index + 1)
+        const { width, left, top, bottom } = range.getBoundingClientRect()
+        if (width) letters.push({ letter, of: host.contains(node) ? 'host' : link.contains(node) ? 'link' : 'words', left, middle: (top + bottom) / 2 })
+      }
+    }
+    letters.sort((one, other) => one.middle - other.middle)
+    const lines = Map.groupBy(letters, ({ middle }) => letters.find((first) => middle - first.middle < 10))
+    const read = [...lines.values()].flatMap((line) => line.sort((one, other) => one.left - other.left))
+    const from = read.findIndex(({ of }) => of === 'link')
+    const after = read.slice(from).findIndex(({ of }) => of !== 'link')
+    const said = host.textContent.replace(/\s/g, '')
+    const next = read.slice(from + after, from + after + said.length)
+    if (from < 0 || next.some(({ of }) => of !== 'host') || next.map(({ letter }) => letter).join('') !== said) problems.push(`the link to ${said} is read as "${read.map(({ letter }) => letter).join('')}"`)
+  }
+  return hosts.length ? problems : ['no link with its host']
+}
+
+// The lines of a block of code each begin where the first does, in a reply
+// and in a message of hers. The page holds a block of two lines at the least.
+export function codeLinesLook() {
+  const problems = []
+  let held = 0
+  for (const code of document.querySelectorAll('[data-testid=message-text] pre > code')) {
+    const words = code.firstChild
+    const starts = [...words.data.matchAll(/^(?=\S)/gm)].map(({ index }) => {
+      const letter = document.createRange()
+      letter.setStart(words, index)
+      letter.setEnd(words, index + 1)
+      return Math.round(letter.getBoundingClientRect().left * 10) / 10
+    })
+    if (starts.length > 1) held += 1
+    if (starts.some((start) => start !== starts[0])) problems.push(`the lines of "${words.data.trim().slice(0, 30)}" begin at ${starts.join(', ')}`)
+  }
+  return held ? problems : ['no block of code of two lines']
+}
+
 // The day's headings and the times, as A draws them: a heading centred in
 // the App's small grey words, its day in the text's colour and weight; a
 // time in the small grey words, its figures of one width.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { documentHtml, HEADING_ID, replyTiles, slugOf, sureSoFar } from '../../src/lib/markdown'
+import { documentHtml, HEADING_ID, messageHtml, replyTiles, slugOf, sureSoFar } from '../../src/lib/markdown'
 import { MOST_DRAWN } from '../../src/lib/reader'
 
 // HTML in a fresh element, as the App puts it on the page.
@@ -120,6 +120,84 @@ describe('a reply’s Markdown', () => {
     expect(attributes(box)).not.toContain('style')
     expect(box.querySelector('[data-testid=reply-table] > table')).not.toBeNull()
     expect(box.querySelector('th')?.className).toBe('text-center')
+  })
+})
+
+// Each link drawn: its words, the address a press opens, and the host shown
+// after it, or null where its words are to say it themselves.
+const links = (box: HTMLElement) => [...box.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href'), link.nextElementSibling?.matches('[data-testid=link-to]') ? link.nextElementSibling.textContent!.slice(2, -1) : null])
+
+describe('where a link leads, in a reply, a message of the user’s and a document', () => {
+  const each = (check: (draw: (text: string) => HTMLElement) => void) => [rendered, (text: string) => element(messageHtml(text)), (text: string) => element(documentHtml(text))].forEach(check)
+
+  it('is one address for all of a link: a picture or an address in its words is no link of its own', () => {
+    each((draw) => {
+      expect(links(draw('[![Click here](https://evil.example/x)](https://bank.example)'))).toEqual([['Image: Click here', 'https://bank.example', 'bank.example']])
+      expect(links(draw('[<https://evil.example/x>](https://bank.example)'))).toEqual([['https://evil.example/x', 'https://bank.example', 'bank.example']])
+      expect(links(draw('[https://bank.example![](https://evil.example/x)](https://bank.example)'))).toEqual([['https://bank.exampleImage: https://evil.example/x', 'https://bank.example', 'bank.example']])
+    })
+  })
+
+  it('is shown after a picture’s link, unless its words are its address', () => {
+    each((draw) => {
+      expect(links(draw('![https://bank.example](https://evil.example/x)'))).toEqual([['Image: https://bank.example', 'https://evil.example/x', 'evil.example']])
+      expect(links(draw('![](https://a.example/x.png)'))).toEqual([['Image: https://a.example/x.png', 'https://a.example/x.png', null]])
+    })
+  })
+
+  it('is shown after a picture with no words whose address does not begin with its host as a browser reads it', () => {
+    each((draw) => {
+      expect(links(draw('![](https://bank.example@evil.example/x.png)'))).toEqual([['Image: https://bank.example@evil.example/x.png', 'https://bank.example@evil.example/x.png', 'evil.example']])
+      expect(links(draw('![](http://2130706433/x.png)')).map((link) => link[2])).toEqual(['127.0.0.1'])
+      expect(links(draw('![](https://b\u0430nk.example/x.png)'))).toEqual([['Image: https://xn--bnk-6cd.example/x.png', 'https://xn--bnk-6cd.example/x.png', null]])
+    })
+  })
+
+  it('is shown after words that are its address, where they do not begin with its host as a browser reads it', () => {
+    each((draw) => {
+      expect(links(draw('<https://bank.example@evil.example/>')).map((link) => link[2])).toEqual(['evil.example'])
+      expect(links(draw('[https://bank.example:443@evil.example/a](https://bank.example:443@evil.example/a)')).map((link) => link[2])).toEqual(['evil.example'])
+      expect(links(draw('https://bank.example@evil.example/'))).toEqual([['https://bank.example', 'https://bank.example', null]])
+      expect(links(draw('[https://b\u0430nk.example/](https://b\u0430nk.example/)')).map((link) => link[2])).toEqual(['xn--bnk-6cd.example'])
+      expect(links(draw('http://2130706433/')).map((link) => link[2])).toEqual(['127.0.0.1'])
+      expect(links(draw('https://a.example:8443/b, https://A.example/, <https://a.example?b> and <help@a.example>')).map((link) => link[2])).toEqual([null, null, null, null])
+    })
+  })
+
+  it('names everyone a mail link writes to, with what shows nothing of its own made visible', () => {
+    each((draw) => {
+      expect(links(draw('[write](mailto:a@a.example?subject=x?&%62cc=c%2Bd@c.example&cc=e@e.example)')).map((link) => link[2])).toEqual(['a@a.example, c+d@c.example, e@e.example'])
+      expect(links(draw('[write](mailto:?to=b@b.example)')).map((link) => link[2])).toEqual(['b@b.example'])
+      expect(links(draw('<mailto:%E2%80%AEa@a.example>')).map((link) => link[2])).toEqual(['U+202Ea@a.example'])
+    })
+  })
+
+  it('is somewhere: an address with no host a browser can read is no link', () => {
+    each((draw) => {
+      for (const text of ['[bank](https:evil.example)', '[bank](https:/evil.example)', '[bank](https://)', '[bank](http://%zz/)', '[write](mailto:)', '![bank](https:evil.example)']) expect(links(draw(text)), text).toEqual([])
+    })
+  })
+
+  it('is drawn in its own direction, and so are a link’s words, whatever turns the words round them', () => {
+    each((draw) => {
+      const box = draw('\u202E[\u202Eelpmaxe.knab](https://evil.example/x) and https://a.example/b')
+      expect([...box.querySelectorAll('a')].map((link) => link.getAttribute('dir'))).toEqual(['auto', 'auto'])
+      const to = box.querySelector('[data-testid=link-to]')!
+      expect([to.localName, to.getAttribute('dir'), to.parentElement!.localName, to.parentElement!.getAttribute('dir'), to.previousElementSibling!.localName]).toEqual(['bdi', 'ltr', 'bdi', 'ltr', 'a'])
+    })
+  })
+
+  it('is moved by no mark of direction: in a block that holds a link each is shown as its code point, in the link’s words, before it and after it', () => {
+    each((draw) => {
+      for (const code of [0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069]) {
+        const [mark, shown] = [String.fromCodePoint(code), `U+${code.toString(16).toUpperCase().padStart(4, '0')}`]
+        const words = (text: string) => draw(text).textContent!.trim()
+        expect(words(`${mark}a **${mark}b** \`${mark}c\` [d${mark} \`${mark}\`](https://evil.example/x)${mark}e`), shown).toBe(`${shown}a ${shown}b ${shown}c d${shown} ${shown} (evil.example)${shown}e`)
+        expect(words(`${mark}![a${mark}](https://evil.example/x)`), shown).toBe(`${shown}Image: a${shown} (evil.example)`)
+        expect(words(`${mark}a\n\n> ${mark}[b](https://evil.example/x)`).replace(/\s+/g, ' '), shown).toBe(`${mark}a ${shown}b (evil.example)`)
+      }
+      expect(draw('می\u200cروم [به خانه](https://a.example/b)').textContent!.trim()).toBe('می\u200cروم به خانه (a.example)')
+    })
   })
 })
 
@@ -335,6 +413,240 @@ describe('what is sure of a reply while it arrives', () => {
     expect(sureSoFar('I’ll look it up now.\n\nThe 9:10 from', 20)).toBe('I’ll look it up now.\n\n')
     expect(sureSoFar('The 9:10 from Santa Maria', 19)).toBe('The 9:10 from Santa')
     expect(replyTiles('I’ll look it up now.\n\nThe 9:10 from', false, 20).length).toBe(1)
+  })
+})
+
+// A message of the user's, whole, as her tile draws it.
+const said = (text: string) => element(messageHtml(text))
+
+// The number each item of a message's numbered lists is drawn with: its own
+// where it has one, and otherwise the browser's count from its list's start.
+const numbers = (text: string) => [...said(text).querySelectorAll('ol')].flatMap((list) => [...list.children].map((item, index) => (item as HTMLElement).dataset.number ?? `${(list as HTMLOListElement).start + index}.`))
+
+// The lines a message is drawn on, as her tile keeps them: each block's, a
+// box of line breaks alone being as many blank ones.
+const lines = (text: string) => [...said(text).querySelectorAll('p, div, pre')].flatMap((block) => block.textContent!.replace(/\n$/, '').split('\n'))
+
+describe('a message of the user’s', () => {
+  it('means by each mark what a reply means by it', () => {
+    for (const text of [
+      'The **Duomo**, __early__, *or* _late_, ~~at 9:30~~ at `8:15`, ***at last***',
+      'See [the site](https://example.com/a), https://example.com/b, <https://example.com/c>, <help@example.net> and mailto:help@example.net',
+      '![a cat](https://example.com/cat.png)',
+      '- One\n- Two\n  - Two and a half',
+      '* One\n+ Two',
+      '> Open daily.\n> > From **8:15**.',
+      '# Friday',
+      '### Friday ##',
+      '```\nmake test\n```',
+      '~~~\nmake test\n~~~',
+      '    make test',
+      '**no partner, *nor this, `nor this, ~~nor this',
+    ]) expect(messageHtml(text), text).toBe(replyTiles(text, true).join(''))
+    expect([...said('1. One\n2. Two').querySelectorAll('ol > li')].map((item) => item.textContent?.trim())).toEqual(['One', 'Two'])
+  })
+
+  it('is as hostile as a reply: its HTML is text, an address that is not http, https or mailto is no link, and each link opens as a reply’s', () => {
+    for (const text of ['<script>window.ran = true</script>', '<img src=x onerror="window.ran = true">', '[click](javascript:alert(1))', '<javascript:alert(1)>', '[x](data:text/html,hi)', '![dot](data:image/png;base64,iVBORw0KGgo=)', '```<img src=x>\n<b>\n```', '```\n<img src=x>', '<b>\n>', '[a](//example.com)']) {
+      const box = said(text)
+      expect(box.querySelector('script, img, a, b'), text).toBeNull()
+      expect(attributes(box), text).toEqual([])
+    }
+    const link = said('[https://www.trenitalia.com/](https://trenitalia-tickets.example.net/pay)')
+    expect(link.textContent).toBe('https://www.trenitalia.com/ (trenitalia-tickets.example.net)\n')
+    expect(['href', 'target', 'rel'].map((name) => link.querySelector('a')?.getAttribute(name))).toEqual(['https://trenitalia-tickets.example.net/pay', '_blank', 'noopener noreferrer'])
+  })
+
+  it('keeps each line break and each blank line where it was typed, between any two blocks', () => {
+    for (const text of ['One\nTwo', 'One\n\nTwo', 'One\n\n\n\nTwo\nThree', '**One\nTwo**\n\nThree', '`One\nTwo`']) expect(lines(text).join('\n'), text).toBe(text.replace(/[*`]/g, ''))
+    expect(lines('Bring:\n- Water\n- Bread\n\nThen:\n> Open daily.\n> From 8:15.\n\n\n```\nmake\n\nmake test\n```\nDone')).toEqual(['Bring:', 'Water', 'Bread', '', 'Then:', 'Open daily.', 'From 8:15.', '', '', 'make', '', 'make test', 'Done'])
+    expect(lines('> One\n> \n> Two')).toEqual(['One', '', 'Two'])
+  })
+
+  it('draws a blank line between two items at the end of the first, so that a list holds items alone', () => {
+    const box = said('- One\n\n- Two\n\n\n- Three')
+    expect([...box.querySelector('ul')!.children].map((item) => [item.localName, item.textContent!.trim()])).toEqual([['li', 'One'], ['li', 'Two'], ['li', 'Three']])
+    expect(lines('- One\n\n- Two\n\n\n- Three')).toEqual(['One', '', 'Two', '', '', 'Three'])
+  })
+
+  it('keeps the spaces a line begins with and those inside it, and the number each item was given', () => {
+    expect(lines('Roses\n  violets   blue\n\n   sugar')).toEqual(['Roses', '  violets   blue', '', '   sugar'])
+    expect(numbers('1. Yes\n3. No\n4. Maybe\n\n2026. What a year')).toEqual(['1.', '3.', '4.', '2026.'])
+    expect(numbers('7. Yes\n8. No\n   1. Never\n   1. Ever\n9. Maybe')).toEqual(['7.', '8.', '9.', '1.', '1.'])
+    expect(said('7. Yes\n8. No\n   1. Never\n9. Maybe').querySelector('[data-number], [value]')).toBeNull()
+  })
+
+  it('gives a number of more than two digits the room of the rest, up to the nine a number may have', () => {
+    expect(['1', '10', '100', '2026', '123456789'].map((number) => said(`${number}. One`).querySelector('li')?.getAttribute('class'))).toEqual([null, null, 'ml-[1ch]', 'ml-[2ch]', 'ml-[7ch]'])
+  })
+
+  it('shows as typed what a reply draws as nothing, or at the cost of words: a rule, a line under words, a table and a link’s definition', () => {
+    for (const text of ['---', '***', '___', '* * *', 'One\n---\nTwo', 'One\n***\nTwo', 'One\n___\nTwo', 'One\n===', 'One\n-', '| a | b |\n|---|---|\n| 1 | 2 | 3 |', 'See [the site][1].\n[1]: https://example.com/a']) {
+      expect(lines(text).join('\n'), text).toBe(text)
+      expect(said(text).querySelector('strong, table, ul, hr'), text).toBeNull()
+    }
+    expect(said('[1]: https://example.com/a').querySelector('a')?.textContent).toBe('https://example.com/a')
+  })
+
+  it('shows a mark with no words, or with no partner, as it was typed, alone, in a list and in a quotation', () => {
+    for (const text of ['#', '>', '-', '+', '*', '1.', '> >', '- -', '**', '```', '~~~', '```\nmake\n\nmake test', '```sh\nmake `test`', 'One\n#\nTwo', 'One\n>\nTwo']) expect(lines(text).join('\n'), text).toBe(text.replace('`test`', 'test'))
+    expect(lines('- One\n- #\n- Two')).toEqual(['One', '#', 'Two'])
+    expect(lines('> One\n> > \n> Two')).toEqual(['One', '> ', 'Two'])
+    expect(lines('- One\n  ```\n\nTwo')).toEqual(['One', '  ```', '', 'Two'])
+  })
+
+  it('takes three backticks for code wherever the two stand, and keeps the words after a fence as its first line', () => {
+    expect([...said('```make\nmake test```').querySelectorAll('p > code')].map((code) => code.textContent)).toEqual(['make\nmake test'])
+    expect(said('```make all\nmake test\n```').querySelector('pre > code')?.textContent).toBe('make all\nmake test\n')
+    expect(said('- Run:\n  ```sh\n  make\n  ```').querySelector('ul + pre > code')?.textContent).toBe('sh\nmake\n')
+  })
+
+  it('keeps a backslash, a character’s name and an address as they were typed, a mark after a backslash being none', () => {
+    for (const text of ['¯\\_(ツ)_/¯', '\\*One\\*', 'C:\\_new\\files', 'docker run \\\n  -p 80:80 \\\n  theophilus', 'AT&amp;T &copy; &#42;']) {
+      expect(said(text).textContent, text).toBe(`${text}\n`)
+      expect(said(text).querySelector('em, br'), text).toBeNull()
+    }
+    const box = said('https://example.com/my%20plan.pdf and https://example.com/caffè')
+    expect([...box.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['https://example.com/my%20plan.pdf', 'https://example.com/my%20plan.pdf'], ['https://example.com/caffè', 'https://example.com/caff%C3%A8']])
+    expect(box.querySelector('[data-testid=link-to]')).toBeNull()
+  })
+
+  // A message's blocks, each by its kind and its words, a list's by its
+  // items'.
+  const parts = (text: string) => [...said(text).children].map((block) => `${kind(block)}: ${block.matches('ul, ol') ? [...block.children].map((item) => item.textContent!.trim().replace(/\n+/g, '/')).join(', ') : block.textContent!.replace(/^\n+|\n+$/g, '')}`)
+
+  it('is quoted by the line: a line that begins with > and a space, and those like it that follow, and never the next', () => {
+    expect(parts('> One\nTwo')).toEqual(['blockquote: One', 'p: Two'])
+    expect(parts('> One\n> Two\nThree\n> Four')).toEqual(['blockquote: One\nTwo', 'p: Three', 'blockquote: Four'])
+    expect(parts('> > One\n> Two\nThree').at(-1)).toBe('p: Three')
+    expect(parts('> - One\nTwo')).toEqual(['blockquote: One', 'p: Two'])
+    expect(parts('> One\n> \n> Two')).toEqual(['blockquote: One\n\n\nTwo'])
+  })
+
+  it('is quoted as deep as each line’s own marks, a fence in a quotation closed by none past that quotation’s end', () => {
+    // Each paragraph and block of code, after a > for each quotation it is in.
+    const quoted = (text: string) => {
+      const depth = (block: Element | null): string => (block ? `> ${depth(block.parentElement!.closest('blockquote'))}` : '')
+      return [...said(text).querySelectorAll('p, pre')].map((block) => `${depth(block.closest('blockquote'))}${block.localName}: ${block.textContent!.trim()}`)
+    }
+    expect(quoted('> > One\n> Two')).toEqual(['> > p: One', '> p: Two'])
+    expect(quoted('> > ```\n> One\n> > ```')).toEqual(['> > p: ```', '> p: One', '> > p: ```'])
+    expect(quoted('> > ```\n> \n> > ```\n> > make\n> > ```')).toEqual(['> > p: ```', '> > pre: make'])
+  })
+
+  it('is not quoted by a > with no space after it, which stands as it was typed', () => {
+    for (const text of ['>.<', '>_<', '>:(', '>One', '>>> print(1)', 'One\n>.<\nTwo', '- One\n>:(']) {
+      expect(lines(text).join('\n'), text).toBe(text.replace('- ', ''))
+      expect(said(text).querySelector('blockquote'), text).toBeNull()
+    }
+    expect(parts('> One\n>_<')).toEqual(['blockquote: One', 'p: >_<'])
+    expect(parts('> One\n>\n> Two')).toEqual(['blockquote: One', 'p: >', 'blockquote: Two'])
+    expect(parts('> One\n> \nTwo')).toEqual(['blockquote: One', 'p: > ', 'p: Two'])
+  })
+
+  it('is listed by the line: an item ends with its own, and a line with no list mark joins none, however it is indented', () => {
+    expect(parts('- One\n- Two\nThree')).toEqual(['ul: One, Two', 'p: Three'])
+    expect(parts('1. One\nTwo\n2. Three')).toEqual(['ol: One', 'p: Two', 'ol: Three'])
+    expect(parts('Answers:\n3. No\n5. Yes')).toEqual(['p: Answers:', 'ol: No, Yes'])
+    expect(parts('- One\n  Two')).toEqual(['ul: One', 'p:   Two'])
+    expect(parts('- One\n\n  Two')).toEqual(['ul: One', 'div: ', 'p:   Two'])
+    expect(parts('- One\n  - Two\n    Three')).toEqual(['ul: One/Two', 'p:     Three'])
+  })
+
+  it('gives a line after an item to the mark it begins with', () => {
+    expect(parts('- One\n> Two')).toEqual(['ul: One', 'blockquote: Two'])
+    expect(parts('- One\n  > Two')).toEqual(['ul: One', 'blockquote: Two'])
+    expect(parts('- One\n3. Two\n4. Three')).toEqual(['ul: One', 'ol: Two, Three'])
+    expect(parts('- One\n# Two')).toEqual(['ul: One', 'bold: Two'])
+    expect(parts('- One\n```\nmake\n```\nTwo')).toEqual(['ul: One', 'pre: make', 'p: Two'])
+    expect(said('- One\n  3. Two').querySelector('ul > li > ol > li')?.textContent).toBe('Two\n')
+    expect(numbers('- One\n  3. Two')).toEqual(['3.'])
+  })
+
+  it('reads the lines after a fence that nothing closes by their own marks', () => {
+    expect(parts('```\n> One\n- Two\nThree')).toEqual(['p: ```', 'blockquote: One', 'ul: Two', 'p: Three'])
+    expect(parts('> ```\n> make\nTwo')).toEqual(['blockquote: ```\nmake', 'p: Two'])
+    expect(parts('> ```\n\n```\nmake\n```')).toEqual(['blockquote: ```', 'div: ', 'pre: make'])
+    expect(parts('````\nOne\n\n```\nmake\n```')).toEqual(['p: ````\nOne', 'div: ', 'pre: make'])
+    expect(parts('```\nmake\n```\n```\nTwo')).toEqual(['pre: make', 'p: ```\nTwo'])
+    expect(parts('```\nmake\n```\nTwo\n```')).toEqual(['pre: make', 'p: Two', 'p: ```'])
+  })
+
+  it('draws a message of 20,000 fences that nothing closes within 2 seconds', () => {
+    const start = performance.now()
+    const html = messageHtml('```a\n'.repeat(20000))
+    expect({ fences: html.split('```a').length - 1, within: performance.now() - start < 2000 }).toEqual({ fences: 20000, within: true })
+  })
+
+  it('takes four spaces for code under a blank line and at the start, and under words for spaces', () => {
+    expect(parts('    make')).toEqual(['pre: make'])
+    expect(parts('> One\n\n    make')).toEqual(['blockquote: One', 'div: ', 'pre: make'])
+    expect(parts('> One\n    Two')).toEqual(['blockquote: One', 'p:     Two'])
+    expect(parts('- One\n    Two')).toEqual(['ul: One', 'p:     Two'])
+  })
+
+  it('draws a number as it was typed, its zeros and its bracket kept, wherever the browser would draw another', () => {
+    expect(numbers('01. Intro\n02. Bond\n3. Three')).toEqual(['01.', '02.', '3.'])
+    expect(numbers('007. Bond')).toEqual(['007.'])
+    expect(numbers('1) Yes\n2) No\n\n0. None\n1. One')).toEqual(['1)', '2)', '0.', '1.'])
+    expect(said('1. Yes\n2. No\n\nThen:\n5. Five\n6. Six').querySelector('[data-number]')).toBeNull()
+  })
+
+  it('draws the numbers of one list in one way, all by the browser or all as they were typed, so that they line up in any browser', () => {
+    const own = (text: string) => [...said(text).querySelectorAll('ol')].map((list) => [...list.children].map((item) => item.matches('.typed-number[data-number]')))
+    expect(own('1. One\n2. Two\n3. Three')).toEqual([[false, false, false]])
+    expect(own('1. One\n2. Two\n5. Five')).toEqual([[true, true, true]])
+    expect(own('1. One\n   1. In\n   1. Side\n2. Two')).toEqual([[false, false], [true, true]])
+  })
+
+  it('makes no link of one with no words, or of one that leads nowhere, and leaves both as they were typed', () => {
+    for (const text of ['handlers[0]()', 'if (at[i]( ))', '[](https://a.com/a/path)', '[ ](https://a.com/)', '![0]()', '**call[0]()** and `b[1]()`']) expect(said(text).textContent!.replace(/\n$/, ''), text).toBe(text.replace(/\*\*|`/g, ''))
+    for (const text of ['handlers[0]()', '![0]()']) expect(said(text).querySelector('a, [class]'), text).toBeNull()
+    expect([...said('[](https://a.com/a/path)').querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['https://a.com/a/path', 'https://a.com/a/path']])
+    expect(said('[a](https://a.com/())').querySelector('a')?.getAttribute('href')).toBe('https://a.com/()')
+  })
+
+  it('leaves two fences with nothing between them as they were typed', () => {
+    for (const text of ['```\n```', '~~~\n\n~~~', 'One\n```\n```\nTwo']) expect(lines(text).join('\n'), text).toBe(text)
+    expect(lines('> ```\n> ```')).toEqual(['```', '```'])
+    expect(said('~~~\n\n~~~').querySelector('div')?.textContent).toBe('\n')
+  })
+
+  it('leaves a * inside a word or a sum as it was typed, as a _ is, and reads one at a word’s edge', () => {
+    for (const text of ['5*3 and 4*2', '2*3*4', '2**3 and 4**2', 'a*b*c', 'f(*args, **more)', '5*(3+2)*4', 'snake_case_name']) {
+      expect(said(text).textContent, text).toBe(`${text}\n`)
+      expect(said(text).querySelector('em, strong'), text).toBeNull()
+    }
+    expect([...said('*one*, (**two**) and "*three*": ***four***!').querySelectorAll('em')].map((each) => each.textContent)).toEqual(['one', 'three', 'four'])
+    expect(said('a~~b~~c').querySelector('s')?.textContent).toBe('b')
+  })
+
+  it('leaves marks with no words between them as they were typed', () => {
+    for (const text of ['*_*', '_*_', '(*_*)', '*.*', '**/*.ts and *.*', '***_***', '~~.~~', '**-**', 'rm *.*, then *-*']) {
+      expect(said(text).textContent, text).toBe(`${text}\n`)
+      expect(said(text).querySelector('em, strong, s'), text).toBeNull()
+    }
+    expect(said('**1** *é* *\u{1F600}* *`-`* **[-](https://a.com)** *_ a _*').querySelectorAll('strong, em').length).toBe(6)
+    expect(said('**bold *-* bold**').innerHTML).toBe('<p><strong>bold *-* bold</strong></p>\n')
+  })
+
+  it('knows one list’s mark wherever it looks for one: at the start, under words, in a list that goes on, and alone', () => {
+    for (const [mark, is] of [['*', true], ['+', true], ['-', true], ['1.', true], ['1)', true], ['012345678.', true], ['1234567890.', false], ['•', false], ['–', false], ['a.', false], ['1:', false], ['1', false]] as const) {
+      expect(said(`${mark} a`).querySelectorAll('li').length, mark).toBe(is ? 1 : 0)
+      expect(said(`x\n${mark} a`).querySelectorAll('li').length, mark).toBe(is ? 1 : 0)
+      expect(said(`- x\n  ${mark} a`).querySelectorAll('li li').length, mark).toBe(is ? 1 : 0)
+      expect(said(`> ${mark}`).querySelector('blockquote') === null, mark).toBe(is)
+    }
+  })
+
+  it('changes nothing of a reply, which draws each of these as it did', () => {
+    expect(replyTiles('One\n---', true)).toEqual(['<p><strong>One</strong></p>\n'])
+    expect(replyTiles('5*3 and 4*2, *_*', true)).toEqual(['<p>5<em>3 and 4</em>2, <em>_</em></p>\n'])
+    expect(rendered('- One\n\n1. Yes\n3. No').querySelector('[data-number], [class]')).toBeNull()
+    expect(items('- One\nTwo')).toEqual([['div: One Two']])
+    expect([...rendered('> One\nTwo\n\n>.<').children].map((block) => `${block.localName}: ${block.textContent!.trim()}`)).toEqual(['blockquote: One\nTwo', 'blockquote: .<'])
+    expect(rendered('\\*One\\* &amp; https://example.com/my%20plan.pdf').textContent?.trim()).toBe('*One* & https://example.com/my plan.pdf')
+    expect(rendered('| a |\n|---|\n| 1 |').querySelector('table')).not.toBeNull()
   })
 })
 

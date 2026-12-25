@@ -170,7 +170,7 @@ describe('an earlier message’s files', () => {
     const seen = {
       pictures: earlier.querySelectorAll('[data-testid=file-picture]').length,
       cards: earlier.querySelectorAll('[data-testid=file-card]').length,
-      words: earlier.querySelectorAll('[data-testid=reply-tile], p[data-testid=message-text]').length,
+      words: earlier.querySelectorAll('[data-testid=reply-tile], [data-testid=user-text]').length,
     }
     unmount()
     expect(seen).toEqual({ pictures: 1, cards: 1, words: 0 })
