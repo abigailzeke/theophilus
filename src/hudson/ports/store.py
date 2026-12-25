@@ -68,6 +68,16 @@ class Record:
     changed: datetime
 
 
+@dataclass(frozen=True)
+class Answer:
+    """What is kept of a write that was carried out under a caller's own ID,
+    so that the same call is known when it is sent again: what the write came
+    to, as whole numbers by their names, such as a revision, and when."""
+
+    came_to: Mapping[str, int]
+    at: datetime
+
+
 class Reading(Protocol):
     """A part of the store as it is at one moment."""
 
@@ -81,12 +91,17 @@ class Writing(Reading, Protocol):
         """Keep a record under a number, in place of the one there: its
         revision is one more than that one's, or 1."""
 
-    def answered(self, call: str) -> Mapping[str, Any] | None:
-        """What answer was last given for a call, while it is kept."""
+    def answered(self, call: str) -> Answer | None:
+        """What is kept of the write that a call last carried out."""
 
-    def answer(self, call: str, given: Mapping[str, Any]) -> None:
-        """Keep what a call was answered, for a day at the least. How long
-        it counts is the tool's to say."""
+    def answer(self, call: str, came_to: Mapping[str, int],
+               at: datetime) -> None:
+        """Keep what the write that a call carries out came to. It has no
+        word in it, of what the record holds or of what it held until now,
+        and TypeError is raised for one: what a user has taken away is not
+        kept here. How long it counts is the tool's to say. It is kept for a
+        day, and cleared at the first write of any tool after that, or as
+        the store is next opened."""
 
 
 class Part(Protocol):

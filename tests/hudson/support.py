@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 
 import httpx2
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
@@ -192,6 +193,25 @@ class Service:
     @property
     def agent(self):
         return Agent(self.port, self.key)
+
+
+# SQLCipher 4's file: pages of one size, each with its own initialisation
+# vector and a hash at its end, and the first with the file's salt before it.
+_PAGE, _SALT, _VECTOR, _HASH = 4096, 16, 16, 64
+
+
+def as_it_lies(path, key):
+    """Every byte that the store's file holds, decrypted: those of the pages
+    that nothing uses too, and what lies between the rows of the others."""
+    held, plain = path.read_bytes(), []
+    for start in range(0, len(held), _PAGE):
+        words = held[start + (0 if start else _SALT):
+                     start + _PAGE - _VECTOR - _HASH]
+        vector = held[start + _PAGE - _VECTOR - _HASH:start + _PAGE - _HASH]
+        cipher = Cipher(algorithms.AES(bytes.fromhex(key)),
+                        modes.CBC(vector)).decryptor()
+        plain.append(cipher.update(words) + cipher.finalize())
+    return b"".join(plain)
 
 
 REVISION = "2026-07-28"

@@ -40,8 +40,8 @@ def store(path):
 
 @pytest.fixture
 def clock():
-    """A clock that stands until a test moves it."""
-    return Clock(datetime(2026, 3, 1, 12, tzinfo=UTC))
+    """A clock that stands at now until a test moves it on."""
+    return Clock(datetime.now(UTC))
 
 
 @pytest.fixture

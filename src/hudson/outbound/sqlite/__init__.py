@@ -24,8 +24,8 @@ import os
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing, contextmanager
-from datetime import datetime
+from contextlib import closing, contextmanager, suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +40,7 @@ from hudson.ports.store import (
     FAILED,
     KEY_OR_FILE,
     OPENING,
+    Answer,
     Record,
     StoreUnavailable,
 )
@@ -127,6 +128,10 @@ class SqliteStore:
         connection = connect(self._path, key, waiting=False)
         try:
             schema.look(connection)
+            # A file that cannot be written now can still be read, and is
+            # cleared at the next write or opening that finds it so.
+            with suppress(StoreUnavailable), translated(self._path):
+                _clear(connection)
             wait(connection)
         except BaseException:
             connection.close()
@@ -154,6 +159,7 @@ class _Part:
     @contextmanager
     def writing(self) -> Iterator["_Records"]:
         with self._store.transaction("BEGIN IMMEDIATE") as connection:
+            _clear(connection)
             yield _Records(connection, self._tool)
 
 
@@ -179,19 +185,24 @@ class _Records:
             f"RETURNING number, revision, held, made, changed",
             self._tool, number, _written(held))
 
-    def answered(self, call: str) -> Mapping[str, Any] | None:
+    def answered(self, call: str) -> Answer | None:
         found = self._connection.execute(
-            "SELECT given FROM answers WHERE tool = ? AND call = ?",
+            "SELECT came_to, at FROM answers WHERE tool = ? AND call = ?",
             (self._tool, call)).fetchall()
+        if not found:
+            return None
+        [(came_to, at)] = found
         with _as_written():
-            return json.loads(found[0][0]) if found else None
+            return Answer(json.loads(came_to), datetime.fromisoformat(at))
 
-    def answer(self, call: str, given: Mapping[str, Any]) -> None:
+    def answer(self, call: str, came_to: Mapping[str, int],
+               at: datetime) -> None:
+        if any(type(number) is not int for number in came_to.values()):
+            raise TypeError("what a write came to is kept in whole numbers")
         self._connection.execute(
-            f"DELETE FROM answers WHERE at < {_A_DAY_AGO}")
-        self._connection.execute(
-            f"REPLACE INTO answers (tool, call, given, at) "
-            f"VALUES (?, ?, ?, {_NOW})", (self._tool, call, _written(given)))
+            "REPLACE INTO answers (tool, call, came_to, at) "
+            "VALUES (?, ?, ?, ?)",
+            (self._tool, call, _written(came_to), _told(at)))
 
     def _one(self, statement: str, *given: Any) -> Record | None:
         found = self._connection.execute(statement, given).fetchall()
@@ -313,6 +324,17 @@ def _flush_folder(folder: Path) -> None:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+def _clear(connection: Connection) -> None:
+    """Clear the answers of every tool that are past their day."""
+    connection.execute(f"DELETE FROM answers WHERE at < {_A_DAY_AGO}")
+
+
+def _told(at: datetime) -> str:
+    """A time as the file has it."""
+    return at.astimezone(UTC).isoformat(timespec="milliseconds"
+                                        ).replace("+00:00", "Z")
 
 
 def _written(held: Mapping[str, Any]) -> str:

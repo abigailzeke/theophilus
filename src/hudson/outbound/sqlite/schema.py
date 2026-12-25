@@ -26,7 +26,7 @@ _STATEMENTS = (
     """CREATE TABLE answers (
         tool TEXT NOT NULL,
         call TEXT NOT NULL,
-        given TEXT NOT NULL CHECK (json_valid(given)),
+        came_to TEXT NOT NULL CHECK (json_valid(came_to)),
         at TEXT NOT NULL,
         PRIMARY KEY (tool, call)
     ) STRICT""",

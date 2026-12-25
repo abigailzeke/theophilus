@@ -3,6 +3,7 @@ file is then left as it was byte for byte, and that it is over at the next
 call once it is put right."""
 
 import errno
+import json
 import os
 import resource
 import tempfile
@@ -10,6 +11,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -31,11 +33,13 @@ from hudson.ports.store import (
     NO_ACCESS,
     OPENING,
     REASONS,
+    Answer,
     StoreUnavailable,
 )
-from support import STORE_KEY, until
+from support import STORE_KEY, as_it_lies, until
 
 TOOL = "a tool"
+NOW = datetime(2026, 12, 26, 1, 2, 3, 456_789, tzinfo=UTC)
 
 
 def put(store, held, number=1):
@@ -68,7 +72,7 @@ def test_a_part_has_its_own_records_and_no_others(store):
     with store.part("another").writing() as writing:
         assert writing.record(1) is None
         writing.put(1, {"n": 2})
-        writing.answer("toolu_1", {"n": 2})
+        writing.answer("toolu_1", {"n": 2}, NOW)
     assert record(store).held == {"n": 1}
     with store.part(TOOL).writing() as writing:
         assert writing.answered("toolu_1") is None
@@ -79,26 +83,99 @@ def test_what_a_block_wrote_is_taken_back_when_it_raises(store):
     with pytest.raises(ZeroDivisionError):
         with store.part(TOOL).writing() as writing:
             writing.put(1, {"n": 2})
-            writing.answer("toolu_1", {"n": 2})
+            writing.answer("toolu_1", {"n": 2}, NOW)
             1 / 0
     assert record(store) == before
     with store.part(TOOL).writing() as writing:
         assert writing.answered("toolu_1") is None
 
 
-def test_an_answer_is_kept_for_a_day_and_goes_after_it(store):
+def answer(store, call, came_to, at):
     with store.part(TOOL).writing() as writing:
-        for call in ("new", "old"):
-            writing.answer(call, {"is": call})
-    for hours, left in ((23, {"is": "old"}), (25, None)):
+        writing.answer(call, came_to, at)
+
+
+def kept_answers(store):
+    """The calls whose answers the file holds, however old they are."""
+    with store.transaction("BEGIN") as connection:
+        return {call for [call] in connection.execute(
+            "SELECT call FROM answers").fetchall()}
+
+
+def test_an_answer_is_what_a_write_came_to_and_when(store):
+    answer(store, "toolu_1", {"revision": 7, "room": 0}, NOW)
+    with store.part(TOOL).writing() as writing:
+        assert writing.answered("toolu_1") == Answer(
+            {"revision": 7, "room": 0}, NOW.replace(microsecond=456_000))
+        assert writing.answered("toolu_2") is None
+
+
+@pytest.mark.parametrize("came_to", [
+    {"was": "the page as it was"}, {"revision": 1, "item": {"title": "x"}},
+    {"revision": "1"}, {"room": None}, {"room": 1.5}])
+def test_an_answer_holds_no_words(store, came_to):
+    """Whichever tool gives them: what a record held is not kept beside it."""
+    with pytest.raises(TypeError):
+        answer(store, "toolu_1", came_to, NOW)
+    assert kept_answers(store) == set()
+
+
+def written_nothing(store):
+    """A write of another tool's, which finds that it has nothing to put."""
+    with store.part("another").writing():
+        pass
+
+
+@pytest.mark.parametrize("then", [
+    SqliteStore._let_go, written_nothing,
+    lambda store: put(store, {"n": 1}),
+    lambda store: answer(store, "newest", {}, datetime.now(UTC))],
+    ids=["the store is opened", "another tool's write", "a write",
+         "a write with an ID"])
+@pytest.mark.parametrize("age", [timedelta(hours=25), timedelta(days=40)])
+def test_an_answer_goes_after_its_day_at_whatever_comes_next(store, then,
+                                                             age):
+    now = datetime.now(UTC)
+    for call, at in [("old", now - age),
+                     ("new", now - timedelta(hours=23, minutes=59))]:
         with store.transaction("BEGIN IMMEDIATE") as connection:
             connection.execute(
-                f"UPDATE answers SET at = strftime('%Y-%m-%dT%H:%M:%fZ', "
-                f"'now', '-{hours} hours') WHERE call = 'old'")
-        with store.part(TOOL).writing() as writing:
-            writing.answer("newest", {})
-            assert writing.answered("old") == left
-            assert writing.answered("new") == {"is": "new"}
+                "INSERT INTO answers (tool, call, came_to, at) "
+                "VALUES (?, ?, '{}', ?)", (TOOL, call, at.isoformat()))
+    assert kept_answers(store) == {"old", "new"}
+    then(store)
+    assert kept_answers(store) - {"newest"} == {"new"}
+
+
+def test_an_answer_that_cannot_be_cleared_now_keeps_nobody_from_reading(
+        folder, kept):
+    """As on a full disk, or where the file is only to be read. It goes once
+    the file can be written again."""
+    with kept.transaction("BEGIN IMMEDIATE") as connection:
+        connection.execute("INSERT INTO answers (tool, call, came_to, at) "
+                           "VALUES ('t', 'old', '{}', '2026-01-01')")
+    for path, mode in (folder.path, 0o500), (folder.store, 0o400):
+        kept._let_go()
+        with without_permission(path, mode):
+            assert record(kept).revision == 1
+            assert kept_answers(kept) == {"old"}
+    kept._let_go()
+    assert kept_answers(kept) == set()
+
+
+def test_what_is_put_away_and_what_is_cleared_is_overwritten(store, path):
+    """Nothing of it is left in the file, on a page that nothing uses or
+    beside what took its place."""
+    put(store, {"text": "xanthippe " * 2_000})
+    put(store, {"text": "socrates"}, number=2)
+    answer(store, "toolu_" + "alcibiades" * 500, {}, NOW - timedelta(days=9))
+    lies = as_it_lies(path, STORE_KEY)
+    assert b"xanthippe" in lies and b"alcibiades" in lies
+
+    put(store, {"text": "new"})
+    lies = as_it_lies(path, STORE_KEY)
+    assert b"xanthippe" not in lies and b"alcibiades" not in lies
+    assert b"socrates" in lies and json.dumps({"text": "new"}).encode() in lies
 
 
 def test_the_file_at_rest_is_the_whole_store_and_its_owners_alone(store,

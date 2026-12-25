@@ -77,6 +77,9 @@ def connect(path: Path, key: str, *, reading: bool = False,
         # is on disk when it returns, on a Mac past the disk's own cache.
         connection.execute("PRAGMA synchronous = EXTRA")
         connection.execute("PRAGMA fullfsync = ON")
+        # What is deleted is overwritten, and not left on a page that nothing
+        # uses.
+        connection.execute("PRAGMA secure_delete = ON")
         connection.execute("SELECT count(*) FROM sqlite_master").fetchall()
     except BaseException:
         connection.close()

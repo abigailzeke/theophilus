@@ -1,5 +1,6 @@
 """A write that is sent twice, by its caller's own ID of the call: it is done
-once, and has the answer that the first had."""
+once, and the second is told so, with what the first came to and none of the
+page's words."""
 
 import asyncio
 import time
@@ -11,15 +12,21 @@ import pytest
 
 from hudson.core.scratch_pad import ScratchPad
 from hudson.core.tool import Refused
-from hudson.outbound.sqlite import SqliteStore
-from support import CALL, EDIT, READ, STORE_KEY, connected
+from hudson.outbound.sqlite import SqliteStore, copied
+from support import CALL, EDIT, READ, STORE_KEY, as_it_lies, connected
+
+FIRST = {"revision": 1, "room": 19_996}
+AGAIN = {**FIRST, "already": (
+    "This change was made when the same call came before, and was not made "
+    "again. The revision and the room are as it left them. Read the page for "
+    "what it says now.")}
 
 
 def test_it_is_done_once_in_turn(pad):
-    first = pad.call(EDIT, {"add": "milk"}, "toolu_1")
+    assert pad.call(EDIT, {"add": "milk"}, "toolu_1") == FIRST
     pad.call(EDIT, {"add": "eggs"}, "toolu_2")
-    assert pad.call(EDIT, {"add": "milk"}, "toolu_1") == first == {
-        "revision": 1, "room": 19_996}
+    for _ in range(2):
+        assert pad.call(EDIT, {"add": "milk"}, "toolu_1") == AGAIN
     assert pad.call(READ, {}, None)["text"] == "milk\neggs"
 
 
@@ -29,9 +36,27 @@ def test_it_is_done_once_in_turn(pad):
 def test_a_write_that_would_be_refused_the_second_time_is_not(pad, given):
     pad.call(EDIT, {"add": "milk"}, None)
     first = pad.call(EDIT, given, "toolu_1")
-    assert pad.call(EDIT, given, "toolu_1") == first
+    first.pop("was", None)
+    assert pad.call(EDIT, given, "toolu_1") == {**AGAIN, **first}
     with pytest.raises(Refused):
         pad.call(EDIT, given, "toolu_2")
+
+
+@pytest.mark.parametrize("given", [
+    {"whole": {"text": "socrates", "revision": 1}},
+    {"edits": [{"old": "xanthippe " * 1_500, "new": "socrates"}]}])
+@pytest.mark.parametrize("call", ["toolu_1", None])
+def test_what_a_write_took_from_the_page_is_kept_nowhere(
+        pad, store, path, tmp_path, given, call):
+    """Nor is it in a copy. The first answer alone gives it."""
+    pad.call(EDIT, {"add": "xanthippe " * 1_500}, None)
+    assert b"xanthippe" in as_it_lies(path, STORE_KEY)
+    first = pad.call(EDIT, given, call)
+    assert ("was" in first) == ("whole" in given)
+    copied(path, STORE_KEY, tmp_path / "a copy.db")
+    for each in (path, tmp_path / "a copy.db"):
+        lies = as_it_lies(each, STORE_KEY)
+        assert b"socrates" in lies and b"xanthippe" not in lies
 
 
 def test_one_with_no_id_is_done_each_time(pad):
@@ -74,7 +99,7 @@ def test_it_is_done_once_at_once(store, clock):
 
     with ThreadPoolExecutor(8) as threads:
         answers = list(threads.map(write, range(8)))
-    assert answers == [{"revision": 1, "room": 19_996}] * 8
+    assert sorted(answers, key=len) == [FIRST] + [AGAIN] * 7
     assert pad.call(READ, {}, None)["text"] == "milk"
 
 
@@ -91,11 +116,11 @@ def test_it_is_done_once_within_ten_minutes_and_again_after(pad, clock):
 
 def test_it_is_done_once_over_a_store_that_was_opened_again(pad, store, path,
                                                             clock):
-    first = pad.call(EDIT, {"add": "milk"}, "toolu_1")
+    pad.call(EDIT, {"add": "milk"}, "toolu_1")
     store.close()
     again = SqliteStore(path, lambda: STORE_KEY)
     pad = ScratchPad(again.part("scratch-pad"), clock)
-    assert pad.call(EDIT, {"add": "milk"}, "toolu_1") == first
+    assert pad.call(EDIT, {"add": "milk"}, "toolu_1") == AGAIN
     clock.pass_(minutes=10)
     assert pad.call(EDIT, {"add": "milk"}, "toolu_1")["revision"] == 2
     again.close()
@@ -118,10 +143,10 @@ def test_through_the_service_at_once_and_after_a_restart(service):
             for _ in range(6)))
 
     answers = [each.structured_content for each in agent.ask(together)]
-    assert answers == [{"revision": 1, "room": 19_996}] * 6
+    assert sorted(answers, key=len) == [FIRST] + [AGAIN] * 5
     service.end()
     agent = service.start().agent
-    assert agent.call(EDIT, {"add": "milk"}, call="toolu_1") == answers[0]
+    assert agent.call(EDIT, {"add": "milk"}, call="toolu_1") == AGAIN
     assert agent.call(READ)["text"] == "milk"
 
 
