@@ -168,6 +168,20 @@ def test_of_an_event_of_more_than_twenty_the_ten_newest_are_given(runs):
     assert "12 earlier episodes are left out." in last.part("joins")
 
 
+@pytest.mark.parametrize("joining, given", [
+    (2, range(1, 21)), (3, range(9, 22))])
+def test_the_twenty_of_an_event_are_with_the_episodes_that_join_it(
+        runs, joining, given):
+    """An event of eighteen is given whole beside two, and by its ten newest
+    beside three."""
+    run = runs(mind()).start()
+    run.say(*[f"{n} times the boat" for n in range(18)])
+    run.run()
+    run.say(*["Again the boat"] * joining, time=TUESDAY)
+    run.run()
+    assert run.model.decided[-1].joins == {1: [*given]}
+
+
 def test_what_is_not_one_thing_writes_nothing(runs):
     """And its episodes stay loose, whatever the other joins of the call
     are."""
