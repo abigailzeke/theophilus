@@ -221,7 +221,8 @@ export function formattingLook(headings) {
 // - a blank line in a quotation gives that room alone too, and one in a list
 //   the 4 that two items stand apart as well, above it and below;
 // - an item's number stands whole inside the tile, however long it is, and
-//   one the browser would draw otherwise is drawn as she typed it.
+//   one the browser would draw otherwise is drawn as she typed it, once, the
+//   browser's own not under it, and ends where its item begins, on its line.
 export const TYPED = [
   'The **Duomo**, *early*, ~~at 9:30~~ at `8:15`,',
   'and [the site](https://example.com/a).',
@@ -302,7 +303,10 @@ export function typedLook() {
       between(items[0].querySelector('p'), items[0].querySelector('ul')),
       between(items[1].querySelector('p'), items[2].querySelector('p')),
     ], [line, line + 2 * step, line + 2 * step])
-    want(`${where}, the numbers she gave`, items.map((item) => getComputedStyle(item, '::before').content), ['"01) "', '"02) "', '"3) "'])
+    want(`${where}, the numbers she gave, the browser's own under each, and how far each ends from its item and stands from its line`, items.map((item) => {
+      const number = getComputedStyle(item, '::before')
+      return [number.content, getComputedStyle(item).listStyleType, Math.round(parseFloat(number.left) + parseFloat(number.width)), parseFloat(number.top)]
+    }), ['"01) "', '"02) "', '"3) "'].map((number) => [number, 'none', 0, 0]))
     const pen = document.createElement('canvas').getContext('2d')
     pen.font = style('ol > li').font
     const room = at('ol > li').getBoundingClientRect().left - pen.measureText('2026. ').width - tile.getBoundingClientRect().left
