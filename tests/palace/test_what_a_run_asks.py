@@ -1,19 +1,57 @@
 """What a run asks of the database as it decides which episodes are one thing,
 each asked of a memory that is made for it: where it stands and what it has
-stored."""
+stored, what it has to decide about, what may be one thing with it, and what
+it writes of a moment and of a request."""
 
-from palace.ports.db import Aside, At, NewStep
-from support import RUN, record
+from dataclasses import replace
+from datetime import date
+
+import pytest
+
+from palace.outbound.sqlite import driver
+from palace.ports.db import (
+    Aside,
+    At,
+    Event,
+    NewStep,
+    Place,
+    Relationship,
+    RunFailure,
+    Stored,
+)
+from support import MAKING, RUN, joined, person, record, said, told
+
+TOKYO = "\u6771\u4eac"
+
+
+def _asked(database, name, *given, **more):
+    with database.reading(60, lambda: False) as unit:
+        return getattr(unit, name)(*given, **more)
 
 
 def _run(database):
-    with database.reading(60, lambda: False) as unit:
-        return unit.last_run()
+    return _asked(database, "last_run")
 
+
+def _shown(records):
+    """Which events and episodes these are, each by its ID."""
+    return [f"{'event' if isinstance(each, Event) else 'episode'}:"
+            f"{each.number}" for each in records]
+
+
+def _ended(database, completed=True):
+    """End the run there is, and begin the next, whose number is returned."""
+    with database.writing() as unit:
+        last = unit.last_run()
+        unit.end_run(last.number, RUN.started, None if completed else
+                     RunFailure("service_fault", "It ended."), 0)
+        return unit.add_run(replace(RUN, task=f"{last.number:032x}"))
+
+
+# The steps of a run.
 
 def test_a_run_stands_at_one_of_the_calls_that_begin_at_a_message(memory,
                                                                   database):
-    """From the failed run that it finishes, and by itself."""
     record(memory, "a")
     at = At("decide", 1, None, 2)
     with database.writing() as unit:
@@ -22,8 +60,13 @@ def test_a_run_stands_at_one_of_the_calls_that_begin_at_a_message(memory,
         unit.begin_step(number, at, 1, "0.5.0", 3)
     assert _run(database).at == at
     with database.writing() as unit:
-        unit.add_step(number, NewStep("decide", 1, 1, None, None, {}, 2))
-        unit.end_run(number, RUN.started, None, 0)
+        unit.end_run(number, RUN.started, RunFailure("storage_failed", "a"),
+                     1)
+        # The one that finishes a failed run takes up its step.
+        unit.add_run(replace(RUN, task="1" * 32, at=at))
+    assert _run(database).at == at
+    with database.writing() as unit:
+        unit.end_run(2, RUN.started, None, 0)
     assert _run(database).at is None
 
 
@@ -40,3 +83,351 @@ def test_a_step_that_reads_no_message_sets_none_aside(memory, database):
         unit.put_aside(number, Aside(2, None, None, 1, "claude_code", None,
                                      False))
     assert (_run(database).set_aside, _run(database).done) == (1, 2)
+
+
+def test_what_a_run_has_stored_is_given_with_the_answers(memory, database):
+    """Its own and that of the failed runs that it finishes, of the one
+    function, in the order it was stored in."""
+    record(memory, "a", "b")
+    steps = [NewStep("decide", 1, 2, None, None, {"joins": [1, "\xe9"]}, 1),
+             NewStep("decide", 1, 2, None, None, None, 2),
+             NewStep("decide", 2, 2, None, None, [], None)]
+    with database.writing() as unit:
+        unit.add_step(unit.add_run(RUN), steps[0])
+    _ended(database)
+    with database.writing() as unit:
+        unit.add_step(2, steps[1])
+        unit.add_step(2, NewStep("extract", 1, 2, None, None, {}))
+    _ended(database, completed=False)
+    with database.writing() as unit:
+        unit.add_step(3, steps[2])
+    assert _asked(database, "stored", 3, "decide") == [
+        Stored(2, steps[1]), Stored(3, steps[2])]
+    assert _asked(database, "stored", 2, "decide") == [Stored(2, steps[1])]
+    assert _asked(database, "stored", 1, "decide") == [Stored(1, steps[0])]
+    assert _asked(database, "stored", 3, "decide_event") == []
+
+
+# What it has to decide about.
+
+def test_the_episodes_of_a_run_are_its_own_and_of_those_it_finishes(memory,
+                                                                    database):
+    """In the order of the log, whichever run wrote each and whenever, and as
+    many as are asked for after a place."""
+    record(memory, *map(str, range(1, 7)))
+    told(database, messages=(1,))
+    _ended(database)
+    for message in (4, 3):
+        told(database, messages=(message,))
+    _ended(database, completed=False)
+    for message in (6, 3, 2):
+        told(database, messages=(message,))
+    whole = ["episode:6", "episode:3", "episode:5", "episode:2", "episode:4"]
+
+    def of(run, **asked):
+        return _shown(_asked(database, "episodes_of_run", run, **asked))
+
+    assert of(3, most=9) == whole
+    assert of(3, most=2) == whole[:2]
+    assert of(3, most=9, after=Place(3, 3)) == whole[2:]
+    assert of(3, most=2, after=Place(3, 4)) == whole[2:4]
+    assert of(3, most=9, after=Place(6, 4)) == []
+    assert of(2, most=9) == ["episode:3", "episode:2"]
+    assert of(1, most=9) == ["episode:1"]
+    [first] = _asked(database, "episodes_of_run", 3, most=1)
+    assert (first.run, first.messages, first.event) == (3, (2,), None)
+
+
+def test_the_episodes_of_some_days_are_those_before_a_place(memory, database):
+    """Each with the event that holds it, in the order of the log."""
+    for place, day in enumerate((6, 7, 8, 7, 7)):
+        memory.record_message(**said(f"{place}", "a",
+                                     time=f"2026-12-{day:02}T12:00:00Z"))
+    ids = [told(database, messages=(message,))
+           for message in (5, 1, 2, 3, 4, 4, 4)]
+    joined(database, ids[1], ids[4])
+
+    def of(days, *before):
+        found = _asked(database, "episodes_of_days",
+                       [date(2026, 12, day) for day in days], Place(*before))
+        return [(each.number, each.event) for each in found]
+
+    assert of([7], 5, 1) == [(3, None), (5, 1), (6, None), (7, None)]
+    assert of([7], 4, 7) == [(3, None), (5, 1), (6, None)]
+    assert of([7], 4, 5) == [(3, None)] and of([7], 2, 3) == []
+    assert of([8, 6], 9, 1) == [(2, 1), (4, None)]
+    assert of([9], 9, 1) == of([], 9, 1) == []
+
+
+# What may be one thing with it.
+
+def test_an_event_is_found_by_the_words_of_its_own_text_alone(memory,
+                                                              database):
+    """As it is now, by both indexes, the best first and the newest among
+    equals."""
+    record(memory, "a")
+    for text in ("The boat cost 850 pounds.", f"A boat to {TOKYO}.",
+                 "A boat to Oslo.", "Boat, boat."):
+        joined(database, *(told(database, "The ferry was painted.",
+                                mentions=("the Petrel",))
+                           for _ in range(2)), text=text)
+    joined(database, event="event:3", text="A trip to Oslo.")
+
+    def found(*words, most=9, **asked):
+        return _shown(_asked(database, "events_by_words", words, most=most,
+                             **asked))
+
+    assert found("boats") == ["event:4", "event:2", "event:1"]
+    assert found("ferry") == found("Petrel") == found() == []
+    assert found("oslo", "trip") == ["event:3"]
+    assert found(TOKYO) == ["event:2"]
+    assert sorted(found("\u4eac", "850")) == ["event:1", "event:2"]
+    assert found("boat", most=1) == ["event:4"]
+    assert found("boat", without=[4, 7]) == ["event:2", "event:1"]
+    joined(database, *(told(database) for _ in range(2)),
+           text=f"A boat to {TOKYO}.")
+    assert found("boat", TOKYO, without=(4,))[:2] == ["event:5", "event:2"]
+
+
+@pytest.fixture
+def two_runs(memory, database):
+    """A memory of ten messages, each with an episode of a boat but the last
+    four, which are of the run that is at work: of the fifth message, which it
+    read again, of the ninth and of the tenth, which has two. Those before are
+    of a run that has completed, whose first and third are joined."""
+    record(memory, *map(str, range(1, 11)))
+    for message in (1, 2, 3, 4, 6, 7, 8):
+        told(database, "A boat.", messages=(message,), about=(1,))
+    joined(database, "episode:1", "episode:3", text="A ferry.")
+    _ended(database)
+    for message in (5, 9, 10, 10):
+        told(database, "A boat.", messages=(message,), about=(1,))
+    return database
+
+
+@pytest.mark.parametrize("to_come, found", [
+    # The run is at the message it read again: a loose one after it in the
+    # log, of the run before, is a candidate, and none of its own is.
+    ({2: Place(5, 8)}, [7, 6, 5, 4, 2]),
+    ({2: Place(9, 9)}, [8, 7, 6, 5, 4, 2]),
+    ({2: Place(10, 11)}, [10, 9, 8, 7, 6, 5, 4, 2]),
+    ({}, [11, 10, 9, 8, 7, 6, 5, 4, 2]),
+    # A failed run's, and its own.
+    ({1: Place(6, 5), 2: Place(5, 8)}, [4, 2]),
+    ({1: Place(6, 6), 2: Place(10, 10)}, [9, 8, 5, 4, 2])])
+def test_what_a_run_has_still_to_decide_about_is_no_candidate(two_runs,
+                                                              to_come, found):
+    """By its words as by a name. Every other loose episode is one, wherever
+    it stands in the log."""
+    ids = [f"episode:{number}" for number in found]
+    assert _shown(_asked(two_runs, "episodes_by_words", ("boat",), most=20,
+                         to_come=to_come)) == ids
+    named = _shown(_asked(two_runs, "by_name", [1], [], most=20,
+                          to_come=to_come))
+    assert sorted(each for each in named if each != "event:1") == sorted(ids)
+    assert "event:1" in named
+
+
+def test_a_loose_episode_is_found_by_its_text_and_by_its_mentions(memory,
+                                                                  database):
+    """The best first and the newest among equals, but for those that are left
+    out, and never one that is joined."""
+    record(memory, "a")
+    for text, mentions in (
+            ("A harbour and a boat, a long way down the coast.", ()),
+            ("A harbour.", ()), ("Nothing.", ("the harbour",)),
+            ("A harbour.", ()), ("A harbour.", ()),
+            ("They met.", (TOKYO,)), ("A harbour.", ())):
+        told(database, text, mentions=mentions)
+    joined(database, "episode:5", "episode:7", text="A harbour.")
+
+    def found(*words, most=9, **asked):
+        return _shown(_asked(database, "episodes_by_words", words, most=most,
+                             to_come={}, **asked))
+
+    assert sorted(found("harbour")) == ["episode:1", "episode:2",
+                                        "episode:3", "episode:4"]
+    assert found("harbour")[-1] == "episode:1"
+    assert found("harbour").index("episode:4") < found("harbour").index(
+        "episode:2")
+    assert found("harbour", most=2) == found("harbour")[:2]
+    assert found("harbour", without=[1, 4]) == [
+        each for each in found("harbour")
+        if each not in ("episode:1", "episode:4")]
+    assert found("\u4eac") == ["episode:6"] and found("boats") == [
+        "episode:1"]
+    assert found() == []
+
+
+def test_what_names_a_person_or_a_thing_is_found_the_latest_first(memory,
+                                                                  database):
+    """Whether or not it is about it, an event by its latest episode, though
+    another of them names it."""
+    record(memory, *map(str, range(1, 9)))
+    mara, joan = person(database, "Mara"), person(database, "Joan")
+    for message, asked in (
+            (1, {"names": (mara,)}), (2, {"mentions_only": ("the  Petrel",)}),
+            (8, {}), (3, {"about": (mara, joan)}),
+            (4, {"mentions": ("The Petrel's crew",)}), (5, {}), (6, {}),
+            (7, {"names": (joan,)}), (2, {"names": (mara,)})):
+        told(database, messages=(message,), **asked)
+    joined(database, "episode:1", "episode:3", text="An event.")
+    joined(database, "episode:6", "episode:7", text="Of nobody else.")
+
+    def found(people, names, most=9, **asked):
+        return _shown(_asked(database, "by_name", people, names, most=most,
+                             to_come={}, **asked))
+
+    assert found([mara], []) == ["event:1", "episode:4", "episode:9"]
+    assert found([], ["THE PETREL"]) == ["episode:2"]
+    assert found([mara], ["the petrel", "nothing"]) == [
+        "event:1", "episode:4", "episode:9", "episode:2"]
+    assert found([mara, joan], ["the petrel"], most=3) == [
+        "event:1", "episode:8", "episode:4"]
+    assert found([mara, joan], ["the petrel"], without_events=[1],
+                 without_episodes=[4, 1]) == [
+        "episode:8", "episode:9", "episode:2"]
+    assert found([], []) == found([99], ["petrel"]) == []
+
+
+def test_an_event_that_let_an_episode_go_is_found_by_what_it_has(memory,
+                                                                 database):
+    """The episode is loose again, and is found by itself."""
+    record(memory, "a")
+    mara = person(database, "Mara")
+    ids = [told(database), told(database),
+           told(database, "A boat.", names=(mara,))]
+    joined(database, *ids)
+    with database.writing() as unit:
+        unit.add_event(1, 2, replace(unit.event(1), episodes=(1, 2)),
+                       replace(MAKING, source=1))
+    assert _shown(_asked(database, "by_name", [mara], [], most=9,
+                         to_come={})) == ["episode:3"]
+    assert _shown(_asked(database, "episodes_by_words", ["boat"], most=9,
+                         to_come={})) == ["episode:3"]
+
+
+# The lines beside it.
+
+def test_the_relationships_of_some_people_are_those_between_two_of_them(
+        memory, database):
+    """Each with the last episode that names both, by the order of the log."""
+    record(memory, "1", "2", "3")
+    record(memory, "4", sender="agent", name="Leo")
+    mara, joan = person(database, "Mara"), person(database, "Joan")
+    with database.writing() as unit:
+        assert unit.add_relationship(joan, 1, "Joan is Ines's aunt.",
+                                     MAKING) == 2
+        unit.add_relationship(mara, joan, "Sisters.", MAKING)
+    for messages, names in (((3,), (joan,)), ((1,), (joan,)), ((4,), ()),
+                            ((2,), (joan, mara))):
+        told(database, messages=messages, about=(1,), names=names)
+    parties = Relationship(1, 1, 2, "The user and the agent.", None)
+    aunt = Relationship(2, 1, joan, "Joan is Ines's aunt.", Place(3, 1))
+    sisters = Relationship(3, mara, joan, "Sisters.", Place(2, 4))
+    assert _asked(database, "relationships", [joan, mara, 1, 2]) == [
+        parties, aunt, sisters]
+    assert _asked(database, "relationships", (1, joan)) == [aunt]
+    assert _asked(database, "relationships", {mara, 1}) == []
+    assert _asked(database, "relationships", []) == []
+
+
+def test_the_moments_of_a_span_are_as_they_are_now(memory, database):
+    """By the message that was the newest when each was kept."""
+    memory.keep_moment("Before all", "Why")
+    record(memory, "1", "2")
+    memory.keep_moment("At two", "Why")
+    memory.keep_moment("Also at two", "Why")
+    record(memory, "3", "4")
+    memory.keep_moment("At four", "Why", "moment:2")
+    memory.keep_moment("Late", "Why")
+
+    def kept(after, through):
+        return [(each.number, each.version, each.what) for each in
+                _asked(database, "moments_kept", after, through)]
+
+    assert kept(0, 9) == [(3, 1, "Also at two"), (2, 2, "At four"),
+                          (4, 1, "Late")]
+    assert kept(1, 2) == [(3, 1, "Also at two")]
+    assert kept(2, 4) == [(2, 2, "At four"), (4, 1, "Late")]
+    assert kept(2, 3) == kept(4, 9) == []
+
+
+# What it writes beside the events.
+
+def test_the_episodes_of_a_moment_are_of_that_version_alone(memory,
+                                                            database):
+    """In the order of the log, and none until a run has found them."""
+    record(memory, "1", "2")
+    ids = [told(database, messages=(message,)) for message in (2, 1, 1)]
+    memory.keep_moment("The harbour", "Why")
+    memory.keep_moment("The pier", "Why", "moment:1")
+
+    def episodes(version=None):
+        return _asked(database, "moment", 1, version).episodes
+
+    assert len(ids) == 3 and episodes() == ()
+    with database.writing() as unit:
+        unit.link_moment(1, 2, [1, 2])
+    assert (episodes(), episodes(1)) == ((2, 1), ())
+    with database.writing() as unit:
+        unit.link_moment(1, 2, [3])
+        unit.link_moment(1, 1, [])
+    assert (episodes(), episodes(1)) == ((2, 3, 1), ())
+    with pytest.raises(driver.Error, match="UNIQUE"):
+        with database.writing() as unit:
+            unit.link_moment(1, 2, [3])
+
+
+def test_a_request_is_left_to_wait_once(memory, database):
+    record(memory, "a")
+    told(database, kind="asked", lasting=True)
+    told(database)
+    with database.writing() as unit:
+        unit.leave_pending(1)
+    for episode, why in ((1, "UNIQUE"), (2, "lasting episode that asks"),
+                         (9, "lasting episode that asks")):
+        with pytest.raises(driver.Error, match=why):
+            with database.writing() as unit:
+                unit.leave_pending(episode)
+    assert database._connection.execute("SELECT * FROM pending_requests"
+                                        ).fetchall() == [(1, 1, None)]
+
+
+# How it is found.
+
+def test_every_question_of_what_is_loose_or_current_goes_by_an_index(
+        memory, database):
+    """Whatever a run or a tool asks: the rows of a year's joins are never
+    read through, nor are its episodes, or what is beside them, but for the
+    lists that go through the log from its end until they are full."""
+    record(memory, "a")
+    ids = [told(database, "A boat.", mentions=("the Petrel",), kind="asked",
+                lasting=True) for _ in range(4)]
+    joined(database, *ids[:2], text="A boat.")
+    said_to_be, connection = [], database._connection
+    with database.writing() as unit:
+        unit.leave_pending(1)
+        connection.set_trace_callback(said_to_be.append)
+        try:
+            unit.event(1)
+            unit.episode(1)
+            unit.episodes_of_run(1, most=9)
+            unit.episodes_of_days([date(2026, 12, 7)], Place(9, 9))
+            unit.events_by_words(["boat"], most=9)
+            unit.episodes_by_words(["boat"], most=9, to_come={
+                1: Place(1, 4)}, without=[1])
+            unit.by_name([1], ["the petrel"], most=9, to_come={})
+            unit.relationships([1, 2])
+            joining = replace(unit.event(1), episodes=(1, 2, 3))
+            unit.add_event(1, 2, joining, replace(MAKING, source=1))
+        finally:
+            connection.set_trace_callback(None)
+    plans = [(statement, [row[3] for row in connection.execute(
+        f"EXPLAIN QUERY PLAN {statement}")]) for statement in said_to_be
+        if statement.lstrip().startswith(("SELECT", "INSERT", "WITH"))]
+    assert len(plans) > 20
+    read_through = {step for _, plan in plans for step in plan
+                    if step.startswith("SCAN") and "VIRTUAL TABLE" not in
+                    step and not step.startswith("SCAN CONSTANT")}
+    assert read_through == set()

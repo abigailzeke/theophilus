@@ -44,13 +44,13 @@ def _any_of(words: Iterable[str]) -> str:
                        + '"' for word in words)
 
 
-def merged(first: Sequence[int], second: Sequence[int]) -> list[int]:
-    """One ranking of the records that the two indexes found, each index's
+def merged(*rankings: Sequence[int]) -> list[int]:
+    """One ranking of the records that several indexes found, each index's
     own the best first and each record in it once. The scores of two indexes
-    are not on one scale, so a record stands at the better of its two
-    places, and among equal places the first index goes first."""
+    are not on one scale, so a record stands at the best of its places, and
+    among equal places the first index goes first."""
     places: dict[int, tuple[int, int]] = {}
-    for index, found in enumerate((first, second)):
+    for index, found in enumerate(rankings):
         for place, number in enumerate(found):
             places[number] = min((place, index),
                                  places.get(number, (place, index)))
