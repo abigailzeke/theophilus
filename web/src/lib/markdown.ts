@@ -1,7 +1,9 @@
-// Renders Markdown for the App: a reply, cut into the tiles it is drawn in,
-// and a document of the conversation, whole, for the reader. Both may have
-// been written at the instruction of a page the agent read, so both are
-// treated as hostile, by one set of rules (withRules()):
+// Renders Markdown for the App: a reply, cut into the tiles it is drawn in;
+// a message of the user's, whole, for the one tile it is; and a document of
+// the conversation, whole, for the reader. A reply and a document may have
+// been written at the instruction of a page the agent read, and a message
+// may hold what the user pasted from one, so all three are treated as
+// hostile, by one set of rules (withRules()):
 // - HTML is off, so no tag of their own reaches the page;
 // - only http, https and mailto links are links. Each opens in a new tab
 //   with no opener and no referrer;
@@ -137,24 +139,27 @@ function withRules(validate: (url: string) => boolean, table: string): MarkdownI
 
 const ALIGN: Record<string, string> = { left: 'text-left', center: 'text-center', right: 'text-right' }
 
-// A reply's Markdown: an address is a link's only where it is an http,
-// https or mailto one.
-const md = withRules((url) => LINK.test(url.trim()), 'reply-table')
+// Markdown with a messenger's formatting, for a reply and for a message of
+// the user's: an address is a link's only where it is an http, https or
+// mailto one, and there is no heading and no rule. A heading of any level is
+// a paragraph in bold, and a rule is nothing. In a list written with no
+// blank line between its items, markdown-it hides an item's paragraphs and
+// draws their words bare: here they stand in a box, so that every block is
+// an element, two that a rule stood between never run together, and the
+// room between any two is the same with a rule as without, for whoever draws
+// them to give (lib/tiles.ts). A document keeps its headings, its rules and
+// its bare words.
+function messenger(): MarkdownIt {
+  const md = withRules((url) => LINK.test(url.trim()), 'reply-table')
+  md.renderer.rules.paragraph_open = (tokens, index) => (tokens[index].hidden ? '<div>' : '<p>')
+  md.renderer.rules.paragraph_close = (tokens, index) => (tokens[index].hidden ? '</div>\n' : '</p>\n')
+  md.renderer.rules.heading_open = () => '<p><strong>'
+  md.renderer.rules.heading_close = () => '</strong></p>\n'
+  md.renderer.rules.hr = () => ''
+  return md
+}
 
-// A reply is drawn with a messenger's formatting, which has no heading and
-// no rule: a heading of any level is a paragraph in bold, and a rule is
-// nothing. In a list written with no blank line between its items,
-// markdown-it hides an item's paragraphs and draws their words bare: here
-// they stand in a box, so that every block of a reply is an element, two
-// that a rule stood between never run together, and the room between any
-// two is the same with a rule as without, for whoever draws them to give
-// (ReplyText.vue). A document keeps its headings, its rules and its bare
-// words.
-md.renderer.rules.paragraph_open = (tokens, index) => (tokens[index].hidden ? '<div>' : '<p>')
-md.renderer.rules.paragraph_close = (tokens, index) => (tokens[index].hidden ? '</div>\n' : '</p>\n')
-md.renderer.rules.heading_open = () => '<p><strong>'
-md.renderer.rules.heading_close = () => '</strong></p>\n'
-md.renderer.rules.hr = () => ''
+const md = messenger()
 
 // A reply cut into the tiles it is drawn in, as an instant messenger draws
 // a run of messages, each tile as its HTML. The cut is at the reply's
@@ -245,6 +250,110 @@ function blockEnd(tokens: Token[], start: number): number {
   while (!(tokens[end].level === tokens[start].level && tokens[end].nesting === -1)) end += 1
   return end + 1
 }
+
+// A message of the user's, read by a reply's own rules, so that a mark means
+// the same in both, and with nothing the user typed lost by it: a mark is
+// drawn as what it does, and every other character as itself, in its place.
+// So what a reply draws as nothing, or at the cost of words, is no mark
+// here, and stands as it was typed: a rule, the line under words that makes
+// them a heading, a table, whose rows lose what is past its head, and a
+// link's definition.
+const typed = messenger().disable(['table', 'hr', 'lheading', 'reference'])
+
+// An address typed by itself keeps its spelling, and is a link whose text
+// is its address, so that nothing is shown after it.
+typed.normalizeLinkText = (address) => address
+const linked = typed.renderer.rules.link_open!
+typed.renderer.rules.link_open = (tokens, index, ...rest) => {
+  const drawn = linked(tokens, index, ...rest)
+  if (tokens[index].info === 'auto') tokens[index + 2].meta = null
+  return drawn
+}
+
+// A line of marks with no words, such as a > or a - alone, marks nothing.
+const MARKS_ALONE = /^(?:(?:[>#*+-]|\d{1,9}[.)])[ \t]*)+$/
+typed.block.ruler.before('blockquote', 'marks_alone', (state, line, _end, silent) => {
+  const words = state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line])
+  if (silent || !MARKS_ALONE.test(words)) return false
+  state.line = line + 1
+  state.push('paragraph_open', 'p', 1).map = [line, state.line]
+  Object.assign(state.push('inline', '', 0), { content: words, map: [line, state.line], children: [] })
+  state.push('paragraph_close', 'p', -1)
+  return true
+})
+
+// What the blocks of a message leave out, put back before their words are
+// read:
+// - the blank lines between two blocks are a paragraph of as many line
+//   breaks, which stands in an item, at its end, where they part two items;
+// - an ordered list's item keeps the number it was given, and one of more
+//   than two digits takes the room of the rest (ROOM), without which its
+//   first ones would stand outside the tile;
+// - a fence with no fence to close it is no mark, and is words like any
+//   others, and the words after one that is closed are the first line of
+//   its code;
+// - a paragraph keeps the spaces it begins with.
+// A line break is no mark either, and the rules that read the words would
+// make a space of it, or drop what stands round it: so it goes through them
+// as BREAK, which they take for a space like any other and never write.
+const ROOM = ['ml-[1ch]', 'ml-[2ch]', 'ml-[3ch]', 'ml-[4ch]', 'ml-[5ch]', 'ml-[6ch]', 'ml-[7ch]']
+const BLANK = /^[ \t>]*$/
+const BREAK = '\v'
+typed.core.ruler.after('block', 'left_out', (state) => {
+  const lines = state.src.split('\n')
+  const tokens: Token[] = []
+  const paragraph = (words: string) => {
+    const inline = Object.assign(new state.Token('inline', '', 0), { content: words, children: [] })
+    return [new state.Token('paragraph_open', 'p', 1), inline, new state.Token('paragraph_close', 'p', -1)]
+  }
+  let line = 0
+  for (const token of state.tokens) {
+    if (token.map) {
+      const blank = lines.slice(line, token.map[0]).filter((each) => BLANK.test(each)).length
+      if (blank) tokens.splice(token.type === 'list_item_open' ? -1 : tokens.length, 0, ...paragraph('\n'.repeat(blank)))
+      line = token.map[token.nesting ? 0 : 1]
+    }
+    if (token.type === 'list_item_open' && token.info) {
+      token.attrSet('value', token.info)
+      if (token.info.length > 2) token.attrSet('class', ROOM[token.info.length - 3])
+    }
+    if (token.type === 'fence') {
+      if (!closed(token)) {
+        const words = `${token.markup}${token.info}\n${token.content}`.trimEnd()
+        tokens.push(...paragraph(words))
+        line = token.map![0] + words.split('\n').length
+        continue
+      }
+      if (token.info.trim()) token.content = `${token.info.trim()}\n${token.content}`
+      token.info = ''
+    }
+    if (token.type === 'inline' && token.level === 1 && tokens.at(-1)?.type === 'paragraph_open') token.content = lines.slice(...token.map!).join('\n')
+    tokens.push(token)
+  }
+  for (const token of tokens) if (token.type === 'inline') token.content = token.content.replaceAll('\n', BREAK)
+  state.tokens = tokens
+})
+
+// Whether a fence has its closing one: its lines are then its code's, each
+// ended by a line break, and the two fences.
+function closed({ content, map }: Token): boolean {
+  return /^$|\n$/.test(content) && map![1] - map![0] === content.split('\n').length + 1
+}
+
+// And once they are read: each line break as itself, and what a reply draws
+// decoded, an escaped mark or a character's name, as it was typed.
+typed.core.ruler.before('text_join', 'as_typed', (state) => asTyped(state.tokens))
+function asTyped(tokens: Token[]): void {
+  for (const token of tokens) {
+    if (token.type === 'text_special') token.content = token.markup
+    token.content = token.content.replaceAll(BREAK, '\n')
+    if (token.children) asTyped(token.children)
+  }
+}
+
+// A message of the user's as the HTML of its one tile, its line breaks in
+// its text for whoever draws it to keep (UserText.vue).
+export const messageHtml = (text: string): string => typed.render(text)
 
 // What a document's address points at: `absolute`, an address with a
 // scheme or a host of its own, or none, which the reply's rules decide;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { documentHtml, HEADING_ID, replyTiles, slugOf, sureSoFar } from '../../src/lib/markdown'
+import { documentHtml, HEADING_ID, messageHtml, replyTiles, slugOf, sureSoFar } from '../../src/lib/markdown'
 import { MOST_DRAWN } from '../../src/lib/reader'
 
 // HTML in a fresh element, as the App puts it on the page.
@@ -335,6 +335,103 @@ describe('what is sure of a reply while it arrives', () => {
     expect(sureSoFar('I’ll look it up now.\n\nThe 9:10 from', 20)).toBe('I’ll look it up now.\n\n')
     expect(sureSoFar('The 9:10 from Santa Maria', 19)).toBe('The 9:10 from Santa')
     expect(replyTiles('I’ll look it up now.\n\nThe 9:10 from', false, 20).length).toBe(1)
+  })
+})
+
+// A message of the user's, whole, as her tile draws it.
+const said = (text: string) => element(messageHtml(text))
+
+// The lines a message is drawn on, as her tile keeps them: each block's, a
+// paragraph of line breaks alone being as many blank ones.
+const lines = (text: string) => [...said(text).querySelectorAll('p, li > div, pre')].flatMap((block) => block.textContent!.replace(/\n$/, '').split('\n'))
+
+describe('a message of the user’s', () => {
+  it('means by each mark what a reply means by it', () => {
+    for (const text of [
+      'The **Duomo**, __early__, *or* _late_, ~~at 9:30~~ at `8:15`, ***at last***',
+      'See [the site](https://example.com/a), https://example.com/b, <https://example.com/c>, <help@example.net> and mailto:help@example.net',
+      '![a cat](https://example.com/cat.png)',
+      '- One\n- Two\n  - Two and a half',
+      '* One\n+ Two',
+      '> Open daily.\n> > From **8:15**.',
+      '# Friday',
+      '### Friday ##',
+      '```\nmake test\n```',
+      '~~~\nmake test\n~~~',
+      '    make test',
+      '**no partner, *nor this, `nor this, ~~nor this',
+    ]) expect(messageHtml(text), text).toBe(replyTiles(text, true).join(''))
+    expect([...said('1. One\n2. Two').querySelectorAll('ol > li')].map((item) => item.textContent?.trim())).toEqual(['One', 'Two'])
+  })
+
+  it('is as hostile as a reply: its HTML is text, an address that is not http, https or mailto is no link, and each link opens as a reply’s', () => {
+    for (const text of ['<script>window.ran = true</script>', '<img src=x onerror="window.ran = true">', '[click](javascript:alert(1))', '<javascript:alert(1)>', '[x](data:text/html,hi)', '![dot](data:image/png;base64,iVBORw0KGgo=)', '```<img src=x>\n<b>\n```', '```\n<img src=x>', '<b>\n>', '[a](//example.com)']) {
+      const box = said(text)
+      expect(box.querySelector('script, img, a, b'), text).toBeNull()
+      expect(attributes(box), text).toEqual([])
+    }
+    const link = said('[https://www.trenitalia.com/](https://trenitalia-tickets.example.net/pay)')
+    expect(link.textContent).toBe('https://www.trenitalia.com/ (trenitalia-tickets.example.net)\n')
+    expect(['href', 'target', 'rel'].map((name) => link.querySelector('a')?.getAttribute(name))).toEqual(['https://trenitalia-tickets.example.net/pay', '_blank', 'noopener noreferrer'])
+  })
+
+  it('keeps each line break and each blank line where it was typed, between any two blocks', () => {
+    for (const text of ['One\nTwo', 'One\n\nTwo', 'One\n\n\n\nTwo\nThree', '**One\nTwo**\n\nThree', '`One\nTwo`']) expect(lines(text).join('\n'), text).toBe(text.replace(/[*`]/g, ''))
+    expect(lines('Bring:\n- Water\n- Bread\n\nThen:\n> Open daily.\n> From 8:15.\n\n\n```\nmake\n\nmake test\n```\nDone')).toEqual(['Bring:', 'Water', 'Bread', '', 'Then:', 'Open daily.', 'From 8:15.', '', '', 'make', '', 'make test', 'Done'])
+    expect(lines('> One\n>\n> Two')).toEqual(['One', '', 'Two'])
+  })
+
+  it('draws a blank line between two items at the end of the first, so that a list holds items alone', () => {
+    const box = said('- One\n\n- Two\n\n\n- Three')
+    expect([...box.querySelector('ul')!.children].map((item) => [item.localName, item.textContent!.trim()])).toEqual([['li', 'One'], ['li', 'Two'], ['li', 'Three']])
+    expect(lines('- One\n\n- Two\n\n\n- Three')).toEqual(['One', '', 'Two', '', '', 'Three'])
+  })
+
+  it('keeps the spaces a line begins with and those inside it, and the number each item was given', () => {
+    expect(lines('Roses\n  violets   blue\n\n   sugar')).toEqual(['Roses', '  violets   blue', '', '   sugar'])
+    expect([...said('1. Yes\n3. No\n4. Maybe\n\n2026. What a year').querySelectorAll('li')].map((item) => item.getAttribute('value'))).toEqual(['1', '3', '4', '2026'])
+  })
+
+  it('gives a number of more than two digits the room of the rest, up to the nine a number may have', () => {
+    expect(['1', '10', '100', '2026', '123456789'].map((number) => said(`${number}. One`).querySelector('li')?.getAttribute('class'))).toEqual([null, null, 'ml-[1ch]', 'ml-[2ch]', 'ml-[7ch]'])
+  })
+
+  it('shows as typed what a reply draws as nothing, or at the cost of words: a rule, a line under words, a table and a link’s definition', () => {
+    for (const text of ['---', '***', '___', '* * *', 'One\n---\nTwo', 'One\n***\nTwo', 'One\n___\nTwo', 'One\n===', 'One\n-', '| a | b |\n|---|---|\n| 1 | 2 | 3 |', 'See [the site][1].\n[1]: https://example.com/a']) {
+      expect(lines(text).join('\n'), text).toBe(text)
+      expect(said(text).querySelector('strong, table, ul, hr'), text).toBeNull()
+    }
+    expect(said('[1]: https://example.com/a').querySelector('a')?.textContent).toBe('https://example.com/a')
+  })
+
+  it('shows a mark with no words, or with no partner, as it was typed, alone, in a list and in a quotation', () => {
+    for (const text of ['#', '>', '-', '+', '*', '1.', '> >', '- -', '**', '```', '~~~', '```\nmake\n\nmake test', '```sh\nmake `test`', 'One\n#\nTwo', 'One\n>\nTwo']) expect(lines(text).join('\n'), text).toBe(text.replace('`test`', 'test'))
+    expect(lines('- One\n- #\n- Two')).toEqual(['One', '#', 'Two'])
+    expect(lines('> One\n> > \n> Two')).toEqual(['One', '> ', 'Two'])
+    expect(lines('- One\n  ```\n\nTwo')).toEqual(['One', '```', '', 'Two'])
+  })
+
+  it('takes three backticks for code wherever the two stand, and keeps the words after a fence as its first line', () => {
+    expect([...said('```make\nmake test```').querySelectorAll('p > code')].map((code) => code.textContent)).toEqual(['make\nmake test'])
+    expect(said('```make all\nmake test\n```').querySelector('pre > code')?.textContent).toBe('make all\nmake test\n')
+    expect(said('- Run:\n  ```sh\n  make\n  ```').querySelector('li > pre > code')?.textContent).toBe('sh\nmake\n')
+  })
+
+  it('keeps a backslash, a character’s name and an address as they were typed, a mark after a backslash being none', () => {
+    for (const text of ['¯\\_(ツ)_/¯', '\\*One\\*', 'C:\\_new\\files', 'docker run \\\n  -p 80:80 \\\n  theophilus', 'AT&amp;T &copy; &#42;']) {
+      expect(said(text).textContent, text).toBe(`${text}\n`)
+      expect(said(text).querySelector('em, br'), text).toBeNull()
+    }
+    const box = said('https://example.com/my%20plan.pdf and https://example.com/caffè')
+    expect([...box.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['https://example.com/my%20plan.pdf', 'https://example.com/my%20plan.pdf'], ['https://example.com/caffè', 'https://example.com/caff%C3%A8']])
+    expect(box.querySelector('[data-testid=link-to]')).toBeNull()
+  })
+
+  it('changes nothing of a reply, which draws each of these as it did', () => {
+    expect(replyTiles('One\n---', true)).toEqual(['<p><strong>One</strong></p>\n'])
+    expect(rendered('- One\n\n1. Yes\n3. No').querySelector('[value], [class]')).toBeNull()
+    expect(rendered('\\*One\\* &amp; https://example.com/my%20plan.pdf').textContent?.trim()).toBe('*One* & https://example.com/my plan.pdf')
+    expect(rendered('| a |\n|---|\n| 1 |').querySelector('table')).not.toBeNull()
   })
 })
 
