@@ -2,25 +2,22 @@
 on at the user's word.
 
 The page holds MOST characters at the most. Its lines are kept as they are
-written, nothing in it is markup, and it has no control character but the
-line feed and the tab. A page that was never written is empty, at revision 0,
-and each change raises the revision by one."""
+written, and nothing in it is markup. A page that was never written is empty,
+at revision 0, and each change raises the revision by one."""
 
-import unicodedata
 from collections.abc import Mapping
 from typing import Any
 
 from hudson.core.once import ALREADY, Came, Once
 from hudson.core.passages import edited
-from hudson.core.tool import Operation, Refused
+from hudson.core.text import seen
+from hudson.core.tool import NOTHING_CHANGED, Operation, Refused
 from hudson.ports.store import Writing
 
 MOST = 20_000
 
 # The page is the one record of its part.
 _PAGE = 1
-
-_NOTHING_CHANGED = "Nothing was changed."
 
 _REVISION = {"type": "integer", "minimum": 0,
              "description": "The page's number, which each change raises."}
@@ -146,27 +143,9 @@ def _changed(writing: Writing, given: Mapping[str, Any]) -> Came:
         if given["whole"]["revision"] != revision:
             raise Refused(f"The page is at revision {revision}, and not at "
                           f"the one you gave, so it has changed since you "
-                          f"read it. {_NOTHING_CHANGED} Read it, and write "
+                          f"read it. {NOTHING_CHANGED} Read it, and write "
                           f"it anew from what it says now.")
         new, words = given["whole"]["text"], {"was": text}
-    _look(new)
+    seen(new, MOST, "the page")
     kept = writing.put(_PAGE, {"text": new})
     return Came({"revision": kept.revision, "room": MOST - len(new)}, words)
-
-
-def _look(text: str) -> None:
-    """See that the page can be what it would become. Raises Refused."""
-    if len(text) > MOST:
-        raise Refused(f"The page would have {len(text):,} characters, which "
-                      f"is {len(text) - MOST:,} more than it holds. "
-                      f"{_NOTHING_CHANGED} Write less, or ask the user what "
-                      f"may go from the page.")
-    for place, character in enumerate(text):
-        # Half of a surrogate pair is no character, and no file can hold it.
-        if character not in "\n\t" and \
-                unicodedata.category(character) in ("Cc", "Cs"):
-            line = text.count("\n", 0, place) + 1
-            raise Refused(f"Line {line} of the page would hold "
-                          f"U+{ord(character):04X}, and the page keeps no "
-                          f"control character but the line feed and the tab. "
-                          f"{_NOTHING_CHANGED} Write it without that.")

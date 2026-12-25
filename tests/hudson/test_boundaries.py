@@ -227,6 +227,27 @@ def test_an_import_that_breaks_a_boundary_is_found(name, source):
     assert len(broken(name, source)) == 1
 
 
+# What each module of the core may import of the rest, but for the types and
+# the words of core.tool.
+OF_THE_CORE = {
+    "hudson.core.tool": {"hudson.ports.store"},
+    "hudson.core.once": {"hudson.ports.store"},
+    "hudson.core.text": set(),
+    "hudson.core.passages": set(),
+    "hudson.core.fields": {"hudson.core.text"},
+    "hudson.core.scratch_pad": {"hudson.core.once", "hudson.core.passages",
+                                "hudson.core.text", "hudson.ports.store"},
+}
+
+
+def test_each_module_of_the_core_knows_no_more_of_it_than_it_may():
+    assert {name for name in HUDSON if _under(name, "hudson.core")} == \
+        {"hudson.core", *OF_THE_CORE}
+    for name, may in OF_THE_CORE.items():
+        assert {module for module in imports(name, HUDSON[name])
+                if _under(module, "hudson")} <= {"hudson.core.tool", *may}
+
+
 def test_the_package_is_in_the_wheel_and_these_run_on_the_pinned_sdk():
     project = tomllib.loads((REPOSITORY / "pyproject.toml").read_text())
     assert "src/hudson" in project["tool"]["hatch"]["build"]["targets"][
