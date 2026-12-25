@@ -69,7 +69,7 @@ The path of one message:
 - `deploy/docker/`: `Dockerfile`, `compose.yaml`, `Dockerfile.dockerignore` and `modules.json`, the image's list of the services.
 - `deploy/requirements.txt`, the list of packages, and `deploy/build-requirements.txt`, the list of those that build the project's wheel: one of each for both installs. `deploy/requirements.py` makes them again.
 - `evals/`: the evaluation set of the memory's prompts, and in `evals/palace/` that of the memory service's.
-- `tests/`: `theophilus/`, `mindpalace/`, `palace/`, `evals/` and `deploy/`.
+- `tests/`: `theophilus/`, `mindpalace/`, `palace/`, `hudson/`, `evals/` and `deploy/`.
 
 ## Mind Palace
 
@@ -149,12 +149,12 @@ The steps are in [README.md](README.md).
 
 ## Tests and evaluation
 
-The Python sets run with `src` on `PYTHONPATH`, or the package installed with its `dev` extra:
+The Python sets run with `src` on `PYTHONPATH`, or the package installed with its `dev` extra, over the packages that an install takes, which are installed first: `pip install --require-hashes --only-binary :all: -r deploy/requirements.txt`. The `dev` extra changes none of them, and alone it brings whatever is newest that day.
 
 - `pytest tests/theophilus`: the orchestrator, with fakes and recordings of Claude Code. `*_container.py` tests run only when `THEOPHILUS_PROOF_CONTAINER` names a running container.
 - `pytest tests/mindpalace`: the memory, each test on a database of its own.
 - `pytest tests/palace`: the memory service, each test on a folder of its own, those of its process on a port of their own, with recordings of what Claude Code sends and prints, a stand-in for its program, and its evaluation set on recordings.
-- `pytest tests/hudson`: Hudson, on the packages that an install takes, `deploy/requirements.txt`, and no other version of any (`test_boundaries.py`), each test on a folder of its own, those of its store by a clock that a test moves, those of a request's deadline by an event loop whose time a test moves, and those of its process and of its endpoint on a port that the system gives, by the SDK's own client.
+- `pytest tests/hudson`: Hudson, on those packages and no other version of any (`test_boundaries.py`), each test on a folder of its own, those of its store by a clock that a test moves, those of a request's deadline by an event loop whose time a test moves, and those of its process and of its endpoint on a port that the system gives, by the SDK's own client.
 - `pytest tests/evals`: the evaluation set's own tests, on recordings.
 - `pytest tests/deploy`: the Mac install and removal in a temporary home folder, with Hudson itself in three of them and a stand-in for its check in the others, the Docker files and the two lists of packages read as text, the readme's commands for Hudson, and all that the wheel holds and brings in (`test_wheel.py`). Tests that install the wheel need `THEOPHILUS_WHEELHOUSE`, a folder of the wheels of both lists for an offline pip, which `mac_support.py` says how to fill.
 
