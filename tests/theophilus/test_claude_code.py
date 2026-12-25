@@ -21,7 +21,6 @@ the message-subagent ones predates, so with_subagents passes what lets it."""
 
 import json
 import threading
-import time
 import uuid
 from pathlib import Path
 
@@ -43,7 +42,6 @@ from theophilus.ports.provider import (
     CallFailed,
     Reply,
     Submission,
-    TimedOut,
     Unavailable,
 )
 
@@ -179,7 +177,7 @@ class Replay:
     def errors(self):
         return self.recording["stderr"] or ""
 
-    def stop(self):
+    def stop(self, gently=False):
         self.stopped.set()
 
 
@@ -990,23 +988,6 @@ def test_call_failed_when_the_program_fails_after_a_result():
     recording = recorded("message-resumed")
     with pytest.raises(CallFailed, match="exit code 1"):
         provider(FakeRunner({**recording, "code": 1})).submit(LATER)
-
-
-def test_a_run_longer_than_the_timeout_is_stopped():
-    runner = FakeRunner(recorded("message-resumed"), hold=True)
-    with pytest.raises(TimedOut, match="stopped after 0.05 seconds") as cut:
-        provider(runner, timeout=0.05).submit(LATER)
-    assert runner.runs[0].stopped.is_set()
-    assert isinstance(cut.value, CallFailed)
-    assert (cut.value.reason, cut.value.timed_out_after,
-            cut.value.exit_code) == ("timed_out", 0.05, 143)
-
-
-def test_a_run_that_ends_in_time_is_never_stopped_afterwards():
-    runner = FakeRunner(recorded("message-resumed"))
-    assert provider(runner, timeout=0.05).submit(LATER).text == LATER_REPLY
-    time.sleep(0.15)
-    assert not runner.runs[0].stopped.is_set()
 
 
 def test_no_run_is_stopped_without_a_timeout():

@@ -4,10 +4,17 @@ provider behind it. Claude Code is the one provider.
 The Chat turn submits a message through it. The Memory task reaches the
 Model through background, one stateless completion with no tools.
 
+A message is handed down with a Stop, the word to end its run before it ends
+by itself: one of CAUSES, set once and for good. The user's word and the
+server's come by it, and the adapter sets it itself where a limit of the run
+is reached.
+
 Errors: Unavailable when the provider could not make the call;
 CallFailed when the call was made and failed; ModelUnavailable, an
-Unavailable that names the model, when the provider refused the model; and
-TimedOut, a CallFailed, when the call was stopped at its time limit.
+Unavailable that names the model, when the provider refused the model;
+Ended, a CallFailed, when a message's run was ended, by the cause its Stop
+holds; and TimedOut, a CallFailed, when any other call, the first words' or
+a memory prompt's, was stopped at its time limit.
 Each carries, besides its message, the facts the log keeps instead of
 the message's words, which may quote what was sent: a word for why, the
 exit code of the provider's run, and the time limit that stopped it,
@@ -28,8 +35,9 @@ does nothing. The subagents are handed over as a list, whole, each time
 anything of it changes, so that a change missed is made good by the
 next."""
 
+import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
@@ -62,6 +70,37 @@ SERVER_STOPPED = "server_stopped"
 CAUSES = (SILENT, TIMED_OUT, USER_STOPPED, SERVER_STOPPED)
 
 
+class Stop:
+    """The word to end the run of one message: one of CAUSES, set once and
+    for good, by whoever comes first, and waited for by whoever runs it."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._set = threading.Event()
+        self._cause: str | None = None
+
+    @property
+    def cause(self) -> str | None:
+        """The cause it was set to, or None until it is."""
+        return self._cause
+
+    def set(self, cause: str) -> None:
+        """Set it to cause. The first stands: once it is set, this does
+        nothing."""
+        if cause not in CAUSES:
+            raise ValueError(f"a cause is one of {', '.join(CAUSES)}")
+        with self._lock:
+            if self._cause is None:
+                self._cause = cause
+                self._set.set()
+
+    def wait(self, seconds: float) -> str | None:
+        """Wait at most seconds for it to be set. Returns its cause, or
+        None."""
+        self._set.wait(seconds)
+        return self._cause
+
+
 @dataclass(frozen=True)
 class Attached:
     """A file a submitted message carries: its path, relative to the
@@ -83,11 +122,13 @@ class Submission:
     the agent has its tools for it: False for an instruction of
     Theophilus's own that the agent answers in words only, such as its
     first words. attachments are the files the message carries, in their
-    order, none unless given. The last two are what the agent is told by
+    order, none unless given. The next two are what the agent is told by
     Theophilus, and not by the user, each the empty text for nothing:
     quoting of what the message quotes, told with it always; and opening
     when the message begins the provider's conversation for its session, and
-    only then. How the last three reach the agent is the adapter's own."""
+    only then. How these three reach the agent is the adapter's own. stop is
+    the word to end the message's run, which says nothing of what the
+    message is; an instruction of Theophilus's own is ended by none."""
     session: str
     context: str
     text: str
@@ -95,6 +136,7 @@ class Submission:
     attachments: tuple[Attached, ...] = ()
     quoting: str = ""
     opening: str = ""
+    stop: Stop = field(default_factory=Stop, compare=False)
 
 
 @dataclass(frozen=True)
@@ -213,6 +255,21 @@ class CallFailed(Exception):
         self.timed_out_after = timed_out_after
 
 
+class Ended(CallFailed):
+    """A message's run was ended before it gave a whole reply, or before it
+    was started, by cause, which is one of CAUSES and reason too. What the
+    run had done by then is done. timed_out_after is None for any cause but
+    TIMED_OUT."""
+
+    def __init__(self, cause: str, usage: dict[str, Any] | None = None, *,
+                 timed_out_after: float | None = None,
+                 exit_code: int | None = None) -> None:
+        super().__init__(f"the run was ended: {cause}", usage, reason=cause,
+                         exit_code=exit_code,
+                         timed_out_after=timed_out_after)
+        self.cause = cause
+
+
 class TimedOut(CallFailed):
     """The call was made and stopped at its time limit, which is
     timed_out_after, in seconds. What it had done by then is done. reason is
@@ -222,7 +279,7 @@ class TimedOut(CallFailed):
                  usage: dict[str, Any] | None = None, *,
                  timed_out_after: float,
                  exit_code: int | None = None) -> None:
-        super().__init__(message, usage, reason="timed_out",
+        super().__init__(message, usage, reason=TIMED_OUT,
                          exit_code=exit_code,
                          timed_out_after=timed_out_after)
 
@@ -270,7 +327,12 @@ class Provider(Protocol):
         The reply's text streams: on_text, if given, is called with each
         piece in order, and the pieces joined are the Reply's text. An
         exception on_text raises stops the agent and is raised again. When
-        submit raises, the pieces already passed to on_text are void."""
+        submit raises, the pieces already passed to on_text are void.
+
+        The submission's Stop ends the run, whenever it is set: before the
+        run has begun, none begins, and once the run has given its whole
+        reply, the reply stands. Otherwise Ended is raised, with the cause,
+        as it is where the run reaches a limit of its own."""
         ...
 
     def background(self, prompt: str, schema: dict[str, Any]) -> Answer:

@@ -19,6 +19,7 @@ from theophilus.adapters.outbound.claude_code import (
     ENTRY_MARGIN,
     ClaudeCodeProvider,
 )
+from theophilus.run_limits import Limits
 
 URL = "http://127.0.0.1:24680/mcp"
 INIT_TOOLS = ("Bash", "Edit", "Read", "ToolSearch", "Write",
@@ -29,14 +30,14 @@ def entry(args):
     return json.loads(value(args, "--mcp-config"))["mcpServers"]["theophilus"]
 
 
-@pytest.mark.parametrize("timeout, milliseconds", [
+@pytest.mark.parametrize("ceiling, milliseconds", [
     (600, 660000), (0.05, 60050), (180, 240000), (1.5, 61500),
 ])
 def test_the_tool_servers_entry_waits_a_minute_longer_than_the_run(
-        timeout, milliseconds):
+        ceiling, milliseconds):
     runner = FakeRunner(recorded("message-resumed"))
     ClaudeCodeProvider(runner, tool_server=URL, permission_tool="approve",
-                       timeout=timeout).submit(LATER)
+                       limits=Limits(ceiling=ceiling)).submit(LATER)
     [(args, _, _)] = runner.starts
     assert entry(args) == {"type": "http", "url": URL, "alwaysLoad": True,
                            "timeout": milliseconds}
@@ -53,7 +54,7 @@ def test_a_run_with_no_limit_gives_the_entry_none():
 
 def test_no_other_servers_entry_is_given_a_timeout():
     runner = FakeRunner(recorded("message-resumed"))
-    ClaudeCodeProvider(runner, tool_server=URL, timeout=600,
+    ClaudeCodeProvider(runner, tool_server=URL, limits=Limits(ceiling=600),
                        mcp_servers=lambda: [
                            {"name": "fares", "type": "http",
                             "url": "https://fares.example/mcp"}]).submit(LATER)

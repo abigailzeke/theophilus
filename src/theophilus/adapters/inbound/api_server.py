@@ -149,6 +149,7 @@ from theophilus.ports import notices as noticed
 from theophilus.ports.provider import (
     ROLES,
     CallFailed,
+    Ended,
     ModelChoice,
     ModelUnavailable,
     Reply,
@@ -464,8 +465,11 @@ TOLD = {
                             "nothing reached the Model.",
     "call_failed": "The provider's call failed, and the message has no "
                    "reply.",
+    "stopped": "The message was stopped, and has no reply.",
+    "silent": "The agent stopped responding, and the message has no reply.",
     "timed_out": "The agent reached the time limit, and the message has no "
                  "reply.",
+    "server_stopped": "The server stopped, and the message has no reply.",
     "memory_unavailable": "The memory is unavailable.",
     "already_sent": "This message was sent before, and is not sent again.",
     "id_taken": "Another message holds this message's ID.",
@@ -522,7 +526,8 @@ TOLD_NAMES_CONFIRMED = "The names are confirmed, and cannot be changed."
 # the memory's own wording never reaches the App.
 NAMES_REFUSED = "The memory refused these names: try two others."
 
-# Error kind for each exception type, in order: the first match wins.
+# Error kind for each exception type, in order: the first match wins. An
+# Ended's kind is its cause (_kind_of).
 KINDS = (
     (NoNames, "no_names"),
     (ModelUnavailable, "model_unavailable"),
@@ -1752,8 +1757,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self._kind = kind
                 return events.send("error", {"error": kind,
                                              "message": told})
-            kind = next((kind for type_, kind in KINDS
-                         if isinstance(error, type_)), "failed")
+            kind = _kind_of(error)
             if kind == "failed":
                 _failed(api, error)
             self._kind = kind
@@ -2959,6 +2963,15 @@ def _decoded(ident: str) -> str | None:
     except UnicodeDecodeError:
         return None
     return name if name and "\x00" not in name else None
+
+
+def _kind_of(error: BaseException) -> str:
+    """The error kind of what answering a message raised: the cause, for a
+    run that was ended, and "failed" for what KINDS does not name."""
+    if isinstance(error, Ended):
+        return error.cause
+    return next((kind for type_, kind in KINDS if isinstance(error, type_)),
+                "failed")
 
 
 def _told(told: dict[str, str], kind: str, error: BaseException) -> str:

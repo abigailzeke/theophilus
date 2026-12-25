@@ -55,6 +55,7 @@ const FAILURES: Record<string, string> = {
   ModelUnavailable: 'the model is not available',
   CallFailed: 'the agent stopped with an error',
   TimedOut: 'the agent reached the time limit',
+  Ended: 'the agent was stopped before it replied',
   // The agent's first message, and the names.
   NothingSaid: 'the agent wrote nothing',
   NamesChanged: 'a name was changed while it was being written',

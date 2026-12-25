@@ -289,6 +289,7 @@ from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.ports.usage_store import UsageStore, UsageUnavailable
 from theophilus.quotes import Quotes, Row
 from theophilus.recording import CHAT_TURN_PART, FIRST_WORDS_PART, Recorder
+from theophilus.run_limits import Limits
 from theophilus.subagents import LatestSubagents
 from theophilus.tool_server import (
     PRESENT_TOOL,
@@ -666,7 +667,8 @@ class Theophilus:
             on_activity=activity, model=configuration.model,
             chosen_models=chosen, on_model=self.models_used.ran,
             on_usage=self.usage.hold, now=clock,
-            timeout=CHAT_TIMEOUT, workspace=str(configuration.workspace),
+            limits=Limits(ceiling=CHAT_TIMEOUT), timeout=CHAT_TIMEOUT,
+            clock=seconds, workspace=str(configuration.workspace),
             run_files=None if configuration.run_dir is None
             else str(configuration.run_dir))
         self.provider = recorder.proxy(chat_provider, CHAT_TURN_PART,
@@ -682,7 +684,8 @@ class Theophilus:
         memory_provider = ClaudeCodeProvider(
             self.memory_runs, model=configuration.model,
             chosen_models=chosen, on_model=self.models_used.ran,
-            on_usage=self.usage.hold, now=clock, timeout=MEMORY_TIMEOUT)
+            on_usage=self.usage.hold, clock=seconds, now=clock,
+            timeout=MEMORY_TIMEOUT)
         self.memory_provider = recorder.proxy(memory_provider, "memory_task",
                                               "provider")
         api_memory_provider = recorder.proxy(memory_provider, "api_server",
