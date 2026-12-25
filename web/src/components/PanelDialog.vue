@@ -20,9 +20,12 @@
 //
 // Each row is a part of what scrolls, held at its edge, so that a drag begun
 // on it still scrolls the panel, and it takes each press on the whole of its
-// fade, which would else be on what has passed out of sight there. It is there
-// only while something has passed under it: at either end, and on a panel that
-// has no more than its room, all that is drawn takes a press.
+// fade, which would else be on what has passed out of sight there. It takes
+// one within half a target of its fade too, since a question that is out from
+// under it by less than that shows its blank edge, and no word that can be
+// read. It is there only while something has passed under it: at either end,
+// and on a panel that has no more than its room, all that is drawn takes a
+// press.
 //
 // The one at the foot has its own room under the last block, so that at the
 // end of a long panel nothing is left beneath it. What a key gives the focus
@@ -99,8 +102,8 @@ watch(() => glance.value.failure === null, (isGoing) => {
 })
 
 // The row at either edge, as high as its fade, which is whole but for its last
-// 4 steps.
-const ROW = 'group/row sticky z-top flex-none data-still:pointer-events-none'
+// 4 steps; and its ::before, half a target higher, by which it takes a press.
+const ROW = 'group/row sticky z-top flex-none before:absolute before:inset-x-0 before:h-[calc(100%+var(--spacing-target)/2)] data-still:pointer-events-none'
 const FADE = 'absolute inset-0 from-popover from-[calc(100%-var(--spacing)*4)] to-transparent transition-opacity duration-fast group-data-still/row:opacity-0 motion-reduce:transition-none'
 </script>
 
@@ -122,7 +125,7 @@ const FADE = 'absolute inset-0 from-popover from-[calc(100%-var(--spacing)*4)] t
         </div>
         <!-- Heard after why it is there, and drawn at the head, taking no room
              there. From a tablet's width what closes the panel stands on it. -->
-        <div :data-still="isPassing.head ? undefined : ''" :class="[ROW, 'top-0 order-first -mb-(--head) flex h-(--head) items-start justify-end px-4 pt-3.5 md:pr-(--beside)']">
+        <div :data-still="isPassing.head ? undefined : ''" :class="[ROW, 'top-0 order-first -mb-(--head) flex h-(--head) items-start justify-end px-4 pt-3.5 before:top-0 md:pr-(--beside)']">
           <div data-testid="panel-head-fade" aria-hidden="true" :class="[FADE, 'bg-linear-to-b']" />
           <Button v-if="glance.failure" ref="control" data-testid="panel-refresh" class="pointer-events-auto scroll-mt-[calc(var(--head)*-1)] scroll-mb-(--head)" variant="outline" size="round" type="button" :aria-label="D.refresh(panel.title)" :aria-disabled="panel.refreshing ? 'true' : undefined" @click="emit('retry')"><Spinner v-if="panel.refreshing" /><RotateCwIcon v-else aria-hidden="true" /></Button>
         </div>
@@ -139,7 +142,7 @@ const FADE = 'absolute inset-0 from-popover from-[calc(100%-var(--spacing)*4)] t
 
         <!-- The room under the last block is the row's, but for 2 steps of its
              fade on a phone, which lie over that block's own. -->
-        <div :data-still="isPassing.foot ? undefined : ''" :class="[ROW, 'bottom-0 h-(--foot) max-md:-mt-2']">
+        <div :data-still="isPassing.foot ? undefined : ''" :class="[ROW, 'bottom-0 h-(--foot) before:bottom-0 max-md:-mt-2']">
           <div data-testid="panel-foot-fade" aria-hidden="true" :class="[FADE, 'bg-linear-to-t']" />
         </div>
         <!-- What closes it, last in the order of the focus at every width: on
