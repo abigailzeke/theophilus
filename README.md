@@ -255,6 +255,7 @@ It removes the program, the launch agents, `Runs` and `modules.json`, and asks f
 - A file is opened by its path in the Workspace. Once moved or removed, or when the Workspace is changed at an update, it stays in the conversation by its name and can no longer be opened.
 - Background shell commands are turned off for the agent, and a command that reaches its timeout is stopped.
 - The log is not encrypted, and keeps the path of each file the agent reads, writes or edits with Claude Code's file tools, of each file it presents, and of each file deleted from the Files view.
+- On a Mac with an Intel processor, `cryptography`, a package that Hudson needs, stays at 48.0.1, the last version with a build for one. Three security advisories are published against that version, on certificates and on PKCS #7. Neither Theophilus nor Hudson uses either.
 
 ## Hudson
 
