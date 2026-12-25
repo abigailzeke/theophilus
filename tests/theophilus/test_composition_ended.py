@@ -8,6 +8,7 @@ import threading
 
 import pytest
 
+from first_words_support import waits_begun
 from log_support import eventually, fake_log
 from test_claude_code import FakeRunner, Replay, recorded, value
 from test_claude_code_ended import CUT, WHOLE, CountedRun, Runs
@@ -202,6 +203,20 @@ def test_a_server_stopped_in_order_while_it_answers_logs_that_it_was(world):
     assert (ended.level, ended.outcome) == ("info", "Ended")
     assert (ended.fields["cause"], ended.fields["exit_code"]) == (
         "server_stopped", 143)
+
+
+def test_a_message_that_waits_for_the_first_words_hears_of_the_servers_stop(
+        world):
+    words = world.given(CountedRun(recorded(WHOLE), waits=3))
+    assert world.http("GET", "/api/messages")[1]["first_words"] is True
+    begun = waits_begun(world.theophilus.api)
+    sending, sent = world.send()
+    assert begun.acquire(timeout=10)
+    world.theophilus.stop()
+    sending.join(20)
+    assert set(words.did) == {False} and world.runs.starts == 1
+    assert sent[0][1][-1] == ("error", {
+        "error": "server_stopped", "message": TOLD["server_stopped"]})
 
 
 # -------------------------------------------------------- the user's word

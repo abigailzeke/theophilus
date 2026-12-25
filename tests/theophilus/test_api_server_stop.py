@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 import pytest
 
+from first_words_support import waits_begun
 from log_support import eventually
 from test_api_server import REPLY, World
 from test_api_server_first_words import ANSWER, Gate
@@ -233,6 +234,43 @@ def test_a_message_that_waits_for_the_first_words_can_be_stopped():
                                                           USER_STOPPED)
         assert world.request("POST", path("m-1"), {})[1][
             "stopping"] is False
+    finally:
+        world.server.stop()
+
+
+class Taken:
+    """The turn, which somebody else takes as soon as it is let go of."""
+
+    def __init__(self, turn):
+        self.release = turn.release
+
+    def acquire(self, blocking=True, timeout=-1):
+        return False
+
+
+@pytest.mark.parametrize("cause, kind", [
+    (None, "busy"), ("server_stopped", "server_stopped"),
+    ("stopped", "stopped")])
+def test_a_message_that_waited_and_got_no_turn_says_why_it_was_ended(cause,
+                                                                     kind):
+    """As where the server's own stop takes the turn that the first words
+    let go of."""
+    gate = Gate()
+    world = FirstWordsWorld(gate)
+    try:
+        assert world.messages()["first_words"] is True
+        assert gate.waiting.wait(10)
+        begun = waits_begun(world.server)
+        sent = world.later("POST", "/api/messages",
+                           {"id": "m-1", "text": "Good evening."})
+        assert begun.acquire(timeout=10)
+        world.server.turn = Taken(world.server.turn)
+        if cause is not None:
+            world.server.stops.set(cause)
+        gate.open()
+        assert sent() == (200, [("error", {"error": kind,
+                                           "message": TOLD[kind]})])
+        assert len(world.provider.submissions) == 1
     finally:
         world.server.stop()
 

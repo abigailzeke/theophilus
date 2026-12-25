@@ -1719,9 +1719,10 @@ class _Handler(BaseHTTPRequestHandler):
             events.begin()
             if not _waited(api, writing):
                 events.end()
-                self._kind = "busy"
-                events.send("error", {"error": "busy",
-                                      "message": TOLD["busy"]})
+                # Where it was to end meanwhile, that is why it goes no
+                # further, whoever has the turn: the server's stop takes it.
+                kind = self._kind = stop.cause or "busy"
+                events.send("error", {"error": kind, "message": TOLD[kind]})
                 return
         self._answer_message(api, body, quotes, events, stop)
 
@@ -1873,8 +1874,9 @@ class _Handler(BaseHTTPRequestHandler):
         A message sent meanwhile waits for each run, its stream open, and
         is then answered in the session they began. It ends with an "error"
         of kind "busy" if another message takes the turn in between, or if
-        the first words take more than FIRST_WORDS_WAIT seconds in all.
-        "Update now" during a run is 409 "busy"."""
+        the first words take more than FIRST_WORDS_WAIT seconds in all; and
+        of the kind its end has, "server_stopped" or "stopped", if it was to
+        end by then. "Update now" during a run is 409 "busy"."""
         writing = api.first.writing()
         events = _Events(self, api.keep_alive)
         ended: tuple[str, dict[str, Any]] = ("none", {})
