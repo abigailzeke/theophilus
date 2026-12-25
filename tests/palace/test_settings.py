@@ -8,6 +8,7 @@ import json
 import os
 import stat
 import threading
+import time
 from dataclasses import replace
 
 import pytest
@@ -17,7 +18,7 @@ from palace.ports import settings as port
 from palace.ports.db import StorageUnavailable
 from palace.ports.settings import DoesNotFit, Setting, SettingsUnreadable
 from palace.settings import Fault, Settings, SettingsReader
-from support import at_once
+from support import at_once, state_of
 
 NAMES = ("address", "port", "hosts", "day_start_hour", "provider", "model",
          "providers", "claude_program", "claude_config_dir",
@@ -446,9 +447,9 @@ def test_a_change_sent_twice_changes_nothing_the_second_time(written):
     for changes in ({"day_start_hour": 5, "model": "haiku"},
                     {"model": None}, {"day_start_hour": None}):
         assert reader.change(changes) == list(changes)
-        before = reader.path.stat()
+        before = state_of(reader.path)
         assert reader.change(changes) == []
-        assert reader.path.stat() == before
+        assert state_of(reader.path) == before
     # To take out what is not there makes nothing.
     other = written()
     other.path.unlink()
@@ -489,11 +490,11 @@ def test_a_provider_keeps_its_model_through_a_change_to_another(
     {"model": "haiku", "day_start_hour": 24}])
 def test_a_value_that_does_not_fit_changes_nothing_at_all(written, changes):
     reader = written('{ "port":9000 }')
-    before = reader.path.stat()
+    before = state_of(reader.path)
     with pytest.raises(DoesNotFit) as raised:
         reader.change(changes)
     assert reader.path.read_text() == '{ "port":9000 }'
-    assert reader.path.stat() == before
+    assert state_of(reader.path) == before
     assert "zelda" not in str(raised.value)
 
 
@@ -507,12 +508,12 @@ def test_nothing_writes_over_a_file_with_a_fault(written, text, line):
     reader = written("{}")
     reader.read()
     reader.path.write_text(text)
-    before = reader.path.stat()
+    before = state_of(reader.path)
     for changes in ({"day_start_hour": 5}, {"model": "haiku"}, {}):
         with pytest.raises(SettingsUnreadable) as raised:
             reader.change(changes)
         assert raised.value.line == line
-    assert reader.path.read_text() == text and reader.path.stat() == before
+    assert reader.path.read_text() == text and state_of(reader.path) == before
 
 
 def test_a_change_goes_by_what_the_file_says_and_not_by_what_runs(written):
@@ -633,3 +634,17 @@ def test_it_is_the_cores_settings_by_its_shape():
             list(inspect.signature(getattr(port.Settings, name)).parameters)
     assert inspect.signature(Settings.setting) == \
         inspect.signature(port.Held.setting)
+
+
+def test_a_file_that_is_only_read_is_as_it_was_to_these_tests(tmp_path):
+    """The time at which it was last read moves with the first read after a
+    write, and is no change of it. Here that read comes a second later."""
+    path = tmp_path / "settings.json"
+    path.write_text("{}")
+    before = state_of(path)
+    while int(time.time()) == int(path.stat().st_atime):
+        time.sleep(0.01)
+    path.read_text()
+    assert state_of(path) == before
+    path.write_text("{ }")
+    assert state_of(path) != before

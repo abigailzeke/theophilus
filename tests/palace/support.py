@@ -279,6 +279,14 @@ def pages_of(call, **asked):
     return pages
 
 
+def state_of(path):
+    """What changes when a file is written, or another takes its place, and
+    stays when it is only read: a read may move the time of the last one."""
+    found = path.stat()
+    return (found.st_dev, found.st_ino, found.st_mode, found.st_size,
+            found.st_mtime_ns, found.st_ctime_ns)
+
+
 def size_of(result):
     """The characters of a result as the client gives it to the model."""
     return len(json.dumps(result, ensure_ascii=False, separators=(",", ":")))

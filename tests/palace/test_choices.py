@@ -17,7 +17,16 @@ from palace.core.failures import Failure
 from palace.ports.db import DayStart
 from palace.ports.provider import Model
 from palace.settings import SettingsReader
-from support import AGENT_KEY, HOST_KEY, RUN, Client, at_once, record, told
+from support import (
+    AGENT_KEY,
+    HOST_KEY,
+    RUN,
+    Client,
+    at_once,
+    record,
+    state_of,
+    told,
+)
 
 MODELS = [{"name": "fable", "label": "Fable"},
           {"name": "sonnet", "label": "Sonnet"},
@@ -129,10 +138,10 @@ def test_a_call_sent_twice_does_the_same_and_changes_nothing_again(
         "day_start_hour": 7, "providers": {"claude_code": {
             "model": "opus"}}}))
     first = host.call("change_settings", changes=changes).held
-    after, lines = settings_file.stat(), list(log.lines)
+    after, lines = state_of(settings_file), list(log.lines)
     assert len(lines) == bool(changes)
     assert host.call("change_settings", changes=changes).held == first
-    assert settings_file.stat() == after and log.lines == lines
+    assert state_of(settings_file) == after and log.lines == lines
 
 
 def test_null_is_a_settings_default(host, settings_file, held):
@@ -179,7 +188,7 @@ def test_each_refusal_has_its_kind_and_changes_nothing(
         host, settings_file, log, changes, kind, word):
     """Beside a change that would be made, whichever comes first."""
     settings_file.write_text('{ "day_start_hour":7 }')
-    before = settings_file.stat()
+    before = state_of(settings_file)
     for given in (changes, {**changes, "model": "haiku"}
                   if "model" not in changes else changes,
                   {"provider": "claude_code", **changes}):
@@ -187,7 +196,7 @@ def test_each_refusal_has_its_kind_and_changes_nothing(
         assert told == {"kind": kind} and word in said
         assert "zelda" not in said
     assert settings_file.read_text() == '{ "day_start_hour":7 }'
-    assert settings_file.stat() == before and log.lines == []
+    assert state_of(settings_file) == before and log.lines == []
 
 
 @pytest.mark.parametrize("changes", [
@@ -407,14 +416,14 @@ def test_a_damaged_file_is_told_by_its_line_and_what_runs_is_given(
     # Something has read the settings before the slip, as the service has.
     begun = host.choices.chosen()
     settings_file.write_text(text)
-    before = settings_file.stat()
+    before = state_of(settings_file)
     assert _values(host.call("read_settings")) == {
         "provider": "claude_code", "model": model, "day_start_hour": hour}
     for changes in ({"model": "haiku"}, {"day_start_hour": 5}, {}):
         said, told = _refusal(host.call("change_settings", changes=changes))
         assert told == {"kind": "settings_unreadable"}
         assert f"Line {line} " in said
-    assert settings_file.stat() == before and log.lines == []
+    assert state_of(settings_file) == before and log.lines == []
     # No call of a model begins, and one that has goes on with its own.
     with pytest.raises(Failure) as raised:
         host.choices.chosen()
