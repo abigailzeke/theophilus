@@ -17,6 +17,11 @@ key or a file that was put right. To open it waits for no other process: a
 file that one holds is told as held to each call that comes, and not only to
 the first, with the others waiting for that one.
 
+As the file is opened it is written too, by a write that is taken back before
+it comes to the file, so that a store which can only be read, as on a full
+disk, is known for that before a write is lost to it. It is read all the same,
+and opened anew at each use until it can be written.
+
 copied, cleared, proved and put_in_place are what a backup and a restore are
 made of."""
 
@@ -27,7 +32,7 @@ import os
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing, contextmanager, suppress
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -66,6 +71,8 @@ class SqliteStore:
         self._clock = clock
         self._guard = threading.Lock()
         self._connection: Connection | None = None
+        # Why the open file cannot be written, where it can only be read.
+        self._unwritable: str | None = None
         # When the opening under way began, by the monotonic clock.
         self._opening: float | None = None
         self._unusable: str | None = OPENING
@@ -79,9 +86,10 @@ class SqliteStore:
 
     def unusable(self) -> str | None:
         """What the last use of the store came to: why it could not be used,
-        by one of the port's reasons, or None where it could, whatever became
-        of what it was used for. It is OPENING until the first. Given at
-        once, though the store is being opened or used."""
+        by one of the port's reasons, or why it can be read alone and not
+        written, or None where it can be both, whatever became of what it was
+        used for. It is OPENING until the first. Given at once, though the
+        store is being opened or used."""
         return self._unusable
 
     def close(self) -> None:
@@ -100,9 +108,12 @@ class SqliteStore:
             try:
                 with translated(self._path):
                     connection = self._opened()
+                    before = connection.total_changes
                     connection.execute(begin)
                     yield connection
                     connection.execute("COMMIT")
+                    if connection.total_changes > before:
+                        self._unwritable = None
             except BaseException:
                 self._let_go()
                 raise
@@ -124,12 +135,14 @@ class SqliteStore:
             came_to = error.reason
             raise
         finally:
-            self._unusable = came_to
+            self._unusable = came_to or self._unwritable
             self._guard.release()
 
     def _opened(self) -> Connection:
         if self._closed:
             raise StoreUnavailable(FAILED)
+        if self._unwritable is not None:
+            self._let_go()
         if self._connection is None:
             self._opening = time.monotonic()
             try:
@@ -145,15 +158,24 @@ class SqliteStore:
         connection = connect(self._path, key, waiting=False)
         try:
             schema.look(connection)
-            # A file that cannot be written now can still be read, and is
-            # cleared at the next write or opening that finds it so.
-            with suppress(StoreUnavailable), translated(self._path):
-                _clear(connection, self._clock())
+            self._unwritable = self._not_written(connection)
             wait(connection)
         except BaseException:
             connection.close()
             raise
         return connection
+
+    def _not_written(self, connection: Connection) -> str | None:
+        """Why a file that is being opened cannot be written, or None. What
+        is to be cleared there is, or at the next opening that finds it can
+        be."""
+        try:
+            with translated(self._path):
+                _clear(connection, self._clock())
+                schema.write_nothing(connection)
+        except StoreUnavailable as error:
+            return error.reason
+        return None
 
     def _let_go(self) -> None:
         if self._connection is not None:

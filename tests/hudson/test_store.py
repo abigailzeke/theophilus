@@ -328,7 +328,7 @@ def held_by_another(folder, begin="BEGIN EXCLUSIVE"):
     key = folder.store_key.read_text()
     with closing(driver.connect(folder.store, key)) as connection:
         connection.execute(begin)
-        yield
+        yield connection
 
 
 def damaged(folder, page):
@@ -443,6 +443,71 @@ def test_a_store_that_a_tool_refused_to_write_can_be_used(folder, kept):
     with pytest.raises(ZeroDivisionError), kept.part(TOOL).writing():
         1 / 0
     assert kept.unusable() is None
+
+
+@contextmanager
+def no_room_for_any_byte():
+    """A disk that takes no byte more, as a full one does, though it still
+    makes a file and removes one."""
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, limits[1]))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+
+
+UNWRITTEN = {
+    "the file is only to be read": (
+        NO_ACCESS, lambda f: without_permission(f.store, 0o400)),
+    "the folder takes no file": (
+        NO_ACCESS, lambda f: without_permission(f.path, 0o500)),
+    # By the system it is another error than a full disk's, and is met at the
+    # same step.
+    "the disk takes nothing": (FAILED, lambda f: no_room_for_any_byte()),
+    "another process writes": (
+        IN_USE, lambda f: held_by_another(f, "BEGIN IMMEDIATE")),
+}
+
+
+@pytest.mark.parametrize("wrong", UNWRITTEN)
+def test_a_store_that_can_be_read_and_not_written_says_why(
+        folder, kept, wrong, monkeypatch):
+    """From the opening on, however often it is opened again and read, until
+    it can be written: and what is found out about it changes no byte."""
+    monkeypatch.setattr(driver, "BUSY_TIMEOUT", 0.05)
+    reason, make = UNWRITTEN[wrong]
+    before = record(kept)
+    was = folder.store.read_bytes()
+    for first in (lambda: told(kept, lambda s: put(s, {"n": 2})),
+                  lambda: None):
+        kept._let_go()
+        with make(folder):
+            first()
+            for do in SqliteStore.open, record, SqliteStore.open, record:
+                assert do(kept) in (None, before)
+                assert kept.unusable() == reason
+            assert [each.name for each in folder.path.glob("*.db*")] == \
+                ["hudson.db"]
+        assert kept.unusable() == reason
+        kept.open()
+        assert kept.unusable() is None
+        assert folder.store.read_bytes() == was
+    assert record(kept) == before
+
+
+def test_a_write_that_is_carried_out_shows_that_the_store_can_be_written(
+        folder, kept, monkeypatch):
+    """Though another process kept it from that as the store was opened for
+    it, and has let go since."""
+    with held_by_another(folder, "BEGIN IMMEDIATE") as other:
+        def lets_go(connection):
+            assert kept._unwritable == IN_USE
+            other.execute("ROLLBACK")
+            driver.wait(connection)
+        monkeypatch.setattr(sqlite, "wait", lets_go)
+        assert put(kept, {"n": 2}).revision == 2
+        assert kept.unusable() is None
 
 
 def test_a_page_that_is_damaged_further_on_is_found_as_it_is_read(folder,
@@ -873,7 +938,9 @@ class Passing:
     def __init__(self, connection, watch):
         self._connection = connection
         self._watch = watch
-        self.close = connection.close
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
 
     def execute(self, statement, *given):
         if statement == "BEGIN IMMEDIATE":

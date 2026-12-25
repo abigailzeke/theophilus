@@ -30,7 +30,7 @@ from support import (
     until,
 )
 from test_operations import MadeUp
-from test_store import WRONG, moved
+from test_store import UNWRITTEN, WRONG, moved
 
 
 def not_started(done):
@@ -319,6 +319,26 @@ def test_check_knows_how_the_store_is_and_the_log_nothing_of_it(
         "stopped"]
     assert check(folder.path, port) == (
         1, f"Hudson does not answer at port {port}.\n")
+
+
+@pytest.mark.parametrize("read_between", [False, True])
+def test_check_never_says_that_all_is_well_over_a_store_it_cannot_write(
+        service, check, read_between):
+    """However often it is asked, and though the page is still read."""
+    agent, folder = service.start().agent, Folder(service.folder)
+    agent.call(EDIT, {"add": "x"})
+    reason, make = UNWRITTEN["the folder takes no file"]
+    with make(folder):
+        with pytest.raises(Exception, match="cannot use its store"):
+            agent.call(EDIT, {"add": "y"})
+        for _ in range(5):
+            assert check(folder.path, service.port) == cannot_use(reason)
+            if read_between:
+                assert agent.call(READ)["text"] == "x"
+    until(lambda: check(folder.path, service.port) == ANSWERS)
+    assert agent.call(READ)["text"] == "x"
+    assert [line["kind"] for line in service.lines()
+            if line["kind"] != "operation"] == ["started", "store_opened"]
 
 
 def held_by_another(service):
