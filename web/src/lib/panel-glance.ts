@@ -5,8 +5,9 @@
 //
 // How many columns a tile spans is acrossOf()'s to say, by its size alone.
 // How high a tile stands is heightOf()'s to say, to the tile and to whoever
-// stands it among others: in rows of a grid, two of which are a small tile,
-// or as high as what it holds.
+// stands it among others: in rows of a grid, two of which are a small tile.
+// It is worked out from what kind of thing the tile shows and how many, and
+// never from how long its words are, so that no tile's words move another.
 //
 // A panel never read is being read for the first time while no failure is
 // known of it, or while it is asked for again; but not where its tool's
@@ -30,10 +31,10 @@ export const acrossOf = (size: PanelSize): number => (size === 'wide' ? 2 : 1)
 
 // One row for a panel with no more to say than that it is there, two for any
 // other, and twice as many where it is tall; and, where it is wide and shows
-// rows, as high as those are.
-export type TileHeight = 1 | 2 | 4 | 'content'
-export function heightOf({ brief, rows }: Glance, size: PanelSize): TileHeight {
-  if (size === 'wide' && rows !== null) return 'content'
+// rows of its own, one for each of those, and one for its head and what
+// counts the rest.
+export function heightOf({ brief, rows }: Glance, size: PanelSize): number {
+  if (size === 'wide' && rows !== null) return rows + 1
   if (size === 'tall') return brief ? 2 : 4
   return brief ? 1 : 2
 }

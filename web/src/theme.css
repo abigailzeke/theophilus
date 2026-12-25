@@ -309,13 +309,11 @@
   --radius-portrait: 50%;
   /* The tile of a panel of the dashboard: its corner; the gap between two;
      the least height of a row of the wall they stand on, which is that of a
-     tile with no more to say than that it is there; and that of any other,
-     two rows and the gap between them, so that two of those stand beside
-     one. */
+     tile with no more to say than that it is there. Any other is as high as
+     so many of those rows and the gaps between them. */
   --radius-panel: 28px;
   --gap-panel: 0.75rem;
   --min-height-panel-row: 3.75rem;
-  --min-height-panel: calc(var(--min-height-panel-row) * 2 + var(--gap-panel));
 
   --transition-duration-fast: 120ms;
   --transition-duration-base: 180ms;

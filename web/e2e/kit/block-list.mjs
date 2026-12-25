@@ -1,11 +1,11 @@
 // The kit's block of a list, kit/pages/block-list.vue, driven by e2e/kit.mjs
 // in each of its modes: its rows' room, their hairlines and their words, by
 // block-look.mjs; the order of a row's lines, 2 apart; the place of a
-// picture, with it and without; the mark of how an item stands; a list shown
-// in part, and what a press on the row under it says; and the list as
+// picture, with it and without; the mark of how an item stands; a list in
+// short, in rows of one height; a list shown in part, and what a press on the row under it says; and the list as
 // Chrome's accessibility tree has it.
 import { fileURLToPath } from 'node:url'
-import { blocksLook, moreLook, rowRing, wordsLook } from './block-look.mjs'
+import { blocksLook, moreLook, rowRing, shortLook, wordsLook } from './block-look.mjs'
 
 export const fixtures = {
   files: {
@@ -23,6 +23,11 @@ export default async function blockList(kit) {
   check('block-list-pictures: a picture 40 square at its row\'s start, cut to fill it, its corners small, its words 12 after it; its place the same, the muted ground alone, where it cannot be loaded; and none in a row without one', pictures.length === 0, pictures.join(' | '))
   const tones = await page.$eval(state('block-list-tones'), tonesLook)
   check('block-list-tones: how an item stands as a mark of 16 at its row\'s start, level with its title, in its tone, each of its own shape, its words 12 after it; and none in a row without one', tones.length === 0, tones.join(' | '))
+  const inShort = state('block-list-short')
+  const short = [...await page.$eval(inShort, blocksLook, true), ...await page.$eval(inShort, wordsLook, true), ...await page.$eval(inShort, shortLook, { first: '[data-slot=item-title] bdi', under: '[data-slot=item-text], [data-slot=item-description]' })]
+  check('block-list-short: rows of one height, whatever each holds, each title in as many whole lines as its row has room for over one line of its note, or else of its facts, in grey', short.length === 0, short.join(' | '))
+  const kept = JSON.stringify(await page.accessibility.snapshot({ root: await page.$(inShort), interestingOnly: false }))
+  check('block-list-short: the facts that a note stands in place of are heard', kept.includes('Its facts') && kept.includes('Its note'), kept.slice(0, 400))
   const more = `${state('block-list-part')} [data-slot=block-more]`
   const [counts, rowsShown] = [await page.$eval(more, moreLook), await page.$$eval(`${state('block-list-part')} li`, (rows) => rows.length)]
   await press(more)

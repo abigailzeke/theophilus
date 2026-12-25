@@ -6,7 +6,7 @@
 // It knows the block, and not whose it is.
 //
 // An opened panel draws each of its blocks whole. A tile draws one in part:
-// of a list or of questions, the first `most`, each question in short, and
+// of a list or of questions, the first `most`, each of them in short, and
 // a row that says how many more there are, and of what, and by `more` that it
 // was pressed. `count` is how many things in the panel wait for the user, as
 // its source counts them, or null: where they are more than the block holds,
@@ -89,7 +89,7 @@ const drawn = computed(() => {
     case 'text':
       return { part: BlockText, with: { text: block.text } }
     case 'list':
-      return { part: BlockList, with: { items: rows.value.items, ...part.value } }
+      return { part: BlockList, with: { items: rows.value.items, ...part.value, short: props.most !== undefined } }
     case 'questions':
       return { part: BlockQuestions, with: { items: questions.value.items, ...part.value, short: props.most !== undefined, onReply: (number: number) => emit('reply', number) } }
     case 'pairs':

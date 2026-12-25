@@ -155,9 +155,9 @@ describe('whether a panel could be read', () => {
 describe('what a glance has of a panel’s rows, of what waits in it and of its age', () => {
   const LIST = { kind: 'list', items: CALENDAR }
 
-  it('is how many rows its first block shows, where that has rows and leads', () => {
+  it('is how many rows its first block shows, where that has rows and leads: as many as are asked for, and no more than it has', () => {
     const rows = (given: Given) => glance({ rows: 3, ...given }).rows
-    expect([rows({ blocks: [LIST] }), rows({ blocks: [{ kind: 'questions', items: [{ number: 1, question: ASKED[0] }] }] }), rows({ tool: 'account:calendar', state: 'connected', blocks: [LIST] })]).toEqual([3, 3, 3])
+    expect([rows({ blocks: [LIST] }), rows({ blocks: [{ kind: 'questions', items: [{ number: 1, question: ASKED[0] }] }] }), rows({ tool: 'account:calendar', state: 'connected', blocks: [LIST] }), rows({ blocks: [LIST], rows: 2 }), rows({ blocks: [LIST], rows: 9 })]).toEqual([3, 1, 3, 2, 3])
     expect([rows({ blocks: [LIST], rows: null }), rows({ blocks: [status(), LIST] }), rows({ blocks: [text('No files yet.')] }), rows({}), rows({ tool: 'account:calendar', state: 'needs sign-in', blocks: [LIST] })]).toEqual([null, null, null, null, null])
   })
 
@@ -307,7 +307,7 @@ describe('a panel of a tool the App has never heard of', { timeout: 60_000 }, ()
       const told = JSON.stringify(given)
       expect(found.lead, told).toMatchObject(rule(given))
       expect([found.title, found.mark, found.kind], told).toEqual([given.title, MARKS.find((mark) => mark === given.mark) ?? 'tool', KINDS.find((kind) => kind === given.kind) ?? null])
-      expect([found.rows, found.count, found.brief], told).toEqual([rowsOf(given) ? given.rows : null, given.count ?? null, isBrief(given)])
+      expect([found.rows, found.count, found.brief], told).toEqual([rowsOf(given)?.rows.length ?? null, given.count ?? null, isBrief(given)])
       expect([found.failure, found.wasRead], told).toEqual([failed(given), given.at !== null])
     }
   })

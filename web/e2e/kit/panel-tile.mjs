@@ -51,19 +51,20 @@ const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', '
 export default async function panelTile(kit) {
   const { page, mode, check, state, section, press, tabTo, settle, shoot } = kit
   await page.waitForFunction((where) => [...document.querySelectorAll(`${where} [data-slot=picture] img`)].every((img) => img.complete), {}, section)
-  // How high so many rows of the wall are, which a tile is by its size: four
-  // where it is tall, and two where it is not.
+  // How high a tile is, in rows of the wall: four where it is tall and two
+  // where it is not, but where it shows rows of its own, which has one for
+  // each of those and one for its head and what counts the rest.
   const grid = await gridOf(page)
   const high = (rows) => highOf(rows, grid)
-  const leastOf = (size) => high(size === 'tall' ? 4 : 2)
+  const heightOf = (each, size) => high(each in ROWS ? ROWS[each][0] + 1 : size === 'tall' && each !== 'connected-tall' ? 4 : 2)
 
   for (const each of EACH) {
-    const problems = [...await page.$eval(state(each.state), tileLook, { ...each, least: leastOf(each.size) }), ...await page.$eval(state(each.state), leadLook, each), ...await page.$eval(state(each.state), wholeWords)]
+    const problems = [...await page.$eval(state(each.state), tileLook, { ...each, height: heightOf(each.state, each.size) }), ...await page.$eval(state(each.state), leadLook, each), ...await page.$eval(state(each.state), wholeWords)]
     check(`${each.state}: the panel's corner, padded 16, on its ground, its mark, its title and the sign that it opens small over what leads it, which is drawn as its kind is, no word of it cut or broken`, problems.length === 0, problems.join(' | '))
   }
   for (const [each, ground] of Object.entries(STATES)) {
     const size = /tall/.test(each) ? 'tall' : WIDE.includes(each) ? 'wide' : 'small'
-    const problems = [...await page.$eval(state(`tile-${each}`), tileLook, { size, ground, faint: FAINT.includes(each), least: each === 'connected-tall' ? high(2) : leastOf(size) }), ...await page.$eval(state(`tile-${each}`), wholeWords)]
+    const problems = [...await page.$eval(state(`tile-${each}`), tileLook, { size, ground, faint: FAINT.includes(each), height: heightOf(each, size) }), ...await page.$eval(state(`tile-${each}`), wholeWords)]
     check(`tile-${each}: a tile as any other, on its ground, no word of it cut or broken`, problems.length === 0, problems.join(' | '))
   }
   const briefly = async (each) => [...await page.$eval(state(`tile-${each}`), briefLook, BRIEF[each], LINES[each] ?? [null, null]), ...await page.$eval(state(`tile-${each}`), wholeWords)]
@@ -121,7 +122,7 @@ export default async function panelTile(kit) {
 
   const rows = []
   for (const [each, [shown, rest]] of Object.entries(ROWS)) rows.push(...(await page.$eval(state(`tile-${each}`), rowsInTile, { shown, rest, isRead: each === 'asked-to-read' })).map((problem) => `${each}: ${problem}`))
-  check('a wide tile that is asked for rows has the first of them from the start of its head to its end, each question whole with one line under it and a circle at its end where a reply is taken, then how many more there are, and of what, by its source\'s number where that is more than it holds; and none of them the control the title is', rows.length === 0, rows.join(' | '))
+  check('a wide tile that is asked for rows has the first of them from the start of its head to its end, each as high as the next, each question with one line under it and a circle at its end where a reply is taken, then how many more there are, and of what, by its source\'s number where that is more than it holds; and none of them the control the title is', rows.length === 0, rows.join(' | '))
 
   // What is heard of a tile, as Chrome's accessibility tree has it.
   const heardOf = async (name) => {
@@ -250,9 +251,10 @@ export default async function panelTile(kit) {
   check('at 320, 360, 390 and 430 wide, every control of a tile is 44 by 44 at least, nothing runs past the side, no word is cut or broken, the name of a tool of one or two words is whole at 320 and 390 on a tile half as high, with the failure\'s mark or without, a tile\'s age stands clear of its title, and why nothing could be loaded is there to be read', narrow.length === 0, narrow.join(' | '))
 }
 
-// Runs in the page, on a tile's state: the tile itself, no lower than `least`
-// wherever it stands, and its head.
-function tileLook(root, { size, ground, faint, least }) {
+// Runs in the page, on a tile's state: the tile itself, which stands in a
+// place as high as its rows and is that high by itself, whatever it holds; and
+// its head.
+function tileLook(root, { size, ground, faint, height }) {
   const { colour, themed } = window.e2e
   const problems = []
   const tile = root.querySelector('[data-testid=panel-tile]')
@@ -262,7 +264,10 @@ function tileLook(root, { size, ground, faint, least }) {
   const meant = GROUNDS[ground]
   if (tile.dataset.size !== size || tile.dataset.ground !== ground) problems.push(`${tile.dataset.size} on ${tile.dataset.ground}`)
   if (style.borderTopLeftRadius !== themed('border-top-left-radius', '--radius-panel') || style.padding !== '16px' || style.overflow !== 'hidden') problems.push(`corner ${style.borderTopLeftRadius}, padded ${style.padding}, ${style.overflow}`)
-  if (Math.abs(parseFloat(style.minHeight) - least) > 0.5 || box.height < least - 0.5) problems.push(`${box.height} tall and ${style.minHeight} at the least, where ${least} is its least`)
+  root.style.alignSelf = 'start'
+  const own = tile.getBoundingClientRect().height
+  root.style.removeProperty('align-self')
+  if (Math.abs(own - height) > 0.5 || Math.abs(box.height - height) > 0.5) problems.push(`${box.height} tall in its place and ${own} by itself, where its rows are ${height}`)
   if (ground === 'well' ? !style.backgroundImage.startsWith('linear-gradient') || ![colour('niche-top'), colour('niche-bottom')].every((each) => style.backgroundImage.includes(each)) : style.backgroundColor !== colour(meant.fill) || style.backgroundImage !== 'none') problems.push(`its ground ${style.backgroundColor} ${style.backgroundImage}`)
   if (style.color !== colour(meant.words)) problems.push(`its words ${style.color}`)
   const head = getComputedStyle(tile.querySelector('[data-testid=tile-head]'))
@@ -446,8 +451,10 @@ function rowsInTile(root, { shown, rest, isRead }) {
   }
   const head = tile.querySelector('[data-testid=tile-head]').getBoundingClientRect()
   const last = (more ?? rows.at(-1)).getBoundingClientRect()
-  if (Math.abs(rows[0].getBoundingClientRect().top - head.bottom - 4) > 0.5 && shown > 1) problems.push(`its rows ${rows[0].getBoundingClientRect().top - head.bottom} under its head`)
-  if (Math.abs(box.bottom - last.bottom - 6) > 0.5 && shown > 1) problems.push(`its rows end ${box.bottom - last.bottom} above its foot`)
+  const highs = rows.map((row) => row.clientHeight)
+  if (Math.max(...highs) - Math.min(...highs) > 1) problems.push(`its rows ${highs.join(', ')} high`)
+  if (Math.abs(rows[0].getBoundingClientRect().top - head.bottom - 4) > 0.5) problems.push(`its rows ${rows[0].getBoundingClientRect().top - head.bottom} under its head`)
+  if (Math.abs(box.bottom - last.bottom - 6) > 0.5) problems.push(`its rows end ${box.bottom - last.bottom} above its foot`)
   return problems
 }
 

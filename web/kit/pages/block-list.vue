@@ -25,6 +25,7 @@ const more = ref(0)
     <div data-testid="kit-block-list-pictures" class="p-2"><Card><BlockList :items="[{ title: 'A thing', facts: 'Its facts · 1', picture: PICTURE }, { title: 'Another thing', facts: 'Its picture cannot be loaded', picture: NONE }, { title: 'A third', facts: 'It has none' }]" /></Card></div>
     <div data-testid="kit-block-list-tones" class="p-2"><Card><BlockList :items="[{ title: 'A thing', facts: 'Well', tone: 'good' }, { title: 'Another thing', note: 'Its note', facts: 'On its way', tone: 'waiting' }, { title: 'A third', facts: 'Wants something', tone: 'wanting' }, { title: 'A fourth', facts: 'Failed', tone: 'wrong' }, { title: 'A fifth, of no state' }]" /></Card></div>
     <div data-testid="kit-block-list-part" class="p-2" :data-more="more"><Card><BlockList :items="[{ title: 'A thing' }, { title: 'Another thing' }, { title: 'A third' }]" :most="2" rest="1 more" @more="more += 1" /></Card></div>
+    <div data-testid="kit-block-list-short" class="p-2"><Card class="h-105"><BlockList short :items="[{ title: 'A thing', note: 'Its note', facts: 'Its facts' }, { title: 'Another thing', facts: 'Its facts', tone: 'waiting' }, { title: 'A third', picture: PICTURE }, { title: LONG, note: LONG, facts: LONG }, { title: LONG, facts: LONG }, { title: LONG }]" /></Card></div>
     <div data-testid="kit-block-list-long" class="p-2"><Card><BlockList :items="[{ title: LONG, note: LONG, facts: LONG }]" /></Card></div>
   </div>
 </template>

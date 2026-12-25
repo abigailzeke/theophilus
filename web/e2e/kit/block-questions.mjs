@@ -7,7 +7,7 @@
 // anywhere on its row, and its ring; that the focus stays on its question as
 // another leaves; and the list as Chrome's accessibility tree has it.
 import { fileURLToPath } from 'node:url'
-import { blocksLook, moreLook, rowRing, wordsLook } from './block-look.mjs'
+import { blocksLook, moreLook, rowRing, shortLook, wordsLook } from './block-look.mjs'
 
 export const fixtures = {
   files: {
@@ -30,7 +30,8 @@ const STATES = {
 export default async function blockQuestions(kit) {
   const { page, check, state, press, tabTo, settle } = kit
   for (const [each, stand] of Object.entries(STATES)) {
-    const problems = [...await page.$eval(state(each), blocksLook), ...await page.$eval(state(each), wordsLook), ...await page.$eval(state(each), rowsLook, stand)]
+    const isShort = each.endsWith('-short')
+    const problems = [...await page.$eval(state(each), blocksLook, isShort), ...await page.$eval(state(each), wordsLook, isShort), ...await page.$eval(state(each), rowsLook, stand, isShort)]
     check(`${each}: each row the card's width and 44 tall at the least, split from the next by a hairline: its question from the row's start and each line under it in its place, its file's name on one line beside its picture or a file's icon; and at the end of one that takes a reply a circle of 36, whole and ticked where it is quoted, and none where it is answered`, problems.length === 0, problems.join(' | '))
   }
   const suggested = await page.$eval(state('block-questions-asks'), suggestionLook)
@@ -38,9 +39,11 @@ export default async function blockQuestions(kit) {
   const alone = await page.$eval(state('block-questions-asks'), reasonLook)
   check('block-questions-asks: a reason with no suggestion, whose it is and the reason, all of it in grey, on one line where there is room, with the file\'s name under it', alone.length === 0, alone.join(' | '))
   const short = await page.$eval(state('block-questions-short'), (root) => [...root.querySelectorAll('li')].map((row) => [...row.querySelectorAll('p')].map((line) => line.textContent.trim())))
+  const inRows = (await Promise.all(['block-questions-short', 'block-questions-long-short'].map((each) => page.$eval(state(each), shortLook, { first: 'h3 bdi', under: 'p' })))).flat()
+  check('block-questions-short: rows of one height, whatever each asks, each question in as many whole lines as its row has room for over the line under it', inRows.length === 0, inRows.join(' | '))
   check('block-questions-short: under each question one line alone, of what is suggested or else of its file, or how it stands, and none under one with neither', JSON.stringify(short) === JSON.stringify([['Somebody suggests: A suggestion'], ['Somebody suggests: A suggestion'], ['a-file.md'], [], ['Where it stands'], ['That it is answered']]), JSON.stringify(short))
   const long = [...await page.$eval(state('block-questions-long'), longLook, false), ...await page.$eval(state('block-questions-long-short'), longLook, true)]
-  check('block-questions-long: a question as long as a line may be is drawn whole, past three lines on a phone, and nothing under one is cut but its file\'s name, or, in short, the one line there, which end in an ellipsis', long.length === 0, long.join(' | '))
+  check('block-questions-long: a question as long as a line may be is drawn whole, past three lines on a phone, and nothing under one is cut but its file\'s name; and in short the question is, and the one line there, which end in an ellipsis', long.length === 0, long.join(' | '))
   const controls = await page.$$eval(`${kit.section} [data-slot=block-questions] *`, (all) => all.filter((each) => each.tabIndex >= 0 || getComputedStyle(each).cursor === 'pointer').filter((each) => !each.matches('[data-slot=block-question]:is([data-state=asked], [data-state=quoted]):has([data-slot=block-reply]) h3 > button, [data-slot=block-more]')).map((each) => each.outerHTML.slice(0, 80)))
   check('nothing in a question takes the keyboard or the look of a control but the question itself, where it takes a reply', controls.length === 0, controls.join(' | '))
 
@@ -95,7 +98,7 @@ function wordsOf(node) {
 
 // Runs in the page, on a state of the block: each row's parts, by the boxes
 // drawn, and how each stands.
-function rowsLook(root, stand) {
+function rowsLook(root, stand, isShort) {
   const { colour, themed } = window.e2e
   const problems = []
   const near = (found, meant) => Math.abs(found - meant) <= 0.5
@@ -106,7 +109,6 @@ function rowsLook(root, stand) {
   }
   const rows = [...root.querySelectorAll('[data-slot=block-question]')]
   if (rows.length !== stand.length) problems.push(`${rows.length} rows`)
-  const isShort = Boolean(root.querySelector('[data-slot=block-line]'))
   for (const [at, row] of rows.entries()) {
     const said = (what) => problems.push(`row ${at + 1}: ${what}`)
     const box = row.getBoundingClientRect()
@@ -129,7 +131,7 @@ function rowsLook(root, stand) {
     if (['quoted', 'answered'].includes(stand[at]) ? heard : heard?.offsetParent !== row) said(`what it asks for is placed by ${heard?.offsetParent?.localName ?? 'nothing'}`)
     // Each line under the question, by its slot, and how far under what is
     // before it.
-    const GAPS = { 'block-stands': 4, 'block-line': 2, 'block-suggestion': 4, 'block-reason': 4, 'block-file': 8 }
+    const GAPS = { 'block-stands': isShort ? 0 : 4, 'block-line': 0, 'block-suggestion': 4, 'block-reason': 4, 'block-file': 8 }
     const under = [...row.querySelectorAll('p')]
     let above = question.getBoundingClientRect().bottom
     for (const line of under) {
@@ -196,11 +198,15 @@ function reasonLook(root) {
 
 // Runs in the page, on a state whose lines are each as long as a line may
 // be: whether a question, or what is suggested under one, is cut anywhere,
-// by what holds its last word too; that a question has the lines it needs;
-// and that what is on one line alone ends in an ellipsis.
+// by what holds its last word too; that a question has the lines it needs,
+// or in short ends in an ellipsis; and that what is on one line alone does.
 function longLook(root, isShort) {
   const problems = []
   for (const line of root.querySelectorAll('h3 bdi, [data-slot=block-suggestion], [data-slot=block-reason]')) {
+    if (isShort) {
+      if (getComputedStyle(line).webkitLineClamp === 'none' || (window.innerWidth < 600 && line.scrollHeight <= line.clientHeight)) problems.push(`not ended: ${line.textContent.trim().slice(0, 40)}`)
+      continue
+    }
     const range = document.createRange()
     range.selectNodeContents(line)
     const [words, row] = [range.getBoundingClientRect(), line.closest('li').getBoundingClientRect()]
@@ -212,6 +218,6 @@ function longLook(root, isShort) {
   }
   if (Boolean(root.querySelector('[data-slot=block-line]')) !== isShort) problems.push('not as it was asked')
   // On a laptop its card is wide enough for fewer.
-  for (const question of [...root.querySelectorAll('h3 bdi')].slice(0, 2)) if (window.innerWidth < 600 && question.getBoundingClientRect().height < 80) problems.push(`a question ${question.getBoundingClientRect().height} tall`)
+  for (const question of [...root.querySelectorAll('h3 bdi')].slice(0, 2)) if (!isShort && window.innerWidth < 600 && question.getBoundingClientRect().height < 80) problems.push(`a question ${question.getBoundingClientRect().height} tall`)
   return problems
 }

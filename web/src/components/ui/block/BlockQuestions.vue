@@ -5,6 +5,7 @@ import { CheckIcon, ClockIcon, FileTextIcon, ReplyIcon } from '@lucide/vue'
 import { useId } from 'vue'
 import { Item } from '@/components/ui/item'
 import { Picture } from '@/components/ui/picture'
+import { firstLines } from '.'
 import BlockRows from './BlockRows.vue'
 
 // Questions, each a row the card's width, split by hairlines and known by
@@ -22,8 +23,11 @@ import BlockRows from './BlockRows.vue'
 // - One that is quoted has that circle whole and ticked; and one that is
 //   answered is in grey, with no circle and no control. `stands`, the line
 //   that says so, takes the place of all that is under the question.
-// - `short` is for a place that shows a few at a glance: under the question
-//   one line alone, of what is suggested or of the file it is about.
+// - `short` is for a place that shows a few at a glance, in rows of one
+//   height: the question in as many lines as its row has room for, and under
+//   it one line alone, of what is suggested or of the file it is about. Whose
+//   the suggestion is, is heard and not drawn where the row is very narrow
+//   for its text, so that the suggestion itself has the line.
 // - A long block may be shown in part, by `most` and `rest` (BlockRows.vue).
 const props = defineProps<{
   items: readonly BlockQuestion[]
@@ -35,6 +39,7 @@ const props = defineProps<{
 const emit = defineEmits<{ reply: [number: number], more: [] }>()
 // Two blocks on one page may hold questions of the same number.
 const id = useId()
+const linesOf = ({ stands, suggestion, file }: BlockQuestion) => firstLines(Boolean(stands || suggestion || file))
 const canReply = ({ reply, state }: BlockQuestion) => Boolean(reply) && state !== 'answered'
 </script>
 
@@ -47,11 +52,12 @@ const canReply = ({ reply, state }: BlockQuestion) => Boolean(reply) && state !=
     :key-of="({ number }) => number"
     :most="most"
     :rest="rest"
+    :short="short"
     :class="props.class"
     @more="emit('more')"
   >
     <Item data-slot="block-question" :data-state="item.state ?? 'asked'" class="relative py-0">
-      <div class="grid flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 self-stretch" :class="short ? 'py-3' : 'py-3.5'">
+      <div class="grid flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 self-stretch" :class="!short && 'py-3.5'">
         <div class="min-w-0">
           <!-- A question that is a control has a target's height round its
                words, and its ::after the whole row. -->
@@ -64,18 +70,18 @@ const canReply = ({ reply, state }: BlockQuestion) => Boolean(reply) && state !=
               class="-my-3 min-w-0 flex-1 py-3 text-left after:absolute after:inset-y-0.5 after:-inset-x-2.5 after:z-2 after:rounded-xl after:transition-colors hover:after:bg-accent focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-ring active:after:bg-pressed motion-reduce:after:transition-none"
               @click="emit('reply', item.number)"
             >
-              <bdi>{{ item.question }}</bdi>
+              <bdi :class="short && linesOf(item)">{{ item.question }}</bdi>
             </button>
-            <bdi v-else>{{ item.question }}</bdi>
+            <bdi v-else :class="short && linesOf(item)">{{ item.question }}</bdi>
           </h3>
           <div :id="`${id}-${item.number}`" class="text-sm text-muted-foreground">
-            <p v-if="item.stands" data-slot="block-stands" class="mt-1 flex items-center gap-1.5" :class="item.state === 'quoted' && 'font-medium text-primary-text'">
-              <ClockIcon v-if="item.state === 'answered'" class="size-icon-sm shrink-0" aria-hidden="true" />{{ item.stands }}
+            <p v-if="item.stands" data-slot="block-stands" class="flex items-center gap-1.5" :class="[!short && 'mt-1', item.state === 'quoted' && 'font-medium text-primary-text']">
+              <ClockIcon v-if="item.state === 'answered'" class="size-icon-sm shrink-0" aria-hidden="true" /><span :class="short && 'truncate'">{{ item.stands }}</span>
             </p>
             <template v-else>
               <span class="sr-only">{{ item.says }}</span>
-              <p v-if="short && (item.suggestion || item.file)" data-slot="block-line" class="mt-0.5 truncate">
-                <template v-if="item.suggestion">{{ item.suggestion.by }} <bdi class="text-foreground">{{ item.suggestion.words }}</bdi></template>
+              <p v-if="short && (item.suggestion || item.file)" data-slot="block-line" class="truncate">
+                <template v-if="item.suggestion"><span class="@max-[14rem]:sr-only">{{ item.suggestion.by }}</span> <bdi class="text-foreground">{{ item.suggestion.words }}</bdi></template>
                 <bdi v-else>{{ item.file }}</bdi>
               </p>
               <template v-else-if="!short">
@@ -101,8 +107,8 @@ const canReply = ({ reply, state }: BlockQuestion) => Boolean(reply) && state !=
           class="grid size-face place-items-center rounded-full dark:inset-ring dark:inset-ring-primary-edge"
           :class="item.state === 'quoted' ? 'bg-primary text-primary-foreground' : 'bg-primary-subtle text-primary-text'"
         >
-          <CheckIcon v-if="item.state === 'quoted'" class="size-icon" />
-          <ReplyIcon v-else class="size-icon" />
+          <CheckIcon v-if="item.state === 'quoted'" class="size-5/9" />
+          <ReplyIcon v-else class="size-5/9" />
         </span>
       </div>
     </Item>

@@ -82,29 +82,38 @@ describe('a tile', () => {
 describe('how high a tile stands', () => {
   const HELD: Record<string, Given> = {
     'a list whose rows are asked for': { rows: 2, ...list('time', ...EVENTS) },
+    'a list of fewer rows than are asked for': { rows: 5, ...list('time', ...EVENTS) },
     'a list alone': list('time', ...EVENTS),
     'one line': { blocks: [{ kind: 'text', text: 'No files yet.' }] },
     'a connected tool': { tool: 'a', state: 'connected', blocks: [{ kind: 'text', text: '7 tools' }] },
     'one of which nothing could be loaded': { tool: 'a', state: 'connected', failure: 'failed', at: null },
     'one that wants the user, over rows': { tool: 'a', state: 'needs sign-in', rows: 2, ...list('time', ...EVENTS) },
   }
-  const HEIGHTS: Record<string, Record<PanelSize, number | string>> = {
-    'a list whose rows are asked for': { small: 2, wide: 'content', tall: 4 },
+  const HEIGHTS: Record<string, Record<PanelSize, number>> = {
+    'a list whose rows are asked for': { small: 2, wide: 3, tall: 4 },
+    'a list of fewer rows than are asked for': { small: 2, wide: 4, tall: 4 },
     'a list alone': { small: 2, wide: 2, tall: 4 },
     'one line': { small: 1, wide: 1, tall: 2 },
     'a connected tool': { small: 1, wide: 1, tall: 2 },
     'one of which nothing could be loaded': { small: 2, wide: 2, tall: 4 },
     'one that wants the user, over rows': { small: 2, wide: 2, tall: 4 },
   }
-  const LEAST = { 1: 'min-h-panel-row', 2: 'min-h-panel', 4: 'min-h-[calc(var(--min-height-panel)*2+var(--gap-panel))]', content: 'min-h-panel' } as Record<string, string>
 
-  it.each(Object.keys(HELD))('is, of %s, half a small tile, one, two, or as high as its rows, and the tile is as the wall is told', async (held) => {
+  it.each(Object.keys(HELD))('is, of %s, so many rows of the wall, by its size and what kind of thing it shows, and the tile is as high as the wall is told', async (held) => {
     for (const size of ['small', 'wide', 'tall'] as const) {
       const height = heightOf(glanceOf(heldPanel(HELD[held]), NOW), size)
       expect([size, height]).toEqual([size, HEIGHTS[held][size]])
       const { part } = await tile(HELD[held], size)
-      const { classList, dataset } = part('panel-tile')!
-      expect([[...classList].filter((name) => name.startsWith('min-h-')), dataset.brief === '', part('tile-rows') !== null]).toEqual([[LEAST[height]], height === 1, height === 'content'])
+      const { style, dataset } = part('panel-tile')!
+      expect([style.getPropertyValue('--rows'), dataset.brief === '', part('tile-rows')?.querySelectorAll('li').length ?? null]).toEqual([String(height), height === 1, size === 'wide' && height > 2 ? height - 1 : null])
+    }
+  })
+
+  it('is the same however long its words are', () => {
+    const long = 'A line of far more words than anyone would write to be read at a glance. '.repeat(3)
+    for (const size of PANEL_SIZES) {
+      const high = (words: string) => [{ rows: 2, ...list('time', { title: words, note: words, detail: words }, { title: words }) }, list('who', { title: words, note: words, detail: words }), { blocks: [{ kind: 'text', text: words }] }].map((given) => heightOf(glanceOf(heldPanel({ title: words, ...given }), NOW), size))
+      expect(high(long)).toEqual(high('A word'))
     }
   })
 })

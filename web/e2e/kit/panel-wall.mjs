@@ -1,15 +1,13 @@
 // Tiles of the dashboard on the kit's wall, kit/pages/panel-wall.vue, driven
 // by e2e/kit.mjs in each of its modes: three, twelve and forty of them. At
 // every width of a phone and of a laptop they stand with no hole between them
-// and none over another. Each fills its place, and is at its least as high as
-// the rows that the wall was told of it and the gaps between those; and a row
-// is higher than its least only where what a tile in it holds needs more. So
-// it is with a row and a gap of other sizes, each of which is said in one
-// place.
+// and none over another. Each fills its place, and is by itself as high as the
+// rows that the wall was told of it and the gaps between those, and no higher
+// for what it holds. So it is with a row and a gap of other sizes, each of
+// which is said in one place.
 //
 // Then each of the forty is lifted by its title and let go where it is, which
-// moves none and presses none, however far its row is stretched. And one is
-// carried by its title, and by a question on it: by a finger on the phones and
+// moves none and presses none. And one is carried by its title, and by a question on it: by a finger on the phones and
 // by the mouse on the laptops. That is a press of neither, nor is lifting it
 // and letting go where it is; while it is held nothing in it answers a press
 // or a key; and a press on either afterwards is one. What had the focus in it
@@ -50,7 +48,7 @@ export default async function panelWall(kit) {
     await page.setViewport({ ...mode.viewport, width })
     await settle()
     const problems = await wrong()
-    check(`at ${width}, 3, 12 and 40 tiles stand with no hole and none over another, each as high as its rows, which are higher than their least only for what a tile holds`, problems.length === 0, problems.join(' | '))
+    check(`at ${width}, 3, 12 and 40 tiles stand with no hole and none over another, each as high as its rows, and none higher for what it holds`, problems.length === 0, problems.join(' | '))
   }
   await page.setViewport(mode.viewport)
   await settle()
@@ -71,7 +69,6 @@ export default async function panelWall(kit) {
   // Each of them, on the wall as it is given.
   const strayed = []
   let stood = await look(40)
-  const stretched = stood.tiles.filter(({ height, own, least }) => height > Math.max(own, least) + 1).length
   for (const { id } of stood.tiles) {
     const at = await page.$eval(control(40, id, TITLE), middleInWindow)
     await hand.lift(at.x, at.y)
@@ -80,7 +77,7 @@ export default async function panelWall(kit) {
     if (held !== id || now.held !== null || now.order !== stood.order || now.pressed !== stood.pressed) strayed.push(`${id}, held as ${held}: ${stood.order} to ${now.order}, pressed "${now.pressed}"`)
     stood = now
   }
-  check('each of the forty, lifted by its title and let go where it is, keeps its place and is not pressed, in a row that is stretched too', strayed.length === 0 && stretched > 0, `${stretched} stretched; ${strayed.join(' | ')}`)
+  check('each of the forty, lifted by its title and let go where it is, keeps its place and is not pressed', strayed.length === 0, strayed.join(' | '))
 
   // Takes the tile `id` by the middle of a control in it and carries it over
   // another, as far from there as the window shows one; and gives the wall as
@@ -135,18 +132,16 @@ export default async function panelWall(kit) {
   await page.evaluate(() => document.activeElement.blur())
 }
 
-// What is wrong with how high tiles stand on the rows of `grid`. One that
-// the wall was told is as high as what it holds has no number of rows to
-// be held to, and any may be given more than its own, to close a hole.
+// What is wrong with how high tiles stand on the rows of `grid`: each is by
+// itself as high as the rows the wall was told of it, whatever it holds, and
+// fills its place, which may have more rows than that, to close a hole.
 function fitting(tiles, grid) {
   const problems = []
   const high = (rows) => highOf(rows, grid)
-  const needing = tiles.filter(({ rows, own }) => own > high(rows) + 0.5)
-  for (const { id, above, height, filled, rows, told, least } of tiles) {
+  for (const { id, height, own, filled, rows, told } of tiles) {
     if (Math.abs(filled - height) > 0.5) problems.push(`${id} is ${filled} high in a place of ${height}`)
-    if (told !== 'content' && (Math.abs(least - high(Number(told))) > 0.5 || rows < Number(told))) problems.push(`${id} is ${least} high at the least, was told of as ${told} rows, and has ${rows}`)
-    const isShared = needing.some((other) => other.above < above + height && other.above + other.height > above)
-    if (Math.abs(height - high(rows)) > 0.5 && !isShared) problems.push(`${id} is ${height} high, where its ${rows} rows are ${high(rows)} and nothing beside it needs more`)
+    if (Math.abs(own - high(told)) > 0.5 || rows < told) problems.push(`${id} is ${own} high by itself, was told of as ${told} rows, and has ${rows}`)
+    if (Math.abs(height - high(rows)) > 0.5) problems.push(`${id} is ${height} high, where its ${rows} rows are ${high(rows)}`)
   }
   return problems
 }
@@ -158,9 +153,8 @@ function theme(tokens) {
 }
 
 // A wall as it stands: its tiles, in the order they are written, each with
-// its place, how many rows that is and how many the wall was told, how high it
-// is by itself and what it is at the least; the least of a row and the gap, as
-// the wall has them; the one in the hand, with how many controls it holds and
+// its place, how many rows that is and how many the wall was told, and how
+// high it is by itself; the least of a row and the gap, as the wall has them; the one in the hand, with how many controls it holds and
 // those of them that would answer; what has the focus, and whether it is seen
 // to; and what was pressed.
 function wallNow(root) {
@@ -177,7 +171,7 @@ function wallNow(root) {
   const tiles = items.map((item) => {
     const { x, y, width, height } = item.getBoundingClientRect()
     const tile = tileOf(item)
-    return { id: tile.dataset.panel, x, y, width, height, left: x - corner.x, above: y - corner.y, rows: Number(/span (\d+)/.exec(item.style.gridArea)[1]), told: tile.dataset.rows, own: own(item), least: parseFloat(getComputedStyle(tile).minHeight), filled: tile.offsetHeight }
+    return { id: tile.dataset.panel, x, y, width, height, left: x - corner.x, above: y - corner.y, rows: Number(/span (\d+)/.exec(item.style.gridArea)[1]), told: Number(tile.dataset.rows), own: own(item), filled: tile.offsetHeight }
   })
   const place = wall.querySelector('[data-slot=wall-place]')
   const held = place && tileOf(place.parentElement)

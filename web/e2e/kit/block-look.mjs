@@ -9,9 +9,10 @@
 // questions are padded 16 beside them once, for all their rows, so that the
 // hairlines between those, and over the row that counts the rest, run from
 // the start of the words to their end; and each row has its room above and
-// below, 14 for a question that is drawn whole. Each block's own room is
+// below, 14 for a question; but none in short, where the rows are all of one
+// height and what each says stands in its middle. Each block's own room is
 // read from what holds its words.
-export function blocksLook(root) {
+export function blocksLook(root, isShort = false) {
   const { colour } = window.e2e
   const problems = []
   const card = root.matches('[data-slot=card]') ? root : root.querySelector('[data-slot=card]')
@@ -40,11 +41,12 @@ export function blocksLook(root) {
       lines(block)
       lines(group)
       said(paddedOf(block), '0px 16px 0px 16px')
-      const isShort = Boolean(block.querySelector('[data-slot=block-line]'))
-      const above = block.dataset.slot === 'block-questions' && !isShort ? 14 : 12
+      const above = isShort ? 0 : block.dataset.slot === 'block-questions' ? 14 : 12
       const rooms = [...group.querySelectorAll(inRows[block.dataset.slot])]
       if (rooms.length !== group.children.length) problems.push(`${rooms.length} rows of ${group.children.length} with room`)
       for (const room of rooms) said(paddedOf(room), `${above}px 0px ${above}px 0px`)
+      const highs = [...group.children].map((row) => row.clientHeight)
+      if (isShort && Math.max(...highs) - Math.min(...highs) > 1) problems.push(`rows ${highs.join(', ')} high`)
       continue
     }
     if (parted.includes(block.dataset.slot)) lines(block)
@@ -56,9 +58,10 @@ export function blocksLook(root) {
 // The words of a card's blocks: a title in the control's size and semibold,
 // as a question is, but for one that is answered, in grey and lighter; a
 // note, a value and a line of text in the text's colour, facts and names and
-// what stands under a question in grey, each of these in the small size; and
-// what says that a question is in the message in the primary's colour.
-export function wordsLook(root) {
+// what stands under a question in grey, and in short a note too, each of
+// these in the small size; and what says that a question is in the message in
+// the primary's colour.
+export function wordsLook(root, isShort = false) {
   const { colour, themed } = window.e2e
   const problems = []
   const small = themed('font-size', '--text-sm')
@@ -71,7 +74,7 @@ export function wordsLook(root) {
   }
   want('[data-slot=block-text]', { size: small, weight: '400', colour: colour('foreground') })
   want('[data-slot=block-list] [data-slot=item-title]', { size: themed('font-size', '--text-control'), weight: '600', colour: colour('foreground') })
-  want('[data-slot=block-list] [data-slot=item-text]', { size: small, weight: '400', colour: colour('foreground') })
+  want('[data-slot=block-list] [data-slot=item-text]', { size: small, weight: '400', colour: colour(isShort ? 'muted-foreground' : 'foreground') })
   want('[data-slot=block-list] [data-slot=item-description]', { size: small, weight: '400', colour: colour('muted-foreground') })
   want('[data-slot=block-question]:not([data-state=answered]) h3 bdi', { size: themed('font-size', '--text-control'), weight: '600', colour: colour('foreground') })
   want('[data-slot=block-question][data-state=answered] h3 bdi', { size: themed('font-size', '--text-control'), weight: '500', colour: colour('muted-foreground') })
@@ -86,7 +89,7 @@ export function wordsLook(root) {
 }
 
 // The row that counts the rest of a block shown in part: as wide as the
-// rows over it and 48 tall at the least, its words from the row's start and
+// rows over it and 44 tall at the least, its words from the row's start and
 // an arrow in grey at its end; and its ring, inside its own edge, drawn round
 // more than its words.
 export function moreLook(control) {
@@ -96,7 +99,7 @@ export function moreLook(control) {
   const [box, group] = [control, control.previousElementSibling].map((each) => each.getBoundingClientRect())
   const arrow = control.querySelector('svg')
   const mark = arrow.getBoundingClientRect()
-  if (!near(box.left, group.left) || !near(box.right, group.right) || box.height < 47.5) problems.push(`${box.width} by ${box.height}, under rows ${group.width} wide`)
+  if (!near(box.left, group.left) || !near(box.right, group.right) || box.height < 43.5) problems.push(`${box.width} by ${box.height}, under rows ${group.width} wide`)
   if (!near(mark.width, 20) || !near(mark.right, box.right - 8) || arrow.getAttribute('aria-hidden') !== 'true' || getComputedStyle(arrow).color !== colour('muted-foreground')) problems.push(`its arrow ${mark.width} wide, ${box.right - mark.right} from its end, in ${getComputedStyle(arrow).color}`)
   return problems
 }
@@ -114,6 +117,29 @@ export function rowRing(control) {
   if (Math.abs(parseFloat(ring.width) - row.width - 20) > 0.5 || Math.abs(parseFloat(ring.height) - Math.floor(row.height) + 4) > 1.5) problems.push(`its ring round ${ring.width} by ${ring.height}, its row ${row.width} by ${row.height}`)
   const against = window.kit.ratio(window.kit.parse(ring.outlineColor), window.kit.ground(control))
   if (against < 3) problems.push(`its ring ${against.toFixed(2)} to 1`)
+  return problems
+}
+
+// Rows in short, in a place with a height of its own: what each says first in
+// whole lines, as many as its row has room for over the line under it, three
+// at the most, and ended by an ellipsis where it runs on; under it one line at
+// the most, `under` of them by their slots, also ended so; and all of it in
+// the middle of its row, and inside it.
+export function shortLook(root, { first, under }) {
+  const problems = []
+  for (const [at, row] of [...root.querySelectorAll('li')].entries()) {
+    const said = (what) => problems.push(`row ${at + 1}: ${what}`)
+    const words = row.querySelector(first)
+    const line = parseFloat(getComputedStyle(words).lineHeight)
+    const lines = [...row.querySelectorAll(under)].filter((each) => !window.e2e.unseen(each))
+    if (lines.length > 1 || lines.some((each) => each.getBoundingClientRect().height > 20.5)) said(`${lines.length} lines under it`)
+    const [box, top, foot] = [row.getBoundingClientRect(), words.getBoundingClientRect(), (lines[0] ?? words).getBoundingClientRect()]
+    const room = Math.max(1, Math.min(3, Math.floor((row.clientHeight - (lines.length ? 28 : 8) + 0.5) / line)))
+    if (Math.abs(top.height / line - Math.round(top.height / line)) > 0.05 || Math.round(top.height / line) > room) said(`${top.height} tall in lines of ${line}, with room for ${room}`)
+    // A word past the last line is what an ellipsis stands for.
+    if (words.scrollHeight > words.clientHeight + 1 && Math.round(top.height / line) !== room) said(`cut after ${top.height / line} lines, with room for ${room}`)
+    if (top.top < box.top - 0.5 || foot.bottom > box.bottom + 0.5 || Math.abs(top.top + foot.bottom - box.top - box.bottom) > 3) said(`from ${top.top - box.top} to ${box.bottom - foot.bottom} above its foot`)
+  }
   return problems
 }
 

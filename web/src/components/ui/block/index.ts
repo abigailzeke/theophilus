@@ -70,3 +70,8 @@ export const BLOCK_TONES: Record<'good' | 'waiting' | 'wanting' | 'wrong', { var
   wrong: { variant: 'destructive', ink: 'text-destructive', icon: CircleAlertIcon },
 }
 export type BlockTone = keyof typeof BLOCK_TONES
+
+// The lines of what a row in short says first, which has as many as its row
+// has room for (the theme's `line-clamp-room`), three at the most, over a
+// line under it or by itself.
+export const firstLines = (isOver: boolean) => (isOver ? 'line-clamp-room-7/3' : 'line-clamp-room-2/3')

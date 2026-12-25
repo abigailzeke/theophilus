@@ -10,15 +10,15 @@
 // since every tile opens. The title is the tile's one control and covers the
 // whole of it. A press is said by `press`, and what it does is for whoever
 // holds the tile, as is where the tile stands and how far it spans: the
-// panel's own size says how it is drawn, and, with its glance, how high it is
-// at the least, by heightOf(), which whoever stands it among others reads
-// too. A tile that leads is that high whatever its words are, in rows that are
-// measured in the text's own size, so that one tile's words never move
-// another; and the grid it stands in may make it taller, to close a hole.
-// What gives way is what the tile carries, a whole line or a whole part at a
-// time, the last of it first (ui/room); of its head only the title does,
-// which has one line over an age; and the first line of what leads never
-// does. The arrow says that there is more, and the opened panel has all of it.
+// panel's own size says how it is drawn, and, with its glance, how high it
+// is, by heightOf(), which whoever stands it among others reads too. A tile
+// is that high whatever its words are, in rows that are measured in the
+// text's own size, so that one tile's words never move another; and the grid
+// it stands in may make it taller, to close a hole. What gives way is what
+// the tile carries, a whole line or a whole part at a time, the last of it
+// first (ui/room); of its head only the title does, which has one line over
+// an age; and the first line of what leads never does. The arrow says that
+// there is more, and the opened panel has all of it.
 //
 // Under its head is what leads the panel, for the eye alone: the title is
 // heard with the glance's whole sentence. But where the panel asks for rows,
@@ -56,7 +56,7 @@ import { Room } from '@/components/ui/room'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { HeldPanel, PanelSize } from '../lib/dashboard'
 import type { Ground } from '../lib/glance'
-import { acrossOf, heightOf, usePanelGlance, type TileHeight } from '../lib/panel-glance'
+import { acrossOf, heightOf, usePanelGlance } from '../lib/panel-glance'
 import { W } from '../lib/words'
 import DashboardBlock from './DashboardBlock.vue'
 import PanelMark from './PanelMark.vue'
@@ -68,7 +68,6 @@ const emit = defineEmits<{ press: []; reply: [number: number] }>()
 
 const { glance, isFirstRead, name, short, status } = usePanelGlance(props)
 
-const LEAST: Record<TileHeight, string> = { 1: 'min-h-panel-row', 2: 'min-h-panel', 4: 'min-h-[calc(var(--min-height-panel)*2+var(--gap-panel))]', content: 'min-h-panel' }
 const GROUNDS: Record<Ground, string> = {
   well: 'bg-linear-to-b from-niche-top to-niche-bottom text-niche-foreground',
   wanting: 'bg-warning-subtle text-warning',
@@ -79,7 +78,7 @@ const ground = computed(() => (isFirstRead.value ? 'plain' : glance.value.ground
 
 const height = computed(() => heightOf(glance.value, props.panel.size))
 const isBrief = computed(() => height.value === 1)
-const rows = computed(() => (height.value === 'content' ? glance.value.rows : null))
+const rows = computed(() => (props.panel.size === 'wide' ? glance.value.rows : null))
 // One with no more to say than a brief one, made tall, is drawn as any
 // other's small one, and so is one with fewer columns than its size spans.
 const isNarrow = computed(() => props.across !== undefined && props.across < acrossOf(props.panel.size))
@@ -105,10 +104,10 @@ const line = computed(() => {
     :data-size="panel.size"
     :data-brief="isBrief ? '' : undefined"
     :data-ground="ground"
+    :style="{ '--rows': height }"
     :class="[
-      'group/tile @container relative isolate flex min-w-0 flex-col overflow-hidden rounded-panel transition-transform duration-fast has-[h2_button:active]:scale-98 motion-reduce:transition-none motion-reduce:has-[h2_button:active]:scale-100',
+      'group/tile @container relative isolate flex min-h-[calc(var(--rows)*(var(--min-height-panel-row)+var(--gap-panel))-var(--gap-panel))] min-w-0 flex-col overflow-hidden rounded-panel transition-transform duration-fast has-[h2_button:active]:scale-98 motion-reduce:transition-none motion-reduce:has-[h2_button:active]:scale-100',
       GROUNDS[ground],
-      LEAST[height],
       isBrief ? 'justify-center px-4 max-[22rem]:px-3' : 'p-4',
     ]"
   >
