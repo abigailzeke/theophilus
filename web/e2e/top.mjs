@@ -44,7 +44,7 @@ import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
 import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { glassLook } from './kit/glass.mjs'
-import { FACE, skippedOnLinux } from './on-linux.mjs'
+import { inSanFrancisco } from './unasked.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -105,7 +105,7 @@ try {
   for (const theme of ['light', 'dark']) passed.push(await walk(theme, PHONE, `phone-${theme}`))
   passed.push(await walk('light', DESKTOP, 'desktop'))
   for (const theme of ['light', 'dark']) passed.push(await narrow(theme))
-  await skippedOnLinux(async (_line, walked) => passed.push(await walked()), FACE)('each state\'s line at its widest, and both its halves where a phone has room for them', widestLine)
+  passed.push(await widestLine())
   passed.push(await oneHalf())
   passed.push(await widerLetters())
   passed.push(await sides())
@@ -592,9 +592,11 @@ function times() {
 // what of it is drawn stands whole in one line, never cut, inside the
 // agent's glass, which stands clear of the controls'; the second half leaves
 // whole where it has no room, and at 320 points, with Update now, the
-// memory's name after it; the glass closes round what is left; and both are drawn where the table here says so. The widest time of each
-// kind is found in the page, in the face its line is drawn in, so that it is
-// the widest here whatever the face. It prints the table, with how much
+// memory's name after it; the glass closes round what is left; and both are
+// drawn where the table here says so, which is asked in San Francisco alone:
+// in another typeface each may leave at another width. The widest time of
+// each kind is found in the page, in the face its line is drawn in, so that
+// it is the widest here whatever the face. It prints the table, with how much
 // wider each line could be before its place would be too narrow for it.
 async function widestLine() {
   const stub = createStub({ root: APP, fixtures })
@@ -636,6 +638,7 @@ async function widestLine() {
       ['updating', { latest: 'pending', ago: ago.apart, ...counted }, 10000, ['Updating memory…', null], { shown: [], hidden: [] }],
       ['from half the context', { latest: 'done', ago: ago.apart, ...counted }, 60000, [HALF, `last ${ago.said}`], { shown: [], hidden: [375, 390, 402] }],
     ]
+    const isKnown = await inSanFrancisco(tab, '[data-testid=memory-line]', 'each state\'s line at its widest: at which widths both its halves have room')
     const table = []
     for (const [state, memory, tokens, words, both] of states) {
       const said = words.filter(Boolean).join(' · ')
@@ -657,7 +660,8 @@ async function widestLine() {
           const drawn = await tab.evaluate(lineDrawn)
           const seen = await top(tab)
           const first = width === 320 && shown === 'shown' ? words[0].replace('Memory update', 'Update') : words[0]
-          assert.deepEqual([seen.last, seen.next], [first, both[shown].includes(width) ? words[1] : null], `${where}: the halves drawn`)
+          const hasBoth = isKnown ? both[shown].includes(width) : seen.next !== null
+          assert.deepEqual([seen.last, seen.next], [first, hasBoth ? words[1] : null], `${where}: the halves drawn`)
           assert.ok(drawn.whole && drawn.clear >= 4 && drawn.after >= 7.5, `${where}: on one line, inside the glass, clear of the controls': ${JSON.stringify(drawn)}`)
           // The glass closes round its words, but where months and an hour of
           // the day stand together, the one line wider than the theme allows.

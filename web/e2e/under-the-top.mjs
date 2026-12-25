@@ -57,11 +57,11 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { logEntries } from './log-entries.mjs'
-import { GPU, skippedOnLinux } from './on-linux.mjs'
 import { inksBack, inksOff, leastUnder, overColour, pictureOf, ringSeen } from './pixels.mjs'
 import { fileObject } from './servers.mjs'
 import { createStub } from './stub.mjs'
 import { atStart, frames, heldOver, lettersBetween, lettersThrough, scrolled, tabBack, topLook, underTheTop, unread } from './top-look.mjs'
+import { askedOfGlass } from './unasked.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -479,10 +479,13 @@ try {
         herLook.length === 0 && hisLook.length === 0, [...herLook, ...hisLook].join('; '))
       const passing = [await lettersBetween(page, CONVERSATION, '[data-testid=agent-message] [data-testid=message-text]', -9), await lettersBetween(page, CONVERSATION, '[data-testid=user-message] [data-testid=message-text]', -6)]
       console.log(`  ${mode}: between the glasses, his letters and then hers, ${passing.map((each) => `${each.between} as sharp where they are ${each.below} below the top, in ${each.room} across`).join('; ')}`)
-      skippedOnLinux(record, GPU)(`${mode}: as his text and her tile pass beneath the top, no letter of either can be read between its glasses, each less than a tenth as sharp there as below the top`, passing.every(unread), JSON.stringify(passing))
+      const noLetter = await askedOfGlass(page, 'the letters beneath an edge', record)
+      noLetter(`${mode}: as his text and her tile pass beneath the top, no letter of either can be read between its glasses, each less than a tenth as sharp there as below the top`, passing.every(unread), JSON.stringify(passing))
       const rings = await ringsSeen(page)
-      skippedOnLinux(record, GPU)(`${mode}: each control of the top, reached by the keyboard, draws the kit's ring, on whose inner side is the page's ground, against which it holds 3 to 1, over a view all black and all white`,
-        rings.length === 8 && rings.every((ring) => ring.ok && ring.drawn === 'the theme\'s' && ring.onGround && ring.ratio >= 3), JSON.stringify(rings.filter((ring) => !ring.ok || ring.drawn !== 'the theme\'s' || !ring.onGround || ring.ratio < 3)))
+      record(`${mode}: each control of the top, reached by the keyboard, draws the kit's ring, which holds 3 to 1 against what is on its inner side, over a view all black and all white`,
+        rings.length === 8 && rings.every((ring) => ring.ok && ring.drawn === 'the theme\'s' && ring.ratio >= 3), JSON.stringify(rings.filter((ring) => !ring.ok || ring.drawn !== 'the theme\'s' || ring.ratio < 3)))
+      const ground = await askedOfGlass(page, 'the ground inside a ring', record)
+      ground(`${mode}: on the inner side of the ring of each of them is the page's ground, over a view all black and all white`, rings.filter((ring) => ring.onGround).length === 8, JSON.stringify(rings.filter((ring) => !ring.onGround)))
       const held = await wordsHeld(page, CONVERSATION, [['his text', '[data-testid=agent-message] [data-testid=message-text]', -9], ['her tile', '[data-testid=user-message] [data-testid=message-text]', -6]])
       console.log(`  ${mode}: over his text and her tile, ${heldWords(held)}`)
       record(`${mode}: the top's words hold 4.5 to 1, and its marks 3 to 1, against the least favourable pixel of their boxes while his text and her tile pass behind them`, heldWhole(held), heldWords(held))

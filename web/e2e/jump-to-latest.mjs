@@ -29,9 +29,9 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, listen, measure, quiet } from './drive.mjs'
 import { glassLook } from './kit/glass.mjs'
-import { GPU, skippedOnLinux } from './on-linux.mjs'
 import { inksBack, inksOff, leastUnder, overColour, ringSeen } from './pixels.mjs'
 import { createStub } from './stub.mjs'
+import { askedOfGlass } from './unasked.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -315,7 +315,9 @@ try {
         const rings = []
         for (const over of ['black', 'white']) rings.push(await overColour(page, SCROLLER, over, () => ringSeen(page), GLASS))
         const focused = await page.$eval(BUTTON, (button) => button.matches(':focus-visible'))
-        skippedOnLinux(record, GPU)(`${mode}: the way back, reached by Tab, has the kit's ring, on whose inner side is the page's ground, against which it holds 3 to 1, over a conversation all black and all white`, focused && rings.every((ring) => ring.drawn === 'the theme\'s' && ring.onGround && ring.ratio >= 3), `${focused} ${JSON.stringify(rings)}`)
+        record(`${mode}: the way back, reached by Tab, has the kit's ring, which holds 3 to 1 against what is on its inner side, over a conversation all black and all white`, focused && rings.every((ring) => ring.drawn === 'the theme\'s' && ring.ratio >= 3), `${focused} ${JSON.stringify(rings)}`)
+        const ground = await askedOfGlass(page, 'the ground inside a ring', record)
+        ground(`${mode}: on the inner side of the way back's ring is the page's ground, over a conversation all black and all white`, rings.every((ring) => ring.onGround), JSON.stringify(rings))
         await page.$eval(BUTTON, (button) => button.blur())
 
         // It keeps its place above the box as the box grows, and comes back
