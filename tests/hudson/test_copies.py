@@ -684,15 +684,17 @@ def test_no_number_is_given_again_after_a_restart_or_a_restore(service,
     lambda store: store.write_bytes(os.urandom(9_000)),
     lambda store: store.chmod(0)],
     ids=["missing", "empty", "noise", "not to be read"])
-def test_a_restore_over_a_store_that_cannot_be_read_says_what_may_come_again(
+def test_a_restore_where_no_store_can_be_read_says_what_may_come_again(
         kept, copies, wrong):
+    """Which is true of a store that is there and of none, as on a new
+    machine."""
     copy, _ = backed_up(kept, copies)
     wrong(kept.store)
     done = kept.run("restore", copy)
     assert done.returncode == 0
     assert done.stderr.decode().endswith(
-        "The store that was here could not be read, so the numbers that were "
-        "given since the copy was made may be given again.\n"
+        "No store that could be read was here, so the numbers that were given "
+        "since the copy was made may be given again.\n"
         "The copy is in the store's place. Start the service again.\n")
     assert page(kept) == "the page as it was"
 

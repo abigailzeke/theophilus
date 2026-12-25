@@ -42,10 +42,10 @@ backup copies the store as it is at one moment, while the service runs or
 not. The copy has its name, or goes out, only once it is whole. restore needs
 the service stopped, and proves a copy before anything is moved for it. The
 last number that each tool gave goes from the store that was there into the
-copy, so that none is given again, and where that store cannot be read the
-command says so. What is left of one that was killed is cleared by the next
-that works in the same folder: for a restore, and for a backup that goes out,
-that is the service's own, where serve clears it too."""
+copy, so that none is given again, and where no store that can be read was
+there the command says so. What is left of one that was killed is cleared by
+the next that works in the same folder: for a restore, and for a backup that
+goes out, that is the service's own, where serve clears it too."""
 
 import argparse
 import contextlib
@@ -287,8 +287,8 @@ def restore(folder: Folder, copy: str) -> None:
         finally:
             os.close(lock)
     if numbers is None:
-        _say("The store that was here could not be read, so the numbers that "
-             "were given since the copy was made may be given again.")
+        _say("No store that could be read was here, so the numbers that were "
+             "given since the copy was made may be given again.")
     _say("The copy is in the store's place. Start the service again.")
 
 
