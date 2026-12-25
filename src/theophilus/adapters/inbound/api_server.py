@@ -79,6 +79,7 @@ from theophilus.conversation import (
     READ_LIMIT,
     UnknownCursor,
     earlier_page,
+    ended_shown,
     file_shown,
     files_shown,
     first_page,
@@ -1523,9 +1524,14 @@ class _Handler(BaseHTTPRequestHandler):
 
         Returns {"session", "messages", "context_tokens", "context_window",
         "answering", "earlier", "first_words", "behind"}. Each message is {"id",
-        "sender", "text", "time", "files"}: "files" its files in their
-        order, each as POST /api/files gives one (see _receive_file), and
-        empty when it has none. "earlier" is the first page of earlier
+        "sender", "text", "time", "files", "ended"}: "files" its files in
+        their order, each as POST /api/files gives one (see _receive_file),
+        and empty when it has none; and "ended" how the run it belongs to was
+        ended before it ended by itself, "stopped", "silent", "timed_out" or
+        "server_stopped": on a reply, of the run it was kept of; on a message
+        of the user's, of its latest run, where nothing was kept of that and
+        the message has no reply since; and null on any other, and on each
+        while the record is not filled. "earlier" is the first page of earlier
         messages (see _earlier_page), "answering" is described in _route,
         and "first_words" in _watch_first_words. With ?before=, returns an
         earlier page instead.
@@ -1588,9 +1594,10 @@ class _Handler(BaseHTTPRequestHandler):
           messages  up to EARLIER_PAGE messages before the oldest of the
                     open session's, or the newest with no session open,
                     newest first, each {"session", "sender", "text",
-                    "time", "id", "files"}. "id" is the conversation ID of
-                    a user's message, for matching only, and null for the
-                    agent's; "files" are as GET /api/messages gives them.
+                    "time", "id", "files", "ended"}. "id" is the conversation
+                    ID of a user's message, for matching only, and null for
+                    the agent's; "files" and "ended" are as GET /api/messages
+                    gives them.
           sessions  for each session on the page, {"consolidation",
                     "wrapped_up_at", "wrapped_up_by"}, described below
           before    the cursor of the next older page, or null when no
@@ -3353,7 +3360,7 @@ def _shown(message: Message) -> dict[str, Any]:
     return {"id": message.conversation_id, "sender": message.sender,
             "text": message.text,
             "time": message.time.isoformat(timespec="milliseconds"),
-            "files": files_shown(message)}
+            "files": files_shown(message), "ended": ended_shown(message)}
 
 
 # A header's value as percent-encoding writes it: printable ASCII, each

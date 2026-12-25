@@ -273,9 +273,10 @@ def test_the_open_sessions_messages_are_given_newest_first(world):
     assert (status, open_session_part(data)) == (200, {
         "session": "session-1", "messages": [
         {"id": None, "sender": "agent", "text": REPLY.text,
-         "time": "2026-12-10T09:31:00.000+08:00", "files": []},
+         "time": "2026-12-10T09:31:00.000+08:00", "files": [], "ended": None},
         {"id": "m-1", "sender": "user", "text": "Book the train to Florence.",
-         "time": "2026-12-10T09:30:00.000+08:00", "files": []}],
+         "time": "2026-12-10T09:30:00.000+08:00", "files": [],
+         "ended": None}],
         "context_tokens": 21588, "context_window": 1000000})
 
 
@@ -288,7 +289,8 @@ def test_only_the_open_sessions_messages_are_given(world):
     assert open_session_part(world.request("GET", "/api/messages")[2]) == {
         "session": "s-2", "messages": [
             {"id": "m-9", "sender": "user", "text": "Hello again.",
-             "time": "2026-12-11T09:30:00.000+08:00", "files": []}],
+             "time": "2026-12-11T09:30:00.000+08:00", "files": [],
+             "ended": None}],
         "context_tokens": None, "context_window": None}
 
 

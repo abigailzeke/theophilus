@@ -24,6 +24,9 @@ from test_claude_code_ended import CUT, WHOLE, CountedRun, Runs
 from test_composition import placed, request
 from test_composition_permissions import ASKED, call
 from theophilus.adapters.outbound import claude_code
+from theophilus.adapters.outbound.sqlite_conversation import (
+    SqliteConversation,
+)
 from theophilus.composition import (
     FIRST_WORDS_TIMEOUT,
     MEMORY_TIMEOUT,
@@ -34,7 +37,14 @@ from theophilus.guardrails import ENDED
 from theophilus.guardrails import TIMED_OUT as NO_ANSWER
 from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.memory import Message, Parties
-from theophilus.ports.provider import TimedOut
+from theophilus.ports.provider import (
+    CAUSES,
+    SERVER_STOPPED,
+    SILENT,
+    TIMED_OUT,
+    USER_STOPPED,
+    TimedOut,
+)
 from theophilus.run_limits import Limits
 from theophilus.user_settings import UserSettings
 
@@ -104,10 +114,9 @@ class World:
         assert words == QUESTION
         return sent[0][1][-1], told
 
-    def ended_by(self, ident, name, end):
-        """Send a message whose run is the counted one of that name, ended by
-        end where its end began. Returns as answered does."""
-        run = cut(name)
+    def ended_by(self, ident, run, end):
+        """Send a message whose run waits, and is ended there by end. Returns
+        as answered does, once both are over."""
         ending = threading.Thread(
             target=lambda: run.there.wait(20) and end())
         ending.start()
@@ -482,6 +491,93 @@ def test_two_requests_of_one_message_are_stopped_together(world):
         "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]
 
 
+# ------------------------------------------------ what each device is told
+
+def by(world, cause):
+    """What ends the reply to m-1 by cause."""
+    return {USER_STOPPED: world.stops("m-1"),
+            SERVER_STOPPED: world.theophilus.stop,
+            SILENT: lambda: world.turn(900),
+            TIMED_OUT: lambda: world.turn(3600)}[cause]
+
+
+class NoRunner:
+    """Starts nothing."""
+
+    def start(self, *given):
+        raise FileNotFoundError("no such program")
+
+
+def said_of_each(messages):
+    """The sender and the ending of each message, newest first."""
+    return [(message["sender"], message["ended"]) for message in messages]
+
+
+@pytest.mark.parametrize("kept", [True, False], ids=["kept", "nothing kept"])
+@pytest.mark.parametrize("cause", CAUSES)
+def test_every_device_is_told_how_a_reply_was_ended_now_and_later(
+        world, cause, kept):
+    """In the stream; on the reply, or on the user's message where nothing
+    was kept, as the open session is read, after a restart too; and there
+    still once its session is an earlier one, and more has been said."""
+    if kept:
+        last, _ = world.ended_by("m-1", cut("message-ended-command-killed"),
+                                 by(world, cause))
+        assert (last[0], len(last[1]["text"]), last[1]["ended"]) == (
+            "reply", 97, cause)
+    else:
+        assert world.ended_by("m-1", nothing_yet(), by(world, cause))[0] == \
+            NOTHING_KEPT(cause)
+    told = [("agent", cause), ("user", None)] if kept else [("user", cause)]
+    if cause == SERVER_STOPPED:
+        world.begin()
+    assert said_of_each(world.http("GET", "/api/messages")[1][
+        "messages"]) == told
+    world.restart()
+    read = world.http("GET", "/api/messages")[1]
+    assert said_of_each(read["messages"]) == told
+    # The memory's update has no run of its own, and takes none of these.
+    world.theophilus.memory_provider.runner = NoRunner()
+    assert world.http("POST", "/api/new-session", {})[1]["wrapped_up"] == \
+        read["session"]
+    assert world.answered("m-2", whole())[0][1]["ended"] is None
+    read = world.http("GET", "/api/messages")[1]
+    assert said_of_each(read["messages"]) == [("agent", None), ("user", None)]
+    assert said_of_each(read["earlier"]["messages"]) == told
+    asked = world.http("GET", "/api/messages?before=0:m-2")[1]
+    assert said_of_each(asked["messages"]) == told
+
+
+def test_with_no_record_the_stream_alone_tells_it(tmp_path, fake_log,
+                                                  monkeypatch):
+    """The memory, which the App then reads, is told nothing of it."""
+    monkeypatch.setattr(claude_code, "LOOK_S", 0.01)
+
+    def refused(self, *given):
+        raise ConversationUnavailable("full", reason="disk_full")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(SqliteConversation, "fill", refused)
+        world = World(tmp_path, fake_log)
+        try:
+            last, _ = world.ended_by("m-1", cut("message-ended-text-sigint"),
+                                     world.stops("m-1"))
+            assert last[1]["ended"] == "stopped"
+            untold = [("agent", None), ("user", None)]
+            assert said_of_each(world.http("GET", "/api/messages")[1][
+                "messages"]) == untold
+            # Nor is there anything to tell the agent.
+            assert world.answered("m-2", whole())[1] == ""
+            world.theophilus.stop()
+            patched.undo()
+            world.begin()
+            assert world.theophilus.record.filled()
+            assert said_of_each(world.http("GET", "/api/messages")[1][
+                "messages"]) == untold * 2
+        finally:
+            world.theophilus.stop()
+
+
 # ------------------------------------------------- what the agent is told
 
 ADDED = "Added by Theophilus, not written by the user. "
@@ -505,7 +601,7 @@ def failing():
 def test_the_agent_is_told_how_its_last_reply_was_ended_with_the_next_message(
         world):
     """Once: with each message until it has replied to one."""
-    last, told = world.ended_by("m-1", "message-ended-command-sigint",
+    last, told = world.ended_by("m-1", cut("message-ended-command-sigint"),
                                 world.stops("m-1"))
     assert (last[1]["ended"], told) == ("stopped", "")
     last, told = world.answered("m-2", failing())
@@ -521,7 +617,7 @@ def test_the_agent_is_told_how_its_last_reply_was_ended_with_the_next_message(
 
 def test_a_text_that_claude_codes_file_may_lack_is_told_over_a_restart(world):
     """The server is stopped in order as the agent writes."""
-    world.ended_by("m-1", "message-ended-text-sigterm",
+    world.ended_by("m-1", cut("message-ended-text-sigterm"),
                    world.theophilus.stop)
     world.begin()
     [reply, _] = world.http("GET", "/api/messages")[1]["messages"]
@@ -543,10 +639,8 @@ def nothing_yet():
 
 
 def test_a_message_sent_again_is_told_of_its_own_ending(world):
-    run = nothing_yet()
-    threading.Thread(target=lambda: run.there.wait(20) and
-                     world.stops("m-1")()).start()
-    assert world.answered("m-1", run) == (NOTHING_KEPT("stopped"), "")
+    assert world.ended_by("m-1", nothing_yet(), world.stops("m-1")) == (
+        NOTHING_KEPT("stopped"), "")
     assert world.answered("m-1", whole())[1] == BY_THE_USER
     assert world.answered("m-2", whole())[1] == ""
 
@@ -581,7 +675,7 @@ def test_a_message_is_refused_where_the_record_cannot_say_what_to_tell(
 
 
 def test_the_log_holds_nothing_of_what_the_agent_is_told(world):
-    world.ended_by("m-1", "message-ended-command-sigterm",
+    world.ended_by("m-1", cut("message-ended-command-sigterm"),
                    world.stops("m-1"))
     world.answered("m-2", whole())
     [entry] = world.log.named("chat_turn", "memory.record_ended")
