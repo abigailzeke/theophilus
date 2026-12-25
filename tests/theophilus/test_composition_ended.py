@@ -9,7 +9,7 @@ import threading
 import pytest
 
 from log_support import eventually, fake_log
-from test_claude_code import Replay, recorded, value
+from test_claude_code import FakeRunner, Replay, recorded, value
 from test_claude_code_ended import CUT, WHOLE, CountedRun, Runs
 from test_composition import placed, request
 from test_composition_permissions import ASKED, call
@@ -21,6 +21,7 @@ from theophilus.composition import (
     MESSAGE_LIMITS,
     Theophilus,
 )
+from theophilus.guardrails import ENDED
 from theophilus.guardrails import TIMED_OUT as NO_ANSWER
 from theophilus.ports.memory import Parties
 from theophilus.run_limits import Limits
@@ -201,3 +202,91 @@ def test_a_server_stopped_in_order_while_it_answers_logs_that_it_was(world):
     assert (ended.level, ended.outcome) == ("info", "Ended")
     assert (ended.fields["cause"], ended.fields["exit_code"]) == (
         "server_stopped", 143)
+
+
+# -------------------------------------------------------- the user's word
+
+def test_an_ended_message_has_no_reply(world):
+    """The next slice turns this round: what was streamed is then its reply,
+    with a word for how it ended."""
+    run = world.given(cut("message-ended-text-sigint"),
+                      FakeRunner(recorded(WHOLE)).start([], "", None))
+    sending, sent = world.send()
+    assert run.there.wait(20)
+    assert world.http("POST", "/api/messages/m-1/stop", {}) == \
+        (202, {"id": "m-1", "stopping": True})
+    sending.join(20)
+    assert run.did == [True]
+    kinds = [kind for kind, _ in sent[0][1]]
+    assert kinds[0] == "recorded" and "text" in kinds and \
+        "reply" not in kinds
+    assert sent[0][1][-1] == ("error", {"error": "stopped",
+                                        "message": TOLD["stopped"]})
+    read = world.http("GET", "/api/messages")[1]
+    assert [(message["sender"], message["text"]) for message in
+            read["messages"]] == [("user", QUESTION)]
+    assert read["answering"] is None
+    ended = world.ended()
+    assert (ended.level, ended.fields["cause"]) == ("info", "stopped")
+    # It can be sent again, and is answered.
+    sending, sent = world.send()
+    sending.join(20)
+    assert sent[0][1][-1][0] == "reply"
+    assert len(world.http("GET", "/api/messages")[1]["messages"]) == 2
+
+
+class AsksAgain(CountedRun):
+    """A run that asks for permission where its end began, and sends the same
+    call again as a new one as it is ended, as Claude Code does."""
+
+    def __init__(self, world, name):
+        super().__init__(recorded(name), at=self.asks, waits=CUT[name])
+        self.world, self.name = world, name
+        self.answers, self.calls = [], []
+
+    def ask(self):
+        url = json.loads(value(self.world.args, "--mcp-config"))[
+            "mcpServers"]["theophilus"]["url"]
+        self.answers.append(json.loads(call(url, "approve", ASKED)))
+
+    def asks(self, number):
+        if number == CUT[self.name]:
+            self.calls.append(threading.Thread(target=self.ask))
+            self.calls[0].start()
+        elif number == CUT[self.name] + 1:
+            self.calls[0].join(20)
+            self.ask()
+
+
+def test_a_reply_stopped_while_a_request_waits_asks_for_nothing_more(world):
+    run = world.given(AsksAgain(world, "message-ended-command-sigint"))
+    sending, sent = world.send()
+    assert eventually(lambda: waiting(world))
+    assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
+    sending.join(20)
+    assert run.answers == [{"behavior": "deny", "message": ENDED}] * 2
+    assert waiting(world) == []
+    raised = [data for kind, data in sent[0][1] if kind == "permission"]
+    settled = [data for kind, data in sent[0][1]
+               if kind == "permission_settled"]
+    assert len(raised) == 1
+    assert [each["withdrawn"] for each in settled] == ["run_ending"]
+    assert [entry.fields["by"] for entry in
+            world.log.named("guardrails", "decided")] == ["run_ending"]
+
+
+def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
+        world):
+    """The first words' run goes on to its end, and the message's own never
+    begins."""
+    words = world.given(CountedRun(recorded(WHOLE), waits=3))
+    assert world.http("GET", "/api/messages")[1]["first_words"] is True
+    sending, sent = world.send()
+    assert eventually(lambda: world.http(
+        "POST", "/api/messages/m-1/stop", {})[0] == 202)
+    words.on.set()
+    sending.join(20)
+    assert words.did == [] and world.runs.starts == 1
+    assert sent[0][1][-1][1]["error"] == "stopped"
+    assert [message["sender"] for message in world.http(
+        "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]

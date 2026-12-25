@@ -13,6 +13,7 @@ gives its request and response.
   PUT    /api/names                         confirms the two names
   GET    /api/messages                      the open session's messages
   POST   /api/messages                      sends a message, streams a reply
+  POST   /api/messages/<id>/stop            stops the reply to one
   GET    /api/usage                         the account's usage, if reported
   GET    /api/first-words                   streams the agent's first words
   POST   /api/new-session                   wraps up the open session
@@ -148,6 +149,7 @@ from theophilus.ports.memory import (
 from theophilus.ports import notices as noticed
 from theophilus.ports.provider import (
     ROLES,
+    USER_STOPPED,
     CallFailed,
     Ended,
     ModelChoice,
@@ -192,6 +194,7 @@ POLL_INTERVAL = 0.1
 
 NAMES = "/api/names"
 MESSAGES = "/api/messages"
+STOP = "/api/messages/<id>/stop"
 USAGE = "/api/usage"
 NEW_SESSION = "/api/new-session"
 PERMISSIONS = "/api/permissions"
@@ -384,7 +387,8 @@ ID_LENGTH = 200
 
 # Routes with an ID in the path, each with the template it is logged as.
 # The ID itself is never logged.
-WITH_ID = ((re.compile(r"/api/permissions/([^/]*)"), PERMISSION),
+WITH_ID = ((re.compile(r"/api/messages/([^/]*)/stop"), STOP),
+           (re.compile(r"/api/permissions/([^/]*)"), PERMISSION),
            (re.compile(r"/api/grants/([^/]*)"), GRANT),
            (re.compile(r"/api/unsaved-sessions/([^/]*)/retry"), RETRY),
            (re.compile(r"/api/connections/([^/]*)"), CONNECTION),
@@ -500,6 +504,10 @@ TOLD_FIRST = {
     "model_unavailable": "The model is not available, so the agent's first "
                          "words were not written.",
 }
+
+# Message for a route's message ID that no message can have.
+TOLD_MESSAGE_ID = (f"A message's ID is 1 to {ID_LENGTH} characters, with no "
+                   f"NUL.")
 
 # Message for a PUT /api/models body of the wrong shape.
 TOLD_MODEL_SHAPE = ("The body is a JSON object with exactly role and model: "
@@ -1120,13 +1128,10 @@ class _Handler(BaseHTTPRequestHandler):
         _read_log)."""
         message = _message_of(ident)
         if message is None:
-            return self._refuse(
-                400, "bad_request",
-                f"A message's ID is 1 to {ID_LENGTH} characters, "
-                f"with no NUL.")
-        kept = api.log.read_message(message, MESSAGE_ENTRIES + 1)
+            return self._refuse(400, "bad_request", TOLD_MESSAGE_ID)
+        kept = api.log.read_message(_unmarked(message), MESSAGE_ENTRIES + 1)
         self._json(200, {
-            "id": message,
+            "id": _unmarked(message),
             "entries": [_entry(each) for each in kept[-MESSAGE_ENTRIES:]],
             "complete": len(kept) <= MESSAGE_ENTRIES})
 
@@ -1661,19 +1666,22 @@ class _Handler(BaseHTTPRequestHandler):
         One message is answered at a time: another is refused at once with
         409 "busy", or "wrapping_up" while a wrap-up holds the turn. A
         message sent while the first words are being written waits for
-        them (see _watch_first_words). The caller's going away stops
-        nothing: the turn runs to its end and its reply is recorded. A
-        message refused for its form is refused with the refusal's kind,
-        "invalid_character" for a text or ID that holds half of a
-        surrogate pair and "message_refused" for any other rule. A message
-        that names a file it cannot, by the memory's rule, is refused
+        them (see _watch_first_words). The caller's going away stops nothing:
+        the turn runs to its end and its reply is recorded. A reply that is
+        ended before it is whole, by the user (see _stop_message), by a limit
+        of its run or by the server's own stop, ends with an "error" whose
+        kind is why, "stopped", "silent", "timed_out" or "server_stopped", and
+        is not recorded. A message refused for its form is refused with the
+        refusal's kind, "invalid_character" for a text or ID that holds half
+        of a surrogate pair and "message_refused" for any other rule. A
+        message that names a file it cannot, by the memory's rule, is refused
         "unknown_file": one never received, forgotten, of the agent's,
-        attached to another message, or, for a message sent again, not the
-        one it was sent with at that place. Each is refused with 400, and
-        nothing is submitted; after its stream has begun, as while it
-        waits for the first words, it ends with an "error" of that kind.
-        So a malformed body is refused first, then "busy" and
-        "wrapping_up", and only then, inside the turn, these."""
+        attached to another message, or, for a message sent again, not the one
+        it was sent with at that place. Each is refused with 400, and nothing
+        is submitted; after its stream has begun, as while it waits for the
+        first words, it ends with an "error" of that kind. So a malformed body
+        is refused first, then "busy" and "wrapping_up", and only then, inside
+        the turn, these."""
         body = self._body()
         if body is None:
             return
@@ -1790,6 +1798,40 @@ class _Handler(BaseHTTPRequestHandler):
                                   "context_window": reply.context_window})
         finally:
             api.turn.release()
+
+    def _stop_message(self, api: ApiServer, ident: str) -> None:
+        """POST /api/messages/<id>/stop: stop the reply to a message, its ID
+        one segment, percent-encoded as UTF-8, as GET /api/messages gives it
+        in "answering". It names the message, so that a late press never
+        stops the reply to the next one.
+
+        Takes {}, and returns {"id", "stopping"} at once: 202 with true while
+        the message is being answered, or waits for the first words to end,
+        the same for every later request until its reply has ended; and 200
+        with false for any other, one that has its reply and one the server
+        never heard of alike, since what was asked for is so already. It
+        stops once, however often it is asked.
+
+        The end is told as every reply's is, by the stream, whose last event
+        is then an "error" of the kind "stopped", and by the notice
+        "reply_ended"; and the turn is held until then. A reply that was
+        whole by the time it was stopped is whole. A message that waits is
+        recorded, once the first words have ended, and is not answered. The
+        first words themselves are nobody's to stop: no message asked for
+        them. A body of another shape, or an ID that no message can have, is
+        400 "bad_request"."""
+        body = self._body()
+        if body is None:
+            return
+        if body != {}:
+            return self._refuse(400, "bad_request",
+                                "The body is an empty JSON object, {}.")
+        message = _message_of(ident)
+        if message is None:
+            return self._refuse(400, "bad_request", TOLD_MESSAGE_ID)
+        stopping = api.stops.set(USER_STOPPED, message)
+        self._json(202 if stopping else 200,
+                   {"id": message, "stopping": stopping})
 
     def _watch_first_words(self, api: ApiServer) -> None:
         """GET /api/first-words: stream the first words being written.
@@ -2362,6 +2404,8 @@ HANDLERS: dict[tuple[str, str], Route] = {
     (MESSAGES, "GET"): lambda handler, api, ident: handler._messages(api),
     (MESSAGES, "POST"): lambda handler, api, ident:
         handler._send_message(api),
+    (STOP, "POST"): lambda handler, api, ident:
+        handler._stop_message(api, ident),
     (USAGE, "GET"): lambda handler, api, ident:
         handler._json(200, _usage(api)),
     (NEW_SESSION, "POST"): lambda handler, api, ident:
@@ -3323,19 +3367,18 @@ def _message_id(value: Any) -> bool:
 
 
 def _message_of(ident: str) -> str | None:
-    """Percent-decode a route's message ID as UTF-8, as the log keeps an ID.
-
-    Returns None when no message can have it. See _unmarked."""
+    """Percent-decode a route's message ID as UTF-8. Returns None when no
+    message can have it."""
     try:
         message = unquote(ident, errors="strict")
     except UnicodeDecodeError:
         return None
-    return _unmarked(message) if _message_id(message) else None
+    return message if _message_id(message) else None
 
 
 def _unmarked(value: str) -> str:
-    """Replace U+E000 and U+E001, which the log uses as its own marks,
-    with U+FFFD."""
+    """An ID as the log keeps it: U+E000 and U+E001, which the log uses as
+    its own marks, made U+FFFD."""
     return value.replace("\ue000", "\ufffd").replace("\ue001", "\ufffd")
 
 
