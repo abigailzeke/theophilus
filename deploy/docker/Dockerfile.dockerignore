@@ -1,13 +1,16 @@
 # The build reads only what this list lets in. Everything is kept out, then
-# the project, its sources, the App's source, this deployment and the tests
-# are let in, and what a local run or build leaves among them is kept out
-# again. Paths are from the repository's root, the build's context.
+# the project, its sources, the App's source, this deployment, the two lists of
+# packages and the tests are let in, and what a local run or build leaves among
+# them is kept out again. Paths are from the repository's root, the build's
+# context.
 *
 !pyproject.toml
 !README.md
 !src
 !web
 !deploy/docker
+!deploy/requirements.txt
+!deploy/build-requirements.txt
 !tests
 src/theophilus/app_files
 **/node_modules

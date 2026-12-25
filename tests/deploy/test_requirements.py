@@ -130,6 +130,30 @@ def test_the_record_is_of_the_two_lists_alone():
 FROM_THE_LIST = "--require-hashes --only-binary :all:"
 
 
+def test_the_image_builds_the_wheel_from_its_list_alone_in_a_stage_it_leaves():
+    [stage] = re.findall(r"^FROM \$\{PYTHON_IMAGE\} AS wheel\n(.*?)^FROM",
+                         DOCKERFILE, re.M | re.S)
+    [install, wheel] = re.findall(r"^RUN pip (.*)", stage, re.M)
+    assert install.startswith("install ") and FROM_THE_LIST in install
+    assert install.endswith(f"-r {BUILDING}")
+    assert wheel.startswith("wheel ")
+    assert "--no-build-isolation" in wheel and "--no-deps" in wheel
+    final = DOCKERFILE.split("\nFROM ${PYTHON_IMAGE}\n")[-1]
+    assert re.findall(r"^COPY --from=wheel .*", final, re.M) == [
+        "COPY --from=wheel /wheel /tmp/wheel"]
+    assert BUILDING not in final
+
+
+def test_the_image_installs_the_packages_from_the_list_alone():
+    installs = re.findall(r"/opt/theophilus/bin/pip install (.*?)(?: &&|$)",
+                          DOCKERFILE, re.M)
+    assert len(installs) == 2
+    assert FROM_THE_LIST in installs[0]
+    assert installs[0].endswith("-r /tmp/requirements.txt")
+    assert "--no-deps" in installs[1]
+    assert installs[1].endswith("theophilus-*.whl")
+
+
 def test_the_mac_builds_the_wheel_from_its_list_alone_outside_the_program(
         home, repo, recorder):
     rec = recorder()

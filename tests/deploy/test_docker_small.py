@@ -1,25 +1,46 @@
-"""The single-container Docker deployment's files, read as text: the port
-is published on the loopback address alone and at the number the server
-listens on, the volumes keep their names and mount points, the container
-runs as theo, and every image and Claude Code are pinned. Nothing is
-built and nothing is run."""
+"""The Docker deployment's files, read as text: two containers of one image,
+Theophilus's and Hudson's. Theophilus's port alone is published, on the
+loopback address and at the number the server listens on, the volumes keep
+their names and mount points, the containers run as theo, and every image and
+Claude Code are pinned. Nothing is built and nothing is run."""
 
+import json
 import re
 from pathlib import Path
 
 import pytest
 
+from deployment import CLIENTS, ENDPOINT, SERVICES
+from hudson import composition
+
 DOCKER = Path(__file__).resolve().parents[2] / "deploy" / "docker"
 COMPOSE = (DOCKER / "compose.yaml").read_text()
 DOCKERFILE = (DOCKER / "Dockerfile").read_text()
 README = (DOCKER.parents[1] / "README.md").read_text()
+# What tells Theophilus of Hudson, in the image.
+MODULES = json.loads((DOCKER / "modules.json").read_text())
 
 VOLUMES = {"theophilus-data": "/var/lib/theophilus",
            "theophilus-sign-in": "/home/theo/.claude",
-           "theophilus-workspace": "/workspace"}
+           "theophilus-workspace": "/workspace",
+           "hudson-data": "/var/lib/hudson",
+           "hudson-clients": "/var/lib/hudson/clients"}
 
-# The services, and the top-level volumes after them.
-SERVICE, TOP_VOLUMES = COMPOSE.split("\nvolumes:\n")
+# How each container mounts them: Theophilus has the clients' keys of
+# Hudson's to read, and nothing else of it.
+MOUNTS = {"theophilus": {"theophilus-data": "", "theophilus-sign-in": "",
+                         "theophilus-workspace": "", "hudson-clients": ":ro"},
+          "hudson": {"hudson-data": "", "hudson-clients": ""}}
+
+# The services, each by its name with the lines under it, and the top-level
+# volumes after them.
+UNDER, TOP_VOLUMES = COMPOSE.split("\nvolumes:\n")
+UNDER = dict(re.findall(r"^  (\S+):\n((?:(?:    .*)?\n)+)",
+                        UNDER.split("\nservices:\n")[1] + "\n", re.M))
+SERVICE, HUDSON = UNDER["theophilus"], UNDER["hudson"]
+
+# The one line that publishes Hudson's port, which is off.
+PUBLISHES = 'ports: ["127.0.0.1:8644:8644"]'
 
 # A port's number: a number, or a variable with its default.
 NUMBER = r"(?:\d+|\$\{\w+:-\d+\})"
@@ -28,31 +49,96 @@ LOOPBACK_PORT = re.compile(rf'- "127\.0\.0\.1:({NUMBER}):({NUMBER})"')
 
 def block(name: str, text: str = SERVICE) -> list[str]:
     """The lines of a YAML mapping's or list's entry at key name, until
-    the next line indented no deeper than the key."""
+    the next line indented no deeper than the key, without the comments."""
     lines = text.splitlines()
     for index, line in enumerate(lines):
-        if line.strip() == f"{name}:":
+        if re.fullmatch(rf"{name}:(?: &\w+)?", line.strip()):
             depth = len(line) - len(line.lstrip())
             found = []
             for following in lines[index + 1:]:
                 if following.strip() and \
                         len(following) - len(following.lstrip()) <= depth:
                     break
-                if following.strip():
+                if following.strip() and \
+                        not following.strip().startswith("#"):
                     found.append(following.strip())
             return found
     raise AssertionError(f"no {name}: in compose.yaml")
 
 
-def test_the_one_service_is_theophilus():
-    assert [line for line in SERVICE.splitlines()
-            if re.fullmatch(r"  \S+:", line)] == ["  theophilus:"]
+def test_the_two_services_are_theophilus_and_hudson():
+    assert list(UNDER) == ["theophilus", "hudson"]
+    assert re.findall(r"^  (\S+):$", COMPOSE.split("\nvolumes:\n")[0],
+                      re.M) == ["theophilus", "hudson"]
 
 
 def test_every_published_port_is_on_the_loopback_address_alone():
     ports = block("ports")
     assert ports
     assert all(LOOPBACK_PORT.fullmatch(port) for port in ports), ports
+
+
+def test_hudsons_port_is_published_by_one_line_that_is_off():
+    assert re.findall(r"^ *ports:.*$", COMPOSE, re.M) == ["    ports:"]
+    assert HUDSON.splitlines().count(f"    # {PUBLISHES}") == 1
+    on = COMPOSE.replace(f"# {PUBLISHES}", PUBLISHES)
+    assert re.findall(r"^ *ports:.*$", on, re.M) == [
+        "    ports:", f"    {PUBLISHES}"]
+    assert "EXPOSE 8642\n" in DOCKERFILE and DOCKERFILE.count("EXPOSE") == 1
+
+
+def test_theophilus_calls_hudson_at_the_one_port_that_it_listens_on():
+    port = composition._settings({composition.DIR: "/"}).port
+    assert MODULES == {"version": 1, "modules": [{
+        "id": SERVICES[0].package, "title": SERVICES[0].title,
+        "address": f"http://hudson:{port}{ENDPOINT}",
+        "clients": f"{VOLUMES['hudson-data']}/{CLIENTS}"}]}
+    assert VOLUMES["hudson-clients"] == MODULES["modules"][0]["clients"]
+    given = block("environment", HUDSON)
+    assert f"HUDSON_HOSTS: hudson:{port}" in given
+    assert f'"127.0.0.1:{port}:{port}"' in PUBLISHES
+    assert not any("HUDSON_PORT" in line for line in given)
+    # Where the image says that the list is, is where it is copied to.
+    assert "COPY --chmod=0644 deploy/docker/modules.json " \
+        "/etc/theophilus/modules.json" in DOCKERFILE
+    assert "THEOPHILUS_MODULES=/etc/theophilus/modules.json" in DOCKERFILE
+
+
+def test_hudson_is_a_container_of_the_same_build_with_a_command_of_its_own():
+    assert block("build") == ["context: ../..",
+                              "dockerfile: deploy/docker/Dockerfile"]
+    assert "    build: &build\n" in SERVICE
+    lines = block("hudson", COMPOSE)
+    assert "build: *build" in lines
+    assert 'command: ["/opt/theophilus/bin/python", "-I", "-m", "hudson", ' \
+        '"serve"]' in lines
+    assert block("environment", HUDSON) == [
+        "HUDSON_DIR: /var/lib/hudson", "HUDSON_ADDRESS: 0.0.0.0",
+        "HUDSON_HOSTS: hudson:8644", 'TZ: "${TZ:-Etc/UTC}"']
+
+
+def test_hudson_may_do_no_more_than_it_needs():
+    lines = block("hudson", COMPOSE)
+    for line in ("init: true", "restart: unless-stopped", "pids_limit: 128",
+                 "stop_grace_period: 20s", "logging: *logging"):
+        assert line in lines, line
+    assert block("cap_drop", HUDSON) == ["- ALL"]
+    assert block("security_opt", HUDSON) == ["- no-new-privileges:true"]
+    assert "    logging: &logging\n" in SERVICE
+
+
+def test_each_container_is_healthy_by_its_own_check():
+    assert block("healthcheck", HUDSON)[0] == (
+        'test: ["CMD", "/opt/theophilus/bin/python", "-I", "-m", "hudson", '
+        '"check"]')
+    # The image's own is Theophilus's.
+    assert "healthcheck:" not in SERVICE
+    [image] = re.findall(r"^HEALTHCHECK .*\\\n +CMD (.*)$", DOCKERFILE, re.M)
+    assert "THEOPHILUS_PORT" in image
+
+
+def test_neither_container_waits_for_the_other():
+    assert "depends_on" not in COMPOSE
 
 
 def test_the_published_port_is_the_one_the_server_listens_on():
@@ -68,9 +154,17 @@ def test_the_server_is_given_the_other_addresses_it_may_answer_to():
         block("environment")
 
 
-@pytest.mark.parametrize("name,target", VOLUMES.items())
-def test_each_volume_is_mounted_where_the_design_puts_it(name, target):
-    assert f"- {name}:{target}" in block("volumes", SERVICE)
+@pytest.mark.parametrize("service", MOUNTS)
+def test_each_volume_is_mounted_where_the_design_puts_it(service):
+    assert block("volumes", UNDER[service]) == [
+        f"- {name}:{VOLUMES[name]}{how}"
+        for name, how in MOUNTS[service].items()]
+
+
+def test_each_volume_takes_its_owner_and_its_mode_from_the_image():
+    [made] = re.findall(r"install -d -o theo -g theo -m 0700 (.*)$",
+                        re.sub(r"\s*\\\n\s*", " ", DOCKERFILE), re.M)
+    assert set(VOLUMES.values()) <= set(made.split())
 
 
 @pytest.mark.parametrize("name,place", [
@@ -85,14 +179,16 @@ def test_the_memory_the_conversation_and_their_keys_lie_in_the_datas_volume(
     assert given == f"{VOLUMES['theophilus-data']}/{place}"
 
 
-def test_the_volumes_are_the_three_named_ones():
+def test_the_volumes_are_the_five_named_ones():
     assert [line.strip() for line in TOP_VOLUMES.splitlines()
             if line.strip()] == [f"{name}:" for name in VOLUMES]
 
 
 def test_no_folder_of_the_machine_is_mounted():
-    mounts = block("volumes", SERVICE)
-    assert len(mounts) == len(VOLUMES)
+    mounts = [mount for text in UNDER.values()
+              for mount in block("volumes", text)]
+    assert {mount.removeprefix("- ").split(":")[0]
+            for mount in mounts} == set(VOLUMES)
     assert all(not mount.removeprefix("- ").startswith(("/", ".", "~"))
                for mount in mounts), mounts
 
@@ -104,7 +200,7 @@ def test_it_starts_again_unless_it_was_stopped():
 def test_the_container_has_an_init():
     # What a keeper ends has lost its parent, and becomes the first
     # process's to reap, which the server is not and does not do.
-    assert "init: true" in block("theophilus")
+    assert "init: true" in block("theophilus", COMPOSE)
 
 
 def test_the_container_runs_as_theo_and_not_as_root():
@@ -146,7 +242,8 @@ def test_the_build_refuses_a_sqlite_too_old_for_a_page_of_messages():
     run = re.sub(r"\\\n", "", DOCKERFILE)
     [check] = re.findall(r"/opt/theophilus/bin/python -c (\"[^\"]*\")$", run,
                          re.M)
-    assert "import sqlcipher3, theophilus, mindpalace;" in check
+    assert "import sqlcipher3, theophilus, mindpalace, hudson.composition;" \
+        in check
     assert "json_group_array(value ORDER BY value DESC)" in check
     assert "assert ordered == '[3,2,1]'" in check
 
