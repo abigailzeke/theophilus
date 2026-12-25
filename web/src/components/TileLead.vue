@@ -22,7 +22,8 @@
 //   it, and in grey, but on a ground of its own: it is a claim about now, and
 //   what is so now is not known.
 // - A share: its figure, its ring, and its second line, or its label. The
-//   time of a second line goes to the next one whole where it must.
+//   time of a second line goes to the next one whole where it must, and ends
+//   there in an ellipsis where that is too narrow for it.
 //
 // A tall tile has at its foot, under whatever leads, what follows it, as
 // much of it as there is room for, each whole.
