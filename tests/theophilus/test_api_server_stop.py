@@ -216,12 +216,13 @@ def test_a_message_that_waits_for_the_first_words_can_be_stopped():
     try:
         assert world.messages()["first_words"] is True
         assert gate.waiting.wait(10)
+        begun = waits_begun(world.server)
         sent = world.later("POST", "/api/messages",
                            {"id": "m-1", "text": "Good evening."})
-        # From the moment its request is read, and before it has a turn.
-        assert eventually(lambda: world.request(
-            "POST", path("m-1"), {}) == (202, {"id": "m-1",
-                                               "stopping": True}))
+        assert begun.acquire(timeout=10)
+        # Before it has a turn.
+        assert world.request("POST", path("m-1"), {}) == (
+            202, {"id": "m-1", "stopping": True})
         # The first words are nobody's to stop.
         assert world.request("POST", path("first_words"), {}) == \
             (200, {"id": "first_words", "stopping": False})

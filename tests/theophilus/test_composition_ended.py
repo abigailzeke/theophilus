@@ -93,13 +93,31 @@ def world(tmp_path, fake_log, monkeypatch):
     made.theophilus.stop()
 
 
-def cut(name, **given):
-    """The counted run of that name, which waits where its end began."""
+def held(recording, line):
+    """A run that waits after a line until it is ended, or let on by its on.
+    Its there is set once it is at that line."""
     there = threading.Event()
-    run = CountedRun(recorded(name), waits=CUT[name], at=lambda number:
-                     there.set() if number == CUT[name] else None, **given)
+    run = CountedRun(recording, waits=line, at=lambda number:
+                     there.set() if number == line else None)
     run.there = there
     return run
+
+
+def cut(name):
+    """The counted run of that name, which waits where its end began."""
+    return held(recorded(name), CUT[name])
+
+
+def waiting_for_the_first_words(world, messages=1):
+    """The first words' run, under way, once so many requests of one message
+    wait for it, and those requests, as send gives them."""
+    words = world.given(held(recorded(WHOLE), 3))
+    assert world.http("GET", "/api/messages")[1]["first_words"] is True
+    assert words.there.wait(20)
+    begun = waits_begun(world.theophilus.api)
+    sent = [world.send() for _ in range(messages)]
+    assert all(begun.acquire(timeout=10) for _ in sent)
+    return words, sent
 
 
 # ------------------------------------------------------------ the numbers
@@ -197,10 +215,8 @@ def test_a_silent_run_is_ended_after_fifteen_minutes(world):
 
 def test_a_memory_prompt_is_held_to_its_deadline_by_the_roots_clock(world):
     recording = recorded("background")
-    there = threading.Event()
-    run = world.given(CountedRun(
-        {**recording, "stdout": recording["stdout"][:1], "code": 143},
-        at=lambda number: there.set(), waits=1))
+    run = world.given(held(
+        {**recording, "stdout": recording["stdout"][:1], "code": 143}, 1))
     raised = []
 
     def prompt():
@@ -211,7 +227,7 @@ def test_a_memory_prompt_is_held_to_its_deadline_by_the_roots_clock(world):
 
     prompting = threading.Thread(target=prompt)
     prompting.start()
-    assert there.wait(20)
+    assert run.there.wait(20)
     world.turn(299)
     prompting.join(0.2)
     assert prompting.is_alive()
@@ -262,11 +278,7 @@ def test_the_cause_is_there_before_any_run_is_stopped(world, monkeypatch):
 
 def test_a_message_that_waits_for_the_first_words_hears_of_the_servers_stop(
         world):
-    words = world.given(CountedRun(recorded(WHOLE), waits=3))
-    assert world.http("GET", "/api/messages")[1]["first_words"] is True
-    begun = waits_begun(world.theophilus.api)
-    sending, sent = world.send()
-    assert begun.acquire(timeout=10)
+    words, [(sending, sent)] = waiting_for_the_first_words(world)
     world.theophilus.stop()
     sending.join(20)
     assert set(words.did) == {False} and world.runs.starts == 1
@@ -349,11 +361,8 @@ def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
         world):
     """The first words' run goes on to its end, and the message's own never
     begins."""
-    words = world.given(CountedRun(recorded(WHOLE), waits=3))
-    assert world.http("GET", "/api/messages")[1]["first_words"] is True
-    sending, sent = world.send()
-    assert eventually(lambda: world.http(
-        "POST", "/api/messages/m-1/stop", {})[0] == 202)
+    words, [(sending, sent)] = waiting_for_the_first_words(world)
+    assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
     words.on.set()
     sending.join(20)
     assert words.did == [] and world.runs.starts == 1
@@ -365,11 +374,7 @@ def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
 def test_two_requests_of_one_message_are_stopped_together(world):
     """It is sent again, as after a reload, while the first still waits for
     the first words."""
-    words = world.given(CountedRun(recorded(WHOLE), waits=3))
-    assert world.http("GET", "/api/messages")[1]["first_words"] is True
-    begun = waits_begun(world.theophilus.api)
-    both = [world.send() for _ in range(2)]
-    assert all(begun.acquire(timeout=10) for _ in both)
+    words, both = waiting_for_the_first_words(world, messages=2)
     assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
     words.on.set()
     for sending, sent in both:
