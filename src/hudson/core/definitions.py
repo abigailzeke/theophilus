@@ -76,10 +76,13 @@ class Definition:
 
 def shipped(taken: Collection[str] = ()) -> tuple[Definition, ...]:
     """The definition of each collection there is, by the names of their
-    files. taken are the parts of the store that other tools have. Raises
-    DefinitionRefused, which names the file."""
+    files, which end in .json: no other file beside them is read. taken are
+    the parts of the store that other tools have. Raises DefinitionRefused,
+    which names the file."""
     found = []
-    for file in sorted(_FOLDER.iterdir(), key=lambda file: file.name):
+    files = (file for file in _FOLDER.iterdir()
+             if file.name.endswith(".json"))
+    for file in sorted(files, key=lambda file: file.name):
         try:
             definition = definition_of(json.loads(file.read_text("utf-8")))
             if file.name != f"{definition.id}.json":
@@ -87,6 +90,9 @@ def shipped(taken: Collection[str] = ()) -> tuple[Definition, ...]:
             if definition.id in taken:
                 raise DefinitionRefused("its id is another tool's part of "
                                         "the store")
+        except UnicodeDecodeError as error:
+            raise DefinitionRefused(f"{file.name}: it is not UTF-8"
+                                    ) from error
         except json.JSONDecodeError as error:
             raise DefinitionRefused(f"{file.name}: it is not JSON") from error
         except DefinitionRefused as refused:

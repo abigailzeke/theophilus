@@ -155,7 +155,8 @@ def ships(tmp_path, monkeypatch):
     monkeypatch.setattr(definitions, "_FOLDER", tmp_path)
 
     def ships(name, held):
-        (tmp_path / name).write_text(held)
+        (tmp_path / name).write_bytes(
+            held if isinstance(held, bytes) else held.encode())
     return ships
 
 
@@ -169,9 +170,24 @@ def test_a_file_that_is_wrong_is_named(ships):
     ships("other.json", "{")
     with pytest.raises(DefinitionRefused, match="other.json: it is not JSON"):
         shipped()
+    ships("other.json", json.dumps({**made.data, "title": "Lesestücke"},
+                                   ensure_ascii=False).encode("latin-1"))
+    with pytest.raises(DefinitionRefused, match="other.json: it is not UTF"):
+        shipped()
     ships("other.json", json.dumps({**made.data, "id": "other", "kept": 1}))
     with pytest.raises(DefinitionRefused, match="other.json: kept is not"):
         shipped()
+
+
+@pytest.mark.parametrize("name", [".DS_Store", "notes.txt", "other.json~",
+                                  "other", "json"])
+def test_a_stray_file_among_them_stops_nothing(ships, name):
+    """Whatever it holds, since it is no definition's."""
+    made = made_up()
+    ships(f"{made.id}.json", json.dumps(made.data))
+    for held in b"\0\0\0\1Bud1\xff", b"{", json.dumps(made_up().data):
+        ships(name, held)
+        assert [each.id for each in shipped()] == [made.id]
 
 
 def test_no_collection_has_the_id_of_another_tools_part(ships):
