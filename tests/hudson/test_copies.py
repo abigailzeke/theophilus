@@ -19,7 +19,7 @@ from hudson.outbound.sqlite import (
     put_in_place,
 )
 from hudson.ports.store import KEY_OR_FILE, NEWER_VERSION, StoreUnavailable
-from support import EDIT, READ, STORE_KEY, Clock, drawn
+from support import EDIT, READ, STORE_KEY, Clock, as_it_lies, drawn
 
 
 @pytest.fixture
@@ -129,6 +129,32 @@ def test_a_copy_taken_while_writes_go_on_is_of_one_moment(service, copies,
     assert revisions == sorted(revisions) and len(set(revisions)) > 1
     assert service.lines("operation")
     assert {each["ended"] for each in service.lines("operation")} == {"done"}
+
+
+def test_what_is_kept_of_a_write_is_in_no_copy(service, copies, tmp_path):
+    """Though its call is still known, since nothing would clear it there. A
+    call that comes again after the copy is put back is a new one."""
+    agent = service.start().agent
+    agent.call(EDIT, {"add": "314159"}, call="toolu_1")
+    with closing(driver.connect(service.store, service.store_key)) as store:
+        [[asked]] = store.execute("SELECT asked FROM answers").fetchall()
+    copy, _ = backed_up(service, copies)
+    gone_out = tmp_path / "gone out.db"
+    gone_out.write_bytes(service.run("backup", "-").stdout)
+
+    lies = as_it_lies(service.store, service.store_key)
+    assert len(asked) == 32 and asked in lies and b"toolu_1" in lies
+    for each in copy, gone_out:
+        lies = as_it_lies(each, service.store_key)
+        assert asked not in lies and b"toolu_1" not in lies
+        assert b"314159" in lies
+    assert "already" in agent.call(EDIT, {"add": "314159"}, call="toolu_1")
+
+    service.end()
+    assert service.run("restore", copy).returncode == 0
+    agent = service.start().agent
+    assert agent.call(EDIT, {"add": "314159"}, call="toolu_1") == {
+        "revision": 2, "room": 19_987}
 
 
 def test_a_copy_is_in_no_place_of_another_file(store, path, tmp_path):

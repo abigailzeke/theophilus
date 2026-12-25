@@ -224,8 +224,9 @@ class _Records:
 def copied(path: Path, key: str, to: Path) -> None:
     """Copy the file at path into a new file at to, as it is at one moment,
     whole and encrypted under the same key, whether a service has it open or
-    not. Raises StoreUnavailable, and FileExistsError where something is at
-    to already, which is left as it is."""
+    not. The answers alone are left out, which nothing would clear there once
+    they count no longer. Raises StoreUnavailable, and FileExistsError where
+    something is at to already, which is left as it is."""
     descriptor = _claimed(to)
     try:
         try:
@@ -236,7 +237,9 @@ def copied(path: Path, key: str, to: Path) -> None:
                 # file by any other means lets go of the locks that this
                 # process holds on it.
                 connection.execute("VACUUM INTO ?", (str(to),))
-                os.fsync(descriptor)
+            with translated(to), closing(connect(to, key)) as connection:
+                connection.execute("DELETE FROM answers")
+            os.fsync(descriptor)
         finally:
             os.close(descriptor)
             # A disk with no room leaves it beside what was written.
