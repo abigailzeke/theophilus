@@ -113,6 +113,33 @@ def test_an_ending_is_never_changed_and_never_deleted(kept, statement):
         raw(kept).execute(statement)
 
 
+@pytest.mark.parametrize("statement", [
+    "REPLACE INTO messages SELECT * FROM messages WHERE id = 'f-1'",
+    "REPLACE INTO attachments SELECT * FROM attachments "
+    "WHERE id = '0000000000000001'",
+    "UPDATE OR REPLACE attachments SET id = '0000000000000001' "
+    "WHERE id = '0000000000000006'",
+    "REPLACE INTO endings SELECT * FROM endings",
+    "REPLACE INTO endings SELECT number + 1, message, reply, 'silent', "
+    "missing, cut FROM endings"],
+    ids=["a message", "a file", "a file, by another", "an ending",
+         "the ending of a reply"])
+def test_no_row_that_never_changes_can_be_replaced(kept, statement):
+    """SQLite takes the row that is in the way with none of the triggers of
+    its deletion, unless a connection asks for them: so it is the record's
+    own that is asked here."""
+    reply = recorded("s-open", 900, "On the way", id="r-1", sender="agent")
+    kept.record.add_messages((reply,), (RecordedEnding(
+        "s-open-219", Ending(USER_STOPPED), "r-1"),))
+    before = kept.record.read_messages(1000), kept.record.unreplied()
+    with pytest.raises(ConversationUnavailable,
+                       match="never deleted|keeps its attachments"):
+        with kept.record._writing() as db:
+            db.execute(statement)
+    assert (kept.record.read_messages(1000),
+            kept.record.unreplied()) == before
+
+
 def test_every_message_is_undelivered_once_filled(kept):
     assert raw(kept).execute(
         "SELECT DISTINCT delivery, memory_id FROM messages").fetchall() == \

@@ -34,8 +34,9 @@ gives each message the number it comes with; each message added later has the
 next number up, whatever it comes with. Every table is strict and every
 reference a foreign key. The schema refuses to change a message but for its
 delivery, to delete one, to change or delete an attachment a message carries,
-and to change or delete an ending. An ending's cause is held to be a word and
-no more, so that one more needs no other table.
+and to change or delete an ending, or to replace any of these. An ending's
+cause is held to be a word and no more, so that one more needs no other
+table.
 The schema is made by STEPS, each of which takes a file from one version to
 the next, so that a later one adds to what is there. They are taken in a
 copy, which is given the file's name once it is whole. Each write is one
@@ -257,6 +258,10 @@ _SETTINGS = (
     # the end of its journal, without which it would be undone.
     "PRAGMA fullfsync = ON", "PRAGMA synchronous = EXTRA",
     "PRAGMA journal_mode = DELETE", "PRAGMA foreign_keys = ON",
+    # REPLACE deletes the row that is in its way, and SQLite fires the
+    # triggers of that deletion only with recursive triggers on: with them, a
+    # row that is never changed is never replaced either.
+    "PRAGMA recursive_triggers = ON",
     # Nothing is sorted in a plain file.
     "PRAGMA temp_store = MEMORY")
 
