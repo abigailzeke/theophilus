@@ -37,9 +37,12 @@ EARLIER = {
                    "finished."}
 SAW = ("The user saw this part of it, which may be missing from this "
        "conversation:")
-CUT = ("These were cut off before they had finished, and may be half done. "
-       "The user did not reject them. Check what each completed before you "
-       "run it again:")
+CUT = ("This conversation may say that the user rejected these calls. Nobody "
+       "rejected them: they were cut off as the reply ended, and may be half "
+       "done. An Agent call below is a subagent that had started, and may "
+       "have done part of its work. The calls that a subagent had made are "
+       "listed with the rest. Check what each completed before you run it "
+       "again:")
 UNFINISHED = ("Your last reply was not finished: the server stopped, or the "
               "call failed. The user may have seen part of it, and a command "
               "that was running may be half done.")

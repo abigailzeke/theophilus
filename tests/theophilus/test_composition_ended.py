@@ -623,9 +623,12 @@ ADDED = "Added by Theophilus, not written by the user. "
 BY_THE_USER = f"{ADDED}The user stopped your last reply."
 NEVER_REACHED = (f"{ADDED}The user stopped a message of theirs before it "
                  "reached you.")
-CUT_OFF = ("These were cut off before they had finished, and may be half "
-           "done. The user did not reject them. Check what each completed "
-           "before you run it again:")
+CUT_OFF = ("This conversation may say that the user rejected these calls. "
+           "Nobody rejected them: they were cut off as the reply ended, and "
+           "may be half done. An Agent call below is a subagent that had "
+           "started, and may have done part of its work. The calls that a "
+           "subagent had made are listed with the rest. Check what each "
+           "completed before you run it again:")
 CUT_244 = f"{CUT_OFF}\nBash\n> sh -c 'sleep 244; echo over'"
 
 

@@ -1,18 +1,18 @@
 """What the agent is told of its replies that were ended before they were
-whole.
+whole, and of a message that was ended before it reached the agent.
 
-The provider's own conversation does not tell it the truth of one: what the
-user has read may be missing there, and a command that had run for a while
-may stand there as one that the user rejected. That conversation is never
-written by anyone but the provider, so the next message tells the agent how
-its reply was ended, what the user saw of it that may be missing, and which
-calls were cut off; and that a message which was ended before any run of it
-had started never reached the agent. It is told with every message until the
-agent has replied to one, and then no more: which endings those are is the conversation
-record's to say (the Conversation port's unreplied). A message whose server
-was killed as it was answered, and one whose call failed, leave no ending,
-and nothing tells the two apart, so what is told of such a one is true of
-both.
+The provider's own conversation does not tell the agent the truth of one:
+what the user has read may be missing there, and a call that was cut off may
+stand there with a result that says the user rejected it, which the agent
+believes unless it is told that the result is wrong. That conversation is
+never written by anyone but the provider, so the next message tells the
+agent how each was ended, what the user saw of it that may be missing, and
+which calls were cut off. It is told with every message until the agent has
+replied to one, and then no more: which endings those are, the oldest first,
+is the conversation record's to say (the Conversation port's unreplied). A
+message whose server was killed as it was answered, and one whose call
+failed, leave no ending, and nothing tells the two apart, so what is told of
+such a one is true of both.
 
 This module holds the words alone. They are Theophilus's, and what they quote
 is not, so each line of that begins with "> "."""
@@ -65,9 +65,12 @@ NOT_REACHED = "A message of the user's did not reach you."
 # What the user saw of it, and what was cut off, each before the lines of it.
 SAW = ("The user saw this part of it, which may be missing from this "
        "conversation:")
-CUT = ("These were cut off before they had finished, and may be half done. "
-       "The user did not reject them. Check what each completed before you "
-       "run it again:")
+CUT = ("This conversation may say that the user rejected these calls. Nobody "
+       "rejected them: they were cut off as the reply ended, and may be half "
+       "done. An Agent call below is a subagent that had started, and may "
+       "have done part of its work. The calls that a subagent had made are "
+       "listed with the rest. Check what each completed before you run it "
+       "again:")
 
 # What is told of a message that has neither a reply nor an ending.
 UNFINISHED = ("Your last reply was not finished: the server stopped, or the "
