@@ -203,7 +203,7 @@ def test_it_is_kept_beside_the_settings_file(tmp_path, started):
 
 @pytest.mark.parametrize("content, reason", [
     (b'{"version": 1, "window": 6048', "malformed"),
-    (b'{"version": 2, "share": 37}', "other_version")],
+    (b'{"version": 3, "share": 37}', "other_version")],
     ids=["cut short", "a later version's"])
 def test_a_file_that_is_no_usage_stops_no_start_and_is_logged_once(
         tmp_path, started, content, reason):

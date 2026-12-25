@@ -1,9 +1,11 @@
 """The Usage store port's adapter, on a directory of its own: a usage
-saved is read back as it was, by the same store and by one made later; the
-file is one, whole, its owner's alone; a missing file is no usage; and
-whatever else is in its place is refused with a word for why, and replaced
-by the next save. Then the composition root's holder over a store: read
-once, the latest held the latest saved, and never failed by it."""
+saved is read back as it was, with the time it is of, by the same store and
+by one made later; the file is one, whole, its owner's alone; one of
+version 1 is a usage whose time is not known, and is written as version 2 by
+the next save; a missing file is no usage; and whatever else is in its place
+is refused with a word for why, and replaced by the next save. Then the
+composition root's holder over a store: read once, the latest held the
+latest saved, and never failed by it."""
 
 import json
 import os
@@ -15,22 +17,33 @@ import pytest
 
 from fakes import FakeUsageStore
 from test_whole_file import folders_fail
-from theophilus.adapters.outbound.usage_file import FILE_NAME, UsageFile
+from theophilus.adapters.outbound.usage_file import (
+    FILE_NAME,
+    LIMIT,
+    UsageFile,
+)
 from theophilus.composition import _LatestUsage
 from theophilus.ports.provider import Usage
 from theophilus.ports.usage_store import UsageUnavailable
 
 RESETS = datetime(2026, 12, 21, 1, tzinfo=timezone.utc)
-WEEK = Usage(604800, 0.37, RESETS)
-KEPT = {"version": 1, "window": 604800, "used": 0.37,
-        "resets_at": "2026-12-21T01:00:00+00:00"}
+READ_AT = datetime(2026, 12, 17, 22, 40, 5, 250001, tzinfo=timezone.utc)
+WEEK = Usage(604800, 0.37, RESETS, READ_AT)
+KEPT = {"version": 2, "window": 604800, "used": 0.37,
+        "resets_at": "2026-12-21T01:00:00+00:00",
+        "read_at": "2026-12-17T22:40:05.250001+00:00"}
+# As version 1 wrote it, which knew no time.
+KEPT_AT_1 = {"version": 1, "window": 604800, "used": 0.37,
+             "resets_at": "2026-12-21T01:00:00+00:00"}
+# Stands for a member taken out of a file, since null is a value of one.
+OUT = object()
 
 
-def held(content):
-    """KEPT's file, with content's members in place of its own; one of
-    None is taken out."""
+def held(content, kept=KEPT):
+    """The file of kept, with content's members in place of its own; one of
+    OUT is taken out."""
     return json.dumps({key: value for key, value in
-                       {**KEPT, **content}.items() if value is not None})
+                       {**kept, **content}.items() if value is not OUT})
 
 
 def refused(store):
@@ -48,12 +61,18 @@ def test_a_missing_file_is_no_usage(tmp_path):
     assert os.listdir(tmp_path) == []
 
 
+EAST = timezone(timedelta(hours=8))
+
+
 @pytest.mark.parametrize("usage", [
     WEEK, Usage(604800, 0.0, RESETS), Usage(18000, 1.0, RESETS),
     Usage(604800, 1 / 3, RESETS + timedelta(microseconds=250001)),
-    Usage(604800, 0.5, RESETS.astimezone(timezone(timedelta(hours=8))))],
+    Usage(604800, 0.5, RESETS.astimezone(EAST)),
+    Usage(604800, 0.5, RESETS, READ_AT.astimezone(EAST)),
+    # Dated ahead, by a clock that ran fast.
+    Usage(604800, 0.5, RESETS, RESETS + timedelta(days=400))],
     ids=["a week", "none spent", "all spent", "to the last digit",
-         "a reset east of utc"])
+         "a reset east of utc", "read east of utc", "read after its reset"])
 def test_a_usage_is_read_back_as_it_was_by_a_store_made_later(tmp_path,
                                                               usage):
     UsageFile(tmp_path).save(usage)
@@ -63,6 +82,27 @@ def test_a_usage_is_read_back_as_it_was_by_a_store_made_later(tmp_path,
 def test_the_file_is_as_the_module_says(tmp_path):
     UsageFile(tmp_path).save(WEEK)
     assert json.loads((tmp_path / FILE_NAME).read_text("utf-8")) == KEPT
+
+
+def test_one_whose_time_is_not_known_says_so_in_the_file(tmp_path):
+    UsageFile(tmp_path).save(Usage(604800, 0.37, RESETS))
+    assert json.loads((tmp_path / FILE_NAME).read_text("utf-8")) == \
+        {**KEPT, "read_at": None}
+
+
+def test_a_file_of_version_1_is_a_usage_with_no_time_and_is_saved_as_2(
+        tmp_path):
+    store = UsageFile(tmp_path)
+    store.path.write_text(held({}, KEPT_AT_1), "utf-8")
+    before = store.path.stat()
+    # None is taken from the file's own date.
+    assert store.read() == Usage(604800, 0.37, RESETS)
+    assert store.read().read_at is None
+    # And it is not written by being read.
+    assert store.path.stat().st_mtime_ns == before.st_mtime_ns
+    store.save(store.read())
+    assert json.loads(store.path.read_text("utf-8")) == \
+        {**KEPT, "read_at": None}
 
 
 def test_the_last_saved_is_the_one_kept_in_one_file_its_owners_alone(
@@ -86,11 +126,17 @@ MALFORMED = {
     "null": "null",
     "nested past python's depth": "[" * 100_000,
     "a number past python's digits": '{"version": ' + "1" * 5000 + "}",
-    "no version": held({"version": None}),
-    "a version as text": held({"version": "1"}),
+    "no version": held({"version": OUT}),
+    "a version null": held({"version": None}),
+    "a version as text": held({"version": "2"}),
     "a version true": held({"version": True}),
-    "a member missing": held({"used": None}),
+    "a member missing": held({"used": OUT}),
+    "a member null": held({"used": None}),
     "a member unknown": held({"plan": "max"}),
+    "no time, not said to be unknown": held({"read_at": OUT}),
+    "version 1 with a time": held({"version": 1}),
+    "version 1 with a time not known": held({"version": 1, "read_at": None}),
+    "version 1 with a member missing": held({"used": OUT}, KEPT_AT_1),
     "a window of none": held({"window": 0}),
     "a window in part": held({"window": 604800.5}),
     "a window true": held({"window": True}),
@@ -104,6 +150,19 @@ MALFORMED = {
     "a reset in no zone": held({"resets_at": "2026-12-21T01:00:00"}),
     "a reset past every time in utc":
         held({"resets_at": "9999-12-31T23:59:59-08:00"}),
+    "a reset null": held({"resets_at": None}),
+    "read at no time": held({"read_at": "just now"}),
+    "read at an empty time": held({"read_at": ""}),
+    "read at a time in seconds": held({"read_at": 1766011205}),
+    "read at a time false": held({"read_at": False}),
+    "read at a time in no zone": held({"read_at": "2026-12-17T22:40:05"}),
+    "read on a date alone": held({"read_at": "2026-12-17"}),
+    "read on a day there is not":
+        held({"read_at": "2026-02-30T22:40:05+00:00"}),
+    "read before every time in utc":
+        held({"read_at": "0001-01-01T00:00:00+08:00"}),
+    "read past every time in utc":
+        held({"read_at": "9999-12-31T23:59:59-08:00"}),
 }
 
 
@@ -124,7 +183,7 @@ def test_a_file_not_in_utf_8_is_malformed(tmp_path):
 
 
 @pytest.mark.parametrize("content", [
-    held({"version": 2}), held({"version": 2, "used": None, "share": 37})],
+    held({"version": 3}), held({"version": 3, "used": OUT, "share": 37})],
     ids=["the same shape", "another shape"])
 def test_a_later_versions_file_is_refused_as_one(tmp_path, content):
     store = UsageFile(tmp_path)
@@ -147,6 +206,28 @@ def test_a_thing_that_is_no_file_is_refused_at_once(tmp_path, make):
     store = UsageFile(tmp_path)
     make(store.path)
     assert refused(store) == "not_a_file"
+
+
+def test_a_link_is_refused_and_the_next_save_replaces_it_alone(tmp_path):
+    store, elsewhere = UsageFile(tmp_path), tmp_path / "elsewhere.json"
+    elsewhere.write_text(held({}), "utf-8")
+    store.path.symlink_to(elsewhere)
+    assert refused(store) == "not_a_file"
+    later = Usage(604800, 0.52, RESETS, READ_AT)
+    store.save(later)
+    assert store.read() == later and not store.path.is_symlink()
+    assert elsewhere.read_text("utf-8") == held({})
+
+
+def test_a_file_over_the_limit_is_refused_and_the_next_save_replaces_it(
+        tmp_path):
+    store = UsageFile(tmp_path)
+    store.path.write_text(held({}).ljust(LIMIT), "utf-8")
+    assert store.read() == WEEK
+    store.path.write_text(held({}).ljust(LIMIT + 1), "utf-8")
+    assert refused(store) == "too_large"
+    store.save(WEEK)
+    assert store.read() == WEEK
 
 
 # --------------------------------------------------- a save that fails
