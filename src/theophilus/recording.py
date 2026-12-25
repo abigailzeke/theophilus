@@ -176,10 +176,13 @@ _STOPPED = re.compile(r"stopped after ([0-9]+)(?:\.[0-9]+)? seconds")
 @dataclass
 class Correlation:
     """The message, the session and the memory task an entry belongs to,
-    each None when unknown."""
+    each None when unknown. kept is whether anything was kept of the reply to
+    that message, once one that was ended is recorded, for the entry of its
+    turn's end; and None otherwise."""
     message_id: str | None = None
     session: str | None = None
     task: int | None = None
+    kept: bool | None = None
 
 
 _CORRELATION: contextvars.ContextVar[Correlation | None] = \
@@ -355,6 +358,11 @@ def _recorded_session(call: Call, held: Correlation) -> None:
         _set_session(call.result.message.session, held)
 
 
+def _recorded_ended(call: Call, held: Correlation) -> None:
+    if call.error is None:
+        held.kept = call.result is not None
+
+
 def _next_task(call: Call, held: Correlation) -> None:
     if call.error is None and call.result is not None:
         held.task = call.result.id
@@ -390,7 +398,8 @@ MEMORY = Table(Memory, "memory", (
                       **({"created": call.result is not None}
                          if _ok(call) else {})},
         session=lambda call: call.result.message.session
-        if _ok(call) and call.result is not None else None),
+        if _ok(call) and call.result is not None else None,
+        correlate=_recorded_ended),
     "read_messages": Member(
         "debug",
         lambda call: {"limit": call.arg(0, "limit", 100),
@@ -1093,7 +1102,7 @@ class Recorder:
         """Wrap the Chat turn: set its message's Correlation for the call, on
         its thread and as the message being answered, and record its began
         and ended, with the cause of a reply that was ended before it was
-        whole."""
+        whole, and whether anything was kept of it."""
         def recorded_chat(*args: Any, **kwargs: Any) -> Any:
             given = args[1] if len(args) > 1 else \
                 kwargs.get("conversation_id")
@@ -1120,7 +1129,8 @@ class Recorder:
                 ended = reply.ended
                 self.record(CHAT_TURN_PART, "ended", "info",
                             duration_ms=_milliseconds(began), outcome="ok",
-                            fields={"cause": ended and ended.cause},
+                            fields={"cause": ended and ended.cause,
+                                    "created": held.kept},
                             held=held)
                 return reply
             finally:

@@ -55,7 +55,7 @@ const FAILURES: Record<string, string> = {
   ModelUnavailable: 'the model is not available',
   CallFailed: 'the agent stopped with an error',
   TimedOut: 'the agent reached the time limit',
-  Ended: 'the agent was stopped before it replied',
+  Ended: 'the agent was stopped before it finished',
   // The agent's first message, and the names.
   NothingSaid: 'the agent wrote nothing',
   NamesChanged: 'a name was changed while it was being written',
@@ -337,8 +337,9 @@ const limitAndExit = (facts: Facts): string[] => {
   return [...(after !== null ? [timedOut(after)] : []), ...exitCode(facts)]
 }
 
-// Why a run of the agent was ended before it ended by itself, by its cause.
-// A limit's length is the log's to say, and is left out where it is missing.
+// Why a run of the agent was ended before it ended by itself, by its cause:
+// for one the App does not know, no more than that it was. A limit's length is
+// the log's to say, and is left out where it is missing.
 const ENDED_BY: Record<string, (facts: Facts) => string> = {
   stopped: () => 'The agent was stopped at your request.',
   silent: (facts) => {
@@ -353,7 +354,8 @@ const ENDED_BY: Record<string, (facts: Facts) => string> = {
 }
 const endedBy = (facts: Facts): string | null => {
   const cause = facts.text('cause')
-  return cause !== null && Object.hasOwn(ENDED_BY, cause) ? ENDED_BY[cause](facts) : null
+  if (cause === null) return null
+  return Object.hasOwn(ENDED_BY, cause) ? ENDED_BY[cause](facts) : 'The agent was stopped before it finished.'
 }
 // How many tool calls it cut off, after why it was ended; or nothing.
 const cutOff = (facts: Facts): string => {
@@ -527,7 +529,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
     began: () => [t('Started replying to your message.')],
     ended: (f) => {
       if (f.outcome !== null) return [t('Stopped replying to your message: '), failure(f.outcome), t('.')]
-      if (f.succeeded && f.text('cause') !== null) return [t('Ended the reply to your message before it was complete.')]
+      if (f.succeeded && f.text('cause') !== null) return [t(f.flag('created') === false ? 'Stopped replying to your message before there was a reply.' : 'Ended the reply to your message before it was complete.')]
       return [t(f.succeeded ? 'Replied to your message.' : 'Ended the reply to your message, outcome unknown.')]
     },
     // What hears a panel's quotes failed, by the panel's ID: the message

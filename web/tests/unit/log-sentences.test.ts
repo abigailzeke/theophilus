@@ -223,7 +223,8 @@ describe('a sentence for every entry of the design', () => {
     expect(says('chat_turn', 'memory.record_message', { sender: 'user', created: true }, 'ok')).toBe('Recorded your message.')
     expect(says('chat_turn', 'memory.record_message', { sender: 'agent', created: true }, 'ok')).toBe('Recorded the agent’s reply.')
     expect(says('chat_turn', 'ended', {}, 'ok')).toBe('Replied to your message.')
-    expect(says('chat_turn', 'ended', { cause: 'stopped' }, 'ok')).toBe('Ended the reply to your message before it was complete.')
+    expect(says('chat_turn', 'ended', { cause: 'stopped', created: true }, 'ok')).toBe('Ended the reply to your message before it was complete.')
+    expect(says('chat_turn', 'ended', { cause: 'stopped', created: false }, 'ok')).toBe('Stopped replying to your message before there was a reply.')
     expect(says('chat_turn', 'memory.record_ended', { cause: 'stopped', created: true }, 'ok')).toBe('Recorded the agent’s incomplete reply.')
     expect(says('chat_turn', 'memory.record_ended', { cause: 'stopped', created: false }, 'ok')).toBe('Recorded that your message has no reply.')
     expect(says('tool_server', 'memory.retrieve', { key: 'entity', next_page: false, rows: 7 }, 'ok')).toBe('Searched the memory by name: 7 rows.')
@@ -451,9 +452,9 @@ describe('a sentence for every entry of the design', () => {
   })
 
   it('says of the call whose run was ended why it came to nothing, and never its exit code, which is 0 after a gentle end', () => {
-    expect(says('chat_turn', 'provider.submit', { reason: 'stopped', exit_code: 0 }, 'Ended')).toBe('Sending your message to the agent failed: the agent was stopped before it replied.')
+    expect(says('chat_turn', 'provider.submit', { reason: 'stopped', exit_code: 0 }, 'Ended')).toBe('Sending your message to the agent failed: the agent was stopped before it finished.')
     expect(says('chat_turn', 'provider.submit', { reason: 'timed_out', timed_out_after: 3600, exit_code: 0 }, 'Ended')).toBe('Sending your message to the agent failed: timed out after 3,600 seconds.')
-    expect(says('chat_turn', 'ended', {}, 'Ended')).toBe('Stopped replying to your message: the agent was stopped before it replied.')
+    expect(says('chat_turn', 'ended', {}, 'Ended')).toBe('Stopped replying to your message: the agent was stopped before it finished.')
   })
 
   it('says how many calls a run that was ended cut off, right after why, and nothing where none was', () => {
@@ -468,7 +469,7 @@ describe('a sentence for every entry of the design', () => {
   it('says of a limit that the log did not keep, and of a cause it does not know, no more than it knows', () => {
     expect(says('provider', 'run_ended', { cause: 'silent' }, 'Ended')).toBe('The agent was stopped after a silence.')
     expect(says('provider', 'run_ended', { cause: 'timed_out' }, 'Ended')).toBe('The agent timed out.')
-    expect(says('provider', 'run_ended', { cause: 'constructor', exit_code: 1 }, 'Ended')).toBe('The agent finished. Outcome: the agent was stopped before it replied.')
+    expect(says('provider', 'run_ended', { cause: 'constructor', exit_code: 1 }, 'Ended')).toBe('The agent was stopped before it finished.')
   })
 
   it('says that a run whose keeper was lost may still be at work, and not how it ended', () => {

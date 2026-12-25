@@ -25,6 +25,7 @@ from test_claude_code import (
 from test_claude_code_ended import CUT, WHOLE, CountedRun, Runs
 from test_composition import placed, request
 from test_composition_permissions import ASKED, call
+from test_present_whole_path import tool_call
 from theophilus.adapters.outbound import claude_code
 from theophilus.adapters.outbound.child_process import ChildProcessRunner
 from theophilus.adapters.outbound.sqlite_conversation import (
@@ -414,6 +415,30 @@ def test_what_was_streamed_of_an_ended_message_is_its_reply(world):
     assert (ended.level, ended.fields["cause"]) == ("info", "stopped")
 
 
+@pytest.mark.parametrize("files", [0, 1], ids=["nothing", "a file alone"])
+def test_the_log_says_whether_anything_was_kept_of_an_ended_reply(world,
+                                                                  files):
+    run = nothing_yet()
+    if files:
+        run = PresentsAFile(world)
+    world.ended_by("m-1", run, world.stops("m-1"))
+    [ended] = world.log.named("chat_turn", "ended")
+    assert (ended.outcome, dict(ended.fields)) == (
+        "ok", {"cause": "stopped", "created": bool(files)})
+
+
+def test_a_reply_of_files_alone_that_was_ended_is_kept_with_its_ending(world):
+    """With no word said, the file that was presented is the reply."""
+    last, _ = world.ended_by("m-1", PresentsAFile(world), world.stops("m-1"))
+    assert last == NOTHING_KEPT("stopped")
+    [reply, asked] = world.http("GET", "/api/messages")[1]["messages"]
+    assert (reply["sender"], reply["text"], reply["ended"]) == (
+        "agent", "", "stopped")
+    assert [file["name"] for file in reply["files"]] == ["plan.md"]
+    assert asked["ended"] is None
+    assert world.answered("m-2", whole())[1] == BY_THE_USER
+
+
 def test_a_message_that_was_ended_before_a_word_can_be_sent_again(world):
     run = world.given(held(recorded("message-ended-text-sigterm"), 3),
                       FakeRunner(recorded(WHOLE)).start([], "", None))
@@ -678,6 +703,37 @@ def test_a_text_that_claude_codes_file_may_lack_is_told_over_a_restart(world):
     assert world.answered("m-3", whole())[1] == ""
 
 
+class PresentsAFile(CountedRun):
+    """A run that presents a file before it has a word, and waits there."""
+
+    CALL = {"type": "assistant", "message": {"content": [{
+        "type": "tool_use", "id": "toolu_made01",
+        "name": "mcp__theophilus__present_file",
+        "input": {"path": "outputs/plan.md"}}]}}
+    RESULT = {"type": "user", "message": {"content": [{
+        "type": "tool_result", "tool_use_id": "toolu_made01"}]}}
+
+    def __init__(self, world):
+        recording = recorded("message-ended-text-sigterm")
+        super().__init__({**recording, "stdout": [
+            recording["stdout"][0], *map(json.dumps, (
+                self.CALL, self.RESULT))]}, at=self.presents, waits=3)
+        self.world, self.there = world, threading.Event()
+
+    def presents(self, number):
+        if number == 2:
+            outputs = self.world.config.workspace / "outputs"
+            outputs.mkdir()
+            (outputs / "plan.md").write_text("# Plan\n")
+            url = json.loads(value(self.world.args, "--mcp-config"))[
+                "mcpServers"]["theophilus"]["url"]
+            [call] = self.CALL["message"]["content"]
+            assert not tool_call(url, "present_file", call["input"],
+                                 call["id"])[1]
+        elif number == 3:
+            self.there.set()
+
+
 def nothing_yet():
     """A run that is ended before it has a word or a call."""
     recording = recorded("message-ended-text-sigterm")
@@ -762,7 +818,8 @@ def test_the_log_holds_nothing_of_what_the_agent_is_told(world):
     # A turn that ended a reply early was no failure, and says what it did.
     assert [(entry.level, entry.outcome, dict(entry.fields)) for entry in
             world.log.named("chat_turn", "ended")] == [
-        ("info", "ok", {"cause": "stopped"}), ("info", "ok", {})]
+        ("info", "ok", {"cause": "stopped", "created": True}),
+        ("info", "ok", {})]
     [entry] = world.log.named("chat_turn", "memory.record_ended")
     assert (entry.message_id, dict(entry.fields)) == (
         "m-1", {"cause": "stopped", "created": True})
