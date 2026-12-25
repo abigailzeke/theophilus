@@ -1,5 +1,6 @@
 """A folder for what is being made, inside the one that it is made for: a copy
-of the store, until it is whole and has its name, or has gone out.
+of the store, until it is whole and has its name, or has gone out, or until it
+is proved and takes the store's place.
 
 It goes as the block ends. A process that is killed leaves its own behind, and
 clear removes what was left there. Whoever is at work holds a lock on the
@@ -14,7 +15,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-_NAME = ".hudson-backup-"
+_NAME = ".hudson-copy-"
 
 
 @contextlib.contextmanager

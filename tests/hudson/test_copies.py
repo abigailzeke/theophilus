@@ -19,7 +19,7 @@ from hudson.outbound.sqlite import (
     put_in_place,
 )
 from hudson.ports.store import KEY_OR_FILE, NEWER_VERSION, StoreUnavailable
-from support import EDIT, READ, STORE_KEY, Clock, as_it_lies, drawn
+from support import EDIT, READ, STORE_KEY, Clock, as_it_lies, drawn, until
 
 
 @pytest.fixture
@@ -252,6 +252,57 @@ def test_a_backup_into_a_folder_that_is_killed_leaves_no_copy(kept, copies,
     [copy] = copies.glob("hudson-*.db")
     proved(copy, kept.store_key)
     assert {each.name for each in copies.iterdir()} == {copy.name, "mine.db"}
+
+
+@pytest.fixture
+def coming_back(kept):
+    """Starts a restore of a copy that has come only in part, and gives it
+    once that part of it is written."""
+    started = []
+
+    def start():
+        process = subprocess.Popen(
+            [sys.executable, "-m", "hudson", "restore", "-"],
+            env=kept.environ, stdin=subprocess.PIPE,
+            stderr=subprocess.DEVNULL)
+        started.append(process)
+        process.stdin.write(b"half" * 100_000)
+        process.stdin.flush()
+        until(lambda: [each for name in hidden(kept.folder)
+                       for each in [kept.folder / name,
+                                    *(kept.folder / name).glob("*")]
+                       if each.is_file() and each.stat().st_size])
+        return process
+    yield start
+    for process in started:
+        process.kill()
+        process.communicate()
+
+
+@pytest.mark.parametrize("then", [
+    lambda service, copy: service.start(),
+    lambda service, copy: service.run("backup", "-"),
+    lambda service, copy: service.run("restore", copy)],
+    ids=["the next start", "the next backup", "the next restore"])
+def test_what_a_killed_restore_left_goes_at(kept, copies, coming_back, then):
+    copy, _ = backed_up(kept, copies)
+    before = lies(kept.folder)
+    process = coming_back()
+    process.kill()
+    process.wait()
+    assert len(hidden(kept.folder)) == 1
+    then(kept, copy)
+    assert hidden(kept.folder) == []
+    kept.end()
+    assert set(before) <= set(lies(kept.folder))
+    assert page(kept) == "the page as it was"
+
+
+def test_a_restore_that_is_at_work_is_cleared_by_nobody(kept, coming_back):
+    coming_back()
+    at_work = hidden(kept.folder)
+    assert kept.run("backup", "-").returncode == 0
+    assert hidden(kept.folder) == at_work and len(at_work) == 1
 
 
 def test_a_folder_that_no_lock_can_be_taken_on_takes_a_copy(tmp_path,

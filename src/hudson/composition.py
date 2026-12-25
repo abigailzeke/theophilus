@@ -31,11 +31,11 @@ when another service holds the folder, when the folder is open to others,
 when the agent's key is refused, or when the port cannot be had.
 
 backup copies the store as it is at one moment, while the service runs or
-not. The copy has its name, or goes out, only once it is whole. What a backup
-that was killed left is cleared by the next one into the same folder: for one
-that goes out that is the service's own, where serve clears it too. restore
-needs the service stopped, and proves a copy before anything is moved for
-it."""
+not. The copy has its name, or goes out, only once it is whole. restore needs
+the service stopped, and proves a copy before anything is moved for it. What
+is left of one that was killed is cleared by the next that works in the same
+folder: for a restore, and for a backup that goes out, that is the service's
+own, where serve clears it too."""
 
 import argparse
 import contextlib
@@ -224,20 +224,21 @@ def restore(folder: Folder, copy: str) -> None:
     with _failing():
         folder.look()
         lock = folder.lock()
-        new = folder.path / f".{folder.store.name}.restored"
         try:
             key = keys.read_key(folder.store_key)
-            with _read(copy) as file, open(new, "wb", opener=_for_its_owner
-                                           ) as taken:
-                shutil.copyfileobj(file, taken)
-                taken.flush()
-                os.fsync(taken.fileno())
-            proved(new, key)
-            aside = folder.store.with_name(f"{CODE}.replaced-{_stamp()}.db")
-            if put_in_place(new, folder.store, aside):
-                _say(f"{aside}: what the store was until now.")
+            with passing(folder.path) as inside:
+                new = inside / folder.store.name
+                with _read(copy) as file, open(
+                        new, "wb", opener=_for_its_owner) as taken:
+                    shutil.copyfileobj(file, taken)
+                    taken.flush()
+                    os.fsync(taken.fileno())
+                proved(new, key)
+                aside = folder.store.with_name(
+                    f"{CODE}.replaced-{_stamp()}.db")
+                if put_in_place(new, folder.store, aside):
+                    _say(f"{aside}: what the store was until now.")
         finally:
-            new.unlink(missing_ok=True)
             os.close(lock)
     _say("The copy is in the store's place. Start the service again.")
 
