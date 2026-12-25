@@ -342,18 +342,21 @@ useKeptFocus(page, (had): Heir => {
       </template>
       <!-- At the foot of what is seen of the page, over what passes there, and
            at the page's end after the last of it. A press beside what stands
-           in it is on what is beneath. -->
-      <div v-if="hasFoot" ref="foot" data-testid="dashboard-foot" class="pointer-events-none sticky bottom-0 z-top mx-auto flex w-full max-w-96 flex-col gap-2 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))] *:pointer-events-auto">
+           in it is on what is beneath. While a tile is in the hand the bar is
+           not drawn, and its room is kept. Drawn again, its controls can be
+           seen, pressed and given the focus at once, where one that had only
+           been made invisible could take none before the next frame, since the
+           kit's button passes over to every look it is given. -->
+      <div v-if="hasFoot" ref="foot" data-testid="dashboard-foot" class="pointer-events-none sticky bottom-0 z-top mx-auto flex w-full max-w-96 flex-col gap-2 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))] *:pointer-events-auto" :style="{ minHeight: held === null ? undefined : 'var(--foot-height)' }">
         <PageNotice v-if="notice !== null && isNoticeAtFoot" data-testid="dashboard-notice" :says="notice" :busy="refreshing" class="shadow-lg" @retry="emit('retry')" />
         <PageNotice v-if="refused !== null" data-testid="dashboard-refused" :says="refused" class="shadow-lg" @retry="emit('again')" />
         <DashboardArrange
           v-if="hasBar"
+          v-show="held === null"
           ref="bar"
           :data-panel="panel?.id"
           :panel="panel"
           :orders="orders"
-          :class="held !== null && 'invisible'"
-          :inert="held !== null"
           @arrange="(order) => arrange(panel!.id, order, true)"
           @size="(size) => resize(panel!.id, size)"
           @hide="emit('choose', panel!.id, false)"

@@ -428,14 +428,14 @@ export default async function dashboardPage(kit) {
   const heir = await focused()
   check('a panel that goes while its tile has the focus gives it to the tile that comes next', heir.panel === '4' && heir.handle === 'tile-title' && heir.isRinged, JSON.stringify(heir))
   if (byTouch) {
-    // The bar goes away under the finger that lifts another tile, and is back.
+    // The bar goes away under the finger that carries another tile, and is back.
     await edit(12)
     await tap(control(12, ID, PICK))
-    await page.$eval(part(12, 'arrange-later'), (button) => button.focus({ focusVisible: true }))
-    await lift(12, '3', PICK)
-    const away = await look(12)
+    await tap(part(12, 'arrange-later'))
+    const before = await look(12)
+    const away = await carry(12, '3', PICK)
     const back = await letGo(12)
-    check('while a tile is in the hand the bar is neither seen nor reached, and the focus that was in it is with that tile once the bar is back', away.bar === null && !away.focus.isInBar && back.picked === '3' && back.bar !== null && back.focus.panel === '3', JSON.stringify([away.focus, back.focus, back.picked]))
+    check('while a tile is in the hand the bar is neither seen nor reached, and the focus that was in it is there once the bar is back, about that tile', before.focus.isInBar && away.order !== before.order && away.bar === null && away.focus.name === null && back.picked === '3' && back.bar !== null && back.focus.panel === '3' && back.focus.isInBar, JSON.stringify([before.focus, away.focus, back.focus, back.picked]))
   }
   await edit('none')
   await page.$eval(part('none', 'dashboard-edit'), (button) => button.click())

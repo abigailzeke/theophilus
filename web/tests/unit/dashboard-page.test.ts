@@ -207,13 +207,14 @@ describe('a tile that is lifted', () => {
     const it = await given({ panels: [one!, hidden!, two!, three!], arranging: true })
     vi.useFakeTimers()
     await rest(it, it.pick(one!.id), SHORT + 10)
-    const bar = [it.one('arrange-bar')!.closest('[inert]') !== null, it.one('arrange-bar')!.closest('.invisible') !== null, it.pick(one!.id).closest('[inert]') !== null]
+    const isDrawn = () => getComputedStyle(it.one('arrange-bar')!).display !== 'none'
+    const lifted = [isDrawn(), it.pick(one!.id).closest('[inert]') !== null]
     await carry(it, 20, 200)
     await letGo(it)
     expect(it.said).toEqual([['arrange', [hidden!.id, two!.id, three!.id, one!.id]]])
     // It stays under the finger that let it go.
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
-    expect([bar, it.one('arrange-bar')!.closest('[inert]') !== null, it.pick(one!.id).getAttribute('aria-pressed'), words(it.one('dashboard-said'))]).toEqual([[true, true, true], false, 'true', `${one!.title}: 3 of 3`])
+    expect([lifted, isDrawn(), it.pick(one!.id).getAttribute('aria-pressed'), words(it.one('dashboard-said'))]).toEqual([[false, true], true, 'true', `${one!.title}: 3 of 3`])
   })
 
   it('goes home where its order is not taken, of which nothing is heard, and asks for none where it is let go at home', async () => {
