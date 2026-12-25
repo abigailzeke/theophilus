@@ -64,6 +64,47 @@ def test_the_bounds_of_a_write_are_told(agent):
     assert "only when the user asks" in remove
 
 
+def test_what_stays_and_what_a_read_gives_is_told(agent):
+    """In the words that a model does the right thing by."""
+    listed = agent.operations()
+    read, save = listed[READ_ALL], listed[SAVE]
+    for told in ("Call it with no arguments to learn the fields and the "
+                 "statuses of each.",
+                 "those with no time first, then by their time"):
+        assert told in read.description
+    for told in ("What you leave out stays as it was, so give an item's "
+                 "start and its end together when you move it.",
+                 f"Call {READ_ALL} with no arguments for the fields and the "
+                 f"statuses of each."):
+        assert told in save.description
+    assert read.input_schema["properties"]["words"]["description"] == (
+        "Only the items whose lines and prose hold every one of these, as a "
+        "word or a part of one, in any case.")
+    assert save.output_schema["properties"]["was"]["properties"]["fields"][
+        "description"] == (
+            "What the fields that you gave or edited held before, whole. One "
+            "that is not here had nothing.")
+
+
+def test_an_item_that_is_moved_by_its_start_alone_leaves_its_end(agent, two):
+    """And so is of both days, as the save's description has it."""
+    made, _ = two
+    of = {"collection": made.id}
+
+    def on(day):
+        items = agent.call(READ_ALL, {**of, "day": day})["items"]
+        return [each["number"] for each in items if "from_before" not in each]
+    agent.call(SAVE, {**of, "fields": {
+        made.name: "lunch", made.start: "2026-12-28T12:30+08:00",
+        made.end: "2026-12-28T13:30+08:00"}})
+    start = {made.start: "2026-12-27T12:30+08:00"}
+    agent.call(SAVE, {**of, "number": 1, "fields": start})
+    assert (on("2026-12-27"), on("2026-12-28")) == ([1], [1])
+    agent.call(SAVE, {**of, "number": 1, "fields": {
+        **start, made.end: "2026-12-27T13:30+08:00"}})
+    assert (on("2026-12-27"), on("2026-12-28")) == ([1], [])
+
+
 def test_a_field_that_a_page_leaves_out_is_not_told_as_having_nothing(agent):
     """Where it holds prose, which the page only names."""
     page = agent.operations()[READ_ALL].output_schema["properties"]["items"]

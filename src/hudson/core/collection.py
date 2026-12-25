@@ -254,9 +254,9 @@ class Collection:
             start, end = (moment_of(fields[name]) or day_of(fields[name])
                           for name in (day.start, day.end))
             if type(start) is not type(end):
-                why = (f"is of the form of the field {day.start}: a date "
-                       f"alone where that is one, or a time of day where "
-                       f"that has one")
+                why = (f"must have the form that the field {day.start} has: "
+                       f"a date alone where that is one, or a time of day "
+                       f"where that has one")
             elif end < start:
                 why = f"would be before the field {day.start}"
         if why is not None:
@@ -312,9 +312,10 @@ def _after(asked: Mapping[str, Any]) -> _Place:
     except ValueError:
         mark, place = None, []
     if mark != _mark(asked):
-        raise Refused("cursor is none that this reading gave. Give the next "
-                      "of a page as it was given, and all else as it was, or "
-                      "leave cursor out to begin again.")
+        raise Refused("cursor is none that this reading gave. Give the "
+                      "`next` of the page before, just as it was given, and "
+                      "all else as it was, or leave cursor out to begin "
+                      "again.")
     return tuple(place)
 
 

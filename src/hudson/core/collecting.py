@@ -111,21 +111,22 @@ def _reading(there: str, which: Mapping[str, Any]) -> Operation:
     return Operation(_READ, (
         f"Read the user's collections, which are lists of items, each with "
         f"fields and a status:\n{there}\n"
-        f"Give nothing to learn the fields and the statuses of each. Give "
-        f"`collection` for its items, what changed last first and {PAGE} at "
-        f"the most, and with it any of `status`, `words` and `day` to choose "
-        f"among them. A `day` gives the items of that day in their order, "
-        f"and after them those from the days before that are still open, each "
-        f"with `from_before`. Give `collection` and `number` for one item "
-        f"whole, with its prose. Read how a thing stands from here before "
-        f"you speak of it or change it, and not from what you remember."),
+        f"Call it with no arguments to learn the fields and the statuses of "
+        f"each. Give `collection` for its items, what changed last first and "
+        f"{PAGE} at the most, and with it any of `status`, `words` and `day` "
+        f"to choose among them. A `day` gives the items of that day, those "
+        f"with no time first, then by their time, and after them those from "
+        f"the days before that are still open, each with `from_before`. Give "
+        f"`collection` and `number` for one item whole, with its prose. Read "
+        f"how a thing stands from here before you speak of it or change it, "
+        f"and not from what you remember."),
         takes=_object(
             [], collection=which,
             status=_words("Only the items that have this status, by its "
                           "ID."),
             words={"type": "string", "pattern": r"\S", "description":
                    "Only the items whose lines and prose hold every one of "
-                   "these words, in any case."},
+                   "these, as a word or a part of one, in any case."},
             day=_words("Only the items of this day, and what is still open "
                        "from before it, where the collection has a day. A "
                        "date, as 2026-12-31."),
@@ -185,10 +186,11 @@ def _saving(there: str, which: Mapping[str, Any]) -> Operation:
         f"for a name that is only mentioned. With no `number` a new item is "
         f"made, so read first whether the thing is there already. With "
         f"`number` that item is changed in what you give and in nothing "
-        f"else, as when it is moved, done or given up. All of a save is made "
-        f"or none of it. The fields and the statuses of each collection are "
-        f"given by {_READ} with nothing. A collection holds {MOST:,} items "
-        f"at the most."),
+        f"else, as when it is moved, done or given up. What you leave out "
+        f"stays as it was, so give an item's start and its end together when "
+        f"you move it. All of a save is made or none of it. Call {_READ} "
+        f"with no arguments for the fields and the statuses of each. A "
+        f"collection holds {MOST:,} items at the most."),
         takes=_object(
             ["collection"], collection=which,
             number={**_NUMBER, "description": "The item to change. Leave it "
@@ -218,9 +220,9 @@ def _saving(there: str, which: Mapping[str, Any]) -> Operation:
             item={**_ITEM, "description": "The item as it is now, with the "
                                           "names of its prose."},
             was={**_object(["fields"], fields={
-                **_FIELDS, "description": "What the fields that you gave "
-                                          "held before, whole. One that is "
-                                          "not here had nothing."},
+                **_FIELDS, "description": "What the fields that you gave or "
+                                          "edited held before, whole. One "
+                                          "that is not here had nothing."},
                 status=_words("The status before, where you gave one.")),
                 "description": "Where the item was there: what the save "
                                "replaced, so that it can be put back."},

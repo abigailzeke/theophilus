@@ -319,8 +319,8 @@ def test_a_removal_gives_the_item_whole_to_be_put_back(one, made):
 
 @pytest.mark.parametrize("start, end, why", [
     (None, "2026-12-26", "needs the field"),
-    ("2026-12-26", "2026-12-26T09:00Z", "is of the form"),
-    ("2026-12-26T09:00Z", "2026-12-26", "is of the form"),
+    ("2026-12-26", "2026-12-26T09:00Z", "must have the form that the field"),
+    ("2026-12-26T09:00Z", "2026-12-26", "must have the form that the field"),
     ("2026-12-26", "2026-12-25", "would be before"),
     ("2026-12-26T09:00Z", "2026-12-26T08:59Z", "would be before"),
     ("2026-12-26T09:00+08:00", "2026-12-26T09:00+09:00", "would be before"),
@@ -525,7 +525,10 @@ def test_a_cursor_that_is_none_of_the_readings_is_refused(one, made):
                  {"day": "2026-12-26", "cursor": given}):
         with pytest.raises(Refused) as told:
             one.page(more)
-        assert "cursor is none that this reading gave" in str(told.value)
+        assert str(told.value) == (
+            "cursor is none that this reading gave. Give the `next` of the "
+            "page before, just as it was given, and all else as it was, or "
+            "leave cursor out to begin again.")
         assert MARK not in str(told.value)
 
 
