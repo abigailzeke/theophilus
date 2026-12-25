@@ -1044,6 +1044,20 @@ def test_a_message_refused_builds_no_context_for_a_new_session(filled,
     assert built(theophilus) == held
 
 
+def test_update_now_wraps_up_what_the_memory_says_is_open(filled, begin):
+    """And asks nothing of the record, which is the App's to read: here it
+    cannot be opened."""
+    config, _ = filled
+    theophilus = begin(config)
+    session = theophilus.memory.open_session()
+    assert session is not None
+    its_key_missing(config)
+    opened_anew(theophilus)
+    assert get(theophilus, "/api/messages")[0] == 503
+    assert update_now(theophilus) == session
+    assert theophilus.memory.open_session() is None
+
+
 def built(theophilus):
     return palace_of(theophilus)._query("SELECT count(*) FROM contexts")
 
