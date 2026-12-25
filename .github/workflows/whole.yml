@@ -18,8 +18,12 @@ concurrency:
 permissions:
   contents: read
 
+# A job keeps what each of its sets said in RESULTS. TMPDIR is always set on a
+# Mac, and the install's tests read it.
 env:
   NO_COLOR: '1'
+  RESULTS: /tmp/results
+  TMPDIR: /tmp
 
 jobs:
   python:
@@ -32,7 +36,7 @@ jobs:
         python: ['3.11', '3.14']
         sets: [theophilus evals, mindpalace palace, deploy]
     env:
-      RESULTS: python ${{ matrix.python }}, ${{ matrix.sets }}
+      JOB: Python ${{ matrix.python }}, ${{ matrix.sets }}
     steps:
       - &checkout
         uses: actions/checkout@v7
@@ -63,8 +67,8 @@ jobs:
         uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ env.RESULTS }}
-          path: ${{ runner.temp }}/results
+          name: ${{ env.JOB }}
+          path: ${{ env.RESULTS }}
           retention-days: 14
 
   web:
@@ -72,7 +76,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
-      RESULTS: web
+      JOB: Type check, unit tests and build
     steps:
       - *checkout
       - &node
@@ -101,8 +105,8 @@ jobs:
       matrix:
         part: [1, 2, 3, 4, 5, 6, 7]
     env:
-      RESULTS: drives, part ${{ matrix.part }}
-      CHROME_PATH: /usr/bin/google-chrome
+      JOB: Drives, part ${{ matrix.part }}
+      CHROME_PATH: ${{ github.workspace }}/.github/chrome.sh
       PYTHON: python
     steps:
       - *checkout
@@ -112,6 +116,10 @@ jobs:
       - *packages
       - *node
       - *modules
+      - name: The typeface of Ubuntu's desktop
+        run: |
+          sudo apt-get install --quiet --yes fonts-ubuntu
+          install -D .github/fonts.conf ~/.config/fontconfig/fonts.conf
       - name: The drives
         working-directory: web
         run: |

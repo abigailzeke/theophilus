@@ -5,10 +5,10 @@
 
 set -euo pipefail
 
-cd "$RUNNER_TEMP/results"
+cd "$RESULTS"
 failed=0
 {
-  echo "### $RESULTS"
+  echo "### $JOB"
   echo
   echo '| Set | Count | Exit | Seconds |'
   echo '|---|---|---|---|'

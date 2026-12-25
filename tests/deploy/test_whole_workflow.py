@@ -17,9 +17,9 @@ GITHUB = REPO / ".github"
 @pytest.fixture
 def job(tmp_path):
     """Runs a script of the workflow's, in a job of the test's own."""
-    environ = {**os.environ, "RUNNER_TEMP": str(tmp_path),
-               "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
-               "RESULTS": "a job"}
+    environ = {**os.environ, "JOB": "a job",
+               "RESULTS": str(tmp_path / "results"),
+               "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md")}
 
     def run(script, *arguments):
         return subprocess.run([str(GITHUB / script), *arguments],
@@ -62,9 +62,11 @@ def test_a_job_that_ran_no_set_fails(job, tmp_path):
     ("10 of 10 passed", "10 of 10 passed"),
     ("pass: a tab opened\nall passed", "all passed"),
     ("passed: phone-light\npassed: phone-dark", "2 passed"),
+    ("pass: a ring\nskipped: a glass: no GPU\n1 passed, 0 failed",
+     "1 passed, 0 failed, 1 skipped"),
     ("built in 400ms", ""),
 ], ids=["vitest", "a drive, of so many", "a drive, all", "a drive, by its "
-        "lines", "no count"])
+        "lines", "a drive, some skipped", "no count"])
 def test_the_count_is_the_set_s_own(job, tmp_path, says, count):
     ran(job, "a-set", says)
     assert (tmp_path / "results" / "a-set.count").read_text() == f"{count}\n"
