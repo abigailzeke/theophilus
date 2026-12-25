@@ -15,7 +15,6 @@ import { waitBehind } from './behind.mjs'
 import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 import { logEntries, serverTime } from './log-entries.mjs'
-import { PACE, skippedOnLinux } from './on-linux.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -295,6 +294,9 @@ try {
     // and the drive asks again only when the page changes, not at every
     // frame. Of three steps of a kind the least is read: a busy machine can
     // still slow one of them, and a redraw of every row is slow each time.
+    // It is held against what the first pages took on the same machine, each
+    // of a hundred rows, so that no check rests on how fast that is: a step
+    // that draws all 5,000 anew takes more than ten of them.
     const cdp = await page.createCDPSession()
     await cdp.send('Performance.enable', { timeDomain: 'threadTicks' })
     const spent = async () => (await cdp.send('Performance.getMetrics')).metrics.find(({ name }) => name === 'TaskDuration').value
@@ -303,7 +305,7 @@ try {
       const before = await spent()
       await step()
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-      return Number(((await spent()) - before).toFixed(2))
+      return (await spent()) - before
     }
     const pages = []
     for (let pageIndex = 0; pageIndex < 49; pageIndex += 1) {
@@ -330,8 +332,9 @@ try {
     await page.$eval('[data-testid=log-screen]', (element) => { element.scrollTop = element.scrollHeight / 2 })
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const scrolled = Date.now() - t0
-    const seen = { rows: await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length), nodes: metrics.Nodes, heapMB: Math.round(metrics.JSHeapUsedSize / 1e6), firstPage: pages[0], lastPages: pages.slice(-3), newer, scrolled }
-    skippedOnLinux(record, PACE)('5,000 rows paged in: the last page and a newer entry each take under half a second of the processor', Math.min(...seen.lastPages) < 0.5 && Math.min(...seen.newer) < 0.5, JSON.stringify(seen))
+    const least = (steps) => Math.round(Math.min(...steps) * 1000) / 1000
+    const seen = { rows: await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length), nodes: metrics.Nodes, heapMB: Math.round(metrics.JSHeapUsedSize / 1e6), firstPages: least(pages.slice(0, 3)), lastPages: least(pages.slice(-3)), newer: least(newer), scrolled }
+    record('5,000 rows paged in: the last page and a newer entry each take less of the processor than ten of the first pages', Math.max(seen.lastPages, seen.newer) < 10 * seen.firstPages, JSON.stringify(seen))
     await close()
   }
 
