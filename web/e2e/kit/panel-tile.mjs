@@ -43,7 +43,7 @@ const FAILED = ['kept', 'kept-well', 'kept-below', 'kept-small', 'connected-kept
 const WHY = { never: ['The memory is unavailable.'], 'never-connected': ['Connected', 'Could not load.'], 'never-seen': ['Not checked yet', 'Could not load.'] }
 // What is left on a small tile, by what leads it, under a head as high as any
 // is.
-const UNDER = { time: ['Today', '18:30', 'Call with Nina'], who: ['Casa Lucerna', '07:52', 'Your arrival on Monday'], picture: [], title: ['The Stones of Florence', 'Mary McCarthy', '2 more'], share: ['24%', 'Resets', 'Sunday at 09:00'], status: ['Up to date', 'Next update', 'tomorrow at 04:00'], pair: ['£366', 'Left to spend'] }
+const UNDER = { time: ['Today', '18:30', 'Call with Nina'], who: ['Casa Lucerna', '07:52', 'Your arrival on Monday'], picture: [], title: ['The Stones of Florence', 'Mary McCarthy', '2 more', 'Yesterday 21:00'], share: ['24%', 'Resets', 'Sunday at 09:00'], status: ['Up to date', 'Next update', 'tomorrow at 04:00'], pair: ['£366', 'Left to spend'] }
 const COUNTS = { 'three-asked': '3', 'ten-asked': '8', standing: '2', 'all-answered': null, club: '4', counted: '4', 'counted-line': '2', 'questions-small': '3', kept: null }
 // Those whose words are as long as the server lets any be.
 const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', 'long-line', 'long-pair', 'long-picture', 'long-asked', 'long-rows', 'long-brief', 'long-wide', 'long-who-wide']
@@ -300,11 +300,14 @@ function leadLook(root, { kind, size }) {
   const by = (small, wide, tall) => ({ small, wide, tall })[size]
   const [name, when, note] = [['Casa Lucerna', by(xs, xs, sm), 400, grey], ['07:52', xs, 400, grey], ['Your arrival on Monday', base, 600, ink]]
   const [day, hour] = [['Today', by(xs, sm, sm), 400, grey], ['18:30', by(stated, large, large), 600, ink]]
+  // Of what stands under a title on one line, as many as it has room for, each
+  // whole but the first: at 390 a wide tile has all three.
+  const FACTS = ['Mary McCarthy', '2 more', 'Yesterday 21:00']
   const WANT = {
     time: [...by([day, hour], [hour, day], [day, hour]), ['Call with Nina', by(sm, base, base), 500, ink]],
     who: [name, when, note, ...by([], [xs], [sm]).map((points) => ['Asks what time you arrive, to have the keys ready.', points, 400, grey])],
     picture: size === 'wide' ? [['oltrarno-map.png', base, 600, ink], ['Today 08:10', xs, 400, grey]] : [['oltrarno-map.png', sm, 500, ink]],
-    title: [['The Stones of Florence', lg, 600, ink], ['Mary McCarthy', xs, 400, grey], ['2 more', xs, 400, grey], ...by([], [0], []).map(() => ['Yesterday 21:00', xs, 400, grey])],
+    title: [['The Stones of Florence', lg, 600, ink], ...FACTS.slice(0, window.kit.fitting(lead)).map((fact) => [fact, xs, 400, grey])],
     share: [['24%', large, 600, ink], ['Resets', xs, 400, grey], ['Sunday at 09:00', xs, 400, grey]],
     status: [['Up to date', stated, 600, lit], ['Next update', xs, 400, lit], ['tomorrow at 04:00', xs, 400, lit]],
     pair: [['£366', stated, 600, ink], ['Left to spend', xs, 400, grey]],
@@ -347,16 +350,18 @@ function leadLook(root, { kind, size }) {
 // Runs in the page, on the state of a small tile whose title is longer than
 // its line, over how old it is: the head, of two lines and no more, the
 // title's end in an ellipsis; and what is left of what leads the tile under
-// it, a picture alone where there is no room for its name.
+// it, a picture alone where there is no room for its name too.
 function underLook(root, meant) {
   const problems = []
   const [head, title, lead] = ['tile-head', 'tile-title', 'tile-lead'].map((part) => root.querySelector(`[data-testid=${part}]`))
   const name = title.querySelector('bdi')
   if (Math.abs(head.getBoundingClientRect().height - 32) > 0.5 || Math.abs(name.getBoundingClientRect().height - 16) > 0.5 || name.scrollHeight <= name.clientHeight) problems.push(`its head ${head.getBoundingClientRect().height} tall, its title ${name.getBoundingClientRect().height}`)
   const drawn = window.e2e.texts(lead, { anywhere: true }).filter((each) => !window.kit.cutAway(each)).map((each) => window.kit.ownWords(each)).filter((words) => words !== '·')
-  if (JSON.stringify(drawn) !== JSON.stringify(meant)) problems.push(`under it ${JSON.stringify(drawn)}`)
+  // A picture is 48 tall at the least, and its name and the gap over it 26.
   const picture = lead.querySelector('[data-slot=picture]')
-  if (picture && picture.getBoundingClientRect().height < lead.clientHeight - 0.5) problems.push(`its picture ${picture.getBoundingClientRect().height} tall, in a room of ${lead.clientHeight}`)
+  const isNamed = picture !== null && lead.clientHeight >= 74
+  if (JSON.stringify(drawn) !== JSON.stringify(isNamed ? ['oltrarno-map.png'] : meant.slice(0, 1 + (window.kit.fitting(lead) || meant.length)))) problems.push(`under it ${JSON.stringify(drawn)}`)
+  if (picture && Math.abs(picture.getBoundingClientRect().height + (isNamed ? 26 : 0) - lead.clientHeight) > 0.5) problems.push(`its picture ${picture.getBoundingClientRect().height} tall, in a room of ${lead.clientHeight}`)
   return problems
 }
 

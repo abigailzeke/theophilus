@@ -18,7 +18,7 @@ const SHORT = 250
 // How many columns and rows each box is, by its number; past these, one of
 // each. Among twelve, the tenth has to grow at most widths, or a hole would
 // be left before the wide ones that follow it.
-const SIZES: [across: number, down: Thing['down']][] = [[2, 5], [1, 4], [1, 2], [1, 2], [2, 2], [1, 2], [2, 2], [2, 2], [1, 2], [1, 1], [2, 2], [2, 2]]
+const SIZES: [across: number, down: Thing['down']][] = [[2, 4], [1, 4], [1, 2], [1, 2], [2, 2], [1, 2], [2, 2], [2, 2], [1, 2], [1, 1], [2, 2], [2, 2]]
 const boxes = (count: number): Thing[] => Array.from({ length: count }, (_, at) => {
   const [across, down] = SIZES[at] ?? [1, 1]
   return { id: String(at + 1), across, down }
@@ -52,7 +52,7 @@ function drop(wall: Shown, order: readonly string[]) {
             <div class="relative flex min-w-0 flex-col items-start rounded-panel bg-agent-tile px-4 py-2 text-agent-tile-foreground">
               <button type="button" class="min-h-target min-w-target text-left text-lg font-semibold after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:outline-ring aria-pressed:after:outline-3 aria-pressed:after:-outline-offset-3 aria-pressed:after:outline-primary-text" :aria-label="`Box ${id}`" :aria-pressed="wall.picked === id" @click="wall.picked = wall.picked === id ? '' : id">{{ id }}</button>
               <template v-if="id === '1'">
-                <p v-for="line in 5" :key="line" class="py-2.5">Line {{ line }} of what it holds.</p>
+                <p v-for="line in 3" :key="line" class="py-2.5">Line {{ line }} of what it holds.</p>
                 <a href="#kit" class="relative z-1 inline-flex min-h-target items-center underline">A link in it</a>
               </template>
             </div>

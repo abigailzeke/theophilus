@@ -42,7 +42,7 @@ const TITLE = '[data-testid=tile-title]'
 const QUESTION = 'li:nth-child(1) button'
 
 export default async function panelWall(kit) {
-  const { page, mode, check, state, press, settle } = kit
+  const { page, mode, check, state, press, settle, shoot } = kit
   const byTouch = mode.viewport.hasTouch
   const root = (count) => state(`tiles-${count}`)
   const look = (count) => page.$eval(root(count), wallNow)
@@ -89,6 +89,7 @@ export default async function panelWall(kit) {
       await inText(size)
       const problems = [...await wrong(), ...await page.evaluate((width) => (window.innerWidth === width ? [] : [`a window of ${window.innerWidth}`]), width)]
       check(`at ${width}, the text at ${size}, 3, 12 and 40 tiles and those of the longest words stand with no hole and none over another, each as high as its rows, and none higher for what it holds, in columns that each hold a word`, problems.length === 0, problems.join(' | '))
+      if (width === 320 && size === '200%') await shoot(root(12), 'kit-tiles-12-at-320-twice-as-large')
       const { problems: words, older } = await said()
       check(`and there no letter is cut through, from below or from the side, nothing passes a side, and every control is 44 by 44 at the least`, words.length === 0, words.join(' | '))
       check(`nor is a letter in a browser that cannot count the lines of a room, where the tiles stand the same`, older.length === 0, older.join(' | '))
@@ -132,16 +133,19 @@ export default async function panelWall(kit) {
   const grown = await liftEach('longest', ({ height, own }) => height > own + 1)
   check('and so does each that is higher in its place than by itself', grown.lifted > 0 && grown.strayed.length === 0, `${grown.lifted}: ${grown.strayed.join(' | ')}`)
 
-  // Takes the tile `id` by the middle of a control in it and carries it over
-  // another, as far from there as the window shows one; and gives the wall as
-  // it is then.
+  // Takes the tile `id` by the middle of a control in it and carries it to
+  // where another stands, by their upper edges, the furthest from there that
+  // the finger or the mouse can reach in the window; and gives the wall as it
+  // is then.
   const carry = async (count, id, part) => {
     const at = await page.$eval(control(count, id, part), middleInWindow)
     const { tiles } = await look(count)
     const one = tiles.find((tile) => tile.id === id)
-    const [other] = tiles.filter((tile) => tile.id !== id && tile.y + tile.height / 2 > 60 && tile.y + tile.height / 2 < mode.viewport.height - 60).toSorted((a, b) => Math.hypot(b.x - one.x, b.y - one.y) - Math.hypot(a.x - one.x, a.y - one.y))
+    const reached = (tile) => [at.x + tile.x + tile.width / 2 - one.x - one.width / 2, at.y + tile.y - one.y]
+    const isInWindow = ([, y]) => y > 10 && y < mode.viewport.height - 10
+    const [other] = tiles.filter((tile) => tile.id !== id && isInWindow(reached(tile))).toSorted((a, b) => Math.hypot(b.x - one.x, b.y - one.y) - Math.hypot(a.x - one.x, a.y - one.y))
     await hand.lift(at.x, at.y)
-    await hand.to(at.x + other.x + other.width / 2 - one.x - one.width / 2, at.y + other.y + other.height / 2 - one.y - one.height / 2, 14)
+    await hand.to(...reached(other), 14)
     await settle()
     return look(count)
   }

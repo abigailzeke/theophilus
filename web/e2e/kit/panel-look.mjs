@@ -209,10 +209,11 @@ export function endedLines(root) {
   return problems
 }
 
-// Runs in the page, on tiles: draws them as a browser does that cannot count
-// how many lines a room has, as Safari before 26 cannot, or, by `isOlder`
-// false, as this one does again. Such a browser drops the one line of the
-// theme's `line-clamp-room` that it cannot read, and keeps the rest.
+// Runs in the page, on tiles: draws them as an older browser does, which
+// cannot divide one length by another and so cannot count the lines a room
+// has, or, by `isOlder` false, as this one does again. Such a browser drops
+// the one declaration of the theme's `line-clamp-room` that it cannot read,
+// and keeps the rest.
 export function asOlder(root, isOlder) {
   for (const words of root.querySelectorAll('[class*=line-clamp-room]')) words.style.webkitLineClamp = isOlder ? 'none' : ''
 }

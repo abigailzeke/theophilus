@@ -376,6 +376,15 @@ function looks() {
     return false
   }
 
+  // How many of the parts of a line that wraps, and is cut after its first,
+  // have room on that one, side by side; or 0 where a part of the page has no
+  // such line.
+  function fitting(root) {
+    const line = [...root.querySelectorAll('*')].find((each) => getComputedStyle(each).flexWrap === 'wrap' && getComputedStyle(each).overflow === 'hidden' && getComputedStyle(each).flexDirection === 'row')
+    let left = line?.clientWidth ?? 0
+    return [...line?.children ?? []].filter((part) => (left -= part.getBoundingClientRect().width) >= -0.5).length
+  }
+
   // Waits for what a press or a key set going to come about, a task later,
   // and for every transition it began to end. A transition cancelled on
   // its way, as one is when a tap lets go of the look it was still being
@@ -387,5 +396,5 @@ function looks() {
     for (let ending = running(); ending.length; ending = running()) await Promise.allSettled(ending.map((animation) => animation.finished))
   }
 
-  Object.defineProperty(window, 'kit', { value: Object.freeze({ parse, ground, ratio, token, placeholders, focusRing, faded, shadowed, ownWords, cutAway, settle }) })
+  Object.defineProperty(window, 'kit', { value: Object.freeze({ parse, ground, ratio, token, placeholders, focusRing, faded, shadowed, ownWords, cutAway, fitting, settle }) })
 }
