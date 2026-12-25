@@ -253,12 +253,16 @@ def test_a_message_that_waits_for_the_first_words_can_be_stopped():
 
 
 class Taken:
-    """The turn, which somebody else takes as soon as it is let go of."""
+    """The turn, which somebody else takes as soon as it is let go of. waited
+    holds how long each that waited for it was ready to."""
 
     def __init__(self, turn):
         self.release = turn.release
+        self.waited = []
 
     def acquire(self, blocking=True, timeout=-1):
+        if blocking:
+            self.waited.append(timeout)
         return False
 
 
@@ -287,6 +291,28 @@ def test_a_message_that_waited_and_got_no_turn_says_why(cause):
             ("reply", {"text": "", "context_tokens": None,
                        "context_window": None, "ended": cause})])
         assert len(world.provider.submissions) == 1
+    finally:
+        world.server.stop()
+
+
+def test_a_stopped_message_waits_for_its_turn_for_fifteen_minutes_in_all():
+    """By the server's clock, which the test turns: what the first words took
+    is among them."""
+    gate = Gate()
+    world = FirstWordsWorld(gate)
+    try:
+        assert world.messages()["first_words"] is True
+        assert gate.waiting.wait(10)
+        begun = waits_begun(world.server)
+        sent = world.later("POST", "/api/messages",
+                           {"id": "m-1", "text": "Good evening."})
+        assert begun.acquire(timeout=10)
+        turn = world.server.turn = Taken(world.server.turn)
+        assert world.request("POST", path("m-1"), {})[0] == 202
+        world.seconds.now += 10 * 60
+        gate.open()
+        assert sent()[1][-1][1]["error"] == "busy"
+        assert turn.waited == [5 * 60]
     finally:
         world.server.stop()
 

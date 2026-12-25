@@ -644,7 +644,8 @@ class ApiServer:
         routes carry.
     dashboard: the Dashboard, whose panels the dashboard's routes give, show
         or hide, and put in an order.
-    seconds: a monotonic clock, for the pause after First words fails.
+    seconds: a monotonic clock, for the pause after First words fails, and
+        for how long a message waits for them.
     log: the Log port. Every request except the log routes' own is
         recorded in it, and the log routes read it.
     last_reply: Recorder.last_reply. Given the open session and its
@@ -3322,10 +3323,10 @@ def _waited(api: ApiServer, writing: Writing | None, stop: Stop) -> bool:
     once the words were done. A message that has been stopped meanwhile, by
     stop, waits for that caller too, for what is left of the time: it wants
     the turn for no answer, but so that how it was ended is recorded."""
-    ends = time.monotonic() + FIRST_WORDS_WAIT
+    ends = api.seconds() + FIRST_WORDS_WAIT
 
     def left() -> float:
-        return max(0.0, ends - time.monotonic())
+        return max(0.0, ends - api.seconds())
 
     while writing is not None:
         if not writing.wait(left()):
