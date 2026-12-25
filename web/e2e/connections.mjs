@@ -24,7 +24,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
@@ -32,10 +32,10 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { python } from './python.mjs'
+import { SHOTS } from './shots.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '../..')
-const SHOTS = path.resolve(process.env.CONNECTIONS_SHOTS ?? path.join(HERE, 'shots'))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const PYTHON = python()
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -45,7 +45,6 @@ const MARKER = `CONNECTIONS-MARKER-${Date.now().toString(36)}`
 const ADDED = `ADDED-MARKER-${Date.now().toString(36)}`
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-connections-e2e-'))
-await mkdir(SHOTS, { recursive: true })
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   protocolTimeout: 60000,

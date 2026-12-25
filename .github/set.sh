@@ -17,7 +17,7 @@ name=$1
 shift
 pictures=$RESULTS/pictures/$name
 mkdir -p "$pictures"
-export E2E_SHOTS=$pictures KIT_SHOTS=$pictures
+export E2E_SHOTS=$pictures
 
 echo "::group::$name"
 SECONDS=0

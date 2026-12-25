@@ -8,21 +8,18 @@
 // E2E_SHOTS, or to e2e/shots. The drives of files, files.mjs and
 // reader.mjs, run their journeys against this server too.
 
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { startReal } from './servers.mjs'
+import { SHOTS } from './shots.mjs'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SHOTS = path.resolve(process.env.E2E_SHOTS ?? path.join(HERE, 'shots'))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-await mkdir(SHOTS, { recursive: true })
 const server = await startReal()
 const { url, log } = server
 

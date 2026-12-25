@@ -44,7 +44,7 @@
 // than it takes (LONG), and a time is read against the one asked for, by the
 // frames before and after it (waitsOf), or by how many of them passed.
 //
-// It writes its pictures to TIMING_SHOTS, or to e2e/shots, the real
+// It writes its pictures to E2E_SHOTS, or to e2e/shots, the real
 // server's to its folder `real` there. The real server is started with
 // PYTHON, as servers.mjs says.
 
@@ -57,9 +57,9 @@ import { FREE, QUIET, listen, measure, quiet } from './drive.mjs'
 import { dotsLook, dotsStill } from './kit/typing-dots.mjs'
 import { repliesLook } from './messages-look.mjs'
 import { SERVERS, runJourneys, whereOf } from './servers.mjs'
+import { SHOTS } from './shots.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SHOTS = path.resolve(process.env.TIMING_SHOTS ?? path.join(HERE, 'shots'))
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true }

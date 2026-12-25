@@ -64,7 +64,7 @@
 // often a file was read is what its server says it received. Nothing may
 // be written to the console or break the page's policy but what a step
 // declares. The pictures of each state, named by what they show, the size
-// and the theme, go to READER_SHOTS, or to e2e/shots, the real server's to
+// and the theme, go to E2E_SHOTS, or to e2e/shots, the real server's to
 // its folder `real` there: every state at a phone's width, and the
 // Markdown at a desktop's, in light.
 //
@@ -80,10 +80,10 @@ import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { SERVERS, fileObject, runJourneys, whereOf } from './servers.mjs'
+import { SHOTS } from './shots.mjs'
 import { atStart, frames, tabBack, topLook, underTheTop } from './top-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SHOTS = path.resolve(process.env.READER_SHOTS ?? path.join(HERE, 'shots'))
 
 // The reader's one limit, as lib/reader.ts sets it, for Markdown and text
 // alike.
@@ -174,7 +174,6 @@ ${days}`
 const PACKING = 'Packing list\n\n# Not a heading\n- a coat\n- the charger, and the adapter for the plugs in Italy, which are type L\n  **not bold**\n'
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-reader-e2e-'))
-await mkdir(SHOTS, { recursive: true })
 const chrome = await launchChrome('theophilus-reader')
 
 const results = []

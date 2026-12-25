@@ -26,17 +26,16 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
+import { SHOTS } from './shots.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '../..')
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const PYTHON = python()
-const SHOTS = process.env.E2E_SHOTS ? path.resolve(process.env.E2E_SHOTS) : null
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-photo-edges-'))
 const profile = path.join(scratch, 'chrome')
 await mkdir(profile)
-if (SHOTS) await mkdir(SHOTS, { recursive: true })
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -197,7 +196,7 @@ async function main() {
         await sleep(200)
         found = await page.evaluate(() => window.e2e.audit())
         check(`${width} ${theme}: the first start with a photo measures`, !found.problems.length, found)
-        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `photo-edges-names-${width}-${theme}.png`) })
+        await page.screenshot({ path: path.join(SHOTS, `photo-edges-names-${width}-${theme}.png`) })
         await page.click('[data-testid=names-form] button[type=submit]')
         await page.waitForSelector('#composer-text')
         await page.click('#open-settings')
@@ -206,7 +205,7 @@ async function main() {
         await sleep(200)
         found = await page.evaluate(() => window.e2e.audit())
         check(`${width} ${theme}: Settings with a photo measures`, !found.problems.length, found)
-        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `photo-edges-settings-${width}-${theme}.png`) })
+        await page.screenshot({ path: path.join(SHOTS, `photo-edges-settings-${width}-${theme}.png`) })
         await page.click('#back-to-conversation')
         await page.waitForSelector('#open-agent')
         await openAgent(page)
@@ -214,7 +213,7 @@ async function main() {
         check(`${width} ${theme}: the agent's dialog with a photo measures`, !found.problems.length, found)
         const sizes = await page.$$eval('[data-testid=photo-control] button', (each) => each.map((b) => { const r = b.getBoundingClientRect(); return [b.textContent.trim(), Math.round(r.width), Math.round(r.height), Math.round(r.left), Math.round(r.top)] }))
         check(`${width} ${theme}: the photo's controls in the dialog`, sizes.length === 2 && sizes.every(([, w, h]) => w >= 44 && h >= 44), sizes)
-        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `photo-edges-dialog-${width}-${theme}.png`) })
+        await page.screenshot({ path: path.join(SHOTS, `photo-edges-dialog-${width}-${theme}.png`) })
       } finally {
         await context.close()
       }

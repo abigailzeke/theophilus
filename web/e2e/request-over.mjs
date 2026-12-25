@@ -22,17 +22,17 @@
 // Each check is named, and a check that fails says what it found. Run
 // after `npm run build`: node e2e/request-over.mjs.
 
-import { mkdir, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { FREE, QUIET, listen, measure, quiet } from './drive.mjs'
 import { logEntries } from './log-entries.mjs'
+import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
-const SHOTS = path.resolve(process.env.E2E_SHOTS ?? path.join(HERE, 'shots'))
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 // The boards' own sizes: a phone, and a desktop's window of 1440 by 900.
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -62,7 +62,6 @@ const WRITE_REQUEST = {
   seconds_left: 570,
 }
 
-await mkdir(SHOTS, { recursive: true })
 const { browser, close: closeChrome } = await launchChrome('theophilus-request-over')
 
 const results = []

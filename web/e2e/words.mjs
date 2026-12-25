@@ -13,23 +13,23 @@
 // below 4.5 to 1, the size of every control, and fails below 44 by 44
 // points, and the page's width, and it fails on any message in the
 // browser's console. It writes a picture of each screen, named by the
-// screen, the size and the theme, to WORDS_SHOTS, or to e2e/shots.
+// screen, the size and the theme, to E2E_SHOTS, or to e2e/shots.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
 // profile of its own in a temporary folder; it opens no window.
 
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
-const SHOTS = path.resolve(process.env.WORDS_SHOTS ?? path.join(HERE, 'shots'))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
@@ -49,7 +49,6 @@ const TAKES_EFFECT = 'Takes effect from the next reply.'
 const MINUTE = 60 * 1000
 
 const browserProfile = await mkdtemp(path.join(tmpdir(), 'theophilus-words-e2e-'))
-await mkdir(SHOTS, { recursive: true })
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,

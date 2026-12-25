@@ -23,7 +23,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
@@ -31,10 +31,10 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
+import { SHOTS } from './shots.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '../..')
-const SHOTS = path.resolve(process.env.E2E_SHOTS ?? path.join(HERE, 'shots'))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const PYTHON = python()
 const NARROW = { width: 320, height: 700, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -63,7 +63,6 @@ const LOOK_SEEN = [
 const OWN = '[data-testid=connections-own] > [data-testid=connections-list]'
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-connections-edges-'))
-await mkdir(SHOTS, { recursive: true })
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,

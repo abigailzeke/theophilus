@@ -22,23 +22,23 @@
 // refusal declared was logged.
 //
 // The pictures, named by the state, the mode's size and its theme, go to
-// KIT_SHOTS, or to e2e/shots.
+// E2E_SHOTS, or to e2e/shots.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
 // profile of its own in a temporary folder; it opens no window.
 
-import { access, mkdir, readdir, readFile } from 'node:fs/promises'
+import { access, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const KIT = path.resolve(HERE, '../kit/dist')
 const PAGES = path.resolve(HERE, '../kit/pages')
 const STEPS = path.join(HERE, 'kit')
-const SHOTS = path.resolve(process.env.KIT_SHOTS ?? path.join(HERE, 'shots'))
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -68,7 +68,6 @@ const served = Object.assign({}, fixtures, ...pages.map((page) => page.fixtures)
   csp: fixtures.csp,
 })
 
-await mkdir(SHOTS, { recursive: true })
 const chrome = await launchChrome('theophilus-kit')
 
 const results = []
