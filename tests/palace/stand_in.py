@@ -60,6 +60,11 @@ class StandIn:
         """How many times it was started."""
         return len(list(self._seen.glob("*.json")))
 
+    def asked(self):
+        """The processes that were asked to end, whether they did or passed
+        over it. One that is killed outright is asked nothing."""
+        return [int(path.stem) for path in self._seen.glob("*.asked")]
+
     def seen(self, count=1):
         """What it was given at each of its starts, once there were so
         many, in the order they came: arguments, environ, folder, inside,
@@ -153,8 +158,13 @@ def _extracted(prompt):
 def _run(folder, arguments):
     signal.alarm(_LEFT)
     plan = json.loads((folder / "plan.json").read_text())
-    if plan.get("deaf"):
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+
+    def asked(number, frame):
+        (folder / "seen" / f"{os.getpid()}.asked").touch()
+        if not plan.get("deaf"):
+            os._exit(0)
+
+    signal.signal(signal.SIGTERM, asked)
     child = None
     if plan.get("child"):
         started = subprocess.Popen(

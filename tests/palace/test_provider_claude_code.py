@@ -544,14 +544,19 @@ def test_it_is_asked_to_end_before_it_is_killed(made, program, tmp_path):
     program.does(INIT, then="waits")
     assert type(_ended(made(wait=held.wait), program, held)) is DeadlinePassed
     assert held.asked == [3, 2.0]
-    assert gone(program.seen()[0]["process"]) and _nothing_left(tmp_path)
+    [seen] = program.seen()
+    assert gone(seen["process"]) and _nothing_left(tmp_path)
+    assert program.asked() == [seen["process"]]
 
 
 def test_one_that_passes_over_the_request_is_killed(adapter, program, held,
                                                     tmp_path):
+    """And had been asked first."""
     program.does(INIT, then="waits", deaf=True)
     assert type(_ended(adapter, program, held)) is DeadlinePassed
-    assert gone(program.seen()[0]["process"]) and _nothing_left(tmp_path)
+    [seen] = program.seen()
+    assert gone(seen["process"]) and _nothing_left(tmp_path)
+    assert program.asked() == [seen["process"]]
 
 
 @pytest.mark.parametrize("child_is", ["waits", "deaf"])
