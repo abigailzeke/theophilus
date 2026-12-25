@@ -8,7 +8,8 @@
 // closes nothing. With scrimCloses, a press that begins and ends on the scrim
 // closes it, and no other; without, none does. A press that begins within 400
 // ms of its being shown, by a clock held by fake timers, is none, wherever in
-// it that falls, and a key is not held back by it. Held, its close
+// it that falls, and does nothing by itself, by which it would move the focus
+// or select a word; and a key is not held back by it. Held, its close
 // control is held, and neither that nor the scrim nor Escape closes it; and
 // where the browser closes it all the same, it opens again, but not where its
 // caller does. Its body has the height of what it holds, by its class, since
@@ -68,14 +69,19 @@ async function dialog(first = false, options: { scrimCloses?: boolean } = {}) {
     on.dispatchEvent(event)
     return event.defaultPrevented
   }
-  // The first half of a press.
-  const down = (at: [Element, number], began?: number) => send('pointerdown', at, began)
+  // The first half of a press: whether what its mousedown does by itself, which
+  // is to move the focus and to begin a selection, was refused.
+  const down = (at: [Element, number], began?: number) => {
+    send('pointerdown', at, began)
+    return send('mousedown', at)
+  }
   // A press: down on one element at a place, and its click on another, as
   // the browser gives one that ends elsewhere to what holds both.
   const press = async (from: [Element, number], to: [Element, number] = from, began?: number) => {
-    down(from, began)
+    const isRefused = down(from, began)
     send('click', to)
     await settle()
+    return isRefused
   }
   // A key on a control, whose click a browser stamps as any other and counts as
   // no press.
@@ -194,7 +200,7 @@ describe('the kit’s dialog', () => {
     expect([element.open, said.length]).toEqual([false, 3])
   })
 
-  it('takes no press that begins within 400 ms of its being shown, on anything in it, however late that ends or the page comes to it, nor the end of one that began before, and one that begins then, each time it opens', async () => {
+  it('takes no press that begins within 400 ms of its being shown, on anything in it, however late that ends or the page comes to it, nor the end of one that began before, and lets none move the focus or select a word; and takes one that begins then, each time it opens', async () => {
     const { open, element, send, down, press } = await dialog()
     const [heard, begun] = [vi.fn(), vi.fn()]
     for (let time = 1; time <= 2; time += 1) {
@@ -204,20 +210,20 @@ describe('the kit’s dialog', () => {
       const field = element.querySelector('input')!
       field.addEventListener('click', heard)
       field.addEventListener('pointerdown', begun)
+      field.addEventListener('mousedown', begun)
       // The end of a press that began on what was there before, which does
       // nothing by itself either, as one on a link would.
-      expect(send('click', [field, 80])).toBe(true)
-      await press([field, 80])
+      expect([send('mousedown', [field, 80]), send('click', [field, 80])]).toEqual([true, true])
+      const refused = [await press([field, 80])]
       // One that ended nowhere, as one that scrolls does.
-      down([field, 80])
+      refused.push(down([field, 80]))
       vi.advanceTimersByTime(399)
-      await press([field, 80])
+      refused.push(await press([field, 80]))
       const inside = performance.now()
       vi.advanceTimersByTime(1)
-      await press([field, 80], [field, 80], inside)
-      expect([heard.mock.calls.length, begun.mock.calls.length]).toEqual([time - 1, time - 1])
-      await press([field, 80])
-      expect([heard.mock.calls.length, begun.mock.calls.length]).toEqual([time, time])
+      refused.push(await press([field, 80], [field, 80], inside))
+      expect([refused, heard.mock.calls.length, begun.mock.calls.length]).toEqual([[true, true, true, true], time - 1, 2 * (time - 1)])
+      expect([await press([field, 80]), heard.mock.calls.length, begun.mock.calls.length]).toEqual([false, time, 2 * time])
       open.value = false
       await nextTick()
       await settle()

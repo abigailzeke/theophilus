@@ -30,8 +30,9 @@ import { DIALOG, dialogEntrance } from '.'
 //
 // For INERT_MS after the dialog is shown it takes no press, on the dimmed
 // page or on anything in it: neither its beginning nor its click comes to
-// what it fell on, and the click does nothing by itself. So the second tap of
-// a double tap on what opened the dialog neither answers it nor closes it.
+// what it fell on, and neither does anything by itself, so that it moves no
+// focus and selects no word. So the second tap of a double tap on what opened
+// the dialog neither answers it nor closes it, and leaves it as it opened.
 // What counts is when the press began. No key is held back, and Escape and a
 // DialogClose close it at once by one.
 //
@@ -91,16 +92,21 @@ function onScrim({ target, clientX, clientY }: MouseEvent) {
 // as old as that. A click by a key or by a script is told by its `detail`,
 // which counts presses, and is 0 for both.
 let press: { at: number; isOnScrim: boolean } | null = null
-const isEarly = (at: number) => at - shownAt < INERT_MS
+const isEarly = (event: MouseEvent) => (press?.at ?? event.timeStamp) - shownAt < INERT_MS
 function pressed(event: PointerEvent) {
   press = { at: event.timeStamp, isOnScrim: onScrim(event) }
-  if (isEarly(press.at)) event.stopPropagation()
+  if (isEarly(event)) event.stopPropagation()
+}
+// Keeps an event of a press from what it fell on, and from what it does by
+// itself: a mousedown moves the focus and begins a selection, and a click may
+// follow a link.
+function refuse(event: MouseEvent) {
+  event.stopPropagation()
+  event.preventDefault()
 }
 function clicked(event: MouseEvent) {
-  if (event.detail > 0 && isEarly(press?.at ?? event.timeStamp)) {
-    event.stopPropagation()
-    event.preventDefault()
-  } else if (props.scrimCloses && press?.isOnScrim && onScrim(event)) close()
+  if (event.detail > 0 && isEarly(event)) refuse(event)
+  else if (props.scrimCloses && press?.isOnScrim && onScrim(event)) close()
   press = null
 }
 </script>
@@ -115,6 +121,7 @@ function clicked(event: MouseEvent) {
     @cancel.self="props.held && $event.preventDefault()"
     @close="closed"
     @pointerdown.capture="pressed"
+    @mousedown.capture="isEarly($event) && refuse($event)"
     @click.capture="clicked"
   >
     <slot v-if="props.open" />

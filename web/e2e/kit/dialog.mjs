@@ -14,8 +14,9 @@
 // by the keys with the focus on its title too.
 //
 // It takes no press in its first 400 ms, as the second tap of a double tap on
-// what opened it, on its close control, on a control of its own or on the
-// dimmed page; and a key it takes at once.
+// what opened it, on its close control, on a control of its own, on a word or
+// on the dimmed page, and the focus is on its title still, and no word is
+// selected; and a key it takes at once.
 //
 // A third takes the option by which a press on the dimmed page closes it:
 // it does, by a tap or a click that begins and ends there, and a drag out of
@@ -207,14 +208,18 @@ export default async function dialog(kit) {
   check('dialog-light: a press on the dimmed page closes it, the focus on the control that opened it, and a drag out of its words or into it closes nothing',
     out.open && out.selected.length > 0 && into && !closed.open && closed.focus.startsWith('Open the light'), JSON.stringify({ out, into, closed }))
 
-  // The second press of a double tap on its opener, on each of its controls
-  // and on the dimmed page; and a key at once.
+  // The second press of a double tap on its opener, on each of its controls,
+  // on its words and on the dimmed page; and a key at once.
   const middle = (selector) => page.$eval(selector, (control) => {
     const { left, top, width, height } = control.getBoundingClientRect()
     return [left + width / 2, top + height / 2]
   })
+  const startOf = (selector) => page.$eval(selector, (words) => {
+    const { left, top, height } = words.getBoundingClientRect()
+    return [left + 30, top + height / 2]
+  })
   await again()
-  const places = { 'its close control': await middle(`${inside('light')} [aria-label=Close]`), 'a control of its own': await middle('[data-testid=light-hold]'), 'the dimmed page': side }
+  const places = { 'its close control': await middle(`${inside('light')} [aria-label=Close]`), 'a control of its own': await middle('[data-testid=light-hold]'), 'a word of its title': await startOf(`${inside('light')} [data-slot=dialog-title]`), 'a word of its own': await startOf('[data-testid=light-words]'), 'the dimmed page': side }
   const twice = []
   for (const [what, place] of Object.entries(places)) {
     for (const gap of [60, 250]) {
@@ -222,7 +227,8 @@ export default async function dialog(kit) {
       await settle()
       const after = await pressTwice(kit, opener('light'), place, gap)
       const [open, isHeld] = [await page.$eval(inside('light'), (element) => element.open), await page.$eval(inside('light'), (element) => element.querySelector('[data-testid=light-hold]')?.getAttribute('aria-pressed'))]
-      if (after === null || !open || isHeld !== 'false') twice.push(`on ${what}, ${after} ms after: ${JSON.stringify({ open, isHeld })}`)
+      const [at, selected] = [await focus(), await page.evaluate(() => String(window.getSelection()))]
+      if (after === null || !open || isHeld !== 'false' || at !== 'its title' || selected !== '') twice.push(`on ${what}, ${after} ms after: ${JSON.stringify({ open, isHeld, at, selected })}`)
       await again()
     }
   }
@@ -233,7 +239,7 @@ export default async function dialog(kit) {
   await page.keyboard.press('Enter')
   await settle()
   const isStillOpen = await page.$eval(inside('light'), (element) => element.open)
-  check('dialog-light: the second press of a double tap on what opened it does nothing, on its close control, on a control of its own or on the dimmed page; and Enter on its close control closes it at once', twice.length === 0 && !isStillOpen, JSON.stringify({ twice, isStillOpen }))
+  check('dialog-light: the second press of a double tap on what opened it does nothing, on its close control, on a control of its own, on a word or on the dimmed page, and leaves the focus on its title and no word selected; and Enter on its close control closes it at once', twice.length === 0 && !isStillOpen, JSON.stringify({ twice, isStillOpen }))
 
   // Held, and let go.
   await again()

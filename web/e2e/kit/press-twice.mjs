@@ -7,11 +7,18 @@ const INERT = 400
 export const PAST = 500
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-// A press at a place in the window: a tap where there is touch.
-export const pressAt = ({ page, mode }, [x, y]) => (mode.viewport.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y))
+// A press at a place in the window: a tap where there is touch, and else a
+// click, the first of its kind there or the one that it is `counted`.
+export async function pressAt({ page, mode }, [x, y], counted = 1) {
+  if (mode.viewport.hasTouch) return page.touchscreen.tap(x, y)
+  await page.mouse.move(x, y)
+  await page.mouse.down({ clickCount: counted })
+  await page.mouse.up({ clickCount: counted })
+}
 
 // Presses what `opener` finds, and `gap` ms later the place `at` in the
-// window; and waits until the dialog takes a press. Tried again where the
+// window, as the second of a double click, which selects a word; and waits
+// until the dialog takes a press. Tried again where the
 // machine was late with the second, so that it fell before the dialog was
 // there or past that time. Gives how long after the first the second began,
 // or null where it never was in time.
@@ -21,7 +28,7 @@ export async function pressTwice(kit, opener, at, gap) {
     const first = await page.$eval(opener, beginHearing)
     await pressAt(kit, first)
     await sleep(gap)
-    await pressAt(kit, at)
+    await pressAt(kit, at, 2)
     await sleep(PAST)
     const after = await page.evaluate(() => {
       const [opened] = window.__presses.filter(({ type }) => type === 'click')
