@@ -1,4 +1,4 @@
-import type { Component } from 'vue'
+import type { Component, InjectionKey, Ref } from 'vue'
 import type { BadgeVariants } from '@/components/ui/badge'
 import { CheckIcon, CircleAlertIcon, ClockIcon, TriangleAlertIcon } from '@lucide/vue'
 
@@ -15,6 +15,19 @@ export { default as BlockText } from './BlockText.vue'
 // given, in words ready to be read. Every string is drawn as plain text,
 // and one that is given apart from the words round it is isolated, so that
 // a mark of direction in it turns none of them.
+
+// What a place whose edges cover some of what passes them, as an opened
+// panel's do, tells the blocks in it, by OPEN_PART: the heights in the window
+// between which it hides less than half of anything. It tells them anew each
+// time that what it holds has moved, or is other than it was, so that a block
+// that is told reads where its own words stand by then. Before it has been
+// measured it tells nothing, and a place that covers nothing never does: a
+// block there stands as if all of it were in the open.
+export interface OpenPart {
+  top: number
+  bottom: number
+}
+export const OPEN_PART: InjectionKey<Readonly<Ref<OpenPart | null>>> = Symbol('open part')
 
 export interface BlockItem {
   title: string

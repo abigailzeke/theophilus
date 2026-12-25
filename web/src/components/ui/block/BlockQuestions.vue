@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
-import type { BlockQuestion } from '.'
+import type { BlockQuestion, OpenPart } from '.'
 import { CheckIcon, ClockIcon, FileTextIcon, ReplyIcon } from '@lucide/vue'
-import { useId } from 'vue'
+import { inject, reactive, useId, watch } from 'vue'
 import { Item } from '@/components/ui/item'
 import { Picture } from '@/components/ui/picture'
-import { firstLines, UNDER } from '.'
+import { firstLines, OPEN_PART, UNDER } from '.'
 import BlockRows from './BlockRows.vue'
 
 // Questions, each a row the card's width, split by hairlines and known by
@@ -16,10 +16,15 @@ import BlockRows from './BlockRows.vue'
 // name on one line beside its picture, or a file's icon.
 //
 // - One that is given `reply`, the words it is heard by as a control, can be
-//   pressed: the question is then its row's one control, and covers the
-//   whole of it, over whatever covers the card, and a circle with a reply's
-//   arrow stands at the row's end. A press is said by `reply`, with the
-//   question's number. Without those words a question is there to be read.
+//   pressed: its row then has one control, whose box is the whole of it, over
+//   whatever covers the card, so that all of a question is pressed, ringed
+//   and brought into view as one; and a circle with a reply's arrow stands at
+//   the row's end. A press is said by `reply`, with the question's number.
+//   Without those words a question is there to be read.
+// - Where the place it stands in covers some of it, as that tells by
+//   OPEN_PART, such a question takes a press, on the whole of its row, while
+//   some of its words can be read, and none while none can: the pointer then
+//   finds nothing there to press. A key it takes wherever it stands.
 // - One that is quoted has that circle whole and ticked; and one that is
 //   answered is in grey, with no circle and no control. `stands`, the line
 //   that says so, takes the place of all that is under the question.
@@ -41,6 +46,41 @@ const emit = defineEmits<{ reply: [number: number], more: [] }>()
 const id = useId()
 const linesOf = ({ stands, suggestion, file }: BlockQuestion) => firstLines(Boolean(stands || suggestion || file))
 const canReply = ({ reply, state }: BlockQuestion) => Boolean(reply) && state !== 'answered'
+
+// The rows, and the questions of which no word can be read, by their numbers,
+// where the place they stand in tells what of it is in the open.
+const rows = new Map<number, Element>()
+const unread = reactive(new Set<number>())
+const openPart = inject(OPEN_PART, null)
+if (openPart) {
+  watch(openPart, (open) => {
+    for (const [number, row] of rows) {
+      if (!open || linesDrawn(row).some((line) => isRead(line, open))) unread.delete(number)
+      else unread.add(number)
+    }
+  }, { flush: 'post' })
+}
+
+// Each line of the words drawn in a row, by its box in the window.
+function linesDrawn(row: Element) {
+  const words = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, ({ parentElement }) => (parentElement!.closest('.sr-only') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT))
+  const range = document.createRange()
+  const lines: DOMRect[] = []
+  while (words.nextNode()) {
+    range.selectNode(words.currentNode)
+    lines.push(...range.getClientRects())
+  }
+  return lines
+}
+
+// Whether a line can be read: whether any of its letters' height is in the
+// open. They stand in a line's box from the top of its capitals to just over
+// the foot of them, in shares of its height.
+const LETTERS = [0.22, 0.76] as const
+function isRead({ top, height }: DOMRect, open: OpenPart) {
+  const [from, to] = LETTERS.map((share) => top + height * share)
+  return Math.min(to, open.bottom) > Math.max(from, open.top)
+}
 </script>
 
 <template>
@@ -57,22 +97,23 @@ const canReply = ({ reply, state }: BlockQuestion) => Boolean(reply) && state !=
     @more="emit('more')"
   >
     <Item data-slot="block-question" :data-state="item.state ?? 'asked'" class="relative py-0">
-      <div class="grid flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 self-stretch" :class="!short && 'py-3.5'">
+      <div :ref="(row) => (row ? rows.set(item.number, row as Element) : rows.delete(item.number))" class="grid flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 self-stretch" :class="!short && 'py-3.5'">
         <div class="min-w-0">
-          <!-- A question that is a control has a target's height round its
-               words, and its ::after the whole row. -->
+          <!-- A question that is a control has the whole row for its box,
+               and its ::after draws the shade and the ring. It is named by
+               the question, whose words as they are drawn are then for the
+               eye alone. -->
           <h3 class="flex text-control wrap-anywhere" :class="item.state === 'answered' ? 'font-medium text-muted-foreground' : 'font-heading font-semibold'">
             <button
               v-if="canReply(item)"
               type="button"
               :aria-label="item.reply ?? undefined"
               :aria-describedby="`${id}-${item.number}`"
-              class="-my-3 min-w-0 flex-1 py-3 text-left after:absolute after:inset-y-0.5 after:-inset-x-2.5 after:z-2 after:rounded-xl after:transition-colors hover:after:bg-accent focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-ring active:after:bg-pressed motion-reduce:after:transition-none"
+              class="absolute top-0 -left-2.5 z-2 h-full w-[calc(100%+var(--spacing)*5)] after:absolute after:inset-x-0 after:inset-y-0.5 after:rounded-xl after:transition-colors hover:after:bg-accent focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-ring active:after:bg-pressed motion-reduce:after:transition-none"
+              :class="unread.has(item.number) && 'pointer-events-none'"
               @click="emit('reply', item.number)"
-            >
-              <bdi :class="short && linesOf(item)">{{ item.question }}</bdi>
-            </button>
-            <bdi v-else :class="short && linesOf(item)">{{ item.question }}</bdi>
+            />
+            <bdi :aria-hidden="canReply(item) || undefined" :class="short && linesOf(item)">{{ item.question }}</bdi>
           </h3>
           <div :id="`${id}-${item.number}`" class="text-sm text-muted-foreground" :class="short && UNDER">
             <p v-if="item.stands" data-slot="block-stands" class="flex items-center gap-1.5" :class="[!short && 'mt-1', item.state === 'quoted' && 'font-medium text-primary-text']">

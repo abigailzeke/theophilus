@@ -91,7 +91,7 @@ describe('an answer', () => {
     })!
     const time = { date: new Date(TIME), whole: false }
     expect(shaped).toEqual({
-      id: 'all', title: 'The all', mark: 'mail', lead: 'who', size: 'wide', rows: 3, tool: 'account:claude.ai Example Mail', kind: 'account', state: 'connected', shown: true, count: 34, asOf: new Date(TIME), failure: null, reason: null,
+      id: 'all', title: 'The all', mark: 'mail', lead: 'who', awaits: 'rows', size: 'wide', rows: 3, tool: 'account:claude.ai Example Mail', kind: 'account', state: 'connected', shown: true, count: 34, asOf: new Date(TIME), failure: null, reason: null,
       blocks: [
         { kind: 'text', text: 'A line.' },
         { kind: 'list', items: [{ title: 'plan.md', note: null, detail: null, time, picture: null, tone: null }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: { date: new Date(2026, 11, 24), whole: true }, picture: null, tone: 'wrong' }] },
@@ -116,6 +116,13 @@ describe('an answer', () => {
     expect([of({}), of({ mark: null, lead: null }), of({ mark: 'weather', lead: 'detail' }), of({ mark: 'constructor', lead: 7 })]).toEqual(Array(4).fill(['tool', 'title']))
     expect(['queue', 'memory', 'usage', 'files', 'calendar', 'mail', 'tool'].map((mark) => of({ mark })[0])).toEqual(['queue', 'memory', 'usage', 'files', 'calendar', 'mail', 'tool'])
     expect(['title', 'time', 'who', 'picture'].map((lead) => of({ lead })[1])).toEqual(['title', 'time', 'who', 'picture'])
+  })
+
+  it('is to hold pictures where its lead is one, rows where it has another lead, one this App does not know too, or a number of rows, and a reading where it has neither', () => {
+    const of = (given: Record<string, unknown>) => panelsOf({ panels: [panel('one', given)] })![0].awaits
+    expect(['picture', 'title', 'time', 'who', 'detail'].map((lead) => of({ lead }))).toEqual(['pictures', 'rows', 'rows', 'rows', 'rows'])
+    expect([of({ rows: 3 }), of({ lead: null, rows: 1 }), of({ lead: 'picture', rows: 3 }), of({ lead: 'time', rows: null })]).toEqual(['rows', 'rows', 'pictures', 'rows'])
+    expect([{}, { lead: null, rows: null }, { lead: '', rows: 0 }, { lead: 7, rows: '3' }].map(of)).toEqual(Array(4).fill('reading'))
   })
 
   it('of a server that sends none of what a tile asks for, or what this App does not know, has a small tile with its lead, a tool of no kind, nothing waiting and no time of its own', () => {

@@ -163,23 +163,28 @@ export type Block =
   | { kind: 'meter'; label: string; share: number; resetsAt: Moment | null }
   | StatusBlock
 
+// What a panel is to hold, as far as is known before any of it is read: rows
+// of words, rows that each have a picture, or a reading.
+export type Awaited = 'rows' | 'pictures' | 'reading'
+
 // How large a panel's tile is.
 export const PANEL_SIZES = ['small', 'wide', 'tall'] as const
 export type PanelSize = (typeof PANEL_SIZES)[number]
 
 // A panel as the server gives one: its ID and title; its mark, and the lead
-// of its list; its tile's size, and how many rows of its first block that
-// tile shows where it is wide, or null for one that shows its lead; the ID
-// of the tool it shows, its kind and its state, or null for each; whether it
-// is shown; its blocks; how many things in it wait for the user, as its
-// source counts them, or null for none; the time that what it shows is of,
-// where that is not when it was read; and why it could not be filled, or
-// null, with the reason for that where the server gives one.
+// of its list; what it is to hold; its tile's size, and how many rows of its
+// first block that tile shows where it is wide, or null for one that shows
+// its lead; the ID of the tool it shows, its kind and its state, or null for
+// each; whether it is shown; its blocks; how many things in it wait for the
+// user, as its source counts them, or null for none; the time that what it
+// shows is of, where that is not when it was read; and why it could not be
+// filled, or null, with the reason for that where the server gives one.
 export interface Panel {
   id: string
   title: string
   mark: Mark
   lead: ListLead
+  awaits: Awaited
   size: PanelSize
   rows: number | null
   tool: string | null
@@ -279,10 +284,15 @@ const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
 
 const blockOf = (given: Shaped): Block | null => (typeof given.kind === 'string' && Object.hasOwn(BLOCKS, given.kind) ? BLOCKS[given.kind as Block['kind']](given) : null)
 
+// What a panel is to hold, by the lead and the rows as they are sent, since
+// a lead that is not sent is given one here: only a list has a lead, and only
+// a list or questions rows, so one with neither is a reading.
+const awaitedOf = (lead: unknown, rows: unknown): Awaited => (lead === 'picture' ? 'pictures' : isText(lead) || isNumber(rows) ? 'rows' : 'reading')
+
 function panelOf({ id, title, mark, lead, size, rows, tool, kind, state, shown, blocks, count, as_of: asOf, failure, reason }: Shaped): Panel | null {
   if (!isText(id) || !isText(title) || typeof shown !== 'boolean') return null
   return {
-    id, title, mark: markOf(mark), lead: LEADS.find((each) => each === lead) ?? 'title', size: PANEL_SIZES.find((each) => each === size) ?? 'small', rows: isNumber(rows) ? rows : null,
+    id, title, mark: markOf(mark), lead: LEADS.find((each) => each === lead) ?? 'title', awaits: awaitedOf(lead, rows), size: PANEL_SIZES.find((each) => each === size) ?? 'small', rows: isNumber(rows) ? rows : null,
     tool: orNull(tool), kind: kindOf(kind), state: orNull(state), shown,
     blocks: shapedOf(blocks, blockOf), count: isNumber(count) ? count : null, asOf: timeOf(orNull(asOf)), failure: orNull(failure), reason: orNull(reason),
   }

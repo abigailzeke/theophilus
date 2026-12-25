@@ -1538,6 +1538,10 @@ export const W = {
     notSaved: 'Could not save the change.',
     notSavedFor: { ...NOT_SAVED, unknown_panel: 'This panel is no longer available.' } as Record<string, string>,
     notArrangedFor: { ...NOT_SAVED, unknown_panel: 'The panels have changed. Try again.' } as Record<string, string>,
+    // What closes an opened panel; and where a panel's tool comes from, by
+    // its kind.
+    close: 'Close',
+    kindOf: { 'account': 'Account connector', 'connection': 'Connection', 'built-in': 'Built-in tool', 'own': 'Theophilus' },
     // A panel that was read and holds nothing.
     nothing: 'Nothing to show.',
     // The name of a status, and of when a meter's share starts again; and

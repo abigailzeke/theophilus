@@ -5,7 +5,7 @@
 // one says; one with no more to say than that it is there; a panel being
 // read for the first time, one that could not be read again and one that
 // could not be loaded; and that the failure's mark is on those two alone.
-// That any tool at all is drawn is held by panel-unheard.test.ts, and how a tile looks in a browser, by e2e/kit.mjs.
+// That any tool at all is drawn is held by panel-unheard.ts, and how a tile looks in a browser, by e2e/kit.mjs.
 
 import { h, nextTick, reactive, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -272,6 +272,13 @@ describe('a tile whose panel is being read', () => {
     expect((await tile({ at: null, tool: 'a', state: 'connected' })).part('tile-loading')).not.toBeNull()
     expect((await tile({ at: null, failure: 'memory_unavailable' })).lead()).toEqual(['Could not load.', 'The memory is unavailable.'])
     expect((await tile({})).part('tile-status')!.textContent).toBe('')
+  })
+
+  it('for the first time is heard to say why where that fails', async () => {
+    const { part, becomes } = await tile({ title: 'Mine', at: null })
+    expect(part('tile-status')!.textContent).toBe(`${isolated('Mine')} is loading`)
+    await becomes({ title: 'Mine', at: null, failure: 'memory_unavailable' })
+    expect(part('tile-status')!.textContent).toBe('The memory is unavailable.')
   })
 })
 

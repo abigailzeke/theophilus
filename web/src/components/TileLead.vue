@@ -50,7 +50,7 @@ import { Picture } from '@/components/ui/picture'
 import { Progress } from '@/components/ui/progress'
 import { Room } from '@/components/ui/room'
 import type { PanelSize } from '../lib/dashboard'
-import { timed, within, type Glance, type Ground, type Lead } from '../lib/glance'
+import { timed, type Glance, type Ground, type Lead } from '../lib/glance'
 import type { MomentParts } from '../lib/moments'
 import { W } from '../lib/words'
 import PanelMark from './PanelMark.vue'
@@ -79,8 +79,6 @@ const inks = computed(() => {
 const beside = ({ day, hour }: MomentParts) => (hour === null ? day : `${day} ${hour}`)
 // When someone wrote: the hour where it was today, and the day before that.
 const wrote = ({ day, hour }: MomentParts) => (day === D.today && hour !== null ? hour : day)
-// The time of a second line, after what is said of it or by itself.
-const second = (note: string | null, time: MomentParts) => (note === null ? timed(time) : within(time))
 // What stands under a title, the first kept longest: what is said of it, how
 // many more there are, and when it is.
 const facts = computed(() => (lead.value.kind === 'item' ? [lead.value.note, props.glance.more && D.spoken.more(props.glance.more), lead.value.time && beside(lead.value.time)].filter(Boolean) : []))
@@ -130,12 +128,12 @@ const isAlone = computed(() => (lead.value.kind === 'status' ? lead.value.note =
           <div :class="['font-heading text-figure font-semibold tabular-nums', inks.words]">{{ lead.says }}</div>
           <Progress :model-value="lead.filled" :label="lead.label" class="size-[min(--spacing(11),30cqw)]" />
         </div>
-        <div :class="['flex flex-wrap gap-x-1 text-xs', inks.small]"><bdi v-if="lead.note !== null || !lead.time" class="truncate">{{ lead.note ?? lead.label }}</bdi><span v-if="lead.time" class="max-w-full truncate">{{ second(lead.note, lead.time) }}</span></div>
+        <div :class="['flex flex-wrap gap-x-1 text-xs', inks.small]"><bdi v-if="lead.note !== null || !lead.time" class="truncate">{{ lead.note ?? lead.label }}</bdi><span v-if="lead.time" class="max-w-full truncate">{{ lead.time }}</span></div>
       </template>
 
       <template v-else-if="lead.kind === 'status'">
         <div :class="['font-heading font-semibold text-balance wrap-anywhere', isAlone ? 'line-clamp-room-0/3' : 'line-clamp-room-4/3', glance.old ? 'text-base' : 'text-lead', inks.words]"><bdi>{{ lead.text }}</bdi></div>
-        <div v-if="lead.note !== null || lead.time" :class="['flex flex-wrap gap-x-1 text-xs', inks.small]"><bdi v-if="lead.note !== null" :class="tall ? 'line-clamp-2 wrap-anywhere' : 'truncate'">{{ lead.note }}</bdi><span v-if="lead.time" class="max-w-full truncate">{{ second(lead.note, lead.time) }}</span></div>
+        <div v-if="lead.note !== null || lead.time" :class="['flex flex-wrap gap-x-1 text-xs', inks.small]"><bdi v-if="lead.note !== null" :class="tall ? 'line-clamp-2 wrap-anywhere' : 'truncate'">{{ lead.note }}</bdi><span v-if="lead.time" class="max-w-full truncate">{{ lead.time }}</span></div>
       </template>
 
       <template v-else-if="lead.kind === 'pair'">
