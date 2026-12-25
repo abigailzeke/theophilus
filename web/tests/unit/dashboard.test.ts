@@ -824,23 +824,114 @@ describe('a change that was not kept', () => {
     expect([waiting, gone, now(one)]).toEqual([['(two) one four three', null], ['one (two) three four', { of: 'order', id: 'four', failure: 'failed' }], '(two) one four three'])
   })
 
-  it('stays said where its panel has gone, and an order is asked for again of the panels there are', async () => {
+  // The server's word for a panel it no longer has, which is no use asking for.
+  const GONE = refused('unknown_panel', 404)
+  const goneOf = (id: string) => ({ of: 'panel', id, failure: 'unknown_panel' })
+
+  it('is, of a panel that has gone, said until that is noted, and asked for no more; the panel goes with that answer, and an order is asked for again of the panels there are', async () => {
     const one = await opened(ONE, TWO, THREE)
     void one.dashboard.arrange(['two', 'one', 'three'], 'one')
     void one.dashboard.choose('three', false)
     await settle()
-    await one.chose(refused('unknown_panel', 404))
-    await one.chose(refused('unknown_panel', 404))
+    await one.chose(GONE)
+    await one.chose(GONE)
+    const seen = [[now(one), one.state.notKept]]
     // The read that was out as the second was answered, and the one after it.
     for (let time = 0; time < 2; time += 1) await one.read(ok(ONE, TWO))
-    const said = one.state.notKept
+    seen.push([now(one), one.state.notKept])
+    // What can be asked for again is there still, however often one is noted.
+    for (let time = 0; time < 2; time += 1) one.dashboard.noted()
+    seen.push([now(one), one.state.notKept])
     void one.dashboard.again()
     await settle()
-    const told = [one.choices[0]!.id]
+    const told = one.choices.map(({ id }) => id)
     await one.chose(ok(TWO, ONE))
-    told.push(one.choices[0]!.id)
-    await one.chose(refused('unknown_panel', 404))
-    expect([said, told, now(one), one.state.notKept]).toEqual([{ of: 'panel', id: 'three', failure: 'unknown_panel' }, ['two one', 'three'], 'two one', { of: 'panel', id: 'three', failure: 'unknown_panel' }])
+    const ORDER = { of: 'order', id: 'one', failure: 'unknown_panel' }
+    expect([seen, told, one.choices.length, now(one), one.state.notKept]).toEqual([[['one two', goneOf('three')], ['one two', goneOf('three')], ['one two', ORDER]], ['two one'], 0, 'two one', null])
+  })
+
+  it.each([
+    ['a choice that was refused for it', (one: Awaited<ReturnType<typeof opened>>) => one.dashboard.choose('one', false), GONE, 'panel', 'failed'],
+    ['a choice, for another reason', (one: Awaited<ReturnType<typeof opened>>) => one.dashboard.choose('one', false), UNREACHABLE, 'panel', 'unreachable'],
+    ['an order', (one: Awaited<ReturnType<typeof opened>>) => one.dashboard.arrange(['two', 'one'], 'one'), UNREACHABLE, 'order', 'unreachable'],
+  ] as const)('says that its panel has gone for as long as the server says so, whatever was asked of it, and can be asked for again once it is back: %s', async (_what, ask, answer, of, failure) => {
+    const one = await opened(ONE, TWO)
+    void ask(one)
+    await settle()
+    await one.chose(answer)
+    const seen = []
+    for (const panels of [[TWO], [ONE, TWO]]) {
+      await one.read(ok(...panels))
+      seen.push(one.state.notKept)
+      void one.dashboard.again()
+      await settle()
+      seen.push(one.choices.length)
+      one.dashboard.refresh()
+    }
+    expect(seen).toEqual([goneOf('one'), 0, { of, id: 'one', failure }, 1])
+  })
+
+  it('is, of an order that moved several, of the last of them that is there still', async () => {
+    const one = await opened(ONE, TWO, THREE, FOUR)
+    void one.dashboard.arrange(['two', 'one', 'three', 'four'], 'one')
+    void one.dashboard.arrange(['four', 'two', 'one', 'three'], 'four')
+    await settle()
+    await one.chose(UNREACHABLE)
+    const seen = [one.state.notKept?.id]
+    for (const panels of [[ONE, TWO, THREE], [TWO, THREE]]) {
+      await one.read(ok(...panels))
+      seen.push(one.state.notKept?.id, one.state.notKept?.of)
+      one.dashboard.refresh()
+    }
+    expect(seen).toEqual(['four', 'one', 'order', 'four', 'panel'])
+  })
+
+  // Two of them, in the order they were refused while no view held the
+  // dashboard: one that can be asked for again, and one whose panel has gone.
+  const [HERE, AWAY] = [['two', false], ['three', false]] as const
+  const refusedAway = async (asks: readonly (readonly [string, boolean])[]) => {
+    const one = await opened(ONE, TWO, THREE)
+    for (const [id, shown] of asks) void one.dashboard.choose(id, shown)
+    one.close()
+    await settle()
+    for (let time = 0; time < asks.length; time += 1) await one.chose(refused('failed'))
+    const view = async () => {
+      const close = one.dashboard.open()
+      await one.read(ok(ONE, TWO))
+      return close
+    }
+    return { ...one, view }
+  }
+
+  it.each([
+    ['whose panel has gone', [HERE, AWAY], ['three', 'two', undefined]],
+    ['that can be asked for again', [AWAY, HERE], ['two', 'three', undefined]],
+    ['of two whose panels have gone', [AWAY, ['one', false]], ['one', undefined, undefined]],
+  ] as const)('is said by one view after another, each in its turn, and is let go of only with a view that has said it: the last one %s', async (_what, asks, says) => {
+    const one = await refusedAway(asks)
+    const seen = []
+    for (let time = 0; time < 3; time += 1) {
+      const close = one.dashboard.open()
+      await one.read(ok(...(asks[1][0] === 'one' ? [TWO] : [ONE, TWO])))
+      seen.push(one.state.notKept?.id)
+      close()
+      await settle()
+    }
+    expect(seen).toEqual(says)
+  })
+
+  it('is said, of a panel that has gone, once the others were asked for again, whatever is asked for then, until it is noted', async () => {
+    const one = await refusedAway([AWAY, HERE])
+    await one.view()
+    void one.dashboard.again()
+    const seen = [one.state.notKept]
+    await settle()
+    const told = one.choices.map(({ id }) => id)
+    void one.dashboard.choose('one', false)
+    seen.push(one.state.notKept)
+    one.dashboard.noted()
+    seen.push(one.state.notKept)
+    expect([told, seen]).toEqual([['two'], [goneOf('three'), goneOf('three'), null]])
   })
 
   it('while no view held the dashboard is said to the next one, whatever that asks for first, unless the server has it, and is let go of with that view', async () => {

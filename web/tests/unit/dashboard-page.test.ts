@@ -212,6 +212,21 @@ describe('the states of the page', () => {
     expect(words(it.one('dashboard-refused')!.querySelector('[role=alert]'))).toBe(says)
   })
 
+  it('says of a panel that has gone only that, with nothing to press, but to ask for all of it again where the server is not reached', async () => {
+    const panels = board('small', 'small')
+    const it = await given({ panels, arranging: true, notKept: lost(unheard(), { failure: 'unknown_panel' }) })
+    const now = () => [words(it.one('dashboard-refused')!.querySelector('[role=alert]')), it.one('dashboard-refused')!.querySelector('button') !== null]
+    const seen = [now()]
+    Object.assign(it.props, { refreshing: true, panels: panels.map((panel) => ({ ...panel, failure: 'unreachable', unanswered: true, at: EARLIER })) })
+    await nextTick()
+    seen.push(now())
+    expect(it.one('dashboard-refused')!.querySelector('[aria-disabled=true] [data-slot=spinner]')).not.toBeNull()
+    it.props.refreshing = false
+    await nextTick()
+    await it.press(it.one('dashboard-refused')!.querySelector('button')!)
+    expect([seen, it.said]).toEqual([[['This panel is no longer available.', false], ['This panel is no longer available. The server is not responding. As of today at 07:56.', true]], [['noted'], ['retry']]])
+  })
+
   it('says that nothing is shown, with Edit where arranging is offered', async () => {
     const it = await given({ panels: away([unheard()]) })
     const edit = () => it.one('dashboard-empty')!.parentElement!.querySelector('button')
@@ -300,6 +315,31 @@ describe('a tile that is lifted', () => {
       await letGo(it)
     }
     expect(seen).toEqual([false, true, false, true, false, true, false, true].map((is) => [is, is]))
+  })
+
+  it('takes with it what is said of a panel that has gone, as it is lifted, and leaves what comes of one while it is in the hand, which nobody has seen, though arranging ends', async () => {
+    const panels = board('small', 'small', 'small')
+    const notKept = lost(unheard(), { failure: 'unknown_panel' })
+    const it = await given({ panels, arranging: true, notKept })
+    vi.useFakeTimers()
+    const { id } = panels[0]!
+    const lift = () => rest(it, it.pick(id), SHORT + 10)
+    const noted = () => it.said.filter(([what]) => what === 'noted').length
+    await lift()
+    const seen = [noted()]
+    it.props.notKept = null
+    for (const ends of [() => carry(it, 20, 200), async () => void (it.props.arranging = false)]) {
+      await vi.advanceTimersByTimeAsync(20)
+      it.props.notKept = notKept
+      await vi.advanceTimersByTimeAsync(20)
+      await ends()
+      await letGo(it)
+      seen.push(noted())
+      Object.assign(it.props, { arranging: true, notKept: null })
+      await vi.advanceTimersByTimeAsync(20)
+      await lift()
+    }
+    expect([seen, it.said.some(([what]) => what === 'arrange')]).toEqual([[1, 1, 1], true])
   })
 
   it('goes home where its order is not taken, of which nothing is heard, and asks for none where it is let go at home', async () => {

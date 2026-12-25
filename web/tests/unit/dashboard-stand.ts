@@ -82,6 +82,7 @@ export async function stand(given: Partial<PageProps> & { panels: readonly HeldP
       said.push(['choose', id, shown])
       change(id, { shown })
     },
+    onNoted: () => said.push(['noted']),
     onAgain: () => {
       said.push(['again'])
       Object.assign(props, again())

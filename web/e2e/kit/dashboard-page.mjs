@@ -949,6 +949,12 @@ export default async function dashboardPage(kit) {
     if (alerts.join() !== words || isHeld !== isAsking || said !== (isAsking ? '' : 'retry') || marks !== (name === 'missed' ? 4 : name === 'unloaded' ? 2 : 0)) notices.push(`${name}: ${JSON.stringify([alerts, isHeld, said, marks])}`)
   }
   check('each notice is one alert, over tiles that keep their marks, or that leave it all to the page where the server was not reached; its Retry says so, and is held with a spinner while the dashboard is asked for again', notices.length === 0, notices.join(' | '))
+  await bring(3, { arranging: true, notKept: { of: 'panel', id: 'gone', failure: 'unknown_panel' } })
+  const gone = await page.$eval(part(3, 'dashboard-refused'), (notice) => [notice.querySelector('[role=alert]').textContent, notice.querySelectorAll('button').length])
+  await shoot(root(3), 'kit-dashboard-3-gone')
+  await tap(part(3, 'dashboard-edit'))
+  const { said: noted } = await look(3)
+  check('that a panel has gone is said with no control, since nothing of it can be asked for again, and is noted as Done is pressed', gone.join() === 'This panel is no longer available.,0' && noted.endsWith(' | done | noted'), JSON.stringify([gone, noted.slice(-60)]))
   await bring('reading')
   const shapes = await page.$eval(root('reading'), (stand) => {
     const list = stand.querySelector('[data-testid=dashboard-loading]')

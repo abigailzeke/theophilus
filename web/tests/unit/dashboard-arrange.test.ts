@@ -183,6 +183,25 @@ describe('what was not kept, asked for again', () => {
   })
 })
 
+it('is noted, that a panel has gone, as a press asks for anything else, and as arranging begins or ends, and not as a tile is only picked', async () => {
+  const [a, b, hidden] = [board('small')[0]!, unheard({ size: 'wide', rows: 3, blocks: [{ kind: 'questions', items: [{ number: 4, question: 'xq' }, { number: 9, question: 'xr' }] }] }), away(board('small'))[0]!]
+  const it = await given({ panels: [a, b, hidden], arranging: true, notKept: lost(unheard(), { failure: 'unknown_panel' }) })
+  const noted = async (act: () => unknown) => {
+    const before = it.said.length
+    await act()
+    await nextTick()
+    return it.said.slice(before).map(([what]) => what)
+  }
+  const press = (handle: string) => () => it.press(it.one(handle)!)
+  const seen = []
+  for (const act of [() => it.press(it.pick(a.id)), press('arrange-later'), press('arrange-wide'), press('arrange-hide'), () => it.press(it.one('not-shown')!.querySelector<HTMLElement>('[data-panel]')!), () => (it.props.arranging = false), () => it.press(it.tile(b.id).querySelector('button')!), () => it.press(it.tile(b.id).querySelector<HTMLElement>('[data-testid=tile-rows] button')!), () => (it.props.arranging = true)]) seen.push(await noted(act))
+  // Of one that can be asked for again, nothing but that.
+  it.props.notKept = lost(b)
+  await nextTick()
+  seen.push(await noted(() => (it.props.arranging = false)))
+  expect(seen).toEqual([[], ['noted', 'arrange'], ['noted', 'size'], ['noted', 'choose'], ['noted', 'choose'], ['noted'], ['noted', 'open'], ['noted', 'reply'], ['noted'], []])
+})
+
 describe('what is not shown', () => {
   const groups = (it: Stand) => it.all('not-shown-group').map((group) => [heard(group.querySelector('h3')), ...[...group.querySelectorAll('[data-panel]')].map((panel) => heard(panel))])
 

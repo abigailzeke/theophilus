@@ -37,7 +37,9 @@
 //   told which panel was moved to make it. The order is being saved
 //   (`savingOrder`) until the server has answered the last one asked for;
 // - again() asks once more for each change that the server did not keep, of
-//   the panels as they are given by then;
+//   the panels as they are given by then, but for one of a panel that has gone;
+// - noted() lets go of what is said of a panel that has gone, once the user has
+//   seen it;
 // - lapsed() says whether a share shown is of a window that has started
 //   again since it was read, which no notice tells.
 //
@@ -62,6 +64,12 @@
 // that says how it ended, as it was made of it. Only a view that has the
 // dashboard to show can say what was not kept, and only what one has said is let
 // go of as the last of them closes. Any other is said to the next.
+//
+// Of a panel that has gone nothing can be kept. That it has gone is then all
+// that is said, whatever was asked of it, until that is noted, or the server has
+// the panel again. A choice that is refused for it takes the panel away at once,
+// as an answer without it does. What else was not kept is said before or after,
+// and is not let go of with it.
 //
 // A panel that is shown holds nothing before the server has answered, and is
 // as one that is read for the first time.
@@ -200,7 +208,8 @@ export interface HeldPanel extends ReadPanel {
 
 // A change that the server did not keep: whether it was of one panel, which was
 // to be shown or hidden, or of the order of them all; that panel, or the one
-// that was moved, by its ID; and the kind of the failure.
+// that was moved, by its ID; and the kind of the failure. Where that panel has
+// gone it is of the panel, which is unknown to the server.
 export interface NotKept {
   of: 'panel' | 'order'
   id: string
@@ -350,6 +359,8 @@ export function drawnBlocks(panel: Panel): Block[] {
 // that is no dashboard. Every other is the server's word.
 const UNREACHABLE = 'unreachable'
 const FAILED = 'failed'
+// The server's word for a panel that it does not have.
+const UNKNOWN = 'unknown_panel'
 
 // The answer of each route: its panels, or the kind of its failure.
 function answerOf(result: Result<unknown>): { panels: Panel[] } | { kind: string } {
@@ -381,6 +392,9 @@ const isOrder = (change: Change): change is Asked => 'ids' in change
 // Whether the later of two changes says how the other ended: both are orders, or
 // both are of whether one panel is shown.
 const isOfSame = (one: Change, other: Change): boolean => isOrder(one) === isOrder(other) && (isOrder(one) || one.id === other.id)
+// The panels that a change is of: the one shown or hidden, or each that was
+// moved, the last of them last.
+const idsIn = (change: Change): string[] => [...(isOrder(change) ? change.past.map(({ id }) => id) : []), change.id]
 
 // The panels with one of them shown or hidden, which is being saved.
 const chosen = (panels: HeldPanel[], { id, shown }: Choice): HeldPanel[] =>
@@ -404,6 +418,12 @@ const made = (panels: HeldPanel[], change: Change): HeldPanel[] => (isOrder(chan
 const isIn = (panels: readonly Panel[], change: Change): boolean => (isOrder(change) ? isArranged(idsOf(panels), change) : panels.some(({ id, shown }) => id === change.id && shown === change.shown))
 const leftBy = (change: Change, anew: Change): Change | null => (isOrder(change) && isOrder(anew) ? leftOf(change, anew) : isOfSame(change, anew) ? null : change)
 
+// A change that was not kept, and the kind of the failure.
+interface Refused {
+  change: Change
+  failure: string
+}
+
 const nothingRead = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null })
 
 export function createDashboard(read: ReadDashboard, show: ShowPanel, order: ArrangePanels, now: () => Date = () => new Date()) {
@@ -412,17 +432,28 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
   // each with why.
   const confirmed = shallowRef<Omit<HeldPanel, 'saving'>[]>([])
   const changes = shallowRef<Change[]>([])
-  const refused = shallowRef<{ change: Change; failure: string }[]>([])
+  const refused = shallowRef<Refused[]>([])
   const settled = computed(() => confirmed.value.map((panel): HeldPanel => ({ ...panel, saving: false })))
+  // The panel that a change was of, the last of several that is there; or none,
+  // where it has gone.
+  const idOf = (change: Change): string | undefined => idsIn(change).findLast((id) => confirmed.value.some((panel) => panel.id === id))
+  const isGone = ({ change }: Refused): boolean => idOf(change) === undefined
   const held = reactive({
     ...nothingRead(),
     panels: computed(() => changes.value.reduce(made, settled.value)),
     savingOrder: computed(() => changes.value.some(isOrder)),
     notKept: computed((): NotKept | null => {
       const last = refused.value.at(-1)
-      return last ? { of: isOrder(last.change) ? 'order' : 'panel', id: last.change.id, failure: last.failure } : null
+      if (!last || held.phase !== 'shown') return null
+      const { change, failure } = last
+      const id = idOf(change)
+      return id === undefined ? { of: 'panel', id: change.id, failure: UNKNOWN } : { of: isOrder(change) ? 'order' : 'panel', id, failure }
     }),
   })
+  // Those that are said now, by the last of them: that they were not kept, for
+  // which one Retry asks again, or that their panels have gone.
+  const saidNow = () => refused.value.filter((each) => held.notKept !== null && isGone(each) === isGone(refused.value.at(-1)!))
+  const letGoOf = (those: readonly Refused[]) => void (refused.value = refused.value.filter((each) => !those.includes(each)))
   // How many views hold the dashboard, and whether it is held, which it is
   // still for a tick after the last of them has closed; the number of the
   // one held, which begins again as it is first opened and as it is let go
@@ -500,11 +531,14 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     sent = null
     answered += 1
     changes.value = changes.value.slice(1)
-    if ('kind' in answer) refuse(change, answer.kind)
+    // A panel that the server does not have goes with its answer, and by that
+    // alone is said to have gone.
+    const gone = 'kind' in answer && answer.kind === UNKNOWN && !isOrder(change) ? change.id : null
+    if ('kind' in answer) refuse(change, gone === null ? answer.kind : FAILED)
     if (!isHeld) return
     if ('panels' in answer) return take(answer.panels)
     const isLost = answer.kind === UNREACHABLE
-    confirmed.value = confirmed.value.map((panel) => (isLost ? { ...panel, ...missedBy(UNREACHABLE) } : panel.unanswered && panel.failure === UNREACHABLE ? { ...panel, failure: null, unanswered: false } : panel))
+    confirmed.value = confirmed.value.filter(({ id }) => id !== gone).map((panel) => (isLost ? { ...panel, ...missedBy(UNREACHABLE) } : panel.unanswered && panel.failure === UNREACHABLE ? { ...panel, failure: null, unanswered: false } : panel))
     // What the server holds after one it did not say it kept.
     refresh()
   }
@@ -544,12 +578,12 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
         if (!holds) return
         holds = false
         views -= 1
-        const said = held.phase === 'shown' ? refused.value : []
+        const said = saidNow()
         // A task later, past whatever this one still has to open.
         setTimeout(() => {
           if (views || !isHeld) return
           begin(false)
-          refused.value = refused.value.filter((each) => !said.includes(each))
+          letGoOf(said)
         })
       }
     },
@@ -564,9 +598,10 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     },
     again(): Promise<void> {
       if (held.phase !== 'shown') return sending
-      for (const { change } of refused.value) void ask(isOrder(change) ? askedAgain(idsOf(held.panels), change) : change)
+      for (const { change } of refused.value.filter((each) => !isGone(each))) void ask(isOrder(change) ? askedAgain(idsOf(held.panels), change) : change)
       return sending
     },
+    noted: () => letGoOf(saidNow().filter(isGone)),
     lapsed: (at: Date): boolean =>
       held.panels.some((panel) => panel.at !== null && panel.blocks.some((block) => block.kind === 'meter' && block.resetsAt !== null && block.resetsAt.date > panel.at! && block.resetsAt.date <= at)),
   }

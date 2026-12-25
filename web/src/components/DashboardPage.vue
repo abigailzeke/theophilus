@@ -28,6 +28,8 @@
 // kept is said in place of how many tiles could not be read, each of which has
 // its own mark, and together with a server that was not reached: what asks for
 // the change again asks for all of it, since the whole dashboard is its answer.
+// Of a panel that has gone nothing is asked for again, so that what is said of
+// it has no control, and goes as the user goes on (`noted`).
 // As the page is read the notice stands over the tiles, and while it is arranged
 // at the page's foot, so that nothing that comes or goes there moves a tile. One
 // that came there stays there until it goes, after Done too, and so does one
@@ -106,6 +108,7 @@ const emit = defineEmits<{
   size: [id: string, size: PanelSize]
   choose: [id: string, shown: boolean]
   again: []
+  noted: []
 }>()
 
 const D = W.dashboard
@@ -161,16 +164,23 @@ const missed = computed(() => [...tiles.value.keys()].map((id) => glances.value.
 // reached for any panel; tiles that could not be read; or nothing.
 const about = computed(() => (props.notKept !== null ? 'change' : isSilent.value ? 'server' : missed.value.length >= TOLD_ONCE ? 'tiles' : null))
 const isOfChange = computed(() => about.value === 'change')
+// Why the change was not kept; and whether the panel that it was of has gone.
+const refusal = computed(() => props.notKept && sentenceFor(props.notKept.failure, NOT_KEPT[props.notKept.of], D.notSaved))
+const isOfGone = computed(() => props.notKept !== null && !props.panels.some(({ id }) => id === props.notKept!.id))
+// What its control asks for: the change again, or all of the dashboard; or
+// nothing, of a panel that has gone, but for a server that was not reached.
+const asks = computed(() => (isOfChange.value && !isOfGone.value ? 'again' : isOfChange.value && !isSilent.value ? null : 'retry'))
 // What it says: of the server why that was not reached and when the last of the
-// panels was read, after that a change was not kept where one was not.
+// panels was read, after that a change was not kept where one was not, or that
+// its panel has gone.
 const notice = computed(() => {
   if (about.value === null) return null
   if (isSilent.value) {
     const last = props.panels.filter(({ unanswered }) => unanswered).reduce((one, other) => (Number(other.at) > Number(one.at) ? other : one))
     const why = glances.value.get(last.id)!.failure!
-    return [isOfChange.value && D.notSaved, why, last.at && `${asOfWords(last.at, props.now)}.`].filter(Boolean).join(' ')
+    return [isOfGone.value ? refusal.value : isOfChange.value && D.notSaved, why, last.at && `${asOfWords(last.at, props.now)}.`].filter(Boolean).join(' ')
   }
-  if (props.notKept) return sentenceFor(props.notKept.failure, NOT_KEPT[props.notKept.of], D.notSaved)
+  if (isOfChange.value) return refusal.value
   return missed.value.every(({ wasRead }) => wasRead) ? D.notRefreshedCount(missed.value.length) : D.notLoadedCount(missed.value.length)
 })
 
@@ -199,6 +209,21 @@ const orders = computed<Record<Move, string[] | null>>(() => {
   return { first: of(first(id)), earlier: of(stepped(id, -1)), later: of(stepped(id, 1)) }
 })
 
+// What is said of a panel that has gone was seen, and goes, as the user goes on:
+// as a press asks for anything else, a tile is lifted, or arranging begins or
+// ends; but not what came while a tile was in the hand, before that is let go.
+function goOn(isSeen = held.value === null) {
+  if (isOfGone.value && isSeen) emit('noted')
+}
+function open(id: string) {
+  goOn()
+  emit('open', id)
+}
+function reply(question: PanelQuestion) {
+  goOn()
+  emit('reply', question)
+}
+
 // What is asked for is followed only as it is given back, which is at once: a
 // tile that a press moves, sizes or shows is brought clear, and one that was
 // moved is heard, where it now stands. So is one of a change that is asked for
@@ -211,6 +236,7 @@ async function follow(isGiven: () => boolean, then: () => void) {
 }
 const sayPlace = (id: string) => (said.value = D.spoken.of(isolated(tiles.value.get(id)!.title), D.place(wall.value!.drawn.indexOf(id) + 1, tiles.value.size)))
 function arrange(id: string, order: readonly string[], byPress: boolean) {
+  if (byPress) goOn()
   emit('arrange', order, id)
   void follow(() => isSame(idsOf(props.panels), order), () => {
     if (byPress) bringClear(id)
@@ -218,10 +244,16 @@ function arrange(id: string, order: readonly string[], byPress: boolean) {
   })
 }
 function resize(id: string, size: PanelSize) {
+  goOn()
   emit('size', id, size)
   void follow(() => tiles.value.get(id)?.size === size, () => bringClear(id))
 }
+function hide(id: string) {
+  goOn()
+  emit('choose', id, false)
+}
 function show(id: string) {
+  goOn()
   picked.value = id
   emit('choose', id, true)
   void follow(() => tiles.value.has(id), () => bringClear(id))
@@ -239,9 +271,16 @@ function again(asked: NotKept) {
     if (of === 'order') sayPlace(id)
   })
 }
+// The notice's one control.
+function retry() {
+  if (asks.value === 'again') return again(props.notKept!)
+  goOn()
+  emit('retry')
+}
 // A tile that is still in the hand as arranging ends is put down first, so that
 // no order is asked for after.
 watch(isArranging, (now) => {
+  goOn()
   if (now) return
   wall.value?.putBack()
   picked.value = null
@@ -252,6 +291,7 @@ watch(isArranging, (now) => {
 // meanwhile.
 let inHand = ''
 function lifted(id: string) {
+  goOn(true)
   picked.value = inHand = id
   if (!isArranging.value) emit('edit')
 }
@@ -341,7 +381,7 @@ useKeptFocus(page, (had): Heir => {
 
     <template v-else>
       <div ref="above" class="flow-root" :style="{ minHeight: `${roomAbove}px` }">
-        <PageNotice v-if="notice !== null && isNoticeAbove" data-testid="dashboard-notice" :says="notice" :busy="refreshing" class="mb-[var(--gap-panel)]" @retry="emit('retry')" />
+        <PageNotice v-if="notice !== null && isNoticeAbove" data-testid="dashboard-notice" :says="notice" :busy="refreshing" class="mb-[var(--gap-panel)]" @retry="retry" />
       </div>
       <Wall
         v-if="things.length"
@@ -366,8 +406,8 @@ useKeptFocus(page, (had): Heir => {
           :held="isHeld"
           :arranging="isArranging"
           :picked="id === picked"
-          @open="(panel) => emit('open', panel)"
-          @reply="(question) => emit('reply', question)"
+          @open="open"
+          @reply="reply"
           @pick="pick"
         />
       </Wall>
@@ -391,7 +431,7 @@ useKeptFocus(page, (had): Heir => {
            over to every look it is given. -->
       <div v-if="hasFoot" ref="foot" data-testid="dashboard-foot" class="pointer-events-none sticky bottom-0 z-5 mx-auto w-full max-w-96 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))]" :style="{ minHeight: held === null ? undefined : 'var(--foot-height)' }">
         <div v-show="held === null" class="flex flex-col gap-2 *:pointer-events-auto">
-          <PageNotice v-if="notice !== null && isNoticeAtFoot" :data-testid="isOfChange ? 'dashboard-refused' : 'dashboard-notice'" :says="notice" :busy="refreshing && !isOfChange" class="shadow-lg" @retry="notKept ? again(notKept) : emit('retry')" />
+          <PageNotice v-if="notice !== null && isNoticeAtFoot" :data-testid="isOfChange ? 'dashboard-refused' : 'dashboard-notice'" :says="notice" :retries="asks !== null" :busy="refreshing && asks === 'retry'" class="shadow-lg" @retry="retry" />
           <DashboardArrange
             v-if="hasBar"
             ref="bar"
@@ -400,7 +440,7 @@ useKeptFocus(page, (had): Heir => {
             :orders="orders"
             @arrange="(order) => arrange(panel!.id, order, true)"
             @size="(size) => resize(panel!.id, size)"
-            @hide="emit('choose', panel!.id, false)"
+            @hide="hide(panel!.id)"
             @leave="controlOf(panel!.id)?.focus({ preventScroll: true })"
           />
         </div>

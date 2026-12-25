@@ -91,6 +91,7 @@ const isPassing = ref(false)
         @size="(id, size) => (say('size', id, size), change(id, { size }))"
         @choose="choose"
         @again="(say('again'), server?.dashboard.again())"
+        @noted="(say('noted'), server?.dashboard.noted())"
       />
     </main>
   </section>
