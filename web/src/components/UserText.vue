@@ -8,8 +8,9 @@
 // the room between what stands on either side of them, and two paragraphs
 // with none between them have no room at all.
 //
-// On her green tile her marks take the tile's own colour, since A's greys
-// and its sunken fill do not read there (the theme's prose-user-tile).
+// On her green tile her marks take the tile's own colour, and code a bed of
+// that green sunken, since A's greys and its sunken fill do not read there
+// (the theme's prose-user-tile).
 // Quiet, an earlier session's message, they are a reply's, on the pale one.
 import { computed } from 'vue'
 import { messageHtml } from '../lib/markdown'

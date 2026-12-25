@@ -152,6 +152,8 @@
   --color-primary-text: var(--bottle-700);
   --color-user-tile: var(--bottle-700);
   --color-user-tile-foreground: #f2f7f4;
+  /* The bed of code on her green, as sunken is on his tile. */
+  --color-user-tile-sunken: var(--bottle-800);
   --color-agent-tile: var(--stone-0);
   --color-agent-tile-edge: var(--stone-150);
   --color-agent-tile-foreground: var(--stone-ink);
@@ -478,13 +480,13 @@
 
 /* The same on the user's green tile, where A's greys, its edges and the
    focus ring's blue do not read: whatever a mark, or a link that has the
-   focus, takes of them is the tile's own colour there. Its code has no
-   fill, since A has no sunken green. */
+   focus, takes of them is the tile's own colour there, and code's bed the
+   green sunken. */
 @utility prose-user-tile {
   --color-muted-foreground: currentcolor;
   --color-border: currentcolor;
   --color-ring: currentcolor;
-  --color-sunken: transparent;
+  --color-sunken: var(--color-user-tile-sunken);
 }
 
 /* An item of a numbered list whose number the browser would draw otherwise
