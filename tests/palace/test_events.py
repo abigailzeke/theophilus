@@ -7,6 +7,7 @@ from datetime import date
 
 import pytest
 
+from palace.core import limits
 from palace.outbound.sqlite import driver
 from palace.ports.db import DayStart, Event
 from support import (
@@ -23,6 +24,10 @@ from test_episodes import AT, _count, _row, _set
 EVENT = {"event": 1, "version": 1, "made_at": AT, "made_offset": 480,
          "made_by": "'decide_event'", "made_from": "NULL",
          "text": "'The boat cost 850 pounds.'"}
+
+# A text as long as the core lets one be, by which it refuses a longer one of
+# a model's: the schema takes no other for the longest.
+LONGEST = f"printf('%.*c', {limits.EVENT}, 'a')"
 
 
 @pytest.fixture
@@ -62,7 +67,7 @@ def test_an_event_that_keeps_every_rule_is_taken(connection):
     _event(connection, 1, 2)
     _event(connection, 1, 2, 5, version=2, told_from="'2026'",
            told_to="'2026-12-07T10:15'", told_first_day="'2026-01-01'",
-           told_last_day="'2026-12-07'", text="printf('%.*c', 1000, 'a')")
+           told_last_day="'2026-12-07'", text=LONGEST)
     _event(connection, 6, 4, event=2)
     assert _joined(connection) == {1: 1, 2: 1, 5: 1, 4: 2, 6: 2}
     assert connection.execute("SELECT id, version FROM events ORDER BY id"
@@ -90,7 +95,7 @@ def test_nor_may_a_later_version_join_fewer(connection, version):
 
 
 @pytest.mark.parametrize("column, value", [
-    ("text", "''"), ("text", "NULL"), ("text", "printf('%.*c', 1001, 'a')"),
+    ("text", "''"), ("text", "NULL"), ("text", f"{LONGEST} || 'a'"),
     ("text", "'One' || char(10) || 'line'"), ("text", "'a' || char(13)"),
     ("text", "'a' || char(8233)"), ("text", "'a' || char(133)"),
     ("text", "'a' || char(9)"), ("text", "'a' || char(127)"),
