@@ -1,5 +1,6 @@
 """What Hudson's tests share: the service as a process, the SDK's client, a
-request as it goes over the wire, and pages drawn at random."""
+request as it goes over the wire, and pages and collections drawn at
+random."""
 
 import asyncio
 import http.client
@@ -14,6 +15,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from typing import NamedTuple
 
 import httpx2
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -296,3 +298,53 @@ def drawn(seed, length):
 def seeds(count):
     """Seeds that no run has twice, each named by the test it fails."""
     return [int.from_bytes(os.urandom(4)) for _ in range(count)]
+
+
+def a_word(*others):
+    """An ID that no code has, and none of the others."""
+    while (word := f"w{os.urandom(5).hex()}") in others:
+        pass
+    return word
+
+
+def made_up(chance=random, day=True):
+    """A definition whose every word is drawn at random: a name, a second
+    line, prose twice, and three times, two of them its day's, in an order of
+    their own, and up to six statuses, one or more of them open. The parts of
+    it by what they are for are beside it."""
+    name, line, prose, more, start, end, time = words = [
+        a_word() for _ in range(7)]
+    fields = {name: {"type": "line", "needed": True}, line: {"type": "line"},
+              prose: {"type": "prose"}, more: {"type": "prose"},
+              start: {"type": "time"}, end: {"type": "time"},
+              time: {"type": "time"}}
+    chance.shuffle(words)
+    statuses = [a_word() for _ in range(chance.randint(2, 6))]
+    opened = chance.sample(statuses, chance.randint(1, len(statuses) - 1))
+    kept = {"holds": f"What {a_word()} holds.", "name": name,
+            "fields": {word: fields[word] for word in words},
+            "statuses": [{"id": each, "title": a_word()}
+                         for each in statuses]}
+    if day:
+        kept["day"] = {"from": start, "to": end, "open": opened}
+    return MadeUpCollection(
+        {"id": a_word(), "title": a_word(), "one": a_word(), "kept": kept},
+        name, line, prose, more, start, end, time, tuple(statuses),
+        tuple(opened))
+
+
+class MadeUpCollection(NamedTuple):
+    data: dict
+    name: str
+    line: str
+    prose: str
+    more: str
+    start: str
+    end: str
+    time: str
+    statuses: tuple
+    open: tuple
+
+    @property
+    def id(self):
+        return self.data["id"]

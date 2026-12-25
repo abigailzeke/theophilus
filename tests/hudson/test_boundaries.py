@@ -235,6 +235,7 @@ OF_THE_CORE = {
     "hudson.core.text": set(),
     "hudson.core.passages": set(),
     "hudson.core.fields": {"hudson.core.text"},
+    "hudson.core.definitions": {"hudson.core.fields"},
     "hudson.core.scratch_pad": {"hudson.core.once", "hudson.core.passages",
                                 "hudson.core.text", "hudson.ports.store"},
 }
