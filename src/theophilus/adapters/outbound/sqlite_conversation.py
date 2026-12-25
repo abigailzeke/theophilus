@@ -36,8 +36,11 @@ next number up, whatever it comes with. Every table is strict and every
 reference a foreign key. The schema refuses to change a message but for its
 delivery, to delete one, to change or delete an attachment a message carries,
 and to change or delete an ending, or to replace any of these. An ending's
-cause is held to be a word and no more, so that one more needs no other
-table.
+cause is held to be a word and no more, and each call that was cut is an
+object, so that one more cause, or one more thing of a call, needs no other
+table; and what an ending holds that this version does not know is passed
+over as it is read (_calls), so that a user who goes back from a later one is
+still answered.
 The schema is made by STEPS, each of which takes a file from one version to
 the next, so that a later one adds to what is there. They are taken in a
 copy, which is given the file's name once it is whole. Each write is one
@@ -339,9 +342,7 @@ class SqliteConversation:
                 f"SELECT coalesce((SELECT number FROM messages WHERE "
                 f"{_IS_REPLY} ORDER BY number DESC LIMIT 1), 0)").fetchone()
             endings = tuple(
-                Ending(cause, missing, tuple(
-                    CutCall(*call) for call in json.loads(cut)),
-                    bool(started))
+                Ending(cause, missing, _calls(cut), bool(started))
                 for cause, missing, cut, started in db.execute(
                     "SELECT cause, missing, cut, started FROM endings "
                     "JOIN messages ON id = coalesce(reply, message) "
@@ -865,7 +866,8 @@ def _add_ending(db: Any, ended: RecordedEnding) -> None:
         "INSERT INTO endings (message, reply, cause, missing, cut, started) "
         "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
         (ended.message, ended.reply, ending.cause, ending.missing,
-         json.dumps([(call.tool, call.what) for call in ending.cut]),
+         json.dumps([{"tool": call.tool, "what": call.what}
+                     for call in ending.cut]),
          ending.started))
 
 
@@ -891,6 +893,19 @@ def _save_update(db: Any, session: str, update: SessionUpdate | None) -> None:
         "requested_by = excluded.requested_by",
         (session, state, *((None, None) if begun is None else _kept(begun)),
          by))
+
+
+def _calls(cut: str) -> tuple[CutCall, ...]:
+    """Return the calls that were cut, as an ending keeps them: a list of
+    objects, each read by the names of what is known of a call here. Whatever
+    else is there, as a later version may have put it, is passed over, since
+    an ending that could not be read would leave every message refused."""
+    calls = json.loads(cut)
+    return tuple(
+        CutCall(call["tool"],
+                call["what"] if isinstance(call.get("what"), str) else None)
+        for call in (calls if isinstance(calls, list) else ())
+        if isinstance(call, dict) and isinstance(call.get("tool"), str))
 
 
 def _attachment(row: Any) -> Attachment:

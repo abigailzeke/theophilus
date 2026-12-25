@@ -772,6 +772,22 @@ def test_a_cause_of_a_later_version_shuts_nothing(world):
     assert told == f"{ADDED}Your last reply was ended before it was finished."
 
 
+def test_a_call_of_a_later_version_shuts_nothing(world):
+    """It holds more of a call than this version knows, which tells the rest
+    of it."""
+    world.answered("m-1", failing())
+    with world.record().inner._writing() as db:
+        db.execute(
+            "INSERT INTO endings (message, cause, missing, cut, started) "
+            "VALUES ('m-1', 'stopped', '', ?, 1)", (json.dumps(
+                [{"tool": "Bash", "what": "sh -c 'sleep 244; echo over'",
+                  "by": "subagent-1"}]),))
+    world.restart()
+    last, told = world.answered("m-2", whole())
+    assert last[1]["ended"] is None
+    assert told == f"{BY_THE_USER}\n{CUT_244}"
+
+
 def test_half_of_a_character_in_what_was_cut_shuts_nothing(world, folder):
     """Claude Code can write one, in the words of a reply and in a call, and
     nothing can be told it: a message that held one would reach the agent

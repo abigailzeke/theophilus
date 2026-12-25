@@ -5,6 +5,7 @@ of its own."""
 
 import contextlib
 import errno
+import json
 import os
 import random
 import resource
@@ -99,6 +100,39 @@ def test_an_ending_is_there_once_the_record_is_opened_again(kept):
     assert again.record.unreplied() == Unreplied((ended,))
     assert again.record.read_messages(1)[0].ended == USER_STOPPED
     again.close()
+
+
+def test_a_call_that_was_cut_is_kept_by_the_names_of_its_parts(kept):
+    kept.record.add_messages((), (RecordedEnding("s-open-219", Ending(
+        USER_STOPPED, "", (CutCall("Bash", "make"), CutCall("WebSearch")))),))
+    [[cut]] = raw(kept).execute("SELECT cut FROM endings").fetchall()
+    assert json.loads(cut) == [{"tool": "Bash", "what": "make"},
+                               {"tool": "WebSearch", "what": None}]
+
+
+@pytest.mark.parametrize("cut, read", [
+    ([{"tool": "Bash", "what": "make", "by": "subagent-1"}],
+     (CutCall("Bash", "make"),)),
+    ([{"tool": "Bash"}, {"tool": "Bash", "what": ["make"]}],
+     (CutCall("Bash"),) * 2),
+    ([{"count": 2}, {"tool": 7, "what": "make"}, ["Bash", "make"], "Bash",
+      None, {"tool": "Read", "what": "/w/a.md"}],
+     (CutCall("Read", "/w/a.md"),)),
+    ({"calls": [{"tool": "Bash", "what": "make"}]}, ()), (None, ())],
+    ids=["a member more", "a member less, and one of another kind",
+         "what is no call", "no list", "nothing"])
+def test_what_an_ending_holds_that_nobody_here_knows_is_passed_over(
+        kept, cut, read):
+    """As a later version may have recorded it, before its user went back:
+    the ending is read all the same, by what of it is known."""
+    kept.record.add_messages((recorded("s-open", 900, "And then?",
+                                       id="m-900"),))
+    raw(kept).execute(
+        "INSERT INTO endings (message, cause, missing, cut, started) "
+        "VALUES ('m-900', 'call_failed', 'On the way', ?, 1)",
+        (json.dumps(cut),))
+    assert kept.record.unreplied() == Unreplied((
+        Ending("call_failed", "On the way", read),))
 
 
 @pytest.mark.parametrize("statement", [
