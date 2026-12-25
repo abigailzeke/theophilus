@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "id": "hudson",
+      "title": "Hudson",
+      "address": "http://hudson:8644/mcp",
+      "clients": "/var/lib/hudson/clients"
+    }
+  ]
+}

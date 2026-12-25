@@ -9,6 +9,7 @@ import json
 import os
 import plistlib
 import pwd
+import re
 import shlex
 import socket
 import subprocess
@@ -27,9 +28,12 @@ from mac_support import (
     Recorder,
     copy_repository,
     install,
+    locked,
     needs_wheelhouse,
     put_data,
+    running,
     snapshot,
+    versions_for,
 )
 from deployment import AWAKE_LABEL, CONSENTS_LABEL, LABEL, Paths
 
@@ -37,20 +41,26 @@ FIRST_INSTALL = [
     "launchctl print local.theophilus",
     "launchctl print local.theophilus.awake",
     "launchctl print local.theophilus.consents",
+    "launchctl print local.theophilus.hudson",
     "login shell",
     "locale -a",
     "claude auth login",
     "claude auth status",
+    "plutil local.theophilus.hudson.plist",
     "plutil local.theophilus.plist",
     "plutil local.theophilus.awake.plist",
     "venv",
+    "pip install to build",
     "pip wheel",
     "pip install",
+    "pip install",
+    "launchctl bootstrap local.theophilus.hudson.plist",
     "launchctl bootstrap local.theophilus.plist",
     "launchctl bootstrap local.theophilus.awake.plist",
     "plutil local.theophilus.consents.plist",
     "launchctl bootstrap local.theophilus.consents.plist",
     "launchctl bootout local.theophilus.consents",
+    "hudson check",
 ]
 
 
@@ -61,13 +71,6 @@ def load(path: Path) -> dict:
 
 def mode(path: Path) -> int:
     return path.stat().st_mode & 0o777
-
-
-def running(home: Path) -> dict:
-    """launchd's loaded agents once an install has started them."""
-    paths = Paths(home)
-    return {LABEL: str(paths.plist(LABEL)),
-            AWAKE_LABEL: str(paths.plist(AWAKE_LABEL))}
 
 
 # A first install.
@@ -93,7 +96,8 @@ def test_a_first_install_makes_its_folders_each_readable_by_the_user_alone(
         assert mode(folder) == 0o700, folder
     assert mode(paths.agents) == 0o755
     assert sorted(os.listdir(paths.agents)) == [
-        "local.theophilus.awake.plist", "local.theophilus.plist"]
+        "local.theophilus.awake.plist", "local.theophilus.hudson.plist",
+        "local.theophilus.plist"]
     assert paths.python.is_symlink()
     assert not os.path.lexists(paths.previous)
     # Theophilus's first start makes the keys; the install makes none.
@@ -154,6 +158,7 @@ def test_the_launch_agent_is_written_with_every_path_absolute(
         "DISABLE_UPDATES": "1",
         "THEOPHILUS_OFFER_SERVERS_FROM": str(home / ".claude.json"),
         "THEOPHILUS_RUN_DIR": str(paths.support / "Runs"),
+        "THEOPHILUS_MODULES": str(paths.support / "modules.json"),
         "PATH": f"{home / LAUNCHER.parent}:/usr/bin:/bin:/usr/sbin:/sbin",
         "LANG": "en_GB.UTF-8",
         "THEOPHILUS_INSTALLED_BY": "deploy/mac/install.py",
@@ -197,17 +202,17 @@ def test_the_awake_launch_agent_is_caffeinate_alone_while_it_is_loaded(
             'the background.') in rec.said
 
 
-def test_both_launch_agents_pass_plutil(home, repo, recorder):
+def test_every_launch_agent_passes_plutil(home, repo, recorder):
     rec = recorder()
     assert install(rec, repo) == 0
-    for label in (LABEL, AWAKE_LABEL):
+    for label in running(home):
         done = subprocess.run(["/usr/bin/plutil", "-lint",
                                str(Paths(home).plist(label))],
                               capture_output=True, text=True)
         assert done.returncode == 0, done.stdout
     linted = [command for command in rec.commands
               if command.kind.startswith("plutil")]
-    assert len(linted) == 3
+    assert len(linted) == 4
 
 
 def test_the_staging_folder_is_removed_once_the_install_ends(
@@ -263,8 +268,9 @@ def test_an_update_stops_theophilus_replaces_the_program_and_starts_it(
         kinds.index("venv")
     assert kinds.index("launchctl bootout local.theophilus.awake") < \
         kinds.index("venv")
-    assert kinds[-2:] == ["launchctl bootstrap local.theophilus.plist",
-                          "launchctl bootstrap local.theophilus.awake.plist"]
+    assert kinds[-3:] == ["launchctl bootstrap local.theophilus.plist",
+                          "launchctl bootstrap local.theophilus.awake.plist",
+                          "hudson check"]
     assert not (paths.program / "the old program").exists()
     assert not os.path.lexists(paths.previous)
     assert rec.loaded == running(home)
@@ -298,14 +304,18 @@ def test_an_update_that_turns_awake_off_stops_and_removes_its_agent(
     assert "launchctl bootstrap local.theophilus.awake.plist" not in \
         rec.kinds()
     assert not os.path.lexists(Paths(home).plist(AWAKE_LABEL))
-    assert rec.loaded == {LABEL: str(Paths(home).plist(LABEL))}
+    assert rec.loaded == {label: plist for label, plist in
+                          running(home).items() if label != AWAKE_LABEL}
 
 
 # An install that fails.
 
 
 @pytest.mark.parametrize("step, says", [
-    ("venv", "Creating Theophilus's program with Python 3.14.0 failed"),
+    ("venv", "Creating Theophilus's program with Python 3.14.0 failed (see "
+     "the output above). Run this again, or use another Python from 3.11 to "
+     "3.15. "),
+    ("pip install to build", "Building Theophilus failed"),
     ("pip wheel", "Building Theophilus failed"),
     ("pip install", "Installing Theophilus's program failed"),
 ])
@@ -329,6 +339,28 @@ def test_a_failed_update_puts_back_the_program_and_starts_it_again(
         "launchctl bootstrap local.theophilus.awake.plist"]
     assert rec.loaded == running(home)
     assert "Starting Theophilus again." in rec.said
+
+
+@needs_wheelhouse
+def test_a_package_with_no_wheel_for_this_mac_is_told_and_the_program_put_back(
+        home, repo, recorder):
+    assert install(recorder(), repo) == 0
+    paths = Paths(home)
+    (paths.program / "the old program").write_text("old")
+    before = snapshot(paths.program, paths.agents)
+    with open(repo / "deploy" / "requirements.txt", "a") as listed:
+        listed.write(f"zstd-for-another==1.0 \\\n    --hash=sha256:{'0' * 64}\n")
+    rec = recorder(signed_in=True, loaded=running(home), real_wheel=True)
+    assert install(rec, repo) == 1
+    assert "No matching distribution found for zstd-for-another==1.0" in \
+        rec.outputs[-1]
+    assert rec.warned == [
+        "Installing Theophilus's program failed (see pip's output above). "
+        "Check your network connection, then run this again. If pip found no "
+        "build of a package for your Python, use another Python from 3.11 to "
+        "3.15. Theophilus and its data are unchanged."]
+    assert snapshot(paths.program, paths.agents) == before
+    assert rec.loaded == running(home)
 
 
 def test_a_failed_first_install_leaves_no_program_and_no_launch_agent(
@@ -424,6 +456,13 @@ def test_a_python_older_than_3_11_stops_it(home, repo, recorder):
         "Run this with a newer python3.")
 
 
+def test_a_python_that_a_package_has_no_wheel_for_stops_it(home, repo,
+                                                          recorder):
+    assert unchanged(home, repo, recorder(python=(3, 16, 0))) == (
+        "A package that Theophilus needs has no build for Python 3.16.0. Run "
+        "this with a python3 from 3.11 to 3.15.")
+
+
 def test_a_macos_older_than_13_stops_it(home, repo, recorder):
     assert unchanged(home, repo, recorder(macos="12.7.6")) == (
         "Theophilus needs macOS 13 or later, and this Mac has macOS 12.7.6. "
@@ -449,7 +488,8 @@ def test_a_home_folder_it_cannot_write_stops_it(home, repo, recorder):
         "Run this as the user account that owns it.")
 
 
-@pytest.mark.parametrize("label", [LABEL, AWAKE_LABEL, CONSENTS_LABEL])
+@pytest.mark.parametrize("label", [LABEL, AWAKE_LABEL, CONSENTS_LABEL,
+                                   "local.theophilus.hudson"])
 def test_a_launch_agent_of_its_label_that_it_did_not_write_stops_it(
         home, repo, recorder, label):
     agents = Paths(home).agents
@@ -717,6 +757,7 @@ def test_a_dry_run_says_every_step_and_command_and_changes_nothing(
         "launchctl print local.theophilus",
         "launchctl print local.theophilus.awake",
         "launchctl print local.theophilus.consents",
+        "launchctl print local.theophilus.hudson",
         "login shell", "locale -a"]
     said = "\n".join(rec.said)
     for shown in (
@@ -755,6 +796,17 @@ def test_the_program_installed_from_the_wheel_built_holds_the_app_and_runs(
     page = Path(done.stdout.strip())
     assert page.is_file()
     assert paths.program in page.parents
+    # It holds what the list names for this Mac and no more: nothing that
+    # built the wheel.
+    held = subprocess.run(
+        [str(paths.python), "-I", "-c", "from importlib.metadata import "
+         "distributions as held; print(*(f'{each.name}=={each.version}' "
+         "for each in held() if each.name not in ('pip', 'theophilus')))"],
+        capture_output=True, text=True, timeout=60)
+    listed = versions_for(locked("requirements.txt"))
+    assert sorted(re.sub("[_.]+(?=.*==)", "-", each).lower()
+                  for each in held.stdout.split()) == sorted(
+        f"{name}=={version}" for name, version in listed.items())
     # Started with no environment, as launchd would without the launch
     # agent's variables, the program's Theophilus refuses, and exits with 0.
     refused = subprocess.run(

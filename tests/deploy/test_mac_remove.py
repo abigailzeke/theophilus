@@ -1,8 +1,8 @@
-"""The removal: it always removes the program and both launch agents; the
-memory with its key, the settings and the log go only on the user's yes,
-and so does the sign-in; the Workspace is never touched. Each runs against
-a home folder with Theophilus installed by the install itself, with a
-Recorder for its System (mac_support.py)."""
+"""The removal: it always removes the program and every launch agent; the
+memory with its key, the settings, what a service keeps and the log go only on
+the user's yes, and so does the sign-in; the Workspace is never touched. Each
+runs against a home folder with Theophilus installed by the install itself,
+with a Recorder for its System (mac_support.py)."""
 
 import os
 import plistlib
@@ -46,14 +46,15 @@ def test_removing_with_both_answers_no_keeps_every_byte_of_the_data(
     assert "claude auth logout" not in rec.kinds()
 
 
-def test_removing_stops_both_launch_agents_before_it_removes_anything(
+def test_removing_stops_every_launch_agent_before_it_removes_anything(
         home, recorder, installed):
     _, loaded = installed
     rec = recorder(signed_in=True, loaded=loaded)
     assert remove(rec) == 0
     assert [kind for kind in rec.kinds() if "bootout" in kind] == [
         "launchctl bootout local.theophilus",
-        "launchctl bootout local.theophilus.awake"]
+        "launchctl bootout local.theophilus.awake",
+        "launchctl bootout local.theophilus.hudson"]
     assert rec.changes()[0].kind == "launchctl bootout local.theophilus"
 
 
@@ -67,11 +68,12 @@ def test_removing_says_what_it_keeps_that_the_workspace_stays_and_the_consents(
         "Removing Theophilus from this Mac.",
         "Checking what is installed.",
         "Also remove Theophilus's data (the memory and the conversation, "
-        "each with its key, the settings "
+        "each with its key, the settings, what Hudson keeps "
         "and the log)? no (default)",
         "Sign Theophilus out of Claude Code and remove its sign-in? no "
         "(default)",
         "Stopping Theophilus.",
+        "Stopping Hudson.",
         "Removing Theophilus's login items.",
         "Removing Theophilus's program.",
         "Keeping Theophilus's data in ~/Library/Application Support/"
@@ -146,9 +148,10 @@ def test_a_removal_that_stopped_half_way_is_finished_by_running_it_again(
         home, recorder, installed):
     places, loaded = installed
     paths = Paths(home)
-    # An earlier removal stopped Theophilus and removed its program, and
-    # stopped there.
+    # An earlier removal stopped Theophilus and removed its program, with
+    # modules.json, and stopped there.
     paths.program.rename(home / "gone")
+    paths.modules.rename(home / "gone too")
     before = snapshot(*places)
     rec = recorder(signed_in=True)
     assert remove(rec) == 0, rec.warned
@@ -206,7 +209,7 @@ def test_each_question_is_asked_with_no_as_its_default(home, recorder,
     assert deployment.remove_main([], system=rec) == 0
     assert rec.asked == [
         "Also remove Theophilus's data (the memory and the conversation, "
-        "each with its key, the settings "
+        "each with its key, the settings, what Hudson keeps "
         "and the log)? [no] ",
         "Sign Theophilus out of Claude Code and remove its sign-in? [no] "]
     assert snapshot(*places) == before
