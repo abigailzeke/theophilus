@@ -341,6 +341,10 @@ describe('what is sure of a reply while it arrives', () => {
 // A message of the user's, whole, as her tile draws it.
 const said = (text: string) => element(messageHtml(text))
 
+// The number each item of a message's numbered lists is drawn with: its own
+// where it has one, and otherwise the browser's count from its list's start.
+const numbers = (text: string) => [...said(text).querySelectorAll('ol')].flatMap((list) => [...list.children].map((item, index) => (item as HTMLElement).dataset.number ?? `${(list as HTMLOListElement).start + index}.`))
+
 // The lines a message is drawn on, as her tile keeps them: each block's, a
 // box of line breaks alone being as many blank ones.
 const lines = (text: string) => [...said(text).querySelectorAll('p, div, pre')].flatMap((block) => block.textContent!.replace(/\n$/, '').split('\n'))
@@ -389,7 +393,9 @@ describe('a message of the user’s', () => {
 
   it('keeps the spaces a line begins with and those inside it, and the number each item was given', () => {
     expect(lines('Roses\n  violets   blue\n\n   sugar')).toEqual(['Roses', '  violets   blue', '', '   sugar'])
-    expect([...said('1. Yes\n3. No\n4. Maybe\n\n2026. What a year').querySelectorAll('li')].map((item) => item.getAttribute('value'))).toEqual(['1', '3', '4', '2026'])
+    expect(numbers('1. Yes\n3. No\n4. Maybe\n\n2026. What a year')).toEqual(['1.', '3.', '4.', '2026.'])
+    expect(numbers('7. Yes\n8. No\n   1. Never\n   1. Ever\n9. Maybe')).toEqual(['7.', '8.', '9.', '1.', '1.'])
+    expect(said('7. Yes\n8. No\n   1. Never\n9. Maybe').querySelector('[data-number], [value]')).toBeNull()
   })
 
   it('gives a number of more than two digits the room of the rest, up to the nine a number may have', () => {
@@ -464,7 +470,8 @@ describe('a message of the user’s', () => {
     expect(parts('- One\n3. Two\n4. Three')).toEqual(['ul: One', 'ol: Two, Three'])
     expect(parts('- One\n# Two')).toEqual(['ul: One', 'bold: Two'])
     expect(parts('- One\n```\nmake\n```\nTwo')).toEqual(['ul: One', 'pre: make', 'p: Two'])
-    expect(said('- One\n  3. Two').querySelector('ul > li > ol > li')?.getAttribute('value')).toBe('3')
+    expect(said('- One\n  3. Two').querySelector('ul > li > ol > li')?.textContent).toBe('Two\n')
+    expect(numbers('- One\n  3. Two')).toEqual(['3.'])
   })
 
   it('reads the lines after a fence that nothing closes by their own marks', () => {
@@ -489,7 +496,7 @@ describe('a message of the user’s', () => {
 
   it('changes nothing of a reply, which draws each of these as it did', () => {
     expect(replyTiles('One\n---', true)).toEqual(['<p><strong>One</strong></p>\n'])
-    expect(rendered('- One\n\n1. Yes\n3. No').querySelector('[value], [class]')).toBeNull()
+    expect(rendered('- One\n\n1. Yes\n3. No').querySelector('[data-number], [class]')).toBeNull()
     expect(items('- One\nTwo')).toEqual([['div: One Two']])
     expect([...rendered('> One\nTwo\n\n>.<').children].map((block) => `${block.localName}: ${block.textContent!.trim()}`)).toEqual(['blockquote: One\nTwo', 'blockquote: .<'])
     expect(rendered('\\*One\\* &amp; https://example.com/my%20plan.pdf').textContent?.trim()).toBe('*One* & https://example.com/my plan.pdf')

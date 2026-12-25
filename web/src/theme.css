@@ -487,6 +487,22 @@
   --color-sunken: transparent;
 }
 
+/* An item of a numbered list whose number the browser would not count to,
+   as its data-number says it, drawn where and as the browser draws its own. */
+@utility typed-number {
+  position: relative;
+  list-style: none;
+
+  &::before {
+    position: absolute;
+    right: 100%;
+    content: attr(data-number) ' ';
+    color: var(--tw-prose-counters);
+    font-variant-numeric: tabular-nums;
+    white-space: pre;
+  }
+}
+
 /* The page's own rules, and the one the kit's setup gives every element. */
 @layer base {
   /* As shadcn-vue's setup writes it: a part's bare border takes the

@@ -277,34 +277,18 @@ function byLine(md: MarkdownIt): MarkdownIt {
   const { ruler } = md.block
   const [code, fence, blockquote, list] = ['code', 'fence', 'blockquote', 'list'].map((name) => markdownIt('zero').enable(name).block.ruler.getRules('')[0])
   ruler.at('code', (state, line, end, silent) => (state.isEmpty(line - 1) || !WORDS_END.test(state.tokens.at(-1)?.type ?? '')) && code(state, line, end, silent))
-  // Of the fences found with none to close them before `end`, the shortest of
-  // each mark: one as long, after it, has none either, and is not looked for.
-  ruler.at('fence', (state, line, end, silent) => {
-    if (silent) return fence(state, line, end, silent)
-    const marks = /^(?:`{3,}|~{3,})/.exec(lineOf(state, line))?.[0] ?? ''
-    const open = (state.env.open ??= new Map<string, number>()) as Map<string, number>
-    const mark = `${marks[0]} ${end}`
-    if (!marks || marks.length >= (open.get(mark) ?? Infinity) || !fence(state, line, end, silent)) return false
-    if (closed(state.tokens.at(-1)!)) return true
-    open.set(mark, marks.length)
-    state.tokens.pop()
-    state.line = line
-    return false
-  }, { alt: ['paragraph', 'blockquote', 'list'] })
+  ruler.at('fence', (state, line, end, silent) => (silent || closes(state, line, end)) && fence(state, line, end, silent), { alt: ['paragraph', 'blockquote', 'list'] })
   ruler.at('blockquote', (state, line, end, silent) => {
-    let last = line
-    for (let next = line; next < end && lineOf(state, next).startsWith('> '); next += 1) if (/[^> \t]/.test(lineOf(state, next))) last = next + 1
-    return last > line && blockquote(state, line, last, silent)
+    const past = runEnd('quotation', state, line, end)
+    return past > line && blockquote(state, line, past, silent)
   }, { alt: ['paragraph', 'blockquote', 'list'] })
   ruler.at('list', (state, line, end, silent) => {
     if (silent) return LISTED.test(lineOf(state, line)) && state.sCount[line] - state.blkIndent < 4
-    let last = line
-    for (let next = line; next < end && (state.isEmpty(next) || LIST_MARK.test(lineOf(state, next))); next += 1) if (!state.isEmpty(next)) last = next + 1
-    return last > line && list(state, line, last, silent)
+    const past = runEnd('list', state, line, end)
+    return past > line && list(state, line, past, silent)
   }, { alt: ['paragraph', 'blockquote'] })
   return md
 }
-const LIST_MARK = /^(?:[*+-]|\d{1,9}[.)])(?:[ \t]|$)/
 const LISTED = /^(?:[*+-]|\d{1,9}[.)])[ \t]+[^ \t]/
 const WORDS_END = /^(?:paragraph|blockquote|bullet_list|ordered_list)_close$/
 
@@ -314,10 +298,56 @@ function lineOf(state: StateBlock, line: number): string {
   return state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line])
 }
 
-// Whether a fence has its closing one: its lines are then its code's, each
-// ended by a line break, and the two fences.
-function closed({ content, map }: Token): boolean {
-  return /^$|\n$/.test(content) && map![1] - map![0] === content.split('\n').length + 1
+// What a block asks of the lines after its own is read once for all that ask
+// it from inside the same block, and kept by what is asked, how deep, and
+// where that block ends: so a message is read in time that grows in step with
+// its length, however many marks it holds.
+function readOnce<T>(state: StateBlock, what: string, end: number, read: () => T, holds: (kept: T) => boolean = () => true): T {
+  const kept = (state.env.kept ??= new Map<string, unknown>()) as Map<string, T>
+  const key = `${what} ${state.level} ${end}`
+  const found = kept.get(key)
+  if (found !== undefined && holds(found)) return found
+  const now = read()
+  kept.set(key, now)
+  return now
+}
+
+// The lines that a mark's run goes on through, each as lineOf() gives it, and
+// those of them it may end with.
+const RUNS = {
+  quotation: { through: /^> /, last: /[^> \t]/ },
+  list: { through: /^(?:[*+-]|\d{1,9}[.)])(?:[ \t]|$)|^$/, last: /./ },
+}
+
+// The line past the end of the run that `line` is in, before `end`, or no line
+// past `line` where it is in none.
+function runEnd(mark: keyof typeof RUNS, state: StateBlock, line: number, end: number): number {
+  const { through, last } = RUNS[mark]
+  const run = readOnce(state, mark, end, () => {
+    let past = line
+    let next = line
+    for (; next < end && through.test(lineOf(state, next)); next += 1) if (last.test(lineOf(state, next))) past = next + 1
+    return { from: line, next, past }
+  }, ({ from, next }) => from <= line && line < next)
+  return run.past
+}
+
+// Whether a fence that begins at `line` has one to close it before `end`. Of
+// the lines that could close one, read from the last up, only those longer
+// than every one after them are kept: the first as long as the fence is then
+// the last there is.
+function closes(state: StateBlock, line: number, end: number): boolean {
+  const opens = /^(?:`{3,}|~{3,})/.exec(lineOf(state, line))?.[0]
+  if (!opens) return false
+  const closing = readOnce(state, 'fence', end, () => {
+    const found: Record<string, Array<{ at: number; length: number }>> = { '`': [], '~': [] }
+    for (let at = end - 1; at > line; at -= 1) {
+      const marks = /^(?:`{3,}|~{3,})(?=[ \t]*$)/.exec(lineOf(state, at))?.[0]
+      if (marks && state.sCount[at] - state.blkIndent < 4 && marks.length > (found[marks[0]].at(-1)?.length ?? 0)) found[marks[0]].push({ at, length: marks.length })
+    }
+    return found
+  })
+  return (closing[opens[0]].find(({ length }) => length >= opens.length)?.at ?? 0) > line
 }
 
 // An address typed by itself keeps its spelling, and is a link whose text
@@ -346,9 +376,10 @@ typed.block.ruler.before('blockquote', 'marks_alone', (state, line, _end, silent
 // read:
 // - the blank lines between two blocks are a box of as many line breaks,
 //   which stands in an item, at its end, where they part two items;
-// - an ordered list's item keeps the number it was given, and one of more
-//   than two digits takes the room of the rest (ROOM), without which its
-//   first ones would stand outside the tile;
+// - an ordered list's item keeps the number it was given: the browser counts
+//   them, and one that breaks its count is given its own (the theme's
+//   typed-number); and one of more than two digits takes the room of the
+//   rest (ROOM), without which its first ones would stand outside the tile;
 // - the words after a fence are the first line of its code;
 // - a paragraph keeps the spaces it begins with.
 // A line break is no mark either, and the rules that read the words would
@@ -365,6 +396,8 @@ typed.core.ruler.after('block', 'left_out', (state) => {
     const inline = Object.assign(new state.Token('inline', '', 0), { content: words, children: [] })
     return [new state.Token('paragraph_open', 'p', 1), inline, new state.Token('paragraph_close', 'p', -1)].map((token) => Object.assign(token, { hidden: true }))
   }
+  // The number the browser gives the next item of each list open.
+  const counts: number[] = []
   let line = 0
   for (const token of state.tokens) {
     if (token.map) {
@@ -372,9 +405,16 @@ typed.core.ruler.after('block', 'left_out', (state) => {
       if (blank) tokens.splice(token.type === 'list_item_open' ? -1 : tokens.length, 0, ...box('\n'.repeat(blank)))
       line = token.map[token.nesting ? 0 : 1]
     }
+    if (token.type === 'ordered_list_open') counts.push(Number(token.attrGet('start') ?? 1))
+    if (token.type === 'ordered_list_close') counts.pop()
     if (token.type === 'list_item_open' && token.info) {
-      token.attrSet('value', token.info)
-      if (token.info.length > 2) token.attrSet('class', ROOM[token.info.length - 3])
+      const counted = counts.pop()!
+      counts.push(counted + 1)
+      if (token.info.length > 2) token.attrJoin('class', ROOM[token.info.length - 3])
+      if (Number(token.info) !== counted) {
+        token.attrJoin('class', 'typed-number')
+        token.attrSet('data-number', `${Number(token.info)}.`)
+      }
     }
     if (token.type === 'fence' && token.info.trim()) {
       token.content = `${token.info.trim()}\n${token.content}`
