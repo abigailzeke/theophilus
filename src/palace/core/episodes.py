@@ -71,6 +71,12 @@ def place_of(episode: Episode) -> Place:
     return Place(episode.messages[0], episode.number)
 
 
+def last_first(place: Place | None) -> tuple[int, int]:
+    """A key by which the last in the order of the log comes first, and what
+    stands nowhere in it last."""
+    return (0, 0) if place is None else (-place.message, -place.episode)
+
+
 def episode_number(id: str) -> int:
     number = number_of(EPISODE, id)
     if number is None:

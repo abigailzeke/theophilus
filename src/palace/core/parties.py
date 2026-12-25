@@ -7,6 +7,9 @@ from palace.core.versions import Clock, made_now
 from palace.ports.db import Profile, Unit
 from palace.ports.names import in_turn
 
+# The roles of the two, in the order in which a prompt gives them.
+ROLES = ("user", "agent")
+
 # The line of each, by its role, and that of the relationship of the two.
 _LINES = {"user": "The user.", "agent": "The agent."}
 _LINE = "The user and the agent."

@@ -12,14 +12,12 @@ from collections.abc import Iterable, Sequence
 from typing import NamedTuple
 
 from palace.core import limits
+from palace.core.episodes import last_first
 from palace.core.lines import entity_line, fitting, mention_line
-from palace.ports.db import Mentioned, Message, Person, Place
+from palace.core.parties import ROLES
+from palace.ports.db import Mentioned, Message, Person
 from palace.ports.names import alike
 from palace.ports.words import is_mark, is_unspaced
-
-
-# The parties, by their roles, in the order they are given.
-_PARTIES = ("user", "agent")
 
 
 class Known(NamedTuple):
@@ -37,7 +35,7 @@ def known(people: Iterable[Person], mentioned: Iterable[Mentioned],
         message.text, *(each.name for each in message.attachments))))
     ranked = sorted([*((_rank_of(each, said), each) for each in people),
                      *(((2 if stands_in(each.name, said) else 3,
-                         *_last_first(each.last), 0, each.name), each)
+                         *last_first(each.last), 0, each.name), each)
                        for each in mentioned)], key=lambda each: each[0])
     held = [each for _, each in ranked]
     held = held[:fitting(map(_line_of, held), limits.KNOWN)]
@@ -58,15 +56,10 @@ def _rank_of(person: Person, said: str) -> tuple[int, int, int, int, str]:
     number, role = person.entity.number, person.entity.role
     profile = person.entity.profile
     if role:
-        return 0, _PARTIES.index(role), 0, number, ""
+        return 0, ROLES.index(role), 0, number, ""
     named = any(stands_in(name, said)
                 for name in (profile.name, *profile.other_names))
-    return (1 if named else 3, *_last_first(person.last or Place(0, 0)),
-            number, "")
-
-
-def _last_first(place: Place) -> tuple[int, int]:
-    return -place.message, -place.episode
+    return 1 if named else 3, *last_first(person.last), number, ""
 
 
 def stands_in(name: str, text: str) -> bool:

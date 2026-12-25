@@ -16,6 +16,7 @@ from palace.core import limits
 from palace.core.answers import Numbers, wrong_with_decision
 from palace.core.batches import Batch
 from palace.core.candidates import Candidate, GivenEvent, candidate_line
+from palace.core.episodes import last_first
 from palace.core.limits import tokens
 from palace.core.lines import (
     day_line,
@@ -27,6 +28,7 @@ from palace.core.lines import (
     relationship_line,
     size,
 )
+from palace.core.parties import ROLES
 from palace.core.quoting import quoted
 from palace.core.reasons import Reason
 from palace.core.standing import standing
@@ -93,8 +95,9 @@ def beside(batch: Batch, people: Sequence[Person],
     count = fitting(lines, limits.PEOPLE)
     numbers = frozenset(each.entity.number for each in ranked[:count])
     pairs = [relationship_line(each.first, each.second, each.line)
-             for each in sorted(related, key=lambda each: _last_first(
-                 each.last)) if {each.first, each.second} <= numbers]
+             for each in sorted(related,
+                                key=lambda each: last_first(each.last))
+             if {each.first, each.second} <= numbers]
     # The two share one room, in which everybody comes before any pair.
     pairs = pairs[:fitting(pairs, limits.PEOPLE - sum(map(size, lines)))]
     kept = fitting(map(moment_line, moments), limits.MOMENTS_GIVEN)
@@ -229,15 +232,11 @@ def _of_the_batch(batch: Batch, people: Iterable[Person]) -> list[Person]:
     def rank(person: Person) -> tuple[int, int, int, int]:
         number, role = person.entity.number, person.entity.role
         if role:
-            return 0, 0 if role == "user" else 1, 0, number
-        return 1 if about[number] else 2, *_last_first(person.last), number
+            return 0, ROLES.index(role), 0, number
+        return 1 if about[number] else 2, *last_first(person.last), number
 
     return sorted((each for each in people if each.entity.role or
                    each.entity.number in about), key=rank)
-
-
-def _last_first(place: Place | None) -> tuple[int, int]:
-    return (0, 0) if place is None else (-place.message, -place.episode)
 
 
 def _line_of(each: OfTheDay, dated: bool) -> str:
