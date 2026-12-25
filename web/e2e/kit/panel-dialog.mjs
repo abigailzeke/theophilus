@@ -1,0 +1,585 @@
+// A panel of the dashboard opened, kit/pages/panel-dialog.vue, driven by
+// e2e/kit.mjs in each of its modes: every one the page opens, where it stands
+// and how high it is, as high as what it holds and never so high that the page
+// goes out of sight above it; what leads it, large; its words and its marks
+// against what is behind them, from pixels, at rest, under the pointer,
+// pressed and in focus; and, on a phone, its controls and its sides at each
+// width. The three ways to close it, each with the focus back on what opened
+// it, and, with an iPhone's own insets, its cross in one place at any height.
+// How that cross is drawn while it is pressed. What passes under the control
+// at its head and under the cross at its foot: no letter is read there, none
+// is any less seen beside them, and at the end nothing is left under the
+// cross; and so that, under the longest head and in text twice as large, each
+// block can still be brought whole between the two. How much higher or lower
+// it is once it is read, which is said and held to nothing. The control that
+// asks for it again, by a key, and where the focus and what is heard go with
+// each answer. What a screen reader has of it. And that nothing of it moves
+// where less motion is asked for.
+import { drawnAt, sharpest } from '../pixels.mjs'
+import { atWidths, fixtures, lowestOf, pointedAt } from './panel-look.mjs'
+
+export { fixtures }
+
+const DIALOG = '[data-testid=panel-dialog]'
+const BODY = `${DIALOG} [data-testid=panel-body]`
+const CLOSE = `${DIALOG} [data-testid=panel-close]`
+const REFRESH = `${DIALOG} [data-testid=panel-refresh]`
+const FADES = { head: `${DIALOG} [data-testid=panel-head-fade]`, foot: `${DIALOG} [data-testid=panel-foot-fade]` }
+// What leads those that say it large: its words, the line under them, and the
+// colour of its niche, or of an old one's.
+const SAYS = {
+  'status': ['Up to date', 'Next update tomorrow at 04:00', 'well'],
+  'working': ['2 working', '1 failed, 1 finished', 'plain'],
+  'empty': ['No files yet.', '', 'plain'],
+  'kept-well': ['Up to date', 'Next update tomorrow at 04:00', 'old'],
+  'never-connected': ['Connected', '', 'plain'],
+  'tool-connected': ['Connected', 'Account connector · 7 tools', 'plain'],
+  'tool-wanting': ['Needs sign-in', 'Connection · 4 tools', 'wanting'],
+  'tool-wrong': ['Failed', '4 tools', 'wrong'],
+  'tool-pending': ['Still connecting', '', 'plain'],
+  'tool-off': ['Turned off', '3 tools', 'plain'],
+  'tool-not-seen': ['Not checked yet', '', 'plain'],
+  'tool-silent': ['Needs sign-in', '', 'wanting-old'],
+  'tool-of-no-kind': ['Connected', '', 'plain'],
+  'tool-over-blocks': ['Needs sign-in', 'Connection', 'wanting'],
+  'tool-with-status': ['On time', 'Checked today at 07:50', 'plain'],
+}
+// The room between it and a phone's sides and foot, or a wider window's edge,
+// in points; and an iPhone's own insets.
+const PHONE = 8
+const WINDOW = 16
+const IPHONE = { top: 47, bottom: 34, left: 0, right: 0 }
+// Past the 400 ms after a dialog is shown in which a press on the dimmed page
+// closes nothing, in milliseconds.
+const PAST = 500
+
+export default async function panelDialog(kit) {
+  const { page, mode, section, check, state, press, settle, shoot } = kit
+  const isPhone = mode.viewport.isMobile
+  const isDark = (mode.chosen ?? mode.scheme) === 'dark'
+  const opener = (name) => `${state(`panel-dialog-${name}`)} > button`
+  // Opened with the page behind it back at its start, so that a place in the
+  // window, which is where a dialog stands, is the same place in the page,
+  // which is what a picture is taken of.
+  const open = async (name) => {
+    await press(opener(name))
+    await page.evaluate(() => window.scrollTo(0, 0))
+  }
+  const isOpen = async () => (await page.$(DIALOG)) !== null
+  const shut = async () => {
+    await page.keyboard.press('Escape')
+    await settle()
+    if (await isOpen()) throw new Error('Escape did not close it')
+  }
+  const boxOf = (selector) => page.$eval(selector, (element) => {
+    const { left, top, right, bottom, width, height } = element.getBoundingClientRect()
+    return { left, top, right, bottom, width, height }
+  })
+  const scrollTo = async (top) => {
+    await page.$eval(BODY, (body, top) => (body.scrollTop = top), top)
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await settle()
+  }
+  const plain = (words) => words.replace(/[\u2068\u2069]/g, '')
+  const says = () => page.$eval(section, (root) => root.querySelector('[data-testid=panel-dialogs]').dataset.said)
+  const answer = async (how) => {
+    await page.$eval(`${section} [data-testid=panel-dialogs]`, (root, detail) => root.dispatchEvent(new CustomEvent('kit-read', { detail })), how)
+    await settle()
+  }
+  const focus = () => page.evaluate(() => {
+    const at = document.activeElement
+    return at.dataset.slot === 'dialog-title' ? 'its title' : at.dataset.testid ?? at.closest('[data-testid^=kit-]')?.dataset.testid ?? at.localName
+  })
+  const cdp = await page.createCDPSession()
+  const inset = async (insets) => {
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets })
+    await settle()
+  }
+  // The words and marks of the panel now open that are in the open, which are
+  // all of it but what has passed under a row or into a corner; and its cross.
+  const GLASS = `${DIALOG} [data-slot=glass]`
+  const contrastNow = async (at = null) => {
+    await page.$eval(DIALOG, inTheOpen, true)
+    const found = await lowestOf(page, [BODY], { at })
+    await page.$eval(DIALOG, inTheOpen, false)
+    return found
+  }
+  const scheme = { name: 'prefers-color-scheme', value: mode.scheme }
+  const inMotion = async (isLess) => {
+    await page.emulateMediaFeatures([scheme, ...(isLess ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : [])])
+    await settle()
+  }
+
+  // Each of them, as it stands once it has opened, which with less motion is at
+  // once.
+  await inMotion(true)
+  const names = await page.$$eval(`${section} [data-testid^=kit-panel-dialog-]`, (each) => each.map((one) => one.dataset.testid.replace('kit-panel-dialog-', '')))
+  const least = { words: Infinity, marks: Infinity, problems: [] }
+  const reckon = (name, { words, marks, problems }) => {
+    least.words = Math.min(least.words, words)
+    least.marks = Math.min(least.marks, marks)
+    least.problems.push(...problems.map((problem) => `${name}: ${problem}`))
+  }
+  const narrow = []
+  const heights = {}
+  for (const name of names) {
+    await open(name)
+    await page.waitForFunction((where) => [...document.querySelectorAll(`${where} [data-slot=picture] img`)].every((img) => img.complete), {}, DIALOG)
+    const problems = await page.$eval(DIALOG, standsLook, { edge: isPhone ? PHONE : WINDOW, isPhone })
+    const large = await page.$eval(DIALOG, saysLook, SAYS[name] ?? null)
+    if (name in SAYS || /^long-(status|wanting|well|line|brief)$/.test(name) !== (large.found === null)) problems.push(...(name in SAYS ? large.problems : []))
+    else problems.push(`it says ${large.found}, large`)
+    heights[name] = (await boxOf(DIALOG)).height
+    await shoot(DIALOG, `kit-panel-dialog-${name}-open`, { captureBeyondViewport: false })
+    reckon(name, await contrastNow())
+    if (await page.$eval(BODY, (body) => body.scrollHeight > body.clientHeight + 1)) {
+      reckon(`${name}, its cross over what passes`, await lowestOf(page, [GLASS]))
+      await scrollTo(1e6)
+      reckon(`${name}, at its end`, await contrastNow())
+      reckon(`${name}, its cross at its end`, await lowestOf(page, [GLASS]))
+      await scrollTo(0)
+    }
+    const sides = () => page.$eval(DIALOG, (dialog) => [...window.e2e.controls(dialog).problems, ...window.e2e.pastTheSide(dialog.querySelectorAll('*'))])
+    if (isPhone) narrow.push(...(await atWidths(kit, sides)).map((problem) => `${name}: ${problem}`))
+    else narrow.push(...(await sides()).map((problem) => `${name}: ${problem}`))
+    await shut()
+    check(`${name}: opens as the browser's modal dialog, the focus on its title, ${isPhone ? 'on the window\'s foot, 8 from it and from its sides' : 'in the middle of the window, as wide as the theme\'s dialogs'}, in the panel's corner, as high as what it holds, or, where that is more, up to ${isPhone ? 8 : 16} from the window's top, its cross 14 from its corner${name in SAYS ? '; and what leads it is said large, under its mark, and what goes with that under it' : ''}`, problems.length === 0, problems.join(' | '))
+  }
+  await inMotion(false)
+  console.log(`  panel-dialog, ${mode.name}: from pixels, at rest, the lowest words ${least.words.toFixed(2)} to 1, the lowest marks ${least.marks.toFixed(2)} to 1`)
+  check('from pixels, every word of an opened panel keeps 4.5 to 1 and every mark 3 to 1 against the least favourable point behind it', least.problems.length === 0, least.problems.join(' | '))
+  check(`every control of it is 44 by 44 at the least, and nothing of it runs past the side${isPhone ? ', at 320, 360, 390 and 430 wide' : ''}`, narrow.length === 0, narrow.join(' | '))
+  const [shortest, longest] = [Math.min(...Object.values(heights)), Math.max(...Object.values(heights))]
+  check('one that holds little is low, and the longest leaves the page in sight above it', shortest < 180 && longest <= mode.viewport.height - 2 * (isPhone ? PHONE : WINDOW), JSON.stringify({ shortest, longest }))
+
+  // The three ways to close it, and the cross by a key.
+  const outside = isPhone ? [195, 12] : [100, 400]
+  const pressAt = async ([x, y]) => {
+    if (mode.viewport.hasTouch) await page.touchscreen.tap(x, y)
+    else await page.mouse.click(x, y)
+    await settle()
+  }
+  const past = () => new Promise((resolve) => setTimeout(resolve, PAST))
+  const WAYS = {
+    'its cross': () => press(CLOSE),
+    'its cross, by a key': async () => {
+      await page.focus(CLOSE)
+      await page.keyboard.press('Enter')
+      await settle()
+    },
+    'Escape': async () => {
+      await page.keyboard.press('Escape')
+      await settle()
+    },
+    'a press on the page round it': async () => {
+      await past()
+      await pressAt(outside)
+    },
+  }
+  const closed = []
+  for (const [way, closes] of Object.entries(WAYS)) {
+    const before = await says()
+    await open('status')
+    await closes()
+    const now = { isOpen: await isOpen(), focus: await focus(), said: (await says()).slice(before.length).trim() }
+    if (now.isOpen || now.focus !== 'kit-panel-dialog-status' || now.said !== 'close') closed.push(`${way}: ${JSON.stringify(now)}`)
+  }
+  check('its cross, Escape and a press on the page round it each close it, and say so once, with the focus back on the control that opened it', closed.length === 0, closed.join(' | '))
+
+  // On an iPhone, by its own insets: the cross in one place, however high the
+  // panel is, and a tap there or on the page above it closes it.
+  if (isPhone) {
+    await inset(IPHONE)
+    const crosses = {}
+    const problems = []
+    for (const name of ['nothing', 'kept-long']) {
+      await open(name)
+      crosses[name] = await boxOf(CLOSE)
+      const { top, bottom } = await boxOf(DIALOG)
+      const { height, width } = mode.viewport
+      if (bottom !== height - PHONE || (name === 'kept-long' ? top !== IPHONE.top + PHONE : top < height / 2)) problems.push(`${name} from ${top} to ${bottom}`)
+      const cross = crosses[name]
+      if (cross.width !== 44 || cross.height !== 44 || cross.top < height - 80 || cross.bottom !== height - IPHONE.bottom || cross.right !== width - PHONE - 14) problems.push(`${name}: its cross at ${JSON.stringify(cross)}`)
+      if (name === 'kept-long') await shoot('html', 'kit-panel-dialog-on-an-iphone', { captureBeyondViewport: false, clip: { x: 0, y: 0, width: mode.viewport.width, height: mode.viewport.height } })
+      await pressAt([width - PHONE - 14 - 22, height - IPHONE.bottom - 22])
+      if (await isOpen()) problems.push(`${name}: a tap on its cross's place closed nothing`)
+    }
+    await open('kept-long')
+    await past()
+    await pressAt([195, IPHONE.top / 2])
+    if (await isOpen()) problems.push('a tap on the page above the longest closed nothing')
+    await inset({ top: 0, bottom: 0, left: 0, right: 0 })
+    check('with an iPhone\'s own insets, its cross is in one place at the shortest and at the longest, whole in the lowest 80 points of the window and clear of the home indicator, where a tap closes it; and at the longest, which ends 8 below the status bar, a tap on the page above it does too', problems.length === 0 && JSON.stringify(crosses.nothing) === JSON.stringify(crosses['kept-long']), JSON.stringify({ problems, crosses }))
+  }
+
+  // Under the pointer, pressed and in focus: the cross, the control that asks
+  // again, and a question. Let go of elsewhere, a press is none.
+  const held = (control) => async (selector) => {
+    await page.hover(control)
+    await page.mouse.down()
+    await settle()
+    return async () => {
+      const is = await page.$eval(control, (element) => element.matches(':active'))
+      await page.mouse.move(0, 0)
+      await page.mouse.up()
+      await settle()
+      return is && (await page.$(selector)) !== null
+    }
+  }
+  const over = (control) => async () => {
+    await page.hover(control)
+    await settle()
+    return () => page.$eval(control, (element) => element.matches(':hover'))
+  }
+  const focused = (control) => async () => {
+    await page.$eval(control, (element) => element.focus({ focusVisible: true }))
+    await settle()
+    return () => page.$eval(control, (element) => element.matches(':focus-visible'))
+  }
+  const hasPointer = await page.evaluate(() => matchMedia('(hover: hover)').matches)
+  const HOWS = { ...(hasPointer && { 'under the pointer': over }), 'pressed': held, 'in focus': focused }
+  const QUESTION = `${DIALOG} li:nth-child(2) button`
+  for (const [how, at] of Object.entries(HOWS)) {
+    const found = []
+    for (const [name, control, root] of [['kept-long', REFRESH, BODY], ['asked', QUESTION, BODY], ['kept-long', CLOSE, GLASS]]) {
+      await open(name)
+      found.push(root === BODY ? await contrastNow(at(control)) : await lowestOf(page, [root], { at: at(control) }))
+      if (name === 'kept-long' && how !== 'pressed') await shoot(DIALOG, `kit-panel-dialog-${control === CLOSE ? 'cross' : 'refresh'}-${how.split(' ').at(-1)}`, { captureBeyondViewport: false })
+      await page.mouse.move(0, 0)
+      await shut()
+    }
+    const [words, marks] = ['words', 'marks'].map((which) => Math.min(...found.map((one) => one[which])))
+    console.log(`  panel-dialog, ${mode.name}: from pixels, a control ${how}, the lowest words ${words.toFixed(2)} to 1, the lowest marks ${marks.toFixed(2)} to 1`)
+    check(`from pixels, with its cross, the control that asks again and a question each ${how}, every word keeps 4.5 to 1 and every mark 3 to 1`, found.every((one) => one.problems.length === 0) && marks < Infinity, found.flatMap((one) => one.problems).join(' | '))
+  }
+
+  // The cross while it is pressed: its face, beside its mark, in lightness of
+  // 255. The pointer's shade is worked out from the theme where the device
+  // has no pointer.
+  await open('status')
+  const cross = await boxOf(CLOSE)
+  const face = { x: cross.left + 9, y: cross.top + 22 }
+  const light = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b
+  const drawn = async () => (await drawnAt(page, [face]))[0]
+  const rest = await drawn()
+  const hover = await page.evaluate((rest) => {
+    const { r, g, b, a } = window.kit.parse(window.e2e.colour('glass-hover'))
+    return rest.map((value, at) => [r, g, b][at] * a + value * (1 - a))
+  }, rest)
+  const letGo = await held(CLOSE)(DIALOG)
+  const pressed = await drawn()
+  await shoot(DIALOG, 'kit-panel-dialog-cross-pressed', { captureBeyondViewport: false })
+  const wasPressed = await letGo()
+  const stillOpen = await isOpen()
+  await shut()
+  const shades = { rest: light(rest), hover: light(hover), pressed: light(pressed) }
+  console.log(`  panel-dialog, ${mode.name}: the cross's face, in lightness of 255, ${Object.entries(shades).map(([how, value]) => `${value.toFixed(1)} ${how}`).join(', ')}`)
+  check(isDark ? 'its cross is lighter while it is pressed than the pointer\'s shade makes it, by enough to be seen' : 'its cross is darker while it is pressed than at rest, by enough to be seen',
+    wasPressed && stillOpen && (isDark ? shades.pressed - shades.hover >= 5 : shades.rest - shades.pressed >= 10), JSON.stringify(shades))
+
+  // Its focus rings, round its two controls.
+  const rings = []
+  await open('kept-long')
+  for (const control of [REFRESH, CLOSE]) {
+    await page.keyboard.press('Tab')
+    await settle()
+    const ring = await page.evaluate(() => ({ at: document.activeElement.dataset.testid, ...window.kit.focusRing(), meant: window.kit.token('ring') }))
+    if (!control.includes(ring.at) || ring.style !== 'solid' || ring.width !== 3 || ring.colour !== ring.meant || ring.contrast < 3) rings.push(JSON.stringify(ring))
+    // What scrolls takes the focus from the keys too where nothing in it does.
+    if (control === REFRESH) await page.$eval(CLOSE, (cross) => cross.focus())
+    if (control === REFRESH) {
+      await page.keyboard.down('Shift')
+      await page.keyboard.press('Tab')
+      await page.keyboard.up('Shift')
+    }
+  }
+  check('Tab goes from its title to the control that asks again, and last to its cross, each with the theme\'s ring, 3 to 1 or more against what is round it', rings.length === 0, rings.join(' | '))
+
+  // What passes under the control at its head, and under its cross at a
+  // phone's foot: the control stays, the title, the reason and the age pass
+  // with the blocks, and what is drawn over them gives way at the end of its
+  // own row. The letters are read as they pass, a few points at a time, by a
+  // line's height, with the fade over them and with it taken off.
+  const HEAD = { title: `${DIALOG} h2`, why: `${DIALOG} [data-testid=panel-why]`, block: `${DIALOG} li` }
+  const placesOf = async () => Object.fromEntries(await Promise.all(Object.entries({ ...HEAD, refresh: REFRESH, close: CLOSE }).map(async ([name, selector]) => [name, (await boxOf(selector)).top])))
+  await shut()
+  await open('long-rows')
+  const seenAt = async () => page.$eval(FADES.head, (fade) => getComputedStyle(fade).opacity)
+  const atRest = { places: await placesOf(), fade: await seenAt() }
+  await scrollTo(100)
+  const after = { places: await placesOf(), fade: await seenAt() }
+  const moved = Object.fromEntries(Object.entries(after.places).map(([name, top]) => [name, Math.round(atRest.places[name] - top)]))
+  check('as it is scrolled the control that asks again stays, and its cross; the title, the reason and the age, and the blocks, pass; and what is drawn over them at the head is there only then',
+    JSON.stringify([moved, atRest.fade, after.fade]) === JSON.stringify([{ title: 100, why: 100, block: 100, refresh: 0, close: 0 }, '0', '1']), JSON.stringify({ moved, fades: [atRest.fade, after.fade] }))
+  async function lettersIn(clips, from) {
+    const most = clips.map(() => 0)
+    for (let up = 0; up < 25; up += 5) {
+      await page.$eval(BODY, (body, top) => (body.scrollTop = top), from + up)
+      for (const [index, clip] of clips.entries()) most[index] = Math.max(most[index], await sharpest(page, clip))
+    }
+    return most
+  }
+  const [box, refresh] = [await boxOf(DIALOG), await boxOf(REFRESH)]
+  const ROWS = { head: { fade: await boxOf(FADES.head), solid: [box.top, refresh.bottom], beside: [refresh.bottom + 16, refresh.bottom + 40], row: [box.top, refresh.bottom + 16] } }
+  if (isPhone) {
+    const { top } = await boxOf(CLOSE)
+    ROWS.foot = { fade: await boxOf(FADES.foot), solid: [top, box.bottom], beside: [top - 40, top - 16], row: [top - 16, box.bottom] }
+  }
+  for (const [where, { fade, solid, beside, row }] of Object.entries(ROWS)) {
+    const clips = [solid, beside].map(([from, to]) => ({ x: box.left + 36, y: from, width: 160, height: to - from }))
+    const [under, next] = await lettersIn(clips, 60)
+    await page.$eval(FADES[where], (drawn) => (drawn.style.visibility = 'hidden'))
+    const [bare, whole] = await lettersIn(clips, 60)
+    await page.$eval(FADES[where], (drawn) => drawn.style.removeProperty('visibility'))
+    check(`what passes under the ${where === 'head' ? 'control at its head' : 'cross at its foot'} is not read there: no letter is a fiftieth as sharp as with nothing over it, down to that control's own edge; and outside that row, 16 further, each is as sharp as it is without`,
+      bare > 60 && whole > 60 && under * 50 <= bare && next >= whole * 0.98 && Math.abs(fade.top - row[0]) <= 0.5 && Math.abs(fade.bottom - row[1]) <= 0.5, JSON.stringify({ under, bare, next, whole, fade: [fade.top, fade.bottom], row }))
+  }
+  await scrollTo(100)
+  await shoot(DIALOG, 'kit-panel-dialog-passing', { captureBeyondViewport: false })
+  await shut()
+
+  // At the end of the longest, nothing of its last block is under the cross,
+  // nor cut by the dialog's foot; and the row at the foot takes no press but
+  // the cross's.
+  const ends = []
+  for (const name of ['kept-long', 'asked', 'asked-to-read', 'long-rows', 'long-head']) {
+    await open(name)
+    await scrollTo(1e6)
+    const last = await page.$eval(BODY, (body) => [...body.querySelectorAll('[data-testid^=block-]')].at(-1).getBoundingClientRect().bottom)
+    const [{ top }, { bottom }] = [await boxOf(CLOSE), await boxOf(DIALOG)]
+    if (last > (isPhone ? top : bottom)) ends.push(`${name}: its last block ends at ${last}, its cross from ${top}, its foot at ${bottom}`)
+    if (name === 'asked') await shoot(DIALOG, 'kit-panel-dialog-asked-at-its-end', { captureBeyondViewport: false })
+    await scrollTo(0)
+    const beside = await page.evaluate(({ left, top }) => document.elementFromPoint(left - 40, top + 22)?.closest('[data-testid=panel-body]') !== null, await boxOf(CLOSE))
+    if (!beside) ends.push(`${name}: a press beside its cross is not on what is there`)
+    await shut()
+  }
+  check('at the end of the longest nothing of the last block is under its cross, or past its foot; and a press beside its cross is not that row\'s', ends.length === 0, ends.join(' | '))
+
+  // At a phone's narrowest, with the text twice as large, under the longest
+  // title and the longest cause. Meanwhile the kit's other pages, some of
+  // which such text makes wider than a phone, are not there.
+  if (isPhone) {
+    const inText = async (size) => {
+      await page.$eval(section, (section, size) => {
+        for (const other of document.querySelectorAll('[id^=kit-page-]')) other.hidden = size !== '' && other !== section
+        document.documentElement.style.fontSize = size
+      }, size)
+      await settle()
+    }
+    await inText('200%')
+    const problems = []
+    for (const height of [mode.viewport.height, 568]) {
+      await page.setViewport({ ...mode.viewport, width: 320, height })
+      await open('long-head')
+      const { found, high, room } = await page.$eval(DIALOG, broughtWhole)
+      if (high < 2 * height) problems.push(`at ${height}, a head only ${high} high`)
+      problems.push(...found.map((problem) => `at ${height}, in a room of ${room}: ${problem}`))
+      const wrong = await page.$eval(DIALOG, (dialog) => [...window.e2e.controls(dialog).problems, ...window.e2e.pastTheSide(dialog.querySelectorAll('*'))])
+      problems.push(...wrong.map((problem) => `at ${height}: ${problem}`))
+      if (height === 568) await shoot(DIALOG, 'kit-panel-dialog-long-head-twice-as-large', { captureBeyondViewport: false })
+      await shut()
+    }
+    await page.setViewport(mode.viewport)
+    await inText('')
+    check('at 320, the text at 200%, under the longest title and the longest cause there are, each block can be brought whole between the control at its head and the cross at its foot, in a window as low as 568 too', problems.length === 0, problems.join(' | '))
+  }
+
+  // How much its height changes as it is read, which is held to nothing.
+  const changes = {}
+  for (const name of ['first-rows', 'first-pictures', 'first-reading', 'never-again']) {
+    await open(name)
+    const before = (await boxOf(DIALOG)).height
+    await answer('filled')
+    changes[name] = Math.round(((await boxOf(DIALOG)).height - before) * 10) / 10
+    await shut()
+  }
+  console.log(`  panel-dialog, ${mode.name}: as it is read its height changes by ${Object.entries(changes).map(([name, points]) => `${points} (${name})`).join(', ')}`)
+
+  // Asked for again by a key: held until the answer, and heard; heard again
+  // where that fails, the focus where it was; and once it is filled, the focus
+  // on its title, and nothing scrolled for it.
+  await open('long-rows')
+  await page.keyboard.press('Tab')
+  const told = []
+  const now = async () => {
+    told.push(await page.evaluate((where) => {
+      const control = document.querySelector(where)
+      return [document.querySelector('[data-testid=panel-status]').textContent, control?.getAttribute('aria-disabled') ?? null, Boolean(control?.querySelector('[data-slot=spinner]'))]
+    }, REFRESH), await focus())
+  }
+  const before = await says()
+  await scrollTo(260)
+  const fourth = () => page.$eval(`${DIALOG} li:nth-child(4)`, (row) => row.getBoundingClientRect().top)
+  await now()
+  await page.keyboard.press('Enter')
+  await settle()
+  await now()
+  await page.keyboard.press('Enter')
+  await settle()
+  await answer('failed')
+  await now()
+  await page.keyboard.press('Enter')
+  await settle()
+  const stood = await fourth()
+  await answer('filled')
+  await now()
+  const [asked, strayed] = [(await says()).slice(before.length).trim(), Math.abs((await fourth()) - stood)]
+  await shut()
+  const CONTROL = 'panel-refresh'
+  check('asked for again by a key it says so, its control held with a spinner in the arrow\'s place and asking for nothing more; where that fails it is heard why, the focus still there; and once it is filled the control has gone and the focus is on its title, with nothing scrolled for it',
+    JSON.stringify(told) === JSON.stringify([['', null, false], CONTROL, ['Refreshing…', 'true', true], CONTROL, ['The server is not responding.', null, false], CONTROL, ['', null, false], 'its title']) && asked === 'retry retry' && strayed <= 1, JSON.stringify({ told, asked, strayed }))
+
+  // What Chrome's accessibility tree has of it, in order.
+  const heardOf = async (name) => {
+    await open(name)
+    const tree = await page.accessibility.snapshot({ root: await page.$(DIALOG), interestingOnly: false })
+    await shut()
+    const flat = (node) => [node, ...(node.role === 'button' ? [] : (node.children ?? []).flatMap(flat))]
+    return flat(tree).filter((node) => node.name && !['InlineTextBox', 'listitem', 'ListMarker'].includes(node.role)).map((node) => `${node.role} ${plain(node.name).trim()}`)
+  }
+  const inOrder = await heardOf('kept-long')
+  const cause = 'The conversation cannot be opened. Its key does not match it, or its file is damaged. Restore the key, or move conversation.db to another folder to rebuild the conversation from the memory.'
+  const meant = ['dialog Google Calendar', 'heading Google Calendar', `StaticText ${cause}`, 'StaticText As of today at 07:56', 'button Refresh Google Calendar', 'StaticText Call with Nina', 'StaticText Museum number 7, with its garden and its two courts', 'button Close']
+  const spots = meant.map((line) => inOrder.indexOf(line))
+  const once = meant.every((line) => inOrder.filter((each) => each === line).length === 1)
+  check('a screen reader has a dialog by its title, then why it could not be read, once, and how old it is, the control that asks for it again, its blocks, and last its cross', once && spots[0] === 0 && spots.every((spot, at) => at === 0 || spot > spots[at - 1]) && inOrder.at(-1) === 'button Close', JSON.stringify({ spots, inOrder }))
+  const loading = await heardOf('first-rows')
+  check('and of one that is read for the first time, its title, that it is loading, and its cross, and nothing of its shapes', JSON.stringify(loading.filter((line) => !/^status /.test(line))) === JSON.stringify(['dialog Google Calendar', 'heading Google Calendar', 'StaticText Google Calendar', 'StaticText Google Calendar is loading', 'button Close']), JSON.stringify(loading))
+
+  // With less motion asked for: it stands where it will as soon as it opens,
+  // its shapes and its spinner are still, and what is drawn over what passes
+  // is there at once.
+  await inMotion(true)
+  const still = []
+  for (const name of ['first-rows', 'never-again', 'kept-long']) {
+    const start = await page.evaluate(async (control, where) => {
+      document.querySelector(control).click()
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      return document.querySelector(where).getBoundingClientRect().top
+    }, opener(name), DIALOG)
+    await settle()
+    const { top } = await boxOf(DIALOG)
+    if (Math.abs(top - start) > 0.5) still.push(`${name} rises from ${start} to ${top}`)
+    const { moving, fade } = await page.evaluate(async ({ body, fade }) => {
+      document.querySelector(body).scrollTop = 100
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return { moving: document.getAnimations().filter((each) => each.playState === 'running').length, fade: getComputedStyle(document.querySelector(fade)).opacity }
+    }, { body: BODY, fade: FADES.head })
+    if (moving || (name === 'kept-long' && fade !== '1')) still.push(`${name}: ${moving} moving, its fade at ${fade}`)
+    await shut()
+  }
+  await inMotion(false)
+  check('where less motion is asked for, it stands in its place as it opens, its shapes and its spinner are still, and what is drawn over what passes is there at once', still.length === 0, still.join(' | '))
+  await cdp.detach()
+}
+
+// Runs in the page, on a dialog: takes from the eye, or gives back, what is
+// not wholly in the open: words and marks under the row at its head, once
+// something has passed there, or under the one at its foot, or in a rounded
+// corner, where a picture has what is round the dialog.
+function inTheOpen(dialog, isOnly) {
+  if (!isOnly) {
+    for (const part of dialog.querySelectorAll('[data-is-under]')) {
+      part.style.removeProperty('visibility')
+      delete part.dataset.isUnder
+    }
+    return
+  }
+  const box = dialog.getBoundingClientRect()
+  const [head, foot] = ['head', 'foot'].map((where) => dialog.querySelector(`[data-testid=panel-${where}-fade]`))
+  const isPassing = dialog.querySelector('[data-testid=panel-body]').scrollTop > 0
+  const from = !isPassing ? box.top : head.checkVisibility() ? head.getBoundingClientRect().bottom : box.top + 28
+  const to = foot.checkVisibility() ? foot.getBoundingClientRect().top : box.bottom - 4
+  const body = dialog.querySelector('[data-testid=panel-body]')
+  for (const part of [...window.e2e.texts(body, { anywhere: true }), ...body.querySelectorAll('svg')]) {
+    if (part.closest('[data-testid=panel-refresh]')) continue
+    const { top, bottom } = part.getBoundingClientRect()
+    if (top >= from - 0.5 && bottom <= to + 0.5) continue
+    part.dataset.isUnder = ''
+    part.style.visibility = 'hidden'
+  }
+}
+
+// Runs in the page, on a dialog: where it stands and how high it is. `edge` is
+// the room between it and a phone's sides and foot, or a wider window's top.
+function standsLook(dialog, { edge, isPhone }) {
+  const { themed } = window.e2e
+  const problems = []
+  const near = (what, found, meant) => Math.abs(found - meant) <= 0.5 || problems.push(`${what} ${found}, for ${meant}`)
+  const box = dialog.getBoundingClientRect()
+  const [width, height] = [document.documentElement.clientWidth, window.innerHeight]
+  if (!dialog.matches(':modal') || document.activeElement !== dialog.querySelector('h2')) problems.push(`modal ${dialog.matches(':modal')}, the focus on ${document.activeElement.localName}`)
+  if (getComputedStyle(dialog).borderTopLeftRadius !== themed('border-top-left-radius', '--radius-panel')) problems.push(`its corner ${getComputedStyle(dialog).borderTopLeftRadius}`)
+  if (isPhone) {
+    near('its left side', box.left, edge)
+    near('its right side', box.right, width - edge)
+    near('its foot', box.bottom, height - edge)
+  } else {
+    near('its width', box.width, parseFloat(themed('width', '--container-dialog')))
+    near('its left side', box.left, width - box.right)
+    near('its top', box.top, height - box.bottom)
+  }
+  // As high as what it holds, the room for the row at its foot under that; or,
+  // where that is more than there is, up to its edge.
+  const body = dialog.querySelector('[data-testid=panel-body]')
+  const last = [...body.children].filter((part) => !window.e2e.unseen(part) && getComputedStyle(part).position !== 'sticky').at(-1).getBoundingClientRect()
+  if (body.scrollHeight > body.clientHeight + 1) near('its top, where it holds more than there is room for,', box.top, edge)
+  else near('the room under what it holds', box.bottom - last.bottom, isPhone ? 44 + 14 + 8 : 16)
+  if (box.top < edge - 0.5) problems.push(`its top ${box.top}`)
+  const cross = dialog.querySelector('[data-testid=panel-close]').getBoundingClientRect()
+  near('its cross from its side', box.right - cross.right, 14)
+  if (isPhone) near('its cross from its foot', box.bottom - cross.bottom, 14)
+  else near('its cross from its head', cross.top - box.top, 14)
+  return problems
+}
+
+// Runs in the page, on a dialog: what it says large, or null where it says
+// nothing so, and what is wrong with that by `meant`, its words, the line
+// under them, and the colour of its niche: that of a ground, or of an old one.
+function saysLook(dialog, meant) {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const part = dialog.querySelector('[data-testid=panel-says]')
+  if (!part) return { found: null, problems: meant ? ['it says nothing large'] : [] }
+  const [niche, words, line] = part.children
+  const plain = (element) => element?.textContent.replace(/[\u2068\u2069]/g, '') ?? ''
+  if (!meant) return { found: plain(words), problems }
+  const [says, under, ground] = meant
+  if (plain(words) !== says || plain(line) !== under) problems.push(`it says "${plain(words)}" over "${plain(line)}"`)
+  const isOld = ground.endsWith('old')
+  const FILLS = { well: 'niche-top', plain: 'niche-top', wanting: 'warning-subtle', wrong: 'destructive-subtle', old: 'muted' }
+  const INKS = { well: 'niche-foreground', plain: 'niche-foreground', wanting: 'warning', wrong: 'destructive', old: 'muted-foreground' }
+  const which = ground.replace(/-old$/, '')
+  if (!getComputedStyle(niche).backgroundImage.includes(colour(FILLS[which])) || getComputedStyle(niche.querySelector('svg')).color !== colour(INKS[which])) problems.push(`its niche ${getComputedStyle(niche).backgroundImage}, its mark ${getComputedStyle(niche.querySelector('svg')).color}`)
+  const look = getComputedStyle(words)
+  const [size, ink] = isOld ? [themed('font-size', '--text-base'), colour('muted-foreground')] : [themed('font-size', '--text-xl'), colour('popover-foreground')]
+  if (look.fontSize !== size || look.fontWeight !== '600' || look.color !== ink) problems.push(`its words ${look.fontSize} ${look.fontWeight} ${look.color}, for ${size} 600 ${ink}`)
+  if (line && (getComputedStyle(line).fontSize !== themed('font-size', '--text-base') || getComputedStyle(line).color !== colour('muted-foreground'))) problems.push(`the line under them ${getComputedStyle(line).fontSize} ${getComputedStyle(line).color}`)
+  return { found: plain(words), problems }
+}
+
+// Runs in the page, on a dialog scrolled so that each of its blocks begins
+// under the row at its head, or as near as it goes: each line of words of a
+// block that is not whole between that row and the one at the foot; how high
+// what is over the blocks is, and how much room there is.
+function broughtWhole(dialog) {
+  const body = dialog.querySelector('[data-testid=panel-body]')
+  const from = dialog.querySelector('[data-testid=panel-head-fade]').getBoundingClientRect().bottom
+  const to = dialog.querySelector('[data-testid=panel-foot-fade]').getBoundingClientRect().top
+  const blocks = [...body.querySelectorAll('[data-testid^=block-]')]
+  const found = []
+  for (const block of blocks) {
+    body.scrollTop += block.getBoundingClientRect().top - from
+    for (const element of window.e2e.texts(block, { anywhere: true })) {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      const { top, bottom } = range.getBoundingClientRect()
+      if (top < from - 0.5 || bottom > to + 0.5) found.push(`"${element.textContent.trim().slice(0, 24)}" from ${top} to ${bottom}, between ${from} and ${to}`)
+    }
+  }
+  if (blocks.length < 4) found.push(`${blocks.length} blocks`)
+  const high = body.scrollTop + blocks[0].getBoundingClientRect().top - body.getBoundingClientRect().top
+  body.scrollTop = 0
+  return { found, high, room: Math.round(to - from) }
+}
