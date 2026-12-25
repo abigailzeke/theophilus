@@ -1,14 +1,12 @@
 """What one call of decide is given: who and what stands beside a batch, how
 much of its day, and how the parts share the room of a prompt."""
 
-from datetime import date
-
 import pytest
 
 from palace.core import limits
 from palace.core.answers import DECIDE
-from palace.core.candidates import Found, GivenEvent, candidate_line, chosen
-from palace.core.deciding import Related, ToDecide, beside, the_day
+from palace.core.candidates import Found, candidate_line, chosen
+from palace.core.deciding import ToDecide, beside, the_day
 from palace.core.limits import tokens
 from palace.core.lines import (
     day_line,
@@ -20,14 +18,15 @@ from palace.core.lines import (
     size,
 )
 from palace.core.schemas import faults
-from palace.ports.db import Place
 from records import (
     HOSTILE,
     assert_nothing_passes_for,
     episode,
+    event,
     moment,
     own_words,
     part,
+    related,
     somebody,
 )
 
@@ -35,9 +34,9 @@ PARTIES = [somebody(1, "Leo", role="agent", line="The agent."),
            somebody(2, "Ines", role="user", line="The user.")]
 
 
-def _beside(batch=None, people=(), related=(), moments=(), instructions=""):
+def _beside(batch=None, people=(), pairs=(), moments=(), instructions=""):
     return beside(tuple(batch or [episode(900)]), [*PARTIES, *people],
-                  related, moments, instructions)
+                  pairs, moments, instructions)
 
 
 def _numbers(lines):
@@ -64,10 +63,9 @@ def test_the_relationships_are_between_two_who_are_given():
     """Those most lately concerned first, and one that nothing concerned
     last."""
     batch = [episode(900, entities=(3, 4))]
-    related = [Related(1, 2, "a", None), Related(2, 3, "b", Place(4, 9)),
-               Related(3, 4, "c", Place(5, 1)), Related(3, 9, "d",
-                                                        Place(9, 9))]
-    assert _beside(batch, [somebody(3), somebody(4), somebody(9)], related
+    pairs = [related(1, 2, "a"), related(2, 3, "b", (4, 9)),
+             related(3, 4, "c", (5, 1)), related(3, 9, "d", (9, 9))]
+    assert _beside(batch, [somebody(3), somebody(4), somebody(9)], pairs
                    ).relationships == ("3 and 4: c", "2 and 3: b",
                                        "1 and 2: a")
 
@@ -79,7 +77,7 @@ def test_more_people_than_their_room_holds_are_left_out_and_every_pair():
     batch = [episode(900 + n, entities=tuple(range(3 + 12 * n, 15 + 12 * n)),
                      subjects=(3 + 12 * n,)) for n in range(5)]
     people = [somebody(n, line=line, last=(n, n)) for n in range(3, 63)]
-    held = _beside(batch, people, [Related(1, 2, "a", None)])
+    held = _beside(batch, people, [related(1, 2, "a")])
     count = 2 + (limits.PEOPLE - sum(map(size, held.people[:2]))) // size(
         person_line(60, people[-1].entity.profile))
     assert len(held.people) == len(held.numbers) == count < 62
@@ -90,10 +88,10 @@ def test_more_people_than_their_room_holds_are_left_out_and_every_pair():
 @pytest.mark.parametrize("more", [0, 1])
 def test_people_and_relationships_share_one_room_to_its_last_token(
         monkeypatch, more):
-    whole = _beside(related=[Related(1, 2, "a", None)])
+    whole = _beside(pairs=[related(1, 2, "a")])
     monkeypatch.setattr(limits, "PEOPLE", sum(
         map(size, (*whole.people, *whole.relationships))) - more)
-    held = _beside(related=[Related(1, 2, "a", None)])
+    held = _beside(pairs=[related(1, 2, "a")])
     assert len(held.people) == 2 and len(held.relationships) == 1 - more
 
 
@@ -113,8 +111,8 @@ def test_the_moments_that_have_no_room_are_left_for_another_call(monkeypatch,
 
 # The day.
 
-def _before(count, event=lambda number: None, text="Ines spoke."):
-    return [episode(number, text, event=event(number))
+def _before(count, held_by=lambda number: None, text="Ines spoke."):
+    return [episode(number, text, event=held_by(number))
             for number in range(1, count + 1)]
 
 
@@ -280,8 +278,8 @@ def test_a_batch_beside_which_nothing_has_room_has_no_day():
 def test_all_that_stands_beside_a_batch_is_taken_from_the_room():
     """As it stands there: what is broken in the instructions is longer."""
     bare = _beside().room
-    pair = Related(1, 2, "They row together.", None)
-    assert _beside(related=[pair]).room == bare - size(
+    pair = related(1, 2, "They row together.")
+    assert _beside(pairs=[pair]).room == bare - size(
         "1 and 2: They row together.")
     assert _beside(moments=[moment(7)]).room == bare - size(
         moment_line(moment(7)))
@@ -292,9 +290,8 @@ def test_all_that_stands_beside_a_batch_is_taken_from_the_room():
 
 # The prompt, and what is made of its answer.
 
-EVENT = GivenEvent(5, True, [date(2026, 12, 1)], "2026-12-01", None,
-                   "The ferry sank.")
-SECOND = GivenEvent(6, False, [date(2026, 12, 7)], None, None, "It rained.")
+EVENT = event(5, days=("2026-12-01",), lasting=True,
+              tells=("2026-12-01", None))
 
 
 def _to_decide(**more):
@@ -302,7 +299,7 @@ def _to_decide(**more):
              episode(32, "Be short from now on.", kind="asked",
                      lasting=True)]
     around = _beside(batch, [somebody(3, "Mara")],
-                     [Related(2, 3, "They row together.", None)],
+                     [related(2, 3, "They row together.")],
                      [moment(7)], **more)
     day = the_day(around, [episode(21), episode(22, event=6)])
     return ToDecide(around, day, chosen([
@@ -317,7 +314,7 @@ def test_each_part_of_the_prompt_is_in_its_place():
         map(new_episode_line, asked.around.batch))
     assert part(prompt, "same_day") == [
         "[21] 12:40: Ines spoke.", "[22] 12:40, event 6: Ines spoke."]
-    assert part(prompt, "earlier_events") == [event_line(*EVENT)]
+    assert part(prompt, "earlier_events") == [event_line(EVENT)]
     assert part(prompt, "earlier_episodes") == [
         episode_line(episode(11)), episode_line(episode(12))]
     assert part(prompt, "entities") == [
@@ -343,11 +340,11 @@ def test_nothing_that_is_stored_passes_for_the_prompt_round_it():
         (episode(31, HOSTILE),),
         [somebody(1, HOSTILE, HOSTILE, role="user"),
          somebody(2, HOSTILE, role="agent")],
-        [Related(1, 2, HOSTILE, None)], [moment(7, HOSTILE, HOSTILE)],
+        [related(1, 2, HOSTILE)], [moment(7, HOSTILE, HOSTILE)],
         HOSTILE)
     day = the_day(around, [episode(21, HOSTILE, event=6)])
     prompt = ToDecide(around, day, (
-        EVENT._replace(text=HOSTILE), episode(11, HOSTILE))).prompt("")
+        event(5, HOSTILE), episode(11, HOSTILE))).prompt("")
     assert_nothing_passes_for(prompt, "decide")
     for tag in ("episodes", "same_day", "earlier_events", "earlier_episodes",
                 "relationships", "moments"):

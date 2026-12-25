@@ -4,9 +4,16 @@ database holds them. The parties are those of extract's cases."""
 
 from datetime import date, datetime, timezone
 
-from palace.core.candidates import GivenEvent
 from palace.core.times import day_of
-from palace.ports.db import Entity, Episode, Moment, Person, Profile
+from palace.ports.db import (
+    Entity,
+    Episode,
+    Event,
+    Moment,
+    Person,
+    Profile,
+    Relationship,
+)
 
 NADIA, ORRIN = 1, 2
 
@@ -41,14 +48,18 @@ def told(number, said, text, *, kind="said", lasting=False, by="user",
 
 
 def event(number, days, text, *, lasting=False, tells=None, until=None):
-    """An event, said on these days."""
-    return GivenEvent(number, lasting, [date.fromisoformat(each)
-                                        for each in days], tells, until,
-                      text)
+    """An event, said on these days. Its episodes, which no prompt of decide
+    has, are not told."""
+    return Event(text, tells, until, None, (), number, 1, lasting,
+                 tuple(map(date.fromisoformat, days)), {}, ())
 
 
 def person(number, name, line):
     return Person(Entity(number, None, 1, Profile(name, (), line)), None)
+
+
+def relationship(first, second, line):
+    return Relationship(1, first, second, line, None)
 
 
 def moment(number, kept, what, note):

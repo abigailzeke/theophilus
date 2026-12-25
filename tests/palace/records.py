@@ -2,12 +2,21 @@
 holds them, and what of one a test does not name is as it stands here. All of
 it is invented."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from palace.core.quoting import LEFT_OUT
 from palace.core.templates import TAGS, Template
 from palace.core.times import day_of
-from palace.ports.db import Entity, Episode, Moment, Person, Place, Profile
+from palace.ports.db import (
+    Entity,
+    Episode,
+    Event,
+    Moment,
+    Person,
+    Place,
+    Profile,
+    Relationship,
+)
 
 ZONE = timezone(timedelta(hours=8))
 
@@ -71,6 +80,20 @@ def episode(number, text="Ines spoke.", said="12:40", *, messages=None,
         {each: each in subjects for each in entities},
         dict.fromkeys(mentions, True), number, time, day_of(time, 4),
         {each: f"Person {each}" for each in entities}, event)
+
+
+def event(number, text="The ferry sank.", days=("2026-12-07",), *,
+          lasting=False, tells=(None, None)):
+    """An event that was said on these days. Its episodes, which no prompt of
+    decide has, are not told."""
+    return Event(text, *tells, None, (), number, 1, lasting,
+                 tuple(map(date.fromisoformat, days)), {}, ())
+
+
+def related(first, second, line, last=None):
+    """The relationship of two people, and where the last episode that names
+    both stands."""
+    return Relationship(1, first, second, line, last and Place(*last))
 
 
 def moment(number, what="Ines laughed.", note="At last.", kept="12:40"):

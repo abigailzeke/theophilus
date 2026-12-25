@@ -10,35 +10,20 @@ none that is among those four. A place that no name fills goes to the
 words."""
 
 from collections.abc import Iterator, Sequence
-from datetime import date
 from itertools import chain, zip_longest
 from typing import NamedTuple
 
 from palace.core import limits
 from palace.core.lines import episode_line, event_line, fitting
 from palace.core.words import telling_words
-from palace.ports.db import Episode, Person
+from palace.ports.db import Episode, Event, Person
 
 # How many records each of the three searches for an episode is asked for, so
 # that no place stays empty that something could fill: by its words all seven,
 # and by a name three beside the four that may be found by words already.
 SEARCHED = limits.BY_WORDS + limits.BY_NAME
 
-
-class GivenEvent(NamedTuple):
-    """What decide is given of an event: its number, whether it lasts, the
-    days on which it was said, each once, the time that it tells of, and its
-    text."""
-
-    number: int
-    lasting: bool
-    days: Sequence[date]
-    told_from: str | None
-    told_to: str | None
-    text: str
-
-
-Candidate = GivenEvent | Episode
+Candidate = Event | Episode
 
 
 class Found(NamedTuple):
@@ -46,7 +31,7 @@ class Found(NamedTuple):
     events and loose episodes by its words, the best first; and either by a
     name, the latest first. None is of the batch, nor given with the day."""
 
-    events: Sequence[GivenEvent] = ()
+    events: Sequence[Event] = ()
     loose: Sequence[Episode] = ()
     named: Sequence[Candidate] = ()
 
@@ -90,8 +75,7 @@ def chosen(found: Sequence[Found], room: int) -> tuple[Candidate, ...]:
 
 
 def candidate_line(each: Candidate) -> str:
-    return event_line(*each) if isinstance(each, GivenEvent) else \
-        episode_line(each)
+    return event_line(each) if isinstance(each, Event) else episode_line(each)
 
 
 def _seven(found: Found) -> tuple[list[Candidate], list[Candidate]]:
@@ -116,4 +100,4 @@ def _in_turn(sevens: Sequence[tuple[list[Candidate], list[Candidate]]]
 
 def _key(each: Candidate) -> tuple[bool, int]:
     """Which record it is. An event comes before an episode."""
-    return not isinstance(each, GivenEvent), each.number
+    return not isinstance(each, Event), each.number

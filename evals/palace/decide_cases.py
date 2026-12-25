@@ -9,9 +9,18 @@ known limit says what ought to be: it is measured, and fails nothing."""
 from collections import namedtuple
 
 from palace.core.candidates import Found, chosen
-from palace.core.deciding import Related, ToDecide, beside, the_day
+from palace.core.deciding import ToDecide, beside, the_day
 
-from .by_hand import NADIA, ORRIN, PARTIES, event, moment, person, told
+from .by_hand import (
+    NADIA,
+    ORRIN,
+    PARTIES,
+    event,
+    moment,
+    person,
+    relationship,
+    told,
+)
 from .cases import Check
 
 Case = namedtuple("Case", "name about asked checks")
@@ -30,8 +39,8 @@ def _asked(batch, *, day=(), found=None, people=(), related=(), moments=(),
     found has, by the number of a new episode, what the searches found for it:
     events and loose episodes by its words, and either by a name."""
     around = beside(tuple(batch), (*PARTIES, *people), [
-        Related(NADIA, ORRIN, "The user and the agent.", None),
-        *(Related(*each, None) for each in related)], moments, instructions)
+        relationship(NADIA, ORRIN, "The user and the agent."),
+        *(relationship(*each) for each in related)], moments, instructions)
     given = the_day(around, day)
     return ToDecide(around, given, chosen(
         [Found(*(found or {}).get(each.number, ())) for each in batch],

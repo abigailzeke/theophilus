@@ -10,13 +10,20 @@ A message alone may go on over several lines, as it was written. One that is
 cut keeps its first line, since the first line of a letter says whose it is,
 and its end, since that is what a short answer answers."""
 
-from collections.abc import Collection, Iterable
-from datetime import date, datetime
+from collections.abc import Iterable
+from datetime import datetime
 
 from palace.core import limits
 from palace.core.limits import tokens
 from palace.core.quoting import LEFT_OUT, PART, on_one_line, quoted
-from palace.ports.db import Episode, Message, Moment, Person, Profile
+from palace.ports.db import (
+    Episode,
+    Event,
+    Message,
+    Moment,
+    Person,
+    Profile,
+)
 
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
          "Sunday")
@@ -143,17 +150,16 @@ def day_line(episode: Episode, dated: bool) -> str:
             f"{on_one_line(episode.text)}")
 
 
-def event_line(number: int, lasting: bool, days: Collection[date],
-               told_from: str | None, told_to: str | None,
-               text: str) -> str:
+def event_line(event: Event) -> str:
     """An event: that it lasts, where it does, and of the days on which it was
-    said, each once, how many there are, the first and the last, since what is
-    told again for years has too many to be given."""
-    lasts = "lasting, " if lasting else ""
+    said, how many there are, the first and the last, since what is told again
+    for years has too many to be given."""
+    lasts, days = "lasting, " if event.lasting else "", event.days
     said = f"on {min(days)}" if len(days) == 1 else \
         f"on {len(days):,} days from {min(days)} to {max(days)}"
-    return (f"[{number}] {lasts}said {said}{_tells_of(told_from, told_to)}: "
-            f"{on_one_line(text)}")
+    return (f"[{event.number}] {lasts}said {said}"
+            f"{_tells_of(event.told_from, event.told_to)}: "
+            f"{on_one_line(event.text)}")
 
 
 def standing_line(told_from: str | None, told_to: str | None,

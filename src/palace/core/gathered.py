@@ -13,28 +13,15 @@ from typing import Any
 
 from palace.core import limits, segments
 from palace.core.batches import Batch
-from palace.core.candidates import (
-    SEARCHED,
-    Found,
-    GivenEvent,
-    Sought,
-    chosen,
-    sought,
-)
+from palace.core.candidates import SEARCHED, Found, Sought, chosen, sought
 from palace.core.decided import EVENTS, FUNCTION, Decided, moments_of
-from palace.core.deciding import (
-    Day,
-    Related,
-    ToDecide,
-    beside,
-    the_day,
-)
+from palace.core.deciding import Day, ToDecide, beside, the_day
 from palace.core.episodes import place_of
 from palace.core.joins import Join, LeftOut, Stated, earlier_given
 from palace.core.lines import fitting, moment_line
 from palace.core.running import Running
 from palace.core.standing import joins_that_stand
-from palace.ports.db import Episode, Event, Moment, Person, Unit
+from palace.ports.db import Episode, Moment, Person, Unit
 
 
 def decided(running: Running) -> Decided:
@@ -64,8 +51,7 @@ def to_decide(running: Running, so_far: Decided, batch: Batch) -> ToDecide:
         _open_moments(unit, so_far), unit.instructions()))
     numbers = {each.number for each in batch}
     around = beside(
-        batch, people, [Related(each.first, each.second, each.line, each.last)
-                        for each in related],
+        batch, people, related,
         [each for each in moments if so_far.goes_with(each) in numbers],
         instructions.text if instructions else "")
     before = read(lambda unit: unit.episodes_of_days(
@@ -157,19 +143,11 @@ def _found(unit: Unit, by: Sought, to_come: Mapping, events: Collection[int],
     """What the three searches for one episode find, but for these events and
     these episodes, and for those to come."""
     return Found(
-        [_as_given(each) for each in unit.events_by_words(
-            by.words, most=SEARCHED, without=events)],
+        unit.events_by_words(by.words, most=SEARCHED, without=events),
         unit.episodes_by_words(by.words, most=SEARCHED, to_come=to_come,
                                without=episodes),
-        [_as_given(each) if isinstance(each, Event) else each
-         for each in unit.by_name(
-             by.people, by.mentions, most=SEARCHED, to_come=to_come,
-             without_events=events, without_episodes=episodes)])
-
-
-def _as_given(event: Event) -> GivenEvent:
-    return GivenEvent(event.number, event.lasting, event.days,
-                      event.told_from, event.told_to, event.text)
+        unit.by_name(by.people, by.mentions, most=SEARCHED, to_come=to_come,
+                     without_events=events, without_episodes=episodes))
 
 
 def _in_turn(nearest: Sequence[Sequence[Episode]]) -> Batch:

@@ -10,12 +10,12 @@ is kept for the candidates, and the candidates what is then left."""
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Any, NamedTuple
+from typing import Any
 
 from palace.core import limits
 from palace.core.answers import Numbers, wrong_with_decision
 from palace.core.batches import Batch
-from palace.core.candidates import Candidate, GivenEvent, candidate_line
+from palace.core.candidates import Candidate, candidate_line
 from palace.core.episodes import last_first
 from palace.core.limits import tokens
 from palace.core.lines import (
@@ -33,19 +33,9 @@ from palace.core.quoting import quoted
 from palace.core.reasons import Reason
 from palace.core.standing import standing
 from palace.core.templates import Template
-from palace.ports.db import Episode, Moment, Person, Place
+from palace.ports.db import Episode, Event, Moment, Person, Relationship
 
 _TEMPLATE = Template("decide")
-
-
-class Related(NamedTuple):
-    """What the memory holds of two people, by their numbers, with the last
-    episode that names both, or None where none does."""
-
-    first: int
-    second: int
-    line: str
-    last: Place | None
 
 
 @dataclass(frozen=True)
@@ -76,7 +66,7 @@ class Beside:
 
 
 def beside(batch: Batch, people: Sequence[Person],
-           related: Iterable[Related], moments: Sequence[Moment],
+           related: Iterable[Relationship], moments: Sequence[Moment],
            instructions: str) -> Beside:
     """What stands beside a batch, of all the people that the memory knows,
     all the relationships that it holds and the moments that go with the
@@ -194,14 +184,12 @@ class ToDecide:
              if each.event is not None}, self.around.instructions)
 
     @property
-    def _events(self) -> list[GivenEvent]:
-        return [each for each in self.candidates
-                if isinstance(each, GivenEvent)]
+    def _events(self) -> list[Event]:
+        return [each for each in self.candidates if isinstance(each, Event)]
 
     @property
     def _loose(self) -> list[Episode]:
-        return [each for each in self.candidates
-                if isinstance(each, Episode)]
+        return [each for each in self.candidates if isinstance(each, Episode)]
 
     @property
     def _earlier(self) -> list[Episode]:

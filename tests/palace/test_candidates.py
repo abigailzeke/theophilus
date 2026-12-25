@@ -1,35 +1,29 @@
 """Which records are given beside a batch as what may tell of the same, of
 those that the searches found, and in what order they fill their room."""
 
-from datetime import date
-
 import pytest
 
 from palace.core import limits
 from palace.core.candidates import (
     SEARCHED,
     Found,
-    GivenEvent,
     candidate_line,
     chosen,
     sought,
 )
 from palace.core.lines import size
-from records import episode, somebody
+from palace.ports.db import Event
+from records import episode, event, somebody
 
 ROOM = 100_000
 PARTIES = [somebody(1, "Ines", role="user", others=("Nes Marlow",)),
            somebody(2, "Leo", role="agent"), somebody(3, "Mara")]
 
 
-def _event(number, text="The ferry sank."):
-    return GivenEvent(number, False, [date(2026, 12, 1)], None, None, text)
-
-
 def _read(which):
     """Records by short names, as e5 for the event 5 and l5 for the loose
     episode of that number."""
-    return [(_event if name[0] == "e" else episode)(int(name[1:]))
+    return [(event if name[0] == "e" else episode)(int(name[1:]))
             for name in which.split()]
 
 
@@ -38,7 +32,7 @@ def _found(events="", loose="", named=""):
 
 
 def _named(held):
-    return " ".join(f"{'e' if isinstance(each, GivenEvent) else 'l'}"
+    return " ".join(f"{'e' if isinstance(each, Event) else 'l'}"
                     f"{each.number}" for each in held)
 
 
@@ -144,13 +138,13 @@ def test_what_several_episodes_find_is_given_once_at_its_first_place():
 
 
 def test_the_first_that_does_not_fit_ends_them_though_one_after_it_would():
-    long = _event(2, "x" * 900)
-    found = [Found([_event(1), long, _event(3)], [], [])]
-    first = size(candidate_line(_event(1)))
+    long = event(2, "x" * 900)
+    found = [Found([event(1), long, event(3)], [], [])]
+    first = size(candidate_line(event(1)))
     assert chosen(found, first + size(candidate_line(long)) - 1) == (
-        _event(1),)
+        event(1),)
     assert chosen(found, first + size(candidate_line(long))) == (
-        _event(1), long)
+        event(1), long)
     assert chosen(found, first - 1) == () and chosen(found, 0) == ()
 
 
