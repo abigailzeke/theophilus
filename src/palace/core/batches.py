@@ -6,7 +6,7 @@ one message, each by the first that it comes from, are in one batch, so that
 nothing told at once is decided about apart, unless the message alone gives
 more than a batch holds."""
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from itertools import groupby
 from typing import Any
 
@@ -39,6 +39,13 @@ def halves(batch: Batch) -> tuple[Batch, ...]:
     middle = len(messages) // 2
     return tuple(tuple(each for message in half for each in message)
                  for half in (messages[:middle], messages[middle:]))
+
+
+def part_of(message: Sequence[Episode], first: Episode) -> int | None:
+    """Which part of the episodes of a message begins with this one, from 1,
+    where they are more than a batch holds and are parted, and else None."""
+    return None if len(message) <= limits.BATCH else \
+        message.index(first) // limits.BATCH + 1
 
 
 def _together(episodes: Iterable[Episode]) -> list[Batch]:

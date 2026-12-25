@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
 from palace.core import limits
-from palace.core.batches import Batch, batches, halves
+from palace.core.batches import Batch, batches, halves, part_of
 from palace.core.episodes import place_of
 from palace.ports.db import (
     At,
@@ -270,10 +270,7 @@ class Decided:
         episode, where the message alone gives more than one has."""
         begins, ends = (find(self._episodes, first.messages[0], key=_message)
                         for find in (bisect_left, bisect_right))
-        if ends - begins <= limits.BATCH:
-            return None
-        place = self._episodes.index(first, begins) - begins
-        return place // limits.BATCH + 1
+        return part_of(self._episodes[begins:ends], first)
 
     def is_left(self, episode: int | None) -> bool:
         return episode in self._left

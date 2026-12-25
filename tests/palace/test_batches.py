@@ -3,7 +3,7 @@ about, and how a batch is cut in two."""
 
 import pytest
 
-from palace.core.batches import batches, halves
+from palace.core.batches import batches, halves, part_of
 from records import episode
 
 
@@ -48,6 +48,13 @@ def test_a_message_that_gives_more_than_a_batch_is_parted():
     rest."""
     assert list(map(_messages, batches(_told(2, 40, 5)))) == [
         {1: 2}, {2: 30}, {2: 10, 3: 5}]
+
+
+@pytest.mark.parametrize("count, parts", [
+    (30, [None]), (31, [1, 2]), (75, [1, 2, 3])])
+def test_a_batch_knows_which_part_of_a_long_message_it_begins(count, parts):
+    told = _told(count)
+    assert [part_of(told, batch[0]) for batch in batches(told)] == parts
 
 
 def test_a_batch_is_in_the_order_of_the_log_and_not_in_that_of_writing():
