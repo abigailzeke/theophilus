@@ -186,7 +186,7 @@ export default async function dashboardPage(kit) {
       await tap(control(12, ID, PICK))
       const bar = await page.$eval(root(12), arrangedNow)
       if (width === 320) await shoot(root(12), `kit-dashboard-12-arranged-at-320${size === '200%' ? '-twice-as-large' : ''}`)
-      check(`and there, arranged, nothing passes a side and every control is 44 by 44`, bar.length === 0, bar.join(' | '))
+      check(`and there, arranged, nothing passes a side, every control is 44 by 44, and the bar's title has room for a word`, bar.length === 0, bar.join(' | '))
       await bring(12)
     }
     await inText('')
@@ -752,11 +752,14 @@ function numbered(root, isNumbered) {
   }
 }
 
-// What of a page that is arranged passes a side, and every control of it that
-// is smaller than a target: what a tile holds is none meanwhile.
+// What of a page that is arranged passes a side; every control of it that is
+// smaller than a target, of which what a tile holds is none meanwhile; and a
+// title in the bar with no room for a word, by three widths of its letters.
 function arrangedNow(root) {
   const small = [...root.querySelectorAll('button')].filter((button) => !button.closest('[inert]') && !window.e2e.unseen(button)).map((button) => [button, button.getBoundingClientRect()]).filter(([, { width, height }]) => width < 43.5 || height < 43.5)
-  return [...small.map(([button, { width, height }]) => `a control of ${width} by ${height}: ${button.getAttribute('aria-label')}`), ...window.e2e.pastTheSide(root.querySelectorAll('*'))]
+  const title = root.querySelector('[data-testid=arrange-bar] p')
+  const isCut = title.clientWidth < 3 * parseFloat(getComputedStyle(title).fontSize)
+  return [...(isCut ? [`the bar's title has ${title.clientWidth}`] : []), ...small.map(([button, { width, height }]) => `a control of ${width} by ${height}: ${button.getAttribute('aria-label')}`), ...window.e2e.pastTheSide(root.querySelectorAll('*'))]
 }
 
 // What has the focus: the panel it is about, its handle, its name, whether it

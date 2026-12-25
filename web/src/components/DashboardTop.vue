@@ -38,7 +38,7 @@ useKeptFocus(row, () => () => side.value?.querySelector('button'))
     <h1 data-testid="dashboard-title" tabindex="-1" :class="['min-w-0 truncate font-heading text-base font-semibold transition-opacity duration-fast motion-reduce:transition-none', passing && 'opacity-0']">{{ arranging ? W.dashboard.editNamed : W.dashboard.title }}</h1>
     <div ref="side" class="flex flex-1 basis-0 justify-end">
       <Glass v-if="arranges" class="shrink-0">
-        <Button data-testid="dashboard-edit" class="px-4.5 text-base font-semibold" :aria-label="arranging ? undefined : W.dashboard.editNamed" @click="arranging ? emit('done') : emit('edit')"><Spinner v-if="arranging && saving" />{{ arranging ? W.dashboard.done : W.dashboard.edit }}</Button>
+        <Button data-testid="dashboard-edit" class="px-4.5 text-base font-semibold max-[22rem]:px-3" :aria-label="arranging ? undefined : W.dashboard.editNamed" @click="arranging ? emit('done') : emit('edit')"><Spinner v-if="arranging && saving" />{{ arranging ? W.dashboard.done : W.dashboard.edit }}</Button>
       </Glass>
     </div>
     <p class="sr-only" role="status">{{ saving ? W.dashboard.saving : '' }}</p>
