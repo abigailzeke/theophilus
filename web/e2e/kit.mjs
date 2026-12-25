@@ -15,7 +15,8 @@
 // its name in e2e/kit/, which drive its parts and hold their looks, ran to
 // their end; and that nothing was written to the console or broke the
 // policy while it was driven. A page with no module fails, and a module
-// that throws fails its own page and mode alone. A module may export
+// that throws fails its own page and mode alone. An error anywhere else ends
+// the run, as one check failed, which says where it was. A module may export
 // fixtures, laid over the drives' own for the stub, the policy excepted,
 // and among them files, which the stub serves at their paths.
 // Last, the frame holds that no line was heard outside a page and every
@@ -77,6 +78,9 @@ function record(name, ok, detail) {
   console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail && !ok ? ` (${detail})` : ''}`)
 }
 
+// Where the run is, by the page and the mode.
+let place = 'the kit'
+
 // The lines of `heard` a check has already told, by their places in it.
 const told = new Set()
 function tell(from) {
@@ -90,8 +94,7 @@ try {
   const left = quiet().filter((_line, at) => at >= heard.length || !told.has(at))
   record(QUIET, left.length === 0, left.join(' | '))
 } catch (error) {
-  console.error(error)
-  results.push({ name: 'the run itself', ok: false })
+  record(`${place}: the run goes on to its end`, false, String(error?.stack ?? error))
 } finally {
   await chrome.close()
 }
@@ -113,6 +116,7 @@ async function moduleOf(name) {
 }
 
 async function drive(mode) {
+  place = `the kit, ${mode.name}`
   const theme = mode.chosen ?? mode.scheme
   const stub = createStub({ root: KIT, fixtures: served })
   await stub.start()
@@ -137,7 +141,8 @@ async function drive(mode) {
     for (const { name, steps } of pages) {
       const section = `#kit-page-${name}`
       const from = heard.length
-      const check = (what, ok, detail) => record(`${name}, ${mode.name}: ${what}`, ok, detail)
+      place = `${name}, ${mode.name}`
+      const check = (what, ok, detail) => record(`${place}: ${what}`, ok, detail)
 
       check('comes with the App\'s content security policy, to the letter', response.headers()['content-security-policy'] === fixtures.csp, response.headers()['content-security-policy'])
       const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
