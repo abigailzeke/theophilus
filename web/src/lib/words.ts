@@ -1174,9 +1174,9 @@ const CALLS: Record<string, Call> = {
   'user_settings.set_connectors': switchCall(ACCOUNT_SETTING),
 }
 
-// Why any change of the dashboard was not kept.
+// Why any change of the dashboard was not kept, but for a server that was not
+// reached: that is so only until it answers again, and is every panel's to say.
 const NOT_SAVED = {
-  unreachable: 'Could not save the change. The server is not responding.',
   settings_unreadable: 'Could not save the change. The settings file cannot be read.',
   newer_version: 'The dashboard was saved by a newer version of Theophilus, and this version cannot change it.',
 }

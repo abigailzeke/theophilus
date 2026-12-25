@@ -736,6 +736,27 @@ describe('a change that was not kept', () => {
     expect([one.choices.length, one.state.notKept]).toEqual([0, null])
   })
 
+  // Which is said of every panel, and of the change no more once it is over.
+  it('for which the server was not reached says so of every panel at once, and any answer after it that it is reached again, a refusal too', async () => {
+    const one = await opened(ONE, TWO)
+    const silent = () => one.state.panels.map(({ failure, unanswered }) => [failure, unanswered])
+    void one.dashboard.choose('one', false)
+    void one.dashboard.arrange(['two', 'one'], 'two')
+    await settle()
+    await one.chose(UNREACHABLE)
+    const seen = [silent()]
+    await one.chose(refused('failed'))
+    seen.push(silent())
+    // As with a read that failed otherwise, which a refusal says nothing of.
+    for (let time = 0; time < 2; time += 1) await one.read(refused('settings_unreadable'))
+    void one.dashboard.again()
+    await settle()
+    await one.chose(refused('failed'))
+    seen.push(silent())
+    expect(seen.map(([first, second]) => [first, second?.join() === first?.join()])).toEqual([[['unreachable', true], true], [[null, false], true], [['settings_unreadable', true], true]])
+    expect(sentenceFor('unreachable', W.dashboard.notSavedFor, W.dashboard.notSaved)).toBe('Could not save the change.')
+  })
+
   it('is said again where it is not kept again, and asked for again whole, though it was several moves', async () => {
     const one = await opened(ONE, TWO, THREE)
     void one.dashboard.arrange(['two', 'one', 'three'], 'one')

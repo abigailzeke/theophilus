@@ -71,7 +71,9 @@
 // comes, what it showed stays, be it nothing, with how many things in it
 // waited, the time it is of and the kind of failure. The state of its tool
 // is that of the last answer: as new as the failure that came with it, and
-// as old as the rest where none came (`unanswered`).
+// as old as the rest where none came (`unanswered`). A change for which the
+// server was not reached says as much of every panel, and any other answer to
+// one, that it is reached again.
 //
 // The dashboard is read once at a time. A read asked for while one is out,
 // or before whose answer a choice or an order was answered, is made once
@@ -364,6 +366,9 @@ export type ArrangePanels = (order: readonly string[]) => Promise<Result<unknown
 // What is held of a panel that was never read.
 const NEVER_READ: Pick<ReadPanel, 'blocks' | 'count' | 'asOf' | 'at'> = { blocks: [], count: null, asOf: null, at: null }
 
+// What is known of a panel once no answer came that was to have it.
+const missedBy = (failure: string) => ({ failure, reason: null, unanswered: true })
+
 // A change the user has asked for: a panel shown or hidden, or the panels put
 // in an order.
 interface Choice {
@@ -466,7 +471,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     else if ('panels' in answer) take(answer.panels)
     if (isDue) return void readNow()
     if ('kind' in answer && held.phase !== 'shown') Object.assign(held, { phase: 'failed', failure: answer.kind })
-    const missed = 'kind' in answer && { failure: answer.kind, reason: null, unanswered: true }
+    const missed = 'kind' in answer && missedBy(answer.kind)
     confirmed.value = confirmed.value.map((panel) => ({ ...panel, ...missed, refreshing: false }))
   }
 
@@ -495,6 +500,8 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     if ('kind' in answer) refuse(change, answer.kind)
     if (!isHeld) return
     if ('panels' in answer) return take(answer.panels)
+    const isLost = answer.kind === UNREACHABLE
+    confirmed.value = confirmed.value.map((panel) => (isLost ? { ...panel, ...missedBy(UNREACHABLE) } : panel.unanswered && panel.failure === UNREACHABLE ? { ...panel, failure: null, unanswered: false } : panel))
     // What the server holds after one it did not say it kept.
     refresh()
   }
