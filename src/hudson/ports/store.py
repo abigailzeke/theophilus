@@ -10,7 +10,7 @@ a time, and the others wait their turn."""
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 
 OPENING = "opening"
@@ -72,12 +72,11 @@ class Record:
 class Answer:
     """What is kept of a write that was carried out under a caller's own ID,
     so that the same call is known when it is sent again: whether it asked for
-    the same, what the write came to, as whole numbers by their names, such as
-    a revision, and when."""
+    the same, and what the write came to, as whole numbers by their names,
+    such as a revision."""
 
     same: bool
     came_to: Mapping[str, int]
-    at: datetime
 
 
 class Reading(Protocol):
@@ -95,17 +94,18 @@ class Writing(Reading, Protocol):
 
     def answered(self, call: str, asked: Mapping[str, Any]) -> Answer | None:
         """What is kept of the write that a call last carried out, held to
-        what the call asks now."""
+        what the call asks now. None where there is none that still
+        counts."""
 
     def answer(self, call: str, asked: Mapping[str, Any],
-               came_to: Mapping[str, int], at: datetime) -> None:
-        """Keep what the write that a call carries out came to. No word of
-        the user's is kept with it, since what is taken away from a record is
-        not to stay beside it: of what was asked only a hash is kept, and
-        TypeError is raised where came_to holds anything but whole numbers.
-        How long it counts is the tool's to say. It is kept for a day, and
-        cleared at the first write of any tool after that, or as the store is
-        next opened."""
+               came_to: Mapping[str, int], counts_for: timedelta) -> None:
+        """Keep what the write that a call carries out came to, for as long
+        as the tool has it count. No word of the user's is kept with it,
+        since what is taken away from a record is not to stay beside it: of
+        what was asked only a hash is kept, and TypeError is raised where
+        came_to holds anything but whole numbers. Once its time is over it is
+        never given again, and it is cleared at the next write of any tool,
+        or as the store is next opened."""
 
 
 class Part(Protocol):

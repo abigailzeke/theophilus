@@ -29,7 +29,7 @@ _STATEMENTS = (
         call TEXT NOT NULL,
         asked BLOB NOT NULL,
         came_to TEXT NOT NULL CHECK (json_valid(came_to)),
-        at TEXT NOT NULL,
+        until TEXT NOT NULL,
         PRIMARY KEY (tool, call)
     ) STRICT""",
     f"PRAGMA application_id = {APPLICATION_ID}",

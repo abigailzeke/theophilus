@@ -39,6 +39,7 @@ from hudson.ports.store import (
 from support import STORE_KEY, Clock, as_it_lies, until
 
 TOOL = "a tool"
+TEN_MINUTES = timedelta(minutes=10)
 
 
 def put(store, held, number=1):
@@ -72,42 +73,41 @@ def test_a_record_is_put_read_and_put_again(store, clock):
 def test_the_store_reads_no_time_but_its_clocks(store, clock, year):
     """Whether the day of the test is long past it or long before."""
     clock.now = clock.now.replace(year=year)
-    answer(store, "toolu_1", {}, clock.now)
-    clock.pass_(hours=23)
+    answer(store, "toolu_1", {})
     assert put(store, {}).changed.year == year
     store._let_go()
     assert kept_answers(store) == {"toolu_1"}
-    clock.pass_(hours=2)
+    clock.pass_(minutes=10)
     put(store, {})
     assert kept_answers(store) == set()
 
 
-def test_a_part_has_its_own_records_and_no_others(store, clock):
+def test_a_part_has_its_own_records_and_no_others(store):
     put(store, {"n": 1})
     with store.part("another").writing() as writing:
         assert writing.record(1) is None
         writing.put(1, {"n": 2})
-        writing.answer("toolu_1", {}, {"n": 2}, clock.now)
+        writing.answer("toolu_1", {}, {"n": 2}, TEN_MINUTES)
     assert record(store).held == {"n": 1}
     with store.part(TOOL).writing() as writing:
         assert writing.answered("toolu_1", {}) is None
 
 
-def test_what_a_block_wrote_is_taken_back_when_it_raises(store, clock):
+def test_what_a_block_wrote_is_taken_back_when_it_raises(store):
     before = put(store, {"n": 1})
     with pytest.raises(ZeroDivisionError):
         with store.part(TOOL).writing() as writing:
             writing.put(1, {"n": 2})
-            writing.answer("toolu_1", {}, {"n": 2}, clock.now)
+            writing.answer("toolu_1", {}, {"n": 2}, TEN_MINUTES)
             1 / 0
     assert record(store) == before
     with store.part(TOOL).writing() as writing:
         assert writing.answered("toolu_1", {}) is None
 
 
-def answer(store, call, came_to, at, asked=None):
+def answer(store, call, came_to, asked=None, counts_for=TEN_MINUTES):
     with store.part(TOOL).writing() as writing:
-        writing.answer(call, asked or {}, came_to, at)
+        writing.answer(call, asked or {}, came_to, counts_for)
 
 
 def kept_answers(store):
@@ -117,19 +117,17 @@ def kept_answers(store):
             "SELECT call FROM answers").fetchall()}
 
 
-def test_an_answer_is_what_a_write_came_to_and_when(store, clock):
-    answer(store, "toolu_1", {"revision": 7, "room": 0}, clock.now)
+def test_an_answer_is_what_a_write_came_to(store):
+    answer(store, "toolu_1", {"revision": 7, "room": 0})
     with store.part(TOOL).writing() as writing:
         assert writing.answered("toolu_1", {}) == Answer(
-            True, {"revision": 7, "room": 0},
-            clock.now.replace(microsecond=789_000))
+            True, {"revision": 7, "room": 0})
         assert writing.answered("toolu_2", {}) is None
 
 
-def test_an_answer_knows_what_was_asked_and_does_not_hold_it(store, path,
-                                                             clock):
+def test_an_answer_knows_what_was_asked_and_does_not_hold_it(store, path):
     asked = {"add": "xanthippe", "at": {"line": 1, "half": "\ud83e"}}
-    answer(store, "toolu_1", {}, clock.now, asked)
+    answer(store, "toolu_1", {}, asked)
     with store.part(TOOL).writing() as writing:
         for again, same in [
                 (asked, True),
@@ -144,10 +142,10 @@ def test_an_answer_knows_what_was_asked_and_does_not_hold_it(store, path,
 @pytest.mark.parametrize("came_to", [
     {"was": "the page as it was"}, {"revision": 1, "item": {"title": "x"}},
     {"revision": "1"}, {"room": None}, {"room": 1.5}])
-def test_an_answer_holds_no_words(store, clock, came_to):
+def test_an_answer_holds_no_words(store, came_to):
     """Whichever tool gives them: what a record held is not kept beside it."""
     with pytest.raises(TypeError):
-        answer(store, "toolu_1", came_to, clock.now)
+        answer(store, "toolu_1", came_to)
     assert kept_answers(store) == set()
 
 
@@ -160,33 +158,30 @@ def written_nothing(store):
 @pytest.mark.parametrize("then", [
     SqliteStore._let_go, written_nothing,
     lambda store: put(store, {"n": 1}),
-    lambda store: answer(store, "newest", {}, store._clock())],
+    lambda store: answer(store, "newest", {})],
     ids=["the store is opened", "another tool's write", "a write",
          "a write with an ID"])
-@pytest.mark.parametrize("age", [timedelta(hours=25), timedelta(days=40)])
-def test_an_answer_goes_after_its_day_at_whatever_comes_next(store, clock,
-                                                             then, age):
-    now = clock.now
-    for call, at in [("old", now - age),
-                     ("new", now - timedelta(hours=23, minutes=59))]:
-        with store.transaction("BEGIN IMMEDIATE") as connection:
-            connection.execute(
-                "INSERT INTO answers (tool, call, asked, came_to, at) "
-                "VALUES (?, ?, x'00', '{}', ?)",
-                (TOOL, call, at.isoformat()))
-    assert kept_answers(store) == {"old", "new"}
+@pytest.mark.parametrize("counts_for", [TEN_MINUTES, timedelta(days=40)])
+def test_an_answer_goes_with_its_time_at_whatever_comes_next(
+        store, clock, then, counts_for):
+    """Its tool says how long that is, and it is kept no shorter either."""
+    a_moment = timedelta(milliseconds=1)
+    answer(store, "first", {}, counts_for=counts_for)
+    answer(store, "next", {}, counts_for=counts_for + a_moment)
+    clock.now += counts_for - a_moment
     then(store)
-    assert kept_answers(store) - {"newest"} == {"new"}
+    assert kept_answers(store) - {"newest"} == {"first", "next"}
+    clock.now += a_moment
+    then(store)
+    assert kept_answers(store) - {"newest"} == {"next"}
 
 
 def test_an_answer_that_cannot_be_cleared_now_keeps_nobody_from_reading(
-        folder, kept):
+        folder, kept, clock):
     """As on a full disk, or where the file is only to be read. It goes once
     the file can be written again."""
-    with kept.transaction("BEGIN IMMEDIATE") as connection:
-        connection.execute(
-            "INSERT INTO answers (tool, call, asked, came_to, at) "
-            "VALUES ('t', 'old', x'00', '{}', '')")
+    answer(kept, "old", {})
+    clock.pass_(minutes=10)
     for path, mode in (folder.path, 0o500), (folder.store, 0o400):
         kept._let_go()
         with without_permission(path, mode):
@@ -202,11 +197,11 @@ def test_what_is_put_away_and_what_is_cleared_is_overwritten(store, path,
     beside what took its place."""
     put(store, {"text": "xanthippe " * 2_000})
     put(store, {"text": "socrates"}, number=2)
-    answer(store, "toolu_" + "alcibiades" * 500, {}, clock.now)
+    answer(store, "toolu_" + "alcibiades" * 500, {})
     lies = as_it_lies(path, STORE_KEY)
     assert b"xanthippe" in lies and b"alcibiades" in lies
 
-    clock.pass_(days=2)
+    clock.pass_(minutes=10)
     put(store, {"text": "new"})
     lies = as_it_lies(path, STORE_KEY)
     assert b"xanthippe" not in lies and b"alcibiades" not in lies

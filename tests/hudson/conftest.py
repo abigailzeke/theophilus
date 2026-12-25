@@ -44,8 +44,8 @@ def store(path, clock):
 
 
 @pytest.fixture
-def pad(store, clock):
-    return ScratchPad(store.part("scratch-pad"), clock)
+def pad(store):
+    return ScratchPad(store.part("scratch-pad"))
 
 
 @pytest.fixture

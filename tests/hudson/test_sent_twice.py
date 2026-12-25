@@ -130,9 +130,9 @@ class Unhurried:
         time.sleep(0.05)
 
 
-def test_it_is_done_once_at_once(store, clock):
+def test_it_is_done_once_at_once(store):
     """Eight threads send it together, each through the one store."""
-    pad = ScratchPad(Unhurried(store.part("scratch-pad")), clock)
+    pad = ScratchPad(Unhurried(store.part("scratch-pad")))
     together = Barrier(8)
 
     def write(_):
@@ -156,21 +156,32 @@ def test_it_is_done_once_within_ten_minutes_and_again_after(pad, clock):
     assert pad.call(EDIT, {"add": "milk"}, "toolu_1")["revision"] == 2
 
 
+def test_what_is_kept_of_it_is_gone_with_its_ten_minutes(pad, clock, path):
+    """What was asked cannot be guessed at from the file any longer than the
+    call is known."""
+    pad.call(EDIT, {"add": "the door's code is 314159"}, "toolu_1")
+    clock.pass_(minutes=9, seconds=59)
+    pad.call(EDIT, {"whole": {"text": "", "revision": 1}}, None)
+    assert b"toolu_1" in as_it_lies(path, STORE_KEY)
+    clock.pass_(seconds=1)
+    pad.call(EDIT, {"add": "milk"}, None)
+    assert b"toolu_1" not in as_it_lies(path, STORE_KEY)
+
+
 def test_it_is_done_once_over_a_store_that_was_opened_again(pad, store, path,
                                                             clock):
     pad.call(EDIT, {"add": "milk"}, "toolu_1")
     store.close()
     again = SqliteStore(path, lambda: STORE_KEY, clock)
-    pad = ScratchPad(again.part("scratch-pad"), clock)
+    pad = ScratchPad(again.part("scratch-pad"))
     assert pad.call(EDIT, {"add": "milk"}, "toolu_1") == AGAIN
     clock.pass_(minutes=10)
     assert pad.call(EDIT, {"add": "milk"}, "toolu_1")["revision"] == 2
     again.close()
 
 
-def test_what_a_write_of_another_tool_was_answered_is_its_own(store, clock):
-    one, other = (ScratchPad(store.part(tool), clock)
-                  for tool in ("one", "other"))
+def test_what_a_write_of_another_tool_was_answered_is_its_own(store):
+    one, other = (ScratchPad(store.part(tool)) for tool in ("one", "other"))
     one.call(EDIT, {"add": "milk"}, "toolu_1")
     other.call(EDIT, {"add": "eggs"}, "toolu_1")
     assert other.call(READ, {}, None)["text"] == "eggs"

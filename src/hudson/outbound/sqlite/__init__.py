@@ -50,9 +50,6 @@ from hudson.ports.store import (
 # are told of it.
 _PATIENCE = 1.0
 
-# How long an answer is kept.
-_A_DAY = timedelta(days=1)
-
 
 class SqliteStore:
     """The store in the file at path. key gives its key each time the file is
@@ -195,23 +192,23 @@ class _Records:
 
     def answered(self, call: str, asked: Mapping[str, Any]) -> Answer | None:
         found = self._connection.execute(
-            "SELECT asked, came_to, at FROM answers "
+            "SELECT asked, came_to FROM answers "
             "WHERE tool = ? AND call = ?", (self._tool, call)).fetchall()
         if not found:
             return None
-        [(before, came_to, at)] = found
+        [(before, came_to)] = found
         with _as_written():
-            return Answer(before == _hash(asked), json.loads(came_to),
-                          datetime.fromisoformat(at))
+            return Answer(before == _hash(asked), json.loads(came_to))
 
     def answer(self, call: str, asked: Mapping[str, Any],
-               came_to: Mapping[str, int], at: datetime) -> None:
+               came_to: Mapping[str, int], counts_for: timedelta) -> None:
         if any(type(number) is not int for number in came_to.values()):
             raise TypeError("what a write came to is kept in whole numbers")
         self._connection.execute(
-            "REPLACE INTO answers (tool, call, asked, came_to, at) "
+            "REPLACE INTO answers (tool, call, asked, came_to, until) "
             "VALUES (?, ?, ?, ?, ?)",
-            (self._tool, call, _hash(asked), _written(came_to), _told(at)))
+            (self._tool, call, _hash(asked), _written(came_to),
+             _told(self._clock() + counts_for)))
 
     def _one(self, statement: str, *given: Any) -> Record | None:
         found = self._connection.execute(statement, given).fetchall()
@@ -336,9 +333,8 @@ def _flush_folder(folder: Path) -> None:
 
 
 def _clear(connection: Connection, now: datetime) -> None:
-    """Clear the answers of every tool that are past their day."""
-    connection.execute("DELETE FROM answers WHERE at < ?",
-                       (_told(now - _A_DAY),))
+    """Clear the answers, of every tool, that count no longer."""
+    connection.execute("DELETE FROM answers WHERE until <= ?", (_told(now),))
 
 
 def _hash(asked: Mapping[str, Any]) -> bytes:

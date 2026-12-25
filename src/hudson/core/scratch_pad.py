@@ -9,14 +9,14 @@ and each change raises the revision by one.
 A write may be sent twice, by a client that did not hear the first answered.
 One whose ID was carried out within ANSWERED_FOR is not done again, and is
 answered that it was done, with the revision and the room that the first came
-to, which are kept in the same transaction as what it wrote. No word of the
-page is kept with them: the first answer alone gives the page as it was, and a
-page that was cleared is gone. One that has the ID of a write with other
-arguments is refused, since it is no second of that one."""
+to, which are kept for as long, in the same transaction as what it wrote. No
+word of the page is kept with them: the first answer alone gives the page as
+it was, and a page that was cleared is gone. One that has the ID of a write
+with other arguments is refused, since it is no second of that one."""
 
 import unicodedata
-from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta
+from collections.abc import Mapping
+from datetime import timedelta
 from typing import Any
 
 from hudson.core.passages import edited
@@ -122,11 +122,10 @@ _EDIT = Operation(
 
 
 class ScratchPad:
-    """The tool, over its part of the store. clock gives the time now."""
+    """The tool, over its part of the store."""
 
-    def __init__(self, part: Part, clock: Callable[[], datetime]) -> None:
+    def __init__(self, part: Part) -> None:
         self._part = part
-        self._clock = clock
         self._does = {_READ.name: self._read, _EDIT.name: self._edit}
 
     def operations(self) -> tuple[Operation, ...]:
@@ -148,24 +147,23 @@ class ScratchPad:
     def _edit(self, given: Mapping[str, Any],
               call: str | None) -> Mapping[str, Any]:
         with self._part.writing() as writing:
-            before = self._answered(writing, given, call)
+            before = _answered(writing, given, call)
             if before is not None:
                 return {**before.came_to, "already": _ALREADY}
             came_to, words = _changed(writing, given)
             if call is not None:
-                writing.answer(call, given, came_to, self._clock())
+                writing.answer(call, given, came_to, ANSWERED_FOR)
         return {**came_to, **words}
 
-    def _answered(self, writing: Writing, given: Mapping[str, Any],
-                  call: str | None) -> Answer | None:
-        """What this same write came to, where it was carried out and still
-        counts. Raises Refused where another has its ID."""
-        before = writing.answered(call, given) if call is not None else None
-        if before is None or self._clock() - before.at >= ANSWERED_FOR:
-            return None
-        if not before.same:
-            raise Refused(_ANOTHER)
-        return before
+
+def _answered(writing: Writing, given: Mapping[str, Any], call: str | None
+              ) -> Answer | None:
+    """What this same write came to, where it was carried out and still
+    counts. Raises Refused where another has its ID."""
+    before = writing.answered(call, given) if call is not None else None
+    if before is not None and not before.same:
+        raise Refused(_ANOTHER)
+    return before
 
 
 def _changed(writing: Writing, given: Mapping[str, Any]

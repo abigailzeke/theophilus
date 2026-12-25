@@ -161,7 +161,7 @@ def serve(settings: _Settings) -> None:
         log = Log()
         log.take_the_libraries()
         store = SqliteStore(folder.store, lambda: _store_key(folder), _now)
-        tools = [ScratchPad(store.part("scratch-pad"), _now)]
+        tools = [ScratchPad(store.part("scratch-pad"))]
         endpoint = Endpoint({agent_key: agent_server(tools, release(), log)},
                             settings.address, settings.port, settings.hosts)
         try:
