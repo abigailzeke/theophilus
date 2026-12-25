@@ -168,7 +168,7 @@ docker compose -f deploy/docker/compose.yaml down --volumes --rmi local
 
 ### Limitations
 
-- The server and the agent run as the same account, `theo`. The memory database, the conversation, their keys, the settings and the log are within the agent's reach. What Hudson keeps is not, but the agent can read the key by which a client calls Hudson.
+- The server and the agent run as the same account, `theo`. The memory database, the conversation, their keys, the settings and the log are within the agent's reach. Hudson's file and the key it is encrypted under are not, but the agent can read the key by which a client calls Hudson, and with it can read and change what Hudson keeps.
 - The App has no authentication. The port is published on the host's loopback address only, where any local program can reach it.
 - The volumes are not backed up. Removing them deletes the memory, the conversation and what Hudson keeps.
 - Theophilus removes a file that was uploaded and never sent once it is more than 24 hours old, at a start or as a day starts, and at each start what is left of uploads that were cut off. It removes no other file under `uploads/` in the Workspace. The files that were sent stay. A file whose message was refused, or cut off as Theophilus stopped, and never sent again may stay too. They are yours to remove.
