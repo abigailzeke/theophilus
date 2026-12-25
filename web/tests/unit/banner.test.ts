@@ -173,18 +173,77 @@ describe('the banner', () => {
 })
 
 describe('the banner, by the answer to a message', () => {
+  type One = Awaited<ReturnType<typeof opened>>
   const answered: Outcome = { kind: 'reply', text: 'Fine.', contextTokens: 1, contextWindow: 10 }
-  const sending = async (one: Awaited<ReturnType<typeof opened>>, outcome: Outcome) => {
-    one.world.steps.push(() => outcome)
+  // A message sent, whose stream says of it what the server's does: that it
+  // is recorded, where it was, and then `outcome`, or nothing yet.
+  const sending = async (one: One, outcome: Outcome | null, recorded = outcome === null || outcome.kind === 'reply') => {
+    one.world.steps.push((_id, _text, handlers) => {
+      if (recorded) handlers.recorded?.('user', AT)
+      return outcome ?? new Promise(() => {})
+    })
     expect(one.store.send('And the tickets?')).toBe(true)
     await settle()
     return one.store.state.banner
   }
 
-  it('goes once a message is answered, since the memory took it', async () => {
+  it('goes as soon as a message is recorded, since the memory took it, and not only once it is answered', async () => {
     const one = await opened()
     expect(await one.read({ memory: refused('memory_unavailable') })).toBe(DOWN)
-    expect(await sending(one, answered)).toBe(null)
+    expect(await sending(one, null)).toBe(null)
+    expect(one.store.state.pending.map((pending) => pending.recordedAt)).toEqual([{ user: AT }])
+  })
+
+  it('goes too where a message was refused for the memory, once it is sent again and recorded', async () => {
+    const one = await opened()
+    expect(await sending(one, { kind: 'error', error: 'memory_unavailable', message: '' })).toBe(DOWN)
+    one.world.steps.push((_id, _text, handlers) => {
+      handlers.recorded?.('user', AT)
+      return new Promise(() => {})
+    })
+    one.store.sendAgain(one.store.state.pending[0]!)
+    await settle()
+    expect(one.store.state.banner).toBe(null)
+  })
+
+  it('goes where it said that the server is silent, once the server says that a message is recorded', async () => {
+    const one = await opened()
+    expect(await one.read({ messages: silent })).toBe(W.serverSilent)
+    expect(await sending(one, null)).toBe(null)
+  })
+
+  it('is not brought back by a read of the memory that began before the message was recorded, and is by one that began after', async () => {
+    const one = await opened()
+    await one.read({ memory: refused('memory_unavailable') })
+    const answer = async (given: Refusal, meanwhile: () => Promise<unknown>) => {
+      let end = () => {}
+      one.api.memory = () => new Promise((resolve) => (end = () => resolve(given)))
+      const read = one.store.readMemory()
+      await meanwhile()
+      end()
+      await read
+      return one.store.state.banner
+    }
+    expect(await answer(refused('memory_unavailable'), () => sending(one, null))).toBe(null)
+    expect(await answer(refused('memory_unavailable'), settle)).toBe(DOWN)
+  })
+
+  it('goes on another device as it is told of the message that is being answered, where the memory then answers, and stays where it does not', async () => {
+    const one = await opened()
+    await one.read({ memory: refused('memory_unavailable') })
+    one.world.messages = { session: 's1', messages: [{ id: 'm-1', sender: 'user', text: 'Hello.', time: AT }], answering: 'm-1' }
+    await one.store.readMessages()
+    await settle()
+    expect(one.store.state.banner).toBe(DOWN)
+    one.answers.memory = null
+    await one.store.readMessages()
+    await settle()
+    expect(one.store.state.banner).toBe(null)
+    // It is asked for no more than that.
+    const asked = one.calls.memory
+    await one.store.readMessages()
+    await settle()
+    expect(one.calls.memory).toBe(asked)
   })
 
   it('says that the memory is down once a message is refused for it', async () => {

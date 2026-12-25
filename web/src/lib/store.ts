@@ -435,6 +435,9 @@ export function createStore(deps: Deps) {
   // Count of this device's turns whose stream ended whole. A messages read
   // started before one ended does not set `answering` back.
   let turnsEnded = 0
+  // Count of messages of this device's turns that the memory has recorded. A
+  // read of the memory started before one does not say that it is down.
+  let recordings = 0
   // Count of messages reads started. Only the newest read applies its
   // result. "Update now" always starts its own read, so any read started
   // before it is discarded.
@@ -738,7 +741,7 @@ export function createStore(deps: Deps) {
   // state.shut, one that lacks something that was recorded, which is
   // state.behind, and a memory that is down. The banner is written here
   // alone, and says the gravest. A good read of each clears its own, and a
-  // message that is answered the memory's.
+  // message that is recorded the memory's, since the memory took it.
   const causes = { silent: false, memoryDown: false }
   function met({ shut = state.shut, behind = state.behind, ...change }: Partial<Causes>): void {
     Object.assign(causes, change)
@@ -777,6 +780,10 @@ export function createStore(deps: Deps) {
     }
     met({ silent: false, shut: null, behind: result.data.behind ?? null })
     if (ended === turnsEnded) state.answering = result.data.answering
+    // A message that is being answered, from any device, is one that the
+    // memory has taken, or is about to: where it is held to be down, it is
+    // asked again at once.
+    if (causes.memoryDown && result.data.answering !== null) void readMemory()
     const list: ServerMessage[] = [...result.data.messages].reverse().map(withFiles)
     const held = (id: string) => list.some((message) => message.sender === 'user' && message.id === id)
     // If the open session has changed, the messages this device held for
@@ -1005,10 +1012,11 @@ export function createStore(deps: Deps) {
   async function readMemory(): Promise<void> {
     const from = notices.began('updates')
     const mine = ++memoryReadings
+    const before = recordings
     const result = await api.memory()
     if (mine !== memoryReadings) return notices.ended('updates', from, 'passed')
     if (!result.ok) {
-      if (result.kind === 'refused' && result.error === 'memory_unavailable') met({ memoryDown: true })
+      if (result.kind === 'refused' && result.error === 'memory_unavailable' && before === recordings) met({ memoryDown: true })
       return notices.ended('updates', from, 'failed')
     }
     met({ memoryDown: false })
@@ -1230,7 +1238,10 @@ export function createStore(deps: Deps) {
           if (live) pending.status = 'streaming'
         },
         recorded: (sender, time) => {
-          if (live) pending.recordedAt = { ...pending.recordedAt, [sender]: time }
+          if (!live) return
+          recordings += 1
+          met({ silent: false, memoryDown: false })
+          pending.recordedAt = { ...pending.recordedAt, [sender]: time }
         },
         text: (piece) => {
           if (!live) return
@@ -1288,8 +1299,7 @@ export function createStore(deps: Deps) {
 
   async function settleMessage(pending: Pending, outcome: Outcome): Promise<void> {
     if (outcome.kind === 'reply') {
-      // The memory took it, and so can be used.
-      met({ silent: false, memoryDown: false })
+      met({ silent: false })
       pending.status = 'answered'
       pending.reply = outcome.text
       pending.failure = null
