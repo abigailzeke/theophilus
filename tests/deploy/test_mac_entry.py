@@ -18,7 +18,7 @@ COMMANDS = ["install.py", "remove.py"]
 
 def test_a_python_older_than_3_11_is_told_which_python_it_needs():
     assert too_old((3, 10, 12)) == (
-        "Theophilus needs Python 3.11 or later, and this is Python 3.10. Run "
+        "Theophilus needs Python 3.11 to 3.15, and this is Python 3.10. Run "
         "this with a newer python3, such as Homebrew's or python.org's.")
     assert too_old((3, 9, 6, "final", 0)) is not None
     assert too_old((3, 11, 0)) is None

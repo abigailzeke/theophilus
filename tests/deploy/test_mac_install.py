@@ -341,24 +341,42 @@ def test_a_failed_update_puts_back_the_program_and_starts_it_again(
     assert "Starting Theophilus again." in rec.said
 
 
+def not_for_this_mac(listed):
+    return listed + (f"zstd-for-another==1.0 \\\n    --hash=sha256:{'0' * 64}"
+                     f"\n")
+
+
+def another_hash(listed):
+    """The hash of one package's wheel for this Mac is another's."""
+    return re.sub(r"(?m)(^h11==.*\n +--hash=sha256:)\w+", rf"\g<1>{'0' * 64}",
+                  listed)
+
+
 @needs_wheelhouse
-def test_a_package_with_no_wheel_for_this_mac_is_told_and_the_program_put_back(
-        home, repo, recorder):
+@pytest.mark.parametrize("wrong, pip_says", [
+    (not_for_this_mac,
+     "No matching distribution found for zstd-for-another==1.0"),
+    (another_hash, "THESE PACKAGES DO NOT MATCH THE HASHES")],
+    ids=["no wheel", "another hash"])
+def test_a_package_that_pip_refuses_is_told_and_the_program_put_back(
+        home, repo, recorder, wrong, pip_says):
     assert install(recorder(), repo) == 0
     paths = Paths(home)
     (paths.program / "the old program").write_text("old")
     before = snapshot(paths.program, paths.agents)
-    with open(repo / "deploy" / "requirements.txt", "a") as listed:
-        listed.write(f"zstd-for-another==1.0 \\\n    --hash=sha256:{'0' * 64}\n")
+    listed = repo / "deploy" / "requirements.txt"
+    listed.write_text(wrong(listed.read_text()))
     rec = recorder(signed_in=True, loaded=running(home), real_wheel=True)
     assert install(rec, repo) == 1
-    assert "No matching distribution found for zstd-for-another==1.0" in \
-        rec.outputs[-1]
+    assert pip_says in rec.outputs[-1]
     assert rec.warned == [
-        "Installing Theophilus's program failed (see pip's output above). "
-        "Check your network connection, then run this again. If pip found no "
-        "build of a package for your Python, use another Python from 3.11 to "
-        "3.15. Theophilus and its data are unchanged."]
+        "Installing Theophilus's program failed (see pip's output above). If "
+        "pip could not connect, check your network connection, then run this "
+        "again. If a hash did not match, the package that pip was sent is not "
+        "the one Theophilus was tested with, and was not installed: run this "
+        "again on another network. If pip found no build of a package for "
+        "your Python, use another Python from 3.11 to 3.15. Theophilus and "
+        "its data are unchanged."]
     assert snapshot(paths.program, paths.agents) == before
     assert rec.loaded == running(home)
 
@@ -452,7 +470,7 @@ def unchanged(home, repo, rec, *flags):
 
 def test_a_python_older_than_3_11_stops_it(home, repo, recorder):
     assert unchanged(home, repo, recorder(python=(3, 10, 4))) == (
-        "Theophilus needs Python 3.11 or later, and this is Python 3.10.4. "
+        "Theophilus needs Python 3.11 to 3.15, and this is Python 3.10.4. "
         "Run this with a newer python3.")
 
 

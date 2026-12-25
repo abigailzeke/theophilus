@@ -90,6 +90,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from install import NEEDED_PYTHON, NEWEST_PYTHON, PYTHONS
+
 # The launch agents, by their labels: Theophilus's own, the one that keeps
 # the Mac awake on power, and the one-off that asks for the consents.
 LABEL = "local.theophilus"
@@ -158,11 +160,7 @@ UNUSABLE = 3
 # knows a launch agent of one of its labels as its own.
 MARK = ("THEOPHILUS_INSTALLED_BY", "deploy/mac/install.py")
 
-# The oldest and the newest Python the install accepts. The newest is the last
-# that every package of deploy/requirements.txt has a wheel for.
-NEEDED_PYTHON = (3, 11)
-NEWEST_PYTHON = (3, 15)
-PYTHONS = "{}.{} to {}.{}".format(*NEEDED_PYTHON, *NEWEST_PYTHON)
+# The oldest macOS the install accepts. Which Pythons it does is in install.py.
 NEEDED_MACOS = 13
 
 # The App's port, as Theophilus's own defaults give it, unless the launch
@@ -239,6 +237,12 @@ NO_ANSWER = ("No answer was given, and nothing was changed. Run this again to "
 
 # The line of Ctrl-C, by the install and by the removal.
 STOPPED = "Stopped. Run this again to finish."
+
+# What to do where pip failed, by why it did, which its own output says.
+PIP_FAILED = ("If pip could not connect, check your network connection, then "
+              "run this again. If a hash did not match, the package that pip "
+              "was sent is not the one Theophilus was tested with, and was "
+              "not installed: run this again on another network.")
 
 # The line of an install whose login shell's PATH has no pdftoppm, the
 # program of poppler's that Claude Code's Read renders a PDF's pages
@@ -1341,7 +1345,7 @@ class Install(Mac):
                  "your login shell.")
         version = self.system.python_version()
         if version[:2] < NEEDED_PYTHON:
-            raise Stop(f"Theophilus needs Python 3.11 or later, and this is "
+            raise Stop(f"Theophilus needs Python {PYTHONS}, and this is "
                        f"Python {'.'.join(map(str, version))}. Run this "
                        f"with a newer python3.")
         if version[:2] > NEWEST_PYTHON:
@@ -1821,16 +1825,14 @@ class Install(Mac):
                              str(self.repo),
                              env={**self.system.environ,
                                   "PYTHONPATH": str(building)})):
-                raise Stop("Building Theophilus failed (see pip's output "
-                           "above). Check your network connection, then run "
-                           "this again." + as_were)
+                raise Stop(f"Building Theophilus failed (see pip's output "
+                           f"above). {PIP_FAILED}" + as_were)
             if not (self.pip("install", *self.listed("requirements.txt")) and
                     self.pip("install", "--no-deps", str(self.wheel()))):
-                raise Stop("Installing Theophilus's program failed (see "
-                           "pip's output above). Check your network "
-                           "connection, then run this again. If pip found no "
-                           "build of a package for your Python, use another "
-                           f"Python from {PYTHONS}." + as_were)
+                raise Stop(f"Installing Theophilus's program failed (see "
+                           f"pip's output above). {PIP_FAILED} If pip found "
+                           f"no build of a package for your Python, use "
+                           f"another Python from {PYTHONS}." + as_were)
         except BaseException:
             self.put_back()
             raise
@@ -2042,12 +2044,13 @@ class Install(Mac):
             done = self.checked(service, variables)
             if done.code == UNUSABLE:
                 said = (done.err or done.out).strip()
-                raise Stop(f"{said} Theophilus runs without what it keeps.")
+                raise Stop(f"{said} Theophilus runs without what "
+                           f"{service.title} keeps.")
             if done.code != 0:
                 log = self.paths.shown(self.paths.printed_by(service))
-                raise Stop(f"{service.title} did not respond within a "
-                           f"minute, and Theophilus runs without it. Read "
-                           f"its last lines in {log}.")
+                raise Stop(f"{service.title} did not respond, and "
+                           f"Theophilus runs without it. Read its last lines "
+                           f"in {log}.")
 
     def checked(self, service: Service, variables: Mapping[str, str]) -> Done:
         """What a service's check gave: tried until it exits with 0, and for

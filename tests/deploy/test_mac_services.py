@@ -335,11 +335,10 @@ def test_the_check_is_tried_until_hudson_answers_and_can_use_its_store(
 
 
 @pytest.mark.parametrize("check, says", [
-    (NO_ANSWER, "Hudson did not respond within a minute, and Theophilus runs "
-     "without it. Read its last lines in ~/Library/Logs/Theophilus/"
-     "hudson.log."),
+    (NO_ANSWER, "Hudson did not respond, and Theophilus runs without it. Read "
+     "its last lines in ~/Library/Logs/Theophilus/hudson.log."),
     (NO_STORE, "Hudson answers, and cannot use its store: its key file is "
-     "missing. Put it back. Theophilus runs without what it keeps."),
+     "missing. Put it back. Theophilus runs without what Hudson keeps."),
 ], ids=["no answer", "no store"])
 def test_an_install_without_hudson_or_its_store_fails_and_theophilus_runs(
         home, repo, recorder, check, says):
@@ -492,9 +491,8 @@ def test_a_second_service_in_the_table_goes_the_whole_way(
         second.package: [(1, "nothing")]})
     assert install(update, repo) == 1
     assert update.warned == [
-        f"{second.title} did not respond within a minute, and Theophilus "
-        f"runs without it. Read its last lines in ~/Library/Logs/"
-        f"Theophilus/{second.log}."]
+        f"{second.title} did not respond, and Theophilus runs without it. "
+        f"Read its last lines in ~/Library/Logs/Theophilus/{second.log}."]
     booted = [kind.split(" ", 1)[1] for kind in update.kinds()
               if kind.startswith("launchctl boot")]
     assert booted == [
@@ -564,7 +562,7 @@ def test_hudsons_own_check_tells_an_install_that_its_store_cannot_be_used(
     try:
         assert install(rec, repo) == 1
         assert rec.warned == [
-            f"{NO_STORE[1]} Theophilus runs without what it keeps."]
+            f"{NO_STORE[1]} Theophilus runs without what Hudson keeps."]
         assert rec.loaded == running(home)
         assert kept.store.read_bytes() == b"what was kept"
     finally:

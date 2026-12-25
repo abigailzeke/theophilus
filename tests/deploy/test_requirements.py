@@ -23,7 +23,6 @@ from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 import deployment
-from install import NEEDED
 from mac_support import (
     REPO,
     WHEELHOUSE,
@@ -139,7 +138,7 @@ def test_a_version_that_is_written_is_never_another_in_the_list(
 
 
 def test_the_machines_are_those_that_an_install_accepts():
-    assert deployment.NEEDED_PYTHON == NEEDED == (3, 11)
+    assert deployment.NEEDED_PYTHON == (3, 11)
     assert PROJECT["requires-python"] == ">=3.11"
     pythons = {(3, minor) for minor in range(
         deployment.NEEDED_PYTHON[1], deployment.NEWEST_PYTHON[1] + 1)}
