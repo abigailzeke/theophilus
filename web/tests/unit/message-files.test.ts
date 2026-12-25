@@ -110,7 +110,9 @@ describe('her message with files', () => {
     const menu = hers.querySelector('[data-testid=message-menu]')
     const seen = { shown, menu: Boolean(menu), time: menu?.querySelector('time')?.textContent, log: menu?.querySelector('button')?.textContent?.trim() }
     unmount()
-    expect(seen).toEqual({ shown: '09:00', menu: true, time: '09:00', log: 'View log' })
+    // The time as this device's own zone has it.
+    const time = new Date(at(0)).toTimeString().slice(0, 5)
+    expect(seen).toEqual({ shown: time, menu: true, time, log: 'View log' })
   })
 
   it('opens a picture in the viewer by its button', async () => {
