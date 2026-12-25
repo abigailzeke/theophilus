@@ -175,6 +175,18 @@ def size(line: str) -> int:
     return tokens(f"{line}\n")
 
 
+def fitting(lines: Iterable[str], room: int) -> int:
+    """How many of the lines fit into so many tokens, up to the first that
+    does not."""
+    count = 0
+    for line in lines:
+        room -= size(line)
+        if room < 0:
+            break
+        count += 1
+    return count
+
+
 def _head(message: Message) -> str:
     """The number of a message, its local time and its sender."""
     return (f"[{message.number}] {_when(message.time)}, {message.sender}, "
