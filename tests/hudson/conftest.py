@@ -18,19 +18,20 @@ import pytest  # noqa: E402
 from hudson.core.scratch_pad import ScratchPad  # noqa: E402
 from hudson.inbound.http import Endpoint  # noqa: E402
 from hudson.inbound.operations import agent_server  # noqa: E402
-from hudson.outbound.sqlite import SqliteStore  # noqa: E402
+from hudson.outbound.sqlite import SqliteStore, begin  # noqa: E402
 from support import AGENT_KEY, STORE_KEY, Clock, Lines, Service  # noqa: E402
 
 
 @pytest.fixture
 def path(tmp_path):
-    """Where a store lies, once it is opened."""
+    """Where a store lies, once it is begun and opened."""
     return tmp_path / "hudson.db"
 
 
 @pytest.fixture
 def store(path):
     """An empty store, opened."""
+    begin(path)
     store = SqliteStore(path, lambda: STORE_KEY)
     store.open()
     yield store

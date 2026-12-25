@@ -69,7 +69,6 @@ from hudson.ports.store import (
     IN_USE,
     KEY_MISSING,
     KEY_REFUSED,
-    NO_ACCESS,
     OPENING,
     StoreUnavailable,
 )
@@ -154,7 +153,7 @@ def serve(settings: _Settings) -> None:
         lock = folder.lock()
     try:
         with _failing():
-            agent_key = keys.client_key(folder.agent_key)
+            agent_key = keys.made_key(folder.agent_key)
         log = Log()
         log.take_the_libraries()
         store = SqliteStore(folder.store, lambda: _store_key(folder))
@@ -257,17 +256,19 @@ def _settings(environ: Mapping[str, str]) -> _Settings:
 
 
 def _store_key(folder: Folder) -> str:
-    """The store's key, for a file that is about to be opened, or to be made
-    where the folder has neither a key nor a store. Where it has a key and no
-    store was only begun, the store's file is lost, and none is made in its
-    place."""
-    if not os.path.lexists(folder.store):
-        if not os.path.lexists(folder.store_key):
-            begin(folder.store)
-        elif not begun(folder.store):
-            raise StoreUnavailable(NO_ACCESS)
+    """The store's key, for a file that is about to be opened.
+
+    Here, and nowhere else, a store that is new is told from one that has
+    lost a part. A folder with neither a store nor its key is begun, and a
+    store that was begun is given a key where it has none yet. Any other has
+    its key read and no more, so that a key that is lost is told as missing,
+    and a file that is lost, which nobody began, as it is opened."""
+    if not (os.path.lexists(folder.store) or
+            os.path.lexists(folder.store_key)):
+        begin(folder.store)
+    key = keys.made_key if begun(folder.store) else keys.read_key
     try:
-        return keys.store_key(folder.store_key, folder.store)
+        return key(folder.store_key)
     except keys.KeyRefused as refused:
         if refused.why == keys.NOT_MADE:
             # The disk refused the file, and says why.

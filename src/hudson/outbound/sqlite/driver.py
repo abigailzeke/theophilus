@@ -2,6 +2,7 @@
 carries SQLCipher 4 in its wheel."""
 
 import errno
+import os
 import re
 import tempfile
 from collections.abc import Iterator
@@ -13,6 +14,7 @@ from sqlcipher3 import dbapi2 as _sqlcipher
 from hudson.ports.store import (
     DISK_FULL,
     FAILED,
+    FILE_MISSING,
     IN_USE,
     KEY_OR_FILE,
     NO_ACCESS,
@@ -26,15 +28,22 @@ Connection = _sqlcipher.Connection
 BUSY_TIMEOUT = 5.0
 
 # SQLite's primary result codes for the database itself failing, each with
-# what the failure is. Any other is a statement that is wrong, which is a
-# fault of the code and is raised as it is.
-_WHY = {3: NO_ACCESS, 5: IN_USE, 6: IN_USE, 8: NO_ACCESS, 10: FAILED,
-        11: KEY_OR_FILE, 13: DISK_FULL, 14: NO_ACCESS, 15: FAILED,
-        23: NO_ACCESS, 26: KEY_OR_FILE}
+# what the failure is.
+_WHY = {5: IN_USE, 6: IN_USE, 10: FAILED, 11: KEY_OR_FILE, 13: DISK_FULL,
+        15: FAILED, 26: KEY_OR_FILE}
 
-# The code of a file that SQLite could not open or make, which leaves out
-# why.
-_CANNOT_OPEN = 14
+# Its codes for a file that it was refused: a permission, a file that is only
+# to be read or no longer has its name, one that it could not open or make,
+# and an authorization. They leave out why, which the system is asked. A code
+# in neither place is a statement that is wrong, which is a fault of the code
+# and is raised as it is.
+_REFUSED = {3, 8, 14, 23}
+
+# What the system's own errors say of the file. Any other is FAILED.
+_SAID = {errno.ENOENT: FILE_MISSING,
+         errno.EACCES: NO_ACCESS, errno.EPERM: NO_ACCESS,
+         errno.EROFS: NO_ACCESS,
+         errno.ENOSPC: DISK_FULL, errno.EDQUOT: DISK_FULL}
 
 
 def connect(path: Path, key: str, *, reading: bool = False) -> Connection:
@@ -79,23 +88,23 @@ def translated(path: Path) -> Iterator[None]:
         yield
     except _sqlcipher.Error as error:
         code = getattr(error, "sqlite_errorcode", 0) & 0xFF
-        if code not in _WHY:
+        if code not in _WHY and code not in _REFUSED:
             raise
-        raise StoreUnavailable(DISK_FULL if code == _CANNOT_OPEN and
-                               _full(path) else _WHY[code]) from error
+        raise StoreUnavailable(_WHY.get(code) or _refused(path)) from error
     except OSError as error:
-        raise StoreUnavailable(DISK_FULL if _of_room(error) else NO_ACCESS
-                               ) from error
+        raise StoreUnavailable(_SAID.get(error.errno, FAILED)) from error
 
 
-def _full(path: Path) -> bool:
-    """Whether the system has no room for a file beside the one at path."""
+def _refused(path: Path) -> str:
+    """Why SQLite was refused the file at path, or its journal beside it, by
+    what the system says of the two. The file is only looked at: to open it
+    here would let go of the locks that this process holds on it."""
     try:
+        path.stat()
         with tempfile.TemporaryFile(dir=path.parent):
-            return False
+            pass
     except OSError as error:
-        return _of_room(error)
-
-
-def _of_room(error: OSError) -> bool:
-    return error.errno in (errno.ENOSPC, errno.EDQUOT)
+        return _SAID.get(error.errno, FAILED)
+    # With nothing wrong now, what it was is over, or is another file that
+    # has taken this one's name.
+    return FAILED if os.access(path, os.R_OK | os.W_OK) else NO_ACCESS

@@ -6,8 +6,8 @@
 A new file is made whole beside its place and then moved there, so that
 hudson.db is a whole store or is not there at all. begin leaves the mark that
 one is to be made, an empty file of that other name, and begun says whether
-it is there: so a first start that was cut off, or that had no room, is told
-from a store whose file is lost.
+one still is. A store is made where one was begun and nowhere else, so that
+one whose file is lost is told as that. Who begins it is the caller's to say.
 
 One connection serves every thread, one at a time. The first use opens it,
 with the key read then, and whatever a block raises closes it, which takes
@@ -47,8 +47,8 @@ _A_DAY_AGO = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')"
 
 class SqliteStore:
     """The store in the file at path. key gives its key each time the file is
-    opened, or raises StoreUnavailable, or the system's own error. A file
-    that is not there once key has given it is made."""
+    opened, or raises StoreUnavailable, or the system's own error. The file
+    is made where it was begun, by the time that key has given it."""
 
     def __init__(self, path: Path, key: Callable[[], str]) -> None:
         self._path = Path(path)
@@ -102,7 +102,7 @@ class SqliteStore:
             raise StoreUnavailable(FAILED)
         if self._connection is None:
             key = self._key()
-            if not os.path.lexists(self._path):
+            if begun(self._path):
                 _make(self._path, key)
             connection = connect(self._path, key)
             try:
@@ -231,7 +231,7 @@ def begin(path: Path) -> None:
 
 def begun(path: Path) -> bool:
     """Whether a store was begun at path and is not made yet."""
-    return os.path.lexists(_unmade(path))
+    return os.path.lexists(_unmade(path)) and not os.path.lexists(path)
 
 
 def put_in_place(new: Path, path: Path, aside: Path) -> bool:

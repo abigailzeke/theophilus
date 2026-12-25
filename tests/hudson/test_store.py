@@ -4,6 +4,7 @@ call once it is put right."""
 
 import errno
 import os
+import resource
 import tempfile
 import threading
 import time
@@ -14,10 +15,13 @@ import pytest
 from hudson import composition, whole_file
 from hudson.composition import _store_key
 from hudson.folder import Folder
+from hudson.keys import made_key
 from hudson.outbound import sqlite
 from hudson.outbound.sqlite import SqliteStore, driver, schema
 from hudson.ports.store import (
     DISK_FULL,
+    FAILED,
+    FILE_MISSING,
     IN_USE,
     KEY_MISSING,
     KEY_OR_FILE,
@@ -208,7 +212,9 @@ WRONG = {
                           lambda f: holding(f.store_key, b"secret")),
     "the key is open to others": (
         KEY_REFUSED, lambda f: without_permission(f.store_key, 0o644)),
-    "the file is missing": (NO_ACCESS, lambda f: moved(f.store)),
+    "the key is not to be read": (KEY_REFUSED,
+                                  lambda f: without_permission(f.store_key)),
+    "the file is missing": (FILE_MISSING, lambda f: moved(f.store)),
     "the file is not to be read": (NO_ACCESS,
                                    lambda f: without_permission(f.store)),
     "the file is empty": (KEY_OR_FILE, lambda f: holding(f.store, b"")),
@@ -304,11 +310,15 @@ def test_a_disk_with_no_room_takes_the_write_back(folder, kept):
 
 @pytest.mark.parametrize("error, reason", [
     (errno.ENOSPC, DISK_FULL), (errno.EDQUOT, DISK_FULL),
-    (errno.EACCES, NO_ACCESS), (None, NO_ACCESS)])
+    (errno.EACCES, NO_ACCESS), (errno.EROFS, NO_ACCESS),
+    (errno.EMFILE, FAILED), (errno.EIO, FAILED), (None, NO_ACCESS)])
 def test_a_file_that_sqlite_cannot_open_is_told_by_what_the_system_says(
-        path, monkeypatch, error, reason):
+        store, path, monkeypatch, error, reason):
     """SQLite says only that it could not, as it does of the journal that it
-    has no room to make."""
+    has no room to make. Where the system finds nothing wrong with the file
+    and its folder, what it was is over, and only that much is said."""
+    store.close()
+    path.chmod(0)
     if error:
         def refused(*_, **__):
             raise OSError(error, os.strerror(error))
@@ -331,16 +341,66 @@ def test_a_file_that_is_swapped_beneath_an_open_store_is_not_written(
     """A write to a file that no longer has its name would be lost."""
     record(kept)
     with moved(folder.store):
-        assert told(kept, lambda store: put(store, {"n": 2})) == NO_ACCESS
-        assert told(kept, record) == NO_ACCESS
+        assert told(kept, lambda store: put(store, {"n": 2})) == FILE_MISSING
+        assert told(kept, record) == FILE_MISSING
     assert put(kept, {"n": 3}).revision == 2
+    # Another that has its name is a file like any other, at the next call.
+    folder.store.with_name("away").write_bytes(folder.store.read_bytes())
+    folder.store.with_name("away").rename(folder.store)
+    assert told(kept, lambda store: put(store, {"n": 4})) == FAILED
+    assert put(kept, {"n": 4}).revision == 3
+
+
+def test_a_file_that_is_only_to_be_read_is_read(folder, kept):
+    with without_permission(folder.store, 0o400):
+        assert told(kept, lambda store: put(store, {})) == NO_ACCESS
+        assert record(kept).revision == 1
+
+
+@contextmanager
+def no_descriptor_left():
+    """A process that has as many files open as it may."""
+    limits, held = resource.getrlimit(resource.RLIMIT_NOFILE), []
+    resource.setrlimit(resource.RLIMIT_NOFILE, (min(256, limits[0]),
+                                                limits[1]))
+    try:
+        with pytest.raises(OSError) as full:
+            while True:
+                held.append(os.open(os.devnull, os.O_RDONLY))
+        assert full.value.errno == errno.EMFILE
+        yield
+    finally:
+        for each in held:
+            os.close(each)
+        resource.setrlimit(resource.RLIMIT_NOFILE, limits)
+
+
+@pytest.mark.parametrize("opened", [True, False])
+def test_a_process_with_no_descriptor_left_blames_neither_file_nor_key(
+        folder, kept, opened):
+    """Whether it is the journal of an open store that has none, or the key
+    of one that is to be opened."""
+    if opened:
+        record(kept)
+    with no_descriptor_left():
+        reason = told(kept, lambda store: put(store, {"n": 2}))
+    assert reason == FAILED
+    assert put(kept, {"n": 2}).revision == 2
 
 
 def test_a_lost_file_is_not_begun_anew(folder, kept):
     folder.store.unlink()
     for _ in range(2):
-        assert told(kept, SqliteStore.open) == NO_ACCESS
-    assert not folder.store.exists()
+        assert told(kept, SqliteStore.open) == FILE_MISSING
+    assert not list(folder.path.glob("*.db*"))
+    assert not list(folder.path.glob(".*"))
+
+
+def test_a_store_that_nobody_began_is_not_made(path):
+    """By the adapter alone, whatever key it is given."""
+    with closing(SqliteStore(path, lambda: STORE_KEY)) as store:
+        assert told(store, SqliteStore.open) == FILE_MISSING
+    assert list(path.parent.iterdir()) == []
 
 
 # A first start.
@@ -407,7 +467,33 @@ def test_a_store_that_is_lost_after_a_restore_is_not_begun_anew(folder,
     folder.store.unlink()
     with closing(SqliteStore(folder.store,
                              lambda: _store_key(folder))) as store:
-        assert told(store, SqliteStore.open) == NO_ACCESS
+        assert told(store, SqliteStore.open) == FILE_MISSING
+
+
+def test_a_store_that_is_there_is_never_made_over(folder, kept):
+    """Though the mark of its beginning was left, as by a restore that was
+    cut off between the two."""
+    before = folder.store.read_bytes()
+    sqlite.begin(folder.store)
+    assert not sqlite.begun(folder.store)
+    assert record(kept).revision == 1
+    assert folder.store.read_bytes() == before
+
+
+def test_the_key_of_a_store_that_is_there_is_never_made(folder, kept):
+    folder.store_key.unlink()
+    assert told(kept, record) == KEY_MISSING
+    assert not folder.store_key.exists()
+
+
+def test_a_key_with_no_store_and_no_beginning_is_a_lost_stores(folder):
+    key = made_key(folder.store_key)
+    with closing(SqliteStore(folder.store,
+                             lambda: _store_key(folder))) as store:
+        assert told(store, record) == FILE_MISSING
+    assert folder.store_key.read_text() == key
+    assert [each.name for each in folder.path.iterdir()
+            if each.is_file()] == []
 
 
 # Turns.
@@ -420,6 +506,7 @@ def test_a_call_that_comes_as_the_store_opens_is_told_so(path):
         begun.set()
         assert go_on.wait(20)
         return STORE_KEY
+    sqlite.begin(path)
     store = SqliteStore(path, key)
     opening = threading.Thread(target=store.open)
     opening.start()
@@ -467,3 +554,13 @@ def test_every_reason_is_told_in_words():
     for reason, words in REASONS.items():
         assert str(StoreUnavailable(reason)) == words
         assert not words.endswith(".")
+        # What it is, and then what ends it.
+        assert ". " in words
+    assert len(set(REASONS.values())) == len(REASONS) == 10
+
+
+def test_only_a_file_that_is_missing_or_damaged_is_to_be_restored():
+    """Of one that is refused, a copy would take the place of the newer."""
+    assert {reason for reason, words in REASONS.items()
+            if "restore" in words} == {FILE_MISSING, KEY_OR_FILE}
+    assert "permissions" in REASONS[NO_ACCESS]

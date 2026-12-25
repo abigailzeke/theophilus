@@ -17,6 +17,7 @@ OPENING = "opening"
 KEY_MISSING = "key_missing"
 KEY_REFUSED = "key_refused"
 KEY_OR_FILE = "key_or_file"
+FILE_MISSING = "file_missing"
 NEWER_VERSION = "newer_version"
 IN_USE = "in_use"
 NO_ACCESS = "no_access"
@@ -28,17 +29,21 @@ REASONS = {
     OPENING: "it is still being opened. Try again in a moment",
     KEY_MISSING: "its key file is missing. Put it back",
     KEY_REFUSED: "its key file cannot be used. It must hold the key alone, "
-                 "and only its owner may have permissions on it",
+                 "and its owner, and nobody else, must be able to read it",
     KEY_OR_FILE: "its key does not open its file, or the file is damaged. "
                  "Put the right key back, or restore a copy of the file",
+    FILE_MISSING: "its file is missing. Put it back, or restore a copy of it",
     NEWER_VERSION: "its file was written by a newer release. Install that "
                    "release or a later one",
     IN_USE: "another process holds its file. Try again once that has let go "
             "of it",
-    NO_ACCESS: "its file is missing, or the system refuses access to it. "
-               "Put the file back, or restore a copy of it",
+    NO_ACCESS: "the system refuses access to its file. Mend the permissions "
+               "on the file and on its folder, so that the account the "
+               "service runs as can read and write both",
     DISK_FULL: "the disk is full. Make room on it",
-    FAILED: "its file could not be read or written",
+    # What is none of the others, and may be over by itself.
+    FAILED: "its files could not be read or written. Try again in a moment, "
+            "and if they still cannot be, start the service again",
 }
 
 

@@ -2,9 +2,10 @@
 
 A key is 32 random bytes, written as 64 hexadecimal digits in a file of its
 own that only its owner reads. A file is refused when it is not a regular
-file, when accounts other than its owner hold permissions on it, and when it
-holds anything but the digits and one line feed after them, and is left as it
-is. No message holds a key or any part of a file."""
+file, when its owner cannot read it, when accounts other than its owner hold
+permissions on it, and when it holds anything but the digits and one line feed
+after them, and is left as it is. No message holds a key or any part of a
+file."""
 
 import os
 import re
@@ -34,26 +35,18 @@ class KeyRefused(Exception):
         self.why = why
 
 
-def client_key(path: Path) -> str:
-    """The key of a client in the file at path, which is made when it is
-    absent. Raises KeyRefused for a file that is there and refused."""
+def made_key(path: Path) -> str:
+    """The key in the file at path, which is made when it is absent."""
     if not os.path.lexists(path):
         _make(path)
     return read_key(path)
 
 
-def store_key(path: Path, store: Path) -> str:
-    """The store's key in the file at path, which is made when it is absent
-    and nothing is at store, the store's own path: a store that exists is
-    never given a new key."""
-    if not os.path.lexists(path) and not os.path.lexists(store):
-        _make(path)
-    return read_key(path)
-
-
 def read_key(path: Path) -> str:
-    """The key in the file at path. The open never waits, so that a FIFO is
-    refused as any other file that is not a regular one."""
+    """The key in the file at path. Raises KeyRefused by what the file is,
+    and the system's own error where it is the system that failed, as it does
+    for a process with too many files open. The open never waits, so that a
+    FIFO is refused as any other file that is not a regular one."""
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
         try:
@@ -70,7 +63,7 @@ def read_key(path: Path) -> str:
             os.close(descriptor)
     except FileNotFoundError:
         raise KeyRefused(path, MISSING, "the key file is missing") from None
-    except OSError as error:
+    except PermissionError as error:
         raise KeyRefused(path, UNREADABLE, f"the key file cannot be read "
                                            f"({error.strerror})") from None
     if found is None:

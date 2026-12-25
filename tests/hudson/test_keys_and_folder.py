@@ -9,7 +9,7 @@ import pytest
 
 from hudson import keys, whole_file
 from hudson.folder import Folder, FolderRefused
-from hudson.keys import KeyRefused, client_key, read_key, store_key
+from hudson.keys import KeyRefused, made_key, read_key
 from hudson.whole_file import write_whole
 from support import AGENT_KEY
 
@@ -26,12 +26,12 @@ def why(do, *given):
 
 
 def test_a_key_is_32_random_bytes_that_its_owner_alone_reads(tmp_path):
-    made = {client_key(tmp_path / f"{n}.key") for n in range(20)}
+    made = {made_key(tmp_path / f"{n}.key") for n in range(20)}
     assert len(made) == 20
     assert all(re.fullmatch("[0-9a-f]{64}", key) for key in made)
     path = tmp_path / "0.key"
     assert mode(path) == 0o600
-    assert path.read_text() == client_key(path) == read_key(path)
+    assert path.read_text() == made_key(path) == read_key(path)
     assert len(list(tmp_path.iterdir())) == 20
 
 
@@ -54,8 +54,8 @@ def test_a_key_file_that_is_refused_is_left_as_it_is(tmp_path, held,
     path = tmp_path / "a.key"
     path.write_bytes(held)
     path.chmod(given_mode)
-    assert why(client_key, path) == word
-    assert why(store_key, path, tmp_path / "hudson.db") == word
+    assert why(made_key, path) == word
+    assert why(read_key, path) == word
     assert mode(path) == given_mode
     path.chmod(0o600)
     assert path.read_bytes() == held
@@ -66,9 +66,9 @@ def test_what_is_no_file_is_no_key(tmp_path):
     folder.mkdir()
     os.mkfifo(pipe, 0o600)
     link.symlink_to(tmp_path / "nowhere")
-    assert why(client_key, folder) == keys.NOT_A_FILE
-    assert why(client_key, pipe) == keys.NOT_A_FILE
-    assert why(client_key, link) == keys.MISSING
+    assert why(made_key, folder) == keys.NOT_A_FILE
+    assert why(made_key, pipe) == keys.NOT_A_FILE
+    assert why(made_key, link) == keys.MISSING
     assert link.is_symlink()
 
 
@@ -79,20 +79,23 @@ def test_one_line_feed_after_a_key_is_let_be(tmp_path):
     assert read_key(path) == AGENT_KEY
 
 
-def test_the_stores_key_is_made_only_where_there_is_no_store(tmp_path):
-    path, store = tmp_path / "hudson.key", tmp_path / "hudson.db"
-    store.write_bytes(b"")
-    assert why(store_key, path, store) == keys.MISSING
-    assert not path.exists()
-    store.unlink()
-    key = store_key(path, store)
-    store.write_bytes(b"")
-    assert store_key(path, store) == key
+@pytest.mark.parametrize("error", [errno.EMFILE, errno.EIO])
+def test_what_the_system_fails_in_is_not_the_key_files_fault(
+        tmp_path, monkeypatch, error):
+    path = tmp_path / "a.key"
+    made_key(path)
+
+    def failing(*_):
+        raise OSError(error, os.strerror(error), str(path))
+    monkeypatch.setattr(keys.os, "open", failing)
+    with pytest.raises(OSError) as told:
+        read_key(path)
+    assert told.value.errno == error
 
 
 def test_a_key_that_cannot_be_made_is_refused(tmp_path):
     path = tmp_path / "nowhere" / "a.key"
-    assert why(client_key, path) == keys.NOT_MADE
+    assert why(made_key, path) == keys.NOT_MADE
 
 
 # The folder.
