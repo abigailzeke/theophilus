@@ -3,6 +3,7 @@ file is then left as it was byte for byte, and that it is over at the next
 call once it is put right."""
 
 import errno
+import itertools
 import json
 import os
 import resource
@@ -589,6 +590,85 @@ def test_a_first_start_with_no_room_is_over_once_there_is_some(
         assert put(store, {"n": 1}).revision == 1
 
 
+def marks(folder):
+    """What lies in the folder under a hidden name."""
+    return [each.name for each in folder.path.glob(".*")]
+
+
+def test_a_store_that_is_lost_with_its_keys_is_not_begun_over_the_loss(
+        folder, kept):
+    """As where both are away while the service runs, and the keys alone are
+    back: a beginning that came to no key has left nothing behind."""
+    record(kept)
+    with moved(folder.store_key.parent):
+        folder.store.unlink()
+        for do in lambda store: put(store, {}), record, SqliteStore.open:
+            assert told(kept, do) == FILE_MISSING
+        assert marks(folder) == []
+    for do in record, lambda store: put(store, {}):
+        assert told(kept, do) == FILE_MISSING
+    assert not folder.store.exists() and marks(folder) == []
+
+
+@pytest.mark.parametrize("step", ["open", "fsync", "replace", "rename"])
+def test_a_beginning_that_failed_leaves_no_mark_without_its_key(
+        tmp_path, monkeypatch, step):
+    """Whichever time it is that the disk refuses the step, from the first to
+    the last. Without its key the folder is as it was, so that one which is
+    put back there is a lost store's."""
+    does = getattr(os, step)
+    for number in itertools.count(1):
+        calls = []
+
+        def full(*given, **more):
+            calls.append(given)
+            if len(calls) == number:
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+            return does(*given, **more)
+        folder = Folder(tmp_path / f"{number}")
+        folder.make()
+        with closing(SqliteStore(folder.store, lambda: _store_key(folder),
+                                 Clock())) as store:
+            with monkeypatch.context() as patched:
+                patched.setattr(os, step, full)
+                try:
+                    store.open()
+                except StoreUnavailable as unavailable:
+                    assert unavailable.reason == DISK_FULL
+                else:
+                    break
+            assert folder.store_key.exists() or marks(folder) == []
+            # It is gone on with, or begun again, once there is room.
+            assert put(store, {}).revision == 1
+    assert number > 1
+
+
+@pytest.mark.parametrize("number", [1, 2])
+def test_a_restore_that_is_cut_off_leaves_no_mark(folder, kept, tmp_path,
+                                                  monkeypatch, number):
+    """At either of its moves: the store that is there is not in its place
+    then, and is not to be begun anew."""
+    class Cut(BaseException):
+        pass
+    rename, calls = os.rename, []
+
+    def cut(*given):
+        calls.append(given)
+        if len(calls) == number:
+            raise Cut
+        rename(*given)
+    sqlite.begin(folder.store)
+    copy = tmp_path / "copy"
+    copy.write_bytes(b"a copy")
+    with monkeypatch.context() as patched:
+        patched.setattr(sqlite.os, "rename", cut)
+        with pytest.raises(Cut):
+            sqlite.put_in_place(copy, folder.store, tmp_path / "aside.db")
+    assert marks(folder) == []
+    folder.store.unlink(missing_ok=True)
+    assert told(kept, record) == FILE_MISSING
+
+
 def test_a_store_that_is_lost_after_a_restore_is_not_begun_anew(folder,
                                                                  tmp_path):
     """Though its first start was cut off before the copy was put there."""
@@ -604,8 +684,7 @@ def test_a_store_that_is_lost_after_a_restore_is_not_begun_anew(folder,
 
 
 def test_a_store_that_is_there_is_never_made_over(folder, kept):
-    """Though the mark of its beginning was left, as by a restore that was
-    cut off between the two."""
+    """Though the mark of a beginning lies beside it."""
     before = folder.store.read_bytes()
     sqlite.begin(folder.store)
     assert not sqlite.begun(folder.store)

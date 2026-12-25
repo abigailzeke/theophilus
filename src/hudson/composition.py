@@ -64,6 +64,7 @@ from hudson.outbound.sqlite import (
     begin,
     begun,
     copied,
+    give_up,
     proved,
     put_in_place,
 )
@@ -265,9 +266,11 @@ def _store_key(folder: Folder) -> str:
 
     Here, and nowhere else, a store that is new is told from one that has
     lost a part. A folder with neither a store nor its key is begun, and a
-    store that was begun is given a key where it has none yet. Any other has
-    its key read and no more, so that a key that is lost is told as missing,
-    and a file that is lost, which nobody began, as it is opened."""
+    store that was begun is given a key where it has none yet. One that can be
+    given none is given up, so that a key which is put back there later is
+    taken for a lost store's, and not for its own. Any other has its key read
+    and no more, so that a key that is lost is told as missing, and a file
+    that is lost, which nobody began, as it is opened."""
     if not (_there(folder.store) or _there(folder.store_key)):
         begin(folder.store)
     key = keys.made_key if begun(folder.store) else keys.read_key
@@ -275,6 +278,8 @@ def _store_key(folder: Folder) -> str:
         return key(folder.store_key)
     except keys.KeyRefused as refused:
         if refused.why == keys.NOT_MADE:
+            if not _there(folder.store_key):
+                give_up(folder.store)
             # The disk refused the file, and says why.
             raise refused.__cause__ from None
         raise StoreUnavailable(KEY_MISSING if refused.why == keys.MISSING

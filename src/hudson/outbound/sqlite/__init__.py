@@ -5,9 +5,10 @@
 
 A new file is made whole beside its place and then moved there, so that
 hudson.db is a whole store or is not there at all. begin leaves the mark that
-one is to be made, an empty file of that other name, and begun says whether
-one still is. A store is made where one was begun and nowhere else, so that
-one whose file is lost is told as that. Who begins it is the caller's to say.
+one is to be made, an empty file of that other name, begun says whether one
+still is, and give_up takes the mark away. A store is made where one was begun
+and nowhere else, so that one whose file is lost is told as that. Who begins
+it, and gives it up, is the caller's to say.
 
 One connection serves every thread, one at a time. The first use opens it,
 with the key read then, and whatever a block raises closes it, which takes
@@ -266,14 +267,24 @@ def proved(path: Path, key: str) -> None:
 
 def begin(path: Path) -> None:
     """Leave the mark that a store is to be made at path, where nothing is.
-    Raises OSError."""
-    os.close(os.open(_unmade(path), os.O_WRONLY | os.O_CREAT, 0o600))
-    _flush_folder(path.parent)
+    Raises OSError, with no mark left."""
+    try:
+        os.close(os.open(_unmade(path), os.O_WRONLY | os.O_CREAT, 0o600))
+        _flush_folder(path.parent)
+    except OSError:
+        give_up(path)
+        raise
 
 
 def begun(path: Path) -> bool:
     """Whether a store was begun at path and is not made yet."""
     return os.path.lexists(_unmade(path)) and not os.path.lexists(path)
+
+
+def give_up(path: Path) -> None:
+    """Take away the mark that a store was begun at path, where there is one.
+    Raises OSError."""
+    _unmade(path).unlink(missing_ok=True)
 
 
 def put_in_place(new: Path, path: Path, aside: Path) -> bool:
@@ -290,13 +301,15 @@ def put_in_place(new: Path, path: Path, aside: Path) -> bool:
         if os.path.lexists(to):
             raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST),
                                   str(to))
+    # Before anything is moved, so that a store which this is cut off from
+    # putting in its place is missing, and not one that is to be made.
+    give_up(path)
     moved = False
     for old, to in pairs:
         if os.path.lexists(old):
             os.rename(old, to)
             moved = True
     os.rename(new, path)
-    _unmade(path).unlink(missing_ok=True)
     _flush_folder(path.parent)
     return moved
 
