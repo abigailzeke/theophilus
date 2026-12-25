@@ -137,6 +137,12 @@ async function drive(mode) {
       const section = `#kit-page-${name}`
       const from = heard.length
       const check = (what, ok, detail) => record(`${name}, ${mode.name}: ${what}`, ok, detail)
+      // The kit's other pages are not there meanwhile: a picture takes as long
+      // as the whole document is tall, and together they are 60 screens.
+      await page.evaluate((section) => {
+        for (const each of document.querySelectorAll('[id^=kit-page-]')) each.hidden = !each.matches(section)
+      }, section)
+      await page.evaluate(() => window.kit.settle())
 
       check('comes with the App\'s content security policy, to the letter', response.headers()['content-security-policy'] === fixtures.csp, response.headers()['content-security-policy'])
       const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
