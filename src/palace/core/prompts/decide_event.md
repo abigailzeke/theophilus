@@ -23,7 +23,7 @@ These are two things: a happening and what followed from it, a request and its d
 
 An event tells of one thing. It states what its episodes state, all of it that matters, and nothing they do not: no cause, no motive and no meaning that nobody stated. What an episode tells beside that one thing, such as a plan for another day, is left out.
 
-Where one episode corrects another, or corrects the event, the event states what is now known, and not what was corrected. Where a lasting thing came about otherwise than it was told, or no longer holds, the event states what is now so, and what it was to have been or was until then. Its time is that of what is now so. What the agent said stays the agent's statement, with {{agent}} as its subject.
+Where one episode corrects another, or corrects the event, the event states what is now known, and not what was corrected. Where a lasting thing came about otherwise than it was told, or no longer holds, the event states what is now so, and what it was to have been or was until then. Its time is that of what is now so. A slip that was put right was never so, and is left out. What the agent said stays the agent's statement, with {{agent}} as its subject.
 
 # Each join
 

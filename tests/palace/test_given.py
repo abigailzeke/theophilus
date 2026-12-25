@@ -360,7 +360,7 @@ def test_nothing_stored_passes_for_the_prompt_round_it(runs, database):
     ("decide",
      "d4a325247d7eb6d762c81f7576cb534e7076159ae9667d12ee2ec54b3a722400"),
     ("decide_event",
-     "af4d0cdf90b21d084108ed618a3d7ebba1ddbca5673153f6d9c91d89cdd9c040")])
+     "8f56911e804d00297c589125ac97cf3d0d445b13331dc0d2e7a7d0b6124537f4")])
 def test_each_template_is_the_one_that_was_proved(function, digest):
     path = Path(palace.core.__file__).parent / "prompts" / f"{function}.md"
     assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
