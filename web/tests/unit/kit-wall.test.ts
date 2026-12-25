@@ -181,6 +181,28 @@ describe('a thing that is carried', () => {
     expect([at, said, words()]).toEqual([[null, 'lift b', 'put back'], ['lift b', 'put back'], ['a', 'c', 'wide']])
   })
 
+  it('is put back by its caller, where it was, said once and dropped nowhere as the finger lets go after; and with nothing in the hand, nothing is', async () => {
+    const back = () => {
+      wall.value!.putBack()
+      return nextTick()
+    }
+    await back()
+    const none = [...said]
+    await lift('b')
+    // Another comes while it is held, so that the wall draws anew.
+    shown.things = [thing('new'), ...shown.things]
+    await nextTick()
+    await back()
+    const put = [wall.value!.held, words(), root.querySelectorAll('[data-slot=wall-place]').length]
+    on('b', 'pointerup')
+    await back()
+    const after = [...said]
+    // And it can be lifted again.
+    await vi.advanceTimersByTimeAsync(100)
+    await lift('b')
+    expect([none, put, after, wall.value!.held]).toEqual([[], [null, ['new', 'a', 'wide', 'b', 'c'], 0], ['lift b', 'put back'], 'b'])
+  })
+
   it('is lifted by no finger where the caller asks no rest, and by a mouse where it says so; and only a wall that lifts keeps its words from being selected', async () => {
     const selects = () => root.querySelector('[data-slot=wall-part]')!.classList.contains('select-none')
     const byFinger = selects()

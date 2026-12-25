@@ -176,6 +176,13 @@ describe('what a glance has of a panel’s rows, of what waits in it and of its 
     expect([rows({ blocks: [LIST], rows: null }), rows({ blocks: [status(), LIST] }), rows({ blocks: [text('No files yet.')] }), rows({}), rows({ tool: 'account:calendar', state: 'needs sign-in', blocks: [LIST] })]).toEqual([null, null, null, null, null])
   })
 
+  it('is as many rows as are asked for while the panel is read for the first time, and none where that failed, or where how its tool stands is news already', () => {
+    const rows = (given: Given) => glance({ rows: 3, at: null, ...given }).rows
+    const tool = (state: string) => ({ tool: 'account:calendar', state })
+    expect([rows({}), rows(tool('connected')), rows({ rows: 1 })]).toEqual([3, 3, 1])
+    expect([rows({ rows: null }), rows({ failure: 'failed' }), rows({ failure: 'unreachable', unanswered: true }), rows(tool('needs sign-in')), rows(tool('pending')), rows({ ...tool('failed'), failure: 'failed' })]).toEqual([null, null, null, null, null, null])
+  })
+
   it('is the number its source gives, heard first, whatever the panel holds, and never a count of what it holds', () => {
     const asked = { blocks: [{ kind: 'questions', items: ASKED.map((question, at) => ({ number: at + 1, question })) }] }
     expect([glance(asked).count, says(asked)]).toEqual([null, `${ASKED[0]} 1 more.`])

@@ -124,7 +124,7 @@ function hide(root) {
     if (svg.closest('[data-slot=spinner]')) continue
     const share = svg.closest('[data-slot=progress], [data-testid=meter-bar]') && svg.querySelector('circle:last-of-type, rect:last-of-type')
     const { stroke, fill, color } = getComputedStyle(share || svg)
-    add(share ? 'a share’s ring or bar' : `the icon ${svg.closest('[data-testid]')?.dataset.testid}`, 3, [svg.getBoundingClientRect()], svg, [stroke, share ? fill : color].find((ink) => ink.startsWith('rgb')))
+    add(share ? 'a share’s ring or bar' : `the icon ${svg.closest('[data-testid]')?.dataset.testid}`, 3, [svg.getBoundingClientRect()], svg, [stroke, share ? fill : color].find((ink) => ink !== 'none'))
     svg.dataset.hidden = svg.style.visibility
     svg.style.visibility = 'hidden'
   }
@@ -158,7 +158,8 @@ function show(root) {
 }
 
 // Runs in the page: the least contrast of each item, its ink that in the
-// middle of its box in the second picture, where there is one.
+// middle of its box in the second picture, where there is one, and mixed with
+// what is behind it where it lets that through.
 async function leastOf(behind, filled, clip, items) {
   const read = async (picture) => {
     const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
@@ -174,13 +175,24 @@ async function leastOf(behind, filled, clip, items) {
   }
   const { scale, at } = await read(behind)
   const inks = filled && await read(filled)
+  // A colour as it is drawn, however it is written, with its share.
+  const g = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })
+  const inkOf = (colour) => {
+    g.clearRect(0, 0, 1, 1)
+    g.fillStyle = colour
+    g.fillRect(0, 0, 1, 1)
+    const [r, green, b, a] = g.getImageData(0, 0, 1, 1).data
+    return { r, g: green, b, a: a / 255 }
+  }
+  // An ink let through is drawn mixed with what is beneath it.
+  const drawnOver = (ink, under) => Object.fromEntries(['r', 'g', 'b'].map((channel) => [channel, ink[channel] * ink.a + under[channel] * (1 - ink.a)]))
   return items.map(({ what, meant, ink, x, y, width, height }) => {
     const [left, top] = [(x - clip.x) * scale, (y - clip.y) * scale]
     const [right, bottom] = [left + width * scale, top + height * scale]
-    const drawn = inks ? inks.at(Math.floor((left + right) / 2), Math.floor((top + bottom) / 2)) : window.kit.parse(ink)
+    const drawn = inks ? { ...inks.at(Math.floor((left + right) / 2), Math.floor((top + bottom) / 2)), a: 1 } : inkOf(ink)
     let least = Infinity
     for (let row = Math.ceil(top); row < Math.floor(bottom); row += 1) {
-      for (let column = Math.ceil(left); column < Math.floor(right); column += 1) least = Math.min(least, window.kit.ratio(drawn, at(column, row)))
+      for (let column = Math.ceil(left); column < Math.floor(right); column += 1) least = Math.min(least, window.kit.ratio(drawnOver(drawn, at(column, row)), at(column, row)))
     }
     return { what, meant, least }
   })

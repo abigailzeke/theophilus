@@ -13,8 +13,11 @@
 // Near the upper or the lower edge of what scrolls, the page moves under the
 // thing, the faster the nearer, and by nothing else: a browser that scrolls to
 // hold still what it shows, as something under a wall that grows, does not
-// while a thing is held. Let go, the thing is dropped where it stands;
-// Escape, or a gesture the system takes over, as for a call, puts it back.
+// while a thing is held. Nor does an edge move it before the finger has gone
+// more than SLACK points from where it lifted the thing, so that one lifted
+// there and held still stays where it is. Let go, the thing is dropped where it
+// stands; Escape, or a gesture the system takes over, as for a call, puts it
+// back.
 //
 // The one listener that can hold the page still is there before any touch
 // begins, and is not passive: Safari has not honoured one that was added
@@ -92,10 +95,13 @@ interface Hand {
   scroller: HTMLElement | null
   // Gives what scrolls back to the browser.
   free: () => void
-  // Where the finger is on the screen; where on the thing it holds it; where
-  // that point of the thing is drawn, which is under the finger unless the
-  // finger has left the wall; and where on the wall it was as the thing was
+  // Where the finger was on the screen as it lifted the thing, and whether it
+  // has gone from there since; where it is; where on the thing it holds it;
+  // where that point of the thing is drawn, which is under the finger unless
+  // the finger has left the wall; and where on the wall it was as the thing was
   // lifted.
+  from: Point
+  hasGone: boolean
   at: Point
   grip: Point
   drawn: Point
@@ -105,6 +111,7 @@ interface Hand {
 }
 
 const within = (least: number, most: number, to: number) => Math.max(least, Math.min(most, to))
+const apart = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - other.y)
 
 // The nearest part round an element that has more to scroll to, up or down.
 function scrollerOf(element: HTMLElement): HTMLElement | null {
@@ -171,7 +178,7 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, ownHeight, carry, 
     const scale = within(LEAST, LIFTED, (window.innerHeight * SHARE) / size.height)
     const drawn = drawnFor(from, { grip, size, scale })
     const scroller = scrollerOf(wall.value!)
-    hand = { thing, pointer, scroller, free: holdStill(scroller), at, grip, drawn, stood: onWall(drawn), size, scale }
+    hand = { thing, pointer, scroller, free: holdStill(scroller), from: at, hasGone: false, at, grip, drawn, stood: onWall(drawn), size, scale }
     lifter = pointer
     Object.assign(thing.part.style, { width: `${size.width}px`, height: `${size.height}px`, transformOrigin: `${grip.x}px ${grip.y}px`, scale: String(scale) })
     wall.value!.setPointerCapture(pointer)
@@ -189,8 +196,8 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, ownHeight, carry, 
   // Each frame, for as long as the thing is held and its wall is on the page.
   async function follow(now: number) {
     if (!hand || !wall.value) return
-    const { thing, scroller, at, stood } = hand
-    const push = scroller ? pushAt(scroller, at.y) : 0
+    const { thing, scroller, hasGone, at, stood } = hand
+    const push = scroller && hasGone ? pushAt(scroller, at.y) : 0
     if (push) scroller!.scrollTop += (push * SPEED * Math.min(50, now - before)) / 1000
     before = now
     hand.drawn = drawnFor(at, hand)
@@ -253,10 +260,12 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, ownHeight, carry, 
   })
   useEventListener(window, 'pointermove', (event: PointerEvent) => {
     const at = { x: event.clientX, y: event.clientY }
-    if (hand?.pointer === event.pointerId) hand.at = at
-    else if (near?.pointer === event.pointerId) {
+    if (hand?.pointer === event.pointerId) {
+      hand.at = at
+      hand.hasGone ||= apart(at, hand.from) > SLACK
+    } else if (near?.pointer === event.pointerId) {
       near.at = at
-      const gone = Math.hypot(at.x - near.from.x, at.y - near.from.y)
+      const gone = apart(at, near.from)
       // A mouse whose button came up unheard, as over a menu, holds nothing.
       if (near.isMouse && event.buttons && gone > PULL) take(near)
       else if (near.isMouse ? !event.buttons : gone > SLACK) forget()

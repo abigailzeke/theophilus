@@ -185,6 +185,9 @@
      pointer. */
   --color-glass: var(--stone-50);
   --color-glass-hover: rgb(255 255 255 / 0.5);
+  /* The light the dashboard stands in, from above, as the portrait's niche:
+     the edge that its view draws under the top, and fades from there. */
+  --color-lit: color-mix(in oklab, var(--bottle-200) 75%, var(--stone-50));
   --color-mark: #ffd84d;
   --color-mark-foreground: #1d1300;
 
@@ -463,6 +466,7 @@
       --color-glass: var(--night-raised);
       --opacity-glass: 74%;
       --color-glass-hover: rgb(230 236 233 / 0.05);
+      --color-lit: #1b2c24;
 
       --elevation-xs: 0 1px 2px rgb(0 0 0 / 0.4);
       --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 10px rgb(0 0 0 / 0.3);

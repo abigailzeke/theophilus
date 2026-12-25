@@ -1,8 +1,8 @@
-// Panels of the dashboard for the kit's page of the tile, made up, each as
-// the server would answer it and shaped as the App shapes it
+// Panels of the dashboard for the kit's pages of the tile and of the
+// dashboard, made up, each as the server would answer it and shaped as the App shapes it
 // (lib/dashboard.ts), then held as the dashboard holds one. It is Thursday
 // 15 April 2027, at 08:16. Nothing here is anyone's.
-import { panelsOf, type HeldPanel } from '@/lib/dashboard'
+import { PANEL_SIZES, panelsOf, type HeldPanel, type PanelSize } from '@/lib/dashboard'
 
 export const NOW = new Date(2027, 3, 15, 8, 16)
 export const AGENT = 'Lark'
@@ -11,7 +11,7 @@ const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hou
 type Given = Record<string, unknown>
 export function held(given: Given, more: Partial<HeldPanel> = {}): HeldPanel {
   const [panel] = panelsOf({ panels: [{ id: 'one', title: 'A tool', shown: true, blocks: [], ...given }] })!
-  return { ...panel, at: NOW, unanswered: false, refreshing: false, saving: false, notSaved: null, ...more }
+  return { ...panel, at: NOW, unanswered: false, refreshing: false, saving: false, ...more }
 }
 const text = (line: string) => ({ kind: 'text', text: line })
 const list = (...items: Given[]) => ({ kind: 'list', items })
@@ -201,3 +201,24 @@ export const quoting = held({ ...asking([{ number: 1, asks: 'answer', question: 
 export const longBrief = held({ title: LONG, mark: 'tool', tool: 'connection:trains', kind: 'connection', state: 'connected', blocks: [text(LONG)] })
 
 export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, longPicture, longLine, longPair, longName, longAsked, longOne, longOneKept, longRows, longOneItem, longBrief, wide, full }
+
+// Boards of them, each panel with an ID of its own, by its number there. All
+// that one holds is of one answer of the server's, so that none was missed
+// where the others were not.
+const sized = (size: PanelSize, panel: HeldPanel): HeldPanel => ({ ...panel, size, unanswered: false })
+const board = (panels: readonly HeldPanel[]): HeldPanel[] => panels.map((panel, at) => ({ ...panel, id: String(at + 1), shown: true }))
+// A dozen of every size, and then one in each state there is, forty in all.
+export const FORTY = board([
+  sized('wide', threeAsked), sized('tall', time), sized('small', aged),
+  sized('small', status), sized('wide', who), sized('small', shareAlone), sized('tall', working), sized('wide', picture),
+  sized('small', wanting), sized('small', TOOLS.account), sized('small', off), sized('wide', agenda),
+  ...Object.values(STATES).map((panel) => sized(panel.size, panel)),
+])
+// Those whose words are the longest there are, and those that say that they
+// could not be read and why, in every size.
+export const LONGEST = board([...Object.values(LONGS), ...Object.values(HALVES), ...Object.values(CAUSES)].flatMap((panel) => PANEL_SIZES.map((size) => sized(size, panel))))
+// What is not shown: tools of each kind, and one of none this App knows; and
+// more of one kind than are listed at once.
+const away = (kind: string, ...titles: string[]) => titles.map((title) => held({ id: `${kind}:${title}`, title, mark: 'tool', tool: `${kind}:${title}`, kind, state: 'connected', shown: false }))
+export const AWAY = [...away('new', 'Later'), ...away('built-in', 'Web search', 'Bash', 'Read'), ...away('connection', 'trains', 'budget', 'a-tool-whose-name-is-longer-than-any-line-of-a-phone-is-wide'), ...away('account', 'Slack', 'Asana', 'Notion'), held({ id: 'backups', title: 'Backups', shown: false })]
+export const MANY_AWAY = [...AWAY, ...away('account', 'Airtable', 'Box', 'Canva', 'Figma', 'HubSpot', 'Jira', 'Linear', 'Miro', 'Spotify', 'Todoist')]

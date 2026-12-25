@@ -1,5 +1,5 @@
 // What the drives of the kit's wall share, of its boxes (wall.mjs) and of the
-// dashboard's tiles on it (panel-wall.mjs): the wall's grid, which the drive
+// dashboard's tiles on it (dashboard-page.mjs): the wall's grid, which the drive
 // of a tile by itself reads too (panel-tile.mjs); the hand that carries a
 // thing; and how things stand on it.
 

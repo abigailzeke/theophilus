@@ -4,7 +4,8 @@
 // security policy, and driven in headless Chrome in five modes: a phone,
 // 390 by 844 points at a scale of 2, and a laptop, 1280 by 800, each in
 // the system's light and dark, and a phone with the App's own Dark chosen
-// on a light system.
+// on a light system. The pages are driven one after another, and the one
+// that is driven is the only one laid out.
 //
 // The frame holds, for every page in every mode, each check named by the
 // page and the mode: that it comes with the App's policy and on the
@@ -138,11 +139,16 @@ async function drive(mode) {
       const from = heard.length
       const check = (what, ok, detail) => record(`${name}, ${mode.name}: ${what}`, ok, detail)
       // The kit's other pages are not there meanwhile: a picture takes as long
-      // as the whole document is tall, and together they are 60 screens.
-      await page.evaluate((section) => {
+      // as the whole document is tall, and together they are 60 screens. The
+      // page before gives up the focus and the selection and comes to rest
+      // first, so that nothing it began is under way as it goes.
+      await page.evaluate(async (section) => {
+        document.activeElement.blur()
+        getSelection().removeAllRanges()
+        await window.kit.settle()
         for (const each of document.querySelectorAll('[id^=kit-page-]')) each.hidden = !each.matches(section)
+        await window.kit.settle()
       }, section)
-      await page.evaluate(() => window.kit.settle())
 
       check('comes with the App\'s content security policy, to the letter', response.headers()['content-security-policy'] === fixtures.csp, response.headers()['content-security-policy'])
       const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
