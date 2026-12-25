@@ -1247,15 +1247,15 @@ CLOCKS = {"fast, and put right": (600, 310), "set back": (300, 10)}
 
 def said_as_the_clock_was_set(memory, before, after):
     """Wrap up the open session once a message was said in it before the
-    clock was set, and then say three more, each with its reply; and return
-    every text of the seven, the newest first."""
+    clock was set, and then say three more; and return the text of each of
+    the four and of its reply, the newest first."""
     texts = [f"Said {number}." for number in range(4)]
     exchanged(memory, "s-open", before, texts[0])
     memory.begin_consolidation("s-open", "user")
     for number, text in enumerate(texts[1:]):
         exchanged(memory, "s-new", after + number, text)
-    return [said for text in reversed(texts)
-            for said in (f"Reply to: {text}", text)]
+    return [each for text in reversed(texts)
+            for each in (f"Reply to: {text}", text)]
 
 
 def filled_after(kept):
