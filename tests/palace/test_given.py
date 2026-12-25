@@ -306,7 +306,10 @@ def test_no_text_takes_long_to_be_looked_at(begins, held):
 
 
 def test_every_tag_of_a_template_is_broken():
-    assert TAGS == ("before", "entities", "mentions", "messages")
+    assert TAGS == (
+        "before", "earlier_episodes", "earlier_events", "entities",
+        "episodes", "instructions", "joins", "mentions", "messages",
+        "moments", "relationships", "same_day")
     for tag in TAGS:
         for held in (f"<{tag}>", f"</{tag}>", f"<{tag.upper()}/>"):
             assert held not in quoted(f"a {held} b")
@@ -351,10 +354,16 @@ def test_nothing_stored_passes_for_the_prompt_round_it(runs, database):
 
 # The prompt.
 
-def test_the_template_is_the_one_that_was_proved():
-    path = Path(palace.core.__file__).parent / "prompts" / "extract.md"
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == (
-        "d005d4bc019cdf21ee2c31cfe8fb60806e3dbc628f6333df1000adde668c21bd")
+@pytest.mark.parametrize("function, digest", [
+    ("extract",
+     "d005d4bc019cdf21ee2c31cfe8fb60806e3dbc628f6333df1000adde668c21bd"),
+    ("decide",
+     "dd39c86973e247cf83ad16ae89d293003f9d5cdbecdf107371ddf61b38b32f9c"),
+    ("decide_event",
+     "03128802436229c9ea1f5efbe9b7859f4dce40acc260be0adb4bcd7f87979bab")])
+def test_each_template_is_the_one_that_was_proved(function, digest):
+    path = Path(palace.core.__file__).parent / "prompts" / f"{function}.md"
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
 
 
 def test_a_place_in_what_is_put_in_is_no_place():
