@@ -692,7 +692,7 @@ export default async function dashboardPage(kit) {
     let found = null
     stand.dispatchEvent(new CustomEvent('kit-give', { detail: (_, server) => {
       if (fate) server.answer(fate)
-      found = { heard: server.heard.filter((request) => request !== 'read'), waits: server.waits(), order: server.kept().filter(({ shown }) => shown).map(({ id }) => id).join() }
+      found = { waits: server.waits(), order: server.kept().filter(({ shown }) => shown).map(({ id }) => id).join() }
     } }))
     return found
   }, fate)

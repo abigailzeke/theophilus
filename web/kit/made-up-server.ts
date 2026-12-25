@@ -17,25 +17,27 @@ const sent = (panels: readonly HeldPanel[]): HeldPanel[] =>
 
 export function madeUpServer(panels: readonly HeldPanel[]) {
   let kept = sent(panels)
-  // What it was asked for, in turn, and what answers each that has no answer.
-  const heard: string[] = []
+  // What answers each request that has no answer yet, in turn.
   const waiting: ((fate: Fate) => void)[] = []
-  function hear(request: string, keep = () => {}) {
-    heard.push(request)
-    return new Promise<Result<unknown>>((resolve) => waiting.push((fate) => {
-      if (fate === 'kept') keep()
-      resolve(fate === 'lost' ? { ok: false, kind: 'unreachable' } : fate === 'refused' ? { ok: false, kind: 'refused', status: 500, error: 'failed', message: '' } : { ok: true, data: { panels: kept.map((panel) => (panel.shown ? panel : { ...panel, blocks: [], count: null })) } })
-    }))
+  const ANSWERS: Record<Fate, () => Result<unknown>> = {
+    kept: () => ({ ok: true, data: { panels: kept.map((panel) => (panel.shown ? panel : { ...panel, blocks: [], count: null })) } }),
+    refused: () => ({ ok: false, kind: 'refused', status: 500, error: 'failed', message: '' }),
+    lost: () => ({ ok: false, kind: 'unreachable' }),
   }
+  const hear = (keep = () => {}) =>
+    new Promise<Result<unknown>>((resolve) => waiting.push((fate) => {
+      if (fate === 'kept') keep()
+      resolve(ANSWERS[fate]())
+    }))
   const dashboard = createDashboard(
-    () => hear('read'),
-    (id, shown) => hear(`choose ${id} ${shown}`, () => (kept = kept.map((panel) => (panel.id === id ? { ...panel, shown } : panel)))),
-    (order) => hear(`arrange ${order}`, () => (kept = order.map((id) => kept.find((panel) => panel.id === id)!))),
+    () => hear(),
+    (id, shown) => hear(() => (kept = kept.map((panel) => (panel.id === id ? { ...panel, shown } : panel)))),
+    (order) => hear(() => (kept = order.map((id) => kept.find((panel) => panel.id === id)!))),
     () => NOW,
   )
   const answer = (fate: Fate) => waiting.shift()?.(fate)
   dashboard.open()
   answer('kept')
-  return { dashboard, heard, answer, waits: () => waiting.length, kept: () => kept.map(({ id, shown }) => ({ id, shown })) }
+  return { dashboard, answer, waits: () => waiting.length, kept: () => kept.map(({ id, shown }) => ({ id, shown })) }
 }
 export type MadeUpServer = ReturnType<typeof madeUpServer>
