@@ -73,13 +73,13 @@ function linesDrawn(row: Element) {
   return lines
 }
 
-// Whether a line can be read: whether a third of its letters' height, at the
-// least, is in the open. They stand in a line's box from the top of its
-// capitals to just over the foot of them, in shares of its height.
+// Whether a line can be read: whether any of its letters' height is in the
+// open. They stand in a line's box from the top of its capitals to just over
+// the foot of them, in shares of its height.
 const LETTERS = [0.22, 0.76] as const
 function isRead({ top, height }: DOMRect, open: OpenPart) {
   const [from, to] = LETTERS.map((share) => top + height * share)
-  return Math.min(to, open.bottom) - Math.max(from, open.top) >= (to - from) / 3
+  return Math.min(to, open.bottom) > Math.max(from, open.top)
 }
 </script>
 

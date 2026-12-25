@@ -1,12 +1,12 @@
 // The kit's block of questions as jsdom sees it, which lays nothing out: where
 // its words are drawn is a stand-in's (line-boxes.ts). In a place that tells
 // what of it is in the open, a question takes a press while a line of its words
-// can be read there, and none while none can: a third of the height of that
-// line's letters, at the least, is between the two heights the place tells, in
-// text of any size. It is read again each time the place tells it, and a key it
-// takes wherever it stands. In a place that tells nothing, as a tile, it takes
-// every press. How it looks, and a real press on each part of its row, are held
-// in a browser, by e2e/kit/block-questions.mjs and panel-dialog.mjs.
+// can be read there, and none while none can: any of the height of that line's
+// letters is between the two heights the place tells, in text of any size. It is
+// read again each time the place tells it, and a key it takes wherever it
+// stands. In a place that tells nothing, as a tile, it takes every press. How it
+// looks, and a real press on each part of its row, are held in a browser, by
+// e2e/kit/block-questions.mjs and panel-dialog.mjs.
 
 import { defineComponent, h, nextTick, provide, shallowRef } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -55,11 +55,10 @@ async function drawn(items: BlockQuestion[], tops: Record<string, number>, open?
 }
 
 describe('a question in a place that tells what of it is in the open', () => {
-  it('takes a press while a third of the height of a line’s letters is between the two heights, and none by any less, at either edge, in text of any size', async () => {
+  it('takes a press while any of the height of a line’s letters is between the two heights, and none while none is, at either edge, in text of any size', async () => {
     for (const size of [1, 1.5, 2]) {
-      const third = (size * (TO - FROM)) / 3
-      const head = OPEN.top + third - size * TO
-      const foot = OPEN.bottom - third - size * FROM
+      const head = OPEN.top - size * TO
+      const foot = OPEN.bottom - size * FROM
       const { taking } = await drawn([1, 2, 3, 4, 5].map((number) => asked(number)), { 'Question 1': head - 0.1, 'Question 2': head + 0.1, 'Question 3': 300, 'Question 4': foot - 0.1, 'Question 5': foot + 0.1 }, OPEN, size * LINE)
       expect([size, taking()]).toEqual([size, [2, 3, 4]])
     }

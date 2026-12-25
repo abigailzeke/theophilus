@@ -765,8 +765,7 @@ function standsLook(dialog, { edge, isPhone }) {
 // what was found since it was last asked, by the presses it gave then and on
 // the way: the questions that take a press though none of their words can be
 // read, and those that do not on some of their row though one can. A word can
-// be read where the fade hides less than half of a third of its letters'
-// height, at the least.
+// be read where the fade hides less than half of any of its letters' height.
 function beginWalk(dialog, by) {
   const found = { answered: [], dead: [] }
   const body = dialog.querySelector('[data-testid=panel-body]')
@@ -796,7 +795,7 @@ function beginWalk(dialog, by) {
       range.selectNode(words.currentNode)
       for (const { top, height } of range.getClientRects()) {
         const [first, last] = [Math.max(from, top + height * 0.22), Math.min(to, top + height * 0.76)]
-        if (last - first >= (height * 0.54) / 3) lines.push((first + last) / 2)
+        if (last > first) lines.push((first + last) / 2)
       }
     }
     return lines
