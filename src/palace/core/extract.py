@@ -105,7 +105,7 @@ class Extract(Function):
         that are to be read in its place, where its answer was refused and it
         has more than one message."""
         hour = running.run.day_start.hour
-        given = running.read(lambda unit: _given(unit, segment))
+        given = _given(running, segment)
         try:
             answer = running.ask(
                 FUNCTION, lambda reasons: self._prompt(given, hour, reasons),
@@ -204,7 +204,24 @@ def _messages(running: Running) -> Iterator[Message]:
         after = found[-1].number
 
 
-def _given(unit: Unit, segment: Segment) -> _Given:
+def _given(running: Running, segment: Segment) -> _Given:
+    """Everybody there is and all that was mentioned are each asked for in a
+    unit of its own, since in the memory of years either takes long, and a
+    tool that waits for its turn has it between the two."""
+    messages, lines, before = running.read(lambda unit: _said(unit, segment))
+    people = running.read(lambda unit: unit.people())
+    mentioned = running.read(lambda unit: unit.mentioned(segment.first))
+    return _Given(
+        messages, lines, before,
+        # A message's parts are read without the names of one another, since
+        # what is asked for is what the messages before it named.
+        known(people, mentioned, messages), tuple(people))
+
+
+def _said(unit: Unit, segment: Segment
+          ) -> tuple[tuple[Message, ...], tuple[str, ...], tuple[str, ...]]:
+    """The messages of a segment, a part as a message of that text; the lines
+    of these; and those of the messages before them."""
     messages = unit.messages(segment.first - 1, segment.last,
                              segment.last - segment.first + 1)
     lines = tuple(map(message_line, messages))
@@ -216,13 +233,7 @@ def _given(unit: Unit, segment: Segment) -> _Given:
         messages = [_of_text(whole, texts[segment.part - 1])]
         if segment.part > 1:
             read = _of_text(whole, "".join(texts[:segment.part - 1]))
-    people = unit.people()
-    return _Given(
-        tuple(messages), lines, _before(unit, segment.first, read),
-        # A message's parts are read without the names of one another, since
-        # what is asked for is what the messages before it named.
-        known(people, unit.mentioned(segment.first), messages),
-        tuple(people))
+    return tuple(messages), lines, _before(unit, segment.first, read)
 
 
 def _of_text(message: Message, text: str) -> Message:

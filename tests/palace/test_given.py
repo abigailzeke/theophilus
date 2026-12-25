@@ -40,7 +40,7 @@ from palace.ports.db import (
     Profile,
 )
 from palace.ports.names import alike
-from runs import NOTHING, Model, answered, new, told_in
+from runs import NOTHING, Model, Units, answered, new, told_in
 from support import person, told
 
 TIME = datetime.fromisoformat("2026-12-07T12:40:59.999+08:00")
@@ -602,3 +602,16 @@ def test_the_parts_of_a_message_are_given_no_names_of_one_another(runs):
     assert [len(each.part("mentions")) for each in run.model.asked] == [
         0, 1, 1, 2]
     assert run.model.asked[2].part("mentions")[0].startswith("Oslo: ")
+
+
+def test_a_tool_has_its_turn_between_the_people_and_the_mentions(
+        runs, monkeypatch):
+    """Each is asked for in a unit of its own, for every segment, and none is
+    open while the model is asked."""
+    run = runs(Model(otherwise=lambda asked: NOTHING if not units.open else
+                     pytest.fail("a unit is open")))
+    units = Units(run, monkeypatch)
+    run.say("word " * 1504, "word " * 1504)
+    assert run.start().run()["state"] == "completed"
+    for name in ("people", "mentioned"):
+        assert [each for each in units.asked if name in each] == [[name]] * 2

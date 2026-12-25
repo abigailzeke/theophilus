@@ -6,7 +6,6 @@ answers are the tests' own, and what is asked is read from the prompts."""
 
 import json
 import threading
-from contextlib import contextmanager
 from itertools import count
 
 import pytest
@@ -27,6 +26,7 @@ from palace.ports.provider import (
 )
 from runs import (
     Model,
+    Units,
     answered,
     by_topic,
     decision,
@@ -1369,47 +1369,16 @@ def test_the_state_of_a_run_counts_what_is_known_to_be_needed(runs,
 
 
 def test_a_run_may_be_read_beside_while_a_batch_is_put_together(runs,
-                                                                database,
                                                                 monkeypatch):
     """No unit holds more than one episode's searches, and none is open while
     a model is asked."""
-    run, open_, held = runs(mind()), [0], []
-    reading, writing = database.reading, database.writing
-
-    def counted(unit):
-        @contextmanager
-        def opened(*given):
-            with unit(*given) as held_open:
-                if threading.current_thread() is run.itself._thread:
-                    open_[0] += 1
-                    held.append([])
-                    held_open = _Told(held_open, held[-1])
-                try:
-                    yield held_open
-                finally:
-                    if threading.current_thread() is run.itself._thread:
-                        open_[0] -= 1
-        return opened
-
-    monkeypatch.setattr(database, "reading", counted(reading))
-    monkeypatch.setattr(database, "writing", counted(writing))
-    run.model.otherwise = lambda asked: (open_[0], telling(asked))[1]
+    run = runs(mind())
+    units = Units(run, monkeypatch)
     run.model.decides_otherwise = lambda asked: by_topic(asked) \
-        if not open_[0] else pytest.fail("a unit is open")
+        if not units.open else pytest.fail("a unit is open")
     run.say("The boat", "A boat", "The pier")
     run.start()
     assert run.run()["state"] == "completed"
-    searches = [each for each in held if "events_by_words" in each]
+    searches = [each for each in units.asked if "events_by_words" in each]
     assert searches == [["events_by_words", "episodes_by_words",
                          "by_name"]] * 3
-
-
-class _Told:
-    """A unit that says what it was asked for."""
-
-    def __init__(self, unit, asked):
-        self._unit, self._asked = unit, asked
-
-    def __getattr__(self, name):
-        self._asked.append(name)
-        return getattr(self._unit, name)

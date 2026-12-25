@@ -6,6 +6,7 @@ called, and every message is invented."""
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import NamedTuple
 
@@ -266,6 +267,44 @@ class Waits:
         while self.held and not event.wait(0.002):
             assert time.monotonic() < until
         return event.is_set()
+
+
+class _Told:
+    """A unit that says what it was asked for."""
+
+    def __init__(self, unit, asked):
+        self._unit, self._asked = unit, asked
+
+    def __getattr__(self, name):
+        self._asked.append(name)
+        return getattr(self._unit, name)
+
+
+class Units:
+    """The units that the thread of a run opens from now on: asked has for
+    each, in their order, the names of what it was asked for, and open is how
+    many are open."""
+
+    def __init__(self, run, monkeypatch):
+        self.asked, self.open = [], 0
+        for kind in ("reading", "writing"):
+            monkeypatch.setattr(run.database, kind, self._seen(
+                run, getattr(run.database, kind)))
+
+    def _seen(self, run, units):
+        @contextmanager
+        def opened(*given):
+            with units(*given) as unit:
+                if threading.current_thread() is not run.itself._thread:
+                    yield unit
+                    return
+                self.open += 1
+                self.asked.append([])
+                try:
+                    yield _Told(unit, self.asked[-1])
+                finally:
+                    self.open -= 1
+        return opened
 
 
 class Runs:
