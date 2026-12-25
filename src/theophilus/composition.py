@@ -43,11 +43,12 @@ What the parts share:
   the conversation again, and says so while it lacks something, the one
   whose message brought the record level too (see
   theophilus.conversation_record).
-- A reply that was ended before it was whole: how it was is kept in that
-  record alone. The Chat turn has it recorded there with the reply, through
-  KeptMemory, and asks the record, before each message is written, for the
-  endings that the agent has not replied since, which endings.py words for
-  the provider. The Memory port knows nothing of either.
+- A reply that was ended before it was whole, and a message that was ended
+  before a run of it had started: how each was is kept in that record alone.
+  The Chat turn has it recorded there, with the reply where there is one,
+  through KeptMemory, and asks the record, before each message is written, for
+  the endings that the agent has not replied since, which endings.py words
+  for the provider. The Memory port knows nothing of either.
 - The turn: one lock. A message's turn holds it from before its session
   is chosen until its reply is recorded, First words while its words are
   written, every wrap-up, and the look at start for what a crash cut off.

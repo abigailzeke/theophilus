@@ -9,7 +9,7 @@ by itself: one of CAUSES, set once and for good. The user's word and the
 server's come by it, and the adapter sets it itself where a limit of the run
 is reached. What the run had done by then is done, and what the user read of
 it is a Reply all the same, with its Ending: how it was ended, and what of it
-the agent is still to be told.
+the agent is still to be told, or that the message never reached it.
 
 Errors: Unavailable when the provider could not make the call;
 CallFailed when the call was made and failed; ModelUnavailable, an
@@ -125,12 +125,12 @@ class Submission:
     first words. attachments are the files the message carries, in their
     order, none unless given. The next three are what the agent is told by
     Theophilus, and not by the user, each the empty text for nothing:
-    quoting of what the message quotes, and endings of how replies of its
-    before this message were ended, each told with it always; and opening
-    when the message begins the provider's conversation for its session, and
-    only then. How these four reach the agent is the adapter's own. stop is
-    the word to end the message's run, which says nothing of what the
-    message is; an instruction of Theophilus's own is ended by none."""
+    quoting of what the message quotes, and endings of how its replies, and
+    the messages to it, before this one were ended, each told with it always;
+    and opening when the message begins the provider's conversation for its
+    session, and only then. How these four reach the agent is the adapter's
+    own. stop is the word to end the message's run, which says nothing of what
+    the message is; an instruction of Theophilus's own is ended by none."""
     session: str
     context: str
     text: str
@@ -359,11 +359,11 @@ class Provider(Protocol):
         exception on_text raises stops the agent and is raised again. When
         submit raises, the pieces already passed to on_text are void.
 
-        The submission's Stop ends the run, whenever it is set: before the
-        run has begun, none begins, and once the run has given its whole
-        reply, the reply stands. Otherwise what was streamed by then is the
-        reply, with its Ending, as it is where the run reaches a limit of its
-        own."""
+        The submission's Stop ends the run, whenever it is set: before the run
+        has begun, none begins, as the Reply's Ending then says, and once the
+        run has given its whole reply, the reply stands. Otherwise what was
+        streamed by then is the reply, with its Ending, as it is where the run
+        reaches a limit of its own."""
         ...
 
     def background(self, prompt: str, schema: dict[str, Any]) -> Answer:

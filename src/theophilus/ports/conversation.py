@@ -23,12 +23,13 @@ What the record keeps:
   a session     Its update: where the session's consolidation stands, when
                 it was wrapped up and who requested it, as the memory gave
                 them last. A session with none is open.
-  an ending     A RecordedEnding, one for each run of a message of the
-                user's that was ended before it ended by itself: how, with
-                what of it the agent is still to be told, and the reply that
-                was kept of it, if one was. It never changes. The record
-                alone has it, and the memory is told nothing of it, so a
-                record that is filled again has none of before.
+  an ending     A RecordedEnding, one for each run of a message of
+                the user's that was ended before it ended by itself, and one
+                for a message that was ended before it had any: how, with what
+                of it the agent is still to be told, and the reply that was
+                kept of it, if one was. It never changes. The record alone has
+                it, and the memory is told nothing of it, so a record that is
+                filled again has none of before.
 
 A message's ID is the ID its sender gave it. A message that was given none,
 as a reply is, takes one made of its instant and its place, by message_id:
@@ -90,10 +91,10 @@ class RecordedMessage(Message):
 
 @dataclass(frozen=True)
 class RecordedEnding:
-    """How a run of a message of the user's was ended, as the record keeps
-    it. message is that message's ID, and reply the ID of the reply that was
-    kept of the run, or None where nothing was. The two may be in two
-    sessions, where the first was closed meanwhile."""
+    """How a run of a message of the user's was ended, or the message before it
+    had any, as the record keeps it. message is that message's ID, and reply
+    the ID of the reply that was kept of the run, or None where nothing was.
+    The two may be in two sessions, where the first was closed meanwhile."""
     message: str
     ending: Ending
     reply: str | None = None

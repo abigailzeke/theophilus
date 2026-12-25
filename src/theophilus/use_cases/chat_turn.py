@@ -63,17 +63,17 @@ recorded all the same, and what becomes of its run is the provider's to say.
 What is left of a run that was ended is a reply, whose ended says how it was:
 it is recorded as any other is, but by record_ended, which is given the
 message's conversation ID and the ending too. Where it has neither words nor
-files, record_ended is given the ending alone, and the message has no reply.
-So it can be sent again.
+files, as where no run was ever begun, record_ended is given the ending alone,
+and the message has no reply. So it can be sent again.
 
 The provider is given, with each message, what hear returned; what endings
-returned, which is what the agent is told of how replies before this one were
-ended; and what opening returns: what the agent is told when the message
-begins the provider's conversation for its session. The user wrote none of
-the three, and the message is recorded without them. endings is asked before
-anything is written, so that it tells what was so before this message, which
-may be one sent again whose own run was ended; and what it raises refuses the
-message.
+returned, which is what the agent is told of how its replies, and the messages
+to it, before this one were ended; and what opening returns: what the agent is
+told when the message begins the provider's conversation for its session. The
+user wrote none of the three, and the message is recorded without them. endings
+is asked before anything is written, so that it tells what was so before this
+message, which may be one sent again whose own run was ended; and what it
+raises refuses the message.
 
 A message sent again, whose conversation ID the memory holds with the
 same text, is never recorded again. It is submitted again when the

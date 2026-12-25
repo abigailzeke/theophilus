@@ -41,8 +41,12 @@ message that was ended; a whole result is a whole reply, whatever was asked
 meanwhile; and any other error is a failure, as it is with no cause
 (_Outcome.ended). What was streamed of an ended message is its reply, with
 what of it the agent is still to be told, since neither signal leaves the
-whole truth in Claude Code's own conversation (_Left). The first words and a
-memory prompt have a deadline alone, and raise TimedOut.
+whole truth in Claude Code's own conversation (_Left); and one that was ended
+before a run of it had started says that it was. The first words and a memory
+prompt have a deadline alone, and raise TimedOut.
+
+What the stream gives is kept, and sent on. So every text of it is made one
+that can be written as UTF-8 as it is taken in, in one place (_event).
 
 The program is started, and ended, through a Runner, an interface of this
 adapter's own: no process is known here. The composition root always uses
