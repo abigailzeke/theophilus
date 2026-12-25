@@ -6,8 +6,8 @@
 // is room for, each whole; a picture's place, and a file's icon where it
 // cannot be loaded; one with no more to say than that it is there, half as
 // high; its rows, in part; a panel being read, one that could not be read
-// again and one that could not be loaded, whose reason is there to be read,
-// and the failure's mark on those two alone; what is left of what leads a
+// again and one that could not be loaded, which is there to be read, and the
+// failure's mark on those two alone; what is left of what leads a
 // small tile under a head as high as any is; its one control, which is the
 // whole of it, but for its rows', and what a press on each says; its name and its ring, and how it gives under
 // the finger; its words and its marks against what is behind them, from
@@ -38,9 +38,11 @@ const FAINT = ['wanting', 'wrong', 'wanting-kept', 'wrong-kept', 'unlit']
 // stands before that; and the number beside the title of each that has one.
 const AGES = { kept: ['20m ago', 'failed'], 'kept-small': ['20m ago', 'failed'], 'kept-told': ['20m ago', null], 'kept-below': ['20m ago', 'failed'], 'kept-again': ['20m ago', 'spinner'], again: ['20m ago', 'spinner'], 'kept-well': ['just now', 'failed'], 'wanting-kept': [null, null], 'wrong-kept': [null, null], 'wanting-silent': [null, 'failed'], 'asked-kept': ['20m ago', 'failed'], 'one-kept': ['20m ago', 'failed'], aged: ['2h ago', null], never: [null, 'failed'], 'never-connected': [null, 'failed'], 'never-seen': [null, 'failed'], working: [null, null] }
 // Every state of the page that has the failure's mark; and what those say of
-// which nothing could be loaded, all of it there to be read.
+// which nothing could be loaded, all of it there to be read, and what is heard
+// of them in place of that, where the App has words for why.
 const FAILED = ['kept', 'kept-well', 'kept-below', 'kept-small', 'connected-kept', 'empty-kept', 'connected-named', 'empty-kept-wide', 'connected-kept-wide', 'asked-kept', 'one-kept', 'wanting-silent', 'never', 'never-connected', 'never-seen', 'long', 'long-wide', 'long-picture', 'long-asked', 'long-one-kept', 'long-rows', 'long-one-item', ...['time', 'who', 'picture', 'title', 'share', 'status', 'pair'].map((kind) => `under-${kind}`)]
-const WHY = { never: ['The memory is unavailable.'], 'never-connected': ['Connected', 'Could not load.'], 'never-seen': ['Not checked yet', 'Could not load.'] }
+const UNREAD = { never: ['Could not load.'], 'never-connected': ['Connected', 'Could not load.'], 'never-seen': ['Not checked yet', 'Could not load.'] }
+const WHY = { never: 'The conversation cannot be opened. Its key does not match it, or its file is damaged. Restore the key, or move conversation.db to another folder to rebuild the conversation from the memory.' }
 // What is left on a small tile, by what leads it, under a head as high as any
 // is.
 const UNDER = { time: ['Today', '18:30', 'Call with Nina'], who: ['Casa Lucerna', '07:52', 'Your arrival on Monday'], picture: [], title: ['The Stones of Florence', 'Mary McCarthy', '2 more', 'Yesterday 21:00'], share: ['24%', 'Resets', 'Sunday at 09:00'], status: ['Up to date', 'Next update', 'tomorrow at 04:00'], pair: ['£366', 'Left to spend'] }
@@ -113,9 +115,9 @@ export default async function panelTile(kit) {
   check('a tile whose reading is of another time, or that could not be read again, says how old it is at its head\'s end, or under its title where there is no room beside it, in grey, on whatever ground; after the failure\'s mark where it could not be read again, but on a page that says so of every tile, and a spinner while it is asked for again; one of which nothing could be loaded has that mark alone; and a tool\'s state has no age', heads.length === 0, heads.join(' | '))
   const marked = await page.$eval(section, (root) => [...root.querySelectorAll('[data-testid=tile-failed]')].map((mark) => mark.closest('[data-testid^=kit-tile-]').dataset.testid.replace('kit-tile-', '')))
   check('the failure\'s mark is on each tile whose panel could not be read, once, and on no other', JSON.stringify([...marked].sort()) === JSON.stringify([...FAILED, 'read'].sort()), JSON.stringify(marked))
-  const reasons = async () => (await Promise.all(Object.entries(WHY).map(async ([each, meant]) => (await page.$eval(state(`tile-${each}`), whyLook, meant)).map((problem) => `${each}: ${problem}`)))).flat()
-  const why = await reasons()
-  check('a tile of whose panel nothing could be loaded says why in the words it is heard by, each of them there to be read', why.length === 0, why.join(' | '))
+  const unread = async () => (await Promise.all(Object.entries(UNREAD).map(async ([each, meant]) => (await page.$eval(state(`tile-${each}`), unreadLook, meant, WHY[each])).map((problem) => `${each}: ${problem}`)))).flat()
+  const lost = await unread()
+  check('a tile of whose panel nothing could be loaded says so in the same few words whatever the cause, each of them there to be read, and is heard to say why, whole', lost.length === 0, lost.join(' | '))
   const counts = []
   for (const [each, meant] of Object.entries(COUNTS)) counts.push(...(await page.$eval(state(`tile-${each}`), countLook, { meant, isDark: (mode.chosen ?? mode.scheme) === 'dark' })).map((problem) => `${each}: ${problem}`))
   check('how many things wait stands beside the title, in a filled green circle of 20, and in dark in the light green; and nothing where none do', counts.length === 0, counts.join(' | '))
@@ -249,7 +251,7 @@ export default async function panelTile(kit) {
     ...([320, 390].includes(width) ? await page.$eval(section, namesCut) : []),
     ...(await Promise.all(['tile-share-small', 'tile-full', 'tile-aged'].map((each) => page.$eval(state(each), ringClear)))).flat(),
     ...(await Promise.all(Object.entries(AGES).map(async ([each, meant]) => (await page.$eval(state(`tile-${each}`), headLook, meant)).map((problem) => `${each}: ${problem}`)))).flat(),
-    ...await reasons(),
+    ...await unread(),
   ])
   check('at 320, 360, 390 and 430 wide, every control of a tile is 44 by 44 at least, nothing runs past the side, no word is cut or broken, the name of a tool of one or two words is whole at 320 and 390 on a tile half as high, with the failure\'s mark or without, a tile\'s age stands clear of its title, and why nothing could be loaded is there to be read', narrow.length === 0, narrow.join(' | '))
 }
@@ -553,8 +555,9 @@ function headLook(root, [meant, sign]) {
 
 // Runs in the page, on the state of a tile of whose panel nothing could be
 // loaded: that its words are `meant`, none of them cut away or left out at a
-// line's end, and the title is heard by the same.
-function whyLook(root, meant) {
+// line's end, and the title is heard by `why`, or, where that is not given,
+// by the same.
+function unreadLook(root, meant, why) {
   const problems = []
   const lines = [...root.querySelectorAll('[data-testid=tile-lead] bdi')]
   if (JSON.stringify(lines.map((line) => line.textContent.trim())) !== JSON.stringify(meant)) problems.push(`it says ${JSON.stringify(lines.map((line) => line.textContent.trim()))}`)
@@ -562,7 +565,7 @@ function whyLook(root, meant) {
     for (const box of [line, line.parentElement]) if (box.clientHeight && (box.scrollHeight > box.clientHeight + 2 || box.scrollWidth > box.clientWidth + 1)) problems.push(`"${line.textContent}" is cut`)
   }
   const heard = root.querySelector('[data-testid=tile-title]').getAttribute('aria-label').replace(/[\u2068\u2069]/g, '')
-  const said = meant.map((words) => (words.endsWith('.') ? words : `${words}.`)).join(' ')
+  const said = why ?? meant.map((words) => (words.endsWith('.') ? words : `${words}.`)).join(' ')
   if (!heard.endsWith(`: ${said}`)) problems.push(`it is heard as "${heard}"`)
   return problems
 }

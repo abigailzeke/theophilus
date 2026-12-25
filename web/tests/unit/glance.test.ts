@@ -88,10 +88,10 @@ describe('what leads a panel at a glance', () => {
     expect(glance({ tool: 'connection:trains', state: 'needs sign-in', blocks: [status(), { kind: 'list', items: MAIL }] }).after).toEqual([])
   })
 
-  it('is, of a panel that holds nothing, that there is nothing to show, or why it could not be filled', () => {
+  it('is, of a panel that holds nothing, that there is nothing to show, or that it could not be loaded, in the same few words whatever the cause, which is said whole beside them and heard', () => {
     expect(glance({})).toMatchObject({ lead: { kind: 'nothing', text: 'Nothing to show.' }, failure: null, sentence: 'Nothing to show.' })
     expect(['memory_unavailable', 'queue_unread', 'failed', 'constructor'].map((failure) => glance({ failure, at: null })).map(({ lead, failure, sentence }) => [lead, failure, sentence])).toEqual(
-      ['The memory is unavailable.', 'The work queue cannot be read.', 'Could not load.', 'Could not load.'].map((words) => [{ kind: 'nothing', text: words }, words, words]),
+      ['The memory is unavailable.', 'The work queue cannot be read.', 'Could not load.', 'Could not load.'].map((words) => [{ kind: 'nothing', text: 'Could not load.' }, words, words]),
     )
   })
 
@@ -108,7 +108,7 @@ describe('what leads a panel at a glance', () => {
     for (const reason of ['key_missing', 'key_refused', 'key_or_file', 'other_version', 'in_use', 'no_access', 'other_program', 'disk_full', 'failed', 'toString', undefined]) {
       const banner = bannerFor({ silent: false, shut: reason ?? '', behind: null, memoryDown: false })
       expect(banner).toMatch(/^The conversation cannot be opened\./)
-      expect(glance({ failure: 'conversation_unavailable', reason, at: null })).toMatchObject({ lead: { kind: 'nothing', text: banner }, failure: banner })
+      expect(glance({ failure: 'conversation_unavailable', reason, at: null })).toMatchObject({ lead: { kind: 'nothing', text: 'Could not load.' }, failure: banner, sentence: banner })
       expect(glance({ failure: 'conversation_unavailable', reason, blocks: [text('A line')] }).failure).toBe(banner)
     }
     // The reason of no other failure is one the App knows.
@@ -146,11 +146,11 @@ describe('whether a panel could be read', () => {
     }
   })
 
-  it('is one all the same, under any state, where the whole dashboard could not be read: the state is then as old as the rest, and says why under it only where nothing else was ever read', () => {
+  it('is one all the same, under any state, where the whole dashboard could not be read: the state is then as old as the rest, and has under it that nothing could be loaded only where nothing else was ever read', () => {
     for (const [state, words] of [['needs sign-in', 'Needs sign-in'], ['pending', 'Still connecting'], ['connected', 'Connected'], ['not seen', 'Not checked yet']]) {
       const silent = { failure: 'unreachable', unanswered: true }
       expect(drive(state, silent)).toMatchObject({ failure: 'The server is not responding.', wasRead: true, old: true, age: null, says: `${words}. The server is not responding.` })
-      expect(glance({ tool: 'account:drive', state, ...silent, at: NEVER })).toMatchObject({ lead: { text: words, note: 'The server is not responding.' }, old: true, brief: false })
+      expect(glance({ tool: 'account:drive', state, ...silent, at: NEVER })).toMatchObject({ lead: { text: words, note: 'Could not load.' }, failure: 'The server is not responding.', old: true, brief: false })
     }
   })
 
@@ -209,6 +209,7 @@ describe('what a glance has of a panel’s rows, of what waits in it and of its 
     const standing = (given: Given) => plain(glance({ rows: 3, blocks: [LIST], ...given }).standing)
     expect([standing({}), standing({ count: 3 })]).toEqual(['', '3 for you.'])
     expect(standing({ count: 3, failure: 'queue_unread', at: new Date(2027, 3, 15, 7, 56) })).toBe('3 for you. The work queue cannot be read. As of 20 minutes ago.')
+    expect(standing({ blocks: [], failure: 'queue_unread', at: null })).toBe('The work queue cannot be read.')
   })
 })
 
@@ -327,11 +328,11 @@ describe('a panel of a tool the App has never heard of', { timeout: 60_000 }, ()
   it('is said in its own words and the joining words alone, and as whole sentences', () => {
     for (const each of UNHEARD) {
       const given = madeUp(each)
-      const { lead, count, age: isAged, sentence, standing } = glance(given)
+      const { count, age: isAged, sentence, standing } = glance(given)
       const told = `${JSON.stringify(given)}: ${sentence}`
       // How many wait is its beginning, and, after the panel's own words, why
       // it is not newer and then how old it is are its end.
-      const failure = lead.kind === 'nothing' ? null : failed(given)
+      const failure = failed(given)
       const begins = count === null ? '' : `${count} for you.`
       const age = isAged ? sentence.slice(sentence.lastIndexOf('As of ')) : ''
       const ends = [failure, age].filter(Boolean).join(' ')

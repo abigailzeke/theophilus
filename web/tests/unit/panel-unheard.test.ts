@@ -2,10 +2,11 @@
 // made-up-panels.ts makes, as a tile at each size (PanelTile) and opened, by
 // its blocks (DashboardBlock), with nothing written for it. A tile draws the
 // title, how many things in it wait and what leads, with the failure's mark
-// where it could not be read, and why where nothing of it could be loaded,
-// and is heard by the title and the glance's sentence; or, where the panel asks for rows and the
-// tile is wide, it draws those rows and what the row under them says, and is
-// heard by the title and how the panel stands. Its controls are the title,
+// where it could not be read, and that it could not where it has nothing of
+// it to show, and never why; and it is heard by the title and the glance's
+// sentence, why among it; or, where the panel asks for rows and the tile is
+// wide, it draws those rows and what the row under them says, and is heard by
+// the title and how the panel stands. Its controls are the title,
 // each question among its rows that waits, and the row that counts the rest,
 // and no others. Opened, a panel draws what leads, or the questions
 // themselves where it is how many are answered that leads, and nothing where
@@ -24,7 +25,7 @@ import { glanceOf, type Glance } from '../../src/lib/glance'
 import { isolated } from '../../src/lib/words'
 import { drawnRuns, heldPanel } from './held-panel'
 import { mount } from './kit-mount'
-import { NOW, UNHEARD, failed, isBrief, madeUp, rowsOf, rule, strangeWords, type Given } from './made-up-panels'
+import { NOW, UNHEARD, failed, isBrief, madeUp, rowsOf, rule, strangeWords, unread, type Given } from './made-up-panels'
 
 let made: Awaited<ReturnType<typeof mount>> | null = null
 afterEach(() => {
@@ -77,6 +78,7 @@ it('is drawn as a tile at every size, and opened by its blocks, in its own words
     const glance = glanceOf(panel.value, NOW)
     const leads = rule(given)
     const why = failed(given) ?? ''
+    const short = unread(given) ?? ''
     const inRows = rowsOf(given)
     for (const surface of surfaces) {
       const as = surface.dataset.as!
@@ -101,8 +103,8 @@ it('is drawn as a tile at every size, and opened by its blocks, in its own words
         // How many things wait is drawn and heard, as its source counts them.
         expect([surface.querySelector('[data-testid=tile-count]')?.textContent ?? null, title.getAttribute('aria-label')!.includes(`${given.count} for you.`)], told).toEqual([given.count ? String(given.count) : null, Boolean(given.count)])
         expect(surface.querySelector<HTMLElement>('[data-testid=panel-tile]')!.dataset.brief === '', told).toBe(as !== 'tile tall' && isBrief(given))
-        // Why it could not be read is heard, and drawn as the mark; and in
-        // words too where nothing of it could be loaded.
+        // Why it could not be read is heard, and that it could not is drawn,
+        // as the mark, and in words too where nothing of it could be loaded.
         expect(title.getAttribute('aria-label')!.split(why || '\0').length - 1, told).toBe(why ? 1 : 0)
         expect(surface.querySelectorAll('[data-testid=tile-failed]').length, told).toBe(why ? 1 : 0)
         // How old it is, drawn and heard, on one half as high too.
@@ -117,11 +119,12 @@ it('is drawn as a tile at every size, and opened by its blocks, in its own words
       }
       for (const lead of rows || (isOpened && (isCounted || isEmpty)) ? [] : leading(given, glance)) expect(words.toLowerCase(), told).toContain(lead.toLowerCase())
       if (leads.by === 'picture' && !rows) expect(surface.querySelector('img')?.getAttribute('src'), told).toMatch(/^\/api\/outputs\/x/)
-      const isLost = given.at === null && leads.kind === 'status' && leads.note === why
-      expect(words.split(why || '\0').length - 1, told).toBe(why && !isOpened && (isEmpty || isLost) ? 1 : 0)
+      const isLost = given.at === null && leads.kind === 'status' && leads.note === short
+      expect(words.split(short || '\0').length - 1, told).toBe(short && !isOpened && (isEmpty || isLost) ? 1 : 0)
+      if (why && why !== short) expect(words, told).not.toContain(why)
       const labels = [...surface.querySelectorAll('[aria-label]')].map((element) => element.getAttribute('aria-label')!)
       const hidden = [...surface.querySelectorAll('[data-testid^=block-] .sr-only, [data-testid=tile-rows] .sr-only')].map((element) => element.textContent!)
-      expect(strangeWords(given, [words, ...labels, ...hidden].join('\n').replaceAll(why || '\0', ' '), isOpened ? OPENED_ITS_OWN : TILES_ITS_OWN), told).toEqual([])
+      expect(strangeWords(given, [words, ...labels, ...hidden].join('\n').replaceAll(why || '\0', ' ').replaceAll(short || '\0', ' '), isOpened ? OPENED_ITS_OWN : TILES_ITS_OWN), told).toEqual([])
     }
   }
 })

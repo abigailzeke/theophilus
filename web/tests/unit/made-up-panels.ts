@@ -55,6 +55,9 @@ export function failed({ tool, state, failure, reason, unanswered, at = NOW }: G
   return FAILURES[failure as string] ?? (at ? 'Could not refresh.' : 'Could not load.')
 }
 const isLost = (panel: Given) => failed(panel) !== null && panel.at === null
+// What is drawn of that where the panel has nothing else to show, or null:
+// never why, which is as long as its cause has it.
+export const unread = (panel: Given): string | null => failed(panel) && (panel.at === null ? 'Could not load.' : 'Could not refresh.')
 const STATES: Record<string, string> = { 'connected': 'Connected', 'needs sign-in': 'Needs sign-in', 'failed': 'Failed', 'pending': 'Still connecting', 'disabled': 'Turned off', 'not seen': 'Not checked yet' }
 
 export interface Unheard {
@@ -104,10 +107,10 @@ export function rule(panel: Given): Given {
   const held = blocksOf(panel)
   const [first] = held
   const alone = isAlone(held)
-  const lost = isLost(panel) ? failed(panel) : null
+  const lost = isLost(panel) ? unread(panel) : null
   if (tool && state && state !== 'connected') return { kind: 'status', text: STATES[state as string] ?? state, note: lost }
   if (tool && state && (alone || !first)) return { kind: 'status', tone: 'good', text: 'Connected', note: lost ?? first?.text ?? null }
-  if (!first) return { kind: 'nothing', text: failed(panel) ?? 'Nothing to show.' }
+  if (!first) return { kind: 'nothing', text: unread(panel) ?? 'Nothing to show.' }
   if (first.kind === 'text') return { kind: 'line', text: first.text }
   if (first.kind === 'questions') {
     const [next] = waiting(first.items)

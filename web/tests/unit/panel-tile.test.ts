@@ -251,7 +251,7 @@ describe('a tile whose panel is being read', () => {
   it('for the first time still says a state of its tool that is news, and has no shape once it was read or could not be', async () => {
     expect((await tile({ at: null, tool: 'a', state: 'needs sign-in' })).lead()).toEqual(['Needs sign-in'])
     expect((await tile({ at: null, tool: 'a', state: 'connected' })).part('tile-loading')).not.toBeNull()
-    expect((await tile({ at: null, failure: 'memory_unavailable' })).lead()).toEqual(['The memory is unavailable.'])
+    expect((await tile({ at: null, failure: 'memory_unavailable' })).lead()).toEqual(['Could not load.'])
     expect((await tile({})).part('tile-status')!.textContent).toBe('')
   })
 })
@@ -468,17 +468,22 @@ describe('a tile’s failure', () => {
   const LINE = { blocks: [{ kind: 'text', text: '7 tools' }] }
   const [WHY, NOT_AGAIN, SILENT] = ['Could not load.', 'Could not refresh.', 'The server is not responding.']
 
-  it('is its mark and its age where the panel was read before, and its mark and why, in the same words as are heard, where nothing of it could be loaded', async () => {
+  it('is its mark and its age where the panel was read before, and its mark and that it could not be loaded, whatever the cause, which is heard whole, where nothing of it was', async () => {
     const status = { blocks: [{ kind: 'status', tone: 'good', text: 'Updated' }] }
     expect(stood(await tile({ ...status, failure: 'failed', at: READ }))).toEqual({ mark: true, age: '20m ago', drawn: ['Updated'], heard: `Updated. ${NOT_AGAIN} As of 20 minutes ago.` })
     expect(stood(await tile({ failure: 'failed', at: null }))).toEqual({ mark: true, age: null, drawn: [WHY], heard: WHY })
+    const shut = 'The conversation cannot be opened. Its key does not match it, or its file is damaged. Restore the key, or move conversation.db to another folder to rebuild the conversation from the memory.'
+    for (const [given, heard] of [[{ failure: 'conversation_unavailable', reason: 'key_or_file' }, shut], [{ failure: 'memory_unavailable' }, 'The memory is unavailable.'], [{ failure: 'unreachable', unanswered: true }, SILENT]] as const) {
+      expect(stood(await tile({ ...given, at: null }))).toEqual({ mark: true, age: null, drawn: [WHY], heard })
+      expect(stood(await tile({ ...status, ...given, at: READ }))).toEqual({ mark: true, age: '20m ago', drawn: ['Updated'], heard: `Updated. ${heard} As of 20 minutes ago.` })
+    }
     expect(stood(await tile(status))).toEqual({ mark: false, age: null, drawn: ['Updated'], heard: 'Updated.' })
   })
 
   // Each state a tool can be in, by the words of its tile; `isWhy` where that
   // state is itself why a panel that came with it was not filled.
   const STATES: [state: string, words: string, isWhy: boolean][] = [['connected', 'Connected', false], ['not seen', 'Not checked yet', false], ['a state of no version', 'a state of no version', false], ['needs sign-in', 'Needs sign-in', true], ['failed', 'Failed', true], ['pending', 'Still connecting', true], ['disabled', 'Turned off', true]]
-  it.each(STATES)('is, of a tool that is %s, what the server says of its panel beside that state, and that alone where the state is why', async (state, words, isWhy) => {
+  it.each(STATES)('is, of a tool that is %s, that nothing of its panel could be loaded, or why it could not be refreshed, beside that state, and that alone where the state is why', async (state, words, isWhy) => {
     const given = { tool: 'a', state, failure: 'failed' }
     const alone = { mark: false, age: null, drawn: [words], heard: `${words}.` }
     expect(stood(await tile({ ...given, at: null }))).toEqual(isWhy ? alone : { mark: true, age: null, drawn: [words, WHY], heard: `${words}. ${WHY}` })
@@ -487,7 +492,7 @@ describe('a tile’s failure', () => {
     // No state is why the server was not reached.
     const silent = { ...given, failure: 'unreachable', unanswered: true }
     expect(stood(await tile({ ...silent, at: READ }))).toEqual({ mark: true, age: null, drawn: [words], heard: `${words}. ${SILENT}` })
-    expect(stood(await tile({ ...silent, at: null }))).toEqual({ mark: true, age: null, drawn: [words, SILENT], heard: `${words}. ${SILENT}` })
+    expect(stood(await tile({ ...silent, at: null }))).toEqual({ mark: true, age: null, drawn: [words, WHY], heard: `${words}. ${SILENT}` })
   })
 
   it('leaves the state that came with it as large as any, on its ground and with its mark behind it, and makes one of before no larger than the words round it', async () => {
@@ -538,10 +543,10 @@ describe('a tile whose panel could not be read again', () => {
     expect(root.querySelectorAll('[data-testid=panel-mark]').length).toBe(1)
   })
 
-  it('says why in place of what leads where it held nothing, and once, with the failure’s mark in its head and no age', async () => {
+  it('says that it could not be loaded in place of what leads where it held nothing, and once, with the failure’s mark in its head and no age', async () => {
     const { root, part, lead } = await tile({ failure: 'memory_unavailable', at: null })
-    expect([lead(), Boolean(part('tile-failed')), part('tile-age')]).toEqual([['The memory is unavailable.'], true, null])
-    expect(drawnRuns(root).filter((words) => words === 'The memory is unavailable.')).toHaveLength(1)
+    expect([lead(), Boolean(part('tile-failed')), part('tile-age')]).toEqual([['Could not load.'], true, null])
+    expect(drawnRuns(root).filter((words) => words === 'Could not load.')).toHaveLength(1)
     expect((await tile({ failure: 'memory_unavailable', at: null }, 'small', { told: true })).part('tile-failed')).toBeNull()
   })
 
@@ -566,12 +571,12 @@ describe('a tile whose panel could not be read again', () => {
     expect(heard).toEqual(['Refreshing…', 'The server is not responding.', 'Refreshing…', 'Could not refresh.', '', ''])
   })
 
-  it('says why again, too, where it has never been read', async () => {
+  it('is heard to say why again, too, where it has never been read', async () => {
     const never = { title: 'Mine', failure: 'memory_unavailable', at: null }
     const { part, lead, becomes } = await tile(never)
     await becomes({ ...never, refreshing: true })
     expect([part('tile-status')!.textContent, part('tile-lead')]).toEqual([`${isolated('Mine')} is loading`, null])
     await becomes(never)
-    expect([part('tile-status')!.textContent, lead()]).toEqual(['The memory is unavailable.', ['The memory is unavailable.']])
+    expect([part('tile-status')!.textContent, lead()]).toEqual(['The memory is unavailable.', ['Could not load.']])
   })
 })

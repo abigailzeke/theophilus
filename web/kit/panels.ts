@@ -75,9 +75,10 @@ export const kept = held({ ...mail, failure: 'failed', blocks: [LETTERS] }, { at
 // A status that was good when it was read, and could not be read again.
 export const keptWell = held({ title: 'Memory', mark: 'memory', failure: 'memory_unavailable', blocks: [{ kind: 'status', tone: 'good', text: 'Up to date', note: 'Next update', time: at(16, 4) }] })
 export const again = { ...kept, refreshing: true }
-// Those of which nothing could be loaded: with no tool; with one that was
-// there to be asked; and with one that no one has asked yet.
-export const never = held({ title: 'Memory', mark: 'memory', failure: 'memory_unavailable' }, { at: null })
+// Those of which nothing could be loaded: with no tool, for the cause whose
+// words are the longest; with one that was there to be asked; and with one
+// that no one has asked yet.
+export const never = held({ title: 'Memory', mark: 'memory', failure: 'conversation_unavailable', reason: 'key_or_file' }, { at: null })
 export const neverConnected = held({ ...drive, state: 'connected', failure: 'failed' }, { at: null })
 export const neverSeen = held({ ...drive, state: 'not seen', failure: 'failed' }, { at: null })
 // Never read either, since its tool is not there to be asked, which its

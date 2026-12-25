@@ -8,23 +8,25 @@
 // first of these that is so:
 // - the panel's tool is in a state that comes first: any but connected, or
 //   connected where the panel holds nothing, or one line of text alone,
-//   which is then its second line, as why is under any state where nothing
-//   of the panel could be loaded;
+//   which is then its second line, as that nothing of the panel could be
+//   loaded is under any state;
 // - the panel holds a block, and the first of them leads: a list by the
 //   field its panel names, or by its title where its first item has none of
 //   that field; a meter by its share; a status by its text; pairs by the
 //   first of them; questions by the first that waits for the user, as a
 //   list by its title, or, where none does, by how many are answered; and a
 //   line of text as itself;
-// - it holds none, and says so, or why it could not be filled.
+// - it holds none, and says so, or that it could not be read.
 //
 // Whether the panel could be read is said here and nowhere else, by two
 // facts: `failure`, that the last read of it failed, and why; and `wasRead`,
 // that it was ever read. Failed and read before, it could not be read again:
 // what it held stays and leads, with its age. Failed and never read, it could
-// not be loaded, and why is among the words that lead, for the eye as for the
-// ear. Not failed, there is nothing to say of it, read or not. Where how its
-// tool stands is why, that state says so by itself, and it is no failure.
+// not be loaded, which is among the words that lead, in the same few whatever
+// the cause, since a small surface has room for no more. Why is `failure`,
+// whole, and in the sentence: for the ear, and for a surface with the room.
+// Not failed, there is nothing to say of it, read or not. Where how its tool
+// stands is why, that state says so by itself, and it is no failure.
 //
 // Its ground is what its state is worth in colour: `wanting` for a tool that
 // needs the user; `wrong` for a status that is wrong, that of a tool that
@@ -128,14 +130,19 @@ export interface Glance {
   standing: string
 }
 
+// That a panel could not be read, in the same few words whatever the cause:
+// that it could not be loaded, or, where it was read before, refreshed.
+const unread = ({ at }: ReadPanel): string => (at ? W.dashboard.notRefreshed : W.dashboard.notLoaded)
+
 // Why the last read of a panel failed, in words, or null where it did not, or
 // where how its tool stands is why: of a conversation that cannot be read,
-// those the conversation itself is shown with.
+// those the conversation itself is shown with; and that it could not be read
+// is all there is to say of a cause with no words here.
 function failureOf(panel: ReadPanel): string | null {
-  const { failure, reason, at } = panel
+  const { failure, reason } = panel
   if (failure === null || failsByState(panel)) return null
   if (failure === 'conversation_unavailable') return conversationShut(reason ?? '')
-  return sentenceFor(failure, W.dashboard.notFilledFor, at ? W.dashboard.notRefreshed : W.dashboard.notLoaded)
+  return sentenceFor(failure, W.dashboard.notFilledFor, unread(panel))
 }
 
 export function glanceOf(panel: ReadPanel, now: Date): Glance {
@@ -148,10 +155,10 @@ export function glanceOf(panel: ReadPanel, now: Date): Glance {
   const old = state ? panel.unanswered : failure !== null && wasRead
   // A connected tool's one line stands under its state.
   const [first, second]: (Block | undefined)[] = state ? [{ ...state, note: state.tone === 'good' ? line : null }] : panel.blocks
-  const led: Lead = first ? leadOf(first, panel.lead, now) : { kind: 'nothing', text: failure ?? W.dashboard.nothing }
-  // So does why nothing could be loaded, under any state, for the eye: it is
+  const led: Lead = first ? leadOf(first, panel.lead, now) : { kind: 'nothing', text: failure === null ? W.dashboard.nothing : unread(panel) }
+  // So does that nothing could be loaded, under any state, for the eye: why is
   // heard after it, as every failure is.
-  const lead: Lead = state && isLost && led.kind === 'status' ? { ...led, note: failure } : led
+  const lead: Lead = state && isLost && led.kind === 'status' ? { ...led, note: unread(panel) } : led
   const after = afterOf(first, now) ?? footOf(second, now)
   const more = lead.kind === 'item' ? moreAfter(1, 1 + after.length, count) : 0
   const rows = panel.rows !== null && (first?.kind === 'list' || first?.kind === 'questions') ? Math.min(panel.rows, first.items.length) : null
@@ -160,11 +167,11 @@ export function glanceOf(panel: ReadPanel, now: Date): Glance {
   const brief = count === null && !isLost && (state ? state.tone === 'good' || state.tone === 'waiting' : panel.tool === null && line !== null)
 
   const waits = count === null ? null : closed(W.dashboard.forYou(count))
-  const said = sentenceOf(led, after, more, SAY_WHEN.has(panel.lead), isNext(first))
-  // Of a panel that holds nothing, why leads, and is said already.
-  const why = first ? failure : null
+  // Of a panel that holds nothing, why it could not be read is all there is to
+  // hear.
+  const said = first || failure === null ? sentenceOf(led, after, more, SAY_WHEN.has(panel.lead), isNext(first)) : null
   const since = aged && closed(W.dashboard.asOf(aged.long))
-  return { title, mark, kind, lead, after, more, rows, count, asOf, age: aged?.short ?? null, ground: groundOf(panel, lead, old), brief, quiet: brief && !state, failure, wasRead, old, sentence: joined(waits, said, why, since), standing: joined(waits, why, since) }
+  return { title, mark, kind, lead, after, more, rows, count, asOf, age: aged?.short ?? null, ground: groundOf(panel, lead, old), brief, quiet: brief && !state, failure, wasRead, old, sentence: joined(waits, said, failure, since), standing: joined(waits, failure, since) }
 }
 
 // How old what a panel shows is, in full, as "As of today at 06:10", for a
