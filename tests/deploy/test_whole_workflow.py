@@ -194,7 +194,8 @@ def test_the_newest_python_is_always_run_and_the_oldest_where_it_is_free():
                        (REPO / "pyproject.toml").read_text(),
                        re.MULTILINE)[1]
     assert ("python: ${{ fromJSON((!github.event.repository.private || "
-            "github.event_name == 'workflow_dispatch') && "
+            "github.event_name == 'workflow_dispatch' || "
+            "github.ref_name == 'ci-github') && "
             f"""'["{oldest}", "3.14"]' || '["3.14"]') }}}}\n""") in \
         job_of("python")
 
