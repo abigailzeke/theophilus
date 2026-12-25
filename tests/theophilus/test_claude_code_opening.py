@@ -1,7 +1,8 @@
 """The Provider port's adapter for Claude Code, for what the agent is told
-beside a message: what is told of the things it quotes, which follows the
-message's words and its files after a blank line in every run of it; and what
-a submission opens a conversation with, which follows both, in the run that
+beside a message: what is told of the things it quotes, and then of how
+replies before it were ended, which follow the message's words and its files,
+each after a blank line, in every run of it; and what a submission opens a
+conversation with, which follows them all, in the run that
 begins the session's conversation and in no other. A run Claude Code found no
 conversation for is the one it began, and a message sent again is told it
 again only where the run before made none. Replayed through the fake runner
@@ -24,6 +25,8 @@ OPENING = ("Added by Theophilus, not written by the user. These are "
 FIRST = replace(LATER, opening=OPENING)
 QUOTING = ("Added by Theophilus, not written by the user. This message "
            "quotes:\nWork queue, item 4")
+ENDINGS = ("Added by Theophilus, not written by the user. The user stopped "
+           "your last reply.")
 MISSING = "message-resume-not-found"
 
 # A run of Claude Code that ended before it started, so that it made no
@@ -67,6 +70,18 @@ def test_what_is_quoted_is_told_in_both_runs_and_before_the_opening():
     assert begun == f"{LATER.text}\n\n{QUOTING}\n\n{OPENING}"
     # As in the one run of a conversation that is found.
     assert given(quoting, "message-resumed") == [tried]
+
+
+def test_how_replies_were_ended_is_told_in_both_runs_and_after_what_is_quoted():
+    """And before the opening, after the files."""
+    sent = replace(FIRST, attachments=(PIER,), quoting=QUOTING)
+    quoted, _ = given(sent, MISSING, "message-resumed")
+    tried, begun = given(replace(sent, endings=ENDINGS), MISSING,
+                         "message-resumed")
+    assert tried == f"{quoted}\n\n{ENDINGS}"
+    assert begun == f"{quoted}\n\n{ENDINGS}\n\n{OPENING}"
+    assert given(replace(LATER, endings=ENDINGS), "message-resumed") == [
+        f"{LATER.text}\n\n{ENDINGS}"]
 
 
 def test_what_is_quoted_comes_after_the_files_the_message_carries():

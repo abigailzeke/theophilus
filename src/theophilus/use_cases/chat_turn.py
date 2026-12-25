@@ -19,8 +19,8 @@ told too of a message sent again that is submitted again, which keeps the
 time it was first recorded with, and never of one that is refused or was
 answered already. The reply is told the same way, once it is recorded.
 
-The reply streams: on_text is passed on to the provider, and the whole
-reply is returned with what the context bar needs. When the provider
+The reply streams: on_text is passed on to the provider, and the reply is
+returned with what the context bar needs. When the provider
 fails, its error is raised as is: the user's message stays recorded, no
 reply is recorded, and the pieces already passed to on_text are void. A
 wrap-up may begin between two steps; if the session is closed as a
@@ -60,13 +60,20 @@ Chat turn returns or raises. Neither hear nor unanswered raises.
 A message is handed down with stop, the word to end its run, which the Chat
 turn never reads: a message whose stop was set before it was recorded is
 recorded all the same, and what becomes of its run is the provider's to say.
-A run that was ended raises the provider's Ended, as any failure of its is
-raised.
+What is left of a run that was ended is a reply, whose ended says how it was:
+it is recorded as any other is, but by record_ended, which is given the
+message's conversation ID and the ending too. Where it has neither words nor
+files, record_ended is given the ending alone, and the message has no reply.
+So it can be sent again.
 
-The provider is given, with each message, what hear returned, and what
-opening returns: what the agent is told, and the user did not write, when
-the message begins the provider's conversation for its session. The message
-is recorded without either.
+The provider is given, with each message, what hear returned; what endings
+returned, which is what the agent is told of how replies before this one were
+ended; and what opening returns: what the agent is told when the message
+begins the provider's conversation for its session. The user wrote none of
+the three, and the message is recorded without them. endings is asked before
+anything is written, so that it tells what was so before this message, which
+may be one sent again whose own run was ended; and what it raises refuses the
+message.
 
 A message sent again, whose conversation ID the memory holds with the
 same text, is never recorded again. It is submitted again when the
@@ -85,10 +92,10 @@ What the provider's own conversation then holds:
   saved conversation, so the next reply answers it too, and after the
   second submission the provider holds it twice while the memory holds
   it once;
-- after CallFailed part way through, the provider may already have
-  written the message, with part of an answer or of its tool calls, so
-  after the second submission it may hold it twice while the memory
-  holds it once.
+- after CallFailed part way through, and after a run that was ended with
+  nothing to keep, the provider may already have written the message, with
+  part of an answer or of its tool calls, so after the second submission it
+  may hold it twice while the memory holds it once.
 
 MessageRefused is raised before any port is called for a message refused
 for its form: a text of only white space with no files, files that are
@@ -132,6 +139,7 @@ from theophilus.ports.notices import (
 )
 from theophilus.ports.provider import (
     Attached,
+    Ending,
     Provider,
     Reply,
     Stop,
@@ -202,6 +210,10 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
               lambda quotes, message, at: "",
               unanswered: Callable[[], None] = lambda: None,
               opening: Callable[[], str] = lambda: "",
+              endings: Callable[[], str] = lambda: "",
+              record_ended: Callable[
+                  [str, Ending, Message | None], Recorded | None] | None =
+              None,
               stop: Stop | None = None) -> Reply:
     """Answer the user's message in the open session or a new one, and
     return the reply.
@@ -220,14 +232,21 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     and returns what the agent is told of them, or the empty text;
     unanswered is told where the message, once heard, ends with no reply
     recorded; opening returns what the agent is told as the provider's
-    conversation begins, or the empty text; and stop is the word to end the
-    message's run, None where nobody has one."""
+    conversation begins, or the empty text; endings returns what it is told of
+    how its replies before this one were ended, or the empty text, and is
+    asked before anything is written; record_ended records how a message's
+    run was ended, by its conversation ID, with the reply that is left of it
+    or None, and returns that reply as the memory holds it: None where nobody
+    keeps how one was ended, and what is left of it is then recorded as any
+    reply; and stop is the word to end the message's run, None where nobody
+    has one."""
     if names() is None:
         raise NoNames("the user's name and the agent's are not both "
                       "confirmed yet")
     files = _check(text, conversation_id, files)
     if not text.strip():
         text = ""
+    ended_before = endings()
     description = self_description()
     attachments = _named(memory, files)
     session = memory.open_session()
@@ -261,19 +280,25 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
         reply = provider.submit(
             Submission(session, _joined(description, context), text,
                        attachments=_attached(held.message.attachments),
-                       quoting=quoting, opening=opening(),
+                       quoting=quoting, endings=ended_before,
+                       opening=opening(),
                        stop=Stop() if stop is None else stop),
             on_text)
         written(conversation_id)
         presented = memory.turn_attachments(conversation_id)
+        record = memory.record_message if reply.ended is None else \
+            functools.partial(record_ended or _as_any_other(memory),
+                              conversation_id, reply.ended)
         if reply.text.strip() or presented:
-            answer = _record_reply(memory, Message(
+            answer = _record_reply(record, Message(
                 session, clock(), "agent",
                 reply.text if reply.text.strip() else "",
                 attachments=presented), new_session)
             replied = True
             notices.announce(MESSAGE)
             recorded(answer)
+        elif reply.ended is not None:
+            record(None)
         return reply
     finally:
         if not replied:
@@ -312,16 +337,23 @@ def _unanswered(memory: Memory, held: Recorded) -> bool:
     return held.last and memory.open_session() == held.message.session
 
 
-def _record_reply(memory: Memory, reply: Message,
+def _as_any_other(memory: Memory) -> Callable[
+        [str, Ending, Message | None], Recorded | None]:
+    """What records a reply that was ended where nobody keeps how it was: as
+    any other, and nothing where nothing is left of it."""
+    return lambda message, ending, reply: \
+        None if reply is None else memory.record_message(reply)
+
+
+def _record_reply(record: Callable[[Message], Recorded], reply: Message,
                   new_session: Callable[[], str]) -> Message:
-    """Record the reply in its message's session, or once in a new session
-    when that session was closed while the provider ran. Return it as the
-    memory holds it."""
+    """Record the reply, by record, in its message's session, or once in a
+    new session when that session was closed while the provider ran. Return
+    it as the memory holds it."""
     try:
-        return memory.record_message(reply).message
+        return record(reply).message
     except SessionClosed:
-        return memory.record_message(
-            replace(reply, session=new_session())).message
+        return record(replace(reply, session=new_session())).message
 
 
 @functools.cache

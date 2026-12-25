@@ -6,6 +6,7 @@ The clock of every limit is the test's own, so that an hour takes no time."""
 import json
 import threading
 import time
+from datetime import datetime
 
 import pytest
 
@@ -31,7 +32,8 @@ from theophilus.composition import (
 )
 from theophilus.guardrails import ENDED
 from theophilus.guardrails import TIMED_OUT as NO_ANSWER
-from theophilus.ports.memory import Parties
+from theophilus.ports.conversation import ConversationUnavailable
+from theophilus.ports.memory import Message, Parties
 from theophilus.ports.provider import TimedOut
 from theophilus.run_limits import Limits
 from theophilus.user_settings import UserSettings
@@ -52,17 +54,27 @@ class World:
     def __init__(self, tmp_path, log):
         self.at = 5000.0
         self.log = log
-        config = placed(tmp_path)
-        config.settings_dir.mkdir(mode=0o700)
-        UserSettings(config.settings_dir).save_names(
+        self.config = placed(tmp_path)
+        self.config.settings_dir.mkdir(mode=0o700)
+        UserSettings(self.config.settings_dir).save_names(
             Parties("Lark", "Ana Lima"))
         self.runs = Runs()
-        self.theophilus = Theophilus(config, runner=self, log=log,
+        # What each run was given to read.
+        self.inputs = []
+        self.begin()
+
+    def begin(self):
+        self.theophilus = Theophilus(self.config, runner=self, log=self.log,
                                      seconds=lambda: self.at)
         self.theophilus.start()
 
+    def restart(self):
+        self.theophilus.stop()
+        self.begin()
+
     def start(self, args, input, cwd):
         self.args = args
+        self.inputs.append(input)
         return self.runs.start(args, input, cwd)
 
     def given(self, *runs):
@@ -82,8 +94,37 @@ class World:
         sending.start()
         return sending, sent
 
+    def answered(self, ident, run):
+        """Send a message whose run is run, to its end. Returns the last of
+        its events, and what its run was given beside its words."""
+        self.given(run)
+        sending, sent = self.send(ident)
+        sending.join(20)
+        words, _, told = self.inputs[-1].partition("\n\n")
+        assert words == QUESTION
+        return sent[0][1][-1], told
+
+    def ended_by(self, ident, name, end):
+        """Send a message whose run is the counted one of that name, ended by
+        end where its end began. Returns as answered does."""
+        run = cut(name)
+        ending = threading.Thread(
+            target=lambda: run.there.wait(20) and end())
+        ending.start()
+        given = self.answered(ident, run)
+        ending.join(20)
+        return given
+
+    def stops(self, ident):
+        """What has the user stop the reply to a message."""
+        return lambda: self.http("POST", f"/api/messages/{ident}/stop", {})
+
     def http(self, *given):
         return request(self.theophilus, *given)
+
+    def record(self):
+        """The conversation's record, as nobody else has it."""
+        return self.theophilus.record
 
     def ended(self):
         """The one entry of a run's end."""
@@ -439,3 +480,115 @@ def test_two_requests_of_one_message_are_stopped_together(world):
     assert world.runs.starts == 1
     assert [message["sender"] for message in world.http(
         "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]
+
+
+# ------------------------------------------------- what the agent is told
+
+ADDED = "Added by Theophilus, not written by the user. "
+BY_THE_USER = f"{ADDED}The user stopped your last reply."
+CUT_OFF = ("These were cut off before they had finished, and may be half "
+           "done. The user did not reject them. Check what each completed "
+           "before you run it again:")
+CUT_244 = f"{CUT_OFF}\nBash\n> sh -c 'sleep 244; echo over'"
+
+
+def whole():
+    return FakeRunner(recorded(WHOLE)).start([], "", None)
+
+
+def failing():
+    """A run that fails by itself, with no word of a reply."""
+    return FakeRunner({**recorded(WHOLE), "code": 1, "stdout":
+                       recorded(WHOLE)["stdout"][:1]}).start([], "", None)
+
+
+def test_the_agent_is_told_how_its_last_reply_was_ended_with_the_next_message(
+        world):
+    """Once: with each message until it has replied to one."""
+    last, told = world.ended_by("m-1", "message-ended-command-sigint",
+                                world.stops("m-1"))
+    assert (last[1]["ended"], told) == ("stopped", "")
+    last, told = world.answered("m-2", failing())
+    assert last[0] == "error" and told == f"{BY_THE_USER}\n{CUT_244}"
+    last, told = world.answered("m-3", whole())
+    # Of the message that failed too, as of one that a crash cut off.
+    assert last[1]["ended"] is None and told == (
+        f"{BY_THE_USER}\n{CUT_244}\n\n{ADDED}Your last reply was not "
+        "finished: the server stopped, or the call failed. The user may have "
+        "seen part of it, and a command that was running may be half done.")
+    assert world.answered("m-4", whole())[1] == ""
+
+
+def test_a_text_that_claude_codes_file_may_lack_is_told_over_a_restart(world):
+    """The server is stopped in order as the agent writes."""
+    world.ended_by("m-1", "message-ended-text-sigterm",
+                   world.theophilus.stop)
+    world.begin()
+    [reply, _] = world.http("GET", "/api/messages")[1]["messages"]
+    assert (reply["sender"], len(reply["text"])) == ("agent", 1230)
+    assert world.answered("m-2", whole())[1] == "\n".join((
+        f"{ADDED}Your last reply was cut off because the server stopped, "
+        "and not by the user.",
+        "The user saw this part of it, which may be missing from this "
+        "conversation:", *(f"> {line}" for line
+                           in reply["text"].split("\n"))))
+    world.restart()
+    assert world.answered("m-3", whole())[1] == ""
+
+
+def nothing_yet():
+    """A run that is ended before it has a word or a call."""
+    recording = recorded("message-ended-text-sigterm")
+    return held({**recording, "stdout": recording["stdout"][:3]}, 3)
+
+
+def test_a_message_sent_again_is_told_of_its_own_ending(world):
+    run = nothing_yet()
+    threading.Thread(target=lambda: run.there.wait(20) and
+                     world.stops("m-1")()).start()
+    assert world.answered("m-1", run) == (NOTHING_KEPT("stopped"), "")
+    assert world.answered("m-1", whole())[1] == BY_THE_USER
+    assert world.answered("m-2", whole())[1] == ""
+
+
+def test_a_message_whose_server_was_killed_is_told_as_one_that_failed(world):
+    """It is in the memory and the record, with nothing after it."""
+    world.answered("m-1", whole())
+    world.theophilus._memory_of["chat_turn"].record_message(Message(
+        world.theophilus.record.open_session(), datetime.now().astimezone(),
+        "user", QUESTION, "m-2"))
+    world.restart()
+    assert world.answered("m-3", whole())[1].startswith(
+        f"{ADDED}Your last reply was not finished: the server stopped, or "
+        "the call failed.")
+
+
+def test_a_message_is_refused_where_the_record_cannot_say_what_to_tell(
+        world, monkeypatch):
+    def unreadable():
+        raise ConversationUnavailable("in use", reason="in_use")
+    record = world.record().inner
+    monkeypatch.setattr(record, "unreplied", unreadable)
+    sending, sent = world.send()
+    sending.join(20)
+    [(kind, said)] = sent[0][1]
+    assert (kind, said["error"], said["reason"]) == (
+        "error", "conversation_unavailable", "in_use")
+    assert world.inputs == []
+    assert world.theophilus.memory.read_messages() == ()
+    monkeypatch.undo()
+    assert world.answered("m-1", whole())[1] == ""
+
+
+def test_the_log_holds_nothing_of_what_the_agent_is_told(world):
+    world.ended_by("m-1", "message-ended-command-sigterm",
+                   world.stops("m-1"))
+    world.answered("m-2", whole())
+    [entry] = world.log.named("chat_turn", "memory.record_ended")
+    assert (entry.message_id, dict(entry.fields)) == (
+        "m-1", {"cause": "stopped", "created": True})
+    # The command stands where the agent's call of it does, and nowhere
+    # else.
+    assert [entry.name for entry in world.log.entries
+            if "sleep 241" in repr(entry)] == ["tool_called"]
+    assert "KESTREL" not in repr(world.log.entries)

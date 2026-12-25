@@ -43,6 +43,11 @@ What the parts share:
   the conversation again, and says so while it lacks something, the one
   whose message brought the record level too (see
   theophilus.conversation_record).
+- A reply that was ended before it was whole: how it was is kept in that
+  record alone. The Chat turn has it recorded there with the reply, through
+  KeptMemory, and asks the record, before each message is written, for the
+  endings that the agent has not replied since, which endings.py words for
+  the provider. The Memory port knows nothing of either.
 - The turn: one lock. A message's turn holds it from before its session
   is chosen until its reply is recorded, First words while its words are
   written, every wrap-up, and the look at start for what a crash cut off.
@@ -289,6 +294,7 @@ from typing import Any
 # The parts it wires.
 from theophilus import (
     __version__,
+    endings,
     own_data,
     panel_definitions,
     queue_tools,
@@ -714,8 +720,8 @@ class Theophilus:
             set_aside=lambda: recorder.record(
                 "theophilus", "conversation_journal_set_aside", "warning"))
         record_of = {caller: recorder.proxy(record, caller, "conversation")
-                     for caller in ("memory", "api_server", "dashboard",
-                                    "theophilus")}
+                     for caller in ("memory", "chat_turn", "api_server",
+                                    "dashboard", "theophilus")}
         self.record = record_of["theophilus"]
         database = configuration.memory_dir / MEMORY_DATABASE
 
@@ -963,7 +969,10 @@ class Theophilus:
                     written=self.board.close, hear=self.quotes.hear,
                     unanswered=self.quotes.unanswered,
                     opening=partial(queue_tools.opening, self._queue_of[
-                        "chat_turn"].unsettled, queue_shown)),
+                        "chat_turn"].unsettled, queue_shown),
+                    endings=partial(endings.told,
+                                    record_of["chat_turn"].unreplied),
+                    record_ended=memory_of["chat_turn"].record_ended),
             self.guardrails)))
         self.first_words = recorder.first_words(partial(
             first_words, memory=memory_of["first_words"],
