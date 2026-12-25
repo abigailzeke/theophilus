@@ -59,6 +59,10 @@ describe('the widths of San Francisco', () => {
     expect(lines).toEqual([])
   })
 
+  it('are not taken for asked where no words are found', async () => {
+    await expect(inSanFrancisco(pageOf({ faces: [] }), '#line', 'the widths')).rejects.toThrow('no words are drawn in #line')
+  })
+
   it('are skipped in another typeface, which the line names', async () => {
     const lines = printed()
     expect(await inSanFrancisco(pageOf({ faces: ['Ubuntu Sans'] }), '#line', 'the widths')).toBe(false)

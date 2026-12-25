@@ -637,7 +637,7 @@ async function widestLine() {
       ['updating', { latest: 'pending', ago: ago.apart, ...counted }, 10000, ['Updating memory…', null], { shown: [], hidden: [] }],
       ['from half the context', { latest: 'done', ago: ago.apart, ...counted }, 60000, [HALF, `last ${ago.said}`], { shown: [], hidden: [375, 390, 402] }],
     ]
-    const isKnown = await inSanFrancisco(tab, '[data-testid=memory-line]', 'each state\'s line at its widest: at which widths both its halves have room')
+    const isKnown = await inSanFrancisco(tab, '[data-testid=memory-last]', 'each state\'s line at its widest: at which widths both its halves have room')
     const table = []
     for (const [state, memory, tokens, words, both] of states) {
       const said = words.filter(Boolean).join(' · ')

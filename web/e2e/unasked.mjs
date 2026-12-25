@@ -21,11 +21,12 @@ export async function askedOfGlass(page, what, record) {
   return (name) => skipped(name, `Chrome draws without a GPU here, ${why}`)
 }
 
-// Whether what `selector` finds on `page` is drawn in San Francisco, the
-// typeface of macOS, for `name`, a part of a check that knows its widths
-// alone.
+// Whether the words of what `selector` finds on `page`, or of the parts
+// right inside it, are drawn in San Francisco, the typeface of macOS, for
+// `name`, a part of a check that knows its widths alone.
 export async function inSanFrancisco(page, selector, name) {
   const faces = await facesOf(page, selector)
+  if (!faces.length) throw new Error(`no words are drawn in ${selector}`)
   if (faces.every((face) => face.startsWith('.SF '))) return true
   skipped(name, `the widths are those of San Francisco, the typeface of macOS, and the words are drawn in ${faces.join(' and ')} here`)
   return false
