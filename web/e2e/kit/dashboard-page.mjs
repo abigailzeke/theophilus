@@ -398,7 +398,7 @@ export default async function dashboardPage(kit) {
   await bring(40)
   await page.$eval(part(40, 'dashboard-edit'), (button) => button.focus({ focusVisible: true }))
   await step(40, ['Enter'], (now, focus) => now.isArranging && focus.handle === 'dashboard-edit' && focus.name === 'Done')
-  await step(40, ['Tab', 'Tab'], (_, focus) => isAt(focus, ID, 'tile-pick'))
+  await step(40, ['Tab'], (_, focus) => isAt(focus, ID, 'tile-pick'))
   await page.$eval(control(40, '40', PICK), (button) => button.focus({ focusVisible: true }))
   // The last of forty is first in two presses.
   await step(40, ['Enter'], (now, focus) => now.picked === '40' && isAt(focus, '40', 'arrange-first'))
