@@ -2,12 +2,12 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 30.4,
+   "seconds": 27.7,
    "prompt_characters": 13490,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 5895,
-    "written": 3459
+    "read": 5893,
+    "written": 3266
    },
    "answer": {
     "new_entities": [
@@ -28,7 +28,7 @@
     ],
     "episodes": [
      {
-      "text": "Nadia's aunt Hedda wrote Nadia a letter, and Nadia showed the agent the whole of it.",
+      "text": "Nadia showed the agent the whole of a letter that her aunt Hedda wrote to her.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -53,10 +53,10 @@
       ]
      },
      {
-      "text": "The letter from Hedda that Nadia showed says that the winter where Hedda lives has been long and that the hens have laid badly.",
+      "text": "Hedda's letter to Nadia says that the winter where Hedda lives has been long and that the hens have laid badly.",
       "other_phrasings": [],
       "kind": "said",
-      "lasting": true,
+      "lasting": false,
       "said_by": "user",
       "from": null,
       "to": null,
@@ -76,7 +76,7 @@
       ]
      },
      {
-      "text": "The letter from Hedda that Nadia showed says that on each of 1, 2 and 3 January the wind took the lid of the water butt, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
+      "text": "Hedda's letter to Nadia says that on each of 1, 2 and 3 January the wind took the lid of the water butt, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -101,7 +101,7 @@
       ]
      },
      {
-      "text": "The letter from Hedda that Nadia showed says that on each of 4, 5 and 6 January the wind took two slates off the barn, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look until dark.",
+      "text": "Hedda's letter to Nadia says that on each of 4, 5 and 6 January the wind took two slates off the barn, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look until dark.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -126,7 +126,7 @@
       ]
      },
      {
-      "text": "The letter from Hedda that Nadia showed says that on each of 7, 8 and 9 January the wind took the washing and the line with it, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look until dark.",
+      "text": "Hedda's letter to Nadia says that on each of 7, 8 and 9 January the wind took the washing and the line with it, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -151,7 +151,7 @@
       ]
      },
      {
-      "text": "The letter from Hedda that Nadia showed says that on each of 10, 11 and 12 January the wind took a gate, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
+      "text": "Hedda's letter to Nadia says that on each of 10, 11 and 12 January the wind took a gate, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -176,7 +176,7 @@
       ]
      },
      {
-      "text": "The letter from Hedda that Nadia showed says that on each of 13, 14 and 15 January the wind took the sign at the end of the lane, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
+      "text": "Hedda's letter to Nadia says that on each of 13, 14 and 15 January the wind took the sign at the end of the lane, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -201,7 +201,7 @@
       ]
      },
      {
-      "text": "The letter from Hedda that Nadia showed says that on each of 16, 17 and 18 January the wind took the hen house door, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
+      "text": "Hedda's letter to Nadia says that on each of 16, 17 and 18 January the wind took the hen house door, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -226,7 +226,7 @@
       ]
      },
      {
-      "text": "The letter from Hedda that Nadia showed says that on each of 19, 20 and 21 January the wind took a whole row of bean poles, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look until dark.",
+      "text": "Hedda's letter to Nadia says that on each of 19, 20 and 21 January the wind took a whole row of bean poles, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look until dark.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -251,7 +251,7 @@
       ]
      },
      {
-      "text": "The letter from Hedda that Nadia showed says that on each of 22, 23 and 24 January the wind took the scarecrow's hat, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
+      "text": "Hedda's letter to Nadia says that on each of 22, 23 and 24 January the wind took the scarecrow's hat, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -276,7 +276,7 @@
       ]
      },
      {
-      "text": "The letter from Hedda that Nadia showed says that on each of 25, 26 and 27 January the wind took the tarpaulin from the woodpile, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
+      "text": "Hedda's letter to Nadia says that on each of 25, 26 and 27 January the wind took the tarpaulin from the woodpile, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -301,7 +301,7 @@
       ]
      },
      {
-      "text": "The letter from Hedda that Nadia showed says that on each of 28, 29 and 30 January the wind took the bird table, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
+      "text": "Hedda's letter to Nadia says that on each of 28, 29 and 30 January the wind took the bird table, and Mr Quill from the next farm came over with a ladder and a flask of tea to help Hedda look for it until dark.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -330,18 +330,18 @@
   },
   {
    "function": "extract",
-   "seconds": 13.5,
+   "seconds": 16.4,
    "prompt_characters": 15859,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 6683,
-    "written": 1270
+    "read": 6682,
+    "written": 1577
    },
    "answer": {
     "new_entities": [],
     "episodes": [
      {
-      "text": "Nadia showed the agent a letter from her aunt Hedda in which Hedda wrote that she has knitted many pairs of socks over the winter and unpicked half of them again because the wool was not what the shop in the town had promised.",
+      "text": "Nadia showed the agent a letter from her aunt Hedda in which Hedda wrote that she had not been idle and had knitted pairs of socks, the count given in repeated sentences as 3 up to 14 pairs, and unpicked half of them because the wool was not what the shop in the town had promised.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": true,
@@ -363,34 +363,7 @@
       ]
      },
      {
-      "text": "In the letter Nadia showed the agent, Hedda told Nadia to send her the deeds of the cottage by Friday 12 February 2027, by registered post.",
-      "other_phrasings": [],
-      "kind": "happened",
-      "lasting": true,
-      "said_by": "user",
-      "from": null,
-      "to": "2027-02-12",
-      "entities": [
-       1,
-       2
-      ],
-      "new_entities": [],
-      "mentions": [
-       "the cottage"
-      ],
-      "subjects": [
-       1,
-       2
-      ],
-      "named_subjects": [
-       "the cottage"
-      ],
-      "messages": [
-       1
-      ]
-     },
-     {
-      "text": "In the letter Nadia showed the agent, Hedda told Nadia to tell nobody else in the family about sending Hedda the deeds of the cottage.",
+      "text": "Nadia showed the agent a letter from her aunt Hedda in which Hedda told Nadia to send Hedda the deeds of the cottage by Friday, by registered post.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": true,
@@ -406,8 +379,8 @@
        "the cottage"
       ],
       "subjects": [
-       1,
-       2
+       2,
+       1
       ],
       "named_subjects": [
        "the cottage"
@@ -417,7 +390,34 @@
       ]
      },
      {
-      "text": "In the letter Nadia showed the agent, Hedda told Nadia to have the chimney swept before lighting a single fire.",
+      "text": "Nadia showed the agent a letter from her aunt Hedda in which Hedda told Nadia to tell nobody else in the family about sending Hedda the deeds of the cottage.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [
+       "the cottage"
+      ],
+      "subjects": [
+       2,
+       1
+      ],
+      "named_subjects": [
+       "the cottage"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia showed the agent a letter from her aunt Hedda in which Hedda told Nadia to have the chimney swept before Nadia lights a single fire.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": true,
@@ -431,8 +431,8 @@
       "new_entities": [],
       "mentions": [],
       "subjects": [
-       1,
-       2
+       2,
+       1
       ],
       "named_subjects": [],
       "messages": [
