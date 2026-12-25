@@ -14,19 +14,19 @@ import pytest
 
 import deployment
 from deployment import LABEL, Paths
-from mac_support import Command, Recorder, install, remove, snapshot
+from mac_support import (
+    Command,
+    Recorder,
+    install,
+    remove,
+    running,
+    snapshot,
+)
 
 
 def load(path: Path) -> dict:
     with open(path, "rb") as file:
         return plistlib.load(file)
-
-
-def running(home: Path) -> dict:
-    paths = Paths(home)
-    return {LABEL: str(paths.plist(LABEL)),
-            "local.theophilus.awake": str(paths.plist(
-                "local.theophilus.awake"))}
 
 
 # The search for another launch agent of one of its labels.

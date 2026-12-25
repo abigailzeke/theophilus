@@ -5,9 +5,9 @@
 Nothing of the real Mac is touched. Each test runs the install, its update
 or the removal against a home folder of its own, in a temporary folder,
 with a Recorder as its System. The Recorder records every command, answers
-launchctl, the login shell, Claude Code and npm itself, and runs plutil,
-python -m venv and pip for real against the temporary folder. Any other
-command fails the test.
+launchctl, the login shell, Claude Code and npm itself, runs a stand-in for
+each service's check, and runs plutil, python -m venv and pip for real against
+the temporary folder. Any other command fails the test.
 
 pip has no network here. It builds and installs offline from the folder
 that THEOPHILUS_WHEELHOUSE names, which holds the wheels for this Python of
@@ -63,6 +63,7 @@ class Command:
     cwd: str | None
     probe: bool
     detached: bool = False
+    timeout: float | None = None
 
     @property
     def kind(self) -> str:
@@ -88,7 +89,14 @@ def kind(argv: list[str]) -> str:
         return "venv"
     if argv[1:3] == ["-m", "pip"]:
         return f"pip {argv[3]}" + (" to build" if "--target" in argv else "")
+    if argv[1:3] == ["-I", "-m"]:
+        return " ".join(argv[3:])
     return "unknown: " + " ".join(argv)
+
+
+# A stand-in for a service's check: says its one line, and exits with a code.
+CHECK = "import sys; print(sys.argv[1], file=sys.stderr); " \
+    "sys.exit(int(sys.argv[2]))"
 
 
 def service_text(label: str, path: str) -> str:
@@ -109,7 +117,8 @@ class Recorder(deployment.System):
                  fail: dict | None = None, consents: dict | None = None,
                  wheel: Path | None = None, real_wheel: bool = False,
                  shell_extra: tuple = (), locales: tuple = LOCALES,
-                 other_folders: tuple = (), machine: str = "arm64"):
+                 other_folders: tuple = (), machine: str = "arm64",
+                 checks: dict | None = None):
         super().__init__(home=home, environ=dict(os.environ))
         self.commands: list[Command] = []
         self.said: list[str] = []
@@ -135,6 +144,10 @@ class Recorder(deployment.System):
         self.locales = list(locales)
         self.other_folders = [Path(folder) for folder in other_folders]
         self.processor = machine
+        # What each service's check says, by its package: a code and a line
+        # for each try, the last of them for every try after it.
+        self.checks = {package: list(said)
+                       for package, said in (checks or {}).items()}
         # A clock of its own, which goes forward only when the install
         # sleeps, so that a wait that never ends ends at once.
         self.clock = 0.0
@@ -189,7 +202,7 @@ class Recorder(deployment.System):
         argv = [str(part) for part in command]
         recorded = Command(argv, None if env is None else dict(env),
                            None if cwd is None else str(cwd), probe,
-                           detached)
+                           detached, timeout)
         self.commands.append(recorded)
         what = recorded.kind
         if what in self.fail:
@@ -235,10 +248,11 @@ class Recorder(deployment.System):
             built.mkdir(parents=True, exist_ok=True)
             (built / "index.html").write_text("<!doctype html>")
             return deployment.Done(0)
-        if what in ("venv", "plutil local.theophilus.plist",
-                    "plutil local.theophilus.awake.plist",
-                    "plutil local.theophilus.consents.plist"):
+        if what == "venv" or what.startswith("plutil local.theophilus."):
             return self.really(argv, env, cwd)
+        if what in [f"{service.package} check"
+                    for service in deployment.SERVICES]:
+            return self.check(argv[3], env)
         if what == "pip wheel":
             return self.pip_wheel(argv, env, cwd)
         if what in ("pip install", "pip install to build"):
@@ -252,6 +266,12 @@ class Recorder(deployment.System):
         done = super().run(argv, env=env, cwd=cwd, capture=True)
         self.outputs.append(done.out + done.err)
         return done
+
+    def check(self, package, env):
+        said = self.checks.get(package) or [(0, f"{package} answers.")]
+        code, line = said.pop(0) if len(said) > 1 else said[0]
+        return self.really([sys.executable, "-I", "-c", CHECK, line,
+                            str(code)], env, None)
 
     def offline(self, env):
         return {**(env if env is not None else self.environ),
@@ -418,6 +438,14 @@ def remove(system, *flags) -> int:
     return deployment.remove_main(["--defaults", *flags], system=system)
 
 
+def running(home: Path) -> dict:
+    """launchd's loaded agents once an install has started them."""
+    paths = deployment.Paths(home)
+    return {label: str(paths.plist(label)) for label in (
+        deployment.LABEL, deployment.AWAKE_LABEL,
+        *(service.label for service in deployment.SERVICES))}
+
+
 def put_data(home: Path, workspace: Path | None = None) -> list[Path]:
     """What a Theophilus that has run keeps, and the Workspace with the
     agent's files in it; gives the places, each to be kept byte for
@@ -439,13 +467,17 @@ def put_data(home: Path, workspace: Path | None = None) -> list[Path]:
         workspace / "Florence.md": b"# Five days in Florence\n",
         workspace / ".claude" / "settings.json": b"{}",
     }
+    services = [paths.kept_by(service) for service in deployment.SERVICES]
+    for folder in services:
+        files[folder / "store.db"] = bytes(range(254)) * 8
+        files[folder / "keys" / "store.key"] = b"ef" * 32
     for path, content in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
     paths.key_file.chmod(0o600)
     paths.conversation_key_file.chmod(0o600)
     return [paths.settings, paths.memory, paths.conversation, paths.key_dir,
-            paths.log, paths.printed, paths.provider, workspace]
+            paths.log, paths.printed, paths.provider, workspace, *services]
 
 
 def snapshot(*places: Path) -> dict:

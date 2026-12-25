@@ -37,28 +37,33 @@ done, and each step that is already done said so and not done twice:
      it installed there, and the check says which, and why;
   5. runs Claude Code's own sign-in with Theophilus's own configuration
      directory, when that directory holds no sign-in;
-  6. writes the launch agents in a folder of its own, and checks them with
-     plutil; on an update, every variable of the installed launch agent
-     that the install does not write itself is carried over;
-  7. stops Theophilus, when it runs;
+  6. writes the launch agents, Theophilus's and one for each service of
+     SERVICES, in a folder of its own, and checks them with plutil; on an
+     update, every variable of an installed launch agent that the install
+     does not write itself is carried over;
+  7. stops Theophilus, when it runs, and, once it is gone, each service;
   8. makes the program, a virtual environment made by the Python that runs
      the install, and installs into it the packages deploy/requirements.txt
      names, each by its hash, and the wheel it builds from this copy, with
      the packages deploy/build-requirements.txt names, each by its hash and
      none of them in the program; when any of that fails or is interrupted,
      it puts back the program it replaces and starts again what it stopped;
-  9. puts the launch agents in place and starts them;
+  9. puts the launch agents in place and starts them, each service's before
+     Theophilus's, and writes modules.json, which tells Theophilus of the
+     services;
  10. at the first install or when asked for, asks macOS for the consents
      the user chose, by a one-off launch agent that runs the program's own
      Python, so that macOS holds the same program responsible as for
      Theophilus; the one-off launch agent is removed however the wait
      ends;
  11. checks that Theophilus answers, at the port its launch agent names,
-     and says where the App is; when pdftoppm is not on the login shell's
-     PATH, it says first what the agent cannot do without it.
+     and each service, by the service's own check, and says where the App
+     is; when pdftoppm is not on the login shell's PATH, it says first what
+     the agent cannot do without it. An install that ends without a service
+     has failed, with Theophilus running, and its last line says why.
 
-It never touches the memory, the conversation, their keys, the settings,
-the log, the sign-in once made, or the Workspace once there.
+It never touches the memory, the conversation, their keys, the settings, what
+a service keeps, the log, the sign-in once made, or the Workspace once there.
 
 The removal stops the launch agents and removes them and the program, and
 removes what Theophilus keeps, and its sign-in, only on the user's yes. It
@@ -92,6 +97,63 @@ AWAKE_LABEL = "local.theophilus.awake"
 CONSENTS_LABEL = "local.theophilus.consents"
 LABELS = (LABEL, AWAKE_LABEL, CONSENTS_LABEL)
 
+
+@dataclass(frozen=True)
+class Service:
+    """A service that runs beside Theophilus by itself, from the same
+    program: all that the install, the removal and Theophilus are told of
+    it."""
+    # What the user knows it by.
+    title: str
+    # Its package in the program, and its ID in modules.json.
+    package: str
+    # Its launch agent's.
+    label: str
+    # What its variables' names begin with.
+    variables: str
+    # The folder that it keeps everything in, inside Theophilus's own.
+    folder: str
+    # The port it listens on, unless its launch agent names another.
+    port: int
+    # The file of what it prints.
+    log: str
+
+    @property
+    def folder_variable(self) -> str:
+        return f"{self.variables}_DIR"
+
+    @property
+    def port_variable(self) -> str:
+        return f"{self.variables}_PORT"
+
+    @property
+    def address_variable(self) -> str:
+        return f"{self.variables}_ADDRESS"
+
+
+# The services, in the order they are started, stopped and checked in. No
+# other line of this module names one.
+SERVICES = (
+    Service(title="Hudson", package="hudson", label="local.theophilus.hudson",
+            variables="HUDSON", folder="Hudson", port=8644,
+            log="hudson.log"),
+)
+
+
+def labels() -> tuple[str, ...]:
+    """The label of every launch agent the install writes."""
+    return (*LABELS, *(service.label for service in SERVICES))
+
+
+# Where every service answers, and the folder, in its own, of its clients'
+# keys.
+ENDPOINT = "/mcp"
+CLIENTS = "clients"
+
+# The exit code of a service's check where the service answers and cannot use
+# what it keeps.
+UNUSABLE = 3
+
 # Every launch agent the install writes carries this variable, by which it
 # knows a launch agent of one of its labels as its own.
 MARK = ("THEOPHILUS_INSTALLED_BY", "deploy/mac/install.py")
@@ -111,6 +173,7 @@ HOSTS = "THEOPHILUS_HOSTS"
 WORKSPACE = "THEOPHILUS_WORKSPACE"
 OFFER_SERVERS_FROM = "THEOPHILUS_OFFER_SERVERS_FROM"
 RUN_DIR = "THEOPHILUS_RUN_DIR"
+MODULES = "THEOPHILUS_MODULES"
 
 # The awake launch agent's program: caffeinate -s holds the Mac awake while
 # it is on power, for as long as the launch agent is loaded.
@@ -122,11 +185,17 @@ AWAKE_PROGRAM = ["/usr/bin/caffeinate", "-s"]
 EXIT_TIMEOUT = 120
 STOP_WAIT = EXIT_TIMEOUT + 15
 
+# The same for a service, whose own orderly stop takes some 5 seconds.
+SERVICE_EXIT_TIMEOUT = 15
+SERVICE_STOP_WAIT = SERVICE_EXIT_TIMEOUT + 15
+
 # How long the install waits for the login shell, for macOS's consent
-# dialogs to be answered, and for Theophilus to answer once started.
+# dialogs to be answered, and for Theophilus, and then each service, to answer
+# once started; and how long one try of a service's check may take.
 SHELL_WAIT = 30
 CONSENTS_WAIT = 600
 ANSWER_WAIT = 60
+CHECK_WAIT = 15
 
 # The LANG of Theophilus's runs where the login shell has none, or one that
 # is not a locale.
@@ -159,8 +228,8 @@ _HOST = re.compile(rf"(?:{_HOST_LABEL}(?:\.{_HOST_LABEL})*|"
 RISK = ("The agent runs as your user account. It can read and change "
         "anything you can, and is limited only by the permissions you allow "
         "in the App.")
-LOGIN_ITEMS = ("If Theophilus is switched off in System Settings > General > "
-               "Login Items, switch it on, then run this again.")
+LOGIN_ITEMS = ("If it is switched off in System Settings > General > Login "
+               "Items, switch it on, then run this again.")
 
 # The line of a question that Ctrl-D answers: the questions come before
 # anything is changed, by the install and by the removal alike.
@@ -277,6 +346,20 @@ class Paths:
         return self.printed / "awake.log"
 
     @property
+    def modules(self) -> Path:
+        """The list of the services, which tells Theophilus of them. It is
+        written at each install, and holds nothing of the user's, so the
+        removal always removes it."""
+        return self.support / "modules.json"
+
+    def kept_by(self, service: Service) -> Path:
+        """The folder that a service keeps everything in, which it makes."""
+        return self.support / service.folder
+
+    def printed_by(self, service: Service) -> Path:
+        return self.printed / service.log
+
+    @property
     def agents(self) -> Path:
         return self.home / "Library" / "LaunchAgents"
 
@@ -297,9 +380,10 @@ class Paths:
     @property
     def kept(self) -> tuple[Path, ...]:
         """What Theophilus keeps: the settings, the memory, the
-        conversation, their keys and the log, with what its processes
-        print."""
+        conversation, their keys, what each service keeps and the log, with
+        what its processes print."""
         return (self.settings, self.memory, self.conversation, self.key_dir,
+                *(self.kept_by(service) for service in SERVICES),
                 self.log, self.printed)
 
     def shown(self, path: Path | str) -> str:
@@ -714,14 +798,15 @@ class Found:
     packages: bool = False
     loaded: set[str] = field(default_factory=set)
     installed: dict | None = None
+    # The variables of each service's installed launch agent.
+    services: dict[Service, dict] = field(default_factory=dict)
     awake: bool = False
     # pdftoppm, as found on the login shell's PATH, or None.
     pdftoppm: str | None = None
 
     @property
     def installed_env(self) -> dict:
-        variables = (self.installed or {}).get("EnvironmentVariables")
-        return variables if isinstance(variables, dict) else {}
+        return variables_of(self.installed)
 
 
 @dataclass(frozen=True)
@@ -753,6 +838,18 @@ def own(plist: Path, label: str) -> bool | None:
 def read_plist(plist: Path) -> dict:
     with open(plist, "rb") as file:
         return plistlib.load(file)
+
+
+def variables_of(agent: dict | None) -> dict:
+    """The variables of a launch agent, none where there is none."""
+    variables = (agent or {}).get("EnvironmentVariables")
+    return variables if isinstance(variables, dict) else {}
+
+
+def name_of(label: str) -> str:
+    """Whose a launch agent is, as the user knows it."""
+    return next((service.title for service in SERVICES
+                 if service.label == label), "Theophilus")
 
 
 class Mac:
@@ -788,7 +885,7 @@ class Mac:
         user's own folder of launch agents that it cannot read, since it
         cannot tell what that file is. A file that is not a property list
         is passed over, as launchd passes it over."""
-        ours = {str(self.paths.plist(label)) for label in LABELS}
+        ours = {str(self.paths.plist(label)) for label in labels()}
         for folder in (self.paths.agents,
                        *self.system.other_agent_folders()):
             try:
@@ -811,13 +908,13 @@ class Mac:
                     continue
                 label = content.get("Label") if isinstance(content, dict) \
                     else None
-                if label in LABELS:
+                if label in labels():
                     raise Stop(
                         f"{self.paths.shown(file)} is a login item named "
                         f"{label}, and the install did not write it. Move "
                         f"it away, then run this again.")
         loaded = set()
-        for label in LABELS:
+        for label in labels():
             plist = self.paths.plist(label)
             ours = own(plist, label)
             if ours is False:
@@ -837,6 +934,11 @@ class Mac:
                     f"then run this again.")
             loaded.add(label)
         return loaded
+
+    def installed(self, label: str) -> dict | None:
+        """The launch agent of label that the install wrote, or None."""
+        plist = self.paths.plist(label)
+        return read_plist(plist) if own(plist, label) else None
 
     def check_writable(self, places: Sequence[Path]) -> None:
         """Stops unless each place, or the nearest folder above it that
@@ -894,11 +996,25 @@ class Mac:
                        f"programs, then run this again.")
         return found
 
+    def stop(self, loaded: set[str],
+             stopped: list[str] | None = None) -> None:
+        """Stops each launch agent of loaded, adding it to stopped:
+        Theophilus and those beside it, and, only once they are gone, the
+        services, which Theophilus calls, each said in a line."""
+        self.stop_agents([label for label in LABELS if label in loaded],
+                         stopped)
+        for service in SERVICES:
+            if service.label in loaded:
+                self.say(f"Stopping {service.title}.")
+                self.stop_agents([service.label], stopped, SERVICE_STOP_WAIT)
+
     def stop_agents(self, labels: Sequence[str],
-                    stopped: list[str] | None = None) -> None:
+                    stopped: list[str] | None = None,
+                    within: int = STOP_WAIT) -> None:
         """Boots out each loaded launch agent of labels, adding each to
         stopped as it is booted out, and waits until launchd has let go of
-        each, with a line while Theophilus finishes what it is doing."""
+        each, for within seconds at most, with a line while Theophilus
+        finishes what it is doing."""
         for label in labels:
             self.system.run(["/bin/launchctl", "bootout",
                              f"{self.domain()}/{label}"])
@@ -909,13 +1025,13 @@ class Mac:
         if LABEL in labels and self.loaded_from(LABEL)[0]:
             self.say(f"Waiting up to {round(STOP_WAIT / 60)} minutes for "
                      f"Theophilus to finish what it is doing.")
-        deadline = self.system.monotonic() + STOP_WAIT
+        deadline = self.system.monotonic() + within
         for label in labels:
             while self.loaded_from(label)[0]:
                 if self.system.monotonic() >= deadline:
-                    raise Stop(f"Theophilus did not stop within "
-                               f"{STOP_WAIT} seconds. Wait a minute, then "
-                               f"run this again.")
+                    raise Stop(f"{name_of(label)} did not stop within "
+                               f"{within} seconds. Wait a minute, then run "
+                               f"this again.")
                 self.system.sleep(1)
 
     def start_agent(self, label: str) -> None:
@@ -923,7 +1039,7 @@ class Mac:
                                 str(self.paths.plist(label))])
         if done.code != 0:
             reason = (done.err or done.out).strip().splitlines()
-            raise Stop("macOS did not start Theophilus" +
+            raise Stop(f"macOS did not start {name_of(label)}" +
                        (f" ({reason[-1]})" if reason else "") +
                        f". {LOGIN_ITEMS}")
 
@@ -947,7 +1063,12 @@ WRITTEN = frozenset({
     "THEOPHILUS_CONVERSATION_KEY_FILE", "THEOPHILUS_LOG_DIR", WORKSPACE,
     HOSTS, "THEOPHILUS_PROVIDER_COMMAND", "CLAUDE_CONFIG_DIR",
     "DISABLE_UPDATES",
-    OFFER_SERVERS_FROM, RUN_DIR, "PATH", "LANG", MARK[0]})
+    OFFER_SERVERS_FROM, RUN_DIR, MODULES, "PATH", "LANG", MARK[0]})
+
+
+def written(service: Service) -> frozenset[str]:
+    """The same for a service's launch agent."""
+    return frozenset({service.folder_variable, "LANG", MARK[0]})
 
 
 def main_agent(paths: Paths, found: Found, answers: Answers,
@@ -969,6 +1090,7 @@ def main_agent(paths: Paths, found: Found, answers: Answers,
         "DISABLE_UPDATES": "1",
         OFFER_SERVERS_FROM: str(paths.claude_code_file),
         RUN_DIR: str(paths.runs),
+        MODULES: str(paths.modules),
         "PATH": found.path,
         "LANG": found.lang,
         MARK[0]: MARK[1],
@@ -989,6 +1111,41 @@ def main_agent(paths: Paths, found: Found, answers: Answers,
         "StandardErrorPath": str(paths.printed_file),
         "EnvironmentVariables": variables,
     }
+
+
+def service_agent(paths: Paths, service: Service, lang: str,
+                  carried: Mapping[str, str]) -> dict:
+    """A service's launch agent, with the variables carried over from the
+    installed one."""
+    variables = {name: value for name, value in carried.items()
+                 if name not in written(service)}
+    variables.update({service.folder_variable: str(paths.kept_by(service)),
+                      "LANG": lang, MARK[0]: MARK[1]})
+    return {
+        "Label": service.label,
+        "ProgramArguments": [str(paths.python), "-I", "-m", service.package,
+                             "serve"],
+        "LimitLoadToSessionType": "Aqua",
+        "RunAtLoad": True,
+        "KeepAlive": {"SuccessfulExit": False},
+        "ThrottleInterval": 30,
+        "ExitTimeOut": SERVICE_EXIT_TIMEOUT,
+        "StandardOutPath": str(paths.printed_by(service)),
+        "StandardErrorPath": str(paths.printed_by(service)),
+        "EnvironmentVariables": variables,
+    }
+
+
+def modules_text(paths: Paths,
+                 services: Mapping[Service, Mapping[str, str]]) -> str:
+    """What tells Theophilus of the services, each at the address and the
+    port that its launch agent's variables, in services, name."""
+    return json.dumps({"version": 1, "modules": [
+        {"id": service.package, "title": service.title,
+         "address": url_of(variables.get(service.address_variable),
+                           port_of(service, variables)) + ENDPOINT,
+         "clients": str(paths.kept_by(service) / CLIENTS)}
+        for service, variables in services.items()]}, indent=2) + "\n"
 
 
 def awake_agent(paths: Paths) -> dict:
@@ -1031,11 +1188,21 @@ def plist_text(content: dict) -> str:
 
 def app_of(variables: Mapping[str, str]) -> str:
     """The App's address on this Mac, at the address and the port the launch
-    agent names: the loopback address unless it names another, since one
-    that listens on every interface answers there too."""
-    port = variables.get(PORT) or DEFAULT_PORT
-    address = variables.get(ADDRESS) or ""
-    if address in ("", "0.0.0.0", "::"):
+    agent names."""
+    return url_of(variables.get(ADDRESS), variables.get(PORT) or DEFAULT_PORT)
+
+
+def port_of(service: Service, variables: Mapping[str, str]) -> str:
+    """The port that a service listens on, by its launch agent's
+    variables."""
+    return variables.get(service.port_variable) or str(service.port)
+
+
+def url_of(address: str | None, port: str) -> str:
+    """Where this Mac reaches what listens at address and port: the loopback
+    address unless it names another, since one that listens on every
+    interface answers there too."""
+    if address in (None, "", "0.0.0.0", "::"):
         address = "127.0.0.1"
     elif ":" in address:
         address = f"[{address}]"
@@ -1129,6 +1296,10 @@ class Install(Mac):
         self.staging: Path | None = None
         self.starting = False
         self.variables: dict = {}
+        # The variables of each service's launch agent, and why macOS did
+        # not start one.
+        self.services: dict[Service, dict] = {}
+        self.not_started: dict[Service, Stop] = {}
 
     def run(self) -> None:
         if self.system.dry_run:
@@ -1156,6 +1327,7 @@ class Install(Mac):
                 raise
             self.consents(answers)
             self.check_answers()
+            self.check_services()
         finally:
             if not self.system.dry_run:
                 shutil.rmtree(self.staging, ignore_errors=True)
@@ -1234,27 +1406,39 @@ class Install(Mac):
                            "PATH. Install Node 20.19, or 22.12 or later, "
                            "then run this again.")
             packages = self.check_packages(self.repo / "web")
-        installed = None
-        if own(self.paths.plist(LABEL), LABEL):
-            installed = read_plist(self.paths.plist(LABEL))
         found = Found(
             shell=self.system.login_shell(), path=shell["PATH"],
             lang=self.locale(shell.get("LANG") or ""), provider=provider,
             npm=npm, built=built, stale=stale, packages=packages,
-            loaded=loaded, installed=installed,
+            loaded=loaded, installed=self.installed(LABEL),
+            services={service: variables_of(self.installed(service.label))
+                      for service in SERVICES},
             awake=bool(own(self.paths.plist(AWAKE_LABEL), AWAKE_LABEL)),
             pdftoppm=pdftoppm)
         self.check_carried(found)
         return found
 
     def check_carried(self, found: Found) -> None:
-        """Stops for a variable of the installed launch agent that an update
-        would carry over and that launchd cannot give: a name that is not an
-        identifier, a value that is not text, a control character, or a
-        THEOPHILUS_PORT that the composition root would refuse."""
-        plist = self.paths.shown(self.paths.plist(LABEL))
-        for name, value in found.installed_env.items():
-            if name in WRITTEN:
+        """Stops for a variable of an installed launch agent that an update
+        would carry over and that cannot be used. A service's port cannot be
+        0, one that the system gives, since modules.json could not name
+        it."""
+        self.check_variables(LABEL, found.installed_env, WRITTEN, PORT, 0)
+        for service, variables in found.services.items():
+            self.check_variables(service.label, variables, written(service),
+                                 service.port_variable, 1)
+
+    def check_variables(self, label: str, variables: Mapping,
+                        ours: frozenset[str], port: str,
+                        least: int) -> None:
+        """Stops for a variable of the launch agent of label, but for those
+        in ours, that launchd cannot give: a name that is not an identifier,
+        a value that is not text, or a control character; and for a port,
+        the variable that port names, that what it starts would refuse or
+        that is lower than least."""
+        plist = self.paths.shown(self.paths.plist(label))
+        for name, value in variables.items():
+            if name in ours:
                 continue
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(name)):
                 raise Stop(f"In {plist}, the variable name {name!r} is not "
@@ -1267,11 +1451,11 @@ class Install(Mac):
                 raise Stop(f"In {plist}, {name} contains a control "
                            f"character. Remove the character, then run this "
                            f"again.")
-            if name == PORT and not (value.isascii() and value.isdigit() and
-                                     int(value) <= 65535):
-                raise Stop(f"In {plist}, {PORT} is {value!r}, and a port is "
-                           f"a whole number from 0 to 65535. Correct it, "
-                           f"then run this again.")
+            if name == port and not (value.isascii() and value.isdigit() and
+                                     least <= int(value) <= 65535):
+                raise Stop(f"In {plist}, {port} is {value!r}, and a port is "
+                           f"a whole number from {least} to 65535. Correct "
+                           f"it, then run this again.")
 
     def check_packages(self, web: Path) -> bool:
         """Whether npm ci is to install the App's dependencies before the
@@ -1538,9 +1722,14 @@ class Install(Mac):
 
     def stage(self, found: Found, answers: Answers) -> dict[str, str]:
         self.say("Setting Theophilus to start at login.")
+        agents = {}
+        for service, carried in found.services.items():
+            agent = service_agent(self.paths, service, found.lang, carried)
+            self.services[service] = agent["EnvironmentVariables"]
+            agents[service.label] = plist_text(agent)
         main = main_agent(self.paths, found, answers, found.installed_env)
         self.variables = main["EnvironmentVariables"]
-        agents = {LABEL: plist_text(main)}
+        agents[LABEL] = plist_text(main)
         if answers.awake:
             agents[AWAKE_LABEL] = plist_text(awake_agent(self.paths))
         for label, text in agents.items():
@@ -1560,40 +1749,40 @@ class Install(Mac):
         """Stops every launch agent of the install's that is loaded, adding
         each to stopped as it is booted out, so that an install that ends
         while it waits starts again what it stopped."""
-        loaded = [label for label in LABELS if label in found.loaded]
-        if not loaded:
-            return
-        if LABEL in loaded:
+        if LABEL in found.loaded:
             self.say("Stopping Theophilus to replace its program.")
-        else:
+        elif found.loaded.intersection(LABELS):
             self.say("Stopping what an earlier install left running.")
-        self.stop_agents(loaded, stopped)
+        self.stop(found.loaded, stopped)
 
     def start_again(self, stopped: Sequence[str]) -> None:
-        """Starts again Theophilus's launch agent and the awake one, each
-        that was stopped, is still in place and is no longer listed by
-        launchd, after the install failed or was interrupted before it
-        started anything. One that launchd still lists is still stopping,
-        and the line says to run the install again; a launch agent macOS
-        does not start is said, and the install goes on stopping."""
-        labels = [label for label in (LABEL, AWAKE_LABEL)
+        """Starts again the services, Theophilus's launch agent and the awake
+        one, in that order, each that was stopped, is still in place and is
+        no longer listed by launchd, after the install failed or was
+        interrupted before it started anything. One that launchd still lists
+        is still stopping, and the line says to run the install again; a
+        launch agent macOS does not start is said, and the install goes on
+        stopping."""
+        labels = [label for label in (*(service.label for service in SERVICES),
+                                      LABEL, AWAKE_LABEL)
                   if label in stopped and
                   os.path.lexists(self.paths.plist(label))]
         stopping = [label for label in labels
                     if self.loaded_from(label)[0]]
         starting = [label for label in labels if label not in stopping]
-        if LABEL in starting:
-            self.say("Starting Theophilus again.")
-        elif starting:
-            self.say("Keeping the Mac awake on power again.")
         for label in starting:
+            if label != AWAKE_LABEL:
+                self.say(f"Starting {name_of(label)} again.")
+            elif LABEL not in starting:
+                self.say("Keeping the Mac awake on power again.")
             try:
                 self.start_agent(label)
             except Stop as stop:
                 self.say(f"  {stop}")
-        if LABEL in stopping:
-            self.say("  Theophilus is still stopping. Run this install again "
-                     "in a minute to start it.")
+        for label in stopping:
+            if label != AWAKE_LABEL:
+                self.say(f"  {name_of(label)} is still stopping. Run this "
+                         f"install again in a minute to start it.")
 
     # 8. The program.
 
@@ -1713,17 +1902,30 @@ class Install(Mac):
             name = os.path.basename(self.responsible())
             self.say(f"macOS may now ask for consents. Each dialog names "
                      f"{name}, which Theophilus uses. Choose Allow.")
+        for service in self.services:
+            self.say(f'Starting {service.title}. macOS may notify you that '
+                     f'"python" ({service.title}) can run in the background.')
+            self.system.write(self.paths.plist(service.label),
+                              agents[service.label])
+            try:
+                self.start_agent(service.label)
+            except Stop as stop:
+                # Theophilus runs without it, and the install ends with why.
+                self.not_started[service] = stop
         self.say('Starting Theophilus. macOS may notify you that "python" '
                  '(Theophilus)' +
                  (' and "caffeinate" (keeps the Mac awake)'
                   if answers.awake else '') +
                  ' can run in the background.')
-        for label, text in agents.items():
-            self.system.write(self.paths.plist(label), text)
+        self.system.write(self.paths.modules,
+                          modules_text(self.paths, self.services))
+        own_agents = [label for label in LABELS if label in agents]
+        for label in own_agents:
+            self.system.write(self.paths.plist(label), agents[label])
         awake = self.paths.plist(AWAKE_LABEL)
         if not answers.awake and own(awake, AWAKE_LABEL):
             self.system.remove(awake)
-        for label in agents:
+        for label in own_agents:
             self.start_agent(label)
 
     # 10. The consents.
@@ -1826,6 +2028,40 @@ class Install(Mac):
                        f"its last lines in "
                        f"{self.paths.shown(self.paths.printed_file)}.")
 
+    def check_services(self) -> None:
+        """Runs each service's own check, with the variables of its launch
+        agent. An install that ends without one of them has failed, and its
+        last line says why."""
+        for service, variables in self.services.items():
+            self.say(f"Checking that {service.title} responds at port "
+                     f"{port_of(service, variables)}.")
+            if service in self.not_started:
+                raise Stop(f"{self.not_started[service]} Theophilus runs "
+                           f"without it.")
+            done = self.checked(service, variables)
+            if done.code == UNUSABLE:
+                said = (done.err or done.out).strip()
+                raise Stop(f"{said} Theophilus runs without what it keeps.")
+            if done.code != 0:
+                raise Stop(f"{service.title} did not respond within a "
+                           f"minute, and Theophilus runs without it. Read "
+                           f"its last lines in "
+                           f"{self.paths.shown(self.paths.printed_by(service))}"
+                           f".")
+
+    def checked(self, service: Service, variables: Mapping[str, str]) -> Done:
+        """What a service's check gave: tried until it exits with 0, and for
+        ANSWER_WAIT seconds at most, in which the last try too has the time
+        that it may take."""
+        last = self.system.monotonic() + ANSWER_WAIT - CHECK_WAIT
+        while True:
+            done = self.system.run(
+                [str(self.paths.python), "-I", "-m", service.package,
+                 "check"], env=variables, timeout=CHECK_WAIT)
+            if done.code == 0 or self.system.monotonic() >= last:
+                return done
+            self.system.sleep(1)
+
     def finish(self, found: Found) -> None:
         if self.system.dry_run:
             self.say("Dry run complete. Nothing was changed. Run without "
@@ -1846,6 +2082,13 @@ class Install(Mac):
 # The removal.
 
 
+def data_named() -> str:
+    """What Theophilus keeps, as the removal names it."""
+    return ("the memory and the conversation, each with its key, the "
+            "settings" + "".join(f", what {service.title} keeps"
+                                 for service in SERVICES) + " and the log")
+
+
 class Removal(Mac):
     """One run of the removal."""
 
@@ -1862,7 +2105,7 @@ class Removal(Mac):
         self.say("Checking what is installed.")
         self.check_writable([self.paths.support, self.paths.agents])
         loaded = self.check_labels()
-        plists = [label for label in LABELS
+        plists = [label for label in labels()
                   if own(self.paths.plist(label), label)]
         installed = read_plist(self.paths.plist(LABEL)) \
             if LABEL in plists else None
@@ -1878,8 +2121,7 @@ class Removal(Mac):
         name = os.path.basename(self.responsible()) \
             if self.paths.python.exists() else None
         data = ask_yes_no(
-            self.system, "Also remove Theophilus's data (the memory and the "
-            "conversation, each with its key, the settings and the log)?",
+            self.system, f"Also remove Theophilus's data ({data_named()})?",
             False, self.options.data, "--data", self.options.defaults)
         sign_in = ask_yes_no(
             self.system, "Sign Theophilus out of Claude Code and remove its "
@@ -1888,10 +2130,9 @@ class Removal(Mac):
         provider = self.provider(installed) if sign_in and \
             os.path.lexists(self.paths.provider) else None
 
-        stopping = [label for label in LABELS if label in loaded]
-        if stopping:
+        if loaded.intersection(LABELS):
             self.say("Stopping Theophilus.")
-            self.stop_agents(stopping)
+        self.stop(loaded)
         if plists:
             self.say("Removing Theophilus's login items.")
             for label in plists:
@@ -1899,7 +2140,8 @@ class Removal(Mac):
         programs = [program for program in (self.paths.program,
                                             self.paths.previous,
                                             self.paths.discarded,
-                                            self.paths.runs)
+                                            self.paths.runs,
+                                            self.paths.modules)
                     if os.path.lexists(program)]
         if programs:
             self.say("Removing Theophilus's program.")
@@ -2025,9 +2267,8 @@ def remove_parser() -> argparse.ArgumentParser:
         "login items are always removed, and its data and its sign-in only "
         "if you say yes. Your agent's Workspace is never touched.")
     parser.add_argument("--data", type=yes_no, metavar="yes|no",
-                        help="also remove Theophilus's data, the memory and "
-                        "the conversation, each with its key, the settings "
-                        "and the log (default: no)")
+                        help=f"also remove Theophilus's data, {data_named()} "
+                        f"(default: no)")
     parser.add_argument("--sign-in", type=yes_no, metavar="yes|no",
                         help="sign Theophilus out of Claude Code and remove "
                         "its sign-in (default: no)")
