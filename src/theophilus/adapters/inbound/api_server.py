@@ -386,7 +386,8 @@ LARGEST_ID = 2 ** 63 - 1
 ID_LENGTH = 200
 
 # Routes with an ID in the path, each with the template it is logged as.
-# The ID itself is never logged.
+# The ID itself is never logged, but a message's once it is known to be one
+# (_stop_message).
 WITH_ID = ((re.compile(r"/api/messages/([^/]*)/stop"), STOP),
            (re.compile(r"/api/permissions/([^/]*)"), PERMISSION),
            (re.compile(r"/api/grants/([^/]*)"), GRANT),
@@ -916,17 +917,19 @@ class _Handler(BaseHTTPRequestHandler):
         file as APP_FILE, and an unknown path as "-". A sent message adds
         the kind its stream ended with, "reply" or an error kind. It also
         adds the message ID, once the body is valid and the ID is one a
-        message can have. A first-words watcher adds "reply", "none" or an
-        error kind.
+        message can have. A press that stops a message's reply adds that
+        message's ID, so that the message's own log shows the press. A
+        first-words watcher adds "reply", "none" or an error kind.
 
         Level: debug for a GET or HEAD below 400, info for a write below
         400, warning for a 4xx, error for a 5xx.
 
         No entry holds a user's text, a name, the key, the client's
-        address, a Host, an Origin, an unknown path, an ID from a route, or
-        anything the provider's program wrote. An unexpected exception in a
-        route or in the first words is recorded as "failed" by _failed, and
-        one that escapes every handler as "request_failed" by handle_error.
+        address, a Host, an Origin, an unknown path, an ID from a route that
+        nothing is known to have, or anything the provider's program wrote.
+        An unexpected exception in a route or in the first words is recorded
+        as "failed" by _failed, and one that escapes every handler as
+        "request_failed" by handle_error.
         """
         api = self.server.api
         if self._status is None:
@@ -1831,6 +1834,8 @@ class _Handler(BaseHTTPRequestHandler):
         if message is None:
             return self._refuse(400, "bad_request", TOLD_MESSAGE_ID)
         stopping = api.stops.set(USER_STOPPED, message)
+        if stopping:
+            self._message_id = _unmarked(message)
         self._json(202 if stopping else 200,
                    {"id": message, "stopping": stopping})
 

@@ -275,6 +275,42 @@ def test_a_message_that_waited_and_got_no_turn_says_why_it_was_ended(cause,
         world.server.stop()
 
 
+def presses(world, ident):
+    """The presses that a message's own log shows, by their status."""
+    entries = world.request("GET", "/api/log/messages/" + quote(
+        ident, safe=""))[2]["entries"]
+    return [entry["fields"]["status"] for entry in entries
+            if entry["fields"].get("route") == STOP]
+
+
+def test_a_messages_log_shows_each_press_that_stopped_it(world):
+    ident = "a/b ☕ \ue000"
+    world.provider.over.clear()
+    joined = sending(world, ident)
+    assert [stop(world, ident)[0] for _ in range(2)] == [202, 202]
+    world.provider.over.set()
+    joined()
+    assert eventually(lambda: presses(world, ident) == [202, 202])
+
+
+def test_an_id_that_no_message_being_answered_has_is_kept_nowhere(world):
+    """The words of a route's ID are whatever the request said."""
+    joined = sending(world)
+    assert stop(world, "buy flowers")[0] == 200
+    assert world.request("POST", path("m-1"), {"id": "m-1"})[0] == 400
+    world.provider.go.set()
+    joined()
+    # A press that came too late stopped nothing.
+    assert stop(world)[0] == 200
+    log = world.server.log
+    asked = eventually(lambda: [found for found in [[
+        entry for entry in log.entries if entry.fields.get("route") == STOP]]
+        if len(found) == 3])[0]
+    assert [(entry.fields["status"], entry.message_id) for entry in asked] \
+        == [(200, None), (400, None), (200, None)]
+    assert "flowers" not in repr(log.entries)
+
+
 def test_the_servers_own_stop_reaches_whatever_is_being_answered(world):
     joined = sending(world)
     world.server.end_replies("server_stopped")
