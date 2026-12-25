@@ -372,15 +372,32 @@ typed.block.ruler.before('blockquote', 'marks_alone', (state, line, _end, silent
   return true
 })
 
+// A link with no words to press, or one that leads nowhere, as in list[0](),
+// is no link, and a picture that leads nowhere is none.
+const NO_LINK = /^\[\s*\]|\(\s*\)$/
+for (const name of ['link', 'image']) {
+  const rule = markdownIt('zero').enable(name).inline.ruler.getRules('').at(-1)!
+  typed.inline.ruler.at(name, (state, silent) => {
+    const start = state.pos
+    if (!rule(state, true)) return false
+    const none = NO_LINK.test(state.src.slice(start, state.pos))
+    if (silent && !none) return true
+    state.pos = start
+    return !none && rule(state, false)
+  })
+}
+
 // What the blocks of a message leave out, put back before their words are
 // read:
 // - the blank lines between two blocks are a box of as many line breaks,
 //   which stands in an item, at its end, where they part two items;
-// - an ordered list's item keeps the number it was given: the browser counts
-//   them, and one that breaks its count is given its own (the theme's
-//   typed-number); and one of more than two digits takes the room of the
-//   rest (ROOM), without which its first ones would stand outside the tile;
-// - the words after a fence are the first line of its code;
+// - an ordered list's item keeps the number it was given, as it was typed:
+//   the browser counts them, and one that it would draw otherwise is given
+//   its own (the theme's typed-number); and one of more than two digits
+//   takes the room of the rest (ROOM), without which its first ones would
+//   stand outside the tile;
+// - the words after a fence are the first line of its code, and two fences
+//   with nothing between them are no code, and stand as they were typed;
 // - a paragraph keeps the spaces it begins with.
 // A line break is no mark either, and the rules that read the words would
 // make a space of it, or drop what stands round it: so it goes through them
@@ -391,10 +408,10 @@ const BREAK = '\v'
 typed.core.ruler.after('block', 'left_out', (state) => {
   const lines = state.src.split('\n')
   const tokens: Token[] = []
-  // A box of `words`, as a hidden paragraph is drawn (messenger()).
-  const box = (words: string) => {
+  // A paragraph of `words`, or, `hidden`, their box (messenger()).
+  const paragraph = (words: string, hidden = false) => {
     const inline = Object.assign(new state.Token('inline', '', 0), { content: words, children: [] })
-    return [new state.Token('paragraph_open', 'p', 1), inline, new state.Token('paragraph_close', 'p', -1)].map((token) => Object.assign(token, { hidden: true }))
+    return [new state.Token('paragraph_open', 'p', 1), inline, new state.Token('paragraph_close', 'p', -1)].map((token) => Object.assign(token, { hidden }))
   }
   // The number the browser gives the next item of each list open.
   const counts: number[] = []
@@ -402,7 +419,7 @@ typed.core.ruler.after('block', 'left_out', (state) => {
   for (const token of state.tokens) {
     if (token.map) {
       const blank = lines.slice(line, token.map[0]).filter((each) => BLANK.test(each)).length
-      if (blank) tokens.splice(token.type === 'list_item_open' ? -1 : tokens.length, 0, ...box('\n'.repeat(blank)))
+      if (blank) tokens.splice(token.type === 'list_item_open' ? -1 : tokens.length, 0, ...paragraph('\n'.repeat(blank), true))
       line = token.map[token.nesting ? 0 : 1]
     }
     if (token.type === 'ordered_list_open') counts.push(Number(token.attrGet('start') ?? 1))
@@ -411,10 +428,14 @@ typed.core.ruler.after('block', 'left_out', (state) => {
       const counted = counts.pop()!
       counts.push(counted + 1)
       if (token.info.length > 2) token.attrJoin('class', ROOM[token.info.length - 3])
-      if (Number(token.info) !== counted) {
+      if (`${token.info}${token.markup}` !== `${counted}.`) {
         token.attrJoin('class', 'typed-number')
-        token.attrSet('data-number', `${Number(token.info)}.`)
+        token.attrSet('data-number', `${token.info}${token.markup}`)
       }
+    }
+    if (token.type === 'fence' && !`${token.info}${token.content}`.trim()) {
+      for (const each of [token.markup, ...token.content.split('\n').slice(1), token.markup]) tokens.push(...paragraph(each || '\n', !each))
+      continue
     }
     if (token.type === 'fence' && token.info.trim()) {
       token.content = `${token.info.trim()}\n${token.content}`

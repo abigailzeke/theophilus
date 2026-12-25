@@ -1,8 +1,10 @@
 // The time a message of the user's takes to read, held by a count of the
 // work and not by a clock: a message twice as long takes about twice the
 // work, whatever short lines it is made of. The work is counted at the
-// methods the reading looks at its text through: one for each call, and one
-// for each character or element that a call copies.
+// methods the reading looks at its text through: one for each call, one for
+// each character a pattern matched and one for each element of a list
+// copied. A piece of a string is one call however long, since an engine
+// copies none of it.
 
 import { describe, expect, it } from 'vitest'
 import { messageHtml } from '../../src/lib/markdown'
@@ -19,12 +21,11 @@ function workOf(act: () => void): number {
     })
     undo.push(() => Reflect.set(owner, name, real))
   }
-  const length = (result: unknown) => (result as { length: number }).length
-  counted(String.prototype, 'slice', length)
+  counted(String.prototype, 'slice')
   counted(String.prototype, 'charCodeAt')
   counted(String.prototype, 'startsWith')
   counted(RegExp.prototype, 'exec', (found) => (found as RegExpExecArray | null)?.[0].length ?? 0)
-  counted(Array.prototype, 'slice', length)
+  counted(Array.prototype, 'slice', (result) => (result as unknown[]).length)
   try {
     act()
   } finally {
@@ -33,11 +34,11 @@ function workOf(act: () => void): number {
   return work
 }
 
-const LINES = ['- a', '+ b', '  - c', '1. d', '3) e', '- ', '> f', '> ', '> > g', '> - h', '>', '# i', '```', '```j', '````', '~~~ k', '    l', 'm', '']
+const LINES = ['- a', '+ b', '  - c', '1. d', '3) e', '- ', '> f', '> ', '> > g', '> - h', '>', '# i', '```', '```j', '````', '~~~ k', '    l', 'm', '', '*n', 'o** `', '[p](https://a.co)', '![q](', '[](', ']r[ https://a.co']
 
 // How much more work each character of a message is once the message has
 // grown: 1 where the work grows in step with the message.
-const growth = (message: (count: number) => string, from = 120) => {
+const growth = (message: (count: number) => string, from = 80) => {
   const [once, twice] = [message(from), message(2 * from)].map((text) => workOf(() => messageHtml(text)) / text.length)
   return twice / once
 }

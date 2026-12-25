@@ -487,8 +487,9 @@
   --color-sunken: transparent;
 }
 
-/* An item of a numbered list whose number the browser would not count to,
-   as its data-number says it, drawn where and as the browser draws its own. */
+/* An item of a numbered list whose number the browser would draw otherwise
+   than it was typed, as its data-number gives it, drawn where and as the
+   browser draws its own. */
 @utility typed-number {
   position: relative;
   list-style: none;

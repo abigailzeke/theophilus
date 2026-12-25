@@ -494,6 +494,26 @@ describe('a message of the user’s', () => {
     expect(parts('- One\n    Two')).toEqual(['ul: One', 'p:     Two'])
   })
 
+  it('draws a number as it was typed, its zeros and its bracket kept, wherever the browser would draw another', () => {
+    expect(numbers('01. Intro\n02. Bond\n3. Three')).toEqual(['01.', '02.', '3.'])
+    expect(numbers('007. Bond')).toEqual(['007.'])
+    expect(numbers('1) Yes\n2) No\n\n0. None\n1. One')).toEqual(['1)', '2)', '0.', '1.'])
+    expect(said('1. Yes\n2. No\n\nThen:\n5. Five\n6. Six').querySelector('[data-number]')).toBeNull()
+  })
+
+  it('makes no link of one with no words, or of one that leads nowhere, and leaves both as they were typed', () => {
+    for (const text of ['handlers[0]()', 'if (at[i]( ))', '[](https://a.com/a/path)', '[ ](https://a.com/)', '![0]()', '**call[0]()** and `b[1]()`']) expect(said(text).textContent!.replace(/\n$/, ''), text).toBe(text.replace(/\*\*|`/g, ''))
+    for (const text of ['handlers[0]()', '![0]()']) expect(said(text).querySelector('a, [class]'), text).toBeNull()
+    expect([...said('[](https://a.com/a/path)').querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['https://a.com/a/path', 'https://a.com/a/path']])
+    expect(said('[a](https://a.com/())').querySelector('a')?.getAttribute('href')).toBe('https://a.com/()')
+  })
+
+  it('leaves two fences with nothing between them as they were typed', () => {
+    for (const text of ['```\n```', '~~~\n\n~~~', 'One\n```\n```\nTwo']) expect(lines(text).join('\n'), text).toBe(text)
+    expect(lines('> ```\n> ```')).toEqual(['```', '```'])
+    expect(said('~~~\n\n~~~').querySelector('div')?.textContent).toBe('\n')
+  })
+
   it('changes nothing of a reply, which draws each of these as it did', () => {
     expect(replyTiles('One\n---', true)).toEqual(['<p><strong>One</strong></p>\n'])
     expect(rendered('- One\n\n1. Yes\n3. No').querySelector('[data-number], [class]')).toBeNull()
