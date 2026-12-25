@@ -12,10 +12,11 @@ that a tool added later stands last until it is moved. A panel is shown as
 the user chose, or as its definition has it.
 
 Only a panel that is shown is filled, each time the dashboard is read, and
-nothing of it is kept. What fills it gives its blocks and, where its
-definition asks for that, how many things in it wait for the user. One that
-cannot be filled holds no block and says why in a word, and the others are
-filled all the same.
+nothing of it is kept. What fills it gives its blocks; where its definition
+asks for that, how many things in it wait for the user; and, of any panel
+whose source knows it, the time that what it gives is of. One that cannot be
+filled holds no block and says why in a word, and the others are filled all
+the same.
 
 This module joins, and knows none of what it joins from the inside: how a
 tool is found, where a panel's data comes from, or how a choice is kept.
@@ -32,6 +33,7 @@ from theophilus.panel_blocks import (
     Given,
     NotFilled,
     fitted,
+    is_moment,
     is_number,
 )
 from theophilus.panel_definitions import OWN, Definition, Definitions
@@ -81,12 +83,14 @@ class Choices(Protocol):
 def fill(sources: Mapping[str, Source], definition: Definition,
          tool: Entry | None) -> Fitted:
     """Fill the panel of definition from its source, one of sources by its
-    name, and return what fits the definition: the blocks, and how many
-    things wait for the user.
+    name, and return what fits the definition: the blocks, how many things
+    wait for the user, and the time all this is of.
 
     That number is dropped, and counted, as a field that does not fit is,
     where the definition does not ask for it or it is no whole number.
-    Nothing waiting is no number, with nothing dropped.
+    Nothing waiting is no number, with nothing dropped. The time is dropped,
+    and counted, where it is no time with its offset, a date alone among
+    those. No definition asks for it, since any reading may have one.
 
     That only the server's own panels ask the user is held as a definition
     is read, and here once more, whatever definition is given: the questions
@@ -95,8 +99,10 @@ def fill(sources: Mapping[str, Source], definition: Definition,
     allowed = {kind: fields for kind, fields in definition.blocks.items()
                if kind != QUESTIONS or definition.source == OWN}
     found = fitted(given.blocks, allowed)
-    count, lost = _waiting(given.count, definition.count)
-    return replace(found, dropped=found.dropped + lost, count=count)
+    count, miscounted = _waiting(given.count, definition.count)
+    as_of, misdated = _moment(given.as_of)
+    return replace(found, dropped=found.dropped + miscounted + misdated,
+                   count=count, as_of=as_of)
 
 
 def _waiting(given: object, asked: bool) -> tuple[int | None, int]:
@@ -105,6 +111,12 @@ def _waiting(given: object, asked: bool) -> tuple[int | None, int]:
     if given is None or (type(given) is int and given == 0):
         return None, 0
     return (given, 0) if asked and is_number(given) else (None, 1)
+
+
+def _moment(given: object) -> tuple[str | None, int]:
+    """Return the time that what a source gave is of, as it gave it, or
+    None, and how many times were dropped, one or none."""
+    return (given, 0) if given is None or is_moment(given) else (None, 1)
 
 
 class Dashboard:
@@ -133,7 +145,7 @@ class Dashboard:
     def read(self) -> dict[str, Any]:
         """Return {"panels": [...]}, every panel in order, shown or hidden,
         each {"id", "title", "mark", "lead", "size", "rows", "tool", "kind",
-        "state", "shown", "failure", "count", "blocks"}.
+        "state", "shown", "failure", "count", "as_of", "blocks"}.
 
         mark, lead, size and rows are the definition's, passed on and not
         read here. tool is the ID of the tool it shows, or None; kind where
@@ -145,9 +157,11 @@ class Dashboard:
         where there is one, is a word for why that is; count, how many
         things in it wait for the user, from 1, or None where nothing does,
         where its definition does not ask, or where its source was asked and
-        gave no number that can be read; and blocks, those that fit, or []
-        where it has nothing to say. A panel that is hidden, or that could
-        not be filled, has a count of None and no block.
+        gave no number that can be read; as_of, the time that what it holds
+        is of, as its source gave it, or None where it gave none that can be
+        read, as for what is of now; and blocks, those that fit, or [] where
+        it has nothing to say. A panel that is hidden, or that could not be
+        filled, has a count and a time of None and no block.
 
         Nothing tells a number that cannot be read from nothing waiting, so
         a source outside the server may not count until that has a word of
@@ -256,7 +270,8 @@ def _holding(held: Fitted, failure: str | None = None,
     filled, with "reason" among them only where that has a cause."""
     return {"failure": failure,
             **({} if cause is None else {"reason": cause}),
-            "count": held.count, "blocks": list(held.blocks)}
+            "count": held.count, "as_of": held.as_of,
+            "blocks": list(held.blocks)}
 
 
 def _kind_and_state(id: str | None, tool: Entry | None

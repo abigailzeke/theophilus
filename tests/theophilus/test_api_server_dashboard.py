@@ -111,27 +111,27 @@ def test_every_panel_is_given_the_hidden_among_them(world):
         {"id": "queue", "title": "Work queue", "mark": "queue", "lead": None,
          "size": "wide", "rows": 3, "tool": None, "kind": None,
          "state": None, "shown": True, "failure": None, "count": 34,
-         "blocks": [LINE]},
+         "as_of": None, "blocks": [LINE]},
         {"id": "memory", "title": "Memory", "mark": "memory", "lead": None,
          "size": "small", "rows": None, "tool": None, "kind": None,
          "state": None, "shown": True, "failure": None, "count": None,
-         "blocks": []},
+         "as_of": None, "blocks": []},
         {"id": "context", "title": "Context", "mark": "context",
          "lead": None, "size": "small", "rows": None, "tool": None,
          "kind": None, "state": None, "shown": True, "failure": None,
-         "count": None, "blocks": [LINE]},
+         "count": None, "as_of": None, "blocks": [LINE]},
         {"id": "usage", "title": "Usage", "mark": "usage", "lead": None,
          "size": "small", "rows": None, "tool": None, "kind": None,
          "state": None, "shown": True, "failure": None, "count": None,
-         "blocks": [LINE]},
+         "as_of": None, "blocks": [LINE]},
         {"id": "files", "title": "Recent files", "mark": "files",
          "lead": "picture", "size": "wide", "rows": None, "tool": None,
          "kind": None, "state": None, "shown": True, "failure": None,
-         "count": None, "blocks": [LINE]},
+         "count": None, "as_of": None, "blocks": [LINE]},
         {"id": MAIL, "title": "Example Mail", "mark": "tool", "lead": None,
          "size": "small", "rows": None, "tool": MAIL, "kind": "account",
          "state": "connected", "shown": False, "failure": None,
-         "count": None, "blocks": []}]
+         "count": None, "as_of": None, "blocks": []}]
 
 
 def test_a_panel_is_shown_and_hidden_and_the_dashboard_given_back(world):

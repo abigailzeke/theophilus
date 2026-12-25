@@ -15,6 +15,7 @@ from theophilus.panel_blocks import (
     Fitted,
     fitted,
     is_media_type,
+    is_moment,
     is_number,
     is_path,
     is_share,
@@ -242,6 +243,8 @@ def test_a_panel_takes_only_its_definitions_blocks_and_fields():
     (1766453400, False), ("٢٠٢٦-12-23", False)])
 def test_a_time_has_its_offset_or_is_a_date_alone(time, fits):
     assert is_time(time) is fits
+    # A date alone is a time, and is no moment.
+    assert is_moment(time) is (fits and time != "2026-12-23")
 
 
 @pytest.mark.parametrize("share, fits", [

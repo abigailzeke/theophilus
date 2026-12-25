@@ -3,10 +3,13 @@ the kinds of block it is made of, with their fields and their limits, and
 the check that every panel's blocks pass before they are answered, whatever
 filled them.
 
-The record is Given: the blocks, and how many things in the panel wait for
-the user, where its source counts them. That number is the source's own and
-is never worked out from the blocks, since a source may count 34 things and
-give ten. The kinds of block:
+The record is Given: the blocks; how many things in the panel wait for the
+user, where its source counts them; and the time that all it gives is of,
+where that is not now, as of a reading that was made before. That number is
+the source's own and is never worked out from the blocks, since a source may
+count 34 things and give ten. That time is the reading's own, said by the
+source that knows it, and is never worked out from anything else: a source
+that does not know it says none. The kinds of block:
 
   text       a line of text               text
   list       items                        title, and any of note, detail,
@@ -132,32 +135,47 @@ class NotFilled(Exception):
 @dataclass(frozen=True)
 class Given:
     """What a source gives for a panel: its blocks, each a JSON object, the
-    one a glance shows first; and count, how many things in it wait for the
-    user, or None where the source says nothing of it."""
+    one a glance shows first; count, how many things in it wait for the
+    user, or None where the source says nothing of it; and as_of, the time
+    it is of, in the form of a block's time and never a date alone, or None
+    for what is of now or of a time that is not known."""
     blocks: Sequence[Mapping[str, Any]]
     count: int | None = None
+    as_of: str | None = None
 
 
 @dataclass(frozen=True)
 class Fitted:
     """What fits of what a source gave: the blocks, each with its known
-    fields alone; how many blocks, items, pairs and counts were dropped; and
-    how many things wait for the user, or None."""
+    fields alone; how many blocks, items, pairs, counts and times of the
+    whole were dropped; how many things wait for the user, or None; and the
+    time it is of, or None."""
     blocks: tuple[dict[str, Any], ...]
     dropped: int
     count: int | None = None
+    as_of: str | None = None
 
 
 def is_time(value: object) -> bool:
     """Whether value is a time with its offset, or a date alone."""
-    if not isinstance(value, str):
+    return is_moment(value) or _is_read(value, _DATE, date.fromisoformat)
+
+
+def is_moment(value: object) -> bool:
+    """Whether value is a time with its offset, and no date alone."""
+    return _is_read(value, _TIME, datetime.fromisoformat)
+
+
+def _is_read(value: object, form: re.Pattern[str],
+             read: Callable[[str], object]) -> bool:
+    """Whether value is a string of form that read takes."""
+    if not isinstance(value, str) or form.fullmatch(value) is None:
         return False
-    read = datetime.fromisoformat if _TIME.fullmatch(value) else \
-        date.fromisoformat if _DATE.fullmatch(value) else None
     try:
-        return read is not None and read(value) is not None
+        read(value)
     except ValueError:
         return False
+    return True
 
 
 def is_share(value: object) -> bool:

@@ -4,6 +4,7 @@ is made up."""
 
 import threading
 from dataclasses import replace
+from datetime import datetime
 
 import pytest
 
@@ -24,6 +25,7 @@ from theophilus.tool_registry import (
     tool_id,
 )
 
+AT = "2026-12-24T09:30:00+08:00"
 LINE = {"kind": "text", "text": "Nothing yet."}
 ASKED = {"kind": "questions", "items": [
     {"number": 1, "revision": 1, "asks": "answer",
@@ -73,6 +75,7 @@ class World:
         self.kept = Kept()
         self.blocks = {}
         self.counts = {}
+        self.times = {}
         self.filled = []
         self.dashboard = Dashboard(
             DEFINITIONS, registry=lambda: self.tools,
@@ -90,7 +93,8 @@ class World:
         blocks = self.blocks.get(definition.id, [LINE])
         if isinstance(blocks, Exception):
             raise blocks
-        return Given(blocks, self.counts.get(definition.id))
+        return Given(blocks, self.counts.get(definition.id),
+                     self.times.get(definition.id))
 
     def panels(self):
         return self.dashboard.read()["panels"]
@@ -114,15 +118,15 @@ def test_each_panel_is_given_in_order_the_defined_ones_first(world):
         {"id": "weather", "title": "Weather", "mark": "usage", "lead": None,
          "size": "small", "rows": None, "tool": None, "kind": None,
          "state": None, "shown": True, "failure": None, "count": None,
-         "blocks": [LINE]},
+         "as_of": None, "blocks": [LINE]},
         {"id": "events", "title": "Events", "mark": "calendar",
          "lead": "time", "size": "wide", "rows": 4, "tool": DIARY.id,
          "kind": "account", "state": "needs sign-in", "shown": False,
-         "failure": None, "count": None, "blocks": []},
+         "failure": None, "count": None, "as_of": None, "blocks": []},
         {"id": FARES.id, "title": "fares", "mark": "tool", "lead": None,
          "size": "small", "rows": None, "tool": FARES.id,
          "kind": "connection", "state": "connected", "shown": False,
-         "failure": None, "count": None, "blocks": []}]}
+         "failure": None, "count": None, "as_of": None, "blocks": []}]}
 
 
 def test_a_defined_panel_whose_tool_has_no_entry_reads_not_seen(world):
@@ -200,7 +204,7 @@ def test_a_panel_the_provider_fills_needs_only_a_source_of_its_own(world):
         "id": "events", "title": "Events", "mark": "calendar",
         "lead": "time", "size": "wide", "rows": 4, "tool": DIARY.id,
         "kind": "account", "state": "needs sign-in", "shown": True,
-        "failure": None, "count": None, "blocks": [LINE]}
+        "failure": None, "count": None, "as_of": None, "blocks": [LINE]}
 
 
 @pytest.mark.parametrize("panel", ["", "Weather", "connection:trains",
@@ -218,7 +222,7 @@ def test_a_shown_tool_that_may_come_back_is_listed_not_seen(world):
         "id": id, "title": "Unseen", "mark": "tool", "lead": None,
         "size": "small", "rows": None, "tool": id, "kind": "account",
         "state": "not seen", "shown": True, "failure": None, "count": None,
-        "blocks": [LINE]}
+        "as_of": None, "blocks": [LINE]}
     # It can be hidden, and is then in no list until a source names it.
     assert world.dashboard.show(id, False) is True
     assert id not in [panel["id"] for panel in world.panels()]
@@ -480,3 +484,54 @@ def test_a_panel_hidden_or_not_filled_has_no_count(world):
     assert (panel["count"], panel["blocks"], panel["failure"],
             panel["reason"]) == \
         (None, [], "conversation_unavailable", "key_missing")
+
+
+# The time that what a panel holds is of.
+
+
+@pytest.mark.parametrize("panel", ["weather", "events", FARES.id])
+def test_a_panel_is_of_the_time_its_source_says_and_no_definition_asks(
+        world, panel):
+    # Of the server's own source, the provider's and a tool's alike.
+    world.kept.shown.update({"events": True, FARES.id: True})
+    world.times[panel] = AT
+    assert {each["id"]: each["as_of"] for each in world.panels()} == {
+        "weather": None, "events": None, FARES.id: None, panel: AT}
+
+
+@pytest.mark.parametrize("given, as_of, dropped", [
+    *((given, given, 0) for given in (
+        AT, "2026-12-24T01:30:00.123456789Z", "2026-12-24T09:30+08:00",
+        # One dated ahead is passed on: nobody here compares a time.
+        "9999-12-31T23:59:59-08:00", None)),
+    *((given, None, 1) for given in (
+        "2026-12-24", "2026-12-24T09:30:00", "2026-02-30T09:30:00+08:00",
+        "yesterday", "", 1766539800, 0, False, [AT],
+        datetime.fromisoformat(AT)))], ids=repr)
+def test_what_is_no_time_with_its_offset_is_dropped_alone(world, given,
+                                                          as_of, dropped):
+    world.times["events"] = given
+    [_, definition] = DEFINITIONS.panels
+    assert world.fill(definition, None) == \
+        Fitted((LINE,), dropped, None, as_of)
+    # And counted with what else was dropped, a count among it, which it
+    # costs nothing.
+    world.blocks["events"], world.counts["events"] = [LINE, None], 34
+    assert world.fill(definition, None) == \
+        Fitted((LINE,), dropped + 1, 34, as_of)
+    world.counts["events"] = -1
+    assert world.fill(definition, None) == \
+        Fitted((LINE,), dropped + 2, None, as_of)
+
+
+def test_a_panel_hidden_or_not_filled_is_of_no_time(world):
+    world.times["events"] = AT
+    assert world.panel("events")["as_of"] is None
+    world.kept.shown["events"] = True
+    assert world.panel("events")["as_of"] == AT
+    for failure in (NotFilled("memory_unavailable"),
+                    NotFilled("conversation_unavailable", "key_missing"),
+                    RuntimeError("a sentence of somebody's")):
+        world.blocks["events"] = failure
+        panel = world.panel("events")
+        assert panel["failure"] is not None and panel["as_of"] is None

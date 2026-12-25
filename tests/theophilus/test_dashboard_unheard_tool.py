@@ -2,10 +2,10 @@
 tool and a source all made up here, with an ID and a title drawn at random,
 give a panel that is read off the wire whole, with its mark, its lead, its
 size, its rows, where its tool comes from, how many things in it wait for
-the user, and its blocks; and a tool with no definition has the generic
-one. And no part of the dashboard names a panel that ships, nor does what
-reads and hears a message's quotes of their things, nor what passes those
-on, the route of a message and the Chat turn; and the join
+the user, the time it is of, and its blocks; and a tool with no definition
+has the generic one. And no part of the dashboard names a panel that ships,
+nor does what reads and hears a message's quotes of their things, nor what
+passes those on, the route of a message and the Chat turn; and the join
 passes on a panel's mark, its lead, its size and its rows and reads none of
 them, so that none is drawn, filled or ordered by a case of its own."""
 
@@ -85,11 +85,12 @@ def drawn():
     *({"mark": mark} for mark in MARKS),
     *({"size": size, "rows": rows, "count": count} for size in SIZES
       for rows, count in ((None, None), (4, None), (None, 1), (4, 34))),
-    *({"kind": kind} for kind in KINDS)], ids=repr)
+    *({"kind": kind} for kind in KINDS), {"as_of": AT}], ids=repr)
 def test_a_tool_nobody_has_heard_of_is_read_off_the_wire_whole(tmp_path,
                                                                told):
     told = {"lead": "title", "mark": "calendar", "size": "wide",
-            "rows": None, "kind": CONNECTION, "count": None, **told}
+            "rows": None, "kind": CONNECTION, "count": None, "as_of": None,
+            **told}
     id, title, tool = (drawn(), f"{drawn()} {drawn()}",
                        tool_id(told["kind"], drawn()))
     blocks = BLOCKS if told["lead"] else BLOCKS[1:]
@@ -97,7 +98,7 @@ def test_a_tool_nobody_has_heard_of_is_read_off_the_wire_whole(tmp_path,
 
     def source(definition, entry):
         asked.append((definition.id, entry))
-        return Given(blocks, told["count"])
+        return Given(blocks, told["count"], told["as_of"])
 
     entry = Entry(tool, told["kind"], drawn(), NEEDS_SIGN_IN)
     definitions = definitions_of({
@@ -149,7 +150,7 @@ def test_one_with_no_definition_has_the_generic_panel_and_can_be_first(
         "id": id, "title": title, "mark": "tool", "lead": None,
         "size": "small", "rows": None, "tool": id, "kind": "connection",
         "state": "connected", "shown": True, "failure": None, "count": None,
-        "blocks": [{"kind": "text", "text": line}]}
+        "as_of": None, "blocks": [{"kind": "text", "text": line}]}
 
 
 # No panel is named in the code.

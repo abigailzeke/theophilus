@@ -1240,10 +1240,10 @@ class Recorder:
         """Wrap the filling of a panel: record each as dashboard ·
         panel_filled, by the panel's ID, how long it took, and how many
         blocks, items and pairs of it did not fit and were dropped, the
-        count of what waits for the user among them where that was, at
-        warning when any was. One that could not be filled is recorded by
-        the error's class, with the reason of a NotFilled, and where any
-        other happened. Never a word of a panel."""
+        count of what waits for the user and the time it is of among them
+        where either was, at warning when any was. One that could not be
+        filled is recorded by the error's class, with the reason of a
+        NotFilled, and where any other happened. Never a word of a panel."""
         def recorded_filling(definition: Any, tool: Any) -> Any:
             began = time.monotonic()
             panel = _panel(definition.id)
