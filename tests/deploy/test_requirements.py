@@ -128,10 +128,11 @@ def test_a_version_that_is_written_is_never_another_in_the_list(
         recorded, monkeypatch):
     with pytest.raises(ValueError, match="no wheel of mcp==99.0 for any"):
         recorded.made_again("mcp==99.0")
-    newest = versions_for(locked(RUNNING), MACHINES[0].markers)["cryptography"]
-    monkeypatch.setattr(recorded, "versions_of", lambda package: [newest])
+    monkeypatch.setattr(recorded, "versions_of", lambda package: ["1.0"])
+    monkeypatch.setattr(recorded, "said_of", lambda package: {
+        "needs": [], "wheels": {"mcp-1.0-py3-none-macosx_11_0_arm64.whl": ""}})
     with pytest.raises(ValueError, match="or before, for these: .*x86_64"):
-        recorded.made_again(f"cryptography=={newest}")
+        recorded.made_again("mcp==1.0")
 
 
 def test_the_machines_are_those_that_an_install_accepts():
