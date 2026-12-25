@@ -10,7 +10,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from itertools import groupby
 
 from palace.core import limits
-from palace.ports.db import Episode
+from palace.ports.db import Episode, Place
 
 Batch = tuple[Episode, ...]
 
@@ -22,6 +22,11 @@ def batches(own: Iterable[Episode], late: Iterable[Episode] = ()
     with the run's own: what was said between the two is known to the one,
     and not to the other."""
     return [*_together(late), *_together(own)]
+
+
+def place_of(episode: Episode) -> Place:
+    """Where an episode stands in the order of the log."""
+    return Place(episode.messages[0], episode.number)
 
 
 def halves(batch: Batch) -> tuple[Batch, ...]:
@@ -37,7 +42,7 @@ def halves(batch: Batch) -> tuple[Batch, ...]:
 
 def _together(episodes: Iterable[Episode]) -> list[Batch]:
     held: list[Batch] = []
-    for message in _by_message(sorted(episodes, key=_place)):
+    for message in _by_message(sorted(episodes, key=place_of)):
         for start in range(0, len(message), limits.BATCH):
             part = message[start:start + limits.BATCH]
             if held and len(held[-1]) + len(part) <= limits.BATCH:
@@ -50,7 +55,3 @@ def _together(episodes: Iterable[Episode]) -> list[Batch]:
 def _by_message(episodes: Sequence[Episode]) -> Iterator[Batch]:
     for _, together in groupby(episodes, lambda each: each.messages[0]):
         yield tuple(together)
-
-
-def _place(episode: Episode) -> tuple[int, int]:
-    return episode.messages[0], episode.number
