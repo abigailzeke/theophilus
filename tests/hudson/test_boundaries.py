@@ -274,14 +274,51 @@ def listed():
             for each in named if not each.marker or each.marker.evaluate()}
 
 
+# What brings an environment level with the list, run in it from the
+# repository's root.
+LEVEL = "pip install --require-hashes --only-binary :all: " \
+    "-r deploy/requirements.txt"
+
+
+def here(name):
+    """The version of a package that these run on, or None where it is not
+    there."""
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return None
+
+
 def test_these_run_on_the_packages_that_an_install_takes():
-    """Every package that Hudson's code imports is in the list, and all that
-    the list names is here, at the versions it names."""
-    given, versions = metadata.packages_distributions(), listed()
+    """All that the list names is here, at the versions it names, and every
+    package that Hudson's code imports is in the list."""
+    versions = listed()
+    assert {name: here(name) for name in versions} == versions, (
+        f"This environment is not level with the list. From the repository's "
+        f"root, run: {LEVEL}")
+    given = metadata.packages_distributions()
     brought = {module.split(".")[0] for name, source in HUDSON.items()
                for module in imports(name, source)
                } - sys.stdlib_module_names - {"hudson"}
     imported = {canonicalize_name(each) for top in brought
                 for each in given[top]}
     assert {"mcp", "sqlcipher3", "uvicorn"} <= imported <= set(versions)
-    assert {name: metadata.version(name) for name in versions} == versions
+
+
+@pytest.mark.parametrize("found", ["0.0.1", None],
+                         ids=["at another version", "not there"])
+def test_an_environment_that_is_not_level_is_told_what_brings_it_level(
+        monkeypatch, found):
+    """By the command that the architecture page has for it."""
+    version = metadata.version
+
+    def but_for_one(name):
+        if name != "uvicorn":
+            return version(name)
+        if found is None:
+            raise metadata.PackageNotFoundError(name)
+        return found
+    monkeypatch.setattr(metadata, "version", but_for_one)
+    with pytest.raises(AssertionError, match=f"run: {re.escape(LEVEL)}"):
+        test_these_run_on_the_packages_that_an_install_takes()
+    assert f"`{LEVEL}`" in (REPOSITORY / "ARCHITECTURE.md").read_text()
