@@ -776,19 +776,26 @@ export default async function dashboardPage(kit) {
     if (held.held !== '30' || come.after.held !== '30' || !isStill(come) || without(come.after.given, '30') !== without(wanted, '30') || without(dropped.given, '30') !== without(wanted, '30') || dropped.given === wanted || end.given !== dropped.given || order !== dropped.given) beneath.push(`${fate}: ${JSON.stringify([held.held, come.after.held, come.after.given, dropped.given, order])}, ${movedBy(come)}`)
   }
   // Done at the page's very end, before a step that costs the wall a row is
-  // answered.
-  await edit(40)
-  await onlyShown()
-  await give(40, { served: true })
-  await tap(control(40, NEAR, PICK), middleInView)
-  await tap(part(40, 'arrange-later'))
-  await toEnd()
-  const { height: high } = await look(40)
-  await tap(part(40, 'arrange-earlier'))
-  await tap(part(40, 'dashboard-edit'))
-  const ending = await watched(40, () => answerAll('kept'))
-  const lost = Math.round((high - ending.after.height) / row)
-  check('and one that comes under a tile in the hand, or after Done at the page\'s very end, moves the page by nothing, in any frame, and what is dropped is made of what is then given', beneath.length === 0 && !ending.after.isArranging && (!byTouch || lost === 1) && ending.before.top === ending.before.end && isStill(ending) && ending.rows === 0, JSON.stringify([...beneath, ending.after.isArranging, lost, movedBy(ending)]))
+  // answered, or one that gave it a row and is refused.
+  for (const [handle, fate, rows] of [['arrange-earlier', 'kept', 0], ['arrange-later', 'refused', -1]]) {
+    await edit(40)
+    await onlyShown()
+    await give(40, { served: true })
+    await tap(control(40, NEAR, PICK), middleInView)
+    if (fate === 'kept') await tap(part(40, 'arrange-later'))
+    await toEnd()
+    const { height: high } = await look(40)
+    await tap(part(40, handle))
+    await tap(part(40, 'dashboard-edit'))
+    await toEnd()
+    const { height: asked } = await look(40)
+    const ending = await watched(40, async () => {
+      await answer(fate)
+      await answerAll('kept')
+    })
+    if (ending.after.isArranging || (byTouch && (asked === high || ending.rows !== rows)) || ending.before.top !== ending.before.end || !isStill(ending)) beneath.push(`${handle}, ${fate} after Done: ${JSON.stringify([high, asked])}, ${movedBy(ending)}`)
+  }
+  check('and one that comes under a tile in the hand, or after Done at the page\'s very end, moves the page by nothing, in any frame, and what is dropped is made of what is then given', beneath.length === 0, beneath.join(' | '))
   check('over the App\'s own store, six fast presses on one control are six steps, later and then earlier ends where it began, and a second tile moved leaves the first where it was put, before the server has answered any', strayed.asked.length === 0, strayed.asked.join(' | '))
   check('and the answer to the first, which comes after the others were asked for, moves no tile and no page', strayed.late.length === 0, strayed.late.join(' | '))
   check('and once it has answered all, the server has the order that is drawn', strayed.kept.length === 0, strayed.kept.join(' | '))

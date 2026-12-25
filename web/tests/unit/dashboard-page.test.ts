@@ -356,7 +356,11 @@ describe('the page’s height', () => {
     const again = least()
     it.props.arranging = false
     await nextTick()
-    expect([kept, still, gone, watched, again, least()]).toEqual([['max(100%, 900px)', true], 'max(100%, 900px)', '', null, 'max(100%, 900px)', ''])
+    const done = least()
+    // And so is it as the page is read, where an answer may come after Done.
+    it.props.panels = [...it.props.panels].reverse()
+    await nextTick()
+    expect([kept, still, gone, watched, again, done, least()]).toEqual([['max(100%, 900px)', true], 'max(100%, 900px)', '', null, 'max(100%, 900px)', '', 'max(100%, 900px)'])
   })
 
   it('is kept across what the page itself changes, the panels, the pick and a refusal, and not as it is drawn again for anything else', async () => {

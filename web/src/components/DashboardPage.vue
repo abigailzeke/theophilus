@@ -39,10 +39,12 @@
 //
 // The page moves as the user scrolls it, as a tile is carried to its edge, and
 // where one picked, moved or shown by a press has to be brought clear of the
-// top and of the bar; and by nothing else. A browser that scrolls to hold still
-// what it shows is told to hold still none of it. And a page scrolled to its
-// end never becomes shorter there while it is arranged (lib/kept-height.ts), but
-// as that ends, which leaves it at its last tile.
+// top and of the bar; and by nothing else, an answer that comes late among it.
+// A browser that scrolls to hold still what it shows is told to hold still none
+// of it. And a page scrolled to its end never becomes shorter there by a change
+// of its own (lib/kept-height.ts), but as arranging ends, which leaves it at its
+// last tile. As the page is read, though, a notice that comes over the tiles
+// takes them down, and so does one that stood at the foot, as arranging ends.
 //
 // The focus stays with what has it, or goes to what takes its place
 // (lib/kept-focus.ts): from a tile that has gone to the next, or the last
@@ -256,9 +258,13 @@ function bringClear(id: string) {
 
 const empty = useTemplateRef<HTMLElement>('empty')
 const { keep: keepHeight, letGo: letGoOfHeight } = useKeptHeight(page, empty)
-// Before each change that is the page's own is drawn, and no other: the wall
-// says of a place it gives to what is carried by itself.
-watch([() => props.panels, () => props.refused, picked, held, isArranging], () => (isArranging.value ? keepHeight() : letGoOfHeight()))
+// Before each change that is the page's own is drawn, and no other, as it is
+// read too, where an answer may come after Done: the wall says of a place that
+// it gives to what is carried by itself. Done alone lets go of the height.
+watch([() => props.phase, isArranging, () => props.panels, () => props.refused, picked, held], ([, now], [phase, was]) => {
+  if (was && !now) letGoOfHeight()
+  else if (phase === 'shown') keepHeight()
+})
 
 function firstNotShown() {
   const section = elementOf(notShown.value)
@@ -337,12 +343,10 @@ useKeptFocus(page, (had): Heir => {
         <Button v-if="arranges && !arranging" variant="ghost" type="button" class="bg-agent-tile" :aria-label="D.editNamed" @click="emit('edit')">{{ D.edit }}</Button>
       </div>
 
-      <template v-if="isArranging">
-        <DashboardNotShown v-if="hidden.length" ref="notShown" :panels="hidden" class="mt-5 [&_button]:scroll-mt-1.75 [&_button]:scroll-mb-[var(--foot-height)]" @show="show" />
-        <!-- What the page has at its foot, past the room of the bar, for as
-             long as it is kept higher than what it holds. -->
-        <div class="relative flex-1" aria-hidden="true"><div ref="empty" class="absolute inset-x-0 top-[var(--foot-height)] bottom-[calc(-1*var(--foot-height))]" /></div>
-      </template>
+      <DashboardNotShown v-if="isArranging && hidden.length" ref="notShown" :panels="hidden" class="mt-5 [&_button]:scroll-mt-1.75 [&_button]:scroll-mb-[var(--foot-height)]" @show="show" />
+      <!-- What the page has at its foot, past the room of what stands there,
+           for as long as it is kept higher than what it holds. -->
+      <div class="relative flex-1" aria-hidden="true"><div ref="empty" class="absolute inset-x-0 top-[var(--foot-height)] bottom-[calc(-1*var(--foot-height))]" /></div>
       <!-- At the foot of what is seen of the page, over what passes there, and
            at the page's end after the last of it. A press beside what stands
            in it is on what is beneath. While a tile is in the hand none of it
