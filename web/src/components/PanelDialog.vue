@@ -10,13 +10,15 @@
 //
 // All of that passes as it is scrolled, the title too, so that however long
 // it is every block can be brought into the open. Two rows stay where they
-// are, over what passes: at the head the control that asks for the panel
-// again, where it could not be read, and what closes it, one control in one
-// place, at the foot on a phone, at the thumb, however tall the panel is, and
-// at the head from a tablet's width. What passes under either row gives way
-// into the dialog's own ground by a plain fade, which begins 2 steps before
-// the row, and at the head only once something has passed: Chrome draws no
-// mask on a blur inside a box that is both rounded and clipped.
+// are, over what passes: the one at the head, which has the control that asks
+// for the panel again, where it could not be read, and is there without it
+// too, so that nothing is cut by the panel's bare edge there; and that of what
+// closes it, one control in one place, at the foot on a phone, at the thumb,
+// however tall the panel is, and at the head from a tablet's width. What
+// passes under either row gives way into the dialog's own ground by a plain
+// fade, which begins 2 steps before the row, and at the head only once
+// something has passed: Chrome draws no mask on a blur inside a box that is
+// both rounded and clipped.
 //
 // Each row is a part of what scrolls, held at its edge, so that it takes a
 // press that misses its control, which would else be on what has passed out
@@ -103,7 +105,7 @@ const FADE = 'pointer-events-none absolute inset-x-0 -z-1 from-popover from-[cal
       </div>
       <!-- Heard after why it is there, and drawn at the head, taking no room
            there. From a tablet's width what closes the panel stands on it. -->
-      <div :class="['sticky top-0 z-top order-first -mb-(--head) flex h-(--head) flex-none justify-end px-4 pt-3.5 md:pr-(--beside)', !isPassing && 'pointer-events-none', glance.failure === null && 'max-md:hidden']">
+      <div :class="['sticky top-0 z-top order-first -mb-(--head) flex h-(--head) flex-none justify-end px-4 pt-3.5 md:pr-(--beside)', !isPassing && 'pointer-events-none']">
         <div data-testid="panel-head-fade" aria-hidden="true" :class="[FADE, 'top-0 -bottom-2 bg-linear-to-b transition-opacity duration-fast motion-reduce:transition-none', !isPassing && 'opacity-0']" />
         <Button v-if="glance.failure" ref="control" data-testid="panel-refresh" class="pointer-events-auto scroll-mt-[calc(var(--above)*-1)] scroll-mb-(--above)" variant="outline" size="round" type="button" :aria-label="D.refresh(panel.title)" :aria-disabled="panel.refreshing ? 'true' : undefined" @click="emit('retry')"><Spinner v-if="panel.refreshing" /><RotateCwIcon v-else aria-hidden="true" /></Button>
       </div>

@@ -337,17 +337,34 @@ export default async function panelDialog(kit) {
   await shoot(DIALOG, 'kit-panel-dialog-passing', { captureBeyondViewport: false })
   await shut()
 
-  // A tap on the blank beside either control, where a question has passed
-  // under its row, answers nothing, in a window as low as 800; the same
-  // question in the open is answered; and a drag begun on that blank, or a
-  // wheel over it, scrolls what passes there.
+  // The fade at the head is the panel's own, and is as high where there is no
+  // control on it: of what passes there nothing is read, nor cut by the
+  // panel's edge, and what is under that is as it was.
+  await open('asked')
+  const edge = (await boxOf(DIALOG)).top
+  const bands = [[edge, edge + 58], [edge + 74, edge + 98]].map(([from, to]) => ({ x: box.left + 36, y: from, width: 160, height: to - from }))
+  const bare = await page.$eval(DIALOG, fadeOf)
+  await scrollTo(60)
+  const fade = await page.$eval(DIALOG, fadeOf)
+  const [under, next] = await lettersIn(bands, 60)
+  await page.$eval(FADES.head, (drawn) => (drawn.style.visibility = 'hidden'))
+  const [cut, whole] = await lettersIn(bands, 60)
+  await page.$eval(FADES.head, (drawn) => drawn.style.removeProperty('visibility'))
+  await shut()
+  check('one with no control at its head has the same fade there once something has passed under its edge, and none before: nothing that passes is read there or cut by that edge, and what is below it is as sharp as without',
+    bare === null && fade?.top === 0 && fade.height === 74 && cut > 60 && under * 50 <= cut && next >= whole * 0.98, JSON.stringify({ bare, fade, under, cut, next, whole }))
+
+  // A tap on the blank beside either control, or at a head that has none,
+  // where a question has passed under the row, answers nothing, in a window as
+  // low as 800; the same question in the open is answered; and a drag begun on
+  // that blank, or a wheel over it, scrolls what passes there.
   const strays = []
   await page.setViewport({ ...mode.viewport, height: 800 })
   await settle()
-  for (const where of ['head', ...(isPhone ? ['foot'] : [])]) {
-    await open('kept-asked')
-    const [{ left, top, bottom }, control] = [await boxOf(DIALOG), await boxOf(where === 'head' ? REFRESH : CLOSE)]
-    const [x, y] = [left + 100, control.top + 22]
+  for (const [name, where] of [['kept-asked', 'head'], ['asked', 'head'], ...(isPhone ? [['kept-asked', 'foot']] : [])]) {
+    await open(name)
+    const { left, top, bottom } = await boxOf(DIALOG)
+    const [x, y] = [left + 100, where === 'head' ? top + 14 + 22 : (await boxOf(CLOSE)).top + 22]
     // Scrolls a question to a height in the window, and gives whether one is
     // there, in the open or not.
     const bring = (to) => page.$eval(BODY, (body, { x, to }) => {
@@ -381,12 +398,12 @@ export default async function panelDialog(kit) {
     }
     await settle()
     const to = await scrolled()
-    if (!said.open[0] || !/^reply-\d+$/.test(said.open[1]) || !said.hidden[0] || said.hidden[1] !== '' || (from - to) * by < 30) strays.push(`${where}: ${JSON.stringify({ said, from, to })}`)
+    if (!said.open[0] || !/^reply-\d+$/.test(said.open[1]) || !said.hidden[0] || said.hidden[1] !== '' || (from - to) * by < 30) strays.push(`${name}, at its ${where}: ${JSON.stringify({ said, from, to })}`)
     await shut()
   }
   await page.setViewport(mode.viewport)
   await settle()
-  check(`beside the control at its head${isPhone ? ', and beside its cross at the foot' : ''}, a press where a question has passed out of sight answers nothing, and one on that question in the open does; and what is scrolled from there scrolls what passes`, strays.length === 0, strays.join(' | '))
+  check(`at its head, with a control there or without${isPhone ? ', and beside its cross at the foot' : ''}, a press where a question has passed out of sight answers nothing, and one on that question in the open does; and what is scrolled from there scrolls what passes`, strays.length === 0, strays.join(' | '))
 
   // At the end of the longest, nothing of its last block is under the cross,
   // nor cut by the dialog's foot.
@@ -531,8 +548,8 @@ export default async function panelDialog(kit) {
 
 // Runs in the page, on a dialog: takes from the eye, or gives back, what is
 // not wholly in the open: words and marks under the row at its head, once
-// something has passed there, or under the one at its foot, or in a rounded
-// corner, where a picture has what is round the dialog.
+// something has passed there, or under the one at its foot, or, where there is
+// none, in a rounded corner, where a picture has what is round the dialog.
 function inTheOpen(dialog, isOnly) {
   if (!isOnly) {
     for (const part of dialog.querySelectorAll('[data-is-under]')) {
@@ -544,7 +561,7 @@ function inTheOpen(dialog, isOnly) {
   const box = dialog.getBoundingClientRect()
   const [head, foot] = ['head', 'foot'].map((where) => dialog.querySelector(`[data-testid=panel-${where}-fade]`))
   const isPassing = dialog.querySelector('[data-testid=panel-body]').scrollTop > 0
-  const from = !isPassing ? box.top : head.checkVisibility() ? head.getBoundingClientRect().bottom : box.top + 28
+  const from = isPassing ? head.getBoundingClientRect().bottom : box.top
   const to = foot.checkVisibility() ? foot.getBoundingClientRect().top : box.bottom - 4
   const body = dialog.querySelector('[data-testid=panel-body]')
   for (const part of [...window.e2e.texts(body, { anywhere: true }), ...body.querySelectorAll('svg')]) {
@@ -587,6 +604,15 @@ function standsLook(dialog, { edge, isPhone }) {
   if (isPhone) near('its cross from its foot', box.bottom - cross.bottom, 14)
   else near('its cross from its head', cross.top - box.top, 14)
   return problems
+}
+
+// Runs in the page, on a dialog: the fade at its head, by how far under its
+// edge it begins and how high it is, or null where none is seen.
+function fadeOf(dialog) {
+  const fade = dialog.querySelector('[data-testid=panel-head-fade]')
+  if (window.e2e.unseen(fade)) return null
+  const { top, height } = fade.getBoundingClientRect()
+  return { top: top - dialog.getBoundingClientRect().top, height }
 }
 
 // Runs in the page, on a dialog: what it says large, or null where it says
