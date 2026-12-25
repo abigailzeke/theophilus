@@ -6,6 +6,9 @@ import asyncio
 
 import pytest
 
+from hudson.core.collection import Collection
+from hudson.core.definitions import definition_of
+from hudson.core.once import Once
 from hudson.core.tool import Refused
 from hudson.outbound.sqlite import copied
 from support import (
@@ -16,6 +19,7 @@ from support import (
     Agent,
     as_it_lies,
     connected,
+    made_up,
 )
 
 FIRST = {"revision": 1, "room": 19_996}
@@ -51,6 +55,64 @@ def test_what_a_write_took_from_the_page_is_kept_nowhere(
     for each in (path, tmp_path / "a copy.db"):
         lies = as_it_lies(each, STORE_KEY)
         assert b"socrates" in lies and b"xanthippe" not in lies
+
+
+@pytest.fixture
+def one(store):
+    """A made-up collection of one item, whose prose is on many pages of the
+    file, and what it is made up of."""
+    made = made_up()
+    one = Collection(definition_of(made.data), Once(store.part(made.id)))
+    one.save({"fields": {made.name: "alcibiades",
+                         made.prose: "xanthippe " * 700}}, None)
+    return one, made
+
+
+def writes(made):
+    """Each write that a collection has, on an item that is there."""
+    return {
+        "a new item": lambda one, call: one.save(
+            {"fields": {made.name: "socrates"}}, call),
+        "a change": lambda one, call: one.save(
+            {"number": 1, "fields": {made.name: "socrates",
+                                     made.prose: None}}, call),
+        "an edit": lambda one, call: one.save(
+            {"number": 1, "edits": [{"field": made.prose, "new": "socrates",
+                                     "old": "xanthippe " * 700}]}, call),
+        "a removal": lambda one, call: one.remove(1, call)}
+
+
+@pytest.mark.parametrize("write", writes(made_up()))
+def test_each_write_of_a_collection_is_done_once(one, write):
+    one, made = one
+    do = writes(made)[write]
+    first = do(one, "toolu_1")
+    items = one.page({})
+    assert do(one, "toolu_1") == {
+        "number": first["number"], "revision": first["revision"],
+        "already": AGAIN["already"]}
+    assert one.page({}) == items
+    # An ID that comes again as any other write is refused.
+    for name, other in writes(made).items():
+        if name != write:
+            with pytest.raises(Refused, match="ID of an earlier one"):
+                other(one, "toolu_1")
+    assert one.page({}) == items
+
+
+@pytest.mark.parametrize("write", ["a change", "an edit", "a removal"])
+@pytest.mark.parametrize("call", ["toolu_1", None])
+def test_what_a_write_took_from_an_item_is_kept_nowhere(
+        one, path, tmp_path, write, call):
+    """Nor is it in a copy. The first answer alone gives it."""
+    one, made = one
+    assert b"xanthippe" in as_it_lies(path, STORE_KEY)
+    assert "xanthippe" in str(writes(made)[write](one, call))
+    copied(path, STORE_KEY, tmp_path / "a copy.db")
+    for each in (path, tmp_path / "a copy.db"):
+        lies = as_it_lies(each, STORE_KEY)
+        assert b"xanthippe" not in lies
+        assert (b"alcibiades" in lies) == (write == "an edit")
 
 
 def test_through_the_service_an_id_with_other_arguments_is_refused(serve, pad,
