@@ -12,7 +12,9 @@
 //   run, load, or draw over the App's own controls;
 // - a link leads to one address, whatever its words hold, and is followed by
 //   that address's host unless its words are the address and begin with it;
-//   the host is drawn in its own direction, whatever stands round it.
+//   the host is drawn in its own direction, whatever stands round it, and in
+//   a block that holds a link a mark of direction is only text, as HTML is:
+//   it is shown, as its code point, and turns nothing.
 // With HTML off, markdown-it sets a style only for a table column's
 // alignment, which is turned into a class here, and never sets a handler.
 //
@@ -88,8 +90,8 @@ function beginsWith(words: string, to: string): boolean {
 
 // Where a link leads, drawn after it: the two stand in one box, and the
 // words, a link's own `dir`, and the host each in one inside it, so that no
-// mark of direction in the words, or before them, turns the host or parts
-// it from its link.
+// words that read from right to left, the link's own or those round it, turn
+// the host or put it before its link.
 const TOGETHER = '<bdi dir="ltr">'
 const leadsTo = (to: string) => `<bdi dir="ltr" data-testid="link-to" class="text-sm text-muted-foreground"> (${escape(to)})</bdi></bdi>`
 
@@ -122,6 +124,12 @@ function wordsWithin(tokens: Token[], index: number, end: number): string {
   }
   return words
 }
+
+// Unicode's marks of direction, which show nothing. One in a link's words can
+// close the boxes that hold them and their host, and one before the link can
+// turn the line it is broken over: either puts words of the writer's own where
+// the host is looked for.
+const DIRECTION = /\p{Bidi_Control}/gu
 
 // A markdown-it with the App's rules, which takes as an address what
 // `validate` takes, and names the box each table scrolls in `table`, its
@@ -164,6 +172,15 @@ function withRules(validate: (url: string) => boolean, table: string): MarkdownI
     if (!to) return `<span class="italic">${label}</span>`
     const link = `<a href="${escape(src)}" target="_blank" rel="noopener noreferrer" dir="auto" class="italic">${label}</a>`
     return asWords(alt || src) === asWords(src) && beginsWith(src, to) ? link : `${TOGETHER}${link}${leadsTo(to)}`
+  }
+
+  // A block's words, where they hold a link, with each mark of direction as
+  // its code point, whatever holds it: words, code or a picture's own.
+  const { renderer } = md
+  const inline = renderer.renderInline.bind(renderer)
+  renderer.renderInline = (...block) => {
+    const html = inline(...block)
+    return html.includes('<a ') ? html.replace(DIRECTION, (mark) => codePoint(mark.codePointAt(0)!)) : html
   }
 
   // A table scrolls inside its own box, so the page never has to, its words

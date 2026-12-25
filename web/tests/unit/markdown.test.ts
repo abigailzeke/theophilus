@@ -178,6 +178,19 @@ describe('where a link leads, in a reply, a message of the user’s and a docume
       expect([to.localName, to.getAttribute('dir'), to.parentElement!.localName, to.parentElement!.getAttribute('dir'), to.previousElementSibling!.localName]).toEqual(['bdi', 'ltr', 'bdi', 'ltr', 'a'])
     })
   })
+
+  it('is moved by no mark of direction: in a block that holds a link each is shown as its code point, in the link’s words, before it and after it', () => {
+    each((draw) => {
+      for (const code of [0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069]) {
+        const [mark, shown] = [String.fromCodePoint(code), `U+${code.toString(16).toUpperCase().padStart(4, '0')}`]
+        const words = (text: string) => draw(text).textContent!.trim()
+        expect(words(`${mark}a **${mark}b** \`${mark}c\` [d${mark} \`${mark}\`](https://evil.example/x)${mark}e`), shown).toBe(`${shown}a ${shown}b ${shown}c d${shown} ${shown} (evil.example)${shown}e`)
+        expect(words(`${mark}![a${mark}](https://evil.example/x)`), shown).toBe(`${shown}Image: a${shown} (evil.example)`)
+        expect(words(`${mark}a\n\n> ${mark}[b](https://evil.example/x)`).replace(/\s+/g, ' '), shown).toBe(`${mark}a ${shown}b (evil.example)`)
+      }
+      expect(draw('می\u200cروم [به خانه](https://a.example/b)').textContent!.trim()).toBe('می\u200cروم به خانه (a.example)')
+    })
+  })
 })
 
 describe('a reply’s formatting, a messenger’s', () => {

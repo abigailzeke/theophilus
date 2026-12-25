@@ -335,23 +335,49 @@ export function herWidthLook() {
   return problems
 }
 
-// Where each link leads, as it is drawn: the host after its link, on its
-// line or the next, and its letters from left to right, whatever turns the
-// words round it. TURNED turns them, in the link's words and before them.
-export const TURNED = '\u202E[\u202Eelpmaxe.knab](https://evil.example/x) and [bank](https://other.example/y)'
+// Where each link leads, as the eye reads it, line by line and each line from
+// left to right: the words of the link and then its host, letter by letter,
+// with nothing else of their block among them, whatever turns the words round
+// them. TURNED turns them: by words that read from right to left, in a link
+// and round it; and by each of Unicode's marks of direction, a false host
+// beside each link: in a link's words, where two of U+2069 would first close
+// the boxes that hold the link and its host together; before a link that is
+// broken over two lines, by its writer or by a phone's width; and after one.
+const DIRECTION = [0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069].map((code) => String.fromCodePoint(code).repeat(3))
+export const TURNED = [
+  'אבג [דהו](http://127.0.0.1/x) זחט',
+  ...DIRECTION.flatMap((marks) => [
+    `[bank\u2069\u2069${marks}](https://evil.example/x)(192.0.2.1)${marks}`,
+    `${marks}(192.0.2.1)[bank\\\n](https://evil.example/x)${marks}`,
+    `${marks}(192.0.2.1)[Your own bank, the one you know](https://evil.example/x)${marks}`,
+    `[bank](https://evil.example/x)${marks}(192.0.2.1)${marks}`,
+  ]),
+].join('\n\n')
 export function hostsLook() {
   const problems = []
   const hosts = [...document.querySelectorAll('[data-testid=link-to]')]
   for (const host of hosts) {
-    const lefts = [...host.firstChild.data].map((_, index) => {
-      const letter = document.createRange()
-      letter.setStart(host.firstChild, index)
-      letter.setEnd(host.firstChild, index + 1)
-      return letter.getBoundingClientRect()
-    })
-    if (lefts.some((letter, index) => index && letter.top === lefts[index - 1].top && letter.left < lefts[index - 1].left)) problems.push(`the host "${host.textContent.trim()}" is not drawn from left to right`)
-    const link = host.previousElementSibling?.getClientRects()
-    if (!link?.length || (lefts[0].top < link[link.length - 1].bottom && lefts[0].left < link[link.length - 1].right - 0.5)) problems.push(`the host "${host.textContent.trim()}" is not drawn after its link`)
+    const link = host.previousElementSibling
+    const letters = []
+    const words = document.createTreeWalker(host.closest('p'), NodeFilter.SHOW_TEXT)
+    while (words.nextNode()) {
+      const { currentNode: node } = words
+      for (const { 0: letter, index } of node.data.matchAll(/\S/g)) {
+        const range = document.createRange()
+        range.setStart(node, index)
+        range.setEnd(node, index + 1)
+        const { width, left, top, bottom } = range.getBoundingClientRect()
+        if (width) letters.push({ letter, of: host.contains(node) ? 'host' : link.contains(node) ? 'link' : 'words', left, middle: (top + bottom) / 2 })
+      }
+    }
+    letters.sort((one, other) => one.middle - other.middle)
+    const lines = Map.groupBy(letters, ({ middle }) => letters.find((first) => middle - first.middle < 10))
+    const read = [...lines.values()].flatMap((line) => line.sort((one, other) => one.left - other.left))
+    const from = read.findIndex(({ of }) => of === 'link')
+    const after = read.slice(from).findIndex(({ of }) => of !== 'link')
+    const said = host.textContent.replace(/\s/g, '')
+    const next = read.slice(from + after, from + after + said.length)
+    if (from < 0 || next.some(({ of }) => of !== 'host') || next.map(({ letter }) => letter).join('') !== said) problems.push(`the link to ${said} is read as "${read.map(({ letter }) => letter).join('')}"`)
   }
   return hosts.length ? problems : ['no link with its host']
 }

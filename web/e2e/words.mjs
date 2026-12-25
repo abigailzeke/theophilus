@@ -9,7 +9,9 @@
 // setting's warning and the line under it; a permission request; the
 // Log's labels with its filters open; a message of the user's written with
 // marks, drawn formatted in its one tile, in the open session and in an
-// earlier one; and the icons a phone asks for at the site's root. At each screen it measures the
+// earlier one; where each link leads, drawn next to it whatever turns the
+// words round it, in a message of the user's, a reply and a document; and
+// the icons a phone asks for at the site's root. At each screen it measures the
 // contrast of every piece of text against what is behind it, and fails
 // below 4.5 to 1, the size of every control, and fails below 44 by 44
 // points, and the page's width, and it fails on any message in the
@@ -20,13 +22,14 @@
 // profile of its own in a temporary folder; it opens no window.
 
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { FREE, QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
 import { TOO_LONG, TURNED, TYPED, codeLinesLook, herWidthLook, hostsLook, typedLook } from './messages-look.mjs'
+import { fileObject } from './servers.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -51,6 +54,7 @@ const TAKES_EFFECT = 'Takes effect from the next reply.'
 const MINUTE = 60 * 1000
 
 const browserProfile = await mkdtemp(path.join(tmpdir(), 'theophilus-words-e2e-'))
+const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-words-files-'))
 await mkdir(SHOTS, { recursive: true })
 
 const browser = await puppeteer.launch({
@@ -90,6 +94,11 @@ try {
     passed += 1
     console.log(`passed: a message of the user's written with marks, ${variant.name} ${variant.theme}; lowest contrast ${lowest.toFixed(2)}`)
   }
+  for (const variant of VARIANTS.filter(({ theme }) => theme === 'light')) {
+    await turned(variant)
+    passed += 1
+    console.log(`passed: where each link leads, among words that are turned, in a message of the user's, a reply and a document, ${variant.name}`)
+  }
   await firstStart()
   passed += 1
   console.log('passed: the three dots at the first start, while the first words are on their way')
@@ -104,7 +113,7 @@ try {
   console.error(error)
 } finally {
   await browser.close()
-  await rm(browserProfile, { recursive: true, force: true })
+  for (const folder of [browserProfile, scratch]) await rm(folder, { recursive: true, force: true })
 }
 console.log(`${passed} passed, ${failed ? 1 : 0} failed`)
 process.exit(failed ? 1 : 0)
@@ -503,7 +512,7 @@ async function typed({ name, viewport, theme }) {
   const at = (minutes) => new Date(Date.now() + minutes * MINUTE).toISOString()
   stub.state.messages = [
     { id: 'a1', sender: 'user', text: TYPED, time: at(-4) },
-    { id: null, sender: 'agent', text: `Noted.\n\n${TURNED}`, time: at(-3) },
+    { id: null, sender: 'agent', text: 'Noted.', time: at(-3) },
     ...TOO_LONG.map((text, index) => ({ id: `long${index}`, sender: 'user', text, time: at(index - 2) })),
   ]
   stub.state.earlier = [{ session: 's-1', id: 'e1', sender: 'user', text: TYPED, time: at(-24 * 60) }]
@@ -522,7 +531,6 @@ async function typed({ name, viewport, theme }) {
     assert.deepEqual(await page.evaluate(typedLook), [], `${name} ${theme}, a message of hers written with marks`)
     assert.deepEqual(await page.evaluate(codeLinesLook), [], `${name} ${theme}, the lines of her code`)
     assert.deepEqual(await page.evaluate(herWidthLook), [], `${name} ${theme}, the width of her bubbles`)
-    assert.deepEqual(await page.evaluate(hostsLook), [], `${name} ${theme}, where a reply's links lead`)
     for (const [shot, selector] of [['10-typed-earlier', '[data-testid=earlier] [data-testid=user-message]'], ['11-typed', '[data-testid=user-message]:not([data-testid=earlier] *)']]) {
       await page.$eval(selector, (message) => message.scrollIntoView({ block: 'center' }))
       await sleep(250)
@@ -533,6 +541,42 @@ async function typed({ name, viewport, theme }) {
       await page.screenshot({ path: path.join(SHOTS, `${shot}-${name}-${theme}.png`) })
     }
     return lowest
+  } finally {
+    await page.close().catch(() => undefined)
+    await context.close().catch(() => undefined)
+    await stub.stop()
+  }
+}
+
+// Links among words that are turned, in a message of the user's, in a reply
+// and in a document the reply presents, each read as it is drawn.
+async function turned({ name, viewport, theme }) {
+  const file = fileObject('7'.repeat(16), 'turned.md', 'text/markdown', Buffer.byteLength(TURNED))
+  await writeFile(path.join(scratch, file.name), TURNED)
+  const stub = createStub({ root: APP, fixtures: { ...fixtures, files: { [`/api/files/${file.id}`]: { type: file.media_type, path: path.join(scratch, file.name), direction: file.direction, name: file.name } } } })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  const at = (minutes) => new Date(Date.now() + minutes * MINUTE).toISOString()
+  stub.state.messages = [
+    { id: 'a1', sender: 'user', text: TURNED, time: at(-2) },
+    { id: null, sender: 'agent', text: TURNED, time: at(-1), files: [file] },
+  ]
+  await stub.start()
+  const context = await browser.createBrowserContext()
+  const page = await context.newPage()
+  try {
+    await page.emulate({ viewport, userAgent: await browser.userAgent() })
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
+    await listen(page, { label: `${name} ${theme}` })
+    await measure(page)
+    await page.goto(stub.url, { waitUntil: 'networkidle0' })
+    const links = TURNED.match(/\]\(/g).length
+    const drawn = (where) => page.waitForFunction((within, count) => document.querySelectorAll(`${within} [data-testid=link-to]`).length === count, {}, where, links)
+    for (const where of ['[data-testid=user-text]', '[data-testid=reply-text]']) await drawn(where)
+    assert.deepEqual(await page.evaluate(hostsLook), [], `${name}, where the links of a message of hers and of a reply lead`)
+    await page.click('[data-testid=file-document]')
+    await drawn('[data-testid=reader-document]')
+    assert.deepEqual(await page.evaluate(hostsLook), [], `${name}, where a document's links lead`)
+    assert.deepEqual(heard, [], `${name}, the turned words: messages in the console`)
   } finally {
     await page.close().catch(() => undefined)
     await context.close().catch(() => undefined)
