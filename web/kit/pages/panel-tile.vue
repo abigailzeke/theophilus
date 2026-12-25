@@ -2,8 +2,8 @@
 // The tile of a panel of the dashboard, a part of the App's own, in each
 // kind of thing that leads one and each size, then with its rows, as it is
 // read, as it could not be, and with nothing to say, each in an element
-// named kit-tile-<state>, side by side; kit/pages/panel-wall.vue stands tiles
-// as a board does. Its panels are made up, in kit/panels.ts.
+// named kit-tile-<state>, side by side; kit/pages/dashboard-page.vue stands
+// tiles as the dashboard does. Its panels are made up, in kit/panels.ts.
 // e2e/kit/panel-tile.mjs drives it.
 import { reactive, ref } from 'vue'
 import PanelTile from '@/components/PanelTile.vue'
