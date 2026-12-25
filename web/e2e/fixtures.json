@@ -29,6 +29,11 @@
     "busy": "A message is being answered: send this one once it has its reply.",
     "wrapping_up": "The open session is being wrapped up: send this again in a moment, and a message then starts a new session.",
     "provider_unavailable": "The provider could not take the message, and nothing reached the Model.",
+    "stopped": "The message was stopped, and has no reply.",
+    "silent": "The agent stopped responding, and the message has no reply.",
+    "timed_out": "The agent reached the time limit, and the message has no reply.",
+    "server_stopped": "The server stopped, and the message has no reply.",
+    "file_not_kept": "The folder that holds the message's files cannot be written to, so the message was not sent.",
     "already_sent": "This message was sent before, and is not sent again."
   }
 }

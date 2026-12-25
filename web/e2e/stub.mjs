@@ -669,7 +669,8 @@ export function createStub({ root, fixtures }) {
         turn.event('reply', { text, context_tokens: tokens, context_window: window })
         turn.end()
       },
-      error(kind, message = '') {
+      // The error the reply ends with, said as the server says it.
+      error(kind, message = fixtures.told[kind] ?? '') {
         if (ended) return
         for (const id of [...state.waiting.keys()]) settle(id, { withdrawn: 'turn_ended' })
         turn.event('error', { error: kind, message })

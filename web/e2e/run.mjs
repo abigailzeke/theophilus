@@ -520,6 +520,38 @@ async function run(variant) {
     await check(page, 'the same message sent again')
     await shot(page, '06-sent-again')
 
+    // A reply ended by each of its causes, and a message whose file cannot
+    // be kept: each said in the App's words, and sent again with the same ID.
+    const causes = {
+      stopped: 'This message was stopped before a reply. Any changes the agent made remain.',
+      silent: 'The agent stopped responding, so this message has no reply. Any changes it made remain.',
+      timed_out: 'The agent reached the time limit before replying, so this message has no reply. Any changes it made remain.',
+      server_stopped: 'The server stopped, so this message has no reply. Any changes the agent made remain.',
+      file_not_kept: 'Theophilus cannot write to the folder of this message’s files, so the message was not sent. Check the permissions of the folders under uploads in the Workspace, then resend.',
+    }
+    const endedIds = new Set()
+    for (const kind of Object.keys(causes)) {
+      stub.script(async (turn) => {
+        endedIds.add(turn.id)
+        if (kind !== 'file_not_kept') turn.record()
+        turn.error(kind)
+      })
+    }
+    stub.script(async (turn) => {
+      endedIds.add(turn.id)
+      turn.record()
+      turn.reply('The file is written.', 260000, 1000000)
+    })
+    await send(page, 'Write the long file.')
+    for (const sentence of Object.values(causes)) {
+      await waitText(page, '[data-testid=message-failure]', sentence)
+      await clickButton(page, 'Resend')
+    }
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The file is written.')
+    assert.equal(await page.$('[data-testid=message-failure]'), null)
+    assert.equal(endedIds.size, 1, 'an ended message is sent again with the same ID')
+    await check(page, 'a message ended by each cause, and sent again')
+
     // Refused before any event, for an invalid character: said in the
     // App's words, not the server's.
     stub.script(async (turn) => turn.refuse(400, 'invalid_character', "a message's text holds half of a surrogate pair, which is not text"))

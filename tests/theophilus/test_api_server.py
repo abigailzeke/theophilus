@@ -9,6 +9,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from functools import partial
+from pathlib import Path
 
 import pytest
 
@@ -25,6 +26,7 @@ from theophilus.conversation import READ_LIMIT
 from theophilus.http_guard import LOOPBACK
 from theophilus.ports.memory import Message, Parties
 from theophilus.ports.provider import (
+    CAUSES,
     CallFailed,
     Reply,
     TimedOut,
@@ -350,6 +352,16 @@ def test_a_turn_that_fails_ends_with_one_error_event_of_its_kind(
         assert "/home" not in json.dumps(sent)
     finally:
         world.server.stop()
+
+
+@pytest.mark.parametrize("kind", [*CAUSES, "file_not_kept", "busy",
+                                  "provider_unavailable", "already_sent"])
+def test_the_drives_stub_says_of_an_error_what_the_server_does(kind):
+    """The App's drives run against a stub of this server, which says of an
+    error's kind what its fixtures hold."""
+    fixtures = Path(__file__).parents[2] / "web/e2e/fixtures.json"
+    told = json.loads(fixtures.read_text(encoding="utf-8"))["told"]
+    assert told[kind] == TOLD[kind]
 
 
 def test_pieces_streamed_before_a_failure_are_followed_by_the_error():
