@@ -157,6 +157,35 @@ describe('a reply that was ended', () => {
     }
   })
 
+  // An earlier page, its messages the newest first, as the server gives one.
+  const earlier = (...messages: Array<ServerMessage & { session: string }>) => ({
+    sessions: Object.fromEntries(messages.map((each) => [each.session, { consolidation: null, wrapped_up_at: null }])),
+    before: null,
+    messages: messages.map(({ id, ended, ...each }) => ({ ...each, id: id ?? undefined, ended: ended ?? undefined })),
+  })
+  const earlierLines = async () => lines(await page()).map((each) => each.says)
+
+  it('learns of an earlier message how it was ended, where that is told only once it had been read', async () => {
+    const told = (ended: string | null) => earlier({ ...replied(ended), session: 's0' }, { ...asked(), session: 's0' })
+    made.world.messages = { session: null, messages: [], earlier: told(null) }
+    await made.store.readMessages()
+    expect(await earlierLines()).toEqual([])
+    made.world.messages = { session: null, messages: [], earlier: told('stopped') }
+    await made.store.readMessages()
+    expect(await earlierLines()).toEqual([KEPT.stopped])
+  })
+
+  it('keeps the line of a message of a session that closes, though the page of earlier ones no longer reaches it', async () => {
+    const before = { ...asked(), id: 'e0', text: 'Good morning.', session: 's0' }
+    const last = { ...asked(), id: 'id2', text: 'And the hotel?' }
+    made.world.messages = { session: 's1', messages: [last, replied('silent'), asked()], earlier: earlier(before) }
+    await made.store.readMessages()
+    made.world.messages = { session: null, messages: [], earlier: earlier({ ...last, session: 's1' }) }
+    await made.store.readMessages()
+    expect(made.store.state.earlier!.messages.map((each) => each.text)).toEqual(['Good morning.', 'Plan the trip', 'The 08:12 ', 'And the hotel?'])
+    expect(await earlierLines()).toEqual([KEPT.silent])
+  })
+
   it('shows no line for a word it does not know, whatever was kept', async () => {
     for (const word of ['abducted', 'constructor', 'toString', '']) {
       made = held.fake = fake()
