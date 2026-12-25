@@ -9,10 +9,12 @@ import subprocess
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
 from hudson import composition
+from hudson.inbound.check import answers
 from support import (
     EDIT,
     READ,
@@ -177,6 +179,52 @@ def test_check_waits_for_no_answer_for_ever(service):
         done = service.run("check",
                            HUDSON_PORT=str(silent.getsockname()[1]))
     assert done.returncode == 1 and time.monotonic() - now < 15
+
+
+class Older(BaseHTTPRequestHandler):
+    """A service that answers any key, and speaks an earlier revision of the
+    protocol alone."""
+
+    protocol_version = "HTTP/1.1"
+    asked = []
+
+    def do_POST(self):
+        given = json.loads(self.rfile.read(
+            int(self.headers["Content-Length"])))
+        self.asked.append(given["method"])
+        answer = {"jsonrpc": "2.0", "id": given.get("id")}
+        if given["method"] == "initialize":
+            answer["result"] = {
+                "protocolVersion": "2025-11-25", "capabilities": {},
+                "serverInfo": {"name": "older", "version": "1"}}
+        else:
+            answer["error"] = {"code": -32601, "message": "Method not found"}
+        body = b"" if "id" not in given else json.dumps(answer).encode()
+        self.send_response(200 if body else 202)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.send_error(405)
+
+    def log_message(self, *_):
+        pass
+
+
+def test_check_refuses_a_service_of_another_revision():
+    """Though the SDK's client comes to terms with it."""
+    with ThreadingHTTPServer(("127.0.0.1", 0), Older) as older:
+        serving = threading.Thread(target=older.serve_forever)
+        serving.start()
+        try:
+            assert answers("127.0.0.1", older.server_port, "a1" * 32) is False
+        finally:
+            older.shutdown()
+            serving.join()
+    assert Older.asked[:3] == ["server/discover", "initialize",
+                               "notifications/initialized"]
 
 
 def held_by_another(service):

@@ -423,6 +423,19 @@ def test_a_copy_of_nothing_is_none(service, tmp_path, command):
     assert {each.name for each in service.folder.iterdir()} <= {"lock"}
 
 
+@pytest.mark.parametrize("command", ["backup", "restore"])
+def test_neither_command_works_in_a_folder_that_others_can_reach(
+        kept, copies, command):
+    copy, _ = backed_up(kept, copies)
+    before = lies(kept.folder)
+    kept.folder.chmod(0o755)
+    done = kept.run(command, "-", given=copy.read_bytes())
+    assert done.returncode == 1 and done.stdout == b""
+    assert b"chmod 700" in done.stderr and done.stderr.count(b"\n") == 1
+    assert kept.folder.stat().st_mode & 0o777 == 0o755
+    assert lies(kept.folder) == before
+
+
 def test_a_long_page_is_the_same_after_a_copy(kept, copies):
     text = drawn(7, 19_000)
     kept.start().agent.call(EDIT, {"whole": {"text": text, "revision": 1}})

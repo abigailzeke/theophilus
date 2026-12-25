@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from hudson.inbound import gate
 from hudson.inbound.gate import Gate
 from support import AGENT_KEY, REVISION, Agent, headers, message, send
 
@@ -66,16 +67,36 @@ def test_each_key_opens_its_own_app_and_no_other():
             came.append(name)
         return answer
 
-    gate = Gate({"a" * 64: app("one"), "b" * 64: app("other")})
+    both = Gate({"a" * 64: app("one"), "b" * 64: app("other")})
 
     async def ask(key):
         async def send(sent):
             came.append(sent.get("status", ""))
-        await gate({"type": "http", "headers": [
+        await both({"type": "http", "headers": [
             (b"authorization", f"Bearer {key}".encode())]}, None, send)
     for key in ("b" * 64, "a" * 64, "c" * 64):
         asyncio.run(ask(key))
     assert came == ["other", "one", 401, ""]
+
+
+def test_a_key_is_compared_in_constant_time_and_no_other_way(monkeypatch):
+    """What tells one key from another is the comparison made for it, which
+    each key there is comes to, whatever the ones before it said."""
+    keys, compared, says = ("a" * 64, "b" * 64), [], {}
+
+    def compare(one, other):
+        compared.append({one, other})
+        return says["all"]
+    monkeypatch.setattr(gate.hmac, "compare_digest", compare)
+    apart = gate.Gate({key: key for key in keys})
+    for given, all_of_them, opened in [
+            (keys[1], False, None), ("c" * 64, True, keys[0]),
+            ("c" * 64, False, None)]:
+        compared.clear()
+        says["all"] = all_of_them
+        assert apart._opened([(b"authorization", f"Bearer {given}".encode())
+                              ]) == opened
+        assert compared == [{key.encode(), given.encode()} for key in keys]
 
 
 @pytest.mark.parametrize("host, status", [

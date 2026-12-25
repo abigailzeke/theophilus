@@ -202,6 +202,21 @@ def test_the_file_at_rest_is_the_whole_store_and_its_owners_alone(store,
     assert path.stat().st_mode & 0o777 == 0o600
 
 
+def test_a_write_is_on_disk_before_it_returns(folder, kept):
+    """By what the connection that writes is set to, as the store is made and
+    as it is opened again: every step of a write is flushed, on a Mac past
+    the disk's own cache too, and its journal goes only after it."""
+    kept._let_go()
+    for _ in range(2):
+        with kept.transaction("BEGIN IMMEDIATE") as connection:
+            assert {setting: connection.execute(
+                f"PRAGMA {setting}").fetchall() for setting in (
+                    "synchronous", "fullfsync", "journal_mode")} == {
+                "synchronous": [(3,)], "fullfsync": [(1,)],
+                "journal_mode": [("delete",)]}
+        kept._let_go()
+
+
 def test_the_file_is_encrypted_and_marked(store, path):
     put(store, {"text": "a marked word"})
     held = path.read_bytes()
