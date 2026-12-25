@@ -5,7 +5,7 @@ checked by its own command, and removed with Theophilus, with what it keeps
 only on the user's yes. A service made up by a test, in the table and nowhere
 else, goes the same way. Each test runs against a home folder of its own, with
 a Recorder for its System (mac_support.py), in which a stand-in answers for a
-service's check. The last test runs Hudson itself."""
+service's check. The last two run Hudson itself, with its own check."""
 
 import http.client
 import json
@@ -516,15 +516,21 @@ def test_a_second_service_in_the_table_goes_the_whole_way(
 # Hudson itself.
 
 
-@needs_wheelhouse
-def test_hudson_itself_runs_by_its_launch_agent_where_the_list_says(
-        home, repo, recorder):
+def launching(home, repo, recorder) -> tuple[Launching, int]:
+    """A Recorder that runs Hudson itself, for an install over an earlier one,
+    in which Hudson was given a port that is free; and that port."""
     assert install(recorder(), repo) == 0
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
     edit_installed(home, HUDSON_PORT=str(port))
-    rec = Launching(home, HUDSON, signed_in=True, loaded=running(home),
-                    real_wheel=True)
+    return Launching(home, HUDSON, signed_in=True, loaded=running(home),
+                     real_wheel=True), port
+
+
+@needs_wheelhouse
+def test_hudson_itself_runs_by_its_launch_agent_where_the_list_says(
+        home, repo, recorder):
+    rec, port = launching(home, repo, recorder)
     try:
         assert install(rec, repo) == 0, (rec.warned, rec.outputs)
         [hudson] = modules(home)
@@ -543,5 +549,23 @@ def test_hudson_itself_runs_by_its_launch_agent_where_the_list_says(
         # Without the key it is refused; with it, only what was asked is.
         assert statuses == [401, 400]
         assert Paths(home).kept_by(HUDSON).stat().st_mode & 0o777 == 0o700
+    finally:
+        assert rec.stop() == 0
+
+
+@needs_wheelhouse
+def test_hudsons_own_check_tells_an_install_that_its_store_cannot_be_used(
+        home, repo, recorder):
+    rec, _ = launching(home, repo, recorder)
+    kept = Folder(Paths(home).kept_by(HUDSON))
+    kept.make()
+    # As where the key of a store was lost.
+    kept.store.write_bytes(b"what was kept")
+    try:
+        assert install(rec, repo) == 1
+        assert rec.warned == [
+            f"{NO_STORE[1]} Theophilus runs without what it keeps."]
+        assert rec.loaded == running(home)
+        assert kept.store.read_bytes() == b"what was kept"
     finally:
         assert rec.stop() == 0
