@@ -269,8 +269,7 @@ def _store_key(folder: Folder) -> str:
     store that was begun is given a key where it has none yet. Any other has
     its key read and no more, so that a key that is lost is told as missing,
     and a file that is lost, which nobody began, as it is opened."""
-    if not (os.path.lexists(folder.store) or
-            os.path.lexists(folder.store_key)):
+    if not (_there(folder.store) or _there(folder.store_key)):
         begin(folder.store)
     key = keys.made_key if begun(folder.store) else keys.read_key
     try:
@@ -281,6 +280,16 @@ def _store_key(folder: Folder) -> str:
             raise refused.__cause__ from None
         raise StoreUnavailable(KEY_MISSING if refused.why == keys.MISSING
                                else KEY_REFUSED) from refused
+
+
+def _there(path: Path) -> bool:
+    """Whether anything is at path. Raises the system's own error where it
+    does not let that be known, which is not to be taken for a no."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def _open(store: SqliteStore, stopping: threading.Event, log: Log) -> None:

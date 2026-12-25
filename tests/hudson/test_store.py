@@ -596,6 +596,17 @@ def test_the_key_of_a_store_that_is_there_is_never_made(folder, kept):
     assert not folder.store_key.exists()
 
 
+def test_a_lost_file_is_not_begun_anew_where_its_key_cannot_be_seen(folder,
+                                                                    kept):
+    """What the system does not let be known is not taken for absent."""
+    folder.store.unlink()
+    with without_permission(folder.store_key.parent):
+        assert told(kept, record) == NO_ACCESS
+    assert told(kept, record) == FILE_MISSING
+    assert [each.name for each in folder.path.iterdir()
+            if each.is_file()] == []
+
+
 def test_a_key_with_no_store_and_no_beginning_is_a_lost_stores(folder):
     key = made_key(folder.store_key)
     with closing(SqliteStore(folder.store,
