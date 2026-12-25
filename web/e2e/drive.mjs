@@ -289,6 +289,9 @@ function measures() {
     return [...found]
   }
 
+  // How far an element's own ground stands from what it is laid on.
+  const stands = (element) => ratio(behind(element), behind(element.parentElement))
+
   // The contrast of each element's text against what is behind it: a line
   // for each under 4.5 to 1, and the lowest of all, with where it is.
   function contrast(elements) {
@@ -413,5 +416,5 @@ function measures() {
     return { problems, lowest: lowest.lowest, lowestWhere: lowest.lowestWhere, smallest: pressed.smallest }
   }
 
-  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, said, texts, contrast, pastTheSide, hairline, themed, colour, mixed, topEdge, audit }) })
+  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, said, texts, stands, contrast, pastTheSide, hairline, themed, colour, mixed, topEdge, audit }) })
 }

@@ -152,8 +152,10 @@
   --color-primary-text: var(--bottle-700);
   --color-user-tile: var(--bottle-700);
   --color-user-tile-foreground: #f2f7f4;
-  /* The bed of code on her green, as sunken is on his tile. */
+  /* The bed of code on her green, as sunken is on his tile, and on the pale
+     green of an earlier session's, where sunken is too near it in light. */
   --color-user-tile-sunken: var(--bottle-800);
+  --color-user-tile-quiet-sunken: var(--bottle-200);
   --color-agent-tile: var(--stone-0);
   --color-agent-tile-edge: var(--stone-150);
   --color-agent-tile-foreground: var(--stone-ink);
@@ -417,6 +419,7 @@
       --color-primary-subtle: #1c2f26;
       --color-primary-text: var(--bottle-300);
       --color-user-tile-foreground: var(--bottle-on-soft);
+      --color-user-tile-quiet-sunken: var(--night-950);
       --color-agent-tile: var(--night-800);
       --color-agent-tile-edge: transparent;
       --color-agent-tile-foreground: var(--night-ink);
@@ -487,6 +490,11 @@
   --color-border: currentcolor;
   --color-ring: currentcolor;
   --color-sunken: var(--color-user-tile-sunken);
+}
+
+/* And on her pale green, where the rest of A's reads as it does on his. */
+@utility prose-user-tile-quiet {
+  --color-sunken: var(--color-user-tile-quiet-sunken);
 }
 
 /* An item of a numbered list in which the browser would draw a number

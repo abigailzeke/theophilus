@@ -210,10 +210,11 @@ export function formattingLook(headings) {
 // is one tile, and in it
 // - every mark is in the colour of her words, bold, a link, where it goes, a
 //   list's marks, a quotation and its bar, and a link's ring while it has
-//   the focus, and code, a word of it or a block, has the bed that A gives it
-//   on her green; an earlier session's are a reply's, on her pale green;
-// - a bed of code has a reply's shape: a word's the smallest corner and 4 at
-//   its sides, and a block's the well's corner;
+//   the focus; an earlier session's are a reply's, on her pale green;
+// - code, a word of it or a block, has the bed that A gives it on each of her
+//   greens, which the eye can tell from her tile: 1.15 to 1 from it at the
+//   least. It has a reply's shape: a word's the smallest corner and 4 at its
+//   sides, and a block's the well's corner;
 // - a line she typed begins where the one before it does, one under a
 //   quotation where her words do and not where the quotation's do, and a
 //   blank line is one line's height, whatever stands on either side of it;
@@ -249,7 +250,7 @@ export const TYPED = [
   '3) The last',
 ].join('\n')
 export function typedLook() {
-  const { colour, themed } = window.e2e
+  const { colour, stands, themed } = window.e2e
   const problems = []
   const want = (what, found, wanted) => {
     if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${what}: ${JSON.stringify(found)}, where the brief gives ${JSON.stringify(wanted)}`)
@@ -265,11 +266,14 @@ export function typedLook() {
     const style = (selector, part) => getComputedStyle(at(selector), part)
     const words = colour(quiet ? 'primary-text' : 'user-tile-foreground')
     const grey = quiet ? colour('muted-foreground') : words
-    const fill = colour(quiet ? 'sunken' : 'user-tile-sunken')
+    const bed = colour(quiet ? 'user-tile-quiet-sunken' : 'user-tile-sunken')
     for (const mark of ['p', 'strong', 'em', 's', 'p > code', 'pre code', 'a']) want(`${where}, its ${mark}`, style(mark).color, words)
     for (const [mark, part] of [['[data-testid=link-to]'], ['ul > li', '::marker'], ['ol > li', '::marker'], ['blockquote p']]) want(`${where}, its ${mark}${part ?? ''}`, style(mark, part).color, grey)
     want(`${where}, its quotation's bar`, style('blockquote').borderLeftColor, quiet ? colour('border') : words)
-    for (const mark of ['p > code', 'pre']) want(`${where}, the bed of its ${mark}`, style(mark).backgroundColor, fill)
+    for (const mark of ['p > code', 'pre']) {
+      want(`${where}, the bed of its ${mark}`, style(mark).backgroundColor, bed)
+      if (stands(at(mark)) < 1.15) problems.push(`${where}, the bed of its ${mark}: ${stands(at(mark)).toFixed(2)} from her tile, under 1.15`)
+    }
     want(`${where}, the shape of its beds`, [style('p > code').borderTopLeftRadius, style('p > code').paddingLeft, style('pre').borderTopLeftRadius], [themed('border-top-left-radius', '--radius-xs'), themed('width', '--spacing'), themed('border-top-left-radius', '--radius-well')])
     const focused = document.activeElement
     at('a').focus({ preventScroll: true })

@@ -10,8 +10,8 @@
 //
 // On her green tile her marks take the tile's own colour, and code a bed of
 // that green sunken, since A's greys and its sunken fill do not read there
-// (the theme's prose-user-tile).
-// Quiet, an earlier session's message, they are a reply's, on the pale one.
+// (the theme's prose-user-tile). Quiet, an earlier session's message, they
+// are a reply's, on the pale one, but for code's bed, which is that green's.
 import { computed } from 'vue'
 import { messageHtml } from '../lib/markdown'
 import { PROSE } from '../lib/tiles'
@@ -25,5 +25,5 @@ const html = computed(() => messageHtml(props.text))
 </script>
 
 <template>
-  <div data-testid="user-text" :class="[PROSE, TYPED, !quiet && 'prose-user-tile']" v-html="html"></div>
+  <div data-testid="user-text" :class="[PROSE, TYPED, quiet ? 'prose-user-tile-quiet' : 'prose-user-tile']" v-html="html"></div>
 </template>
