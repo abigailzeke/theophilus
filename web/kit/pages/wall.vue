@@ -3,7 +3,7 @@
 // one of them with some lines and a link in it, each wall in an element named
 // kit-wall-<how many>, in a view of its own that scrolls beneath a top, as
 // the App's views do, with something under the wall in it. A press on a box
-// picks it. Under each view: what
+// picks it, and one that is held answers nothing. Under each view: what
 // arranging asks of a wall, a shorter rest and a mouse that lifts; the box
 // picked taken earlier, later or first; and what the wall said last. Its
 // words are placeholders.
@@ -51,8 +51,8 @@ function drop(wall: Shown, order: readonly string[]) {
     <section v-for="(wall, at) in walls" :key="wall.count" :data-testid="`kit-wall-${wall.count}`" class="flex flex-col gap-3">
       <div class="relative h-160 overflow-hidden bg-background">
         <div data-testid="view" class="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain scroll-pt-15 px-4 pt-17 pb-8 max-[22rem]:px-2.5">
-          <Wall ref="parts" v-slot="{ id }" :things="wall.things" :rest="wall.arranging ? SHORT : LONG" :by-mouse="wall.arranging" @lift="(id) => (wall.said = `lifted ${id}`)" @carry="(order) => (wall.said = `carried ${order.join()}`)" @drop="(order) => drop(wall, order)" @put-back="wall.said = 'put back'">
-            <div class="relative flex min-w-0 flex-col items-start rounded-panel bg-agent-tile px-4 py-2 text-agent-tile-foreground">
+          <Wall ref="parts" v-slot="{ id, held }" :things="wall.things" :rest="wall.arranging ? SHORT : LONG" :by-mouse="wall.arranging" @lift="(id) => (wall.said = `lifted ${id}`)" @carry="(order) => (wall.said = `carried ${order.join()}`)" @drop="(order) => drop(wall, order)" @put-back="wall.said = 'put back'">
+            <div class="relative flex min-w-0 flex-col items-start rounded-panel bg-agent-tile px-4 py-2 text-agent-tile-foreground" :inert="held">
               <button type="button" class="min-h-target min-w-target text-left text-lg font-semibold after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:outline-ring aria-pressed:after:outline-3 aria-pressed:after:-outline-offset-3 aria-pressed:after:outline-primary-text" :aria-label="`Box ${id}`" :aria-pressed="wall.picked === id" @click="wall.picked = wall.picked === id ? '' : id">{{ id }}</button>
               <template v-if="id === '1'">
                 <p v-for="line in 3" :key="line" class="py-2.5">Line {{ line }} of what it holds.</p>

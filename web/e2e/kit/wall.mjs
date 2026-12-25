@@ -15,7 +15,9 @@
 // home; one brought back to its own place leaves the order as it was; Escape,
 // and a gesture the system takes, put it back; what lifted a box presses
 // nothing; and under reduced motion nothing glides. By single presses a box
-// goes later, earlier and first, and keeps the focus where it has it.
+// goes later, earlier and first, and keeps the focus where it has it. And what
+// had the focus in a box that is carried, which is inert there, has it again
+// once the box is let go or put back, and a press on it then is one.
 //
 // Last, the work of one frame of a drag at forty is measured with the
 // processor slowed four times, and said.
@@ -336,6 +338,47 @@ export default async function wall(kit) {
   check('a box asked elsewhere while it glides goes on from where it is seen', jump.gliding > 0 && jump.changed && jump.furthest < 1.5, JSON.stringify(jump))
   await settle()
 
+  // What had the focus in a box that is carried by it: the control over the
+  // whole of the box, and a link in one.
+  const presses = (selector) => page.$eval(selector, (control) => Number(control.dataset.presses ?? 0))
+  for (const [what, id, selector] of [['a box', '4', `${root(12)} [aria-label="Box 4"]`], ['a link in one', '1', `${root(12)} a`]]) {
+    const kept = []
+    let made = 0
+    await page.$eval(selector, (control) => control.addEventListener('click', () => (control.dataset.presses = Number(control.dataset.presses ?? 0) + 1)))
+    for (const how of ['let go', 'put back', ...(byTouch ? ['taken by the system'] : [])]) {
+      const at = await bring(12, id)
+      await page.$eval(selector, (control) => control.focus({ preventScroll: true }))
+      const { drawn: before } = await look(12)
+      const by = await page.$eval(selector, (control) => {
+        const { x, y, width, height } = control.getBoundingClientRect()
+        return { x: x + width / 2, y: y + height / 2 }
+      })
+      await lift(by.x, by.y)
+      await settle()
+      const held = await page.$eval(selector, (control) => [control.closest('[inert]') !== null, document.activeElement === control])
+      const clear = await page.$eval(part(12, 'view'), edges, TOP, EDGE)
+      const [other] = holdable((await look(12)).boxes, clear).filter((each) => each.id !== id).toReversed()
+      await hand.to(by.x + other.x - at.x, Math.max(clear.from + 1, Math.min(clear.to - 1, by.y + other.y - at.y)), 12)
+      await wait(80)
+      if (how === 'let go') await hand.up()
+      else if (how === 'put back') await page.keyboard.press('Escape')
+      else await hand.cancel()
+      await settle()
+      const now = { how, held, moved: (await look(12)).drawn !== before, focus: await page.$eval(selector, (control) => document.activeElement === control) }
+      if (how === 'put back') await hand.up()
+      await wait(120)
+      now.presses = [await presses(selector)]
+      await press(selector)
+      now.presses.push(await presses(selector))
+      if (!held[0] || held[1] || now.moved !== (how === 'let go') || !now.focus || now.presses.join() !== `${made},${made + 1}`) kept.push(now)
+      made += 1
+    }
+    check(`what has the focus in a box that is carried, ${what}, has it again once that is let go or put back, however, which is no press of it, and a press on it then is one`, kept.length === 0, JSON.stringify(kept))
+  }
+  // Box 4 is the one that single presses move, below.
+  if ((await look(12)).picked !== '4') await press(`${root(12)} [aria-label="Box 4"]`)
+  await page.evaluate(() => document.activeElement.blur())
+
   // Under reduced motion.
   const features = (...more) => page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: mode.scheme }, ...more])
   await features({ name: 'prefers-reduced-motion', value: 'reduce' })
@@ -364,7 +407,7 @@ export default async function wall(kit) {
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   await lift(start.x + GRIP[0], start.y + GRIP[1])
   await wait(400)
-  await page.evaluate(timeFrames)
+  await page.evaluate(timeFrames, `${root(40)} [data-slot=wall]`)
   for (let time = 0; time < 2; time += 1) for (const other of [boxes.at(-1), start, boxes.at(-2), boxes[1], boxes.at(-1), start]) await hand.to(...over(start, other, bare), 16)
   const cost = await page.evaluate(() => window.wallTimes.stop())
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
@@ -374,8 +417,14 @@ export default async function wall(kit) {
   await alone(false)
   await settle()
   check('at 40 the work of a frame of a drag was measured, in frames that only moved it and in frames that gave it another place', cost.moved.frames > 20 && cost.placed.frames > 2, JSON.stringify(cost))
+  console.log(`  ${mode.name}: at 40, ${timesSaid(cost)}`)
+}
+
+// What timeFrames() found, in words, for the drive of whatever stands on a
+// wall.
+export function timesSaid({ moved, placed }) {
   const said = ({ frames, half, most }) => `${frames} frames, half of them under ${half} ms and the longest ${most}`
-  console.log(`  ${mode.name}: at 40, the processor slowed four times, a frame's work while a box moves: ${said(cost.moved)}; and as it takes another place: ${said(cost.placed)}`)
+  return `the processor slowed four times, a frame's work while a thing moves: ${said(moved)}; and as it takes another place: ${said(placed)}`
 }
 
 // These run in the page. The upper and the lower edge of a view, and those
@@ -523,10 +572,12 @@ async function glidesOn(root) {
 }
 
 // Times each frame, from its first callback to the first task after it is
-// drawn: the drag's own work, the wall's, and the browser's layout and paint.
-function timeFrames() {
+// drawn: the drag's own work, the wall's, what stands on it, and the browser's
+// layout and paint. `wall` finds the wall, whose things are written anew where
+// the one that is carried takes another place.
+export function timeFrames(wall) {
   const times = { moved: [], placed: [] }
-  const drawn = () => document.querySelector('[data-testid=kit-wall-40] [data-testid=drawn]').textContent
+  const drawn = () => [...document.querySelector(wall).children]
   let order = drawn()
   const channel = new MessageChannel()
   const frame = window.requestAnimationFrame
@@ -538,7 +589,7 @@ function timeFrames() {
   channel.port1.onmessage = ({ data }) => {
     const took = performance.now() - data
     const now = drawn()
-    times[now === order ? 'moved' : 'placed'].push(took)
+    times[now.every((thing, at) => thing === order[at]) ? 'moved' : 'placed'].push(took)
     order = now
   }
   let id = 0
