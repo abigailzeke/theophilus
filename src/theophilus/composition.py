@@ -239,10 +239,12 @@ A memory that cannot be opened or used refuses the start, unless the
 record holds a conversation to show. Then the start goes on without the
 memory: the App shows the conversation, a message is refused as
 memory_unavailable, and what of the start is left to do with the memory is
-tried again every MEMORY_RETRY seconds until it is done. Then every open
-App is told. A try that fails as the one before it did is not logged again.
-A message may be sent as soon as the memory is back, and holds the turn while
-it is answered: only the look for answers and the Scheduler wait for it.
+tried again every MEMORY_RETRY seconds until it is done. A try that fails as
+the one before it did is not logged again. A message may be sent as soon as
+the memory is back, and holds the turn while it is answered: only the look for
+answers and the Scheduler wait for it. So the log and every open App are told
+that the memory is back before those two, and again where it goes down while
+they wait, once it is back again.
 
 The stop, on SIGINT or SIGTERM, in order: the API server takes no more
 requests; Guardrails withdraws every waiting permission request and
@@ -1022,12 +1024,18 @@ class Theophilus:
         # cannot be used; and whether it is given up, as Theophilus stops,
         # wherever it waits.
         self._memory_steps: list[Callable[[], Any]] = []
+        # The last of them, from the word that it is back on. Those after the
+        # word take the turn, which a message may hold once the memory is
+        # back, so whatever needs no turn comes before it.
+        self._once_back = (self._say_it_is_back, self._look_for_cut_off,
+                           self.scheduler.start)
         self._memory_tries = Tries()
         # What the tries of Levelling record.
         self._level_tries = Tries()
         self._memory_given_up = threading.Event()
         self._memory_thread: threading.Thread | None = None
-        # What the memory raised, when the start went on without it.
+        # What the memory raised, when the start went on without it, until it
+        # is said to be back.
         self.memory_down: Exception | None = None
 
     def start(self) -> None:
@@ -1127,11 +1135,9 @@ class Theophilus:
                             fields={"setting": bounded(key, NAME_LENGTH)})
         self._empty_directory = tempfile.mkdtemp(prefix="theophilus-memory-")
         self.memory_provider.empty_directory = self._empty_directory
-        # The last two take the turn, which a message may hold once the memory
-        # is back: whatever needs no turn comes before them.
         self._memory_steps += [self._level_the_record, self._name_parties,
                                self.worker.start, self.levelling.start,
-                               self._look_for_cut_off, self.scheduler.start]
+                               *self._once_back]
         if not self._memory_started(first=True):
             self._memory_thread = threading.Thread(
                 target=self._await_memory, name="memory-start", daemon=True)
@@ -1174,13 +1180,27 @@ class Theophilus:
         finally:
             self.turn.release()
 
+    def _say_it_is_back(self) -> None:
+        """Tell the log and every open App that the memory is back, where it
+        was down."""
+        if self.memory_down is None:
+            return
+        self.memory_down = None
+        self._memory_tries.ended()
+        self.recorder.record("theophilus", "memory_available")
+        self.notices.announce(MEMORY_CHANGED)
+
     def _memory_started(self, first: bool = False) -> bool:
         """Try what is left of the start that needs the memory, and return
         whether it is done. A stop of Theophilus's leaves the rest to the
         next start. What else stops a try is recorded, unless the try
         before was stopped by the same. The first try raises it, and the
         start is refused, but for a memory that cannot be used while the
-        record has a conversation to show."""
+        record has a conversation to show.
+
+        A memory that goes down once it was said to be back is first asked
+        for again, by what needs no turn, and said to be back again; and the
+        look is made again, since it may have found nothing to ask."""
         with self._memory_tries.one():
             try:
                 while self._memory_steps:
@@ -1193,6 +1213,9 @@ class Theophilus:
                 down = isinstance(error, UNREACHABLE)
                 if first and not (down and self._shows_a_conversation()):
                     raise
+                if down and self._say_it_is_back not in self._memory_steps:
+                    self._memory_steps[:] = [self._name_parties,
+                                             *self._once_back]
                 self.memory_down = error
                 self.recorder.record(
                     "theophilus",
@@ -1205,12 +1228,12 @@ class Theophilus:
 
     def _await_memory(self) -> None:
         """Try the rest of the memory's start again every MEMORY_RETRY
-        seconds, until it is done or Theophilus stops, and then tell every
-        open App."""
+        seconds, until it is done or Theophilus stops. What stopped it for
+        another cause once the memory was said to be back is over only
+        then."""
         while not self._memory_given_up.wait(MEMORY_RETRY):
             if self._memory_started():
-                self.recorder.record("theophilus", "memory_available")
-                self.notices.announce(MEMORY_CHANGED)
+                self._say_it_is_back()
                 return
 
     def stop(self) -> None:

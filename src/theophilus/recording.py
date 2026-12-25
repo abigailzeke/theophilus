@@ -211,6 +211,11 @@ class Tries:
         finally:
             _TRIES.reset(token)
 
+    def ended(self) -> None:
+        """Take the failure as over. One that comes after it, in the same try
+        too, is another, and is recorded."""
+        self._before, self._now = set(), set()
+
     def said_before(self, *entry: Value) -> bool:
         self._now.add(entry)
         return entry in self._before

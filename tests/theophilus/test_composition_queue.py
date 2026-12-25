@@ -857,6 +857,59 @@ def test_an_answer_that_a_crash_left_waits_again_once_the_memory_is_back(
         (None, {"caller": "theophilus", "item": 1})]
 
 
+def test_a_memory_that_goes_down_again_as_the_look_waits_is_told_of_again(
+        world, monkeypatch):
+    """In the log and to every open App, once each time it is back; and what
+    the look could not ask then, it asks once it can."""
+    world.message(("queue_item", DINNER))
+    [dinner] = world.asked()
+    sending, _ = being_answered(world, id="m-9", text="Tuesday.",
+                                quotes=[quoted(dinner)])
+    left = world.file.read_bytes()
+    world.theophilus.stop()
+    sending.join(20)
+    world.file.write_bytes(left)
+    back = without_its_key(world.places)
+    monkeypatch.setattr(composition, "MEMORY_RETRY", 0.05)
+    world.restart()
+    theophilus, down = world.theophilus, threading.Event()
+    opened = MindPalaceMemory._open
+
+    def failing(memory):
+        if down.is_set():
+            raise MemoryUnavailable(reason="database_failed")
+        return opened(memory)
+
+    monkeypatch.setattr(MindPalaceMemory, "_open", failing)
+    stream = theophilus.notices.listen()
+
+    def said():
+        return [entry.name for entry in log_of(world) if entry.name in
+                ("memory_unavailable", "memory_available")]
+
+    # As a message that is being answered holds it.
+    theophilus.turn.acquire()
+    back()
+    once = ["memory_unavailable", "memory_available"]
+    assert eventually(lambda: said() == once, 60)
+    assert kinds(stream).count("memory") == 1
+    down.set()
+    theophilus.turn.release()
+    assert eventually(lambda: said() == [*once, "memory_unavailable"], 60)
+    theophilus.turn.acquire()
+    down.clear()
+    assert eventually(lambda: said() == once * 2, 60)
+    assert kinds(stream).count("memory") == 1
+    assert how(world) == ([(1, 1, True)], None)
+    theophilus.turn.release()
+    theophilus._memory_thread.join(60)
+    assert not theophilus._memory_thread.is_alive()
+    assert how(world) == ([(1, 1, None)], 1)
+    assert theophilus.scheduler._thread is not None
+    assert said() == once * 2
+    assert "memory" not in kinds(stream)
+
+
 def test_an_answer_being_given_as_the_rest_of_a_start_is_done_stands(world):
     """The memory is back, a message is sent, and only then is what the start
     left done: the message has no reply yet, and is not cut off."""

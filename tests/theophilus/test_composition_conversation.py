@@ -351,22 +351,29 @@ def test_with_the_memory_down_the_conversation_is_shown_and_no_message_taken(
     assert (status, json.loads(body)) == (503, GONE)
     assert uploads(config) == held
 
-    # The memory back, the rest of the start is done, once, and every open
-    # App is told.
+    # The memory back, the log and every open App are told, though a message
+    # that is being answered holds the turn; and the rest of the start is
+    # done, once, what waits for the turn after that.
     listening = Listening(Served(theophilus))
     assert listening.head()[0] == 200
     listening.events(1)
     done, steps = [], theophilus._memory_steps
-    for part in (theophilus.worker, theophilus.scheduler):
-        steps[steps.index(part.start)] = \
-            lambda real=part.start, part=part: (
-                done.append(type(part).__name__), real())
+    for name, step in (("Worker", theophilus.worker.start),
+                       ("the look", theophilus._look_for_cut_off),
+                       ("Scheduler", theophilus.scheduler.start)):
+        steps[steps.index(step)] = lambda name=name, real=step: (
+            real(), done.append(name))
+    theophilus.turn.acquire()
     back()
     assert listening.events(1)[0][1]["kind"] == "memory"
-    assert done == ["Worker", "Scheduler"]
-    assert not theophilus._memory_steps
+    assert theophilus.log.idle(10)
+    assert len(named(theophilus, "memory_available")) == 1
+    assert done == ["Worker"]
+    theophilus.turn.release()
     theophilus._memory_thread.join(60)
     assert not theophilus._memory_thread.is_alive()
+    assert done == ["Worker", "the look", "Scheduler"]
+    assert not theophilus._memory_steps
     listening.close()
     after = everything(theophilus)
     assert after == before
@@ -591,11 +598,19 @@ def test_a_memory_that_stays_down_is_logged_once_and_again_when_it_ends(
     then = said_of_it()
     assert then.count("memory_unavailable") == \
         (2 if down is not with_a_wrong_key else 1)
+    # Its end is said once it is back, though a message holds the turn, and
+    # is not said again once the rest of the start is done.
+    theophilus.turn.acquire()
     os.replace(config.memory_dir / "held", palace)
     if down is not without_its_key:
         back()
     assert eventually(lambda: "memory_available" in
                       said_of_it("memory_available"), 60)
+    assert theophilus.scheduler._thread is None
+    theophilus.turn.release()
+    theophilus._memory_thread.join(60)
+    assert not theophilus._memory_steps
+    assert theophilus.log.idle(10)
     assert said_of_it("memory_available").count("memory_available") == 1
 
 
