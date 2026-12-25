@@ -38,12 +38,14 @@ export async function atWidths({ page, mode, settle }, look) {
 // laid over the words too, as the pointer's shade is, and each one's ink is
 // read from a second picture, in which its box is filled with it; without,
 // it is the ink the page computes. For a picture that goes past the window
-// Chrome lays the page out again, and the pointer is on nothing until it has
-// told the page where it is once more: so under the pointer a picture keeps
-// to the window, where pointedAt() has put the whole of what is read.
+// Chrome lays the page out again, and takes it as that stands: the pointer is
+// on nothing until it has told the page where it is once more, and a part of
+// an opened dialog may not be drawn yet, so that the page behind it is read in
+// its place. So a picture keeps to the window wherever what is read is whole
+// in it, as a dialog is, and as pointedAt() has put it.
 async function fromPixels(page, selector, isShaded) {
-  const { items, clip } = await page.$eval(selector, hide)
-  const picture = () => page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: !isShaded })
+  const { items, clip, isInWindow } = await page.$eval(selector, hide)
+  const picture = () => page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: !isInWindow })
   const behind = await picture()
   if (isShaded) await page.$eval(selector, fill)
   const filled = isShaded ? await picture() : null
@@ -130,7 +132,8 @@ function hide(root) {
   }
   root.style.setProperty('-webkit-text-fill-color', 'transparent')
   const box = root.getBoundingClientRect()
-  return { items, clip: { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height } }
+  const isInWindow = box.left >= 0 && box.top >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight
+  return { items, isInWindow, clip: { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height } }
 }
 
 // Runs in the page, after hide(): each word and each mark as a box of its
