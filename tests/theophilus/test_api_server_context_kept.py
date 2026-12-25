@@ -209,6 +209,34 @@ def test_after_a_restart_the_last_reply_is_the_one_recorded_last(
         log.close(10)
 
 
+def test_the_time_of_the_numbers_is_of_the_reply_recorded_next_by_number(
+        tmp_path, start):
+    """The fake memory gives its messages by their times, as Mind Palace
+    does, so the reply is not the newest of those that are read."""
+    path = tmp_path / "log.db"
+    shared, log = Shared(), quiet_log(path)
+    # The clock is an hour fast for the first message and its reply alone.
+    right, skew = shared.clock, [timedelta(hours=1)]
+    shared.clock = lambda: right() + skew[0]
+    before = start(shared, log, [FIRST, SECOND])
+    assert before.server.read_open_session().replied_at is None
+    before.send("Book the train to Florence.", "m-1")
+    skew[0] = timedelta(0)
+    first = shared.memory.messages[-1].time
+    assert before.server.read_open_session().replied_at == first
+    before.send("And the hotel.", "m-2")
+    second = shared.memory.messages[-1].time
+    assert second < first
+    assert before.server.read_open_session().replied_at == second
+    before.server.stop()
+    log = restarted(log, path)
+    try:
+        assert start(shared, log).server.read_open_session().replied_at == \
+            second
+    finally:
+        log.close(10)
+
+
 def test_after_a_restart_a_turn_that_failed_leaves_the_reply_before_it(
         tmp_path, start):
     path = tmp_path / "log.db"
@@ -440,8 +468,8 @@ def test_a_reply_held_while_they_are_read_back_wins():
     def recall():
         held.hold("m-3", 31000, 1000000)
         return "m-2", 23110, 1000000
-    assert held.of({"m-2", "m-3"}, recall) == (31000, 1000000)
-    assert held.of({"m-2", "m-3"}) == (31000, 1000000)
+    assert held.of({"m-2", "m-3"}, recall) == ("m-3", 31000, 1000000)
+    assert held.of({"m-2", "m-3"}) == ("m-3", 31000, 1000000)
 
 
 def test_new_session_while_they_are_read_back_wins():
@@ -450,7 +478,7 @@ def test_new_session_while_they_are_read_back_wins():
     def recall():
         held.clear()
         return "m-2", 23110, 1000000
-    assert held.of({"m-2"}, recall) == (None, None)
+    assert held.of({"m-2"}, recall) == (None, None, None)
 
 
 def test_once_held_or_cleared_the_log_is_not_asked():
@@ -461,23 +489,23 @@ def test_once_held_or_cleared_the_log_is_not_asked():
         return "m-1", 1, 2
     held = _LastContext()
     held.hold("m-2", 5, 6)
-    assert held.of({"m-1", "m-2"}, recall) == (5, 6)
+    assert held.of({"m-1", "m-2"}, recall) == ("m-2", 5, 6)
     cleared = _LastContext()
     cleared.clear()
-    assert cleared.of({"m-1"}, recall) == (None, None)
+    assert cleared.of({"m-1"}, recall) == (None, None, None)
     assert asked == []
 
 
-def test_what_was_read_back_is_asked_once_and_held_as_one_pair():
+def test_what_was_read_back_is_asked_once_and_held_as_one():
     asked = []
 
     def recall():
         asked.append(True)
         return "m-1", 19174, 1000000
     held = _LastContext()
-    assert held.of({"m-1"}, recall) == (19174, 1000000)
-    assert held.of({"m-1"}, recall) == (19174, 1000000)
-    assert held.of({"m-9"}, recall) == (None, None)
+    assert held.of({"m-1"}, recall) == ("m-1", 19174, 1000000)
+    assert held.of({"m-1"}, recall) == ("m-1", 19174, 1000000)
+    assert held.of({"m-9"}, recall) == (None, None, None)
     assert asked == [True]
 
 
@@ -487,8 +515,8 @@ def test_nothing_read_back_is_held_as_none_and_not_asked_again():
     def recall():
         asked.append(True)
     held = _LastContext()
-    assert held.of({"m-1"}, recall) == (None, None)
-    assert held.of({"m-1"}, recall) == (None, None)
+    assert held.of({"m-1"}, recall) == (None, None, None)
+    assert held.of({"m-1"}, recall) == (None, None, None)
     assert asked == [True]
 
 

@@ -6,10 +6,13 @@ connectors on names. What GET /api/dashboard gives on a server just
 started, after a run, and after a restart, which keeps what was chosen and
 the week's usage and forgets the servers' states; that reading it starts
 no run and records nothing in the memory; that the context's panel holds
-the numbers GET /api/messages gives, at every moment of a session; and that
-no word of a panel and no key of a server reaches an answer or the log.
+the numbers GET /api/messages gives, at every moment of a session; what time
+each of these two readings is of, by its run's clock and by its reply's own
+time, whatever happens to the server or its clock since; and that no word of
+a panel and no key of a server reaches an answer or the log.
 Every name is made up."""
 
+import itertools
 import json
 import os
 import threading
@@ -25,8 +28,14 @@ from fakes import FakeLog
 from files_support import png
 from first_words_support import WordsRefused, first_words_ended
 from log_support import eventually
-from test_claude_code import FakeRunner, changed, recorded
-from test_claude_code_usage import week_of
+from test_claude_code import (
+    PROMPT,
+    SCHEMA,
+    FakeRunner,
+    changed,
+    recorded,
+)
+from test_claude_code_usage import carrying, week_of
 from test_composition import placed, request, started  # noqa: F401
 from test_log_whole_path import entries, named
 from test_recording_ports import members
@@ -37,6 +46,7 @@ from theophilus.adapters.outbound.sqlite_conversation import (
     SqliteConversation,
 )
 from theophilus.adapters.outbound.sqlite_log import SqliteLog
+from theophilus.adapters.outbound.usage_file import FILE_NAME as USAGE_FILE
 from theophilus.composition import Theophilus
 from theophilus.dashboard_file import FILE_NAME, DashboardFile
 from theophilus.ports.log import LogUnavailable
@@ -76,12 +86,13 @@ def a_run(servers=SERVERS):
     return changed("message-usage", change)
 
 
-def begun(tmp_path, started, *runs, memory_runner=None, **given):
-    """A Theophilus started with runs to replay, on a held Friday, and its
-    runner, which starts the memory's own runs too, so that none is started
-    unseen, unless memory_runner is given."""
+def begun(tmp_path, started, *runs, memory_runner=None, clock=None, **given):
+    """A Theophilus started with runs to replay, on a held Friday or on
+    clock, and its runner, which starts the memory's own runs too, so that
+    none is started unseen, unless memory_runner is given."""
     runner = FakeRunner(*runs)
-    return started(placed(tmp_path, **given), held=running_from(FRIDAY),
+    return started(placed(tmp_path, **given),
+                   held=clock or running_from(FRIDAY),
                    runner=WordsRefused(runner),
                    memory_runner=memory_runner), runner
 
@@ -499,7 +510,7 @@ def test_no_old_number_is_given_between_an_update_and_its_clearing(
 
     def look(when):
         # The numbers of the reply are held still.
-        assert api.last_context.of({"m-1"}) == (23995, 1000000)
+        assert api.last_context.of({"m-1"}) == ("m-1", 23995, 1000000)
         between.append((when, context(theophilus)))
 
     def announced(kind):
@@ -525,7 +536,8 @@ def test_an_update_at_the_start_of_a_day_which_clears_nothing_ends_it_too(
     answered(theophilus)
     # As the Scheduler does, whose wrap-up the API server is not told of.
     theophilus.wrap_up(theophilus.memory.open_session())
-    assert theophilus.api.last_context.of({"m-1"}) == (23995, 1000000)
+    assert theophilus.api.last_context.of({"m-1"}) == \
+        ("m-1", 23995, 1000000)
     assert context(theophilus) == NO_READING
 
 
@@ -718,6 +730,254 @@ def test_the_context_costs_the_dashboard_one_reading_of_the_record(
     assert made == [SqliteConversation]
 
 
+# The time each of the two readings is of.
+
+
+class Ticking:
+    """A clock of a Friday that is a second on at each reading, so that no
+    two things are of one time, and ahead of the right time by what a test
+    sets."""
+
+    def __init__(self):
+        self.seconds = itertools.count()
+        self.ahead = timedelta(0)
+
+    def __call__(self):
+        return FRIDAY + timedelta(seconds=next(self.seconds)) + self.ahead
+
+
+@pytest.fixture
+def clock():
+    return Ticking()
+
+
+def times(theophilus):
+    """The time each panel is of, by its ID, for those that have one."""
+    return {id: panel["as_of"] for id, panel in panels(theophilus).items()
+            if panel["as_of"] is not None}
+
+
+def said(theophilus):
+    """The time of each message of the open session, as every device is
+    given it, by the message's ID, and the time of the agent's last."""
+    status, body = request(theophilus, "GET", "/api/messages")
+    assert status == 200
+    given = {message["id"]: message["time"] for message in body["messages"]}
+    [last, *_] = [message["time"] for message in body["messages"]
+                  if message["sender"] == "agent"]
+    return given, last
+
+
+def moment(time):
+    return datetime.fromisoformat(time)
+
+
+def test_with_no_reading_no_panel_is_of_a_time(tmp_path, started):
+    theophilus, _ = begun(tmp_path, started)
+    given = panels(theophilus)
+    assert [given[id]["blocks"] for id in ("context", "usage")] == \
+        [NO_READING] * 2
+    assert {panel["as_of"] for panel in given.values()} == {None}
+
+
+def test_the_usage_is_of_the_time_its_run_told_it_and_a_restart_leaves_that(
+        tmp_path, started, clock):
+    theophilus, _ = begun(tmp_path, started, a_run(), clock=clock)
+    answered(theophilus)
+    read = times(theophilus)["usage"]
+    # As the event came: after the message, and before its reply.
+    given, reply = said(theophilus)
+    assert moment(given["m-1"]) < moment(read) < moment(reply)
+    # Time goes on, and the reading is still of its own.
+    clock.ahead = timedelta(hours=2)
+    assert times(theophilus)["usage"] == read
+    theophilus.stop()
+    again, _ = begun(tmp_path, started, a_run(), recorded("message-resumed"),
+                     clock=clock)
+    assert times(again)["usage"] == read
+    # Another device's message: its run tells it anew, for every device.
+    sent(again, "m-2")
+    newer = times(again)["usage"]
+    given, reply = said(again)
+    assert moment(given["m-2"]) < moment(newer) < moment(reply)
+    # A run that tells nothing of the week leaves the reading, and its time.
+    sent(again, "m-3")
+    assert times(again)["usage"] == newer
+
+
+def test_the_usage_is_of_the_time_of_the_memorys_run_where_that_was_the_last(
+        tmp_path, started, clock):
+    theophilus, _ = begun(
+        tmp_path, started, a_run(), clock=clock,
+        memory_runner=FakeRunner(carrying("background", week_of(
+            utilization=0.52, resetsAt=RESETS))))
+    answered(theophilus)
+    _, reply = said(theophilus)
+    before = times(theophilus)
+    theophilus.memory_provider.background(PROMPT, SCHEMA)
+    after = panels(theophilus)
+    assert after["usage"]["blocks"][0]["share"] == 0.52
+    assert moment(after["usage"]["as_of"]) > moment(reply)
+    # The context is the conversation's, which that run is no part of.
+    assert after["context"]["as_of"] == before["context"] == reply
+    theophilus.stop()
+    again, _ = begun(tmp_path, started, clock=clock)
+    assert times(again)["usage"] == after["usage"]["as_of"]
+
+
+def test_a_usage_kept_by_an_earlier_version_has_no_time_until_the_next_run(
+        tmp_path, started, clock):
+    folder = placed(tmp_path).settings_dir
+    folder.mkdir(parents=True)
+    (folder / USAGE_FILE).write_text(json.dumps({
+        "version": 1, "window": 604800, "used": 0.31,
+        "resets_at": datetime.fromtimestamp(RESETS, timezone.utc
+                                            ).isoformat()}))
+    theophilus, _ = begun(tmp_path, started, a_run(), clock=clock)
+    given = panels(theophilus)["usage"]
+    assert (given["blocks"][0]["share"], given["as_of"]) == (0.31, None)
+    answered(theophilus)
+    given = panels(theophilus)["usage"]
+    assert given["blocks"][0]["share"] == 0.37 and given["as_of"] is not None
+
+
+def test_a_usage_whose_week_has_started_again_is_of_no_time(tmp_path, started,
+                                                            clock):
+    theophilus, _ = begun(tmp_path, started, a_run(), clock=clock)
+    answered(theophilus)
+    clock.ahead = timedelta(days=3)
+    given = panels(theophilus)["usage"]
+    assert (given["blocks"], given["as_of"]) == (NO_READING, None)
+
+
+def test_the_context_is_of_the_time_of_the_reply_that_gave_it(tmp_path,
+                                                              started, clock):
+    theophilus, _ = begun(tmp_path, started, a_run(), clock=clock)
+    answered(theophilus)
+    _, reply = said(theophilus)
+    assert times(theophilus)["context"] == reply
+    theophilus.stop()
+    clock.ahead = timedelta(hours=2)
+    again, _ = begun(tmp_path, started, a_run(), clock=clock,
+                     memory_runner=no_memory_run())
+    # The dashboard is what reads the numbers back, before any read of the
+    # messages.
+    assert times(again)["context"] == reply
+    sent(again, "m-2")
+    _, newer = said(again)
+    assert times(again)["context"] == newer != reply
+    updated(again)
+    assert "context" not in times(again)
+
+
+def test_the_first_words_are_themselves_what_the_context_is_of(tmp_path,
+                                                               started,
+                                                               clock):
+    theophilus = started(
+        placed(tmp_path), held=clock,
+        runner=FakeRunner(recorded("message-resume-not-found"), a_run()))
+    assert request(theophilus, "PUT", "/api/names",
+                   {"agent": "Lark", "user": "Ana Lima"})[0] == 200
+    assert first_words_ended(theophilus)
+    given, words = said(theophilus)
+    assert list(given.values()) == [words]
+    assert context(theophilus) == A_REPLY
+    assert times(theophilus)["context"] == words
+    theophilus.stop()
+    again, _ = begun(tmp_path, started, clock=clock)
+    assert times(again)["context"] == words
+
+
+def test_a_reply_that_is_ended_leaves_the_context_of_the_one_before(
+        tmp_path, started, clock):
+    theophilus, runner = begun(tmp_path, started, a_run(), a_run(), a_run(),
+                               clock=clock)
+    answered(theophilus)
+    _, reply = said(theophilus)
+    start, go, ended = runner.start, threading.Event(), []
+
+    def held(*given):
+        run = start(*given)
+        run.gate = go
+        return run
+    runner.start = held
+    sending = threading.Thread(target=lambda: ended.append(request(
+        theophilus, "POST", "/api/messages", {"id": "m-2", "text": FIRST})))
+    sending.start()
+    try:
+        assert eventually(lambda: len(runner.starts) == 2)
+        # While it is being answered, too.
+        assert times(theophilus)["context"] == reply
+        assert request(theophilus, "POST", "/api/messages/m-2/stop",
+                       {})[0] == 202
+    finally:
+        go.set()
+        sending.join(20)
+    [(_, stream)] = ended
+    assert stream[-1][1]["error"] == "stopped"
+    assert context(theophilus) == A_REPLY
+    assert times(theophilus)["context"] == reply
+    # The next message comes next after it, and is no reply of its.
+    sent(theophilus, "m-3")
+    _, newer = said(theophilus)
+    assert times(theophilus)["context"] == newer != reply
+
+
+def test_a_reply_that_gave_no_numbers_leaves_the_context_of_no_time(
+        tmp_path, started, clock):
+    def change(event):
+        if event["type"] == "result":
+            event["modelUsage"] = {}
+    theophilus, _ = begun(tmp_path, started, a_run(),
+                          changed("message-usage", change), clock=clock)
+    answered(theophilus)
+    assert "context" in times(theophilus)
+    sent(theophilus, "m-2")
+    assert context(theophilus) == NO_READING
+    assert "context" not in times(theophilus)
+
+
+def test_a_reply_that_was_not_recorded_leaves_the_context_of_no_time(
+        tmp_path, started, clock):
+    def silent(event):
+        if event["type"] == "stream_event":
+            event["event"].get("delta", {}).pop("text", None)
+        elif event["type"] == "assistant":
+            event["message"]["content"] = []
+        elif event["type"] == "result":
+            event["result"] = ""
+    theophilus, _ = begun(tmp_path, started, a_run(),
+                          changed("message-usage", silent), a_run(),
+                          clock=clock)
+    answered(theophilus)
+    sent(theophilus, "m-2")
+    status, body = request(theophilus, "GET", "/api/messages")
+    assert body["messages"][0]["id"] == "m-2"
+    # It gave its numbers, and said nothing.
+    assert context(theophilus) == A_REPLY
+    assert "context" not in times(theophilus)
+    sent(theophilus, "m-3")
+    assert times(theophilus)["context"] == said(theophilus)[1]
+
+
+def test_a_message_dated_ahead_before_it_takes_nothing_from_the_replys_time(
+        tmp_path, started, clock):
+    theophilus, _ = begun(tmp_path, started, a_run(), a_run(), clock=clock)
+    clock.ahead = timedelta(hours=1)
+    answered(theophilus)
+    _, ahead = said(theophilus)
+    # One dated ahead itself is said as it is.
+    assert times(theophilus)["context"] == ahead
+    clock.ahead = timedelta(0)
+    sent(theophilus, "m-2")
+    _, reply = said(theophilus)
+    assert moment(reply) < moment(ahead)
+    assert times(theophilus)["context"] == reply
+    theophilus.stop()
+    again, _ = begun(tmp_path, started, clock=clock)
+    assert times(again)["context"] == reply
+
+
 def test_reading_it_starts_no_run_and_records_nothing(tmp_path, started):
     theophilus, runner = begun(tmp_path, started, a_run())
     answered(theophilus)
@@ -737,7 +997,8 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
     answered(theophilus)
     output(theophilus, "Zanzibar.md")
     show(theophilus, "connection:fares", True)
-    answer = json.dumps(panels(theophilus))
+    given = panels(theophilus)
+    answer = json.dumps(given)
     assert "Zanzibar.md" in answer and "hidden" not in answer
     def all_filled():
         found = named(theophilus, "dashboard", "panel_filled")
@@ -753,7 +1014,8 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
                          for kept in entries(theophilus)], default=str)
     for word in ("Zanzibar", "hidden", "0.37", str(RESETS), "Not updated",
                  "Next update", "Recent files", "This session",
-                 "23,995", "Next memory update", "resets the context"):
+                 "23,995", "Next memory update", "resets the context",
+                 given["usage"]["as_of"], given["context"]["as_of"]):
         assert word not in logged, word
     # What the panels read is the dashboard's own in the log, but for the
     # files under outputs/, which one part reads for whoever shows them; and

@@ -18,9 +18,10 @@ what the generic one does.
   context  the share of the Model's context window that the open session
            uses, as of its last reply; then the two numbers it is made of,
            and when the memory is next updated by itself, or that it is
-           unavailable; and that an update starts the context again
+           unavailable; and that an update starts the context again. It is
+           of the time of that reply
   usage    the share of the account's usage window that is spent, as the
-           latest run reported it
+           latest run reported it. It is of the time of that report
   files    the newest files under outputs/, each by its name, when it was
            last changed, its path, its type and its size, and its picture
            where it is one
@@ -28,23 +29,27 @@ what the generic one does.
 What each gives is one record, theophilus.panel_blocks.Given. The first
 block of a panel is the one a glance at it shows, and each gives its blocks
 in that order. Each is read when it is asked for, through what the class is
-given, and nothing of it is kept. Where the server has nothing yet, a panel
-says so: the memory's says that it has not been updated, with its next
-update; each of the others holds one line of text. What a file is, is asked
-of theophilus.outputs. A file whose name leaves nothing to read is left out
-of the files; one that is gone or cannot be opened is shown with no type, no
-size and no picture; and one that is no picture, or is larger than a panel's
-may be, with no picture. A path that no block takes is never given: its file
-is listed by its name and its time, and a question about it has its name
-alone. No model is called. Data that cannot be read raises NotFilled for a
-memory that is unavailable, for a conversation that is, with the reason its
-record gives, and for a queue that is unread, and whatever else was raised
-as it is. An unavailable memory fails its own panel alone: the context is
-the conversation's, which its record holds, and only when the memory is next
-updated is the memory's to say."""
+given, and nothing of it is kept. The context's and the usage's hold a
+reading that was made before, and give the time it is of as they are handed
+it, or none where that is not known; the others are of now. Where the server
+has nothing yet, a panel says so: the memory's says that it has not been
+updated, with its next update; each of the others holds one line of text.
+What a file is, is asked of theophilus.outputs. A file whose name leaves
+nothing to read is left out of the files; one that is gone or cannot be
+opened is shown with no type, no size and no picture; and one that is no
+picture, or is larger than a panel's may be, with no picture. A path that no
+block takes is never given: its file is listed by its name and its time, and
+a question about it has its name alone. No model is called. Data that cannot
+be read raises NotFilled for a memory that is unavailable, for a
+conversation that is, with the reason its record gives, and for a queue that
+is unread, and whatever else was raised as it is. An unavailable memory
+fails its own panel alone: the context is the conversation's, which its
+record holds, and only when the memory is next updated is the memory's to
+say."""
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -170,7 +175,7 @@ class OwnData:
         conversation.memory_update does.
     context: returns how many tokens of the Model's context window the open
         session uses and that window's size, as its last reply gave them,
-        each None where it is not known.
+        and the time of that reply, each None where it is not known.
     next_update: returns the time at which the memory is next updated by
         itself, as update gives it, or None; asked for apart, since update
         reads the conversation for the rest.
@@ -185,7 +190,8 @@ class OwnData:
 
     def __init__(self, *, queue: Callable[[], Sequence[Item]],
                  update: Callable[[], Mapping[str, Any]],
-                 context: Callable[[], tuple[int | None, int | None]],
+                 context: Callable[[], tuple[int | None, int | None,
+                                             datetime | None]],
                  next_update: Callable[[], str | None],
                  usage: Callable[[], Usage | None],
                  newest: Callable[[int], Sequence[Output]],
@@ -237,7 +243,7 @@ class OwnData:
 
     def _session(self) -> Given:
         with _read():
-            tokens, window = self._context()
+            tokens, window, replied_at = self._context()
         # One number without the other is no share, as in the App.
         if tokens is None or window is None or tokens < 0 or window <= 0:
             return Given([{"kind": TEXT, "text": NO_READING}])
@@ -247,7 +253,8 @@ class OwnData:
                           {"name": USED,
                            "value": TOKENS_USED.format(tokens, window)},
                           *self._upcoming()]},
-                      {"kind": TEXT, "text": UPDATE_RESETS}])
+                      {"kind": TEXT, "text": UPDATE_RESETS}],
+                     as_of=_as_of(replied_at))
 
     def _upcoming(self) -> list[dict[str, str]]:
         """When the memory is next updated by itself, as a pair: none where
@@ -269,7 +276,8 @@ class OwnData:
                        else OTHER_WINDOW,
                        "share": usage.used,
                        "resets_at": usage.resets_at.isoformat(
-                           timespec="seconds")}])
+                           timespec="seconds")}],
+                     as_of=_as_of(usage.read_at))
 
     def _files(self) -> Given:
         newest = self._newest(FILES_SHOWN)
@@ -312,6 +320,12 @@ class OwnData:
         return {"file": path, "media_type": found.media_type,
                 "bytes": found.bytes,
                 **({"picture": path} if _is_shown_small(found) else {})}
+
+
+def _as_of(time: datetime | None) -> str | None:
+    """The time a reading is of, as a panel is given with it, to the
+    millisecond, as a message's is; or None for one that is not known."""
+    return None if time is None else time.isoformat(timespec="milliseconds")
 
 
 def _is_shown_small(found: Found) -> bool:

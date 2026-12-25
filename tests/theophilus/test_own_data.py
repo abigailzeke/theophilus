@@ -1,8 +1,9 @@
 """The server's own data for the dashboard (theophilus.own_data): what each
 of its five panels holds, what each says when the server has nothing yet,
-how many things wait for the user, and what the generic panel says of a
-tool. Every block is held to its panel's definition as it ships, and so is
-which panel counts. Every file and time is made up."""
+how many things wait for the user, which readings are of a time and which it
+is, and what the generic panel says of a tool. Every block is held to its
+panel's definition as it ships, and so is which panel counts. Every file and
+time is made up."""
 
 import re
 from datetime import datetime, timedelta, timezone
@@ -26,7 +27,7 @@ from theophilus.own_data import (
     OwnData,
     tool_given,
 )
-from theophilus.panel_blocks import Given, NotFilled, fitted
+from theophilus.panel_blocks import Given, NotFilled, fitted, is_moment
 from theophilus.panel_definitions import OWN, shipped
 from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.memory import MemoryUnavailable, Parties
@@ -55,6 +56,7 @@ AT_FOUR = datetime(2026, 12, 13, 4, 0,
                    tzinfo=timezone(timedelta(hours=8)))
 NEXT = {"note": "Next update", "time": "2026-12-14T04:00:00+08:00"}
 RESETS = datetime(2026, 12, 21, 1, tzinfo=timezone.utc)
+READ_AT = datetime(2026, 12, 12, 22, 40, 5, 250999, tzinfo=timezone.utc)
 
 
 class Reads:
@@ -93,18 +95,19 @@ def own(memory, files, queue):
     outputs = Outputs(files)
     made = OwnData(queue=queue.unsettled,
                    update=lambda: memory_update(Reads(memory)),
-                   context=lambda: made.numbers,
+                   context=lambda: (*made.numbers, made.replied_at),
                    next_update=lambda: next_update_at(Reads(memory)),
                    usage=lambda: made.held, newest=outputs.newest,
                    file_at=outputs.at, found=outputs.found)
-    made.held, made.numbers = None, (None, None)
+    made.held, made.numbers, made.replied_at = None, (None, None), None
     return made
 
 
 def alone(**given):
     """The server's own data with nothing in it, but for what is given."""
     return OwnData(**{
-        "queue": lambda: (), "update": dict, "context": lambda: (None, None),
+        "queue": lambda: (), "update": dict,
+        "context": lambda: (None, None, None),
         "next_update": lambda: None, "usage": lambda: None,
         "newest": lambda most: (), "file_at": None, "found": None,
         **given})
@@ -116,8 +119,10 @@ def read(own, panel):
     given = own.read(panel)
     found = fitted(given.blocks, definition.blocks)
     assert (list(found.blocks), found.dropped) == (given.blocks, 0)
-    # A number is given only where the definition asks for one.
+    # A number is given only where the definition asks for one, and a time
+    # only in its form.
     assert definition.count or given.count is None
+    assert given.as_of is None or is_moment(given.as_of)
     return given.blocks
 
 
@@ -133,6 +138,37 @@ def test_it_fills_every_panel_that_ships_as_its_own(own):
     for definition in SHIPPED.panels:
         assert definition.source == OWN
         assert read(own, definition.id)
+
+
+def test_the_usage_and_the_context_are_each_of_the_time_of_their_reading(
+        own, files, queue):
+    files.put("outputs/plan.md", b"# Plan", changed=RESETS)
+    queue.add(Asked("answer", "Which night?"), AT_FOUR)
+    own.held = Usage(604800, 0.42, RESETS, READ_AT)
+    own.numbers, own.replied_at = (18000, 200000), AT_FOUR
+    # What else is read is read now, whatever times it holds.
+    assert {definition.id: own.read(definition.id).as_of
+            for definition in SHIPPED.panels} == {
+        "queue": None, "memory": None, "files": None,
+        "usage": "2026-12-12T22:40:05.250+00:00",
+        "context": "2026-12-13T04:00:00.000+08:00"}
+
+
+def test_a_reading_whose_time_is_not_known_says_none(own):
+    own.held, own.numbers = Usage(604800, 0.42, RESETS), (18000, 200000)
+    for panel in ("usage", "context"):
+        assert read(own, panel) != [{"kind": "text", "text": NO_READING}]
+        assert own.read(panel).as_of is None
+
+
+@pytest.mark.parametrize("numbers", [(None, None), (18000, None),
+                                     (None, 200000), (18000, 0)])
+def test_with_no_reading_there_is_no_time_of_one(own, numbers):
+    # As of a reply that gave no numbers.
+    own.numbers, own.replied_at = numbers, AT_FOUR
+    for panel in ("usage", "context"):
+        assert read(own, panel) == [{"kind": "text", "text": NO_READING}]
+        assert own.read(panel).as_of is None
 
 
 # The work queue.
@@ -486,7 +522,7 @@ def test_the_share_is_never_more_than_the_whole_and_the_numbers_are(
 
 
 def test_with_no_next_update_known_the_context_leaves_it_out():
-    own = alone(context=lambda: (18000, 200000))
+    own = alone(context=lambda: (18000, 200000, None))
     assert read(own, "context") == [
         {"kind": "meter", "label": "This session", "share": 0.09},
         {"kind": "pairs", "pairs": [
@@ -505,7 +541,7 @@ def test_a_context_that_cannot_be_read_fails_as_the_memorys_own_does(
 def test_an_unavailable_memory_costs_the_context_its_next_update_alone(error):
     def broken():
         raise error(PLACE)
-    own = alone(context=lambda: (18000, 200000), next_update=broken)
+    own = alone(context=lambda: (18000, 200000, None), next_update=broken)
     assert read(own, "context") == [
         {"kind": "meter", "label": "This session", "share": 0.09},
         {"kind": "pairs", "pairs": [

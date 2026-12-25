@@ -80,9 +80,10 @@ What the parts share:
 - The usage: the account's usage of its window, as a run of either
   provider reports it, to one holder, so that the latest of the two is
   the one the API server serves, until its window starts again by the
-  clock. The holder keeps each through the Usage store port, beside the
-  Settings file, and reads it back once, as it is made, so that a restart
-  loses none. What it says is never logged. Whether either provider
+  clock. The holder keeps each, with the time its run reported it, through
+  the Usage store port, beside the Settings file, and reads it back once, as
+  it is made, so that a restart loses none and makes none newer. Neither
+  what it says nor its time is ever logged. Whether either provider
   reports one, as each declares, is applied here alone: the API server is
   told it, and where neither does, the API server and the dashboard are
   both given none, whatever is kept.
@@ -120,9 +121,10 @@ What the parts share:
   the table's, whatever a run lists. The own data is read through proxies
   of the dashboard's own, so the log has what it reads under "dashboard",
   but for two things: the context's two numbers, which the API server holds,
-  reading the open session for them as it does for GET /api/messages; and
-  the files under outputs/, which one Outputs reads for the dashboard, the
-  Files view and the queue's tools alike, under "theophilus".
+  with the time of the reply that gave them, reading the open session for
+  them as it does for GET /api/messages; and the files under outputs/,
+  which one Outputs reads for the dashboard, the Files view and the queue's
+  tools alike, under "theophilus".
   What fills a panel is bound to its sources here, each by its word in a
   definition, and no source is the provider's: no run is started for a
   panel.
@@ -1341,11 +1343,16 @@ class Theophilus:
             failed_consolidations=memory.failed_consolidations,
             day_start_hour=memory.day_start_hour,
             next_day_start=self._next_day_start)
+
+        def context() -> tuple[int | None, int | None, datetime | None]:
+            # Held by the API server, which is made at start.
+            session = self.api.read_open_session()
+            return *session.context, session.replied_at
+
         data = own_data.OwnData(
             queue=self._queue_of["dashboard"].unsettled,
             update=partial(memory_update, reads),
-            # Held by the API server, which is made at start.
-            context=lambda: self.api.read_open_session().context,
+            context=context,
             next_update=partial(next_update_at, reads),
             usage=self.usage_shown,
             newest=self.outputs.newest, file_at=self.outputs.at,

@@ -6,11 +6,11 @@ the memory, and how the memory's latest update stands; and an attachment as
 the App reads a file, file_shown. Each read is given
 an object with those reads, and returns plain data in the
 shape the App reads. The API server's handlers document the wire
-shapes. And it says which messages have a reply, with_reply, for the server
-itself."""
+shapes. And it says, for the server itself, which messages have a reply,
+with_reply, and which that is among messages already read, reply_to."""
 
 import contextlib
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -243,12 +243,31 @@ def with_reply(reads: Reads, ids: Collection[str]) -> frozenset[str]:
         if len(numbers) == len(ids) and \
                 all(number + 1 in replies for number in numbers.values()):
             break
-        replies[message.number] = message.sender == "agent" and \
-            message.job is None
+        replies[message.number] = _is_reply(message)
         if message.conversation_id in ids:
             numbers[message.conversation_id] = message.number
     return frozenset(id for id, number in numbers.items()
                      if replies.get(number + 1, False))
+
+
+def reply_to(messages: Iterable[Message], id: str) -> Message | None:
+    """Return the reply to the message whose conversation ID is id, where
+    messages, all of one store, hold the two, or None: the one with_reply
+    goes by, recorded next after it. A message of the agent's that has the
+    ID itself, as its first words do, is what was said, and is returned."""
+    numbered = {message.number: message for message in messages}
+    named = next((message for message in numbered.values()
+                  if message.conversation_id == id), None)
+    if named is None or named.sender == "agent":
+        return named
+    after = numbered.get(named.number + 1)
+    return after if after is not None and _is_reply(after) else None
+
+
+def _is_reply(message: Message) -> bool:
+    """Whether a message is the agent's, and one that a message asked
+    for."""
+    return message.sender == "agent" and message.job is None
 
 
 def _wrapped(reads: Reads) -> Iterator[Message]:

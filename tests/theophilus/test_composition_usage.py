@@ -9,7 +9,8 @@ none is given once its window has started again by the clock; it is kept
 beside the Settings file, so a restart starts with it, and a file that
 cannot be read or written stops no start and no run, and is logged once;
 one kept is shown neither by the route nor on the dashboard where no
-provider reports the usage; and nothing of what it says is logged."""
+provider reports the usage; and nothing of what it says is logged, nor
+when."""
 
 import json
 from datetime import datetime, timedelta, timezone
@@ -281,7 +282,10 @@ def test_nothing_of_the_usage_is_logged(tmp_path, started):
     # The reads themselves are logged as requests, by their route alone,
     # the second folded into the first's entry.
     assert eventually(lambda: '"/api/usage"' in logged())
+    read_at = theophilus.usage.read().read_at
     for told in ("0.37", "0.52", "604800", "seven_day", str(CHAT_RESETS),
+                 read_at.isoformat()[:16],
+                 read_at.astimezone().isoformat()[:16],
                  str(MEMORY_RESETS), CHAT[2].isoformat()[:16],
                  MEMORY[2].isoformat()[:16],
                  CHAT[2].astimezone().isoformat()[:16],

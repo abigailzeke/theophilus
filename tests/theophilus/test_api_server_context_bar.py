@@ -1,9 +1,11 @@
 """The context bar after the page is loaded again: GET /api/messages gives
 the two numbers of the open session's last reply, held in the process,
 null before any reply, after "New session" and once the open session is
-another, and never one number of one reply with the other of another. The
-server here is given no log, so a new one holds none; what a restart reads
-back from the log is test_api_server_context_kept.py's."""
+another, and never one number of one reply with the other of another, or
+with the ID of another's message; and, for the server itself, the time of
+the reply that gave them, where it was recorded. The server here is given no
+log, so a new one holds none; what a restart reads back from the log is
+test_api_server_context_kept.py's."""
 
 import sys
 import threading
@@ -71,6 +73,27 @@ def test_an_empty_reply_still_gives_its_numbers():
     stopped_after(world, test)
 
 
+def test_a_reply_that_was_not_recorded_has_no_time_whatever_comes_after():
+    world = World([Reply(" ", 512, 200000), SECOND])
+
+    def read():
+        return world.server.read_open_session()
+
+    def test():
+        world.send("Say nothing.", "m-1")
+        assert (read().context, read().replied_at) == ((512, 200000), None)
+        # As the next message is recorded, and has no reply yet.
+        world.memory.record_message(Message(
+            "session-1", world.memory.messages[-1].time, "user", "And now?",
+            "m-2"))
+        assert (read().context, read().replied_at) == ((512, 200000), None)
+        world.send("And now?", "m-2")
+        assert (read().context, read().replied_at) == (
+            (23110, 1000000), world.memory.messages[-1].time)
+        assert world.memory.messages[-1].text == SECOND.text
+    stopped_after(world, test)
+
+
 def test_new_session_clears_them_even_when_it_closed_nothing():
     world = World([FIRST], new_session=lambda: None)
 
@@ -121,20 +144,20 @@ def test_a_new_server_holds_none():
 
 def test_a_reader_never_has_one_number_of_one_reply_and_one_of_another():
     held = _LastContext()
-    held.hold("m-1", 0, 0)
+    held.hold("m-0", 0, 0)
     done = threading.Event()
     mixed = []
 
     def write():
         for number in range(1, 200_000):
-            held.hold("m-1", number, number)
+            held.hold(f"m-{number % 2}", number, number)
         done.set()
 
     def read():
         while not done.is_set():
-            tokens, window = held.of({"m-1"})
-            if tokens != window:
-                mixed.append((tokens, window))
+            message, tokens, window = held.of({"m-0", "m-1"})
+            if tokens != window or message != f"m-{tokens % 2}":
+                mixed.append((message, tokens, window))
 
     # The threads change as often as Python lets them, so that the reader
     # runs between any two steps of the writer.
@@ -150,5 +173,5 @@ def test_a_reader_never_has_one_number_of_one_reply_and_one_of_another():
     finally:
         sys.setswitchinterval(interval)
     assert mixed == []
-    assert held.of({"m-1"}) == (199_999, 199_999)
-    assert held.of({"m-2", None}) == (None, None)
+    assert held.of({"m-1"}) == ("m-1", 199_999, 199_999)
+    assert held.of({"m-2", None}) == (None, None, None)

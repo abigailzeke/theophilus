@@ -83,6 +83,7 @@ from theophilus.conversation import (
     files_shown,
     first_page,
     memory_update,
+    reply_to,
     unsaved,
 )
 from theophilus.dashboard import ChoiceRefused, Dashboard
@@ -573,12 +574,15 @@ NULL = object()
 
 class OpenSession(NamedTuple):
     """The open session, as read_open_session reads it: its ID, or None with
-    no session open; its messages, newest first; and context, how many
-    tokens of the Model's context window it uses and that window's size, as
-    its last reply gave them, or (None, None)."""
+    no session open; its messages, newest first; context, how many tokens of
+    the Model's context window it uses and that window's size, as its last
+    reply gave them, or (None, None); and replied_at, the time of that
+    reply, or None where messages do not hold it, as one that was not
+    recorded."""
     session: str | None
     messages: list[Message]
     context: tuple[int | None, int | None]
+    replied_at: datetime | None = None
 
 
 class ApiServer:
@@ -843,12 +847,16 @@ class ApiServer:
 
     def read_open_session(self) -> OpenSession:
         """Read the open session: its ID, its messages, newest first, and
-        the context numbers of its last reply.
+        the context numbers of its last reply, with that reply's time.
 
         GET /api/messages and the dashboard's own data both read the
         numbers by this, so that the App is never given two readings of
-        one session that differ. GET /api/messages documents them. Raises
-        what the conversation's reads raise."""
+        one session that differ. GET /api/messages documents them. The
+        reply is not always the agent's latest message, since one that was
+        ended leaves the numbers of the one before: it is the reply to the
+        message that the numbers are held with, among those read here, and
+        so has the time that the App shows it with. Raises what the
+        conversation's reads raise."""
         session = self.open_session()
         # The newest in a row. Other sessions lie between them and any more
         # of its messages where an older memory was put back, or, while the
@@ -857,10 +865,13 @@ class ApiServer:
         messages = [] if session is None else list(itertools.takewhile(
             lambda message: message.session == session,
             self.read_messages(READ_LIMIT)))
-        return OpenSession(session, messages, self.last_context.of(
+        answered, tokens, window = self.last_context.of(
             {message.conversation_id for message in messages},
             None if session is None else
-            partial(self.last_reply, session, messages)))
+            partial(self.last_reply, session, messages))
+        reply = None if answered is None else reply_to(messages, answered)
+        return OpenSession(session, messages, (tokens, window),
+                           None if reply is None else reply.time)
 
     def end_replies(self, cause: str) -> None:
         """Have the run of every message that is being answered ended, or
@@ -1564,7 +1575,7 @@ class _Handler(BaseHTTPRequestHandler):
         if cursors:
             return self._earlier_page(api, cursors)
         behind = api.behind()
-        session, messages, (tokens, window) = api.read_open_session()
+        session, messages, (tokens, window), _ = api.read_open_session()
         self._json(200, {
             "session": session,
             "messages": [_shown(message) for message in messages],
@@ -2579,7 +2590,8 @@ class _LastContext:
     """The context numbers of the last reply, held in the process.
 
     Holds (conversation_id, tokens, window) as one tuple, set and read
-    under a lock, so a reader always has both numbers of one reply. Until
+    under a lock, so a reader always has both numbers of one reply, and the
+    ID of the message it replied to, or its own for the first words. Until
     a reply is held or clear is called, of may call recall once to read
     them back from the log. A hold or a clear made while recall runs wins.
     """
@@ -2604,10 +2616,10 @@ class _LastContext:
 
     def of(self, conversation_ids: set[str | None],
            recall: Callable[[], tuple[str, int | None, int | None] | None]
-           | None = None) -> tuple[int | None, int | None]:
-        """Return the held numbers if their message is in conversation_ids.
+           | None = None) -> tuple[str | None, int | None, int | None]:
+        """Return the tuple held if its message is in conversation_ids.
 
-        Otherwise returns (None, None). conversation_ids are the open
+        Otherwise returns (None, None, None). conversation_ids are the open
         session's. If nothing is known yet and recall is given, it is
         called: it returns the tuple as the log keeps it, or None.
         LogUnavailable from it leaves recall to be tried at the next read;
@@ -2617,8 +2629,8 @@ class _LastContext:
         if not known and recall is not None:
             held = self._recalled(recall)
         if held is None or held[0] not in conversation_ids:
-            return None, None
-        return held[1], held[2]
+            return None, None, None
+        return held
 
     def _recalled(self, recall: Callable[[], tuple[str, int | None,
                                                    int | None] | None]
@@ -3091,9 +3103,9 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
     them.
 
     Returns {"panels": [{"id", "title", "mark", "lead", "size", "rows",
-    "tool", "kind", "state", "shown", "failure", "count", "blocks"}, ...]},
-    as theophilus.dashboard joins them, with "reason" beside them where it
-    says so:
+    "tool", "kind", "state", "shown", "failure", "count", "as_of",
+    "blocks"}, ...]}, as theophilus.dashboard joins them, with "reason"
+    beside them where it says so:
 
       id       the panel's own, by which PUT /api/dashboard/<id> takes it; a
                panel that shows a tool and has no definition of its own has
@@ -3128,6 +3140,13 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
                was asked and gave no number that can be read. Nothing tells
                that last from nothing waiting, so a source outside the
                server may not count until it has a word of its own
+      as_of    the time that what it holds is of, in ISO 8601 with its
+               offset, for a reading made before it was asked for: of the
+               usage, when the run that reported it did, and of the context,
+               that of the reply that gave its numbers; null for a panel of
+               which nothing is of another time than now, or whose source
+               does not know the time, that is hidden, or that could not be
+               filled. It may be ahead of now, where a clock ran fast
       blocks   what it holds, each of a kind of theophilus.panel_blocks and
                of plain text alone, read now, the first the one a glance at
                the panel shows; [] for a panel that is hidden, that has
