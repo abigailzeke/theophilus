@@ -7,6 +7,7 @@ program that does not exist, so that no Claude Code is ever started. The
 process sends itself the signal at one step of its main thread, counted from
 where the server has started, and every step has a start of its own."""
 
+import os
 import signal
 import subprocess
 import sys
@@ -56,7 +57,7 @@ STEPS = """if True:
     ids=["one", "a second close behind"])
 def test_a_signal_at_any_step_of_the_main_thread_stops_the_server(tmp_path,
                                                                   signals):
-    given = {**environment(tmp_path), "PYTHONPATH": str(SOURCE),
+    given = {**os.environ, **environment(tmp_path), "PYTHONPATH": str(SOURCE),
              "THEOPHILUS_PROVIDER_COMMAND": str(tmp_path / "no-such-program")}
     stopped_by = set()
     at = made = 1
