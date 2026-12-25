@@ -794,6 +794,35 @@ def test_after_a_clock_was_set_messages_are_of_one_session_that_is_wrapped_up(
         json.loads(get(theophilus, "/api/messages")[2])["session"]
 
 
+@pytest.mark.parametrize("read_from", ["the record", "the memory"])
+def test_after_a_restart_the_context_is_the_last_recorded_replys(
+        config, begin, tmp_path, read_from):
+    """The clock was five hours fast for the first message of the two, and
+    their replies give numbers of their own."""
+    config = apart(config, tmp_path)
+    config.conversation_directory.mkdir()
+    if read_from == "the memory":
+        unfillable(config)
+
+    def numbers(theophilus):
+        read = json.loads(get(theophilus, "/api/messages")[2])
+        return read["context_tokens"], read["context_window"]
+
+    theophilus = begin(config, at=LATER + timedelta(hours=5))
+    said(theophilus, "m-1", "Is it that late?")
+    first = numbers(theophilus)
+    theophilus.stop()
+    runner = holding()
+    runner.started = theophilus.runs._runner.started
+    theophilus = begin(config, at=LATER, runner=runner)
+    said(theophilus, "m-2", "No, it is not.")
+    last = numbers(theophilus)
+    theophilus.stop()
+    assert None not in last != first
+    assert record_of(config).exists() == (read_from == "the record")
+    assert numbers(begin(config, at=LATER)) == last
+
+
 @pytest.mark.parametrize("record", ["none", "empty", "shut"])
 def test_with_no_conversation_to_show_a_memory_down_refuses_the_start(
         filled, begin, down, record):
