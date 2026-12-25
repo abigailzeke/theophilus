@@ -57,6 +57,17 @@ def test_each_tool_says_whether_it_reads_and_whether_it_may_replace(agent,
                            "destructiveHint": False}}.items()}
 
 
+def test_a_host_is_told_that_a_run_may_go_back_and_its_share_fall(host):
+    """So that neither is taken for a fault, nor drawn as one that only
+    grows."""
+    [told] = [tool["description"] for tool in _listed(host)
+              if tool["name"] == "consolidation_status"]
+    assert "In a run that finishes a failed one, step can return from " \
+        "decide or decide_event to extract." in told
+    assert "and for the calls about moments, so the share of done in total " \
+        "can fall." in told
+
+
 @pytest.mark.parametrize("tool", TOOLS, ids=NAMES)
 def test_the_schemas_are_json_schemas_that_take_no_other_field(tool):
     for schema in (tool.arguments, tool.result):

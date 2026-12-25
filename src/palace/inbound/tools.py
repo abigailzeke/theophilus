@@ -275,16 +275,19 @@ TOOLS = (
          "when it failed, and null before its first and once it has "
          "completed: extract reads the messages and writes the episodes, "
          "decide says which of these are one thing, and decide_event writes "
-         "what is known of it. done counts the calls of a model that are "
-         "stored, and total those known to be needed by now, so that it "
-         "grows: where what is asked is cut in two, once the messages are "
-         "read, and for each batch of episodes in which some are one thing. "
-         "model and usage are what the last call to "
-         "tell of them told. failure says why a run failed, in a sentence for "
-         "the user, with until where a limit ends by itself, and retryable, "
-         "which is false when no timer may ask for the run again and only "
-         "the user's own hand may. set_aside counts the run's messages that "
-         "could not be read, and nothing else that was refused.",
+         "what is known of it. In a run that finishes a failed one, step can "
+         "return from decide or decide_event to extract. done counts the "
+         "calls of a model that are stored, and total those known to be "
+         "needed so far. total grows when the input of a call is split in "
+         "two, once the messages are read, for each batch of episodes in "
+         "which some are one thing, and for the calls about moments, so the "
+         "share of done in total can fall. model and usage are what the last "
+         "call to tell of them told. failure says why a run failed, in a "
+         "sentence for the user, with until where a limit ends by itself, "
+         "and retryable, which is false when no timer may ask for the run "
+         "again and only the user's own hand may. set_aside counts the run's "
+         "messages that could not be read, and nothing else that was "
+         "refused.",
          _object({"task_id": {"type": "string"}}),
          _object({
              "task_id": {"type": "string"},
