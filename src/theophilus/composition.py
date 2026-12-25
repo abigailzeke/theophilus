@@ -631,8 +631,8 @@ class Theophilus:
     memory_runner: starts it for the memory's prompts; runner when None.
     new_session: makes a new session's ID.
     clock: the time, for the Chat turn, the Scheduler and Guardrails.
-    seconds: a monotonic clock, for how long a run takes and a permission
-        request waits.
+    seconds: a monotonic clock, for how long a run takes, and a permission
+        request waits, and a message for the first words.
     app_files: the folder the App's files are looked for in at start.
     log: the Log port every part records into. With None, Theophilus
         opens the configured log itself, and closes it as it stops.
