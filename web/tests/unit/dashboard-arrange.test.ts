@@ -45,7 +45,7 @@ describe('the bar', () => {
     expect([hint, said, it.all('arrange-bar').length, it.said]).toEqual(['Drag a panel to move it. Click it for more.Hold a panel to drag it. Tap it for more.', [first!.title, first!.title, 0], 0, []])
   })
 
-  it('asks for the order of every panel with the one picked moved, those not shown where they were, and for the one first in one press', async () => {
+  it('asks for the order of every panel with the one picked moved, and says which, those not shown where they were, and for the one first in one press', async () => {
     const [a, b, c, hidden] = [...board('small', 'small', 'small'), ...away(board('small'))]
     const it = await given({ panels: [a!, hidden!, b!, c!], arranging: true })
     await it.press(it.pick(c!.id))
@@ -54,7 +54,7 @@ describe('the bar', () => {
       await it.press(it.one(move)!)
       seen.push(off(it))
     }
-    expect(it.said).toEqual([['arrange', [a!, hidden!, c!, b!]], ['arrange', [a!, hidden!, b!, c!]], ['arrange', [c!, a!, hidden!, b!]]].map(([word, order]) => [word, idsOf(order as { id: string }[])]))
+    expect(it.said).toEqual([['arrange', [a!, hidden!, c!, b!]], ['arrange', [a!, hidden!, b!, c!]], ['arrange', [c!, a!, hidden!, b!]]].map(([word, order]) => [word, idsOf(order as { id: string }[]), c!.id]))
     expect([seen, heard(it.one('dashboard-said'))]).toEqual([[['later'], [], ['later'], ['first', 'earlier'], ['first', 'earlier']], `${c!.title}: 1 of 3`])
   })
 

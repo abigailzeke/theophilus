@@ -42,15 +42,14 @@ watch(() => stood.served, (isServed) => (server.value = isServed ? madeUpServer(
 // the last change was not kept, in words.
 const held = computed(() => {
   if (!server.value) return stood
-  const { phase, failure, panels, notArranged } = server.value.dashboard.state
-  const notSaved = panels.find((panel) => panel.notSaved !== null)?.notSaved ?? null
-  const refused = notArranged !== null ? sentenceFor(notArranged, D.notArrangedFor, D.notSaved) : notSaved !== null ? sentenceFor(notSaved, D.notSavedFor, D.notSaved) : null
+  const { phase, failure, panels, notKept } = server.value.dashboard.state
+  const refused = notKept && sentenceFor(notKept.failure, notKept.id === null ? D.notArrangedFor : D.notSavedFor, D.notSaved)
   return { ...stood, phase, failure, panels, refused }
 })
 
-function arrange(order: readonly string[]) {
+function arrange(order: readonly string[], id: string) {
   say('arrange', order)
-  if (server.value) void server.value.dashboard.arrange(order)
+  if (server.value) void server.value.dashboard.arrange(order, id)
   else if (stood.takes) stood.panels = order.map(panelOf)
 }
 function choose(id: string, shown: boolean) {
@@ -91,12 +90,12 @@ const HEIGHT = window.innerHeight
         takes-replies
         @open="(id) => say('open', id)"
         @reply="reply"
-        @retry="say('retry')"
+        @retry="(say('retry'), server?.dashboard.refresh())"
         @edit="(say('edit'), (stood.arranging = true))"
         @arrange="arrange"
         @size="(id, size) => (say('size', id, size), change(id, { size }))"
         @choose="choose"
-        @again="say('again')"
+        @again="(say('again'), server?.dashboard.again())"
       />
     </main>
   </section>

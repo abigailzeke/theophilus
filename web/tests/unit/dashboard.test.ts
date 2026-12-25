@@ -4,9 +4,11 @@
 // it showed kept, with its time, where it could not be, and every panel's
 // where the dashboard could not be read at all; a panel shown and
 // hidden, and the panels put in an order, each there as it is asked for, told
-// to the server one at a time, and gone again where that did not keep it; the
-// one dashboard held by two views, whichever opens and closes first; and
-// nothing read or kept once neither holds it, but a change on its way.
+// to the server one at a time, and gone again where that did not keep it; such
+// a change held as itself, said until it is asked for again or is there, and
+// asked for again of what there is by then; the one dashboard held by two
+// views, whichever opens and closes first; and nothing read or kept once
+// neither holds it, but a change on its way, and one that nobody was told of.
 
 import { describe, expect, it } from 'vitest'
 import { createApi, type Result } from '../../src/lib/api'
@@ -415,7 +417,7 @@ describe('a choice', () => {
     void one.dashboard.choose('fares', true)
     await one.chose(ok(panel('memory'), panel('fares')))
     expect(one.choices.length).toBe(0)
-    expect(one.state.panels[1]).toMatchObject({ shown: true, saving: false, notSaved: null })
+    expect([one.state.panels[1], one.state.notKept]).toMatchObject([{ shown: true, saving: false }, null])
     expect(texts(one.state.panels)[1]).toEqual(['What fares holds.'])
   })
 
@@ -459,18 +461,18 @@ describe('a choice', () => {
     const asked = one.state.panels.map(({ failure, unanswered }) => [failure, unanswered])
     await settle()
     await one.chose(UNREACHABLE)
-    expect([asked, one.state.panels.map(({ shown, failure, unanswered, notSaved }) => [shown, failure, unanswered, notSaved])]).toEqual([[['unreachable', true], [null, false]], [[true, 'unreachable', true, null], [false, 'unreachable', true, 'unreachable']]])
+    expect([asked, one.state.panels.map(({ shown, failure, unanswered }) => [shown, failure, unanswered]), one.state.notKept]).toEqual([[['unreachable', true], [null, false]], [[true, 'unreachable', true], [false, 'unreachable', true]], { id: 'fares', failure: 'unreachable' }])
   })
 
   it('that was not kept is gone, says why, and leaves every other; and the dashboard is read again for what the server holds', async () => {
     const one = await opened(panel('memory'), panel('usage'), panel('files'))
     for (const id of ['memory', 'usage']) void one.dashboard.choose(id, false)
-    void one.dashboard.arrange(['files', 'usage', 'memory'])
-    const seen = () => one.state.panels.map(({ id, shown, notSaved }) => [id, shown, notSaved])
+    void one.dashboard.arrange(['files', 'usage', 'memory'], 'files')
+    const seen = () => [one.state.panels.map(({ id, shown }) => [id, shown]), one.state.notKept]
     const asked = seen()
     await settle()
     await one.chose(refused('newer_version', 409))
-    expect([asked, seen()]).toEqual([[['files', true, null], ['usage', false, null], ['memory', false, null]], [['files', true, null], ['usage', false, null], ['memory', true, 'newer_version']]])
+    expect([asked, seen()]).toEqual([[[['files', true], ['usage', false], ['memory', false]], null], [[['files', true], ['usage', false], ['memory', true]], { id: 'memory', failure: 'newer_version' }]])
     expect([one.asked(), ids(one.choices as never)]).toEqual([1, ['usage']])
   })
 
@@ -479,12 +481,13 @@ describe('a choice', () => {
     void one.dashboard.choose('memory', false)
     await settle()
     await one.chose(refused('newer_version', 409))
-    expect(one.state.panels[0]).toMatchObject({ shown: true, saving: false, notSaved: 'newer_version' })
+    const NOT_KEPT = { id: 'memory', failure: 'newer_version' }
+    expect([one.state.panels[0], one.state.notKept]).toMatchObject([{ shown: true, saving: false }, NOT_KEPT])
     await one.read(ok(panel('memory')))
-    expect(one.state.panels[0].notSaved).toBe('newer_version')
+    expect(one.state.notKept).toEqual(NOT_KEPT)
     void one.dashboard.choose('memory', false)
     await settle()
-    expect(one.state.panels[0].notSaved).toBeNull()
+    expect(one.state.notKept).toBeNull()
   })
 
   it('is not undone by a read that was out as it was made', async () => {
@@ -520,13 +523,13 @@ describe('an order of the panels', () => {
 
   it('is there as it is asked for, being saved until the server answers, and is then as the server has it', async () => {
     const one = await opened(ONE, TWO)
-    void one.dashboard.arrange(['two', 'one'])
+    void one.dashboard.arrange(['two', 'one'], 'two')
     expect([one.state.savingOrder, ids(one.state.panels)]).toEqual([true, ['two', 'one']])
     await settle()
     expect(one.choices[0].id).toBe('two one')
     await one.chose(ok(TWO, ONE))
     expect(one.choices.length).toBe(0)
-    expect(one.state).toMatchObject({ savingOrder: false, notArranged: null, panels: [{ id: 'two' }, { id: 'one' }] })
+    expect(one.state).toMatchObject({ savingOrder: false, notKept: null, panels: [{ id: 'two' }, { id: 'one' }] })
   })
 
   // Each order is made from the one that is given, as the page makes it.
@@ -537,7 +540,7 @@ describe('an order of the panels', () => {
       const order = ids(one.state.panels)
       const at = order.indexOf(id)
       order.splice(at + by, 0, ...order.splice(at, 1))
-      void one.dashboard.arrange(order)
+      void one.dashboard.arrange(order, id)
     }
     for (let time = 0; time < 6; time += 1) {
       step('one', 1)
@@ -561,7 +564,7 @@ describe('an order of the panels', () => {
 
   it('stands over a read of the dashboard as it was before, and puts a panel that has come since after those it names, and one that has gone nowhere', async () => {
     const one = await opened(ONE, TWO, panel('three'))
-    void one.dashboard.arrange(['three', 'two', 'one'])
+    void one.dashboard.arrange(['three', 'two', 'one'], 'three')
     one.dashboard.refresh()
     await one.read(ok(ONE, panel('new'), TWO, panel('newer')))
     expect(ids(one.state.panels)).toEqual(['two', 'one', 'new', 'newer'])
@@ -570,10 +573,10 @@ describe('an order of the panels', () => {
   it('asked for while one is being saved is kept, the last of them alone, and sent once that one has been answered', async () => {
     const THREE = panel('three')
     const one = await opened(ONE, TWO, THREE)
-    void one.dashboard.arrange(['two', 'one', 'three'])
+    void one.dashboard.arrange(['two', 'one', 'three'], 'two')
     await settle()
-    void one.dashboard.arrange(['one', 'three', 'two'])
-    void one.dashboard.arrange(['three', 'two', 'one'])
+    void one.dashboard.arrange(['one', 'three', 'two'], 'two')
+    void one.dashboard.arrange(['three', 'two', 'one'], 'one')
     await settle()
     expect(ids(one.choices as never)).toEqual(['two one three'])
     await one.chose(ok(TWO, ONE, THREE))
@@ -585,8 +588,8 @@ describe('an order of the panels', () => {
   it('that waits behind a choice is sent as it was last asked for, once', async () => {
     const one = await opened(ONE, TWO)
     void one.dashboard.choose('one', false)
-    void one.dashboard.arrange(['two', 'one'])
-    void one.dashboard.arrange(['one', 'two'])
+    void one.dashboard.arrange(['two', 'one'], 'two')
+    void one.dashboard.arrange(['one', 'two'], 'one')
     await settle()
     await one.chose(ok(panel('one', { shown: false }), TWO))
     expect(ids(one.choices as never)).toEqual(['one two'])
@@ -596,21 +599,21 @@ describe('an order of the panels', () => {
 
   it('that was refused with a later one waiting says nothing, and the later one says how it ended', async () => {
     const one = await opened(ONE, TWO)
-    void one.dashboard.arrange(['two', 'one'])
+    void one.dashboard.arrange(['two', 'one'], 'two')
     await settle()
-    void one.dashboard.arrange(['one', 'two'])
+    void one.dashboard.arrange(['one', 'two'], 'one')
     await one.chose(UNREACHABLE)
-    expect(one.state).toMatchObject({ savingOrder: true, notArranged: null })
+    expect(one.state).toMatchObject({ savingOrder: true, notKept: null })
     await one.chose(refused('failed'))
-    expect(one.state).toMatchObject({ savingOrder: false, notArranged: 'failed' })
+    expect(one.state).toMatchObject({ savingOrder: false, notKept: { id: null, failure: 'failed' } })
   })
 
   it('refused because a panel has gone has a sentence of its own, and a choice of one keeps its own', async () => {
     const one = await opened(ONE, TWO)
-    void one.dashboard.arrange(['two', 'one'])
+    void one.dashboard.arrange(['two', 'one'], 'two')
     await settle()
     await one.chose(refused('unknown_panel', 404))
-    const said = (sentences: Record<string, string>) => sentenceFor(one.state.notArranged!, sentences, W.dashboard.notSaved)
+    const said = (sentences: Record<string, string>) => sentenceFor(one.state.notKept!.failure, sentences, W.dashboard.notSaved)
     expect([said(W.dashboard.notArrangedFor), said(W.dashboard.notSavedFor)]).toEqual(['The panels have changed. Try again.', 'This panel is no longer available.'])
     // Every other reason is said of an order as of a choice.
     expect({ ...W.dashboard.notArrangedFor, unknown_panel: null }).toEqual({ ...W.dashboard.notSavedFor, unknown_panel: null })
@@ -619,10 +622,10 @@ describe('an order of the panels', () => {
   it('goes to the server in its turn among the choices, and one asked for after a choice does not pass it', async () => {
     const one = await opened(ONE, TWO)
     void one.dashboard.choose('one', false)
-    void one.dashboard.arrange(['two', 'one'])
+    void one.dashboard.arrange(['two', 'one'], 'two')
     void one.dashboard.choose('two', false)
-    void one.dashboard.arrange(['one', 'two'])
-    void one.dashboard.arrange(['two', 'one'])
+    void one.dashboard.arrange(['one', 'two'], 'one')
+    void one.dashboard.arrange(['two', 'one'], 'two')
     await settle()
     const sent = [ids(one.choices as never)]
     await one.chose(ok(panel('one', { shown: false }), TWO))
@@ -638,22 +641,23 @@ describe('an order of the panels', () => {
 
   it('that was not kept is gone and says why, and the dashboard is read again for what the server holds', async () => {
     const one = await opened(ONE, TWO)
-    void one.dashboard.arrange(['two', 'one'])
+    void one.dashboard.arrange(['two', 'one'], 'two')
     void one.dashboard.choose('one', false)
     await settle()
     await one.chose(refused('newer_version', 409))
-    expect(one.state).toMatchObject({ savingOrder: false, notArranged: 'newer_version', phase: 'shown', panels: [{ id: 'one', shown: false }, { id: 'two' }] })
+    const NOT_KEPT = { id: null, failure: 'newer_version' }
+    expect(one.state).toMatchObject({ savingOrder: false, notKept: NOT_KEPT, phase: 'shown', panels: [{ id: 'one', shown: false }, { id: 'two' }] })
     await one.chose(ok(panel('one', { shown: false }), TWO))
     await one.read(ok(ONE, TWO))
-    expect([ids(one.state.panels), one.state.notArranged]).toEqual([['one', 'two'], 'newer_version'])
-    void one.dashboard.arrange(['two', 'one'])
-    expect(one.state.notArranged).toBeNull()
+    expect([ids(one.state.panels), one.state.notKept]).toEqual([['one', 'two'], NOT_KEPT])
+    void one.dashboard.arrange(['two', 'one'], 'two')
+    expect(one.state.notKept).toBeNull()
   })
 
   it('is not undone by a read that was out as it was made', async () => {
     const one = await opened(ONE, TWO)
     one.dashboard.refresh()
-    void one.dashboard.arrange(['two', 'one'])
+    void one.dashboard.arrange(['two', 'one'], 'two')
     await settle()
     await one.chose(ok(TWO, ONE))
     await one.read(ok(ONE, TWO))
@@ -677,6 +681,176 @@ describe('an order of the panels', () => {
   })
 })
 
+describe('a change that was not kept', () => {
+  const [ONE, TWO, THREE, FOUR] = ['one', 'two', 'three', 'four'].map((id) => panel(id))
+  const HIDDEN = panel('one', { shown: false, blocks: [] })
+  const now = ({ state }: Awaited<ReturnType<typeof opened>>) => state.panels.map(({ id, shown }) => (shown ? id : `(${id})`)).join(' ')
+
+  it('is said however many others are asked for after it, and are kept, a choice as an order', async () => {
+    const one = await opened(ONE, TWO, THREE, FOUR)
+    void one.dashboard.arrange(['two', 'one', 'three', 'four'], 'one')
+    await settle()
+    await one.chose(UNREACHABLE)
+    const seen = [one.state.notKept]
+    void one.dashboard.arrange(['one', 'two', 'four', 'three'], 'four')
+    seen.push(one.state.notKept)
+    await settle()
+    await one.chose(ok(ONE, TWO, FOUR, THREE))
+    seen.push(one.state.notKept)
+    void one.dashboard.choose('two', false)
+    await settle()
+    await one.chose(refused('failed'))
+    void one.dashboard.choose('four', false)
+    void one.dashboard.arrange(['one', 'two', 'three', 'four'], 'three')
+    seen.push(one.state.notKept)
+    const [ORDER, CHOICE] = [{ id: null, failure: 'unreachable' }, { id: 'two', failure: 'failed' }]
+    expect(seen).toEqual([ORDER, ORDER, ORDER, CHOICE])
+  })
+
+  it('is asked for again, every one of them, of what the server has confirmed by then, so that nothing kept since is undone', async () => {
+    const one = await opened(ONE, TWO, THREE, FOUR)
+    void one.dashboard.arrange(['two', 'three', 'one', 'four'], 'one')
+    void one.dashboard.choose('two', false)
+    await settle()
+    await one.chose(refused('failed'))
+    await one.chose(refused('failed'))
+    // Kept since: the last one first, and another hidden.
+    void one.dashboard.arrange(['four', 'one', 'two', 'three'], 'four')
+    void one.dashboard.choose('three', false)
+    await settle()
+    const kept = [FOUR, ONE, TWO, panel('three', { shown: false, blocks: [] })]
+    await one.chose(ok(FOUR, ONE, TWO, THREE))
+    await one.chose(ok(...kept))
+    const before = [now(one), one.state.notKept?.id]
+    void one.dashboard.again()
+    const asked = [now(one), one.state.notKept, one.state.savingOrder]
+    await settle()
+    const told = [one.choices.map(({ id }) => id)]
+    await one.chose(ok(FOUR, TWO, kept[3]!, ONE))
+    told.push(one.choices.map(({ id, shown }) => `${id} ${shown}`))
+    expect([before, asked, told]).toEqual([['four one two (three)', 'two'], ['four (two) (three) one', null, true], [['four two three one'], ['two false']]])
+    // With none left, there is nothing to ask for again.
+    await one.chose(ok(FOUR, panel('two', { shown: false }), kept[3]!, ONE))
+    void one.dashboard.again()
+    await settle()
+    expect([one.choices.length, one.state.notKept]).toEqual([0, null])
+  })
+
+  it('is said again where it is not kept again, and asked for again whole, though it was several moves', async () => {
+    const one = await opened(ONE, TWO, THREE)
+    void one.dashboard.arrange(['two', 'one', 'three'], 'one')
+    void one.dashboard.arrange(['three', 'two', 'one'], 'three')
+    await settle()
+    const seen = []
+    for (const answer of [UNREACHABLE, refused('failed')]) {
+      await one.chose(answer)
+      seen.push(now(one), one.state.notKept?.failure)
+      void one.dashboard.again()
+      seen.push(now(one), one.state.notKept)
+      await settle()
+    }
+    expect(seen).toEqual(['one two three', 'unreachable', 'three two one', null, 'one two three', 'failed', 'three two one', null])
+  })
+
+  // The server kept it, and its answer was lost.
+  it.each([
+    ['a choice', (one: Awaited<ReturnType<typeof opened>>) => one.dashboard.choose('one', false), [HIDDEN, TWO], '(one) two'],
+    ['an order', (one: Awaited<ReturnType<typeof opened>>) => one.dashboard.arrange(['two', 'one'], 'one'), [TWO, ONE], 'two one'],
+  ] as const)('is said no more once the server says that it has it, %s, and still where it says that it has not', async (_what, ask, kept, has) => {
+    const seen = []
+    for (const answer of [[ONE, TWO], kept]) {
+      const one = await opened(ONE, TWO)
+      void ask(one)
+      await settle()
+      await one.chose(UNREACHABLE)
+      const lost = one.state.notKept
+      await one.read(ok(...answer))
+      seen.push([lost !== null, one.state.notKept !== null, now(one)])
+    }
+    expect(seen).toEqual([[true, true, 'one two'], [true, false, has]])
+  })
+
+  it('is, of the same panel put somewhere else since, asked for no more, and of another that was moved with it, still', async () => {
+    const one = await opened(ONE, TWO, THREE, FOUR)
+    void one.dashboard.arrange(['two', 'one', 'three', 'four'], 'one')
+    void one.dashboard.arrange(['four', 'two', 'one', 'three'], 'four')
+    await settle()
+    // Both in one, since the first had not been sent.
+    const told = one.choices.map(({ id }) => id)
+    await one.chose(UNREACHABLE)
+    void one.dashboard.arrange(['two', 'three', 'four', 'one'], 'one')
+    await settle()
+    await one.chose(ok(TWO, THREE, FOUR, ONE))
+    const said = one.state.notKept
+    void one.dashboard.again()
+    expect([told, said, now(one)]).toEqual([['four two one three'], { id: null, failure: 'unreachable' }, 'four two three one'])
+    void one.dashboard.arrange(['two', 'four', 'three', 'one'], 'four')
+    expect(one.state.notKept).toBeNull()
+  })
+
+  it('of an order that a later one was made of is in that one, and is asked for again with it where neither was kept', async () => {
+    const one = await opened(ONE, TWO, THREE, FOUR)
+    void one.dashboard.arrange(['two', 'one', 'three', 'four'], 'one')
+    await settle()
+    void one.dashboard.choose('two', false)
+    void one.dashboard.arrange(['two', 'one', 'four', 'three'], 'four')
+    await one.chose(UNREACHABLE)
+    const waiting = [now(one), one.state.notKept]
+    await one.chose(ok(ONE, panel('two', { shown: false }), THREE, FOUR))
+    await one.chose(refused('failed'))
+    const gone = [now(one), one.state.notKept]
+    void one.dashboard.again()
+    expect([waiting, gone, now(one)]).toEqual([['(two) one four three', null], ['one (two) three four', { id: null, failure: 'failed' }], '(two) one four three'])
+  })
+
+  it('stays said where its panel has gone, and an order is asked for again of the panels there are', async () => {
+    const one = await opened(ONE, TWO, THREE)
+    void one.dashboard.arrange(['two', 'one', 'three'], 'one')
+    void one.dashboard.choose('three', false)
+    await settle()
+    await one.chose(refused('unknown_panel', 404))
+    await one.chose(refused('unknown_panel', 404))
+    // The read that was out as the second was answered, and the one after it.
+    for (let time = 0; time < 2; time += 1) await one.read(ok(ONE, TWO))
+    const said = one.state.notKept
+    void one.dashboard.again()
+    await settle()
+    const told = [one.choices[0]!.id]
+    await one.chose(ok(TWO, ONE))
+    told.push(one.choices[0]!.id)
+    await one.chose(refused('unknown_panel', 404))
+    expect([said, told, now(one), one.state.notKept]).toEqual([{ id: 'three', failure: 'unknown_panel' }, ['two one', 'three'], 'two one', { id: 'three', failure: 'unknown_panel' }])
+  })
+
+  it('while no view held the dashboard is said to the next one, whatever that asks for first, unless the server has it, and is let go of with that view', async () => {
+    const one = await opened(ONE, TWO)
+    void one.dashboard.choose('one', false)
+    void one.dashboard.arrange(['two', 'one'], 'two')
+    await settle()
+    one.close()
+    await settle()
+    await one.chose(refused('failed'))
+    await one.chose(UNREACHABLE)
+    const close = one.dashboard.open()
+    // Nothing is known yet that it could be made of.
+    void one.dashboard.again()
+    await one.read(ok(TWO, ONE))
+    const said = [one.state.notKept, one.choices.length]
+    void one.dashboard.choose('two', false)
+    said.push(one.state.notKept)
+    void one.dashboard.again()
+    const asked = now(one)
+    close()
+    await settle()
+    await one.chose(ok(TWO, ONE))
+    await one.chose(ok(TWO, HIDDEN))
+    one.dashboard.open()
+    await one.read(ok(TWO, ONE))
+    const CHOICE = { id: 'one', failure: 'failed' }
+    expect([said, asked, one.state.notKept]).toEqual([[CHOICE, 0, CHOICE], '(two) (one)', null])
+  })
+})
+
 // Any two views hold one dashboard. Each case passes from one to the other:
 // the second opened before the first lets go, as a view that opens over
 // another is, whichever of the two then closes first; or the first closed
@@ -686,7 +860,7 @@ describe('one dashboard held by two views', () => {
     const one = await opened(panel('one'), panel('two'))
     one.dashboard.refresh('two')
     void one.dashboard.choose('one', false)
-    void one.dashboard.arrange(['two', 'one'])
+    void one.dashboard.arrange(['two', 'one'], 'two')
     await settle()
     one.close()
     // What is asked by a promise already kept comes in the same tick.
@@ -765,7 +939,7 @@ describe('one dashboard held by two views', () => {
   it.each([['the first to open', 0], ['the last to open', 1]])('loses no choice and no order on its way as %s lets go', async (_, first) => {
     const one = await opened(panel('one'), panel('two'))
     void one.dashboard.choose('one', false)
-    void one.dashboard.arrange(['two', 'one'])
+    void one.dashboard.arrange(['two', 'one'], 'two')
     await settle()
     const closes = [one.close, one.dashboard.open()]
     closes[first]()
@@ -793,7 +967,7 @@ describe('a dashboard held by no view', () => {
     const one = await opened(panel('memory'))
     one.dashboard.refresh()
     void one.dashboard.choose('memory', false)
-    void one.dashboard.arrange(['memory'])
+    void one.dashboard.arrange(['memory'], 'memory')
     await settle()
     one.close()
     await settle()
@@ -803,7 +977,7 @@ describe('a dashboard held by no view', () => {
     await one.chose(ok(panel('memory')))
     expect([one.state.panels, one.state.savingOrder]).toEqual([[], false])
     one.dashboard.refresh()
-    void one.dashboard.arrange(['memory'])
+    void one.dashboard.arrange(['memory'], 'memory')
     await settle()
     expect([one.state.panels, one.asked(), one.choices.length]).toEqual([[], 0, 0])
     one.dashboard.open()
@@ -813,14 +987,14 @@ describe('a dashboard held by no view', () => {
   it('still sends every change that waited, which the next dashboard has from its first read, so that one asked for there is made of it', async () => {
     const one = await opened(panel('one'), panel('two'), panel('three'))
     void one.dashboard.choose('one', false)
-    void one.dashboard.arrange(['two', 'one', 'three'])
+    void one.dashboard.arrange(['two', 'one', 'three'], 'two')
     one.close()
     await settle()
     one.dashboard.open()
     await one.read(ok(panel('one'), panel('two'), panel('three')))
     const seen = () => one.state.panels.map(({ id, shown }) => [id, shown])
     const given = seen()
-    void one.dashboard.arrange(['two', 'three', 'one'])
+    void one.dashboard.arrange(['two', 'three', 'one'], 'three')
     await one.chose(ok(panel('one', { shown: false }), panel('two'), panel('three')))
     expect(ids(one.choices as never)).toEqual(['two three one'])
     await one.chose(ok(panel('two'), panel('three'), panel('one', { shown: false })))
@@ -836,13 +1010,13 @@ describe('a dashboard held by no view', () => {
     await one.chose(refused('newer_version', 409))
     await one.read(ok(panel('one'), panel('two')))
     await one.read(ok(panel('one'), panel('two')))
-    const seen = () => one.state.panels.map(({ shown, notSaved }) => [shown, notSaved])
+    const seen = () => [one.state.panels.map(({ shown }) => shown), one.state.notKept]
     const said = seen()
     close()
     await settle()
     one.dashboard.open()
     await one.read(ok(panel('one'), panel('two')))
-    expect([said, seen()]).toEqual([[[true, 'newer_version'], [true, null]], [[true, null], [true, null]]])
+    expect([said, seen()]).toEqual([[[true, true], { id: 'one', failure: 'newer_version' }], [[true, true], null]])
   })
 })
 
@@ -850,19 +1024,20 @@ describe('a dashboard held by no view', () => {
 // is not reached for others, whose change it may have kept all the same. What
 // is given is at every moment what was last confirmed with the changes that
 // have no answer yet; and at rest it is what the server holds.
-it('is, however slowly the server answers and whatever it refuses, what was confirmed with every unanswered change made on it, and at rest what the server holds', async () => {
+it('is, however slowly the server answers and whatever it refuses, what was confirmed with every unanswered change made on it, and at rest what the server holds; and whatever of it was not kept is said, and is there once it is asked for again', async () => {
   let seed = 7
   const next = (below: number) => (seed = (seed * 48271) % 2147483647) % below
   const NAMES = ['a', 'b', 'c', 'd', 'e', 'f']
   let kept = NAMES.map((id) => ({ id, shown: true }))
   const dashboardOf = (panels: typeof kept) => ok(...panels.map(({ id, shown }) => panel(id, { shown, blocks: [] })))
   const told: string[] = []
+  let isWell = false
   const waiting: (() => void)[] = []
   const later = (give: () => Result<unknown>) => new Promise<Result<unknown>>((resolve) => waiting.push(() => resolve(give())))
   const change = (said: string, keep: () => void) => {
     told.push(said)
     return later(() => {
-      const fate = next(6)
+      const fate = isWell ? 2 : next(6)
       if (fate !== 0) keep()
       return fate === 0 ? refused('failed') : fate === 1 ? UNREACHABLE : dashboardOf(kept)
     })
@@ -887,21 +1062,32 @@ it('is, however slowly the server answers and whatever it refuses, what was conf
     } else {
       const order = before.map((each) => each.id).filter((each) => each !== id)
       order.splice(next(NAMES.length), 0, id)
-      void dashboard.arrange(order)
+      void dashboard.arrange(order, id)
       asked.push(order.join(''))
       expect(ids(dashboard.state.panels)).toEqual(order)
     }
     while (next(2)) waiting.splice(next(waiting.length), 1)[0]?.()
     await settle()
   }
-  while (waiting.length) {
-    waiting.shift()!()
+  // Once every request has its answer; and how many panels are not then shown,
+  // or hidden, as was last asked for.
+  const rest = async () => {
     await settle()
+    while (waiting.length) {
+      waiting.shift()!()
+      await settle()
+    }
+    expect([now(), dashboard.state.savingOrder]).toEqual([kept, false])
+    return now().filter(({ id, shown }) => asked.findLast((each) => each.startsWith(`${id} `)) !== `${id} ${shown}`).length
   }
-  expect([now(), dashboard.state.savingOrder]).toEqual([kept, false])
+  const [lost, isSaid] = [await rest(), dashboard.state.notKept !== null]
+  const once = [...told]
+  isWell = true
+  void dashboard.again()
+  expect([lost > 0, isSaid, await rest(), dashboard.state.notKept]).toEqual([true, true, 0, null])
   // In the order asked, each once, but for an order that another took the
   // place of before it was sent.
   let at = -1
-  expect(told.every((each) => (at = asked.indexOf(each, at + 1)) >= 0)).toBe(true)
-  expect(asked.filter((each) => each.includes(' '))).toEqual(told.filter((each) => each.includes(' ')))
+  expect(once.every((each) => (at = asked.indexOf(each, at + 1)) >= 0)).toBe(true)
+  expect(asked.filter((each) => each.includes(' '))).toEqual(once.filter((each) => each.includes(' ')))
 })

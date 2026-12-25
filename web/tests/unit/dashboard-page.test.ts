@@ -202,7 +202,7 @@ describe('a tile that is lifted', () => {
     expect([isHeld(it), it.said, it.all('tile-pick').length, it.all('dashboard-foot').length]).toEqual([null, [], 0, 0])
   })
 
-  it('asks, let go elsewhere, for the order of every panel with that one moved, is the one picked, and is heard where it stands once that is given', async () => {
+  it('asks, let go elsewhere, for the order of every panel with that one moved, and says which, is the one picked, and is heard where it stands once that is given', async () => {
     const [one, two, three, hidden] = [...board('small', 'small', 'small'), ...away(board('small'))]
     const it = await given({ panels: [one!, hidden!, two!, three!], arranging: true })
     vi.useFakeTimers()
@@ -211,7 +211,7 @@ describe('a tile that is lifted', () => {
     const lifted = [isDrawn(), it.pick(one!.id).closest('[inert]') !== null]
     await carry(it, 20, 200)
     await letGo(it)
-    expect(it.said).toEqual([['arrange', [hidden!.id, two!.id, three!.id, one!.id]]])
+    expect(it.said).toEqual([['arrange', [hidden!.id, two!.id, three!.id, one!.id], one!.id]])
     // It stays under the finger that let it go.
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
     expect([lifted, isDrawn(), it.pick(one!.id).getAttribute('aria-pressed'), words(it.one('dashboard-said'))]).toEqual([[false, true], true, 'true', `${one!.title}: 3 of 3`])
@@ -294,7 +294,7 @@ describe('a tile that is lifted', () => {
     const meanwhile = it.pick(three!).getAttribute('aria-pressed')
     await carry(it, 20, 200)
     await letGo(it)
-    expect([meanwhile, it.said, it.pick(one!).getAttribute('aria-pressed'), it.pick(three!).getAttribute('aria-pressed')]).toEqual(['true', [['arrange', [two, three, one]]], 'true', 'false'])
+    expect([meanwhile, it.said, it.pick(one!).getAttribute('aria-pressed'), it.pick(three!).getAttribute('aria-pressed')]).toEqual(['true', [['arrange', [two, three, one], one]], 'true', 'false'])
   })
 
   it('is put back and picked no longer where its panel goes meanwhile, and one that comes stands where it was given', async () => {

@@ -97,7 +97,7 @@ const emit = defineEmits<{
   reply: [question: PanelQuestion]
   retry: []
   edit: []
-  arrange: [order: readonly string[]]
+  arrange: [order: readonly string[], id: string]
   size: [id: string, size: PanelSize]
   choose: [id: string, shown: boolean]
   again: []
@@ -192,7 +192,7 @@ async function follow(isGiven: () => boolean, then: () => void) {
   if (isGiven()) then()
 }
 function arrange(id: string, order: readonly string[], byPress: boolean) {
-  emit('arrange', order)
+  emit('arrange', order, id)
   void follow(() => isSame(idsOf(props.panels), order), () => {
     if (byPress) bringClear(id)
     said.value = D.spoken.of(isolated(tiles.value.get(id)!.title), D.place(wall.value!.drawn.indexOf(id) + 1, tiles.value.size))

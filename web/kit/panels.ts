@@ -11,7 +11,7 @@ const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hou
 type Given = Record<string, unknown>
 export function held(given: Given, more: Partial<HeldPanel> = {}): HeldPanel {
   const [panel] = panelsOf({ panels: [{ id: 'one', title: 'A tool', shown: true, blocks: [], ...given }] })!
-  return { ...panel, at: NOW, unanswered: false, refreshing: false, saving: false, notSaved: null, ...more }
+  return { ...panel, at: NOW, unanswered: false, refreshing: false, saving: false, ...more }
 }
 const text = (line: string) => ({ kind: 'text', text: line })
 const list = (...items: Given[]) => ({ kind: 'list', items })

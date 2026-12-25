@@ -65,8 +65,8 @@ export async function stand(given: Partial<PageProps> & { panels: readonly HeldP
       said.push(['edit'])
       if (takes) props.arranging = true
     },
-    onArrange: (order: readonly string[]) => {
-      said.push(['arrange', [...order]])
+    onArrange: (order: readonly string[], id: string) => {
+      said.push(['arrange', [...order], id])
       if (takes) props.panels = order.map((id) => props.panels.find((panel) => panel.id === id)!)
     },
     onSize: (id: string, size: PanelSize) => {
