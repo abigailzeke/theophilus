@@ -737,7 +737,6 @@ def test_a_message_dated_ahead_by_a_clock_that_ran_fast_hides_none_after_it(
     assert [text for text in shown if text in asked] == asked[::-1]
 
 
-@each_down
 def update_now(theophilus):
     """The session that *Update now* wraps up, or None."""
     status, _, body = call(theophilus, "POST", "/api/new-session", b"{}",
@@ -823,6 +822,7 @@ def test_after_a_restart_the_context_is_the_last_recorded_replys(
     assert numbers(begin(config, at=LATER)) == last
 
 
+@each_down
 @pytest.mark.parametrize("record", ["none", "empty", "shut"])
 def test_with_no_conversation_to_show_a_memory_down_refuses_the_start(
         filled, begin, down, record):
