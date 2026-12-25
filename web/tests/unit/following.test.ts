@@ -412,6 +412,22 @@ describe('a view scrolled up', () => {
     expect({ stayed, back: follows() }).toEqual({ stayed: { top: 4350, follows: false }, back: true })
   })
 
+  it.each(Object.keys(TOLD))('is at the end once all that is left of the conversation is in view, as while that cannot be read, and is taken along to the end of what is shown next, told %s', (told) => {
+    const view = conversation(5000)
+    view.scroll(-1500)
+    view.scrolled()
+    view.rest()
+    view.grow(-4800)
+    TOLD[told]!(view)
+    view.rest()
+    const gone = view.follows()
+    view.grow(4900)
+    view.changed()
+    view.resized()
+    view.scope.stop()
+    expect({ gone, below: view.below(), follows: view.follows() }).toEqual({ gone: true, below: 0, follows: true })
+  })
+
   it('is back at the end where that came up as the user went down to it', () => {
     const { scrolled, scroll, rest, grow, below, follows, scope } = conversation(5000)
     scroll(-300)

@@ -21,7 +21,9 @@
 // the banner, and the phone is turned; and the App opens at its end from an
 // iPhone's home screen, where the page is drawn beneath the status area: the
 // phone gives it its safe areas only in its first frame, and the screen's
-// whole height after them. A press travels, through more than one place, to
+// whole height after them. A conversation that could not be read opens at
+// its end too once it can be again, wherever the user had scrolled it. A
+// press travels, through more than one place, to
 // the end, while a reply goes on arriving, and the conversation follows it
 // again; the button goes, and the focus is left on the latest message's own
 // control, never the body or the box. A scroll of the user's own takes over a
@@ -828,6 +830,36 @@ try {
         whole.height > opened.height && [opened, whole].every((each) => each.row >= AREAS.top && each.foot === AREAS.bottom && each.below < 1 && !each.everShown), JSON.stringify({ opened, whole }))
     } catch (error) {
       record('phone, drawn beneath its status area from the home screen, the walk', false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+
+  // 10. Scrolled up as the conversation can no longer be read, so that none
+  // of it is shown: once it can be, it opens at its end, as it does when the
+  // App opens.
+  for (const viewport of [PHONE, DESKTOP]) {
+    const size = viewport === PHONE ? 'phone' : 'desktop'
+    const { page, stub, close } = await open({ viewport, theme: 'light' })
+    try {
+      const messages = (count) => page.waitForFunction((wanted) => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length === wanted, {}, count)
+      const readAgain = () => page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await scrollTo(page, 1500)
+      stub.state.conversationShut = 'key_or_file'
+      for (const read of ['/api/messages', '/api/memory']) refuse(503, read)
+      await readAgain()
+      await messages(0)
+      await sleep(SETTLED)
+      const whileShut = await shown(page)
+      stub.state.conversationShut = null
+      await readAgain()
+      await messages(60)
+      await sleep(SETTLED)
+      const opened = { ...(await view(page)), shown: await shown(page) }
+      record(`${size}: scrolled up as the conversation can no longer be read, it opens at its end once it can be, with no way back drawn`,
+        !whileShut && opened.below < 1 && !opened.shown, JSON.stringify({ whileShut, opened }))
+    } catch (error) {
+      record(`${size}: a conversation that can no longer be read, the walk`, false, error.message.split('\n')[0])
     } finally {
       await close()
     }

@@ -21,7 +21,9 @@
 // the end had been. They are, too, once the view has opened down to its end,
 // as when a phone's keyboard falls, since all they were reading is still in
 // it. An end that comes up to them, as content under them goes or is wrapped
-// anew, is not one they went back to.
+// anew, is not one they went back to, but where all that is left is in the
+// view at once, as while the conversation cannot be read: nothing is above
+// them to stay with, and what is shown next opens at its end.
 import { useResizeObserver } from '@vueuse/core'
 import { onScopeDispose, readonly, ref, type Ref } from 'vue'
 
@@ -100,7 +102,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     const atEnd = scrollTop >= now - ROUNDING
     const back = atEnd || scrollTop >= end - ROUNDING
     if (following.value) following.value = back || resized
-    else following.value = (byScroll && back && scrollTop > stood) || (opened && atEnd)
+    else following.value = (byScroll && back && scrollTop > stood) || (atEnd && (opened || now === 0))
     if (following.value) {
       if (!atEnd) element.scrollTop = element.scrollHeight
       end = now
