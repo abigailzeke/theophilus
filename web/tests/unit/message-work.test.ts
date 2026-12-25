@@ -2,9 +2,9 @@
 // work and not by a clock: a message twice as long takes about twice the
 // work, whatever short lines it is made of. The work is counted at the
 // methods the reading looks at its text through: one for each call, one for
-// each character a pattern matched and one for each element of a list
-// copied. A piece of a string is one call however long, since an engine
-// copies none of it.
+// each character a pattern matched or a search went past, and one for each
+// element of a list copied. A piece of a string is one call however long,
+// since an engine copies none of it.
 
 import { describe, expect, it } from 'vitest'
 import { messageHtml } from '../../src/lib/markdown'
@@ -12,11 +12,11 @@ import { messageHtml } from '../../src/lib/markdown'
 function workOf(act: () => void): number {
   let work = 0
   const undo: Array<() => void> = []
-  const counted = (owner: object, name: string, copies: (result: unknown) => number = () => 0) => {
+  const counted = (owner: object, name: string, passes: (result: unknown, text: unknown, args: unknown[]) => number = () => 0) => {
     const real = Reflect.get(owner, name) as (...args: unknown[]) => unknown
     Reflect.set(owner, name, function (this: unknown, ...args: unknown[]) {
       const result = real.apply(this, args)
-      work += 1 + copies(result)
+      work += 1 + passes(result, this, args)
       return result
     })
     undo.push(() => Reflect.set(owner, name, real))
@@ -24,6 +24,7 @@ function workOf(act: () => void): number {
   counted(String.prototype, 'slice')
   counted(String.prototype, 'charCodeAt')
   counted(String.prototype, 'startsWith')
+  counted(String.prototype, 'indexOf', (found, text, [, from = 0]) => Math.max(0, (found === -1 ? String(text).length : Number(found)) - Number(from)))
   counted(RegExp.prototype, 'exec', (found) => (found as RegExpExecArray | null)?.[0].length ?? 0)
   counted(Array.prototype, 'slice', (result) => (result as unknown[]).length)
   try {
@@ -48,6 +49,14 @@ describe('the work of reading a message', () => {
     const rest = (count: number) => workOf(() => {
       const lines = '- a\n'.repeat(count).split('\n')
       for (let line = 0; line < count; line += 1) for (let next = line; next < count; next += 1) /^- /.test(lines[next])
+    })
+    expect(rest(240) / rest(120) / 2).toBeGreaterThan(1.8)
+  })
+
+  it('counts a reading that searches the rest of the message from every line', () => {
+    const rest = (count: number) => workOf(() => {
+      const text = '- a\n'.repeat(count)
+      for (let line = 0; line < count; line += 1) text.indexOf('```', line * 4)
     })
     expect(rest(240) / rest(120) / 2).toBeGreaterThan(1.8)
   })
