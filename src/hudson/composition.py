@@ -78,6 +78,7 @@ from hudson.outbound.sqlite import (
 from hudson.passing import clear, passing, settle
 from hudson.ports.store import FAILED as NONE_OF_THE_OTHERS
 from hudson.ports.store import (
+    FILE_MISSING,
     IN_USE,
     KEY_MISSING,
     KEY_REFUSED,
@@ -175,7 +176,7 @@ def serve(settings: _Settings) -> None:
             agent_key = keys.made_key(folder.agent_key)
         log = Log()
         log.take_the_libraries()
-        store = SqliteStore(folder.store, lambda: _store_key(folder), _now)
+        store = SqliteStore(folder.store, _StoreKey(folder), _now)
         opening = _Opening(store, log)
         server = agent_server([ScratchPad(store.part("scratch-pad"))],
                               release(), log, opening.unusable)
@@ -281,28 +282,42 @@ def _settings(environ: Mapping[str, str]) -> _Settings:
                      tuple(filter(None, hosts)))
 
 
-def _store_key(folder: Folder) -> str:
+class _StoreKey:
     """The store's key, for a file that is about to be opened.
 
     Here, and nowhere else, a store that is new is told from one that has
-    lost a part. A folder with neither a store nor its key is begun, and a
+    lost a part. A folder with neither a store nor its key is begun, as long
+    as this process has found neither there: once it has, or has begun one,
+    a folder with neither has lost both, which is told as a missing file. A
     store that was begun is given a key where it has none yet. Any other has
     its key read and no more, so that a key that is lost is told as missing,
     and a file that is lost, which nobody began, as it is opened. What the
     system refuses of the key, its folder too, is told as the key's."""
-    try:
-        if not (_there(folder.store) or keys.there(folder.store_key)):
-            begin(folder.store)
-        if begun(folder.store):
-            return _first_key(folder)
-        return keys.read_key(folder.store_key)
-    except keys.KeyRefused as refused:
-        if refused.why == keys.NOT_MADE and \
-                not isinstance(refused.__cause__, PermissionError):
-            # It is the disk that refused the file, and says why.
-            raise refused.__cause__ from None
-        raise StoreUnavailable(KEY_MISSING if refused.why == keys.MISSING
-                               else KEY_REFUSED) from refused
+
+    def __init__(self, folder: Folder) -> None:
+        self._folder = folder
+        self._was_there = False
+
+    def __call__(self) -> str:
+        store, key = self._folder.store, self._folder.store_key
+        try:
+            if _there(store) or keys.there(key):
+                self._was_there = True
+            elif self._was_there:
+                raise StoreUnavailable(FILE_MISSING)
+            else:
+                begin(store)
+            given = _first_key(self._folder) if begun(store) else \
+                keys.read_key(key)
+            self._was_there = True
+            return given
+        except keys.KeyRefused as refused:
+            if refused.why == keys.NOT_MADE and \
+                    not isinstance(refused.__cause__, PermissionError):
+                # It is the disk that refused the file, and says why.
+                raise refused.__cause__ from None
+            raise StoreUnavailable(KEY_MISSING if refused.why == keys.MISSING
+                                   else KEY_REFUSED) from refused
 
 
 def _first_key(folder: Folder) -> str:

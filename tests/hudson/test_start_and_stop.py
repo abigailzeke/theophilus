@@ -16,7 +16,7 @@ import pytest
 from hudson import composition
 from hudson.folder import Folder
 from hudson.inbound.check import NoAnswer, found
-from hudson.ports.store import FAILED, IN_USE, REASONS
+from hudson.ports.store import FAILED, FILE_MISSING, IN_USE, REASONS
 from support import (
     AGENT_KEY,
     EDIT,
@@ -405,6 +405,29 @@ def test_a_key_that_is_put_back_is_used_at_the_next_call(service):
     assert not key.exists()
     key.with_name("away").rename(key)
     assert agent.call(READ)["text"] == "x"
+
+
+def test_a_store_that_goes_with_its_key_is_missing_until_the_next_start(
+        service, check):
+    """Though the folder of the keys is left: the user is given no empty page
+    as if all were well."""
+    agent = service.start().agent
+    agent.call(EDIT, {"add": "x"})
+    gone = [service.store, service.folder / "keys" / "hudson.key"]
+    for each in gone:
+        each.rename(each.with_name("away"))
+    for operation, given in ((EDIT, {"add": "y"}), (READ, {})) * 2:
+        with pytest.raises(Exception, match="its file is missing"):
+            agent.call(operation, given)
+        assert check(service.folder, service.port) == cannot_use(FILE_MISSING)
+    assert not any(each.exists() for each in gone)
+    for each in gone:
+        each.with_name("away").rename(each)
+    assert agent.call(READ)["text"] == "x"
+    for each in gone:
+        each.unlink()
+    service.end()
+    assert service.start().agent.call(READ)["revision"] == 0
 
 
 def takes_no_more(service):

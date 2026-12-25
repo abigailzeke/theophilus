@@ -18,7 +18,7 @@ from datetime import timedelta
 import pytest
 
 from hudson import composition, whole_file
-from hudson.composition import _store_key
+from hudson.composition import _StoreKey
 from hudson.folder import Folder
 from hudson.keys import made_key
 from hudson.outbound import sqlite
@@ -277,7 +277,7 @@ def folder(tmp_path):
 def kept(folder, clock):
     """A store on a folder, as the service has it, with one record that
     takes several pages of the file. It is not open."""
-    store = SqliteStore(folder.store, lambda: _store_key(folder), clock)
+    store = SqliteStore(folder.store, _StoreKey(folder), clock)
     put(store, {"text": "x" * 20_000})
     store._let_go()
     yield store
@@ -591,7 +591,7 @@ def test_a_store_that_nobody_began_is_not_made(path):
 
 def begin(folder):
     """Open a store on a folder that may have none, and put a record."""
-    with closing(SqliteStore(folder.store, lambda: _store_key(folder),
+    with closing(SqliteStore(folder.store, _StoreKey(folder),
                              Clock())) as store:
         return put(store, {"n": 1}).revision
 
@@ -632,7 +632,7 @@ def test_a_first_start_with_no_room_is_over_once_there_is_some(
         folder, monkeypatch, module, step):
     def full(*_):
         raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
-    with closing(SqliteStore(folder.store, lambda: _store_key(folder),
+    with closing(SqliteStore(folder.store, _StoreKey(folder),
                              Clock())) as store:
         with monkeypatch.context() as patched:
             patched.setattr(module, step, full)
@@ -660,6 +660,33 @@ def test_a_store_that_is_lost_with_its_keys_is_not_begun_over_the_loss(
     assert not folder.store.exists() and marks(folder) == []
 
 
+def without_both(folder):
+    """A folder whose store's file and key are both gone, and nothing else."""
+    folder.store.unlink()
+    folder.store_key.unlink()
+
+
+@pytest.mark.parametrize("was", ["begun", "open", "never open"])
+def test_a_store_that_is_gone_with_its_key_is_not_begun_anew(folder, was):
+    """Though the folders of both are there: it is told as missing to every
+    call, until the service is started again."""
+    if was != "begun":
+        begin(folder)
+    with closing(SqliteStore(folder.store, _StoreKey(folder), Clock())
+                 ) as store:
+        if was == "never open":
+            with moved(folder.store_key):
+                assert told(store, SqliteStore.open) == KEY_MISSING
+        else:
+            put(store, {})
+        without_both(folder)
+        for do in (lambda s: put(s, {}), record, SqliteStore.open) * 2:
+            assert told(store, do) == FILE_MISSING
+        assert {each.name for each in folder.path.rglob("*")} == {"keys",
+                                                                  "clients"}
+    assert begin(folder) == 1
+
+
 @pytest.mark.parametrize("step", ["open", "fsync", "replace", "rename"])
 def test_a_beginning_that_failed_leaves_no_mark_without_its_key(
         tmp_path, monkeypatch, step):
@@ -677,7 +704,7 @@ def test_a_beginning_that_failed_leaves_no_mark_without_its_key(
             return does(*given, **more)
         folder = Folder(tmp_path / f"{number}")
         folder.make()
-        with closing(SqliteStore(folder.store, lambda: _store_key(folder),
+        with closing(SqliteStore(folder.store, _StoreKey(folder),
                                  Clock())) as store:
             with monkeypatch.context() as patched:
                 patched.setattr(os, step, full)
@@ -723,12 +750,12 @@ def test_a_store_that_is_lost_after_a_restore_is_not_begun_anew(folder,
                                                                  tmp_path):
     """Though its first start was cut off before the copy was put there."""
     sqlite.begin(folder.store)
-    _store_key(folder)
+    _StoreKey(folder)()
     copy = tmp_path / "copy"
     copy.write_bytes(b"a copy")
     sqlite.put_in_place(copy, folder.store, tmp_path / "aside.db")
     folder.store.unlink()
-    with closing(SqliteStore(folder.store, lambda: _store_key(folder),
+    with closing(SqliteStore(folder.store, _StoreKey(folder),
                              Clock())) as store:
         assert told(store, SqliteStore.open) == FILE_MISSING
 
@@ -764,7 +791,7 @@ def test_a_folder_that_takes_no_key_is_told_as_the_keys(folder):
     """On a first start, where neither file is there for the reason to be
     of."""
     with without_permission(folder.store_key.parent, 0o500):
-        with closing(SqliteStore(folder.store, lambda: _store_key(folder),
+        with closing(SqliteStore(folder.store, _StoreKey(folder),
                                  Clock())) as store:
             assert told(store, SqliteStore.open) == KEY_REFUSED
     assert begin(folder) == 1
@@ -772,7 +799,7 @@ def test_a_folder_that_takes_no_key_is_told_as_the_keys(folder):
 
 def test_a_key_with_no_store_and_no_beginning_is_a_lost_stores(folder):
     key = made_key(folder.store_key)
-    with closing(SqliteStore(folder.store, lambda: _store_key(folder),
+    with closing(SqliteStore(folder.store, _StoreKey(folder),
                              Clock())) as store:
         assert told(store, record) == FILE_MISSING
     assert folder.store_key.read_text() == key
