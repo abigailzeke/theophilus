@@ -1,0 +1,25 @@
+{
+ "calls": [
+  {
+   "function": "decide_event",
+   "seconds": 6.4,
+   "prompt_characters": 4164,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 2623,
+    "written": 504
+   },
+   "answer": {
+    "events": [
+     {
+      "join": 1,
+      "one_thing": true,
+      "text": "The Lantern, the cinema at Kell, shut for good on the night of 17 November 2027, after the late showing. It had put up a notice in September 2027 that it would close for good at the end of 2027, so it shut earlier than it had announced. Orrin told Nadia that he would have liked the Lantern to have one more Christmas.",
+      "from": "2027-11-17",
+      "to": null
+     }
+    ]
+   }
+  }
+ ]
+}

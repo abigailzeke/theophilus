@@ -1,0 +1,71 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 9.0,
+   "prompt_characters": 7839,
+   "model": "claude-haiku-5-5",
+   "tokens": {
+    "read": 4112,
+    "written": 1711
+   },
+   "answer": {
+    "new_entities": [
+     {
+      "name": "Hedda",
+      "other_names": [
+       "aunt Hedda"
+      ],
+      "line": "Nadia's aunt."
+     }
+    ],
+    "episodes": [
+     {
+      "text": "Nadia posted a letter to her aunt Hedda on the way to the bakery.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Hedda"
+      ],
+      "mentions": [],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia said it was raining sideways.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [],
+      "messages": [
+       2
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

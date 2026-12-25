@@ -1,0 +1,98 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 8.8,
+   "prompt_characters": 7847,
+   "model": "claude-haiku-5-5",
+   "tokens": {
+    "read": 4098,
+    "written": 1661
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia went down to the harbour to buy stamps.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": "2027-02-08T12:40",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "harbour"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "harbour"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia saw that the old ferry office at the harbour, a building, has been pulled down.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "old ferry office",
+       "harbour"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "old ferry office",
+       "harbour"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Only the steps remain of the old ferry office at the harbour, a building that has been pulled down.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "old ferry office",
+       "harbour"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "old ferry office",
+       "harbour"
+      ],
+      "messages": [
+       1
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "calls": [
+  {
+   "function": "decide",
+   "seconds": 4.8,
+   "prompt_characters": 6649,
+   "model": "claude-haiku-5-5",
+   "tokens": {
+    "read": 3749,
+    "written": 689
+   },
+   "answer": {
+    "joins": [],
+    "relationships": [
+     {
+      "first": 3,
+      "second": 4,
+      "because": [
+       "episode:101"
+      ]
+     }
+    ],
+    "moments": [
+     {
+      "moment": 3,
+      "episodes": [
+       104
+      ]
+     }
+    ],
+    "pending": []
+   }
+  }
+ ]
+}

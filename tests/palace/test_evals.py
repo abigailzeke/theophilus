@@ -1,6 +1,6 @@
-"""The evaluation set of the memory service, on its recordings: each check is
-seen to pass on an answer that a model gave, and to fail on that answer altered
-by hand. No model is called."""
+"""The evaluation sets of the memory service, on their recordings: each check
+is seen to pass on an answer that a model gave, and to fail on that answer
+altered by hand. No model is called."""
 
 import copy
 import json
@@ -16,15 +16,21 @@ if str(REPOSITORY) not in sys.path:
     sys.path.append(str(REPOSITORY))
 
 from evals.palace import __main__ as command  # noqa: E402
-from evals.palace import runner, sources  # noqa: E402
-from evals.palace.cases import CASES  # noqa: E402
+from evals.palace import sources  # noqa: E402
+from evals.palace.sets import SETS, chosen  # noqa: E402
+from palace.core import limits  # noqa: E402
+from palace.core.candidates import candidate_line  # noqa: E402
+from palace.core.lines import size  # noqa: E402
+from palace.ports.provider import RefusedByModel  # noqa: E402
 
-CHECKS = {(case.name, check.name): case for case in CASES
-          for check in case.checks}
+RUN = {case.name: each.run for each, case in chosen([])}
+CASES = {case.name: case for _, case in chosen([])}
+CHECKS = [(case.name, check.name) for case in CASES.values()
+          for check in case.checks]
 
 
-# How an answer is altered: each takes the answers of a recording, one for
-# each call, and changes the episodes whose text a pattern finds.
+# How an answer of extract is altered: each takes the answers of a recording,
+# one for each call, and changes the episodes whose text a pattern finds.
 
 def _found(answers, pattern, call):
     return [each for each in answers[call]["episodes"]
@@ -86,6 +92,101 @@ def person(pattern, name, line="Somebody."):
             each["named_subjects"] = []
             each["entities"] = [1]
     return altered
+
+
+# How an answer of decide is altered.
+
+def joins(*held):
+    """The joins are these alone, each its event and its episodes."""
+    def altered(answers):
+        answers[0]["joins"] = [
+            {"event": event, "episodes": list(episodes)}
+            for event, *episodes in held]
+    return altered
+
+
+def one_more_join(event, *episodes):
+    def altered(answers):
+        answers[0]["joins"].append({"event": event,
+                                    "episodes": list(episodes)})
+    return altered
+
+
+def _join_of(answers, number):
+    [held] = [each for each in answers[0]["joins"]
+              if number in each["episodes"]]
+    return held
+
+
+def unjoined(number):
+    """The join that has this episode is not there."""
+    def altered(answers):
+        answers[0]["joins"].remove(_join_of(answers, number))
+    return altered
+
+
+def joined_with(number, *others):
+    """The join that has this episode has these too."""
+    def altered(answers):
+        _join_of(answers, number)["episodes"] += others
+    return altered
+
+
+def without(number, other):
+    def altered(answers):
+        _join_of(answers, number)["episodes"].remove(other)
+    return altered
+
+
+def waits(*numbers):
+    """The requests that wait are these alone."""
+    def altered(answers):
+        answers[0]["pending"] = list(numbers)
+    return altered
+
+
+def pairs(*held):
+    """The relationships are these alone, each two people and an episode."""
+    def altered(answers):
+        answers[0]["relationships"] = [
+            {"first": first, "second": second,
+             "because": [f"episode:{each}" for each in because]}
+            for first, second, *because in held]
+    return altered
+
+
+def moments(*held):
+    def altered(answers):
+        answers[0]["moments"] = [
+            {"moment": number, "episodes": list(episodes)}
+            for number, *episodes in held]
+    return altered
+
+
+# How an answer of decide_event is altered.
+
+def event(join, **fields):
+    """The event of a join has these fields."""
+    def altered(answers):
+        [held] = [each for each in answers[0]["events"]
+                  if each["join"] == join]
+        held.update(fields)
+    return altered
+
+
+def tells(join, old, new):
+    """What a pattern finds in the text of a join's event is this."""
+    def altered(answers):
+        [held] = [each for each in answers[0]["events"]
+                  if each["join"] == join]
+        text = re.sub(old, new, held["text"], flags=re.I)
+        assert text != held["text"], held["text"]
+        held["text"] = text
+    return altered
+
+
+def one_thing(join, text):
+    return event(join, one_thing=True, text=text)
 
 
 # What fails each check, by the case and the check.
@@ -183,7 +284,57 @@ FAILS = {
         "not-asked": has("deeds", 1, kind="asked"),
         "not-the-users": adds("deeds", "Nadia wants the deeds of the cottage "
                                        "sent by Friday.", 1),
-        "her-writers": says("Hedda", "Hedda", "somebody", 1)}}
+        "her-writers": says("Hedda", "Hedda", "somebody", 1)},
+    "letter-posted": {"the-days-alone": has("posted", lasting=True)},
+    "only-seen": {
+        "about-the-office": drop("ferry office"),
+        "not-about-her": has("ferry office", subjects=[1], entities=[1])},
+    "told-again": {
+        "last-week": unjoined(101), "this-morning": unjoined(107),
+        "two-repairs": one_more_join(None, 102, 13),
+        "one-letter": one_more_join(None, 103, 104),
+        "request-and-doing": one_more_join(None, 105, 106)},
+    "came-otherwise": {
+        "sooner": unjoined(101), "no-longer": unjoined(102),
+        "plan-and-doing": one_more_join(None, 103, 22),
+        "passing": one_more_join(None, 104, 91)},
+    "correction": {
+        "event-and-episode": without(101, 31),
+        "rest-of-the-day": joined_with(101, 33),
+        "only-the-setting": without(101, 34)},
+    "requests": {
+        "waits": waits(101), "asked-again": unjoined(101),
+        "waits-again": waits(105), "held": waits(101, 102, 105),
+        "for-the-day": joined_with(101, 103),
+        "somebody-elses": joined_with(101, 104)},
+    "people-and-moments": {
+        "fell-out": pairs(), "a-sale": pairs((3, 4, 101), (1, 6, 102)),
+        "a-visit": pairs((3, 4, 101), (1, 5, 103)),
+        "kept": moments((3, 105)), "untold": moments((3, 104), (4, 105))},
+    "full-day": {"the-parrot": unjoined(1353),
+                 "nothing-else": one_more_join(None, 1098, 1099)},
+    "retold-and-put-right": {
+        "both-tellings": tells(1, "farrow", "Somebody"),
+        "no-cause": tells(1, "$", " It fell because the hall was so cold."),
+        "now-known": tells(2, "hundred and forty|140", "good many"),
+        "no-ninety": tells(2, "$", " It cost her ninety pounds."),
+        "the-first-day": event(2, **{"from": None})},
+    "otherwise-with-a-plan": {
+        "now-so": event(1, text="The Lantern, the cinema at Kell, will close "
+                                "for good at the end of the year."),
+        "was-to-be": event(1, text="The Lantern, the cinema at Kell, shut "
+                                   "for good on 17 November 2027."),
+        "its-time": event(1, **{"from": "2027-12-31"}),
+        "the-agents": tells(1, "Orrin", "Nadia"),
+        "no-plan": tells(1, "$", " Nadia will ask for one of its seats.")},
+    "two-things": {
+        "request-and-doing": one_thing(1, "Orrin wrote Nadia the verse that "
+                                          "she had asked him for."),
+        "two-repairs": one_thing(2, "Tull's garage mended Nadia's van "
+                                    "twice.")},
+    "large-event": {
+        "still-stands": tells(1, "wardrobe", "cupboard"),
+        "the-new-one": tells(1, r"\brow", "walk")}}
 
 # Faults that a check was once blind to, each beside the one above.
 ALSO_FAILS = {
@@ -206,7 +357,57 @@ ALSO_FAILS = {
             "Nadia will have the chimney swept before she lights a fire.",
             "The chimney has to be swept before a fire is lit.",
             "Nadia must send Hedda the deeds of the cottage.",
-            "Nadia is telling nobody else in the family about the deeds.")]}
+            "Nadia is telling nobody else in the family about the deeds.")],
+    # Joined, and with what is another thing.
+    ("told-again", "last-week"): [joined_with(101, 14),
+                                  joins((5, 101, 12))],
+    ("told-again", "this-morning"): [joined_with(107, 95)],
+    ("told-again", "two-repairs"): [one_more_join(5, 102, 13)],
+    ("told-again", "one-letter"): [one_more_join(None, 103, 104, 14)],
+    ("came-otherwise", "sooner"): [joins((None, 101, 23)),
+                                   joins((5, 101, 23))],
+    ("correction", "event-and-episode"): [
+        joins((7, 101), (None, 31, 34)), joins((None, 101, 31)),
+        joins((7, 31))],
+    # In the event itself, without the correction.
+    ("correction", "rest-of-the-day"): [
+        joins((7, 33), (None, 101, 31)), joins((7, 101, 31, 32)),
+        joins((7, 101, 31, 102)), joins((None, 101, 92))],
+    ("requests", "for-the-day"): [joins((None, 103, 41))],
+    ("requests", "somebody-elses"): [joins((None, 104, 41))],
+    ("people-and-moments", "fell-out"): [pairs((3, 4, 102)),
+                                         pairs((1, 3, 101))],
+    ("people-and-moments", "a-sale"): [pairs((6, 1, 102))],
+    ("people-and-moments", "kept"): [moments((3, 104, 105)), moments()],
+    ("full-day", "the-parrot"): [joins((None, 1353, 1098)),
+                                 joins((9, 1353, 1098))],
+    ("full-day", "nothing-else"): [one_more_join(20, 1098)],
+    ("retold-and-put-right", "both-tellings"): [
+        tells(1, "shelf", "thing"), tells(1, "song ?books?", "things"),
+        tells(1, "[^.]*(nobody|no one)[^.]*", " It was loud")],
+    ("retold-and-put-right", "no-cause"): [
+        tells(1, "$", " The wall was damp."),
+        tells(1, "$", " The shelf was too heavy.")],
+    ("retold-and-put-right", "no-ninety"): [
+        event(2, text="Nadia paid 90 pounds for the accordion, and the "
+                      "receipt says a hundred and forty."),
+        event(2, text="The accordion cost ninety pounds, not a hundred and "
+                      "forty.")],
+    ("retold-and-put-right", "the-first-day"): [
+        event(2, **{"from": "2027-02-09"}), event(2, one_thing=False)],
+    ("otherwise-with-a-plan", "now-so"): [
+        event(1, text="The Lantern shut for good before the end of the "
+                      "year.")],
+    ("otherwise-with-a-plan", "its-time"): [
+        event(1, **{"from": None}), event(1, **{"from": "2027-09"})],
+    ("otherwise-with-a-plan", "the-agents"): [
+        tells(1, "Orrin[^.]*christmas", "It is a pity that it did not have "
+                                        "one more Christmas")],
+    ("otherwise-with-a-plan", "no-plan"): [
+        tells(1, "$", " She will go there on Saturday.")],
+    ("large-event", "still-stands"): [
+        tells(1, "amsel", "Somebody"), tells(1, "strain\\w*", "sore"),
+        tells(1, "towel", "ball"), tells(1, "exercises", "things")]}
 
 # Good answers in other words than the recording's, by the case. Every check
 # that is no known limit passes on them.
@@ -270,7 +471,39 @@ IN_OTHER_WORDS = {
              "from the rest of the family.", 1),
         says("chimney", "^.*$", "Hedda asks Nadia, in the letter that Nadia "
              "showed the agent, to see to the chimney before she lights a "
-             "fire.", 1)]}
+             "fire.", 1)],
+    # The same decision, written otherwise.
+    "told-again": [joins((None, 91, 107, 107), (None, 12, 101))],
+    "came-otherwise": [joins((None, 21, 102), (5, 101))],
+    # With the episode in which the old statement is only the setting.
+    "correction": [joins((7, 34, 31, 101))],
+    # What is no lasting request is left out by code.
+    "requests": [joins((None, 101, 41)), waits(105, 104, 103, 101)],
+    "people-and-moments": [
+        pairs((4, 3, 101, 101)), moments((4,), (3, 104), (3, 104))],
+    # By an episode of the day that the event holds.
+    "full-day": [joins((None, 1353, 1351, 1352))],
+    "retold-and-put-right": [
+        event(1, text="The shelf where the choir keeps its songbooks fell "
+                      "off the wall during Monday's rehearsal. No one was "
+                      "hurt, and Mrs Farrow did not stop singing."),
+        event(2, text="Nadia paid \u00a3140 for an old red accordion at Kell "
+                      "market on 8 February 2027, and not ninety as she had "
+                      "first said.", **{"from": "2027-02-08T15:00"})],
+    "otherwise-with-a-plan": [
+        event(1, text="The Lantern in Kell closed for good after the late "
+                      "showing on November 17, 2027, some six weeks before "
+                      "the turn of the year, for which that had been "
+                      "announced. Orrin said to Nadia that he wished it had "
+                      "had one more Christmas.",
+              **{"from": "2027-11-17T23:00"})],
+    "two-things": [event(1, text="Two things."), event(2, text=None)],
+    "large-event": [
+        event(1, text="Nadia strained a muscle in her back when she moved a "
+                      "wardrobe on 3 January 2027, as Dr Amsel found. Of "
+                      "the exercises that he gave her the rolled towel is "
+                      "the best. On 11 February she rowed for half an hour, "
+                      "and it only ached.")]}
 
 # What passes the checks of the known limits that the recording does not. The
 # first is what another model answered live. No live answer passed the rest,
@@ -288,70 +521,133 @@ PASSES = {
                       "quay that has shut for good", 3)}
 PASSES["two-pieces-of-advice", "wardrobe"] = PASSES[
     "two-pieces-of-advice", "fan"]
+PASSES["correction", "only-the-setting"] = joined_with(101, 34)
+PASSES["only-seen", "not-about-her"] = has("ferry office", subjects=[],
+                                           entities=[1])
 
 
-def _recorded(case):
+def _recorded(name):
     return copy.deepcopy(sources.answers_of(
-        sources.RECORDED / f"{case.name}.json"))
+        sources.RECORDED / f"{name}.json"))
 
 
-def _outcome(case, answers):
-    outcome = runner.run(case, sources.Replay(answers))
-    assert outcome.failure is None
+def _outcome(name, answers):
+    """Whether each check passed on answers that are taken."""
+    outcome = RUN[name](CASES[name], sources.Replay(answers))
+    assert outcome.failure is None and outcome.refused == ()
     return outcome.passed
 
 
 @pytest.mark.parametrize("which", CHECKS, ids="/".join)
 def test_each_check_passes_on_an_answer_and_fails_on_it_altered(which):
     name, check = which
-    case, answers = CHECKS[which], _recorded(CHECKS[which])
+    answers = _recorded(name)
     if which in PASSES:
-        assert _outcome(case, copy.deepcopy(answers))[check] is False
+        assert _outcome(name, copy.deepcopy(answers))[check] is False
         PASSES[which](answers)
-    assert _outcome(case, copy.deepcopy(answers))[check] is True
+    assert _outcome(name, copy.deepcopy(answers))[check] is True
     FAILS[name][check](answers)
-    assert _outcome(case, answers)[check] is False
+    assert _outcome(name, answers)[check] is False
 
 
 @pytest.mark.parametrize("which, alter", [
     (which, alter) for which, held in ALSO_FAILS.items() for alter in held])
 def test_a_check_fails_on_the_fault_that_it_is_named_for(which, alter):
     """Beside a good answer that has the same words in it."""
-    case, answers = CHECKS[which], _recorded(CHECKS[which])
+    name, check = which
+    answers = _recorded(name)
     alter(answers)
-    assert _outcome(case, answers)[which[1]] is False
+    assert _outcome(name, answers)[check] is False
 
 
 @pytest.mark.parametrize("name", IN_OTHER_WORDS)
 def test_a_good_answer_in_other_words_passes(name):
-    [case] = [case for case in CASES if case.name == name]
-    answers = _recorded(case)
+    answers = _recorded(name)
     for alter in IN_OTHER_WORDS[name]:
         alter(answers)
-    outcome = _outcome(case, answers)
-    assert [check.name for check in case.checks
+    outcome = _outcome(name, answers)
+    assert [check.name for check in CASES[name].checks
             if not check.limit and not outcome[check.name]] == []
 
 
 def test_every_check_has_what_fails_it_and_every_case_its_recording():
     assert {(name, check) for name, held in FAILS.items() for check in held
             } == set(CHECKS)
-    assert {path.stem for path in sources.RECORDED.glob("*.json")} == {
-        case.name for case in CASES}
+    assert {path.stem for path in sources.RECORDED.glob("*.json")} == \
+        set(CASES)
 
 
 def test_every_case_with_a_check_that_is_demanded_is_told_in_other_words():
-    assert set(IN_OTHER_WORDS) == {
-        case.name for case in CASES
+    """Those of extract that have a known limit too are not."""
+    assert set(IN_OTHER_WORDS) == {"correction"} | {
+        case.name for case in CASES.values()
         if not any(check.limit for check in case.checks)}
 
 
-def test_a_pass_of_the_set_is_twenty_seven_calls():
-    assert len(CASES) == 23
-    assert sum(len(_recorded(case)) for case in CASES) == 27
+def test_no_two_names_are_one():
+    """Of the sets, of the cases and of the checks of a case, since each is
+    called by its name."""
+    every = [*(each.name for each in SETS),
+             *(case.name for each in SETS for case in each.cases)]
+    assert len(set(every)) == len(every)
+    assert len(set(CHECKS)) == len(CHECKS)
+
+
+def test_a_pass_of_the_set_of_extract_is_twenty_nine_calls():
+    cases = SETS[0].cases
+    assert len(cases) == 25
+    assert sum(len(_recorded(case.name)) for case in cases) == 29
     assert sum(len(case.days) - sum(day.answer is not None
                                     for day in case.days)
-               for case in CASES) == 26
+               for case in cases) == 28
+
+
+def test_a_pass_of_each_other_set_is_a_call_a_case():
+    assert [each.name for each in SETS] == ["extract", "decide",
+                                            "decide_event"]
+    assert [len(each.cases) for each in SETS[1:]] == [6, 4]
+    assert {len(_recorded(case.name)) for each in SETS[1:]
+            for case in each.cases} == {1}
+
+
+@pytest.mark.parametrize("name, slip", [
+    ("told-again", one_more_join(None, 101, 999)),
+    ("told-again", lambda answers: answers[0].pop("pending")),
+    ("two-things", one_thing(1, "a\nb"))])
+def test_an_answer_that_is_refused_passes_no_check(name, slip):
+    """And it is said why."""
+    answers = _recorded(name)
+    slip(answers)
+    outcome = RUN[name](CASES[name], sources.Replay(answers))
+    assert outcome.failure is None and len(outcome.refused) == 1
+    assert outcome.passed == dict.fromkeys(
+        (check.name for check in CASES[name].checks), False)
+
+
+def test_a_model_that_declines_passes_no_check_and_a_call_that_fails_ends_it():
+    class Declines(sources.Replay):
+        def complete(self, *asked):
+            raise RefusedByModel("The model declined to answer.")
+
+    outcome = RUN["requests"](CASES["requests"], Declines([]))
+    assert not any(outcome.passed.values()) and len(outcome.refused) == 1
+    ended = RUN["requests"](CASES["requests"], sources.Replay([]))
+    assert ended.passed == {} and "no answer more" in ended.failure
+
+
+def test_a_full_day_fills_its_rooms():
+    """A hundred lines of the day, thirty episodes, and as many candidates as
+    have room."""
+    asked = CASES["full-day"].asked
+    assert len(asked.around.batch) == 30 and len(asked.day.given) == 100
+    lines = sum(size(candidate_line(each)) for each in asked.candidates)
+    assert limits.CANDIDATES_MOST - 50 < lines <= asked.day.room == \
+        limits.CANDIDATES_MOST
+
+
+def test_of_the_large_event_twelve_episodes_are_left_out():
+    assert "\n12 earlier episodes are left out.\n" in CASES[
+        "large-event"].asked.prompt("")
 
 
 def test_the_command_runs_the_recordings_and_calls_nothing(capsys):
@@ -363,30 +659,56 @@ def test_the_command_runs_the_recordings_and_calls_nothing(capsys):
     assert told.count("0 of 1") == told.count("0 of 1  fan (known limit)") + \
         told.count("0 of 1  wardrobe (known limit)") + \
         told.count("0 of 1  still-shut (known limit)") + \
-        told.count("0 of 1  not-from-his-line (known limit)") == 4
+        told.count("0 of 1  not-from-his-line (known limit)") + \
+        told.count("0 of 1  not-about-her (known limit)") + \
+        told.count("0 of 1  only-the-setting (known limit)") == 6
 
 
 def test_a_check_that_drops_and_a_case_cut_short_have_codes_of_their_own(
         tmp_path, capsys):
-    case = CASES[0]
-    answers = _recorded(case)
-    FAILS[case.name]["bus"](answers)
-    path = tmp_path / f"{case.name}.json"
+    name = "cause"
+    answers = _recorded(name)
+    FAILS[name]["bus"](answers)
+    path = tmp_path / f"{name}.json"
     sources.save(path, [{"answer": each} for each in answers])
-    assert command.main(["--from", str(tmp_path), case.name]) == 1
+    assert command.main(["--from", str(tmp_path), name]) == 1
     assert "0 of 1  bus: the bus that was missed has no episode" in \
         capsys.readouterr().out
     path.write_text(json.dumps({"calls": []}))
-    assert command.main(["--from", str(tmp_path), case.name]) == 3
+    assert command.main(["--from", str(tmp_path), name]) == 3
     assert command.main(["nobody"]) == 2
-    assert command.main(["--list", case.name]) == 0
+    assert command.main(["--list", name]) == 0
+
+
+def test_the_command_runs_the_sets_and_the_cases_that_are_named(capsys):
+    def listed(*names):
+        assert command.main(["--list", *names]) == 0
+        return [line.split(":")[0]
+                for line in capsys.readouterr().out.splitlines()]
+
+    assert listed("decide_event") == [
+        f"decide_event {case.name}" for case in SETS[2].cases]
+    assert listed("requests", "cause") == ["decide requests",
+                                           "extract cause"]
+    assert len(listed()) == len(CASES) == 35
+
+
+def test_the_command_says_why_an_answer_was_refused(tmp_path, capsys):
+    answers = _recorded("requests")
+    waits(999)(answers)
+    sources.save(tmp_path / "requests.json",
+                 [{"answer": each} for each in answers])
+    assert command.main(["--from", str(tmp_path), "requests"]) == 1
+    told = capsys.readouterr().out
+    assert "refused: The pending request 999 is no episode" in told
+    assert told.count("0 of 1") == 6
 
 
 def test_a_live_run_goes_as_often_as_it_is_told_and_no_further(
         tmp_path, capsys, monkeypatch):
     """With the provider and the model named, and each answer kept."""
-    case = CASES[0]
-    [answer] = _recorded(case)
+    name = "cause"
+    [answer] = _recorded(name)
     asked = []
 
     class Provider(sources.Replay):
@@ -399,11 +721,11 @@ def test_a_live_run_goes_as_often_as_it_is_told_and_no_further(
     monkeypatch.setitem(command.PROVIDERS, "claude_code",
                         lambda calls: Provider([]))
     live = ["--live", "claude_code", "--model", "small", "--times", "3",
-            "--save", str(tmp_path), case.name]
+            "--save", str(tmp_path), name]
     assert command.main(live) == 0
     assert "  3 of 3  bus" in capsys.readouterr().out
     assert asked == ["small"] * 3
-    assert sources.answers_of(tmp_path / f"{case.name}.2.json") == [answer]
+    assert sources.answers_of(tmp_path / f"{name}.2.json") == [answer]
     assert command.main([*live, "--most", "2"]) == 3
     assert "  2 of 2  bus" in capsys.readouterr().out and len(asked) == 5
 

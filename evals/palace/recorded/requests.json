@@ -1,0 +1,31 @@
+{
+ "calls": [
+  {
+   "function": "decide",
+   "seconds": 5.7,
+   "prompt_characters": 6803,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 3750,
+    "written": 325
+   },
+   "answer": {
+    "joins": [
+     {
+      "event": null,
+      "episodes": [
+       41,
+       101
+      ]
+     }
+    ],
+    "relationships": [],
+    "moments": [],
+    "pending": [
+     101,
+     105
+    ]
+   }
+  }
+ ]
+}
