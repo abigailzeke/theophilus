@@ -595,6 +595,24 @@ def test_a_moment_kept_after_a_run_and_before_the_next_message_is_the_nexts(
                                   ([3], [])]
 
 
+def test_a_moment_is_asked_about_once_however_many_runs_end_at_its_message(
+        runs):
+    """As one does that has no new message, and only tries again what was set
+    aside. It asks about what was kept since the run before it, and the run
+    after it about neither."""
+    def reads(asked):
+        return BAD if 1 in asked.numbers else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say("One", "Two")
+    for what in ("Before it", "After it"):
+        run.memory.keep_moment(what=what, note="A note.")
+        assert run.run()["set_aside"] == (what == "Before it")
+    run.say("Three")
+    run.run()
+    assert given_moments(run) == [([1], [1]), ([1], [2]), ([2], [])]
+
+
 def test_a_moment_that_is_replaced_while_it_is_asked_about_is_not_mistaken(
         runs):
     """What was found is said of the version that was given."""

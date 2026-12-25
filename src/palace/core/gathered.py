@@ -45,12 +45,14 @@ def decided(running: Running) -> Decided:
             run.number, most=limits.RUN_EPISODES, after=after)):
         episodes += found
         after = place_of(found[-1])
-    before = running.read(lambda unit: unit.last_completed())
+    settled: set[tuple[int, int]] = set()
+    for each in running.read(lambda unit: unit.completed(run.begins_after)):
+        settled |= moments_of(each.number, running.read(
+            lambda unit: unit.stored(each.number, FUNCTION)))
     return Decided(run, episodes, *running.read(lambda unit: (
         unit.covered(run.number, segments.FUNCTION),
-        unit.stored(run.number, FUNCTION), unit.stored(run.number, EVENTS),
-        moments_of(before.number, unit.stored(before.number, FUNCTION))
-        if before else ())))
+        unit.stored(run.number, FUNCTION),
+        unit.stored(run.number, EVENTS))), settled)
 
 
 def to_decide(running: Running, so_far: Decided, batch: Batch) -> ToDecide:

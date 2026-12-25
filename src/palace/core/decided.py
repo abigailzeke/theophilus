@@ -190,7 +190,8 @@ class Decided:
     runs before it did, in the order of the log, and what is decided of them.
     read are the steps by which the messages were read, decisions those of
     decide, and events those of decide_event, each of the same runs. moments
-    are those that the last run which completed had settled."""
+    are those that were settled by the runs which completed at the message
+    that this one begins after."""
 
     def __init__(self, run: Run, episodes: Sequence[Episode],
                  read: Iterable[Covered], decisions: Sequence[Stored],
@@ -284,8 +285,8 @@ class Decided:
     def span(self) -> tuple[int, int]:
         """The messages by which the run's moments are asked for, those that
         follow the first up to the second. One that was kept when the newest
-        message was the last that a completed run had taken in may have been
-        kept since that run, and is then this one's."""
+        message was the last that completed runs had taken in may have been
+        kept since these, and is then this one's."""
         return self._run.begins_after - 1, self._read_to
 
     def is_open(self, moment: Moment) -> bool:

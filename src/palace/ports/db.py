@@ -609,8 +609,10 @@ class Unit(Protocol):
         has completed."""
         ...
 
-    def last_completed(self) -> Run | None:
-        """The last run that completed."""
+    def completed(self, through: int) -> list[Run]:
+        """The runs that have completed and took in the messages up to this
+        one, in the order they were added. They are several where one had no
+        new message to take in."""
         ...
 
     def choose(self, run: int, provider: str, model: str | None) -> None:

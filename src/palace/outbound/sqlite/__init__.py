@@ -552,9 +552,10 @@ class SqliteUnit(Unit):
         return self._execute("SELECT max(through) FROM runs WHERE state = "
                              "'completed'").fetchone()[0]
 
-    def last_completed(self) -> Run | None:
-        return self._run("id = (SELECT max(id) FROM runs WHERE state = "
-                         "'completed')")
+    def completed(self, through: int) -> list[Run]:
+        return [_run(row) for row in self._execute(
+            f"{_RUN} WHERE state = 'completed' AND through = ? ORDER BY id",
+            (through,))]
 
     def choose(self, run: int, provider: str, model: str | None) -> None:
         self._execute("UPDATE runs SET provider = ?, model = ? WHERE id = ?",

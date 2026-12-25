@@ -39,13 +39,15 @@ def _shown(records):
             f"{each.number}" for each in records]
 
 
-def _ended(database, completed=True):
-    """End the run there is, and begin the next, whose number is returned."""
+def _ended(database, completed=True, through=RUN.through):
+    """End the run there is, and begin the next, up to this message, whose
+    number is returned."""
     with database.writing() as unit:
         last = unit.last_run()
         unit.end_run(last.number, RUN.started, None if completed else
                      RunFailure("service_fault", "It ended."), 0)
-        return unit.add_run(replace(RUN, task=f"{last.number:032x}"))
+        return unit.add_run(replace(RUN, task=f"{last.number:032x}",
+                                    through=through))
 
 
 # The steps of a run.
@@ -85,16 +87,23 @@ def test_a_step_that_reads_no_message_sets_none_aside(memory, database):
     assert (_run(database).set_aside, _run(database).done) == (1, 2)
 
 
-def test_the_last_run_that_completed_is_none_that_failed_or_works(memory,
-                                                                  database):
-    record(memory, "a")
-    assert _asked(database, "last_completed") is None
+def test_the_runs_that_completed_at_a_message_are_none_that_failed_or_works(
+        memory, database):
+    """All of them, and none that ended at another message."""
+    record(memory, "a", "b")
+
+    def completed(through):
+        return [each.number for each in
+                _asked(database, "completed", through)]
+
+    assert completed(1) == []
     with database.writing() as unit:
         unit.add_run(RUN)
-    assert _asked(database, "last_completed") is None
+    assert completed(1) == []
     assert [_ended(database), _ended(database), _ended(
-        database, completed=False)] == [2, 3, 4]
-    assert _asked(database, "last_completed").number == 2
+        database, completed=False), _ended(database, through=2), _ended(
+        database)] == [2, 3, 4, 5, 6]
+    assert (completed(1), completed(2)) == ([1, 2, 4], [5])
 
 
 def test_what_a_run_has_stored_is_given_with_the_answers(memory, database):
