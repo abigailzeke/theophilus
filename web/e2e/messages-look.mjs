@@ -206,6 +206,77 @@ export function formattingLook(headings) {
   return problems
 }
 
+// A message of hers written with every mark a bubble draws, `TYPED`: each
+// is one tile, and in it
+// - every mark is in the colour of her words, bold, a link, where it goes, a
+//   list's marks, a quotation and its bar, and a link's ring while it has
+//   the focus, and code has no fill, since A has no colour for one on her
+//   green; an earlier session's are a reply's, on her pale green;
+// - a line she typed begins where the one before it does, and a blank line
+//   is one line's height, whatever stands on either side of it;
+// - an item's number stands whole inside the tile, however long it is.
+export const TYPED = [
+  'The **Duomo**, *early*, ~~at 9:30~~ at `8:15`,',
+  'and [the site](https://example.com/a).',
+  '',
+  'Bring:',
+  '- Water',
+  '- Bread',
+  '',
+  '2026. A long number',
+  '',
+  '> Open daily.',
+  '',
+  '```',
+  'make test',
+  '```',
+].join('\n')
+export function typedLook() {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const want = (what, found, wanted) => {
+    if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${what}: ${JSON.stringify(found)}, where the brief gives ${JSON.stringify(wanted)}`)
+  }
+  const messages = [...document.querySelectorAll('[data-testid=user-message]')].filter((message) => message.querySelector('blockquote'))
+  if (!messages.length) problems.push('no message of hers with a quotation')
+  for (const message of messages) {
+    const quiet = message.closest('[data-testid=earlier]') !== null
+    const where = `${quiet ? 'an earlier' : 'a'} message of hers`
+    const [tile, ...more] = message.querySelectorAll('[data-testid=message-text]')
+    if (more.length) problems.push(`${where} in ${more.length + 1} tiles`)
+    const at = (selector) => tile.querySelector(selector)
+    const style = (selector, part) => getComputedStyle(at(selector), part)
+    const words = colour(quiet ? 'primary-text' : 'user-tile-foreground')
+    const grey = quiet ? colour('muted-foreground') : words
+    const fill = quiet ? colour('sunken') : 'rgba(0, 0, 0, 0)'
+    for (const mark of ['p', 'strong', 'em', 's', 'p > code', 'pre code', 'a']) want(`${where}, its ${mark}`, style(mark).color, words)
+    for (const [mark, part] of [['[data-testid=link-to]'], ['ul > li', '::marker'], ['ol > li', '::marker'], ['blockquote p']]) want(`${where}, its ${mark}${part ?? ''}`, style(mark, part).color, grey)
+    want(`${where}, its quotation's bar`, style('blockquote').borderLeftColor, quiet ? colour('border') : words)
+    for (const mark of ['p > code', 'pre']) want(`${where}, the fill of its ${mark}`, style(mark).backgroundColor, fill)
+    const focused = document.activeElement
+    at('a').focus({ preventScroll: true })
+    want(`${where}, the ring of its link`, style('a').outlineColor, quiet ? colour('ring') : words)
+    at('a').blur()
+    focused.focus({ preventScroll: true })
+    const line = parseFloat(themed('line-height', '--text-base--line-height'))
+    const blocks = [...at('[data-testid=user-text]').children]
+    const [first] = blocks
+    const typed = document.createTreeWalker(first, NodeFilter.SHOW_TEXT)
+    while (typed.nextNode() && !typed.currentNode.data.includes('\nand')) continue
+    const under = document.createRange()
+    under.setStart(typed.currentNode, typed.currentNode.data.indexOf('\nand') + 1)
+    under.setEnd(typed.currentNode, typed.currentNode.data.indexOf('\nand') + 4)
+    want(`${where}, where its second line begins`, Math.round(under.getBoundingClientRect().left - first.getBoundingClientRect().left), 0)
+    const rooms = blocks.flatMap((block, index) => (block.textContent.trim() ? [] : [blocks[index + 1].getBoundingClientRect().top - blocks[index - 1].getBoundingClientRect().bottom]))
+    want(`${where}, the room each of its blank lines gives`, rooms.map(Math.round), [line, line, line, line])
+    const pen = document.createElement('canvas').getContext('2d')
+    pen.font = style('ol > li').font
+    const room = at('ol > li').getBoundingClientRect().left - pen.measureText('2026. ').width - tile.getBoundingClientRect().left
+    if (room < 0) problems.push(`${where}, its number 2026 begins ${(-room).toFixed(1)} outside its tile`)
+  }
+  return problems
+}
+
 // The day's headings and the times, as A draws them: a heading centred in
 // the App's small grey words, its day in the text's colour and weight; a
 // time in the small grey words, its figures of one width.
