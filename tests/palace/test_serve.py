@@ -444,7 +444,7 @@ def test_a_choice_is_kept_through_a_restart_and_told_in_the_log(service):
     """The other settings of the file stand as they were."""
     service.folder.mkdir(mode=0o700)
     path = service.folder / "settings.json"
-    path.write_text('{"segment_tokens": 2000}')
+    path.write_text('{"segment_tokens": 1600}')
     service.start()
     changed = service.host.call("change_settings", changes={
         "provider": "claude_code", "model": "haiku", "day_start_hour": 5})
@@ -454,7 +454,7 @@ def test_a_choice_is_kept_through_a_restart_and_told_in_the_log(service):
     assert [row["value"] for row in changed.held["settings"]] == \
         ["claude_code", "haiku", 5]
     assert json.loads(path.read_text()) == {
-        "segment_tokens": 2000, "provider": "claude_code",
+        "segment_tokens": 1600, "provider": "claude_code",
         "day_start_hour": 5, "providers": {"claude_code": {
             "model": "haiku"}}}
     page = service.host.call("read_log", after=0, limit=200).held
