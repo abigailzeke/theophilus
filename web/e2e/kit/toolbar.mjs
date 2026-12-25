@@ -34,13 +34,17 @@ export default async function toolbar(kit) {
     const first = await focused()
     const along = await keys('ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft')
     check(`${bar}: the arrows go along it from each control to the next, a held one among them, and round`, [first, ...along].join() === 'Words,Back,On,Shape one,Shape two,Shape three,Words,Shape three', [first, ...along].join())
+    // The line under it takes the focus for now, since Tab from the last thing
+    // on a page leaves the page, and comes back to it at its other end.
+    await page.$eval(`${root} [data-testid=said]`, (line) => (line.tabIndex = 0))
     await page.$eval(control('Shape two'), (button) => button.focus())
     await page.keyboard.press('Tab')
-    const out = await page.$eval(root, (element) => element.contains(document.activeElement))
+    const next = await page.evaluate(() => document.activeElement.dataset.testid)
     await page.keyboard.down('Shift')
     await page.keyboard.press('Tab')
     await page.keyboard.up('Shift')
-    check(`${bar}: Tab leaves it, and comes back to the control it was left at`, !out && (await focused()) === 'Shape two', JSON.stringify([out, await focused()]))
+    check(`${bar}: Tab leaves it for what comes after, and comes back to the control it was left at`, next === 'said' && (await focused()) === 'Shape two', JSON.stringify([next, await focused()]))
+    await page.$eval(`${root} [data-testid=said]`, (line) => line.removeAttribute('tabindex'))
 
     await press(control('On'))
     await press(control('Back'))

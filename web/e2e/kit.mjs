@@ -4,7 +4,8 @@
 // security policy, and driven in headless Chrome in five modes: a phone,
 // 390 by 844 points at a scale of 2, and a laptop, 1280 by 800, each in
 // the system's light and dark, and a phone with the App's own Dark chosen
-// on a light system.
+// on a light system. The pages are driven one after another, and the one
+// that is driven is the only one laid out.
 //
 // The frame holds, for every page in every mode, each check named by the
 // page and the mode: that it comes with the App's policy and on the
@@ -136,6 +137,17 @@ async function drive(mode) {
 
     for (const { name, steps } of pages) {
       const section = `#kit-page-${name}`
+      // Each picture of a part that goes past the window lays out again all
+      // that is laid out, which would be every part of the App. The page
+      // before gives up the focus and the selection first, by which the
+      // browser would lay it out again, and comes to rest: a transition stands
+      // still where nothing is laid out, and settle() would wait for its end.
+      await page.evaluate(async (section) => {
+        document.activeElement.blur()
+        getSelection().removeAllRanges()
+        await window.kit.settle()
+        for (const each of document.querySelectorAll('[id^=kit-page-]')) each.style.contentVisibility = each.matches(section) ? '' : 'hidden'
+      }, section)
       const from = heard.length
       const check = (what, ok, detail) => record(`${name}, ${mode.name}: ${what}`, ok, detail)
 
