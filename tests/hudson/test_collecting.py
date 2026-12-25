@@ -64,6 +64,13 @@ def test_the_bounds_of_a_write_are_told(agent):
     assert "only when the user asks" in remove
 
 
+def test_a_field_that_a_page_leaves_out_is_not_told_as_having_nothing(agent):
+    """Where it holds prose, which the page only names."""
+    page = agent.operations()[READ_ALL].output_schema["properties"]["items"]
+    assert "neither here nor in `prose` has nothing" in \
+        page["items"]["properties"]["fields"]["description"]
+
+
 def test_what_a_collection_holds_is_told_by_a_read_of_nothing(agent, two):
     told = agent.call(READ_ALL)["collections"]
     for made, each in zip(two, told, strict=True):

@@ -18,7 +18,8 @@ _REVISION = {"type": "integer", "minimum": 1,
              "description": "How often the item was saved."}
 _FIELDS = {"type": "object", "additionalProperties": {"type": "string"},
            "description": "What it holds, by the names of the fields. A "
-                          "field that is not here has nothing."}
+                          "field that is neither here nor in `prose` has "
+                          "nothing."}
 _ITEM = {
     "type": "object", "additionalProperties": False,
     "required": ["number", "revision", "status", "fields"],
