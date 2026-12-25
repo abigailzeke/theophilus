@@ -1039,6 +1039,46 @@ describe('a dashboard held by no view', () => {
     await one.read(ok(panel('one'), panel('two')))
     expect([said, seen()]).toEqual([[[true, true], { id: 'one', failure: 'newer_version' }], [[true, true], null]])
   })
+
+  // Only a view that has the dashboard to show says what was not kept of it.
+  it.each([
+    ['could not load it', (one: Awaited<ReturnType<typeof opened>>) => one.read(UNREACHABLE)],
+    ['closed before it was read', () => settle()],
+  ])('says of such a change that it was not kept to the view that shows it, though one before that %s, and no more once that one is closed', async (_how, ends) => {
+    const one = await opened(panel('one'), panel('two'))
+    void one.dashboard.choose('one', false)
+    one.close()
+    await settle()
+    await one.chose(UNREACHABLE)
+    const seen = []
+    for (const comes of [ends, () => one.read(ok(panel('one'), panel('two'))), () => one.read(ok(panel('one'), panel('two')))]) {
+      const close = one.dashboard.open()
+      // Of a view that is closed, its answer comes to nobody.
+      while (one.asked() > 1) await one.read(UNREACHABLE)
+      await comes(one)
+      seen.push(one.state.phase === 'shown' && one.state.notKept)
+      close()
+      await settle()
+    }
+    expect(seen).toEqual([false, { id: 'one', failure: 'unreachable' }, null])
+  })
+
+  it('says to the next view that a change was not kept where that comes as the last one closes, which had said others', async () => {
+    const one = await opened(panel('one'), panel('two'))
+    void one.dashboard.choose('one', false)
+    void one.dashboard.choose('two', false)
+    await settle()
+    await one.chose(refused('failed'))
+    one.close()
+    // In the tick before it is let go of.
+    await one.chose(refused('newer_version', 409))
+    const isLetGoOf = one.state.panels.length === 0
+    one.dashboard.open()
+    while (one.asked()) await one.read(ok(panel('one'), panel('two')))
+    const said = one.state.notKept
+    void one.dashboard.again()
+    expect([isLetGoOf, said, one.state.panels.map(({ shown }) => shown)]).toEqual([true, { id: 'two', failure: 'newer_version' }, [true, false]])
+  })
 })
 
 // Over many changes at once, by a server that answers late, refuses some, and

@@ -59,9 +59,9 @@
 // No other change takes it away: of an order, what was moved is asked for
 // again, and never the whole of it, so that nothing kept since is undone. Where
 // a later choice of the same panel, or a later order, has yet to be answered,
-// that says how it ended, as it was made of it. One that was not kept while no
-// view held the dashboard is said to the next, and one that a view has had is
-// let go of with it.
+// that says how it ended, as it was made of it. Only a view that has the
+// dashboard to show can say what was not kept, and only what one has said is let
+// go of as the last of them closes. Any other is said to the next.
 //
 // A panel that is shown holds nothing before the server has answered, and is
 // as one that is read for the first time.
@@ -541,7 +541,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
         if (!holds) return
         holds = false
         views -= 1
-        const said = refused.value
+        const said = held.phase === 'shown' ? refused.value : []
         // A task later, past whatever this one still has to open.
         setTimeout(() => {
           if (views || !isHeld) return
