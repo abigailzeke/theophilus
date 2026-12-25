@@ -145,6 +145,14 @@ describe('where a link leads, in a reply, a message of the user’s and a docume
     })
   })
 
+  it('is shown after a picture with no words whose address does not begin with its host as a browser reads it', () => {
+    each((draw) => {
+      expect(links(draw('![](https://bank.example@evil.example/x.png)'))).toEqual([['Image: https://bank.example@evil.example/x.png', 'https://bank.example@evil.example/x.png', 'evil.example']])
+      expect(links(draw('![](http://2130706433/x.png)')).map((link) => link[2])).toEqual(['127.0.0.1'])
+      expect(links(draw('![](https://b\u0430nk.example/x.png)'))).toEqual([['Image: https://xn--bnk-6cd.example/x.png', 'https://xn--bnk-6cd.example/x.png', null]])
+    })
+  })
+
   it('is shown after words that are its address, where they do not begin with its host as a browser reads it', () => {
     each((draw) => {
       expect(links(draw('<https://bank.example@evil.example/>')).map((link) => link[2])).toEqual(['evil.example'])
