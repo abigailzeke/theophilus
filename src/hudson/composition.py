@@ -31,8 +31,11 @@ when another service holds the folder, when the folder is open to others,
 when the agent's key is refused, or when the port cannot be had.
 
 backup copies the store as it is at one moment, while the service runs or
-not. restore needs the service stopped, and proves a copy before anything is
-moved for it."""
+not. The copy has its name, or goes out, only once it is whole. What a backup
+that was killed left is cleared by the next one into the same folder: for one
+that goes out that is the service's own, where serve clears it too. restore
+needs the service stopped, and proves a copy before anything is moved for
+it."""
 
 import argparse
 import contextlib
@@ -41,7 +44,6 @@ import os
 import shutil
 import signal
 import sys
-import tempfile
 import threading
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -65,6 +67,7 @@ from hudson.outbound.sqlite import (
     proved,
     put_in_place,
 )
+from hudson.passing import clear, passing, settle
 from hudson.ports.store import (
     IN_USE,
     KEY_MISSING,
@@ -153,6 +156,7 @@ def serve(settings: _Settings) -> None:
         lock = folder.lock()
     try:
         with _failing():
+            clear(folder.path)
             agent_key = keys.made_key(folder.agent_key)
         log = Log()
         log.take_the_libraries()
@@ -198,16 +202,18 @@ def backup(folder: Folder, to: str) -> None:
         folder.look()
         key = keys.read_key(folder.store_key)
         if to == _STREAM:
-            with tempfile.TemporaryDirectory(
-                    prefix=".backup-", dir=folder.path) as passing:
-                copy = Path(passing) / folder.store.name
-                copied(folder.store, key, copy)
-                with open(copy, "rb") as file:
+            with passing(folder.path) as inside:
+                made = inside / folder.store.name
+                copied(folder.store, key, made)
+                with open(made, "rb") as file:
                     shutil.copyfileobj(file, sys.stdout.buffer)
                 sys.stdout.buffer.flush()
         else:
             copy = Path(to) / f"{CODE}-{_stamp()}.db"
-            copied(folder.store, key, copy)
+            with passing(copy.parent) as inside:
+                made = inside / copy.name
+                copied(folder.store, key, made)
+                settle(made, copy)
             _say(f"{copy}: the copy is written.")
     _say(f"It opens with the key in {folder.store_key} alone, which is not "
          f"in it. Keep a copy of that file too, in another place.")

@@ -97,6 +97,7 @@ MAY = {
     "hudson.outbound": (),
     "hudson.outbound.sqlite": ("hudson.outbound.sqlite", "hudson.ports"),
     "hudson.names": (), "hudson.whole_file": (), "hudson.folder": (),
+    "hudson.passing": (),
     "hudson.log": (), "hudson.keys": ("hudson.whole_file",),
     "hudson.__main__": ("hudson.composition",),
 }

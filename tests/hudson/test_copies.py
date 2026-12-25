@@ -1,5 +1,7 @@
 """The two commands for a copy, backup and restore, as a user runs them."""
 
+import errno
+import os
 import re
 import subprocess
 import sys
@@ -8,6 +10,7 @@ from contextlib import closing
 
 import pytest
 
+from hudson import passing
 from hudson.outbound.sqlite import (
     SqliteStore,
     copied,
@@ -133,6 +136,123 @@ def test_a_copy_is_in_no_place_of_another_file(store, path, tmp_path):
     with pytest.raises(FileExistsError):
         copied(path, STORE_KEY, to)
     assert to.read_bytes() == b"somebody's"
+
+
+# A backup that is killed.
+
+@pytest.fixture
+def going_out(kept):
+    """Starts a backup to standard output, of a store larger than a pipe
+    holds, and gives it once it writes and waits to be read."""
+    with closing(SqliteStore(kept.store, lambda: kept.store_key)) as store:
+        with store.part("another").writing() as writing:
+            writing.put(1, {"text": "x" * 500_000})
+    started = []
+
+    def start():
+        process = subprocess.Popen(
+            [sys.executable, "-m", "hudson", "backup", "-"],
+            env=kept.environ, stdout=subprocess.PIPE, bufsize=0,
+            stderr=subprocess.DEVNULL)
+        started.append(process)
+        return process, process.stdout.read(1)
+    yield start
+    for process in started:
+        process.kill()
+        process.wait()
+        process.stdout.close()
+
+
+def hidden(folder):
+    return [each.name for each in folder.iterdir()
+            if each.name.startswith(".")]
+
+
+@pytest.mark.parametrize("then", [
+    lambda service: service.start(), lambda service: service.run("backup", "-")
+    ], ids=["the next start", "the next backup"])
+def test_what_a_killed_backup_left_goes_at(kept, going_out, then):
+    process, _ = going_out()
+    process.kill()
+    process.wait()
+    assert len(hidden(kept.folder)) == 1
+    then(kept)
+    assert hidden(kept.folder) == []
+
+
+def test_a_backup_that_is_at_work_is_cleared_by_nobody(kept, going_out,
+                                                       tmp_path):
+    """Though the service starts, and another copy is made, beside it."""
+    process, first = going_out()
+    at_work = hidden(kept.folder)
+    kept.start()
+    assert kept.run("backup", "-").returncode == 0
+    assert hidden(kept.folder) == at_work and len(at_work) == 1
+    copy = tmp_path / "copy.db"
+    copy.write_bytes(first + process.stdout.readall())
+    assert process.wait() == 0
+    proved(copy, kept.store_key)
+    assert hidden(kept.folder) == []
+
+
+@pytest.mark.parametrize("step", ["copied", "settle"])
+def test_a_backup_into_a_folder_that_is_killed_leaves_no_copy(kept, copies,
+                                                              step):
+    """What it left has no copy's name, and goes at the next into that
+    folder, with whatever else is there let be."""
+    (copies / "mine.db").write_bytes(b"somebody's")
+    script = f"""if True:
+        import os, signal, sys
+        from pathlib import Path
+        from hudson import composition
+
+        def killed(*given):
+            Path(given[-1] if {step == "copied"} else given[0]
+                 ).write_bytes(b"half")
+            os.kill(os.getpid(), signal.SIGKILL)
+        composition.{step} = killed
+        composition.main(["backup", sys.argv[1]])
+        """
+    done = subprocess.run([sys.executable, "-c", script, str(copies)],
+                          env=kept.environ)
+    assert done.returncode == -9
+    assert len(hidden(copies)) == 1
+    assert [each.name for each in copies.iterdir()
+            if each.name not in hidden(copies)] == ["mine.db"]
+    assert kept.run("backup", copies).returncode == 0
+    assert hidden(copies) == []
+    [copy] = copies.glob("hudson-*.db")
+    proved(copy, kept.store_key)
+    assert {each.name for each in copies.iterdir()} == {copy.name, "mine.db"}
+
+
+def test_a_folder_that_no_lock_can_be_taken_on_takes_a_copy(tmp_path,
+                                                            monkeypatch):
+    """As one on another machine may be: nobody can tell there whether what
+    lies in it is still at work, and so it is let be."""
+    with passing.passing(tmp_path) as inside:
+        def none(*_):
+            raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
+        monkeypatch.setattr(passing.fcntl, "flock", none)
+        with passing.passing(tmp_path) as other:
+            assert inside.is_dir() and other.is_dir() and inside != other
+        assert [tmp_path / each for each in hidden(tmp_path)] == [inside]
+
+
+def test_what_is_made_takes_no_other_files_name(tmp_path):
+    made, to = tmp_path / "made", tmp_path / "to"
+    made.write_bytes(b"new")
+    passing.settle(made, to)
+    assert to.read_bytes() == b"new" and not made.exists()
+    made.write_bytes(b"newer")
+    with pytest.raises(FileExistsError):
+        passing.settle(made, to)
+    assert to.read_bytes() == b"new"
+    to.unlink()
+    made.unlink()
+    with pytest.raises(FileNotFoundError):
+        passing.settle(made, to)
+    assert not to.exists()
 
 
 def test_a_copy_that_fails_leaves_nothing(store, path, tmp_path):
