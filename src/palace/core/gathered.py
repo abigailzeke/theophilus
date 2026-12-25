@@ -2,10 +2,10 @@
 and put together into what one call is given.
 
 A batch asks for much: three searches for each of its episodes, which in the
-memory of a year come to some seconds. So each question has a unit of its own,
-and a tool that waits for its turn has it before the next. No two of them can
-differ in what they see, since nothing but the run itself writes an episode or
-an event while it works."""
+memory of a year come to some seconds. So a unit asks for little, for no more
+than the three of one episode, and a tool that waits for its turn has it
+before the next. No two units can differ in what they see, since nothing but
+the run itself writes an episode or an event while it works."""
 
 from collections.abc import Collection, Mapping, Sequence
 from itertools import zip_longest

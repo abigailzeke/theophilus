@@ -198,7 +198,8 @@ class Decided:
                  moments: Iterable[tuple[int, int]]) -> None:
         self._run = run
         self._episodes = episodes
-        self._own = [each for each in episodes
+        # Those of the messages that no run before had taken in.
+        self._new = [each for each in episodes
                      if each.messages[0] > run.begins_after]
         self._read_to = max((run.begins_after, *(each.last for each in read)))
         self._left = {each.number for each in episodes}
@@ -293,11 +294,11 @@ class Decided:
             (moment.number, moment.version) not in self._moments
 
     def goes_with(self, moment: Moment) -> int | None:
-        """The number of the episode with which a moment is asked about: the
-        last of the run's own that comes from no message after the one that
-        was the newest as the moment was kept."""
-        place = _after(self._own, moment)
-        return self._own[place - 1].number if place else None
+        """The number of the episode with which a moment is asked about: of
+        those that no message read late gave, the last that comes from no
+        message after the one that was the newest as the moment was kept."""
+        place = _after(self._new, moment)
+        return self._new[place - 1].number if place else None
 
     def first_after(self, moment: Moment) -> int | None:
         """The number of the first episode there is that comes from a message
