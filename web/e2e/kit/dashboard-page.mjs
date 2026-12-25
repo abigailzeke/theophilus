@@ -188,6 +188,14 @@ export default async function dashboardPage(kit) {
       const { problems: words, older } = await said()
       check(`and there no letter is cut through, from below or from the side, no hairline runs through a row's words, nothing passes a side, and every control is 44 by 44 at the least`, words.length === 0, words.join(' | '))
       check(`nor is a letter in a browser that cannot count the lines of a room, where the tiles stand the same`, older.length === 0, older.join(' | '))
+      const cramped = []
+      for (const [name, handle] of [['missed', 'dashboard-notice'], ['silent', 'dashboard-notice'], ['failed', 'dashboard-failed'], ['refused', 'dashboard-refused']]) {
+        const broken = await page.$eval(part(name, handle), wholeWords)
+        const isUnder = await page.$eval(part(name, handle), (notice) => notice.querySelector('button').getBoundingClientRect().top > notice.querySelector('[role=alert]').getBoundingClientRect().bottom - 1)
+        cramped.push(...broken.map((problem) => `${name}: ${problem}`), ...(isUnder === (byTouch && size === '200%') ? [] : [`${name}: Retry is ${isUnder ? 'under' : 'beside'} its words`]))
+        if (width === 320) await shoot(part(name, handle), `kit-dashboard-${name}-notice-at-320${size === '200%' ? '-twice-as-large' : ''}`)
+      }
+      check('and there no notice breaks a word, and its Retry goes under the words where they have too little room beside it', cramped.length === 0, cramped.join(' | '))
       // The same page while it is arranged, with a tile picked.
       await edit(12)
       await tap(control(12, ID, PICK))
