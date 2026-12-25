@@ -21,9 +21,12 @@
 // the end had been. They are, too, once the view has opened down to its end,
 // as when a phone's keyboard falls, since all they were reading is still in
 // it. An end that comes up to them, as content under them goes or is wrapped
-// anew, is not one they went back to, but where all that is left is in the
-// view at once, as while the conversation cannot be read: nothing is above
-// them to stay with, and what is shown next opens at its end.
+// anew, is not one they went back to.
+//
+// A view that is hidden, as behind another of the App's, stands nowhere and
+// has no end. One that does not follow is not read while it is, so that it is
+// shown again as it was left; one that follows is taken along once it is
+// shown, as from any other size.
 import { useResizeObserver } from '@vueuse/core'
 import { onScopeDispose, readonly, ref, type Ref } from 'vue'
 
@@ -32,6 +35,7 @@ import { onScopeDispose, readonly, ref, type Ref } from 'vue'
 const ROUNDING = 1
 
 const endOf = (scroller: HTMLElement) => scroller.scrollHeight - scroller.clientHeight
+const hidden = (scroller: HTMLElement) => scroller.clientHeight === 0
 
 // The height a box has for what it holds, within its padding, as its
 // observer reads it. The view's is what it shows below the App's top, which
@@ -72,7 +76,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   function look() {
     looking = 0
     const element = scroller.value
-    if (!element || following.value) return
+    if (!element || following.value || hidden(element)) return
     if (element.scrollTop === stood) end = endOf(element)
     else {
       stood = element.scrollTop
@@ -94,7 +98,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   // goes on to where it is.
   function read(byScroll: boolean) {
     const element = scroller.value
-    if (!element) return
+    if (!element || (!following.value && hidden(element))) return
     const { scrollTop } = element
     const now = endOf(element)
     const { resized, opened, grown } = measure(element)
@@ -102,7 +106,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     const atEnd = scrollTop >= now - ROUNDING
     const back = atEnd || scrollTop >= end - ROUNDING
     if (following.value) following.value = back || resized
-    else following.value = (byScroll && back && scrollTop > stood) || (atEnd && (opened || now === 0))
+    else following.value = (byScroll && back && scrollTop > stood) || (opened && atEnd)
     if (following.value) {
       if (!atEnd) element.scrollTop = element.scrollHeight
       end = now

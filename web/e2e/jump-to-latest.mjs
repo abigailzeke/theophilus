@@ -22,7 +22,9 @@
 // iPhone's home screen, where the page is drawn beneath the status area: the
 // phone gives it its safe areas only in its first frame, and the screen's
 // whole height after them. A conversation that could not be read opens at
-// its end too once it can be again, wherever the user had scrolled it. A
+// its end too once it can be again, wherever the user had scrolled it and
+// whatever was left of it; and a user who has scrolled up is left where they
+// stand by a view that is hidden and shown again, and by Update now. A
 // press travels, through more than one place, to
 // the end, while a reply goes on arriving, and the conversation follows it
 // again; the button goes, and the focus is left on the latest message's own
@@ -836,30 +838,117 @@ try {
   }
 
   // 10. Scrolled up as the conversation can no longer be read, so that none
-  // of it is shown: once it can be, it opens at its end, as it does when the
-  // App opens.
-  for (const viewport of [PHONE, DESKTOP]) {
-    const size = viewport === PHONE ? 'phone' : 'desktop'
+  // of it is shown but what had no answer: once it can be, it opens at its
+  // end, as it does when the App opens, whether what was left of it was less
+  // than the view shows or more.
+  const messages = (page, count) => page.waitForFunction((wanted) => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length === wanted, {}, count)
+  const readAgain = (page) => page.evaluate(() => window.dispatchEvent(new Event('online')))
+  const NARROW = { ...PHONE, width: 320, height: 568 }
+  for (const { shape, viewport, refused = false } of [
+    { shape: 'phone', viewport: PHONE },
+    { shape: 'a narrow phone', viewport: NARROW },
+    { shape: 'a narrow phone, its keyboard up', viewport: { ...NARROW, height: 315 } },
+    { shape: 'a phone on its side', viewport: { ...PHONE, width: 844, height: 390 } },
+    { shape: 'desktop', viewport: DESKTOP },
+    { shape: 'phone, a message refused', viewport: PHONE, refused: true },
+  ]) {
     const { page, stub, close } = await open({ viewport, theme: 'light' })
     try {
-      const messages = (count) => page.waitForFunction((wanted) => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length === wanted, {}, count)
-      const readAgain = () => page.evaluate(() => window.dispatchEvent(new Event('online')))
+      if (refused) {
+        stub.script(async (turn) => turn.refuse(400, 'invalid_character', 'half of a surrogate pair'))
+        refuse(400, '/api/messages')
+        await send(page, 'Could you write out the whole day, hour by hour? '.repeat(24))
+        await page.waitForSelector('[data-testid=message-failure]')
+      }
+      const kept = refused ? 1 : 0
       await scrollTo(page, 1500)
       stub.state.conversationShut = 'key_or_file'
       for (const read of ['/api/messages', '/api/memory']) refuse(503, read)
-      await readAgain()
-      await messages(0)
+      await readAgain(page)
+      await messages(page, kept)
       await sleep(SETTLED)
-      const whileShut = await shown(page)
+      const whileShut = { ...(await view(page)), shown: await shown(page) }
       stub.state.conversationShut = null
-      await readAgain()
-      await messages(60)
+      await readAgain(page)
+      await messages(page, 60 + kept)
       await sleep(SETTLED)
       const opened = { ...(await view(page)), shown: await shown(page) }
-      record(`${size}: scrolled up as the conversation can no longer be read, it opens at its end once it can be, with no way back drawn`,
-        !whileShut && opened.below < 1 && !opened.shown, JSON.stringify({ whileShut, opened }))
+      record(`${shape}: scrolled up as the conversation can no longer be read, it opens at its end once it can be, with no way back drawn`,
+        opened.below < 1 && !opened.shown, JSON.stringify({ whileShut, opened }))
     } catch (error) {
-      record(`${size}: a conversation that can no longer be read, the walk`, false, error.message.split('\n')[0])
+      record(`${shape}: a conversation that can no longer be read, the walk`, false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+
+  // 11. The view hidden, as behind another of the App's, while a reply
+  // arrives, and shown again, also where it is scrolled in the frame it is
+  // shown in: a user who has scrolled up is left where they were.
+  for (const [size, viewport] of [['phone', PHONE], ['desktop', DESKTOP]]) {
+    const { page, stub, close } = await open({ viewport, theme: 'light' })
+    try {
+      let release
+      const reply = slowReply(stub, { goesOn: new Promise((resolve) => (release = resolve)) })
+      await send(page, 'Could you write out the whole day?')
+      await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
+      // Hidden until two more tiles have arrived, and shown scrolled by `by`.
+      const behind = async (by) => {
+        await page.$eval(SCROLLER, (scroller) => (scroller.style.display = 'none'))
+        await drawn(page, 2)
+        await sleep(SETTLED)
+        await page.$eval(SCROLLER, (scroller, by) => {
+          scroller.style.display = ''
+          if (by) scroller.scrollTop += by
+        }, by)
+        await sleep(SETTLED)
+        return view(page)
+      }
+      await scrollTo(page, 1500)
+      release()
+      const stood = await view(page)
+      const again = await behind(0)
+      const moved = await behind(-40)
+      await scrollTo(page, 0)
+      const atEnd = await behind(0)
+      record(`${size}: the view hidden while a reply arrives, and shown again, leaves a user who had scrolled up where they were, and takes one at the end along`,
+        Math.abs(again.top - stood.top) < 1 && Math.abs(moved.top - stood.top + 40) < 1 && atEnd.below < 1, JSON.stringify({ stood, again, moved, atEnd }))
+      reply.ended = true
+    } catch (error) {
+      record(`${size}: the view hidden and shown again, the walk`, false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+
+  // 12. Update now, whose messages leave the page for as long as the App
+  // takes to read them again, now as earlier ones: that is no conversation
+  // that could not be read, and it takes no user who has scrolled up to the
+  // end.
+  for (const [size, viewport] of [['phone', PHONE], ['desktop', DESKTOP]]) {
+    const { page, stub, close } = await open({ viewport, theme: 'light', count: 40 })
+    try {
+      const said = stub.state.messages.map((message) => ({ ...message, session: 'today' })).reverse()
+      stub.state.afterNewSession = () => {
+        stub.state.earlier = said
+        stub.state.earlierSessions.today = { consolidation: 'pending', wrapped_up_at: null }
+      }
+      await page.setRequestInterception(true)
+      page.on('request', async (request) => {
+        if (new URL(request.url()).pathname === '/api/messages') await sleep(200)
+        await request.continue()
+      })
+      await scrollTo(page, 1500)
+      await page.click('#update-now')
+      await page.waitForSelector('#update-go')
+      await page.click('#update-go')
+      await messages(page, 0)
+      await page.waitForSelector('[data-testid=earlier] [data-testid=message-text]')
+      await sleep(SETTLED)
+      const updated = { ...(await view(page)), shown: await shown(page) }
+      record(`${size}: Update now takes no user who had scrolled up to the end, and offers them the way there`, updated.below > updated.height && updated.shown, JSON.stringify(updated))
+    } catch (error) {
+      record(`${size}: Update now for a user who has scrolled up, the walk`, false, error.message.split('\n')[0])
     } finally {
       await close()
     }

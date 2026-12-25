@@ -453,6 +453,17 @@ watch(last, async () => {
   await nextTick()
   changed()
 })
+// A conversation that could not be read opens at its latest message once it
+// can be, as when the App opens, wherever the user had scrolled it: none of
+// what they were reading was left to stay with.
+watch(
+  () => state.shut !== null,
+  async (shut) => {
+    if (shut) return
+    await nextTick()
+    toEnd()
+  },
+)
 // Sending a message scrolls to the end.
 watch(
   () => state.pending.length,

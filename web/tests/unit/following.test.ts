@@ -42,7 +42,9 @@ afterEach(() => {
 // under() is the App giving it its place under a top of another height,
 // which changes nothing it shows and is told by nobody; turn() is a phone
 // turned, which lays the view out at its new width and, for a moment, at the
-// height it is given besides, before its own;
+// height it is given besides, before its own; hide() takes the view off the
+// page's layout, where a browser gives it no size and no place, or puts it
+// back where it was;
 // resized() is the browser's word that a size changed; rest() lets the view
 // stand still for two frames; and reads() is how often its height was read.
 function conversation(content: number) {
@@ -54,6 +56,7 @@ function conversation(content: number) {
   let height = 600
   let width = 390
   let top = 0
+  let gone = false
   let read = 0
   const clamped = (value: number) => Math.max(0, Math.min(tall - height, value))
   const under = (by: number) => {
@@ -62,17 +65,17 @@ function conversation(content: number) {
   }
   under(61)
   Object.defineProperties(element, {
-    clientWidth: { get: () => width },
-    clientHeight: { get: () => height + top },
+    clientWidth: { get: () => (gone ? 0 : width) },
+    clientHeight: { get: () => (gone ? 0 : height + top) },
     scrollHeight: {
       get: () => {
         read += 1
-        return Math.round(Math.max(tall, height) + top)
+        return gone ? 0 : Math.round(Math.max(tall, height) + top)
       },
     },
-    scrollTop: { get: () => place, set: (value: number) => (place = clamped(value)) },
+    scrollTop: { get: () => (gone ? 0 : place), set: (value: number) => (place = gone ? place : clamped(value)) },
   })
-  Object.defineProperty(column, 'clientHeight', { get: () => Math.round(tall) })
+  Object.defineProperty(column, 'clientHeight', { get: () => (gone ? 0 : Math.round(tall)) })
   const heard: Array<{ follows: boolean; arrived: boolean }> = []
   const scope = effectScope()
   const following = scope.run(() => useFollowing(ref(element), ref(column), (follows, arrived) => heard.push({ follows, arrived })))!
@@ -92,6 +95,9 @@ function conversation(content: number) {
       place = clamped(place)
     },
     under,
+    hide: (away: boolean) => {
+      gone = away
+    },
     turn: (to: { width: number; height: number; tall: number }, first = height) => {
       width = to.width
       tall = to.tall
@@ -150,6 +156,21 @@ describe('a view at the end of the conversation', () => {
     below.push(view.below())
     view.scope.stop()
     expect({ below, follows: view.follows() }).toEqual({ below: below.map(() => 0), follows: true })
+  })
+
+  it('is taken along to it once it is shown again after it was hidden, and follows from there', () => {
+    const { changed, resized, grow, hide, below, follows, scope } = conversation(5000)
+    hide(true)
+    resized()
+    grow(120)
+    changed()
+    hide(false)
+    resized()
+    const there = below()
+    grow(120)
+    changed()
+    scope.stop()
+    expect({ there, after: below(), follows: follows() }).toEqual({ there: 0, after: 0, follows: true })
   })
 
   it('stays at it where a reply is drawn once a phone that is turned has its new width, before it has its new height and before the browser has said either', () => {
@@ -412,20 +433,40 @@ describe('a view scrolled up', () => {
     expect({ stayed, back: follows() }).toEqual({ stayed: { top: 4350, follows: false }, back: true })
   })
 
-  it.each(Object.keys(TOLD))('is at the end once all that is left of the conversation is in view, as while that cannot be read, and is taken along to the end of what is shown next, told %s', (told) => {
-    const view = conversation(5000)
-    view.scroll(-1500)
-    view.scrolled()
-    view.rest()
-    view.grow(-4800)
-    TOLD[told]!(view)
-    view.rest()
-    const gone = view.follows()
-    view.grow(4900)
-    view.changed()
-    view.resized()
-    view.scope.stop()
-    expect({ gone, below: view.below(), follows: view.follows() }).toEqual({ gone: true, below: 0, follows: true })
+  it('stays where it is put as all that is left of the content is in view, and is not taken along as that grows again', () => {
+    const { scrolled, changed, resized, scroll, rest, grow, top, follows, scope } = conversation(5000)
+    scroll(-1500)
+    scrolled()
+    rest()
+    grow(-4800)
+    resized()
+    scrolled()
+    rest()
+    grow(4900)
+    changed()
+    resized()
+    scope.stop()
+    expect({ top: top(), follows: follows() }).toEqual({ top: 0, follows: false })
+  })
+
+  it.each([0, -40, 40])('is where it was once it is shown again after it was hidden, and knows what arrived meanwhile, also where it is scrolled by %i as it is shown', (by) => {
+    const { scrolled, changed, resized, scroll, rest, grow, hide, top, follows, arrived, scope } = conversation(5000)
+    scroll(-1500)
+    scrolled()
+    rest()
+    hide(true)
+    resized()
+    rest()
+    grow(120)
+    changed()
+    rest()
+    hide(false)
+    scroll(by)
+    scrolled()
+    resized()
+    rest()
+    scope.stop()
+    expect({ top: top(), follows: follows(), arrived: arrived() }).toEqual({ top: 2900 + by, follows: false, arrived: true })
   })
 
   it('is back at the end where that came up as the user went down to it', () => {

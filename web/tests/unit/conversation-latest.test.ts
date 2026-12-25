@@ -8,7 +8,10 @@
 // that fake timers hold, the way back goes, and the conversation follows the
 // reply arriving again. Scrolled up by a little, or with the scroll not yet
 // told, a reply moves nothing either, and the way back is shown once it has
-// arrived. What grows with no word of it is followed too.
+// arrived. What grows with no word of it is followed too. A conversation that
+// could not be read opens at its end once it can be, wherever the user had
+// scrolled it and whatever was left of it meanwhile; Update now, which clears
+// it for a moment too, does no such thing.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -65,7 +68,7 @@ const pending = (reply: string): Pending => ({
 // its end the App gives it its place under the top, which changes nothing it
 // shows, and which no observer tells of.
 const UNDER = 61
-async function conversation(content: number) {
+async function conversation(content: number, height = 600) {
   await import('../../src/app')
   const fake = held.fake!
   fake.store.state.names = named()
@@ -80,12 +83,12 @@ async function conversation(content: number) {
   const scroller = root.querySelector<HTMLElement>('[data-testid=conversation-view]')!
   let place = 0
   let tall = content
-  let high = 600
+  let high = height
   let under = 0
   const column = root.querySelector('[data-place]')!.parentElement!
   Object.defineProperties(scroller, {
     clientHeight: { get: () => high + under },
-    scrollHeight: { get: () => tall + under },
+    scrollHeight: { get: () => Math.max(tall, high) + under },
     scrollTop: { get: () => place, set: (value: number) => (place = Math.max(0, Math.min(tall - high, value))) },
   })
   Object.defineProperty(column, 'clientHeight', { get: () => tall })
@@ -125,11 +128,26 @@ async function conversation(content: number) {
     await nextTick()
     await frame()
   }
+  // Laid out anew, `content` tall in a view of `height`, as a change of the
+  // store's draws it: the browser clamps the view's place, and tells of that
+  // and of both sizes.
+  const laidOut = async (change: () => void, content: number, height: number) => {
+    change()
+    tall = content
+    high = height
+    scroller.scrollTop = place
+    await nextTick()
+    await nextTick()
+    scroller.dispatchEvent(new Event('scroll'))
+    told(scroller)
+    await frame()
+    await frame()
+  }
   const growing = async (grows: number) => {
     tall += grows
     await frame()
   }
-  return { fake, root, app, scroller, scrollTo, shortened, below, arriving, growing, button: () => root.querySelector<HTMLButtonElement>('[data-testid=jump-to-latest-button]') }
+  return { fake, root, app, scroller, scrollTo, shortened, below, arriving, laidOut, growing, button: () => root.querySelector<HTMLButtonElement>('[data-testid=jump-to-latest-button]') }
 }
 
 describe('the conversation\'s end', () => {
@@ -153,6 +171,45 @@ describe('the conversation\'s end', () => {
     app.unmount()
     fake.store.state.pending = []
     expect(place).toBe(1000)
+  })
+})
+
+// Each screen's height of the conversation; that height under the banner that
+// says that it cannot be read; and how tall what is then left of it is, which
+// is less than the view on some and more on others. As Chrome lays them out.
+const SCREENS = [
+  { screen: 'a phone', height: 677, shut: 507, left: 226 },
+  { screen: 'a narrow phone', height: 385, shut: 219, left: 200 },
+  { screen: 'a narrow phone with its keyboard up', height: 132, shut: 67, left: 200 },
+  { screen: 'a phone on its side', height: 223, shut: 128, left: 192 },
+  { screen: 'a desktop', height: 621, shut: 511, left: 210 },
+  { screen: 'a phone, with a message that was refused', height: 677, shut: 507, left: 1144 },
+]
+
+describe('a conversation that can no longer be read', () => {
+  it.each(SCREENS)('opens at its latest message once it can be again, for a user who had scrolled up in it, and is followed from there: $screen', async ({ height, shut, left }) => {
+    const { fake, app, scrollTo, laidOut, arriving, below, button } = await conversation(8700, height)
+    await scrollTo(6000)
+    await laidOut(() => (fake.store.state.shut = 'key_or_file'), left, shut)
+    // Another cause is no opening.
+    await laidOut(() => (fake.store.state.shut = 'disk_full'), left, shut)
+    await laidOut(() => (fake.store.state.shut = null), 8700, height)
+    const opened = { below: below(), shown: button() !== null }
+    await arriving('The morning.\n\nThe afternoon.\n\n', 800)
+    app.unmount()
+    fake.store.state.pending = []
+    expect({ opened, after: below() }).toEqual({ opened: { below: 0, shown: false }, after: 0 })
+  })
+
+  it('is not one that Update now clears until it is read again, which leaves a user who had scrolled up above what is then shown', async () => {
+    const { fake, app, scroller, scrollTo, laidOut, button } = await conversation(5000)
+    await scrollTo(3000)
+    await laidOut(() => (fake.store.state.renewing = true), 226, 600)
+    await laidOut(() => (fake.store.state.renewing = false), 5000, 600)
+    const updated = { top: scroller.scrollTop, shown: button() !== null }
+    app.unmount()
+    fake.store.state.pending = []
+    expect(updated).toEqual({ top: 0, shown: true })
   })
 })
 
