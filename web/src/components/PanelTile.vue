@@ -38,7 +38,7 @@ const { glance, isFirstRead, kept, name, status } = usePanelGlance(props)
 const LEAST = { small: 'min-h-panel', wide: 'min-h-panel', tall: 'min-h-[calc(var(--min-height-panel)*2)]' }
 const GROUNDS: Record<Ground, string> = {
   well: 'bg-linear-to-b from-niche-top to-niche-bottom text-niche-foreground',
-  wanting: 'bg-warning-subtle text-warning',
+  wanting: 'bg-warning-subtle text-warning-subtle-foreground',
   wrong: 'bg-destructive-subtle text-destructive',
   plain: 'bg-agent-tile text-agent-tile-foreground',
 }

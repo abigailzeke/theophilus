@@ -10,7 +10,6 @@
 // and its marks against what is behind them, from pixels, at rest and, on a
 // laptop, under the pointer and pressed; and, on a phone, its controls and
 // its sides at each width.
-import { failsOnLinux } from '../on-linux.mjs'
 import { atWidths, fixtures, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
 
 export { fixtures }
@@ -147,11 +146,10 @@ export default async function panelTile(kit) {
   // Words and marks, from pixels: at rest, and with the mouse on the tile,
   // then pressed, and on the control in its head. A phone has no hover.
   const drawn = [...EACH.map((one) => one.state), ...Object.keys(STATES).map((one) => `tile-${one}`), 'tile-long-status', 'tile-long-wanting', 'tile-long-well', 'tile-long'].map(state)
-  const faintest = failsOnLinux(check, 'a line as long as any may be, on the ground of a panel that wants an answer, has less there', /^(tile-long-wanting, 4\.4\d: [^|]*(\| |$))+$/)
   const hold = async (how, words, selectors, at) => {
     const found = await lowestOf(page, selectors, { at })
     console.log(`  panel-tile, ${mode.name}: from pixels, ${how}, the lowest words ${found.words.toFixed(2)} to 1, the lowest marks ${found.marks.toFixed(2)} to 1`)
-    faintest(`from pixels, ${words}, every word of a tile keeps 4.5 to 1 and every mark 3 to 1 against the least favourable point behind it, on each of its grounds`, found.problems.length === 0, found.problems.join(' | '))
+    check(`from pixels, ${words}, every word of a tile keeps 4.5 to 1 and every mark 3 to 1 against the least favourable point behind it, on each of its grounds`, found.problems.length === 0, found.problems.join(' | '))
   }
   await hold('at rest', 'at rest', drawn, null)
   if (!mode.viewport.isMobile) {
@@ -198,7 +196,7 @@ function tileLook(root, { size, ground, faint }) {
   const style = getComputedStyle(tile)
   const box = tile.getBoundingClientRect()
   const least = parseFloat(themed('min-height', '--min-height-panel')) * (size === 'tall' ? 2 : 1)
-  const GROUNDS = { plain: { fill: 'agent-tile', words: 'agent-tile-foreground', head: 'muted-foreground' }, wanting: { fill: 'warning-subtle', words: 'warning', head: 'warning' }, wrong: { fill: 'destructive-subtle', words: 'destructive', head: 'destructive' }, well: { words: 'niche-foreground', head: 'niche-foreground' } }
+  const GROUNDS = { plain: { fill: 'agent-tile', words: 'agent-tile-foreground', head: 'muted-foreground' }, wanting: { fill: 'warning-subtle', words: 'warning-subtle-foreground', head: 'warning-subtle-foreground' }, wrong: { fill: 'destructive-subtle', words: 'destructive', head: 'destructive' }, well: { words: 'niche-foreground', head: 'niche-foreground' } }
   const meant = GROUNDS[ground]
   if (tile.dataset.size !== size || tile.dataset.ground !== ground) problems.push(`${tile.dataset.size} on ${tile.dataset.ground}`)
   if (style.borderTopLeftRadius !== themed('border-top-left-radius', '--radius-panel') || style.padding !== '16px' || style.overflow !== 'hidden') problems.push(`corner ${style.borderTopLeftRadius}, padded ${style.padding}, ${style.overflow}`)
