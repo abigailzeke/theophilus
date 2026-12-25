@@ -22,7 +22,7 @@ from palace.core.decided import (
 )
 from palace.core.deciding import ToDecide
 from palace.core.events import written
-from palace.core.joins import Join, ToJoin, calls_of
+from palace.core.joins import ToJoin, calls_of
 from palace.core.running import (
     OUTPUT_REFUSED,
     Function,

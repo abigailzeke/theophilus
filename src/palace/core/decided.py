@@ -162,11 +162,11 @@ class EventCall:
 
 class ToCome(NamedTuple):
     """The episodes that are still to be decided about, as a search is told
-    of them: for each run the first place from which on all of its own are,
-    and the numbers of those that stand before it."""
+    of them: for each run the place from which on all of its own are, and the
+    numbers of those that were read late."""
 
     places: Mapping[int, Place]
-    before: frozenset[int]
+    late: frozenset[int]
 
 
 class Decided:
@@ -220,11 +220,11 @@ class Decided:
 
     # The episodes.
 
-    def left(self) -> list[Piece]:
-        """What is to be decided about, in the order of the log. What was read
-        late comes first, in batches of its own: it is all that stands before
-        something that is decided about already, or before the messages that
-        the run begins with."""
+    def _parted(self) -> tuple[list[Episode], list[Episode]]:
+        """What is to be decided about, in the order of the log, in two. What
+        was read late is all that stands before something which is decided
+        about already, or before the messages that the run begins with. The
+        rest stands after all of that."""
         reached = max((Place(self._run.begins_after + 1, 0), *(
             place_of(each) for each in self._episodes
             if each.number not in self._left)))
@@ -232,6 +232,12 @@ class Decided:
         for each in self._episodes:
             if each.number in self._left:
                 (late if place_of(each) < reached else own).append(each)
+        return late, own
+
+    def left(self) -> list[Piece]:
+        """What is to be decided about, a batch at a time, what was read late
+        first and in batches of its own."""
+        late, own = self._parted()
         return [Piece(batch, batch[0].number, call=self._call_of(batch[0]))
                 for batch in batches(own, late)]
 
@@ -249,18 +255,11 @@ class Decided:
         return episode in self._left
 
     def to_come(self) -> ToCome:
-        reached = {each.run: place_of(each) for each in self._episodes
-                   if each.number not in self._left}
+        late, own = self._parted()
         places: dict[int, Place] = {}
-        before = set()
-        for each in self._episodes:
-            if each.number in self._left:
-                place = place_of(each)
-                if place < reached.get(each.run, place):
-                    before.add(each.number)
-                else:
-                    places.setdefault(each.run, place)
-        return ToCome(places, frozenset(before))
+        for each in own:
+            places.setdefault(each.run, place_of(each))
+        return ToCome(places, frozenset(each.number for each in late))
 
     # The moments.
 

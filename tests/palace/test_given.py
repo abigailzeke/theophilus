@@ -26,9 +26,10 @@ from palace.core.lines import (
     size,
 )
 from palace.core.quoting import LEFT_OUT, quoted
-from palace.core.segments import Read, parts_of
+from palace.core.segments import Read, Segment, parts_of
 from palace.core.templates import TAGS, Template
 from palace.ports.db import (
+    At,
     Attachment,
     Covered,
     Entity,
@@ -135,6 +136,17 @@ def test_what_a_failed_run_set_aside_is_read_again_first_and_once():
         assert _segments(texts, run=2, stored=[
             *before, Covered(2, 2, 2, None, None, read)]) == [
             (4, 4, None), (5, 6, None)]
+
+
+def test_a_segment_is_a_step_of_extract_and_of_no_other_function():
+    """Though the step of another begins at one of its messages."""
+    segment = Segment(3, 5)
+    assert segment.at == At("extract", 3)
+    assert segment.holds(At("extract", 5))
+    assert not segment.holds(At("extract", 6))
+    assert not segment.holds(At("extract", 5, 1))
+    assert not segment.holds(At("decide", 5))
+    assert not segment.holds(At("decide"))
 
 
 def test_a_message_goes_on_by_the_cut_its_first_part_had():

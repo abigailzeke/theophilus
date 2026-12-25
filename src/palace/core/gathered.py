@@ -72,7 +72,7 @@ def to_decide(running: Running, so_far: Decided, batch: Batch) -> ToDecide:
         number: unit.event(number).episodes for number in day.events}))
     to_come = so_far.to_come()
     found = [read(lambda unit: _found(
-        unit, each, to_come.places, events, loose | to_come.before))
+        unit, each, to_come.places, events, loose | to_come.late))
         for each in (sought(episode, people) for episode in batch)]
     return ToDecide(around, day, chosen(found, day.room))
 

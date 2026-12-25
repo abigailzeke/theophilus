@@ -137,6 +137,8 @@ def test_a_batch_is_given_the_events_that_the_one_before_it_wrote(runs):
     assert [len(each.episodes) for each in run.model.decided
             if each.function == "decide"] == [30, 3]
     assert events(run) == {1: (2, (1, 3, 32)), 2: (1, (2, 33))}
+    # The event is given with the day, by every episode of it, and no more.
+    assert _candidates(run.model.decided[-2]) == ([], [])
     last = run.model.decided[-2].part("same_day")
     assert last[0] == "[1] 18:15, event 1: Ines sold the boat"
     assert last[1] == "[2] 18:15: It rained on the pier"
@@ -214,6 +216,8 @@ def test_the_decision_and_all_it_was_asked_about_are_in_its_step(runs):
         "FROM steps WHERE function <> 'extract' ORDER BY id").fetchall() == [
         ("decide", 1, 2, None, None, None),
         ("decide_event", 1, 2, None, None, 1)]
+    assert run.model.decided[0].part("relationships") == [
+        "1 and 2: The user and the agent."]
     with run.database.reading(60, lambda: False) as unit:
         assert len(unit.relationships([1, 2])) == 1
 
@@ -299,6 +303,33 @@ def test_what_was_said_after_a_message_that_is_read_late_is_a_candidate(
     assert late.part("same_day") == ["[1] 18:15: Ines rowed"]
     assert _candidates(late) == ([], [2]) and _candidates(own)[0] == [1]
     assert events(run) == {1: (2, (3, 2, 4))}
+
+
+def test_a_batch_is_given_each_of_its_days_up_to_its_first_episode(runs):
+    """One of two messages that are read late has what was said between them
+    among its candidates alone."""
+    def reads(asked):
+        return BAD if {2, 5} & {*asked.numbers} else telling(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say("Ines rowed", "They sold the boat", "It rained", time=MONDAY)
+    run.say("She swept", "The boat was old", "A new boat", time=TUESDAY)
+    assert run.run()["set_aside"] == 2
+    run.model.otherwise = telling
+    run.run()
+    late = run.model.decided[-1]
+    assert [run.episodes()[number - 1].messages for number in
+            late.episodes] == [(2,), (5,)]
+    assert late.part("same_day") == ["[1] 2026-12-07 18:15: Ines rowed"]
+    assert _candidates(late) == ([], [4])
+    # And both of its days, where something was said on each before it.
+    run.say("She slept", time=MONDAY)
+    run.say("She woke", time=TUESDAY)
+    run.run()
+    assert [line.split(": ", 1)[1] for line in
+            run.model.decided[-1].part("same_day")] == [
+        "Ines rowed", "They sold the boat", "It rained", "She swept",
+        "The boat was old", "A new boat"]
 
 
 # The requests.
@@ -413,6 +444,11 @@ def test_a_moment_goes_with_the_batch_that_was_newest_as_it_was_kept(
         "moment:2": (1, ["episode:3", "episode:4"]),
         "moment:3": (1, ["episode:3", "episode:4"]),
         "moment:4": (1, ["episode:5", "episode:6"])}
+    # What has its episodes is asked about no more, though it was kept at the
+    # last message of the run before.
+    run.say("Ines: 8")
+    run.run()
+    assert given_moments(run)[3:] == [([7], [])]
 
 
 def test_a_moment_that_has_no_room_is_asked_about_after_the_last_batch(
@@ -469,6 +505,20 @@ def test_a_moment_that_is_kept_once_its_batch_is_decided_is_not_lost(runs):
     assert moments(run) == {"moment:1": (1, ["episode:1", "episode:2"])}
 
 
+def test_a_moment_kept_since_a_failed_run_waits_for_what_was_said_since(
+        runs):
+    """It is given with none of the failed run's batches, which are decided
+    about before those messages are read."""
+    run = runs(Model(decides=[GONE], decides_otherwise=telling_moments)
+               ).start()
+    run.say("One", "Two")
+    assert run.run()["step"] == "decide"
+    run.say("Three")
+    run.memory.keep_moment(what="After it", note="A note.")
+    run.run()
+    assert given_moments(run) == [([1, 2], []), ([1, 2], []), ([3], [1])]
+
+
 def test_a_moment_of_a_run_with_no_episode_has_those_of_the_run_before(runs):
     """And one is asked about by nobody where there is none before it."""
     run = runs(Model(otherwise=answered(),
@@ -486,6 +536,47 @@ def test_a_moment_of_a_run_with_no_episode_has_those_of_the_run_before(runs):
     assert given_moments(run)[-1] == ([1, 2], [2])
     assert moments(run) == {"moment:1": (1, []), "moment:2": (
         1, ["episode:1", "episode:2"])}
+
+
+def test_the_moments_of_refused_batches_are_asked_about_together_at_the_end(
+        runs, monkeypatch):
+    """Beside the nearest of each, and not all that stand before the first."""
+    monkeypatch.setattr(limits, "BATCH", 2)
+
+    def decides(asked):
+        return telling_moments(asked) if {*asked.episodes} & {3, 4} or \
+            asked.episodes == [2, 6] else NO
+
+    run = runs(Model(decides_otherwise=decides))
+    for number in range(1, 7):
+        run.say(str(number))
+        if number in (2, 6):
+            run.memory.keep_moment(what=f"After {number}", note="n")
+    assert run.start().run()["state"] == "completed"
+    assert given_moments(run)[-1] == ([2, 6], [1, 2])
+    assert moments(run) == {f"moment:{n}": (1, ["episode:2", "episode:6"])
+                            for n in (1, 2)}
+
+
+def test_a_moment_does_not_go_with_a_message_that_is_read_late(runs,
+                                                               monkeypatch):
+    """Which was said long before it, though it is the last that this run has
+    an episode of. What stands nearest before it is another run's."""
+    monkeypatch.setattr(limits, "BATCH", 1)
+
+    def reads(asked):
+        return BAD if 1 in asked.numbers else each_told(asked)
+
+    run = runs(Model(otherwise=reads, decides_otherwise=telling_moments)
+               ).start()
+    run.say("One", "Two")
+    assert run.run()["set_aside"] == 1
+    run.say("Three")
+    run.memory.keep_moment(what="After three", note="A note.")
+    run.model.answers.extend([each_told, answered()])
+    run.run()
+    assert [each.messages for each in run.episodes()] == [(2,), (1,)]
+    assert given_moments(run) == [([1], []), ([2], []), ([1], [1])]
 
 
 def test_a_moment_kept_after_a_run_and_before_the_next_message_is_the_nexts(
@@ -770,6 +861,37 @@ def test_what_a_failed_run_was_refused_is_decided_about_again(runs,
     assert [id for id, _ in waiting(run)] == ["episode:3", "episode:2"]
 
 
+def test_what_stands_before_something_decided_has_a_batch_of_its_own(
+        runs, monkeypatch):
+    """A piece that a failed run was refused, and a message that it could not
+    read and the next one can. Else a batch would have two places in the
+    day."""
+    monkeypatch.setattr(limits, "BATCH", 3)
+
+    def reads(asked):
+        return BAD if 6 in asked.numbers else each_told(asked)
+
+    def decides(asked):
+        return NO if 1 in asked.episodes else GONE if 6 in asked.episodes \
+            else decision()
+
+    run = runs(Model(otherwise=reads, decides_otherwise=decides)).start()
+    run.say(*map(str, range(1, 8)))
+    assert run.run()["step"] == "decide"
+    assert [each.episodes for each in run.model.decided] == [
+        [1, 2, 3]] * 3 + [[1]] * 3 + [[2, 3], [4, 5, 6]]
+    assert run.read() == [1, 2, 3, 4, 5, 7]
+    run.model.otherwise = each_told
+    run.model.decides_otherwise = nothing_joined
+    run.say("Eight")
+    count = len(run.model.calls)
+    run.run()
+    # Episode 7 is of message 6, and stands before the sixth.
+    assert _told(run)[count:] == [
+        ("decide", [1]), ("decide", [4, 5, 6]), ("extract", [6]),
+        ("extract", [8]), ("decide", [7]), ("decide", [8])]
+
+
 @pytest.mark.parametrize("joins, held", [
     ([(1, 4), (None, 3, 5)], (1, 2, 3, 4, 5)),
     ([(None, 3, 5)], (1, 2, 3, 5)),
@@ -848,6 +970,8 @@ def test_a_step_that_ends_the_service_is_the_first_that_the_next_run_begins(
     assert only.function == where and killer.count() == 4
     if where == "decide":
         assert only.episodes == [2]
+        # What stands before it that day is not given: it is still to come.
+        assert only.part("same_day") == []
     # Stored, it is counted no more, and the rest comes after it.
     after = killer.runs(Model(), release=killer.release).start()
     if after.itself._begun.wait(30):
@@ -858,6 +982,24 @@ def test_a_step_that_ends_the_service_is_the_first_that_the_next_run_begins(
     assert ("extract", [4]) in told
     assert (("decide", [1]) in told) is (where == "decide")
     assert killer.count() == 0
+
+
+def test_a_batch_has_the_count_of_a_half_that_it_holds(runs, killer,
+                                                       monkeypatch):
+    """The run after the failed one asks about the whole again, since nothing
+    stands of it, and that has the half in it which ended the service."""
+    monkeypatch.setattr(limits, "BATCH", 30)
+    runs().say("Four")
+    # Four attempts at the whole, its first half and the two quarters.
+    given = _ends_deciding(killer, *[NO] * 12, request=True)
+    _ends_deciding(killer), _ends_deciding(killer)
+    assert killer.start().ended(given)["failure"]["retryable"] is False
+    last = killer.runs(Model(decides_otherwise=Ended()),
+                       release=killer.release).start()
+    last.ask()
+    last.itself._thread.join(30)
+    assert [each.episodes for each in last.model.decided] == [[1, 2, 3, 4]]
+    assert killer.count() == 4
 
 
 def test_a_new_release_clears_the_count_of_a_decision_too(killer):
@@ -872,12 +1014,14 @@ def test_a_new_release_clears_the_count_of_a_decision_too(killer):
 def test_the_call_about_moments_has_a_count_of_its_own(runs, database,
                                                        monkeypatch):
     """Which the batch that was refused, and is asked about again, does not
-    take."""
+    take. The moment that goes with that batch waits for it."""
     monkeypatch.setattr(limits, "BATCH", 1)
     # The first has room beside its batch, and the second has none.
     monkeypatch.setattr(limits, "MOMENTS_GIVEN", 25)
     first = runs()
-    first.say("One", "Two")
+    first.say("One")
+    first.memory.keep_moment(what="c", note="b")
+    first.say("Two")
     for what in ("a", "w" * 60):
         first.memory.keep_moment(what=what, note="b")
     killer = Killer(runs, database, monkeypatch)
@@ -887,7 +1031,7 @@ def test_the_call_about_moments_has_a_count_of_its_own(runs, database,
                        release=killer.release).start()
     assert last.ended(given)["failure"]["retryable"] is False
     last.run()
-    assert given_moments(last) == [([2], [2]), ([1], [])]
+    assert given_moments(last) == [([2], [3]), ([1], [1])]
 
 
 def test_a_message_that_gives_more_than_a_batch_is_decided_about_in_several(
@@ -896,7 +1040,7 @@ def test_a_message_that_gives_more_than_a_batch_is_decided_about_in_several(
     monkeypatch.setattr(limits, "BATCH", 2)
     monkeypatch.setattr(threading, "excepthook", lambda ended: None)
     five = answered(*(told_in(1, f"Thing {n}.") for n in range(5)),
-                    told_in(2))
+                    told_in(2), told_in(2))
     first = runs(Model(five, decides=[NO] * 3 + [Ended()])).start()
     first.say("One", "Two")
     given = first.ask()
@@ -907,11 +1051,11 @@ def test_a_message_that_gives_more_than_a_batch_is_decided_about_in_several(
     last.ended(given)
     last.run()
     assert [each.episodes for each in last.model.decided] == [
-        [3, 4], [3, 4], [1, 2], [5, 6]]
+        [3, 4], [3, 4], [1, 2], [5], [6, 7]]
     assert database._connection.execute(
         "SELECT first_message, last_message, call FROM steps "
         "WHERE function = 'decide' ORDER BY id").fetchall() == [
-        (1, 1, 1), (1, 1, 2), (1, 1, 1), (1, 2, 3)]
+        (1, 1, 1), (1, 1, 2), (1, 1, 1), (1, 1, 3), (2, 2, None)]
 
 
 # What is refused.
@@ -989,6 +1133,22 @@ def test_a_run_fails_as_soon_as_more_than_one_batch_in_twenty_is_refused(
         1, 1, 1, 2, 2, 2, 3, 3, 3, *range(4, 80)]
 
 
+def test_the_bound_is_on_all_the_batches_that_the_run_finishes(runs,
+                                                               monkeypatch):
+    """Those that the failed run decided about are among them, as its messages
+    are among the run's."""
+    monkeypatch.setattr(limits, "BATCH", 1)
+    monkeypatch.setattr(limits, "ASIDE", 1)
+    monkeypatch.setattr(limits, "ASIDE_IN", 2)
+    run = runs(Model(decides=[decision(), decision(), GONE],
+                     decides_otherwise=NO)).start()
+    run.say(*"abcd")
+    assert run.run()["step"] == "decide"
+    assert run.run()["state"] == "completed"
+    run.say(*"abc")
+    assert "about 2 of 3 groups" in run.run()["failure"]["message"]
+
+
 def test_a_batch_of_which_two_pieces_are_refused_counts_once(runs):
     """By the batches, as a message that is read in parts does: four pieces
     are not one too many."""
@@ -1059,16 +1219,24 @@ def test_joins_with_no_room_together_are_asked_about_in_several_calls(
     """And a stop between two of them loses and doubles none."""
     monkeypatch.setattr(limits, "JOINS", 120)
     joins = decision((None, 1, 2), (None, 3, 4), (None, 5, 6), (None, 7, 8))
-    first = runs(Model(decides=[joins, known])).start()
+    given, states = {}, []
+
+    def told(asked):
+        given.update(first.ask())
+        states.append(first.status(given))
+        return known(asked)
+
+    first = runs(Model(decides=[joins, told])).start()
     first.model.decides_otherwise = first.model.waits
     first.say(*map(str, range(1, 9)))
     given = first.ask()
     for _ in range(3):
         first.model.deciding()
     assert first.model.decided[-1].joins == {3: [5, 6], 4: [7, 8]}
-    state = first.status(given)
-    assert (state["step"], state["done"], state["total"]) == (
-        "decide_event", 3, 4)
+    states.append(first.status(given))
+    assert [(state["step"], state["done"], state["total"])
+            for state in states] == [("decide_event", 2, 4),
+                                     ("decide_event", 3, 4)]
     first.stop()
     second = runs().start()
     assert second.ended(given)["done"] == 4
@@ -1076,6 +1244,9 @@ def test_joins_with_no_room_together_are_asked_about_in_several_calls(
         {3: [5, 6], 4: [7, 8]}]
     assert events(second) == {n: (1, (2 * n - 1, 2 * n))
                               for n in range(1, 5)}
+    assert second.database._connection.execute(
+        "SELECT first_message, call FROM steps WHERE function = "
+        "'decide_event' ORDER BY id").fetchall() == [(1, 1), (1, 2)]
 
 
 # The calls that fail.
@@ -1159,7 +1330,7 @@ def test_the_state_of_a_run_counts_what_is_known_to_be_needed(runs,
     run.model.decides_otherwise = told(decision())
     run.model.decides.extend(map(told, [
         NO, NO, NO, decision(), decision(), decision((None, 3, 4)), known]))
-    run.say("One " * 10, "Two", "Three " * 10, "Four")
+    run.say("One " * 10, "Two", "Three " * 10, "Four", "Five", "Six")
     run.start()
     monkeypatch.setattr(limits, "MOMENTS_GIVEN", 25)
     for what in ("a", "w" * 60):
@@ -1167,8 +1338,9 @@ def test_the_state_of_a_run_counts_what_is_known_to_be_needed(runs,
     assert run.run()["state"] == "completed"
     assert states == [
         ("extract", 0, 2), ("extract", 1, 2),
-        *[("decide", 2, 4)] * 3, ("decide", 2, 5), ("decide", 3, 5),
-        ("decide", 4, 5), ("decide_event", 5, 6), ("decide", 6, 7)]
+        *[("decide", 2, 5)] * 3, ("decide", 2, 6), ("decide", 3, 6),
+        ("decide", 4, 6), ("decide_event", 5, 7), ("decide", 6, 7),
+        ("decide", 7, 8)]
     assert [facts["function"] for kind, facts in run.log.lines
             if kind == "model_called"] == [step for step, _, _ in states]
     assert {kind for kind, _ in run.log.lines} == {
