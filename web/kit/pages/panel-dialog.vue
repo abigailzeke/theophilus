@@ -81,7 +81,8 @@ function retried() {
 // What fills a panel that was read for the first time, or that could not be.
 const FILLED: Record<string, HeldPanel> = { 'first-rows': time, 'first-pictures': picture, 'first-reading': share, 'never-again': status, 'long-rows': { ...LONGS.longRows, failure: null } }
 function answered({ detail }: CustomEvent<'failed' | 'filled'>) {
-  read.value = detail === 'failed' ? { ...read.value, refreshing: false } : { ...FILLED[opened.value!], refreshing: false }
+  const { failure } = PANELS[opened.value!].panel
+  read.value = detail === 'failed' ? { ...read.value, failure: failure ?? 'unreachable', refreshing: false } : { ...FILLED[opened.value!], refreshing: false }
 }
 </script>
 

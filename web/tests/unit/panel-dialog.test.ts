@@ -1,13 +1,14 @@
 // A panel opened (PanelDialog, with PanelSays and PanelShapes), as jsdom sees
 // it, whose modal dialogs are a stand-in's (modal-dialogs.ts): what leads it,
-// large, and the line under that, by where it comes from; an old state, and
-// old blocks under one that is not; why it could not be read and how old it
-// is, each once and in its place, and the control that asks for it again; its
-// shapes while it is read for the first time; that it holds nothing; where
-// the focus is once that control has gone; and what it says, once each, as it
-// closes, is asked for again or has a question pressed. That any tool at all
-// is opened so is held by panel-unheard.test.ts, and how it looks, with what
-// a browser alone does, by e2e/kit.mjs.
+// large, and the line under that, by where it comes from; an
+// old state, and old blocks under one that is not; why it could not be read
+// and how old it is, each once and in its place, drawn and heard, and the
+// control that asks for it again; its shapes while it is read for the first
+// time; that it holds nothing; where the focus is once that control has gone;
+// and what it says, once each, as it closes, is asked for again or has a
+// question pressed. That any tool at all is opened so is held by
+// panel-unheard.ts, and how it looks, with what a browser alone does, by
+// e2e/kit.mjs.
 
 import { h, nextTick, ref, shallowRef } from 'vue'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -66,6 +67,14 @@ async function opened(given: Panel, more: { takesReplies?: boolean; quoted?: num
       await nextTick()
     },
   }
+}
+
+// How often a screen reader finds some words in it.
+function timesHeard(root: HTMLElement, words: string): number {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let found = ''
+  while (walker.nextNode()) if (!walker.currentNode.parentElement!.closest('[aria-hidden=true]')) found += `${walker.currentNode.nodeValue}\n`
+  return found.split(words).length - 1
 }
 
 const line = (text: string): Given => ({ kind: 'text', text })
@@ -197,6 +206,26 @@ describe('an opened panel that is being read', () => {
     control.click()
     await becomes(kept)
     expect([look(), said]).toEqual([[null, false, 'The memory is unavailable.', 1], ['retry']])
+  })
+
+  it('is heard to say why once, by whichever of its head and its answer says it, with how old it is after that', async () => {
+    const WHY = 'The memory is unavailable.'
+    const kept = { title: 'Notes', failure: 'memory_unavailable', at: EARLIER, blocks: [LIST] }
+    const { root, part, told, becomes } = await opened(kept)
+    const heard = [timesHeard(root, WHY)]
+    for (const refreshing of [true, false, true, false]) {
+      await becomes({ ...kept, refreshing })
+      heard.push(timesHeard(root, WHY))
+      expect(told()[0]).toBe(`${WHY} As of today at 07:56`)
+    }
+    expect([heard, timesHeard(root, 'As of today at 07:56'), part('panel-status')!.closest('[data-testid=panel-head]') !== null]).toEqual([[1, 1, 1, 1, 1], 1, true])
+  })
+
+  it('for the first time is heard to say why where that fails, once', async () => {
+    const { root, part, becomes } = await opened({ title: 'Notes', at: null })
+    expect(part('panel-status')!.textContent).toBe(`${isolated('Notes')} is loading`)
+    await becomes({ title: 'Notes', at: null, failure: 'memory_unavailable' })
+    expect([part('panel-status')!.textContent, timesHeard(root, 'The memory is unavailable.')]).toEqual(['The memory is unavailable.', 1])
   })
 })
 

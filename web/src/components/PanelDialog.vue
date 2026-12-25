@@ -71,6 +71,9 @@ const says = computed(() => {
 })
 const blocks = computed(() => (line.value === null ? drawnBlocks(props.panel).slice(says.value ? 1 : 0) : []))
 const age = computed(() => glance.value.asOf && asOfWords(glance.value.asOf, props.now))
+// Whether `status` says why, which is then at the head for the eye alone, so
+// that it is heard once.
+const isWhySaid = computed(() => glance.value.failure !== null && status.value === glance.value.failure)
 
 // How far it is scrolled, in points, before anything of it has passed.
 const STILL = 8
@@ -100,7 +103,8 @@ const FADE = 'pointer-events-none absolute inset-x-0 -z-1 from-popover from-[cal
     <DialogBody data-testid="panel-body" class="flex flex-col scroll-pt-(--above) scroll-pb-(--below) px-0 pb-0 [--above:calc(var(--head)+var(--spacing)*2)] [--below:calc(var(--spacing-target)+var(--under)+var(--spacing)*4)] md:px-2 md:pb-4 md:[--below:--spacing(4)]" @scroll.passive="passed">
       <div data-testid="panel-head" :class="['px-4 pt-5 pb-3.5', glance.failure === null ? 'md:pr-(--beside)' : 'pr-(--beside) md:pr-[calc(var(--beside)*2)]']">
         <DialogTitle ref="title"><bdi>{{ panel.title }}</bdi></DialogTitle>
-        <p v-if="glance.failure" data-testid="panel-why" class="text-sm text-destructive wrap-anywhere">{{ glance.failure }} <span v-if="age && !isOfATool" class="text-muted-foreground">{{ age }}</span></p>
+        <p data-testid="panel-status" class="sr-only" role="status">{{ status }}</p>
+        <p v-if="glance.failure" data-testid="panel-why" class="text-sm text-destructive wrap-anywhere"><span :aria-hidden="isWhySaid || undefined">{{ glance.failure }}</span> <span v-if="age && !isOfATool" class="text-muted-foreground">{{ age }}</span></p>
         <p v-else-if="age && !isOfATool" data-testid="panel-age" class="text-sm text-muted-foreground">{{ age }}</p>
       </div>
       <!-- Heard after why it is there, and drawn at the head, taking no room
@@ -119,7 +123,6 @@ const FADE = 'pointer-events-none absolute inset-x-0 -z-1 from-popover from-[cal
         </div>
         <p v-else-if="glance.lead.kind === 'nothing' && glance.failure === null" data-testid="panel-nothing" class="px-4 pt-1 text-sm text-muted-foreground">{{ D.nothing }}</p>
       </template>
-      <p data-testid="panel-status" class="sr-only" role="status">{{ status }}</p>
 
       <!-- What closes it, last in the order of the focus at every width. From
            a tablet's width its row is as wide as itself, over the head's. -->

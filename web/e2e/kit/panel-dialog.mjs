@@ -559,8 +559,9 @@ export default async function panelDialog(kit) {
     JSON.stringify(told) === JSON.stringify([['', null, false], CONTROL, ['Refreshing…', 'true', true], CONTROL, ['The server is not responding.', null, false], CONTROL, ['', null, false], 'its title']) && asked === 'retry retry' && strayed <= 1, JSON.stringify({ told, asked, strayed }))
 
   // What Chrome's accessibility tree has of it, in order.
-  const heardOf = async (name) => {
+  const heardOf = async (name, then) => {
     await open(name)
+    await then?.()
     const tree = await page.accessibility.snapshot({ root: await page.$(DIALOG), interestingOnly: false })
     await shut()
     const flat = (node) => [node, ...(node.role === 'button' ? [] : (node.children ?? []).flatMap(flat))]
@@ -572,6 +573,20 @@ export default async function panelDialog(kit) {
   const spots = meant.map((line) => inOrder.indexOf(line))
   const once = meant.every((line) => inOrder.filter((each) => each === line).length === 1)
   check('a screen reader has a dialog by its title, then why it could not be read, once, and how old it is, the control that asks for it again, its blocks, and last its cross', once && spots[0] === 0 && spots.every((spot, at) => at === 0 || spot > spots[at - 1]) && inOrder.at(-1) === 'button Close', JSON.stringify({ spots, inOrder }))
+  // Asked for again, and refused again; and a first read that fails: why is
+  // heard once, at the head, and in the same place among the rest.
+  const again = await heardOf('kept-long', async () => {
+    await page.focus(REFRESH)
+    await page.keyboard.press('Enter')
+    await settle()
+    await answer('failed')
+  })
+  const first = await heardOf('first-rows', () => answer('failed'))
+  const whys = [[again, cause, meant], [first, 'The server is not responding.', ['dialog Google Calendar', 'heading Google Calendar', 'StaticText The server is not responding.', 'button Refresh Google Calendar', 'button Close']]].map(([tree, why, order]) => {
+    const spots = order.map((line) => tree.indexOf(line))
+    return [tree.filter((line) => line === `StaticText ${why}`).length, spots.every((spot, at) => spot >= 0 && (at === 0 || spot > spots[at - 1]))]
+  })
+  check('and where it could not be read again, or a first time, why is in the tree once, in its place after the title', JSON.stringify(whys) === '[[1,true],[1,true]]', JSON.stringify({ whys, again, first }))
   const loading = await heardOf('first-rows')
   check('and of one that is read for the first time, its title, that it is loading, and its cross, and nothing of its shapes', JSON.stringify(loading.filter((line) => !/^status /.test(line))) === JSON.stringify(['dialog Google Calendar', 'heading Google Calendar', 'StaticText Google Calendar', 'StaticText Google Calendar is loading', 'button Close']), JSON.stringify(loading))
 
