@@ -180,7 +180,7 @@ def job_of(name):
 
 # The first job asks whether the commit is green already, and the others test.
 ASKING, *TESTING = re.findall(
-    r"^  (\w+):$", WORKFLOW.partition("\njobs:\n")[2], re.MULTILINE)
+    r"^  ([\w-]+):$", WORKFLOW.partition("\njobs:\n")[2], re.MULTILINE)
 
 
 def test_a_push_to_main_starts_it_whatever_the_push_changes():
@@ -207,6 +207,10 @@ def test_no_failure_is_let_pass():
         assert re.search(r"^      - [&*]verdict$", job_of(name), re.MULTILINE)
 
 
+def test_no_job_is_left_out_of_a_matrix():
+    assert "exclude" not in WORKFLOW
+
+
 def holding(pattern, files):
     """Those of these files of the repository that hold a line of this
     pattern, whatever they are named and however deep they lie."""
@@ -231,6 +235,8 @@ def test_every_python_test_is_found_by_a_set_that_is_run():
 """ in python
     command = re.search(r'set\.sh "\$set" python (.+)$', python,
                         re.MULTILINE)[1]
+    # The command is run here with one of the test's own, which would hide it.
+    assert "PYTEST_ADDOPTS" not in WORKFLOW
     found = set()
     for name in re.split(r",? ", sets):
         # The job's own command, told to say what it would run and run none.
@@ -249,8 +255,9 @@ def test_every_python_test_is_found_by_a_set_that_is_run():
 
 def test_every_unit_test_is_found_by_its_runner():
     web = REPO / "web"
-    include = re.search(r"include: \['(.+)'\]",
-                        (web / "vite.config.ts").read_text())[1]
+    settings = (web / "vite.config.ts").read_text()
+    assert "exclude" not in settings
+    include = re.search(r"include: \['(.+)'\]", settings)[1]
     found = {str(path.relative_to(REPO)) for path in web.glob(include)}
     # What takes `it` or `test` from Vitest holds a test.
     assert holding(r"^import \{(.*,)? (it|test)[ ,].*\} from 'vitest'",
@@ -280,6 +287,8 @@ def test_the_type_check_the_unit_tests_and_the_build_are_run():
     # The types of the App, and those of the kit.
     assert SCRIPTS["typecheck"] == \
         "vue-tsc --noEmit && vue-tsc --noEmit -p kit/tsconfig.json"
+    assert SCRIPTS["test"] == "vitest run"
+    assert SCRIPTS["build"] == "vite build"
 
 
 def test_every_part_of_the_drives_is_run():
