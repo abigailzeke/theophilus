@@ -5,6 +5,9 @@ the MCP server does, and the command restore. They know the ports alone.
   matches     what a search finds, over every kind of record
   moments     a moment as the agent gives it and is given it
   episodes    how an episode is written, and as the agent is given it
+  events      how an event is written, out of the episodes that are one thing,
+              and as the agent is given it
+  requests    a request that waits to be kept in the instructions
   parties     the user and the agent, made and named by their messages
   people      whom a name or an ID stands for
   edits       the edits of a text
@@ -32,8 +35,18 @@ And the consolidation, in which a model turns the messages into records:
   extract        the first of its functions, which writes the episodes
   segments       how the messages of a run are cut into what one call reads
   known          the people and the names that are given beside them
+  decide         the second, which says which episodes are one thing, and
+                 writes the events
+  decided        what a run has decided about, and what is left to it
+  batches        how new episodes are put into what one call decides about
+  gathered       what the database is asked for a batch and for its joins
+  deciding       what one call of decide is given, and the room of each part
+  candidates     which earlier records are given beside a batch
+  common_words   the words by which no earlier record is looked for
+  standing       what is kept of an answer of decide
+  joins          what one call of decide_event is given
   lines          how a record stands in a prompt
   quoting        stored text in a prompt, where it passes for nothing else
   templates      the prompts, in the folder prompts
-  answers        what is wrong with an answer of extract
+  answers        what is wrong with an answer of each function
   reasons        how the next attempt is told of it"""

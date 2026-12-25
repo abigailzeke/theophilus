@@ -123,8 +123,9 @@ Once it has ended it is not changed, but that the count of a failed one is
 cleared. steps has a row for each thing a run has stored: the function; the
 first and the last of the messages it was given; of one that was read in parts
 the part, from 1, and cut_by, the most tokens of a part that it was cut by, so
-that a part is the same part whatever a segment may hold later; and the model's
-answer, which is null where the messages could not be read. set_aside has the
+that a part is the same part whatever a segment may hold later; and answer, a JSON
+value, which is the model's of a step that reads messages, and null where they
+could not be read, and of any other what its function keeps. set_aside has the
 messages that could not be, each with the part and cut_by, where it was read in
 parts, the run that set it aside, how often the model answered about it, which
 is not at all where each call came to its deadline, the provider and the model
@@ -188,8 +189,9 @@ the version of the instructions that closed it, or none where no edit did. A
 row of it changes as it is settled, and none is deleted.
 
 steps and runs gain call and at_call, the number, from 1, of one of several
-calls of a function that begin at one message, and none where there is one.
-part is another thing, the part of a message that is read in parts. The
+calls of a function that may begin at one message, and none where there can be
+but one. part is another thing, the part of a message that is read in parts. A
+step that asks about moments alone is given no message, and has none. The
 episodes gain two indexes, by the run that made them and by their day."""
 
 from collections.abc import Callable

@@ -273,14 +273,18 @@ TOOLS = (
          "completed run had taken in, 0 for a run that only tries again what "
          "was set aside. step is the function that the run is at, or was at "
          "when it failed, and null before its first and once it has "
-         "completed. done counts the calls of a model that are stored, and "
-         "total those known to be needed, which grows where a segment of the "
-         "messages is cut in two. model and usage are what the last call to "
+         "completed: extract reads the messages and writes the episodes, "
+         "decide says which of these are one thing, and decide_event writes "
+         "what is known of it. done counts the calls of a model that are "
+         "stored, and total those known to be needed by now, so that it "
+         "grows: where what is asked is cut in two, once the messages are "
+         "read, and for each batch of episodes in which some are one thing. "
+         "model and usage are what the last call to "
          "tell of them told. failure says why a run failed, in a sentence for "
          "the user, with until where a limit ends by itself, and retryable, "
          "which is false when no timer may ask for the run again and only "
          "the user's own hand may. set_aside counts the run's messages that "
-         "could not be read.",
+         "could not be read, and nothing else that was refused.",
          _object({"task_id": {"type": "string"}}),
          _object({
              "task_id": {"type": "string"},
