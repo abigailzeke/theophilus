@@ -424,6 +424,13 @@ def test_a_python_older_than_3_11_stops_it(home, repo, recorder):
         "Run this with a newer python3.")
 
 
+def test_a_python_that_a_package_has_no_wheel_for_stops_it(home, repo,
+                                                          recorder):
+    assert unchanged(home, repo, recorder(python=(3, 16, 0))) == (
+        "A package that Theophilus needs has no build for Python 3.16.0. Run "
+        "this with a python3 from 3.11 to 3.15.")
+
+
 def test_a_macos_older_than_13_stops_it(home, repo, recorder):
     assert unchanged(home, repo, recorder(macos="12.7.6")) == (
         "Theophilus needs macOS 13 or later, and this Mac has macOS 12.7.6. "

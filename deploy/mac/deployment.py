@@ -15,13 +15,14 @@ What the install does, in order, each step said in one line before it is
 done, and each step that is already done said so and not done twice:
 
   1. checks the Mac, and stops with one line, before anything is changed,
-     for a Python older than 3.11, a macOS older than 13, a copy that is
-     not the repository's, a folder it cannot write, a launch agent of one
-     of its labels that it did not write, a login shell that does not
-     answer, Claude Code not found, an App that is not built where Node is
-     not found, an App to be built from a lockfile it cannot read or into a
-     web/node_modules that is a link and is not known to hold what the
-     lockfile lists, and a control character in a path it would write;
+     for a Python older than 3.11 or newer than its packages have wheels
+     for, a macOS older than 13, a copy that is not the repository's, a
+     folder it cannot write, a launch agent of one of its labels that it did
+     not write, a login shell that does not answer, Claude Code not found,
+     an App that is not built where Node is not found, an App to be built
+     from a lockfile it cannot read or into a web/node_modules that is a
+     link and is not known to hold what the lockfile lists, and a control
+     character in a path it would write;
   2. asks its questions, each with a default and a flag: the Workspace,
      the Mac kept awake on power, the addresses other devices open the
      App at, and, at the first install or when asked for, four of macOS's
@@ -93,7 +94,10 @@ LABELS = (LABEL, AWAKE_LABEL, CONSENTS_LABEL)
 # knows a launch agent of one of its labels as its own.
 MARK = ("THEOPHILUS_INSTALLED_BY", "deploy/mac/install.py")
 
+# The oldest and the newest Python the install accepts. The newest is the last
+# that every package of deploy/requirements.txt has a wheel for.
 NEEDED_PYTHON = (3, 11)
+NEWEST_PYTHON = (3, 15)
 NEEDED_MACOS = 13
 
 # The App's port, as Theophilus's own defaults give it, unless the launch
@@ -1165,6 +1169,11 @@ class Install(Mac):
             raise Stop(f"Theophilus needs Python 3.11 or later, and this is "
                        f"Python {'.'.join(map(str, version))}. Run this "
                        f"with a newer python3.")
+        if version[:2] > NEWEST_PYTHON:
+            raise Stop("A package that Theophilus needs has no build for "
+                       "Python {}. Run this with a python3 from {}.{} to "
+                       "{}.{}.".format(".".join(map(str, version)),
+                                       *NEEDED_PYTHON, *NEWEST_PYTHON))
         macos = self.system.macos_version()
         major = macos.split(".")[0]
         if not major.isdigit():
