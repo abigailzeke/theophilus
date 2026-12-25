@@ -2,12 +2,11 @@
 // ReplyText: a reply rendered as Markdown by lib/markdown.ts, which keeps
 // it from running, loading or drawing anything of its own, and drawn as an
 // instant messenger draws a run of messages: one tile to each part the
-// reply is cut into, its Markdown set by the typography plugin in A's
-// colours (the theme's prose-tile) and A's rhythm. While the reply is
-// `arriving`, only the blocks whose kind is sure are drawn, and its first
-// `sure` characters, so no tile drawn is taken away. Quiet, an earlier
-// session's reply, its tiles are the pale ones, and its words, links and
-// marks take their grey.
+// reply is cut into, its Markdown set as a tile's is (lib/tiles.ts). While
+// the reply is `arriving`, only the blocks whose kind is sure are drawn,
+// and its first `sure` characters, so no tile drawn is taken away. Quiet,
+// an earlier session's reply, its tiles are the pale ones, and its words,
+// links and marks take their grey.
 //
 // While `more` of it is to come, the three dots stand after its last tile,
 // in a tile of their own, where its next words will stand. Before any tile
@@ -19,6 +18,7 @@
 import { computed } from 'vue'
 import { TypingDots } from '@/components/ui/typing-dots'
 import { replyTiles } from '../lib/markdown'
+import { PROSE } from '../lib/tiles'
 import AgentTile from './AgentTile.vue'
 
 const props = defineProps<{ text: string; quiet?: boolean; arriving?: boolean; sure?: number; more?: boolean; drawn?: number }>()
@@ -29,16 +29,6 @@ const tiles = computed(() => {
   // alone, keeps one empty tile.
   return cut.length || props.arriving ? cut.slice(0, props.drawn) : ['']
 })
-
-// A's rhythm for a reply's Markdown inside a tile: the tile's own size and
-// leading; its blocks a column 8 apart, their own margins none, and so the
-// blocks of a quotation; a list's items 4 apart, and so the blocks of an
-// item; a link in the weight of the words it stands in; a quotation as a
-// messenger draws one, its bar and its grey alone, with no italics, weight
-// or quotation marks of its own; code in a sunken pill with no backticks;
-// and wells at A's corner.
-const PROSE =
-  'prose prose-tile flex max-w-none flex-col gap-2 text-base prose-p:my-0 prose-ul:my-0 prose-ol:my-0 prose-li:my-1 prose-li:[&>*+*]:mt-1 prose-pre:my-0 prose-pre:rounded-well prose-blockquote:my-0 prose-blockquote:font-normal prose-blockquote:not-italic prose-blockquote:[quotes:none] prose-blockquote:[&>*+*]:mt-2 prose-table:my-0 prose-a:[font-weight:inherit] prose-code:rounded-xs prose-code:bg-sunken prose-code:px-1 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none'
 </script>
 
 <template>

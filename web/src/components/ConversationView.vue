@@ -27,10 +27,11 @@
 // the message.
 //
 // Drawn as A draws a conversation: her messages in green tiles at the
-// right, the agent's replies in tiles at the left, from the column's edge
-// as hers are from the other, with no portrait, since the top's says whose
-// they are; each reply cut into tiles by ReplyText, with its time once;
-// the App's own words in its outlined notes, centred and sealed.
+// right, each one tile, its words drawn by UserText; the agent's replies in
+// tiles at the left, from the column's edge as hers are from the other,
+// with no portrait, since the top's says whose they are; each reply cut
+// into tiles by ReplyText, with its time once; the App's own words in its
+// outlined notes, centred and sealed.
 import { CircleAlertIcon } from '@lucide/vue'
 import { useDocumentVisibility, useTimeoutFn } from '@vueuse/core'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -59,6 +60,7 @@ import MessageFiles from './MessageFiles.vue'
 import NoteLine from './NoteLine.vue'
 import ReplyText from './ReplyText.vue'
 import SuggestedAnswers from './SuggestedAnswers.vue'
+import UserText from './UserText.vue'
 
 const emit = defineEmits<{ confirmNames: []; whatHappened: [about: About, from: OpenedFrom]; answerWith: [words: string]; view: [file: AttachedFile]; read: [file: AttachedFile, card: HTMLElement] }>()
 
@@ -92,7 +94,7 @@ const now = useNow()
 // keyboard's focus, so that its ring shows whole.
 const DAY = 'mt-5 mb-2 self-center font-heading text-xs font-normal tracking-label text-muted-foreground'
 const DAY_NAME = 'font-semibold text-foreground'
-const USER_TILE = 'min-w-0 max-w-full rounded-tile px-3.5 py-2.5 text-base whitespace-pre-wrap wrap-anywhere'
+const USER_TILE = 'min-w-0 max-w-full rounded-tile px-3.5 py-2.5 text-base wrap-anywhere'
 const STAMP = 'px-1 text-xs text-muted-foreground tabular-nums'
 const TAPPED_STAMP = '-mb-3 pt-1 pb-3'
 const MENU = 'flex items-center gap-1 pt-1'
@@ -514,7 +516,7 @@ watch(
               <div data-testid="message-row" class="flex min-w-0 max-w-[82%] flex-col items-end gap-1">
                 <span v-if="entry.files" data-testid="message-sender" class="sr-only">{{ W.conversation.you }}: </span>
                 <MessageFiles v-if="entry.files" :files="entry.files" side="user" quiet @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
-                <p v-if="worded(entry)" data-testid="message-text" :class="[USER_TILE, toneClasses(toneOf('user', true))]"><span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
+                <div v-if="worded(entry)" data-testid="message-text" :class="[USER_TILE, toneClasses(toneOf('user', true))]"><span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span><UserText :text="entry.text" quiet /></div>
               </div>
               <p v-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
             </div>
@@ -583,14 +585,14 @@ watch(
             ></button>
             <span v-if="entry.files" data-testid="message-sender" class="sr-only">{{ W.conversation.you }}: </span>
             <MessageFiles v-if="entry.files" :files="entry.files" side="user" ring @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
-            <p
+            <div
               v-if="worded(entry)"
               data-testid="message-text"
               :class="[USER_TILE, 'rounded-tr-tile-tail', toneClasses('user'), RING]"
               @click="tap($event, entry)"
             >
-              <span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}
-            </p>
+              <span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span><UserText :text="entry.text" />
+            </div>
           </div>
           <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-testid="message-menu" :class="MENU">
             <time v-if="shownTime(entry)" data-testid="stamp" :class="STAMP" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>

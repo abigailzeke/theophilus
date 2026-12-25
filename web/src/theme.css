@@ -12,7 +12,7 @@
 @import 'tailwindcss' source('.');
 @source not './lib/utils.ts';
 @import 'tw-animate-css';
-/* A reply's Markdown is set by the typography plugin (ReplyText). */
+/* A message's Markdown is set by the typography plugin (lib/tiles.ts). */
 @plugin '@tailwindcss/typography';
 
 /* Dark when the system is dark and the user has not chosen Light in
@@ -449,7 +449,7 @@
   }
 }
 
-/* A reply's Markdown in A's colours, and a document's, through the
+/* A message's Markdown in A's colours, and a document's, through the
    typography plugin's own variables: its words, links, bold and code in the
    tile's own colour, whether his tile or an earlier session's pale one, and
    a document's headings with them; its list's marks and its quotation in
@@ -474,6 +474,17 @@
   --tw-prose-pre-bg: var(--color-sunken);
   --tw-prose-th-borders: var(--color-border);
   --tw-prose-td-borders: var(--color-border-subtle);
+}
+
+/* The same on the user's green tile, where A's greys, its edges and the
+   focus ring's blue do not read: whatever a mark, or a link that has the
+   focus, takes of them is the tile's own colour there. Its code has no
+   fill, since A has no sunken green. */
+@utility prose-user-tile {
+  --color-muted-foreground: currentcolor;
+  --color-border: currentcolor;
+  --color-ring: currentcolor;
+  --color-sunken: transparent;
 }
 
 /* The page's own rules, and the one the kit's setup gives every element. */

@@ -1,5 +1,5 @@
 // The conversation's tiles, as A draws them, in one place: each speaker's
-// tone, open or earlier; the ring drawn round what a message shows while
+// tone, open or earlier; how the Markdown in a tile is set; the ring drawn round what a message shows while
 // its control has the keyboard's focus; the kit's focus ring on a tile
 // that is itself a control; the corners of a grid of pictures; and the
 // size of a picture alone. The tiles of words (ConversationView,
@@ -22,6 +22,18 @@ export type Tone = keyof typeof TONES
 
 export const toneOf = (side: Side, quiet = false): Tone => (quiet ? (side === 'user' ? 'quietUser' : 'quietAgent') : side)
 export const toneClasses = (tone: Tone): string => TONES[tone]
+
+// How the Markdown of a message is set inside a tile, by the typography
+// plugin in A's colours (the theme's prose-tile), a reply's (ReplyText) and
+// the user's (UserText) alike, in A's rhythm: the tile's own size and
+// leading; its blocks a column 8 apart, their own margins none, and so the
+// blocks of a quotation; a list's items 4 apart, and so the blocks of an
+// item; a link in the weight of the words it stands in; a quotation as a
+// messenger draws one, its bar and its grey alone, with no italics, weight
+// or quotation marks of its own; code in a sunken pill with no backticks;
+// and wells at A's corner.
+export const PROSE =
+  'prose prose-tile flex max-w-none flex-col gap-2 text-base prose-p:my-0 prose-ul:my-0 prose-ol:my-0 prose-li:my-1 prose-li:[&>*+*]:mt-1 prose-pre:my-0 prose-pre:rounded-well prose-blockquote:my-0 prose-blockquote:font-normal prose-blockquote:not-italic prose-blockquote:[quotes:none] prose-blockquote:[&>*+*]:mt-2 prose-table:my-0 prose-a:[font-weight:inherit] prose-code:rounded-xs prose-code:bg-sunken prose-code:px-1 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none'
 
 // The ring drawn round what a message shows while its own control, the
 // row's button, has the keyboard's focus (the theme's message-focus).
