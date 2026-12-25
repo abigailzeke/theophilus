@@ -80,12 +80,12 @@ export default async function dashboardPage(kit) {
   const root = (name) => state(`dashboard-${name}`)
   const part = (name, handle) => `${root(name)} [data-testid=${handle}]`
   // A page as it stands, and whether a tile on it is clear of the top and of
-  // the bar.
+  // what stands at the foot, the bar with whatever is said over it.
   const look = async (name) => {
     const now = await page.$eval(root(name), pageNow)
     return { ...now, focus: await page.evaluate(focusNow), isClear: (id) => {
       const { y, height } = now.tiles.find((tile) => tile.id === id)
-      return y > now.seen.from - 1 && y + height < (now.bar?.top ?? now.seen.to) + 1
+      return y > now.seen.from - 1 && y + height < (now.foot ?? now.seen.to) + 1
     } }
   }
   const control = (name, id, within) => `${root(name)} [data-testid=dashboard-tile][data-panel="${id}"] ${within}`
@@ -517,8 +517,8 @@ export default async function dashboardPage(kit) {
     const now = await look(40)
     const moved = now.top - hid.top
     const [box, was] = [now, hid].map(({ tiles }) => tiles.find(({ id }) => id === '20'))
-    const gap = what === 'the bar' ? now.bar.top - box.y - box.height : box.y - now.seen.from
-    const isHid = what === 'the bar' ? was.y + was.height > now.bar.top : was.y < now.seen.from
+    const gap = what === 'the bar' ? now.foot - box.y - box.height : box.y - now.seen.from
+    const isHid = what === 'the bar' ? was.y + was.height > now.foot : was.y < now.seen.from
     if (now.picked !== '20' || !isHid || !now.isClear('20') || gap > 14) covered.push(`${what}: ${JSON.stringify([now.picked, was, box, gap, moved])}`)
     await tap(control(40, '20', PICK))
   }
@@ -776,8 +776,8 @@ export default async function dashboardPage(kit) {
     if (held.held !== '30' || come.after.held !== '30' || !isStill(come) || without(come.after.given, '30') !== without(wanted, '30') || without(dropped.given, '30') !== without(wanted, '30') || dropped.given === wanted || end.given !== dropped.given || order !== dropped.given) beneath.push(`${fate}: ${JSON.stringify([held.held, come.after.held, come.after.given, dropped.given, order])}, ${movedBy(come)}`)
   }
   // Done at the page's very end, before a step that costs the wall a row is
-  // answered, or one that gave it a row and is refused.
-  for (const [handle, fate, rows] of [['arrange-earlier', 'kept', 0], ['arrange-later', 'refused', -1]]) {
+  // answered, or one that gave it a row and is refused, or never answered.
+  for (const [handle, fate, rows] of [['arrange-earlier', 'kept', 0], ['arrange-later', 'refused', -1], ['arrange-later', 'lost', -1]]) {
     await edit(40)
     await onlyShown()
     await give(40, { served: true })
@@ -997,10 +997,11 @@ function focusNow() {
 // its place, how many rows that is and how many are its own, and how high it is
 // by itself; the height of a row and the gap, as the wall has them; the one in
 // the hand, with how many controls it holds and those of them that would
-// answer; the one picked; where the wall and the bar stand, where it is seen; between what
-// the page is seen; where it is scrolled to, and how far it can be; what has
-// the focus; what the page was given, and the last order it asked for; what it
-// and its top said; and what a screen reader heard of a tile.
+// answer; the one picked; where the wall stands, and the bar where it is seen,
+// and from where down all that stands at the foot is; between what the page is
+// seen; where it is scrolled to, and how far it can be; what has the focus; what
+// the page was given, and the last order it asked for; what it and its top said;
+// and what a screen reader heard of a tile.
 function pageNow(root) {
   const at = (name) => root.querySelector(`[data-testid=${name}]`)
   const boxOf = (element) => {
@@ -1029,6 +1030,7 @@ function pageNow(root) {
     return !element.closest('[inert]') || element.contains(document.elementFromPoint(x + width / 2, y + height / 2))
   }
   const [bar, refused] = [at('arrange-bar'), at('dashboard-refused')]
+  const foot = at('dashboard-foot')?.firstElementChild
   let given = []
   root.dispatchEvent(new CustomEvent('kit-give', { detail: (stood, server) => (given = (server?.dashboard.state ?? stood).panels.map(({ id, shown }) => ({ id, shown }))) }))
   const { said } = root.dataset
@@ -1049,6 +1051,7 @@ function pageNow(root) {
     isArranging: at('dashboard-edit')?.textContent === 'Done',
     picked: wall?.querySelector('[aria-pressed=true]')?.closest('[data-panel]').dataset.panel ?? null,
     bar: bar && !window.e2e.unseen(bar) ? boxOf(bar) : null,
+    foot: foot && !window.e2e.unseen(foot) ? foot.getBoundingClientRect().top : null,
     refused: refused && !window.e2e.unseen(refused) ? { words: refused.querySelector('[role=alert]').textContent, ...boxOf(refused) } : null,
     seen: { from: at('dashboard-top').closest('header').getBoundingClientRect().bottom, to: view.getBoundingClientRect().bottom },
     top: view.scrollTop,
