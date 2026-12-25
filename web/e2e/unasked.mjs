@@ -7,7 +7,7 @@
 // and the pages it is so on, by their scale and their theme.
 const WITHOUT_GPU = {
   'the ground inside a ring': { why: 'which leaves the tint of the glass on the ground inside a ring', on: () => true },
-  'the shadow at an edge': { why: 'which draws the faint shadow of a light glass in whole steps at a scale of 1', on: ({ scale, dark }) => scale === 1 && !dark },
+  'the shadow at an edge': { why: 'which draws the shadow of a glass narrower, so that below the edge it is less than half of what is read above it, the last of the ground with it', on: ({ scale, dark }) => scale === (dark ? 1 : 3) },
 }
 
 // `record`, which takes a check's name, whether it holds and its detail, for

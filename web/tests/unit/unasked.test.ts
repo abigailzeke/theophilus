@@ -40,9 +40,12 @@ describe('a check of a glass', () => {
   it.each([
     [RING, { scale: 1, dark: false }, false],
     [RING, { scale: 2, dark: true }, false],
-    [SHADOW, { scale: 1, dark: false }, false],
-    [SHADOW, { scale: 1, dark: true }, true],
+    [SHADOW, { scale: 1, dark: false }, true],
+    [SHADOW, { scale: 1, dark: true }, false],
     [SHADOW, { scale: 2, dark: false }, true],
+    [SHADOW, { scale: 2, dark: true }, true],
+    [SHADOW, { scale: 3, dark: false }, false],
+    [SHADOW, { scale: 3, dark: true }, true],
   ])('of %s, where it has none, on a page %o: recorded, %s', async (what, page, asked) => {
     expect(await isAsked(what, { ...page, compositing: 'disabled_software' })).toBe(asked)
   })
