@@ -249,7 +249,7 @@ class Collection:
             return
         why = None
         if day.start not in fields:
-            why = f"needs the field {day.start}, which the item has not"
+            why = f"needs the field {day.start}, which the item would not have"
         else:
             start, end = (moment_of(fields[name]) or day_of(fields[name])
                           for name in (day.start, day.end))
