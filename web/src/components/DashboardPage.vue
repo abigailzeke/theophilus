@@ -5,8 +5,9 @@
 // dashboard it is given (lib/dashboard.ts) and says what the user asks of it,
 // one thing at a time. Of its own it holds which panel is picked, and nothing
 // of any: no copy of them, of their order or of whether one is shown. So a
-// change is drawn once whoever holds the page gives it back, and one that is
-// not taken is never drawn; and no panel is known here from another.
+// change is drawn once whoever holds the page gives it back, as that does at
+// once, and one that is not taken is never drawn; and no panel is known here
+// from another.
 //
 // Read, a press on a tile says `open`, and one on a question its number, by
 // `reply`. A finger that rests on a tile lifts it, and says `edit`, by which
@@ -45,7 +46,7 @@
 // before it, or to the first panel that is not shown; and from the control that
 // showed a panel to its tile.
 import { useResizeObserver } from '@vueuse/core'
-import { computed, nextTick, onBeforeUpdate, onUpdated, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUpdate, ref, useTemplateRef, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Wall, type Thing } from '@/components/ui/wall'
@@ -174,35 +175,34 @@ const orders = computed<Record<Move, string[] | null>>(() => {
   return { first: of(first(id)), earlier: of(stepped(id, -1)), later: of(stepped(id, 1)) }
 })
 
-// What was last asked for, of the panel `id`, until what is given has it. A
-// tile that a press moves, sizes or shows is then brought clear, and one that
-// was moved is heard, where it now stands; what is not taken does neither.
-let asked: { id: string; isGiven: () => boolean; byPress: boolean; moves: boolean } | null = null
+// What is asked for is followed only as it is given back, which is at once: a
+// tile that a press moves, sizes or shows is brought clear, and one that was
+// moved is heard, where it now stands. Of what is not taken, or is given later,
+// when the user is at something else, neither is done.
 const said = ref('')
+async function follow(isGiven: () => boolean, then: () => void) {
+  await nextTick()
+  if (isGiven()) then()
+}
 function arrange(id: string, order: readonly string[], byPress: boolean) {
-  asked = { id, isGiven: () => isSame(idsOf(props.panels), order), byPress, moves: true }
   emit('arrange', order)
+  void follow(() => isSame(idsOf(props.panels), order), () => {
+    if (byPress) bringClear(id)
+    said.value = D.spoken.of(isolated(tiles.value.get(id)!.title), D.place(wall.value!.drawn.indexOf(id) + 1, tiles.value.size))
+  })
 }
 function resize(id: string, size: PanelSize) {
-  asked = { id, isGiven: () => tiles.value.get(id)?.size === size, byPress: true, moves: false }
   emit('size', id, size)
+  void follow(() => tiles.value.get(id)?.size === size, () => bringClear(id))
 }
 function show(id: string) {
   picked.value = id
-  asked = { id, isGiven: () => tiles.value.has(id), byPress: true, moves: false }
   emit('choose', id, true)
+  void follow(() => tiles.value.has(id), () => bringClear(id))
 }
-onUpdated(() => {
-  if (!asked?.isGiven()) return
-  const { id, byPress, moves } = asked
-  asked = null
-  if (byPress) bringClear(id)
-  const moved = moves && tiles.value.get(id)
-  if (moved) said.value = D.spoken.of(isolated(moved.title), D.place(wall.value!.drawn.indexOf(id) + 1, tiles.value.size))
-})
 watch(isArranging, (now) => {
   if (now) return
-  picked.value = asked = null
+  picked.value = null
   said.value = ''
 })
 

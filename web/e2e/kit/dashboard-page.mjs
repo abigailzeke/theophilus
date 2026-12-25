@@ -27,9 +27,16 @@
 //
 // The page is still, to the point and in every frame, where a press or a tile
 // that is carried costs the wall a row, among the tiles and at the very end of
-// the page, which has nothing empty at its foot once that is out of sight. The
-// bar stands at the foot of what is seen, and what is picked or moved by a
-// press is brought clear of it and of the top. Every notice's control says so.
+// the page, which has nothing empty at its foot once that is out of sight; and
+// so it is where what was asked for is given only later, under another tile in
+// the hand. The bar stands at the foot of what is seen, and what is picked or
+// moved by a press is brought clear of it and of the top. Every notice's
+// control says so.
+//
+// Held by the App's own store, over a server that answers as late as it is told
+// to, refuses, or is not reached (kit/made-up-server.ts), fast presses on one
+// control each count, a second tile moved leaves the first where it was put,
+// and an answer moves nothing, also under a tile in the hand and after Done.
 //
 // Last, the work of one frame of a drag at forty real tiles is measured with
 // the processor slowed four times, and said.
@@ -533,26 +540,26 @@ export default async function dashboardPage(kit) {
   // tall and small. First with what is not shown in sight, which a browser
   // would hold still; and then at the very end of a page that has nothing more
   // to show.
+  const [NEAR, HIDDEN] = ['34', '33']
+  // Watches the page as `act` is done and what follows it comes about.
+  const watched = async (name, act) => {
+    await page.$eval(part(name, 'view'), watchPage)
+    const before = await look(name)
+    await act()
+    await settle()
+    await wait(120)
+    const after = await look(name)
+    return { before, after, rows: Math.round((after.height - before.height) / row), tops: await page.evaluate(() => window.pageWatch.stop()) }
+  }
+  const isStill = ({ tops }) => tops.length === 1
+  const movedBy = ({ before, after, rows, tops }) => JSON.stringify({ rows, tops, end: [before.end, after.end] })
+  const onlyShown = () => page.$eval(root(40), (stand) => stand.dispatchEvent(new CustomEvent('kit-give', { detail: (stood) => (stood.panels = stood.panels.filter(({ shown }) => shown)) })))
+  const toEnd = async () => {
+    await page.$eval(part(40, 'view'), (view) => (view.scrollTop = view.scrollHeight))
+    await settle()
+  }
   if (byTouch) {
-    const [NEAR, HIDDEN] = ['34', '33']
     const ROWS = [['arrange-later', 1], ['arrange-earlier', -1], ['arrange-tall', 1], ['arrange-small', -1]]
-    // Watches the page as `act` is done and what follows it comes about.
-    const watched = async (name, act) => {
-      await page.$eval(part(name, 'view'), watchPage)
-      const before = await look(name)
-      await act()
-      await settle()
-      await wait(120)
-      const after = await look(name)
-      return { before, after, rows: Math.round((after.height - before.height) / row), tops: await page.evaluate(() => window.pageWatch.stop()) }
-    }
-    const isStill = ({ tops }) => tops.length === 1
-    const told = ({ before, after, rows, tops }) => JSON.stringify({ rows, tops, end: [before.end, after.end] })
-    const onlyShown = () => page.$eval(root(40), (stand) => stand.dispatchEvent(new CustomEvent('kit-give', { detail: (stood) => (stood.panels = stood.panels.filter(({ shown }) => shown)) })))
-    const toEnd = async () => {
-      await page.$eval(part(40, 'view'), (view) => (view.scrollTop = view.scrollHeight))
-      await settle()
-    }
     for (const isAtEnd of [false, true]) {
       await edit(40)
       if (isAtEnd) await onlyShown()
@@ -567,7 +574,7 @@ export default async function dashboardPage(kit) {
         // The end is lower by what the last press gave the page.
         if (isAtEnd) await toEnd()
         const found = await watched(40, () => tap(part(40, handle)))
-        if (found.rows !== rows || !isStill(found)) moved.push(`${handle}: ${told(found)}`)
+        if (found.rows !== rows || !isStill(found)) moved.push(`${handle}: ${movedBy(found)}`)
         stood.push(found.before.isClear(NEAR) && (found.before.top > found.before.end - 1) === isAtEnd)
       }
       check(`${isAtEnd ? 'at the very end of the page' : 'with what is not shown in sight'}, a step and a size that cost the wall a row, or give it one, move the page by nothing, in any frame`, moved.length === 0 && stood.every(Boolean), JSON.stringify([stood, ...moved]))
@@ -583,7 +590,7 @@ export default async function dashboardPage(kit) {
       }
       await tap(control(40, HIDDEN, PICK))
       const hidden = await watched(40, () => tap(part(40, 'arrange-hide')))
-      check(`and a tile that is hidden there, which costs it a row, moves the page by nothing either`, hidden.rows === -1 && isStill(hidden) && !hidden.after.order.split(',').includes(HIDDEN), told(hidden))
+      check(`and a tile that is hidden there, which costs it a row, moves the page by nothing either`, hidden.rows === -1 && isStill(hidden) && !hidden.after.order.split(',').includes(HIDDEN), movedBy(hidden))
     }
 
     // Carried at the very end, until the wall has a row fewer, and then as many
@@ -607,8 +614,135 @@ export default async function dashboardPage(kit) {
       await page.keyboard.press('Escape')
       await hand.up()
     })
-    check('nor does the page move under a tile that is carried at its very end, though the wall has a row fewer and then as many again', heights.size > 1 && isStill(carriedThere) && carriedThere.before.top > carriedThere.before.end - 1, JSON.stringify([[...heights], told(carriedThere)]))
+    check('nor does the page move under a tile that is carried at its very end, though the wall has a row fewer and then as many again', heights.size > 1 && isStill(carriedThere) && carriedThere.before.top > carriedThere.before.end - 1, JSON.stringify([[...heights], movedBy(carriedThere)]))
   }
+
+  // By a holder that gives what was asked for later, when another tile is in
+  // the hand, far from there.
+  const given = (name, ids, more = {}) => page.$eval(root(name), (stand, ids, more) => stand.dispatchEvent(new CustomEvent('kit-give', { detail: (stood) => (stood.panels = ids.map((id) => ({ ...stood.panels.find((panel) => panel.id === id), ...more[id] }))) })), ids, more)
+  const lateMoves = []
+  for (const [what, asks] of [['a step', () => tap(part(40, 'arrange-first'))], ['a panel shown', () => press(`${part(40, 'not-shown')} [data-panel]`)]]) {
+    await edit(40)
+    await give(40, { takes: false })
+    await tap(control(40, NEAR, PICK), middleInView)
+    await asks()
+    const { said, asked, given: order } = await look(40)
+    const [, id] = said.split(' | ').at(-1).split(' ')
+    await lift(40, '12', PICK)
+    const late = await watched(40, () => (what === 'a step' ? given(40, asked) : given(40, [...order.split(','), id], { [id]: { shown: true } })))
+    if (late.after.given === late.before.given || late.after.held !== '12' || late.after.spoken !== '' || !isStill(late)) lateMoves.push(`${what}: ${JSON.stringify([late.after.held, late.after.spoken])}, ${movedBy(late)}`)
+    await page.keyboard.press('Escape')
+    await hand.up()
+    await settle()
+  }
+  check('a change that is given only once another tile is in the hand moves the page by nothing, in any frame, and is not heard', lateMoves.length === 0, lateMoves.join(' | '))
+
+  // ----- Held by the App's own store, over a server that answers as late as it
+  // is told to, or refuses, or is not reached.
+  const ofServer = (fate = null) => page.$eval(root(40), (stand, fate) => {
+    let found = null
+    stand.dispatchEvent(new CustomEvent('kit-give', { detail: (_, server) => {
+      if (fate) server.answer(fate)
+      found = { heard: server.heard.filter((request) => request !== 'read'), waits: server.waits(), order: server.kept().filter(({ shown }) => shown).map(({ id }) => id).join() }
+    } }))
+    return found
+  }, fate)
+  const answer = async (fate) => {
+    await ofServer(fate)
+    await settle()
+  }
+  // Every request that has no answer, and each that comes of one.
+  const answerAll = async (fate) => {
+    while ((await ofServer()).waits) await answer(fate)
+  }
+  const [ONE, OTHER] = ['5', '8']
+  const tapNow = async (handle) => {
+    const { x, y } = await page.$eval(part(40, handle), middle)
+    if (byTouch) await page.touchscreen.tap(x, y)
+    else await page.mouse.click(x, y)
+  }
+  const pick = (id) => tap(control(40, id, PICK), middleInView)
+  // What the user does, as fast as a finger goes, beginning with one picked.
+  const ACTS = {
+    'six presses on one control': async () => {
+      for (let time = 0; time < 6; time += 1) await tapNow('arrange-later')
+    },
+    'later, and then earlier': async () => {
+      await tapNow('arrange-later')
+      await tapNow('arrange-earlier')
+    },
+    'a second tile moved': async () => {
+      await tapNow('arrange-later')
+      // Once it no longer glides past.
+      await settle()
+      await pick(OTHER)
+      await tapNow('arrange-first')
+    },
+  }
+  const strayed = { asked: [], late: [], kept: [], not: [] }
+  for (const [what, act] of Object.entries(ACTS)) {
+    // What a holder makes of it that has nobody to ask.
+    const before = await edit(40)
+    await pick(ONE)
+    await act()
+    await settle()
+    const wanted = await look(40)
+    if (wanted.given === before.given && !what.startsWith('later')) strayed.asked.push(`${what}: moves nothing`)
+    for (const fate of ['kept', 'refused', 'lost']) {
+      await edit(40)
+      await give(40, { served: true })
+      await pick(ONE)
+      await act()
+      await settle()
+      const asked = await look(40)
+      if (asked.given !== wanted.given || asked.order !== wanted.order) strayed.asked.push(`${what}: ${asked.given}, and not ${wanted.given}`)
+      // The answer to the first, by when the others were asked for.
+      await answer('kept')
+      const late = await look(40)
+      if (late.given !== asked.given || late.top !== asked.top || !late.tiles.every((tile, at) => samePlace(tile, asked.tiles[at]))) strayed.late.push(`${what}: ${late.given}, at ${late.top}, from ${asked.top}`)
+      const { order: first } = await ofServer()
+      await answerAll(fate)
+      const [end, { order }] = [await look(40), await ofServer()]
+      if (fate === 'kept' && (end.given !== asked.given || order !== asked.given || end.refused !== null)) strayed.kept.push(`${what}: ${end.given}, and at the server ${order}`)
+      if (fate !== 'kept' && (end.given !== first || order !== first || (end.refused === null) !== (first === asked.given) || end.top !== late.top)) strayed.not.push(`${what}, ${fate}: ${end.given}, and at the server ${order}, "${end.refused?.words}"`)
+    }
+  }
+  // A tile that is carried while an earlier step has no answer, which comes
+  // under it.
+  const without = (ids, id) => ids.split(',').filter((each) => each !== id).join()
+  const beneath = []
+  for (const fate of ['kept', 'refused', 'lost']) {
+    const { given: whole } = await edit(40)
+    await give(40, { served: true })
+    await pick(ONE)
+    await tap(part(40, 'arrange-first'))
+    const { given: stepped } = await look(40)
+    const held = await carry(40, '30', PICK)
+    const come = await watched(40, () => answer(fate))
+    const dropped = await letGo(40)
+    await answerAll('kept')
+    const [end, { order }] = [await look(40), await ofServer()]
+    const wanted = fate === 'kept' ? stepped : whole
+    if (held.held !== '30' || come.after.held !== '30' || !isStill(come) || without(come.after.given, '30') !== without(wanted, '30') || without(dropped.given, '30') !== without(wanted, '30') || dropped.given === wanted || end.given !== dropped.given || order !== dropped.given) beneath.push(`${fate}: ${JSON.stringify([held.held, come.after.held, come.after.given, dropped.given, order])}, ${movedBy(come)}`)
+  }
+  // Done at the page's very end, before a step that costs the wall a row is
+  // answered.
+  await edit(40)
+  await onlyShown()
+  await give(40, { served: true })
+  await tap(control(40, NEAR, PICK), middleInView)
+  await tap(part(40, 'arrange-later'))
+  await toEnd()
+  const { height: high } = await look(40)
+  await tap(part(40, 'arrange-earlier'))
+  await tap(part(40, 'dashboard-edit'))
+  const ending = await watched(40, () => answerAll('kept'))
+  const lost = Math.round((high - ending.after.height) / row)
+  check('and one that comes under a tile in the hand, or after Done at the page\'s very end, moves the page by nothing, in any frame, and what is dropped is made of what is then given', beneath.length === 0 && !ending.after.isArranging && (!byTouch || lost === 1) && ending.before.top === ending.before.end && isStill(ending) && ending.rows === 0, JSON.stringify([...beneath, ending.after.isArranging, lost, movedBy(ending)]))
+  check('over the App\'s own store, six fast presses on one control are six steps, later and then earlier ends where it began, and a second tile moved leaves the first where it was put, before the server has answered any', strayed.asked.length === 0, strayed.asked.join(' | '))
+  check('and the answer to the first, which comes after the others were asked for, moves no tile and no page', strayed.late.length === 0, strayed.late.join(' | '))
+  check('and once it has answered all, the server has the order that is drawn', strayed.kept.length === 0, strayed.kept.join(' | '))
+  check('and what it refuses, or is not reached for, is as it was last kept, with why, and the page where it was', strayed.not.length === 0, strayed.not.join(' | '))
 
   // ----- What the page says once, and each control of it.
   const notices = []
@@ -820,7 +954,7 @@ function pageNow(root) {
   }
   const [bar, refused] = [at('arrange-bar'), at('dashboard-refused')]
   let given = []
-  root.dispatchEvent(new CustomEvent('kit-give', { detail: (stood) => (given = stood.panels.map(({ id, shown }) => ({ id, shown }))) }))
+  root.dispatchEvent(new CustomEvent('kit-give', { detail: (stood, server) => (given = (server?.dashboard.state ?? stood).panels.map(({ id, shown }) => ({ id, shown }))) }))
   const { said } = root.dataset
   return {
     tiles,

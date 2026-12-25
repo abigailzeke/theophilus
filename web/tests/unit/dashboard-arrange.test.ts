@@ -104,6 +104,23 @@ describe('the bar', () => {
     page = null
   })
 
+  // By then the user is at something else.
+  it('moves nothing for a tile that is given so later, and says nothing of it', async () => {
+    const [a, b, hidden] = [...board('small', 'small'), ...away(board('small'))]
+    const it = await given({ panels: [a!, b!, hidden!], arranging: true }, false)
+    await it.press(it.pick(a!.id))
+    for (const [press, later] of [
+      [() => it.one('arrange-later')!, [b!, a!, hidden!]],
+      [() => it.one('arrange-wide')!, [b!, { ...a!, size: 'wide' }, hidden!]],
+      [() => it.one('not-shown')!.querySelector<HTMLElement>('[data-panel]')!, [b!, { ...a!, size: 'wide' }, { ...hidden!, shown: true }]],
+    ] as const) {
+      await it.press(press())
+      it.props.panels = later
+      await it.settle()
+    }
+    expect([vi.mocked(Element.prototype.scrollIntoView).mock.calls.length, it.said.length, drawn(it).length, heard(it.one('dashboard-said'))]).toEqual([1, 3, 3, ''])
+  })
+
   it('holds what hides a panel, and what shows one, while the last choice of it is being saved', async () => {
     const [a, hidden] = [...board('small'), ...away(board('small'))]
     const it = await given({ panels: [{ ...a!, saving: true }, { ...hidden!, saving: true }], arranging: true })
