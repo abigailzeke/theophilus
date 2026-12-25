@@ -717,7 +717,7 @@ export function createStub({ root, fixtures }) {
 
   async function sendMessage(req, res, body) {
     if (!shaped(body)) {
-      return refuse(res, 400, 'bad_request', `The body is a JSON object with exactly id and text, each a string, and files if it has any, a list of 1 to ${FILES_MOST} distinct file IDs.`)
+      return refuse(res, 400, 'bad_request', `The body is a JSON object with exactly id and text, each a string, and files if it has any, a list of 1 to ${FILES_MOST} distinct file IDs, and quotes if it has any.`)
     }
     if (state.wrappingUp) return refuse(res, 409, 'wrapping_up', fixtures.told.wrapping_up)
     if (state.turn || state.writing) return refuse(res, 409, 'busy', fixtures.told.busy)
