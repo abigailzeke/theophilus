@@ -234,6 +234,15 @@ def test_check_refuses_a_service_of_another_revision():
                                "notifications/initialized"]
 
 
+def test_check_takes_no_revision_but_its_own(serve, monkeypatch):
+    """Of the newest era either, whose server says what it is all the same."""
+    port = serve(MadeUp()).port
+    assert found("127.0.0.1", port, AGENT_KEY) is None
+    monkeypatch.setitem(found.__globals__, "REVISION", "2027-01-01")
+    with pytest.raises(NoAnswer):
+        found("127.0.0.1", port, AGENT_KEY)
+
+
 @pytest.fixture
 def check(capfd):
     """Runs the command on a folder, for a service at a port, and gives its

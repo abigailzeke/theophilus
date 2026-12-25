@@ -6,6 +6,7 @@ endpoint and the service have it, by connections to them."""
 import asyncio
 import contextlib
 import itertools
+import signal
 import socket
 import threading
 from contextlib import closing, suppress
@@ -55,14 +56,15 @@ class Stands(asyncio.SelectorEventLoop):
 class Line(asyncio.Transport):
     """A connection as uvicorn has it, with no network under it: what comes
     on it is there at once. The app behind its gate reads a request whole,
-    and answers it once it is let go on."""
+    and answers it once a test lets it, by one go for each."""
 
     def __init__(self, loop):
         super().__init__()
         self.loop = loop
         self.answered = b""
         self.ended = False
-        self.go_on = asyncio.Event()
+        self.closes = 0
+        self.go = asyncio.Semaphore(0)
         config = uvicorn.Config(
             Gate({AGENT_KEY: self.app}), loop="asyncio", ws="none",
             http=partial(Arriving, deadline=DEADLINE), log_config=None,
@@ -76,7 +78,7 @@ class Line(asyncio.Transport):
     async def app(self, scope, receive, send):
         while (await receive()).get("more_body"):
             pass
-        await self.go_on.wait()
+        await self.go.acquire()
         await send({"type": "http.response.start", "status": 200,
                     "headers": [(b"content-length", b"4")]})
         await send({"type": "http.response.body", "body": b"done"})
@@ -94,6 +96,7 @@ class Line(asyncio.Transport):
         self.answered += data
 
     def close(self):
+        self.closes += 1
         if not self.ended:
             self.ended = True
             self.loop.call_soon(self.protocol.connection_lost, None)
@@ -159,7 +162,7 @@ def test_an_answer_takes_as_long_as_it_takes(line):
     line.comes(WHOLE)
     line.loop.pass_(DEADLINE * 1_000)
     assert not line.ended and line.answered == b""
-    line.go_on.set()
+    line.go.release()
     line.loop.settle()
     assert line.answered.endswith(b"done") and not line.ended
 
@@ -170,14 +173,14 @@ def test_the_next_request_has_its_time_from_the_end_of_the_answer(line, more):
     """Also where some of it came before that."""
     line.comes(WHOLE + more)
     line.loop.pass_(DEADLINE * 3)
-    line.go_on.set()
+    line.go.release()
     assert ends_in(line, DEADLINE)
     assert line.answers() == 1
 
 
 def test_a_connection_lasts_for_as_long_as_its_requests_come(line):
-    line.go_on.set()
     for number in range(1, 9):
+        line.go.release()
         line.loop.pass_(DEADLINE - A_MOMENT)
         line.comes(WHOLE)
         assert line.answers() == number
@@ -185,11 +188,14 @@ def test_a_connection_lasts_for_as_long_as_its_requests_come(line):
 
 
 def test_two_requests_that_come_together_are_both_answered(line):
+    """However long either takes."""
     line.comes(WHOLE + WHOLE)
-    line.loop.pass_(DEADLINE * 3)
-    line.go_on.set()
-    line.loop.settle()
-    assert line.answers() == 2
+    for number in range(1, 3):
+        line.loop.pass_(DEADLINE * 3)
+        assert not line.ended
+        line.go.release()
+        line.loop.settle()
+        assert line.answers() == number
     assert ends_in(line, DEADLINE)
 
 
@@ -205,18 +211,17 @@ def test_a_request_after_one_that_was_refused_early_has_its_own_time(
     assert ends_in(line, DEADLINE)
 
 
-def test_a_connection_that_has_gone_leaves_no_deadline(line, monkeypatch):
+def test_a_connection_that_has_gone_leaves_no_deadline(line):
     line.comes(HEAD)
     line.close()
     line.loop.settle()
-    closed = []
-    monkeypatch.setattr(line, "close", lambda: closed.append(True))
+    closes = line.closes
     line.loop.pass_(DEADLINE * 2)
-    assert closed == []
+    assert line.closes == closes
 
 
-# Over the network. A machine that is slower than the deadline ends a request
-# that was on its way, and so what comes of one is asked for again there.
+# Over the network. On a machine that is slower than the deadline a request is
+# ended on its way, so a test that needs one to come sends it again.
 
 SHORT = 0.3
 
@@ -306,8 +311,8 @@ def test_an_answer_that_takes_longer_than_the_deadline_is_given(serve):
 
 
 def test_silent_connections_keep_nobody_from_an_answer(service):
-    """Though there are more of them than the process may have files, and none
-    of them ever goes by itself."""
+    """Though there are more of them than the process may have files, all of
+    them there at once, and none of them ever goes by itself."""
     service.start(by=f"""if True:
         import resource
         from hudson import composition
@@ -320,8 +325,10 @@ def test_silent_connections_keep_nobody_from_an_answer(service):
         with suppress(Exception):
             return service.agent.call(READ)
     with contextlib.ExitStack() as opened:
+        service.process.send_signal(signal.SIGSTOP)
         silent = [opened.enter_context(connected(service.port))
                   for _ in range(90)]
+        service.process.send_signal(signal.SIGCONT)
         # It has no file left for another.
         until(lambda: [line for line in service.lines("library")
                        if line.get("error") == "OSError"])
