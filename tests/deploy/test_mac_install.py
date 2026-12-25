@@ -9,6 +9,7 @@ import json
 import os
 import plistlib
 import pwd
+import re
 import shlex
 import socket
 import subprocess
@@ -44,7 +45,9 @@ FIRST_INSTALL = [
     "plutil local.theophilus.plist",
     "plutil local.theophilus.awake.plist",
     "venv",
+    "pip install to build",
     "pip wheel",
+    "pip install",
     "pip install",
     "launchctl bootstrap local.theophilus.plist",
     "launchctl bootstrap local.theophilus.awake.plist",
@@ -306,6 +309,7 @@ def test_an_update_that_turns_awake_off_stops_and_removes_its_agent(
 
 @pytest.mark.parametrize("step, says", [
     ("venv", "Creating Theophilus's program with Python 3.14.0 failed"),
+    ("pip install to build", "Building Theophilus failed"),
     ("pip wheel", "Building Theophilus failed"),
     ("pip install", "Installing Theophilus's program failed"),
 ])
@@ -329,6 +333,28 @@ def test_a_failed_update_puts_back_the_program_and_starts_it_again(
         "launchctl bootstrap local.theophilus.awake.plist"]
     assert rec.loaded == running(home)
     assert "Starting Theophilus again." in rec.said
+
+
+@needs_wheelhouse
+def test_a_package_with_no_wheel_for_this_mac_is_told_and_the_program_put_back(
+        home, repo, recorder):
+    assert install(recorder(), repo) == 0
+    paths = Paths(home)
+    (paths.program / "the old program").write_text("old")
+    before = snapshot(paths.program, paths.agents)
+    with open(repo / "deploy" / "requirements.txt", "a") as listed:
+        listed.write(f"zstd-for-another==1.0 \\\n    --hash=sha256:{'0' * 64}\n")
+    rec = recorder(signed_in=True, loaded=running(home), real_wheel=True)
+    assert install(rec, repo) == 1
+    assert "No matching distribution found for zstd-for-another==1.0" in \
+        rec.outputs[-1]
+    assert rec.warned == [
+        "Installing Theophilus's program failed (see pip's output above). "
+        "Check your network connection, then run this again. If pip found no "
+        "build of a package for your Python, use another Python from 3.11 to "
+        "3.15. Theophilus and its data are unchanged."]
+    assert snapshot(paths.program, paths.agents) == before
+    assert rec.loaded == running(home)
 
 
 def test_a_failed_first_install_leaves_no_program_and_no_launch_agent(
@@ -762,6 +788,16 @@ def test_the_program_installed_from_the_wheel_built_holds_the_app_and_runs(
     page = Path(done.stdout.strip())
     assert page.is_file()
     assert paths.program in page.parents
+    # It holds what the list names and no more: nothing that built the wheel.
+    held = subprocess.run(
+        [str(paths.python), "-I", "-c", "from importlib.metadata import "
+         "distributions as held; print(*(f'{each.name}=={each.version}' "
+         "for each in held() if each.name not in ('pip', 'theophilus')))"],
+        capture_output=True, text=True, timeout=60)
+    listed = re.findall(r"^\S+==\S+", (
+        REPO / "deploy" / "requirements.txt").read_text(), re.M)
+    assert sorted(re.sub("[_.]+(?=.*==)", "-", each).lower()
+                  for each in held.stdout.split()) == sorted(listed)
     # Started with no environment, as launchd would without the launch
     # agent's variables, the program's Theophilus refuses, and exits with 0.
     refused = subprocess.run(

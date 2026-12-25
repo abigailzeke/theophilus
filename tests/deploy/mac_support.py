@@ -10,10 +10,16 @@ python -m venv and pip for real against the temporary folder. Any other
 command fails the test.
 
 pip has no network here. It builds and installs offline from the folder
-that THEOPHILUS_WHEELHOUSE names, which holds the wheels of hatchling, the
-packages hatchling needs, and sqlcipher3 for this Python. Without that
-folder the Recorder answers pip itself, and the tests that need the real
-program are skipped.
+that THEOPHILUS_WHEELHOUSE names, which holds the wheels for this Python of
+every package of the two lists in deploy/, as this fills it:
+
+  pip download --require-hashes --only-binary :all: --dest <folder> \
+      -r deploy/requirements.txt -r deploy/build-requirements.txt
+
+A list is installed for real only where a test asks for the real program,
+since it takes some seconds; for any other the Recorder answers that it was.
+Without that folder the Recorder answers pip itself, and the tests that need
+the real program are skipped.
 
 This module has a name of its own, and conftest.py beside it holds only
 the fixtures, since tests/theophilus has a conftest.py too, and a test that
@@ -81,7 +87,7 @@ def kind(argv: list[str]) -> str:
     if argv[1:3] == ["-m", "venv"]:
         return "venv"
     if argv[1:3] == ["-m", "pip"]:
-        return f"pip {argv[3]}"
+        return f"pip {argv[3]}" + (" to build" if "--target" in argv else "")
     return "unknown: " + " ".join(argv)
 
 
@@ -235,8 +241,8 @@ class Recorder(deployment.System):
             return self.really(argv, env, cwd)
         if what == "pip wheel":
             return self.pip_wheel(argv, env, cwd)
-        if what == "pip install":
-            if WHEELHOUSE is None:
+        if what in ("pip install", "pip install to build"):
+            if WHEELHOUSE is None or "-r" in argv and not self.real_wheel:
                 return deployment.Done(0)
             return self.really(argv, self.offline(env), cwd)
         raise AssertionError(f"the install ran a command no test expects: "
@@ -336,14 +342,17 @@ def make_home(tmp_path: Path) -> Path:
 
 def copy_repository(into: Path, built: bool) -> Path:
     """A copy of the repository as a user has one: the project, its
-    sources and the App's source with its lockfile, with the App's built
-    files when built."""
+    sources, the lists of its packages and the App's source with its
+    lockfile, with the App's built files when built."""
     copy = into / "copy of theophilus"
     copy.mkdir()
     for name in ("pyproject.toml", "README.md", ".gitignore"):
         shutil.copyfile(REPO / name, copy / name)
     ignore = shutil.ignore_patterns("__pycache__", "app_files")
     shutil.copytree(REPO / "src", copy / "src", ignore=ignore)
+    (copy / "deploy").mkdir()
+    for name in ("requirements.txt", "build-requirements.txt"):
+        shutil.copyfile(REPO / "deploy" / name, copy / "deploy" / name)
     (copy / "web").mkdir()
     for name in ("package.json", "package-lock.json"):
         shutil.copyfile(REPO / "web" / name, copy / "web" / name)

@@ -42,9 +42,11 @@ done, and each step that is already done said so and not done twice:
      that the install does not write itself is carried over;
   7. stops Theophilus, when it runs;
   8. makes the program, a virtual environment made by the Python that runs
-     the install, and installs into it the wheel it builds from this copy;
-     when any of that fails or is interrupted, it puts back the program it
-     replaces and starts again what it stopped;
+     the install, and installs into it the packages deploy/requirements.txt
+     names, each by its hash, and the wheel it builds from this copy, with
+     the packages deploy/build-requirements.txt names, each by its hash and
+     none of them in the program; when any of that fails or is interrupted,
+     it puts back the program it replaces and starts again what it stopped;
   9. puts the launch agents in place and starts them;
  10. at the first install or when asked for, asks macOS for the consents
      the user chose, by a one-off launch agent that runs the program's own
@@ -1620,27 +1622,47 @@ class Install(Mac):
                            f"{version} failed (see the output above). Run "
                            f"this again, or use another Python 3.11 or "
                            f"later." + as_were)
-            if self.system.run(
-                    [str(self.paths.python), "-m", "pip", "wheel", "--quiet",
-                     "--disable-pip-version-check", "--no-deps",
-                     "--wheel-dir", str(self.staging / "wheel"),
-                     str(self.repo)], capture=False).code != 0:
+            # What builds the wheel is kept out of the program: a folder
+            # that the build alone is told of.
+            building = self.staging / "build"
+            if not (self.pip("install", "--target", str(building),
+                             *self.listed("build-requirements.txt")) and
+                    self.pip("wheel", "--no-build-isolation", "--no-deps",
+                             "--wheel-dir", str(self.staging / "wheel"),
+                             str(self.repo),
+                             env={**self.system.environ,
+                                  "PYTHONPATH": str(building)})):
                 raise Stop("Building Theophilus failed (see pip's output "
                            "above). Check your network connection, then run "
                            "this again." + as_were)
-            wheel = self.wheel()
-            if self.system.run(
-                    [str(self.paths.python), "-m", "pip", "install",
-                     "--quiet", "--disable-pip-version-check", str(wheel)],
-                    capture=False).code != 0:
+            if not (self.pip("install", *self.listed("requirements.txt")) and
+                    self.pip("install", "--no-deps", str(self.wheel()))):
                 raise Stop("Installing Theophilus's program failed (see "
                            "pip's output above). Check your network "
-                           "connection, then run this again." + as_were)
+                           "connection, then run this again. If pip found no "
+                           "build of a package for your Python, use another "
+                           "Python from {}.{} to {}.{}.".format(
+                               *NEEDED_PYTHON, *NEWEST_PYTHON) + as_were)
         except BaseException:
             self.put_back()
             raise
         if replacing:
             self.system.remove(previous)
+
+    def pip(self, verb: str, *given: str,
+            env: Mapping[str, str] | None = None) -> bool:
+        """Runs the program's own pip, and says whether it did what it was
+        given to do."""
+        return self.system.run(
+            [str(self.paths.python), "-m", "pip", verb, "--quiet",
+             "--disable-pip-version-check", *given], env=env,
+            capture=False).code == 0
+
+    def listed(self, name: str) -> list[str]:
+        """What has pip install the packages that a list in deploy/ names,
+        each by its hash, and no others."""
+        return ["--require-hashes", "--only-binary", ":all:", "-r",
+                str(self.repo / "deploy" / name)]
 
     def wheel(self) -> Path:
         built = self.staging / "wheel"

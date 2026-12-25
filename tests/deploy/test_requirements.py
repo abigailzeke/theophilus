@@ -18,7 +18,7 @@ from packaging.utils import canonicalize_name
 
 import deployment
 from install import NEEDED
-from mac_support import REPO
+from mac_support import REPO, install
 
 sys.path.insert(0, str(REPO / "deploy"))
 
@@ -124,3 +124,34 @@ def test_a_list_has_a_wheel_of_each_package_for_every_machine(name):
 
 def test_the_record_is_of_the_two_lists_alone():
     assert set(RECORD) == {*locked(RUNNING), *locked(BUILDING)}
+
+
+# What has pip install from a list, and from nothing else.
+FROM_THE_LIST = "--require-hashes --only-binary :all:"
+
+
+def test_the_mac_builds_the_wheel_from_its_list_alone_outside_the_program(
+        home, repo, recorder):
+    rec = recorder()
+    assert install(rec, repo) == 0, rec.warned
+    [fetched] = [command for command in rec.commands
+                 if command.kind == "pip install to build"]
+    [built] = [command for command in rec.commands
+               if command.kind == "pip wheel"]
+    assert FROM_THE_LIST in " ".join(fetched.argv)
+    assert fetched.argv[-2:] == ["-r", str(repo / "deploy" / BUILDING)]
+    into = fetched.argv[fetched.argv.index("--target") + 1]
+    assert "--no-build-isolation" in built.argv and \
+        "--no-deps" in built.argv
+    assert built.env["PYTHONPATH"] == into
+    assert not Path(into).is_relative_to(home) and not Path(into).exists()
+
+
+def test_the_mac_installs_the_packages_from_the_list_alone(repo, recorder):
+    rec = recorder()
+    assert install(rec, repo) == 0, rec.warned
+    listed, program = [command.argv for command in rec.commands
+                       if command.kind == "pip install"]
+    assert FROM_THE_LIST in " ".join(listed)
+    assert listed[-2:] == ["-r", str(repo / "deploy" / RUNNING)]
+    assert "--no-deps" in program and program[-1].endswith(".whl")
