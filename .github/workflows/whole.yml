@@ -26,7 +26,59 @@ env:
   TMPDIR: /tmp
 
 jobs:
+  queue:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install --quiet --editable '.[dev]'
+      - run: |
+          sysctl net.ipv4.tcp_syncookies net.ipv4.tcp_abort_on_overflow net.core.somaxconn
+          cat > /tmp/burst.py <<'END'
+          import collections, http.client, sys, threading, time
+          sys.path[:0] = ["src", "tests/theophilus"]
+          from theophilus import tool_server
+          from fakes import FakeMemory
+          for queue in (5, 128):
+              tool_server._Server.request_queue_size = queue
+              seen, slow = collections.Counter(), 0
+              for _ in range(60):
+                  tools = tool_server.ToolServer(FakeMemory(rows=[]))
+                  tools.start()
+                  begin = threading.Barrier(32)
+                  took = []
+                  def one():
+                      begin.wait()
+                      at = time.monotonic()
+                      try:
+                          c = http.client.HTTPConnection(*tools.address, timeout=10)
+                          c.request("POST", "/mcp", body=b"{}", headers={"Content-Type": "application/json"})
+                          seen[f"answered {c.getresponse().status}"] += 1
+                      except OSError as error:
+                          seen[type(error).__name__] += 1
+                      took.append(time.monotonic() - at)
+                  threads = [threading.Thread(target=one) for _ in range(32)]
+                  [t.start() for t in threads]; [t.join() for t in threads]
+                  slow = max(slow, max(took))
+                  tools.stop()
+              print(f"a queue of {queue}: {dict(seen)}; the slowest {slow:.2f} s", flush=True)
+          END
+          python /tmp/burst.py
+          cat > /tmp/one.py <<'END'
+          import socketserver, sys, pytest
+          socketserver.TCPServer.request_queue_size = int(sys.argv[1])
+          sys.exit(pytest.main(["-q", "-p", "no:cacheprovider", "tests/theophilus/test_tool_server_permissions.py", "-k", "as_many_calls"]))
+          END
+          for queue in 5 128; do
+            failed=0
+            for i in $(seq 25); do python /tmp/one.py $queue > /tmp/one.log 2>&1 || failed=$((failed+1)); done
+            echo "the test, with a queue of $queue: failed $failed of 25"
+          done
   python:
+    if: false
     name: Python ${{ matrix.python }}, ${{ matrix.sets }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
@@ -72,6 +124,7 @@ jobs:
           retention-days: 14
 
   web:
+    if: false
     name: Type check, unit tests and build
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -97,6 +150,7 @@ jobs:
       - *keep
 
   drives:
+    if: false
     name: Drives, part ${{ matrix.part }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
