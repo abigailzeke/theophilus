@@ -7,11 +7,12 @@
 // which is said in one place.
 //
 // Then each of the forty is lifted by its title and let go where it is, which
-// moves none and presses none. And one is carried by its title, and by a question on it: by a finger on the phones and
-// by the mouse on the laptops. That is a press of neither, nor is lifting it
-// and letting go where it is; while it is held nothing in it answers a press
-// or a key; and a press on either afterwards is one. What had the focus in it
-// has it again once it is let go, dropped or put back.
+// moves none and presses none. And one is carried by its title, and by a
+// question on it: by a finger on the phones and by the mouse on the laptops.
+// That is a press of neither, nor is lifting it and letting go where it is;
+// while it is held nothing in it answers a press or a key; and a press on
+// either afterwards is one. What had the focus in it has it again once it is
+// let go, dropped or put back.
 
 import { fixtures } from './panel-look.mjs'
 import { WIDTHS, gridOf, handOf, highOf, standing, wait } from './wall-look.mjs'
@@ -57,7 +58,7 @@ export default async function panelWall(kit) {
   const [{ grid }, others] = [await look(12), await wrong()]
   await page.evaluate(theme, { '--min-height-panel-row': '', '--gap-panel': '' })
   await settle()
-  check('and so they do with a higher row and a wider gap in the theme, which the wall and its tiles take from there alike', grid === 'minmax(80px, auto) 20px' && others.length === 0, JSON.stringify([grid, ...others]))
+  check('and so they do with a higher row and a wider gap in the theme, which the wall and its tiles take from there alike', grid === '80px 20px' && others.length === 0, JSON.stringify([grid, ...others]))
 
   const letGo = async (count) => {
     await hand.up()
@@ -154,9 +155,10 @@ function theme(tokens) {
 
 // A wall as it stands: its tiles, in the order they are written, each with
 // its place, how many rows that is and how many the wall was told, and how
-// high it is by itself; the least of a row and the gap, as the wall has them; the one in the hand, with how many controls it holds and
-// those of them that would answer; what has the focus, and whether it is seen
-// to; and what was pressed.
+// high it is by itself; the height of a row and the gap, as the wall has them;
+// the one in the hand, with how many controls it holds and those of them that
+// would answer; what has the focus, and whether it is seen to; and what was
+// pressed.
 function wallNow(root) {
   const wall = root.querySelector('[data-slot=wall]')
   const corner = wall.getBoundingClientRect()

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // The kit's wall: three, twelve and forty numbered boxes of different sizes,
-// one of them as high as the lines it holds, each wall in an element named
+// one of them with some lines and a link in it, each wall in an element named
 // kit-wall-<how many>, in a view of its own that scrolls beneath a top, as
 // the App's views do. A press on a box picks it. Under each wall: what
 // arranging asks of a wall, a shorter rest and a mouse that lifts; the box
-// picked taken earlier, later or first; fewer lines in the box that holds
-// some, or more; and what the wall said last. Its words are placeholders.
+// picked taken earlier, later or first; and what the wall said last. Its
+// words are placeholders.
 // e2e/kit/wall.mjs drives it.
 import { reactive, useTemplateRef } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -18,12 +18,12 @@ const SHORT = 250
 // How many columns and rows each box is, by its number; past these, one of
 // each. Among twelve, the tenth has to grow at most widths, or a hole would
 // be left before the wide ones that follow it.
-const SIZES: [across: number, down: Thing['down']][] = [[2, 'content'], [1, 4], [1, 2], [1, 2], [2, 2], [1, 2], [2, 2], [2, 2], [1, 2], [1, 1], [2, 2], [2, 2]]
+const SIZES: [across: number, down: Thing['down']][] = [[2, 5], [1, 4], [1, 2], [1, 2], [2, 2], [1, 2], [2, 2], [2, 2], [1, 2], [1, 1], [2, 2], [2, 2]]
 const boxes = (count: number): Thing[] => Array.from({ length: count }, (_, at) => {
   const [across, down] = SIZES[at] ?? [1, 1]
   return { id: String(at + 1), across, down }
 })
-const walls = reactive([3, 12, 40].map((count) => ({ count, things: boxes(count), arranging: false, picked: '', lines: 6, said: '' })))
+const walls = reactive([3, 12, 40].map((count) => ({ count, things: boxes(count), arranging: false, picked: '', said: '' })))
 type Shown = (typeof walls)[number]
 const parts = useTemplateRef<InstanceType<typeof Wall>[]>('parts')
 
@@ -52,7 +52,7 @@ function drop(wall: Shown, order: readonly string[]) {
             <div class="relative flex min-w-0 flex-col items-start rounded-panel bg-agent-tile px-4 py-2 text-agent-tile-foreground">
               <button type="button" class="min-h-target min-w-target text-left text-lg font-semibold after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:outline-ring aria-pressed:after:outline-3 aria-pressed:after:-outline-offset-3 aria-pressed:after:outline-primary-text" :aria-label="`Box ${id}`" :aria-pressed="wall.picked === id" @click="wall.picked = wall.picked === id ? '' : id">{{ id }}</button>
               <template v-if="id === '1'">
-                <p v-for="line in wall.lines" :key="line" class="py-2.5">Line {{ line }} of what it holds.</p>
+                <p v-for="line in 5" :key="line" class="py-2.5">Line {{ line }} of what it holds.</p>
                 <a href="#kit" class="relative z-1 inline-flex min-h-target items-center underline">A link in it</a>
               </template>
             </div>
@@ -65,7 +65,6 @@ function drop(wall: Shown, order: readonly string[]) {
         <Button data-testid="earlier" variant="outline" @click="step(at, (part, id) => part.stepped(id, -1))">Earlier</Button>
         <Button data-testid="later" variant="outline" @click="step(at, (part, id) => part.stepped(id, 1))">Later</Button>
         <Button data-testid="first" variant="outline" @click="step(at, (part, id) => part.first(id))">First</Button>
-        <Button data-testid="lines" variant="outline" @click="wall.lines = wall.lines > 2 ? 2 : 6">{{ wall.lines > 2 ? 'Fewer lines' : 'More lines' }}</Button>
       </div>
       <p class="px-4 text-xs wrap-anywhere text-muted-foreground">In the hand: <span data-testid="held">{{ parts?.[at]?.held ?? 'none' }}</span>. Last said: <span data-testid="said">{{ wall.said || 'nothing' }}</span>. Drawn: <span data-testid="drawn">{{ parts?.[at]?.drawn.join() }}</span>.</p>
     </section>

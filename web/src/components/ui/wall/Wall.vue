@@ -10,9 +10,11 @@ import { useWall } from '@/lib/wall'
 // Things of different sizes on a grid with no hole between them, written in
 // the order they are read in, each drawn by the caller's slot, which is given
 // its ID, whether it is in the user's hand, and how many columns it stands
-// across, which is fewer than it asks for where the wall has no more. A row
-// grows with what stands in it, so that larger text makes the wall taller and
-// cuts nothing.
+// across, which is fewer than it asks for where the wall has no more. Each has
+// as many rows as it asks for, or more where that closes a hole, and a row is
+// as high as any other whatever stands in it, and higher in larger text. So
+// what a thing holds has to keep to its rows: it would lie over the thing
+// below it, and never move that.
 //
 // One can be lifted and carried to another place (lib/drag.ts): by a finger
 // that rests on it for `rest` milliseconds, or by none where that is null;
@@ -61,7 +63,7 @@ function keep(id: string, item: HTMLElement | null) {
   else items.delete(id)
 }
 
-const { columns, placed, held, order, ownHeight, lift, carry, letGo, drawn, first, stepped } = useWall(() => props.things, list, items)
+const { columns, placed, held, order, ownHeight, lift, carry, letGo, drawn, first, stepped } = useWall(() => props.things, list)
 defineExpose({ held, drawn, first, stepped })
 
 function thingAt(target: Node) {
@@ -124,7 +126,7 @@ onUpdated(() => {
     ref="list"
     data-slot="wall"
     role="list"
-    :class="cn('grid min-w-0 auto-rows-[minmax(var(--min-height-panel-row),auto)] gap-panel [overflow-anchor:none]', props.class)"
+    :class="cn('grid min-w-0 auto-rows-[var(--min-height-panel-row)] gap-panel [overflow-anchor:none]', props.class)"
     :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }"
   >
     <!-- Its duration and its curve are its glide's: no change of a style of

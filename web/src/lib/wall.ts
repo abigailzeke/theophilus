@@ -2,34 +2,28 @@
 // and, of the one in the user's hand, which place is nearest to it. It knows
 // sizes, and nothing of what stands on it.
 //
-// A thing has as many of the grid's rows as it is given, or is as high as
-// what it holds. That one, where it fills the grid's width, has a row that
-// grows with it; and where others stand beside it, as many rows as it needs,
-// by its height as it is drawn, so that it stretches none of them.
+// A thing has as many of the grid's rows as it is given, and every row is as
+// high as any other, whatever stands in it. So no thing is measured: how high
+// one is, and where it stands, follow from the grid and the sizes alone.
 //
 // The order belongs to whoever holds the wall. While a thing is in the hand,
 // the wall keeps only whose place in that order the thing has taken, so that
 // what it says is the order it was given with that one thing moved, and the
 // very order it was given once the thing is brought back to its own place.
-// What is slow is done once, as it is lifted: the sizes are read, and where
-// it would stand in every place it could take is worked out, so that a frame
-// only compares points.
-import { useMutationObserver, useResizeObserver } from '@vueuse/core'
+// What is slow is done once, as it is lifted: where it would stand in every
+// place it could take is worked out, so that a frame only compares points.
+import { useResizeObserver } from '@vueuse/core'
 import { computed, onMounted, type Ref, shallowRef, watch } from 'vue'
 import { useColumns } from './columns'
 import type { Point } from './drag'
 import { first, idsOf, moved, place, type Placed, type Sized, stepped } from './place'
 
 // What stands on the wall: how many columns it is across, and how many rows
-// down, or as high as what it holds.
-export interface Thing {
-  id: string
-  across: number
-  down: number | 'content'
-}
+// down.
+export type Thing = Sized
 
 // The grid as its own classes and the browser make it, in points: its width,
-// the least height of a row, and the gap between two rows or two columns.
+// the height of a row, and the gap between two rows or two columns.
 interface Grid {
   width: number
   row: number
@@ -37,7 +31,7 @@ interface Grid {
 }
 function gridOf(list: HTMLElement): Grid {
   const { gridAutoRows, rowGap } = getComputedStyle(list)
-  return { width: list.clientWidth, row: parseFloat(gridAutoRows.replace('minmax(', '')) || 0, gap: parseFloat(rowGap) || 0 }
+  return { width: list.clientWidth, row: parseFloat(gridAutoRows) || 0, gap: parseFloat(rowGap) || 0 }
 }
 
 // How much nearer another place has to be before a thing in the hand takes
@@ -47,63 +41,40 @@ const apart = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - 
 
 // Where the thing `id` would stand among `placed`: the middle of its upper
 // edge, from the grid's corner, since how high it is is the same in every
-// place, and how far down a place is stretched is nothing of its own. The
-// grid's rows are as the browser makes them, each its least, and those a
-// thing spans grown alike by what its height needs besides.
-export function standsAt(placed: readonly Placed[], id: string, columns: number, { width, row, gap }: Grid, heights: ReadonlyMap<string, number>): Point {
-  const rows = Array.from({ length: Math.max(...placed.map((thing) => thing.row + thing.down)) }, () => row)
-  const top = (to: number) => rows.slice(0, to).reduce((sum, height) => sum + height + gap, 0)
-  for (const thing of [...placed].sort((one, other) => one.down - other.down)) {
-    const lacks = (heights.get(thing.id) ?? 0) - (top(thing.row + thing.down) - top(thing.row) - gap)
-    if (lacks > 0) for (let each = thing.row; each < thing.row + thing.down; each += 1) rows[each] += lacks / thing.down
-  }
+// place, and how far down a place is stretched is nothing of its own.
+export function standsAt(placed: readonly Placed[], id: string, columns: number, { width, row, gap }: Grid): Point {
   const one = placed.find((thing) => thing.id === id)!
   const column = (width + gap) / columns
-  return { x: (one.column + one.across / 2) * column - gap / 2, y: top(one.row) }
+  return { x: (one.column + one.across / 2) * column - gap / 2, y: one.row * (row + gap) }
 }
 
-// The wall of `things`, on the grid that `list` is, whose `items` are the
-// elements each is drawn in, by its ID.
-export function useWall(things: () => readonly Thing[], list: Ref<HTMLElement | null>, items: ReadonlyMap<string, HTMLElement>) {
+// The wall of `things`, on the grid that `list` is.
+export function useWall(things: () => readonly Thing[], list: Ref<HTMLElement | null>) {
   const columns = useColumns(list)
   const grid = shallowRef<Grid>({ width: 0, row: 0, gap: 0 })
-  // The height each thing has by itself, by its ID.
-  const heights = shallowRef<ReadonlyMap<string, number>>(new Map())
   // The one that was lifted, where it stood then, and the one whose place in
   // the order it has taken, itself at first.
   const carried = shallowRef<{ id: string; from: Point; to: string } | null>(null)
 
-  // The things in the order they are given, each with the rows it needs.
-  const given = computed<readonly Sized[]>(() => {
-    const { row, gap } = grid.value
-    const rowsFor = (height: number) => Math.max(1, row ? Math.ceil((height + gap) / (row + gap)) : 1)
-    const down = (thing: Thing) => (thing.down !== 'content' ? thing.down : thing.across >= columns.value ? 1 : rowsFor(heights.value.get(thing.id) ?? 0))
-    return things().map((thing) => ({ id: thing.id, across: thing.across, down: down(thing) }))
-  })
+  // The things in the order they are given.
+  const given = computed(things)
   // The one in the hand, which is none once it has gone from the wall.
   const held = computed(() => given.value.find((thing) => thing.id === carried.value?.id)?.id ?? null)
   // The order as it would be were that one let go.
   const order = computed<readonly Sized[]>(() => (carried.value ? moved(given.value, carried.value.id, carried.value.to) : given.value))
   const placed = computed(() => place(order.value, columns.value))
 
-  // Reads the grid and the heights, each thing let stand at its own for the
-  // reading: as the wall's width, its columns or what stands on it changes,
-  // and as a thing is lifted, after which they stay as they were read until
-  // it is let go.
-  function measure() {
-    if (!list.value || held.value !== null) return
-    for (const item of items.values()) item.style.alignSelf = 'start'
-    const read = new Map([...items].map(([id, item]) => [id, item.offsetHeight]))
-    for (const item of items.values()) item.style.alignSelf = ''
-    grid.value = gridOf(list.value)
-    heights.value = read
+  // Reads the grid: as the wall is made wider or higher, which larger text
+  // makes it, and as a thing is lifted, after which it stays as it was read
+  // until that is let go.
+  function readGrid() {
+    if (list.value && held.value === null) grid.value = gridOf(list.value)
   }
-  onMounted(measure)
-  watch([columns, held], measure, { flush: 'post' })
-  useResizeObserver(list, measure)
-  useMutationObserver(list, measure, { childList: true, characterData: true, subtree: true })
+  onMounted(readGrid)
+  watch(held, readGrid, { flush: 'post' })
+  useResizeObserver(list, readGrid)
 
-  const standing = (order: readonly Placed[], id: string) => standsAt(order, id, columns.value, grid.value, heights.value)
+  const standing = (order: readonly Placed[], id: string) => standsAt(order, id, columns.value, grid.value)
   // Every place in the order that the one in the hand could take, each by
   // the thing that has it, with where it would then stand. One that a
   // hand could not tell from its own place is not among them: the others may
@@ -117,15 +88,15 @@ export function useWall(things: () => readonly Thing[], list: Ref<HTMLElement | 
   })
   const here = computed(() => standing(placed.value, held.value!))
 
-  // How high a thing is by itself, stretched by none beside it: its rows, or
-  // what it holds where that is more.
+  // How high a thing is by itself, in points: its own rows, and none that it
+  // was given besides to close a hole.
   function ownHeight(id: string): number {
     const { row, gap } = grid.value
-    return Math.max(heights.value.get(id) ?? 0, (given.value.find((thing) => thing.id === id)?.down ?? 0) * (row + gap) - gap)
+    return given.value.find((thing) => thing.id === id)!.down * (row + gap) - gap
   }
 
   function lift(id: string) {
-    measure()
+    readGrid()
     carried.value = { id, from: standing(placed.value, id), to: id }
   }
   // Takes the place nearest to the thing in the hand, `by` from where it

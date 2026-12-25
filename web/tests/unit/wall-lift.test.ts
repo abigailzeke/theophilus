@@ -1,15 +1,13 @@
 // A thing lifted from the kit's Wall and let go where it stands (lib/drag.ts
 // and lib/wall.ts, as Wall.vue joins them): over boards drawn at random, at
 // every number of columns there is, for every thing on each, wherever on it
-// the mouse takes it, the order is the one the wall was given. jsdom lays
-// nothing out, so the grid is laid out here: rows of 60 at the least and 12
-// between them, the last of those a thing spans as high as the thing needs,
-// which stretches what stands beside it. A browser shares that among them all,
-// and a thing keeps its place however the rows come out.
+// the mouse takes it, the order is the one the wall was given, and so it is
+// for one that has more rows than its own, to close a hole. jsdom lays
+// nothing out, so the grid is laid out here: rows of 60 and 12 between them.
 
 import { h, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type Thing, Wall } from '../../src/components/ui/wall'
+import { Wall } from '../../src/components/ui/wall'
 import { anyWall, numbers } from './any-wall'
 import { mount } from './kit-mount'
 
@@ -20,8 +18,6 @@ const WIDTHS = [240, 358, 600, 780, 980, 1232]
 const [LEFT, TOP] = [16, 70]
 
 let width: number
-// The height of what each thing holds, by its ID.
-let heights: Map<string, number>
 let unmount = () => {}
 
 const idOf = (item: Element) => item.querySelector('button')!.textContent!
@@ -35,13 +31,11 @@ function laidOut(wall: Element) {
     const [row, column, down, across] = (item as HTMLElement).style.gridArea.match(/\d+/g)!.map(Number)
     return { item, row: row! - 1, column: column! - 1, down: down!, across: across! }
   })
-  const rows = Array.from({ length: Math.max(...items.map(({ row, down }) => row + down)) }, () => ROW)
-  const high = (from: number, to: number) => rows.slice(from, to).reduce((sum, row) => sum + row + GAP, 0)
-  for (const { item, row, down } of items.toSorted((one, other) => one.down - other.down)) rows[row + down - 1]! += Math.max(0, heights.get(idOf(item))! - (high(row, row + down) - GAP))
+  const high = (rows: number) => rows * (ROW + GAP)
   const each = (width + GAP) / columns
   return new Map<Element, DOMRect>([
-    [wall, rect(LEFT, TOP, width, high(0, rows.length) - GAP)],
-    ...items.map(({ item, row, column, down, across }): [Element, DOMRect] => [item, rect(LEFT + column * each, TOP + high(0, row), across * each - GAP, high(row, row + down) - GAP)]),
+    [wall, rect(LEFT, TOP, width, high(Math.max(...items.map(({ row, down }) => row + down))) - GAP)],
+    ...items.map(({ item, row, column, down, across }): [Element, DOMRect] => [item, rect(LEFT + column * each, TOP + high(row), across * each - GAP, high(down) - GAP)]),
   ])
 }
 
@@ -49,11 +43,8 @@ beforeEach(() => {
   Object.assign(Element.prototype, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn(), hasPointerCapture: () => true })
   // Less motion is asked for, so that no glide is worked out.
   vi.stubGlobal('matchMedia', () => ({ matches: true }))
-  vi.spyOn(window, 'getComputedStyle').mockReturnValue({ gridAutoRows: `minmax(${ROW}px, auto)`, rowGap: `${GAP}px`, columnGap: `${GAP}px`, overflowY: 'visible', fontSize: '16px' } as CSSStyleDeclaration)
+  vi.spyOn(window, 'getComputedStyle').mockReturnValue({ gridAutoRows: `${ROW}px`, rowGap: `${GAP}px`, columnGap: `${GAP}px`, overflowY: 'visible', fontSize: '16px' } as CSSStyleDeclaration)
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-    return heights.get(idOf(this))!
-  })
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     return laidOut(this.closest('ul')!).get(this)!
   })
@@ -67,15 +58,14 @@ afterEach(() => {
 })
 
 describe('a thing let go where it was lifted', () => {
-  it('leaves the order as it was given, whatever it is, wherever it is held and however its row was stretched, over boards at every number of columns', async () => {
+  it('leaves the order as it was given, whatever it is, wherever it is held and however far it was stretched, over boards at every number of columns', async () => {
     const next = numbers(31)
     const found = { lifts: 0, stretched: 0, moved: [] as string[] }
     // Low enough that a high thing is made smaller in the hand.
     vi.stubGlobal('innerHeight', 480)
-    for (let time = 0; time < 40; time += 1) {
+    for (let time = 0; time < 200; time += 1) {
       width = WIDTHS[time % WIDTHS.length]!
-      const things: Thing[] = anyWall(next).map(({ id, across, down }) => ({ id, across, down: down > 4 ? 'content' : down }))
-      heights = new Map(things.map(({ id, down }) => [id, down === 'content' || next() < 0.4 ? ROW + Math.floor(next() * 300) : ROW]))
+      const things = anyWall(next)
       const dropped: string[] = []
       vi.useRealTimers()
       const made = await mount(() => h(Wall, { things, byMouse: true, onDrop: (order) => dropped.push(order.join()) }, { default: ({ id }: { id: string }) => h('button', id) }))
@@ -95,14 +85,14 @@ describe('a thing let go where it was lifted', () => {
         mouse('pointerup', 6)
         await nextTick()
         found.lifts += 1
-        if (place.height > Math.max(heights.get(id)!, down === 'content' ? 0 : down * (ROW + GAP) - GAP) + 1) found.stretched += 1
+        if (place.height > down * (ROW + GAP) - GAP) found.stretched += 1
         if (dropped.length !== 1 || dropped[0] !== given) found.moved.push(`${id} of ${given}, at ${width}`)
         dropped.length = 0
       }
       unmount()
       unmount = () => {}
     }
-    expect(found.lifts).toBeGreaterThan(400)
+    expect(found.lifts).toBeGreaterThan(2000)
     expect(found.stretched).toBeGreaterThan(100)
     expect(found.moved).toEqual([])
   }, 20000)

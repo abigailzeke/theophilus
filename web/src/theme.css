@@ -308,7 +308,7 @@
   --radius-well: var(--radius-sm);
   --radius-portrait: 50%;
   /* The tile of a panel of the dashboard: its corner; the gap between two;
-     the least height of a row of the wall they stand on, which is that of a
+     the height of a row of the wall they stand on, which is that of a
      tile with no more to say than that it is there. Any other is as high as
      so many of those rows and the gaps between them. */
   --radius-panel: 28px;

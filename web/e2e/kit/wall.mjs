@@ -1,8 +1,9 @@
 // The kit's wall, kit/pages/wall.vue, driven by e2e/kit.mjs in each of its
 // modes: three, twelve and forty boxes, each wall in a view that scrolls
 // beneath a top of 60 points. At every width of a phone and of a laptop the
-// boxes stand with no hole between them and none over another, written in the
-// order they are read in, and nothing passes the side.
+// boxes stand with no hole between them and none over another, each as high as
+// its rows whatever it holds, written in the order they are read in, and
+// nothing passes the side.
 //
 // A box is carried on the phones by real touch events and on the laptops by
 // the mouse. A finger that moves at once scrolls, and one that rests lifts;
@@ -13,13 +14,12 @@
 // home; one brought back to its own place leaves the order as it was; Escape,
 // and a gesture the system takes, put it back; what lifted a box presses
 // nothing; and under reduced motion nothing glides. By single presses a box
-// goes later, earlier and first, and keeps the focus where it has it. A box
-// as high as what it holds follows it, and stretches none beside it.
+// goes later, earlier and first, and keeps the focus where it has it.
 //
 // Last, the work of one frame of a drag at forty is measured with the
 // processor slowed four times, and said.
 
-import { WIDTHS, gridOf, handOf, least, samePlace, standing, wait } from './wall-look.mjs'
+import { WIDTHS, gridOf, handOf, highOf, least, samePlace, standing, wait } from './wall-look.mjs'
 
 const COUNTS = [3, 12, 40]
 // The view's top, and the edge a finger moves the page by.
@@ -91,14 +91,23 @@ export default async function wall(kit) {
     for (const count of COUNTS) {
       const { boxes, width: room, columns, drawn } = await look(count)
       problems.push(...standing(boxes, room, columns, gap).map((problem) => `${count}: ${problem}`))
+      problems.push(...boxes.filter((each) => !least(each.height, highOf(each.rows, { row, gap }))).map(({ id, height, rows }) => `${count}: ${id} is ${height} high, of ${rows} rows`))
       if (boxes.length !== count) problems.push(`${count}: ${boxes.length} boxes`)
       if (boxes.map(({ id }) => id).join() !== drawn) problems.push(`${count}: written ${boxes.map(({ id }) => id)}, and said to be drawn ${drawn}`)
     }
     problems.push(...await page.$eval(section, (element) => [...window.e2e.pastTheSide(element.querySelectorAll('*')), ...window.e2e.controls(element).problems, ...(document.documentElement.scrollWidth > window.innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide`] : [])]))
-    check(`at ${width}, 3, 12 and 40 boxes stand with no hole, none over another, written as they are read, and nothing passes the side`, problems.length === 0, problems.join(' | '))
+    check(`at ${width}, 3, 12 and 40 boxes stand with no hole, none over another, each as high as its rows, written as they are read, and nothing passes the side`, problems.length === 0, problems.join(' | '))
   }
   await page.setViewport(mode.viewport)
   await settle()
+
+  // What a box holds, made higher than its rows, moves no other.
+  const { boxes: stood } = await look(12)
+  await page.$eval(`${root(12)} a`, (link) => (link.style.marginBottom = '400px'))
+  await settle()
+  const { boxes: stand } = await look(12)
+  await page.$eval(`${root(12)} a`, (link) => link.style.removeProperty('margin-bottom'))
+  check('a box that holds more than its rows have room for moves none, and no row is higher for it', stand.every((each, at) => samePlace(each, stood[at])), JSON.stringify(stand.filter((each, at) => !samePlace(each, stood[at]))))
 
   // As it is read: a finger that moves at once scrolls, one that rests lifts
   // after half a second, a press is the box's own, and a mouse lifts nothing.
@@ -309,16 +318,6 @@ export default async function wall(kit) {
   check('a box asked elsewhere while it glides goes on from where it is seen', jump.gliding > 0 && jump.changed && jump.furthest < 1.5, JSON.stringify(jump))
   await settle()
 
-  // As high as what it holds, with fewer lines and with more.
-  const highs = []
-  for (let time = 0; time < 2; time += 1) {
-    await press(part(12, 'lines'))
-    const { boxes, columns, width } = await look(12)
-    const one = boxes.find(({ id }) => id === '1')
-    highs.push({ over: Math.round(one.height - one.holds), rows: one.rows, problems: standing(boxes, width, columns, gap) })
-  }
-  check('a box as high as what it holds follows it, and is stretched by less than a row', highs.every(({ over, problems }) => over >= 0 && over < row + gap && problems.length === 0) && (byTouch || highs[0].rows < highs[1].rows), JSON.stringify(highs))
-
   // Under reduced motion.
   const features = (...more) => page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: mode.scheme }, ...more])
   await features({ name: 'prefers-reduced-motion', value: 'reduce' })
@@ -383,11 +382,7 @@ function wallNow(root) {
   const place = wall.querySelector('[data-slot=wall-place]')
   const carried = place?.parentElement.querySelector('[data-slot=wall-part]')
   return {
-    boxes: [...wall.children].map((item) => {
-      const button = item.querySelector('button')
-      const lines = button.parentElement.lastElementChild
-      return { id: button.textContent, ...at(item), rows: Number(/span (\d+)/.exec(item.style.gridArea)[1]), holds: lines.getBoundingClientRect().bottom - item.getBoundingClientRect().top + 8 }
-    }),
+    boxes: [...wall.children].map((item) => ({ id: item.querySelector('button').textContent, ...at(item), rows: Number(/span (\d+)/.exec(item.style.gridArea)[1]) })),
     width: corner.width,
     height: corner.height,
     columns: getComputedStyle(wall).gridTemplateColumns.split(' ').length,

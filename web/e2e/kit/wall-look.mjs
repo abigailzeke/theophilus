@@ -6,8 +6,8 @@
 // The widths a wall is seen at, of a phone and of a laptop.
 export const WIDTHS = { phone: [320, 360, 390, 430], laptop: [700, 1000, 1280] }
 
-// The grid of a wall, in points, as the theme has it on the page: the least
-// height of a row, and the gap between two things. And how high so many of
+// The grid of a wall, in points, as the theme has it on the page: the height
+// of a row, and the gap between two things. And how high so many of
 // its rows are, with the gaps between them.
 export async function gridOf(page) {
   const grid = await page.evaluate(() => ({ row: parseFloat(window.e2e.themed('min-height', '--min-height-panel-row')), gap: parseFloat(window.e2e.themed('row-gap', '--gap-panel')) }))
