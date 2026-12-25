@@ -259,7 +259,11 @@ It removes the program, the launch agents, `Runs` and `modules.json`, and asks f
 
 ## Hudson
 
-Hudson is a suite of life tools for an agent. It is a service of its own, with one encrypted file, and speaks MCP. Its first tool is a scratch pad, one page of plain text that an agent reads, and writes on at the user's word. Neither the App nor Theophilus's agent uses it yet. Any MCP client on the same machine can, with its key.
+Hudson is a suite of life tools for an agent. It is a service of its own, with one encrypted file, and speaks MCP. Neither the App nor Theophilus's agent uses it yet. Any MCP client on the same machine can, with its key.
+
+- **A scratch pad.** One page of plain text that an agent reads, and writes on at the user's word.
+- **Collections.** Lists of items, each with fields and a status, and at most 5,000 items to a list. An agent saves an item as the user speaks of it and says that it did, finds and changes the items, and removes one only when the user asks.
+- **A planner,** the first collection, by which the user plans a day by talking. A plan has a title, a start, an end and a note, of which only the title is needed, and is planned, done or dropped. A day's plans are given in their order, and after them those of earlier days that are still planned.
 
 ### Use from Claude Code
 
