@@ -162,7 +162,7 @@ describe('the states of the page', () => {
     expect(seen).toEqual([[true], [true], [true], [true], [], [false]])
   })
 
-  it('leaves its room over the tiles as it goes from there to the foot, which stays there, empty, though it goes, and after Done, until one stands there again', async () => {
+  it('leaves its room over the tiles for as long as the page is arranged, though it goes meanwhile, and none once that ends, or as it goes from there while the page is read', async () => {
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
       return this.querySelector(':scope > [data-testid=dashboard-notice]') ? 94 : 0
     })
@@ -179,7 +179,7 @@ describe('the states of the page', () => {
       seen.push(room())
     }
     const [OVER, NONE, LEFT] = [['0px', true], ['0px', false], ['94px', false]]
-    expect(seen).toEqual([OVER, LEFT, OVER, LEFT, LEFT, LEFT, OVER, NONE, OVER, LEFT, LEFT, LEFT])
+    expect(seen).toEqual([OVER, LEFT, OVER, LEFT, LEFT, NONE, OVER, NONE, OVER, NONE, NONE, NONE])
   })
 
   // Two would stand over Done on a small phone, in large text.

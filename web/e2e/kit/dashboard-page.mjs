@@ -33,7 +33,8 @@
 // moved by a press is brought clear of it and of the top. There is one notice
 // at a time, whose control says so, and on every phone, in large text too, Done
 // can be pressed over it. One that came while the page was arranged stays where
-// it is as that ends, and none moves a tile as it comes or goes there.
+// it is as that ends, and none moves a tile as it comes or goes there; the room
+// that one leaves over the tiles is closed as arranging ends, and no sooner.
 //
 // Held by the App's own store, over a server that answers as late as it is told
 // to, refuses, or is not reached (kit/made-up-server.ts), fast presses on one
@@ -902,8 +903,10 @@ export default async function dashboardPage(kit) {
   await stays('and Done', () => tap(part(12, 'dashboard-edit')), (now, { isArranging }) => !isArranging && now.bottom <= noticed.tiles[0].y)
   await stays('Edit again', () => tap(part(12, 'dashboard-edit')), (now, { isArranging }) => isArranging && now.top > noticed.seen.to / 2)
   await stays('reached again meanwhile', () => page.$eval(root(12), isSilent, false), (now) => !now)
-  await stays('and Done after it', () => tap(part(12, 'dashboard-edit')), (now, { isArranging }) => !isArranging && !now)
-  check('a notice stands at the foot while the page is arranged, over the bar, and stays there after Done where it came meanwhile, and over the tiles as it is read; and as it comes or goes at the foot, and as Edit begins under one and ends, with it or without it, no tile moves', shifted.length === 0 && noticed.wallAt > read.wallAt, JSON.stringify([read.wallAt, noticed.wallAt, ...shifted]))
+  const { before: left, after: closed } = await watched(12, () => tap(part(12, 'dashboard-edit')))
+  await shoot(root(12), 'kit-dashboard-12-room-closed', { captureBeyondViewport: false })
+  check('the room that a notice leaves over the tiles is there for as long as the page is arranged, and closed as Done is pressed, where the tiles are as if none had been', left.wallAt === noticed.wallAt && !closed.isArranging && closed.wallAt === read.wallAt && closed.tiles.every((tile, at) => samePlace(tile, read.tiles[at])), JSON.stringify([read.wallAt, noticed.wallAt, left.wallAt, closed.wallAt]))
+  check('a notice stands at the foot while the page is arranged, over the bar, and stays there after Done where it came meanwhile, and over the tiles as it is read; and as it comes or goes at the foot, and as Edit begins under one and ends with it, no tile moves', shifted.length === 0 && noticed.wallAt > read.wallAt, JSON.stringify([read.wallAt, noticed.wallAt, ...shifted]))
 
   if (byTouch) {
     // The longest that there is of a change and of the server, over the bar, as

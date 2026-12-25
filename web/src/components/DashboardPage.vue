@@ -51,7 +51,8 @@
 // of it. And a page scrolled to its end never becomes shorter there by a change
 // of its own (lib/kept-height.ts), but as arranging ends, which leaves it at its
 // last tile. As the page is read, though, a notice that comes over the tiles
-// takes them down, and lets them up again as it goes.
+// takes them down, and lets them up again as it goes, or, where it went while
+// the page was arranged, as that ends.
 //
 // The focus stays with what has it, or goes to what takes its place
 // (lib/kept-focus.ts): from a tile that has gone to the next, or the last
@@ -310,12 +311,13 @@ function pick(id: string, byKey: boolean) {
   })
 }
 
-// The room that a notice has over the tiles stays there, empty, as it goes from
-// there to the foot, so that no tile moves then, or as it goes from the foot, or
-// as arranging ends; until one stands there again.
+// The room that a notice has over the tiles as arranging begins stays there,
+// empty, for as long as that goes on, so that no tile moves as the notice goes
+// to the foot, or from there, under one that may be in the hand. As arranging
+// ends none is, and the room is closed.
 const above = useTemplateRef<HTMLElement>('above')
 const roomAbove = ref(0)
-watch(isNoticeAbove, () => (roomAbove.value = isNoticeAtFoot.value ? (above.value?.offsetHeight ?? 0) : 0))
+watch(isArranging, (now) => (roomAbove.value = now ? (above.value?.offsetHeight ?? 0) : 0))
 
 // The room that the page's foot takes of what is seen, held on the page for
 // whatever is brought into view there to be clear of, and none where there is
