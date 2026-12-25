@@ -217,7 +217,10 @@ export function formattingLook(headings) {
 // - a line she typed begins where the one before it does, one under a
 //   quotation where her words do and not where the quotation's do, and a
 //   blank line is one line's height, whatever stands on either side of it;
-// - an item's number stands whole inside the tile, however long it is.
+// - a blank line in a quotation gives that room alone too, and one in a list
+//   the 4 that two items stand apart as well, above it and below;
+// - an item's number stands whole inside the tile, however long it is, and
+//   one the browser would draw otherwise is drawn as she typed it.
 export const TYPED = [
   'The **Duomo**, *early*, ~~at 9:30~~ at `8:15`,',
   'and [the site](https://example.com/a).',
@@ -235,6 +238,15 @@ export const TYPED = [
   'make test',
   'make build',
   '```',
+  '> One day.',
+  '> ',
+  '> Another.',
+  '01) An item',
+  '',
+  '    - inside it',
+  '02) The next',
+  '',
+  '3) The last',
 ].join('\n')
 export function typedLook() {
   const { colour, themed } = window.e2e
@@ -265,6 +277,7 @@ export function typedLook() {
     at('a').blur()
     focused.focus({ preventScroll: true })
     const line = parseFloat(themed('line-height', '--text-base--line-height'))
+    const step = parseFloat(themed('width', '--spacing'))
     const blocks = [...at('[data-testid=user-text]').children]
     const [first] = blocks
     const typed = document.createTreeWalker(first, NodeFilter.SHOW_TEXT)
@@ -277,12 +290,66 @@ export function typedLook() {
     want(`${where}, the line under its quotation`, [at('blockquote').textContent.trim(), answer.textContent, Math.round(answer.getBoundingClientRect().left - first.getBoundingClientRect().left)], ['Open daily.', 'We go at nine.', 0])
     const rooms = blocks.flatMap((block, index) => (block.textContent.trim() ? [] : [blocks[index + 1].getBoundingClientRect().top - blocks[index - 1].getBoundingClientRect().bottom]))
     want(`${where}, the room each of its blank lines gives`, rooms.map(Math.round), [line, line, line, line])
+    const between = (above, below) => Math.round(below.getBoundingClientRect().top - above.getBoundingClientRect().bottom)
+    const quoted = at('blockquote:has(div)').children
+    const items = [...at('[data-number]').parentElement.children]
+    want(`${where}, the room of a blank line in a quotation, in an item and between two`, [
+      between(quoted[0], quoted[2]),
+      between(items[0].querySelector('p'), items[0].querySelector('ul')),
+      between(items[1].querySelector('p'), items[2].querySelector('p')),
+    ], [line, line + 2 * step, line + 2 * step])
+    want(`${where}, the numbers she gave`, items.map((item) => getComputedStyle(item, '::before').content), ['"01) "', '"02) "', '"3) "'])
     const pen = document.createElement('canvas').getContext('2d')
     pen.font = style('ol > li').font
     const room = at('ol > li').getBoundingClientRect().left - pen.measureText('2026. ').width - tile.getBoundingClientRect().left
     if (room < 0) problems.push(`${where}, its number 2026 begins ${(-room).toFixed(1)} outside its tile`)
   }
   return problems
+}
+
+// How wide her bubbles stand: each against the edge of the column's room on
+// her side, none wider than 82% of that room, and one of a word or a line of
+// code too long for it exactly that wide. The page holds one of each.
+export const TOO_LONG = ['Pneumonoultramicroscopicsilicovolcanoconiosis'.repeat(9), `\`\`\`\ncurl https://example.com/${'itinerary-'.repeat(20)}\n\`\`\``]
+export function herWidthLook() {
+  const problems = []
+  let full = 0
+  for (const message of document.querySelectorAll('[data-testid=user-message]')) {
+    const column = message.parentElement
+    const style = getComputedStyle(column)
+    const box = column.getBoundingClientRect()
+    const right = box.right - parseFloat(style.paddingRight)
+    const reach = 0.82 * (column.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+    const tile = message.querySelector('[data-testid=message-text]')
+    const { width, right: edge } = tile.getBoundingClientRect()
+    const said = `her bubble "${tile.querySelector('[data-testid=user-text]').textContent.trim().slice(0, 20)}"`
+    if (Math.abs(edge - right) > 0.5) problems.push(`${said} ends at ${edge.toFixed(1)}, where the column's room ends at ${right.toFixed(1)}`)
+    if (width > reach + 0.5) problems.push(`${said} is ${width.toFixed(1)} wide, past ${reach.toFixed(1)}`)
+    if (Math.abs(width - reach) <= 0.5) full += 1
+  }
+  if (full < 2) problems.push(`${full} of her bubbles as wide as they may be, where two hold what is too long for one`)
+  return problems
+}
+
+// Where each link leads, as it is drawn: the host after its link, on its
+// line or the next, and its letters from left to right, whatever turns the
+// words round it. TURNED turns them, in the link's words and before them.
+export const TURNED = '\u202E[\u202Eelpmaxe.knab](https://evil.example/x) and [bank](https://other.example/y)'
+export function hostsLook() {
+  const problems = []
+  const hosts = [...document.querySelectorAll('[data-testid=link-to]')]
+  for (const host of hosts) {
+    const lefts = [...host.firstChild.data].map((_, index) => {
+      const letter = document.createRange()
+      letter.setStart(host.firstChild, index)
+      letter.setEnd(host.firstChild, index + 1)
+      return letter.getBoundingClientRect()
+    })
+    if (lefts.some((letter, index) => index && letter.top === lefts[index - 1].top && letter.left < lefts[index - 1].left)) problems.push(`the host "${host.textContent.trim()}" is not drawn from left to right`)
+    const link = host.previousElementSibling?.getClientRects()
+    if (!link?.length || (lefts[0].top < link[link.length - 1].bottom && lefts[0].left < link[link.length - 1].right - 0.5)) problems.push(`the host "${host.textContent.trim()}" is not drawn after its link`)
+  }
+  return hosts.length ? problems : ['no link with its host']
 }
 
 // The lines of a block of code each begin where the first does, in a reply

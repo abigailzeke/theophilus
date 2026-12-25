@@ -26,7 +26,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { FREE, QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
-import { TYPED, codeLinesLook, typedLook } from './messages-look.mjs'
+import { TOO_LONG, TURNED, TYPED, codeLinesLook, herWidthLook, hostsLook, typedLook } from './messages-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -502,8 +502,9 @@ async function typed({ name, viewport, theme }) {
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
   const at = (minutes) => new Date(Date.now() + minutes * MINUTE).toISOString()
   stub.state.messages = [
-    { id: 'a1', sender: 'user', text: TYPED, time: at(-2) },
-    { id: null, sender: 'agent', text: 'Noted.', time: at(-1) },
+    { id: 'a1', sender: 'user', text: TYPED, time: at(-4) },
+    { id: null, sender: 'agent', text: `Noted.\n\n${TURNED}`, time: at(-3) },
+    ...TOO_LONG.map((text, index) => ({ id: `long${index}`, sender: 'user', text, time: at(index - 2) })),
   ]
   stub.state.earlier = [{ session: 's-1', id: 'e1', sender: 'user', text: TYPED, time: at(-24 * 60) }]
   stub.state.earlierSessions = { 's-1': { consolidation: 'done', wrapped_up_at: at(-23 * 60), wrapped_up_by: 'user' } }
@@ -517,9 +518,11 @@ async function typed({ name, viewport, theme }) {
     await listen(page, { label: `${name} ${theme}` })
     await measure(page)
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
-    await page.waitForFunction(() => document.querySelectorAll('[data-testid=user-message] blockquote').length === 2)
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=user-message] blockquote').length === 4)
     assert.deepEqual(await page.evaluate(typedLook), [], `${name} ${theme}, a message of hers written with marks`)
     assert.deepEqual(await page.evaluate(codeLinesLook), [], `${name} ${theme}, the lines of her code`)
+    assert.deepEqual(await page.evaluate(herWidthLook), [], `${name} ${theme}, the width of her bubbles`)
+    assert.deepEqual(await page.evaluate(hostsLook), [], `${name} ${theme}, where a reply's links lead`)
     for (const [shot, selector] of [['10-typed-earlier', '[data-testid=earlier] [data-testid=user-message]'], ['11-typed', '[data-testid=user-message]:not([data-testid=earlier] *)']]) {
       await page.$eval(selector, (message) => message.scrollIntoView({ block: 'center' }))
       await sleep(250)
