@@ -14,7 +14,8 @@ import { nextTick, onMounted, readonly, ref, type Ref, watch } from 'vue'
 
 const WORDS = '[class*=line-clamp-room]'
 
-// `given` is what the place is drawn from.
+// `given` is what the place is drawn from, all of it, since any of it may be
+// among those words or take room from them.
 export function useGivesWay(place: Ref<HTMLElement | null>, given: () => unknown): Readonly<Ref<boolean>> {
   const givesWay = ref(false)
   const words = () => [...(place.value?.querySelectorAll(WORDS) ?? [])]

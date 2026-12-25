@@ -100,9 +100,10 @@ const isBeside = computed(() => drawn.value === 'wide' && rows.value === null &&
 const age = computed(() => (isFirstRead.value ? null : glance.value.age))
 const isFailed = computed(() => glance.value.failure !== null && !props.told && !isFirstRead.value)
 
-// Whether the title's second line gives way for the words under the head.
+// Whether the title's second line gives way for the words under the head,
+// which any of what the tile is given may have a part in.
 const tile = useTemplateRef<HTMLElement>('tile')
-const givesWay = useGivesWay(tile, () => [glance.value, isFirstRead.value, isFailed.value, props.panel.refreshing, props.across])
+const givesWay = useGivesWay(tile, () => [{ ...props }, { ...props.panel }])
 const hasOneLine = computed(() => age.value !== null || isOneOfMany.value || givesWay.value)
 
 // A brief tile's line, and what goes beside it where the tile is wide.

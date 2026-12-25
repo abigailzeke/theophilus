@@ -183,6 +183,8 @@ export const longOne = { ...longAsked, rows: 1, failure: null }
 export const longOneKept = { ...longAsked, rows: 1 }
 export const longRows = held({ title: LONG, mark: 'tool', lead: 'title', ...inRows, count: 34, failure: 'unreachable', blocks: [list(...Array.from({ length: 5 }, (_, index) => ({ title: LONG, note: index % 2 ? LONG : undefined, detail: LONG, time: at(14, 21), picture: index ? undefined : PICTURE })))] })
 export const longOneItem = { ...longRows, rows: 1 }
+// One question, with nothing under it until it is quoted.
+export const quoting = held({ ...asking([{ number: 1, asks: 'answer', question: LONG }]), title: LONG, ...inRows })
 export const longBrief = held({ title: LONG, mark: 'tool', tool: 'connection:trains', kind: 'connection', state: 'connected', blocks: [text(LONG)] })
 
 export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, longPicture, longLine, longPair, longName, longAsked, longOne, longOneKept, longRows, longOneItem, longBrief, wide, full }

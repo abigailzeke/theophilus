@@ -7,7 +7,7 @@
 // could not be loaded; and that the failure's mark is on those two alone.
 // That any tool at all is drawn is held by panel-unheard.test.ts, and how a tile looks in a browser, by e2e/kit.mjs.
 
-import { h, nextTick, shallowRef } from 'vue'
+import { h, nextTick, reactive, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import PanelTile from '../../src/components/PanelTile.vue'
 import { PANEL_SIZES, type HeldPanel, type PanelSize } from '../../src/lib/dashboard'
@@ -30,8 +30,9 @@ async function tile(given: Parameters<typeof heldPanel>[0], size?: PanelSize, mo
   made?.unmount()
   const held = (one: Parameters<typeof heldPanel>[0]) => heldPanel({ ...(size ? { size } : {}), ...one })
   const panel = shallowRef<HeldPanel>(held(given))
+  const others = shallowRef(more)
   const said: string[] = []
-  made = await mount(() => h(PanelTile, { panel: panel.value, now: NOW, ...more, onPress: () => said.push('press'), onReply: (number: number) => said.push(`reply ${number}`) }))
+  made = await mount(() => h(PanelTile, { panel: panel.value, now: NOW, ...others.value, onPress: () => said.push('press'), onReply: (number: number) => said.push(`reply ${number}`) }))
   const root = made.root
   const part = (name: string) => root.querySelector<HTMLElement>(`[data-testid=${name}]`)
   return {
@@ -41,6 +42,12 @@ async function tile(given: Parameters<typeof heldPanel>[0], size?: PanelSize, mo
     lead: () => drawnRuns(part('tile-lead')!),
     async becomes(next: Parameters<typeof heldPanel>[0]) {
       panel.value = held(next)
+      await nextTick()
+      await nextTick()
+    },
+    // The same panel, given with other things beside it.
+    async given(next: typeof more) {
+      others.value = next
       await nextTick()
       await nextTick()
     },
@@ -298,6 +305,40 @@ describe('a tile’s title of two lines', () => {
     await settled()
     seen.push(linesOf(part))
     expect(seen).toEqual([1, 2])
+  })
+
+  it('gives up its second as soon as a question under it has a line more to say, and has it back once that is gone, whichever of what the tile is given says so', async () => {
+    const asking = { title: 'Work queue', rows: 2, size: 'wide', blocks: [{ kind: 'questions', items: QUESTIONS }] }
+    const seen = []
+    for (const next of [{ quoted: [9] }, { takesReplies: true }]) {
+      words({ 1: 60, 2: 60 }, 60)
+      const { part, given } = await tile(asking)
+      await settled()
+      const before = linesOf(part)
+      words({ 1: 60, 2: 40 }, 60)
+      await given(next)
+      await settled()
+      const beside = linesOf(part)
+      words({ 1: 60, 2: 60 }, 60)
+      await given({})
+      await settled()
+      seen.push([before, beside, linesOf(part)])
+    }
+    expect(seen).toEqual([[2, 1, 2], [2, 1, 2]])
+  })
+
+  // The dashboard changes a panel it holds, and makes no other of it.
+  it('is weighed again as its panel is made another size, in a place as high as before', async () => {
+    words({ 1: 55, 2: 55 }, 55)
+    const panel = reactive(heldPanel(drive))
+    made = await mount(() => h(PanelTile, { panel, now: NOW }))
+    const lines = () => linesOf((name) => made!.root.querySelector<HTMLElement>(`[data-testid=${name}]`))
+    await settled()
+    const before = lines()
+    words({ 1: 55, 2: 28 }, 55)
+    panel.size = 'tall'
+    await settled()
+    expect([before, lines()]).toEqual([2, 1])
   })
 
   it('is weighed again as the tile is made another size', async () => {

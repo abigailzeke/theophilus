@@ -9,12 +9,13 @@
 // again and one that could not be loaded, which is there to be read, and the
 // failure's mark on those two alone; what is left of what leads a
 // small tile under a head as high as any is; its one control, which is the
-// whole of it, but for its rows', and what a press on each says; its name and its ring, and how it gives under
-// the finger; its words and its marks against what is behind them, from
+// whole of it, but for its rows', and what a press on each says; its title,
+// which gives up its second line as a question is quoted; its name and its
+// ring, and how it gives under the finger; its words and its marks against what is behind them, from
 // pixels, at rest and, on a laptop, under the pointer and pressed; and, on a
 // phone, its controls and its sides at each width.
 import { rowRing } from './block-look.mjs'
-import { atWidths, fixtures, keptToRows, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
+import { atWidths, fixtures, givesWay, keptToRows, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
 import { gridOf, highOf } from './wall-look.mjs'
 
 export { fixtures }
@@ -153,6 +154,16 @@ export default async function panelTile(kit) {
   for (const part of ['[data-testid=tile-head]', 'li:nth-child(1) [data-slot=block-line]', 'li:nth-child(2) [data-slot=block-reply]', '[data-slot=block-more]']) await press(`${pressed} ${part}`)
   const said = await page.$eval(pressed, (root) => root.dataset.pressed)
   check('a press anywhere on a tile is its control\'s, on its picture, on the sign that it opens and on a row that is there to be read too; and one on a question, or on the circle at its end, says its number, and on the row that counts the rest is the tile\'s', corners.length === 0 && said === 'press reply-4 reply-5 press', JSON.stringify({ corners, said }))
+
+  // A question that is quoted has a line under it, which takes one of its own
+  // unless the title gives one up.
+  const quoting = state('tile-quoting')
+  const quotes = []
+  for (const presses of [0, 1, 1]) {
+    if (presses) await press(`${quoting} li:nth-child(1) [data-slot=block-reply]`)
+    quotes.push({ ...await page.$eval(quoting, linesNow), problems: await page.$eval(quoting, givesWay) })
+  }
+  check('a title gives up its second line as a question under it is quoted, so that the question keeps every line it had, and has it back once that is quoted no more', JSON.stringify(quotes) === JSON.stringify([[2, 'asked'], [1, 'quoted'], [2, 'asked']].map(([title, state]) => ({ title, question: 3, state, problems: [] }))), JSON.stringify(quotes))
 
   await tabTo(`${pressed} [data-testid=tile-title]`)
   await settle()
@@ -551,6 +562,14 @@ function headLook(root, [meant, sign]) {
   if (title.height > 16.5 || head.getBoundingClientRect().height > 32.5) problems.push(`its title ${title.height} tall, its head ${head.getBoundingClientRect().height}`)
   if (isBeside ? Math.abs(said.top + said.height / 2 - title.top - 8) > 1 || Math.abs(end.left - said.right - 4) > 0.5 || said.left < title.right + 3.5 : said.top < title.bottom - 0.5 || Math.abs(said.left - tile.left - 16) > 0.5) problems.push(`its age at ${said.left - tile.left}, ${said.top - tile.top}, ${isBeside ? 'which has room beside' : 'which has none beside'} its title, to ${title.right - tile.left}`)
   return problems
+}
+
+// Runs in the page, on the state of a tile with questions: how many lines its
+// title and the first question have, and how that question stands.
+function linesNow(root) {
+  const [title, question] = ['[data-testid=tile-title] bdi', 'li:nth-child(1) bdi'].map((part) => root.querySelector(part))
+  const linesOf = (words) => Math.round(words.clientHeight / parseFloat(getComputedStyle(words).lineHeight))
+  return { title: linesOf(title), question: linesOf(question), state: root.querySelector('li:nth-child(1)').dataset.state }
 }
 
 // Runs in the page, on the state of a tile of whose panel nothing could be

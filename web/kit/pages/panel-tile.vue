@@ -5,12 +5,12 @@
 // named kit-tile-<state>, side by side; kit/pages/panel-wall.vue stands tiles
 // as a board does. Its panels are made up, in kit/panels.ts.
 // e2e/kit/panel-tile.mjs drives it.
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import PanelTile from '@/components/PanelTile.vue'
 import type { HeldPanel, PanelSize } from '@/lib/dashboard'
 import { glanceOf } from '@/lib/glance'
 import { acrossOf, heightOf } from '@/lib/panel-glance'
-import { AGENT, HALVES, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, UNDER, tenAsked, threeAsked } from '../panels'
+import { AGENT, HALVES, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, UNDER, quoting, tenAsked, threeAsked } from '../panels'
 
 const shown = (name: string, panel: HeldPanel, size: PanelSize = 'small', more: { takesReplies?: boolean; quoted?: number[]; told?: boolean } = {}) => ({ name, panel: { ...panel, size }, more })
 // Where a tile stands, of a grid as a wall's is: as many rows and columns as
@@ -35,10 +35,12 @@ const longs = [...Object.entries(LONGS).map(([state, panel]) => shown(kebab(stat
 const under = Object.entries(UNDER).map(([kind, panel]) => shown(`under-${kind}`, panel))
 const GROUPS = [...kinds, rows, states, longs, under]
 
-// One that says on what holds it what was pressed, in order; and one whose
+// One that says on what holds it what was pressed, in order; one whose
+// question is quoted by a press on it, and no more by another; and one whose
 // drive says, by an event on what holds it, that a panel of another state is
 // what was read.
 const pressed = reactive<string[]>([])
+const quoted = ref<number[]>([])
 const READ: Record<string, HeldPanel> = Object.fromEntries(Object.entries({ kept: STATES.kept, again: STATES.again, filled: KINDS.who }).map(([which, panel]) => [which, { ...panel, size: 'wide' }]))
 const read = reactive({ panel: READ.kept })
 </script>
@@ -50,6 +52,7 @@ const read = reactive({ panel: READ.kept })
       <div v-for="{ name, panel, more } in group" :key="name" :data-testid="`kit-tile-${name}`" class="grid min-w-0" :style="placeOf(panel)"><PanelTile :panel="panel" :now="NOW" :agent="AGENT" v-bind="more" /></div>
     </div>
     <div data-testid="kit-tile-pressed" class="grid" :data-pressed="pressed.join(' ')"><PanelTile :panel="tenAsked" :now="NOW" :agent="AGENT" takes-replies @press="pressed.push('press')" @reply="(number) => pressed.push(`reply-${number}`)" /></div>
+    <div data-testid="kit-tile-quoting" class="grid"><PanelTile :panel="quoting" :now="NOW" :agent="AGENT" takes-replies :quoted="quoted" @reply="(number) => (quoted = quoted.includes(number) ? [] : [number])" /></div>
     <div data-testid="kit-tile-read" class="grid" @kit-read="read.panel = READ[($event as CustomEvent<string>).detail]"><PanelTile :panel="read.panel" :now="NOW" :agent="AGENT" /></div>
   </div>
 </template>
