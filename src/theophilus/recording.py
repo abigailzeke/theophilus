@@ -508,7 +508,9 @@ PROVIDER = Table(Provider, "provider", (Unavailable,), {
     "submit": Member(
         "info",
         lambda call: {"context_tokens": call.result.context_tokens,
-                      "context_window": call.result.context_window}
+                      "context_window": call.result.context_window,
+                      "cause": None if call.result.ended is None
+                      else call.result.ended.cause}
         if _ok(call) else _failure(call.error),
         session=lambda call: call.arg(0, "submission").session),
     "background": Member(
@@ -1038,8 +1040,9 @@ class Recorder:
         is read for the turns of the RECALL_LOOKS recorded last, by their
         numbers and never by their times, that hold a conversation ID. The
         first with a REPLY_ENTRY of REPLY_PARTS that succeeded, in this
-        session, gives the numbers; a failed turn is passed over. A number
-        that is not whole reads as None. Raises LogUnavailable when the log
+        session, gives the numbers; a failed turn is passed over, and so is
+        a reply that was ended, which its cause says, before it gave both. A
+        number that is not whole reads as None. Raises LogUnavailable when the log
         cannot be read."""
         looked = 0
         for message in sorted(messages, key=lambda message: message.number,
@@ -1053,12 +1056,14 @@ class Recorder:
             for kept in reversed(self.log.read_message(
                     _unmarked(conversation_id))):
                 entry = kept.entry
+                numbers = (_count(entry.fields.get("context_tokens")),
+                           _count(entry.fields.get("context_window")))
                 if entry.name == REPLY_ENTRY and entry.outcome == "ok" and \
                         entry.component in REPLY_PARTS and \
-                        entry.session == _unmarked(session):
-                    return (conversation_id,
-                            _count(entry.fields.get("context_tokens")),
-                            _count(entry.fields.get("context_window")))
+                        entry.session == _unmarked(session) and \
+                        ("cause" not in entry.fields or
+                         None not in numbers):
+                    return (conversation_id, *numbers)
         return None
 
     # The message being answered.

@@ -17,7 +17,7 @@ from test_api_server import REPLY, World, recorded_at
 from test_api_server_first_words import ANSWER, Gate
 from test_api_server_first_words import World as FirstWordsWorld
 from theophilus.adapters.inbound.api_server import ROUTES, STOP, TOLD
-from theophilus.ports.provider import USER_STOPPED, Ended
+from theophilus.ports.provider import USER_STOPPED, Ending, Reply
 
 LONG = "m" * 201
 
@@ -29,7 +29,8 @@ def path(ident):
 class Answering:
     """A provider whose reply is on its way until go is set, or until its
     message is stopped, once over is set too: a run takes a while to end.
-    whole has it give a whole reply all the same."""
+    whole has it give a whole reply all the same, and said is what it had said
+    by then of one that is not."""
 
     def __init__(self):
         self.submissions = []
@@ -37,6 +38,7 @@ class Answering:
         self.over = threading.Event()
         self.over.set()
         self.whole = False
+        self.said = ""
 
     def submit(self, submission, on_text=None):
         self.submissions.append(submission)
@@ -46,7 +48,7 @@ class Answering:
                 assert self.over.wait(10)
                 if self.whole:
                     break
-                raise Ended(submission.stop.cause)
+                return Reply(self.said, ended=Ending(submission.stop.cause))
         return REPLY
 
 
@@ -93,11 +95,21 @@ def test_a_message_that_is_being_answered_is_stopped_and_says_so_each_time(
     assert world.send("And then?", "m-2")[0] == 409
     assert world.request("GET", "/api/messages")[2]["answering"] == "m-1"
     world.provider.over.set()
-    assert joined() == (200, [recorded_at("user", 0), ("error", {
-        "error": "stopped", "message": TOLD["stopped"]})])
+    assert joined() == (200, [recorded_at("user", 0), ("reply", {
+        "text": "", "context_tokens": None, "context_window": None,
+        "ended": "stopped"})])
     assert stop(world) == (200, {"id": "m-1", "stopping": False})
     [submitted] = world.provider.submissions
     assert submitted.stop.cause == USER_STOPPED
+
+
+def test_what_it_had_said_by_then_is_its_reply(world):
+    world.provider.said = "The 08:12 "
+    joined = sending(world)
+    assert stop(world)[0] == 202
+    assert joined()[1][1:] == [recorded_at("agent", 1), ("reply", {
+        "text": "The 08:12 ", "context_tokens": None, "context_window": None,
+        "ended": "stopped"})]
 
 
 def test_it_is_no_longer_being_answered_once_its_end_is_announced(world):
@@ -138,7 +150,7 @@ def test_a_message_sent_again_while_it_is_answered_is_stopped_all_the_same(
     joined = sending(world)
     assert world.send("Plan the day.", "m-1")[0] == 409
     assert stop(world)[0] == 202
-    assert joined()[1][-1][1]["error"] == "stopped"
+    assert joined()[1][-1][1]["ended"] == "stopped"
 
 
 @pytest.mark.parametrize("ident", [
@@ -155,7 +167,7 @@ def test_an_id_is_read_as_it_was_sent(world):
     ident = "a/b?c=d&e %41 ☕ \ue000"
     joined = sending(world, ident)
     assert stop(world, ident) == (202, {"id": ident, "stopping": True})
-    assert joined()[1][-1][1]["error"] == "stopped"
+    assert joined()[1][-1][1]["ended"] == "stopped"
 
 
 @pytest.mark.parametrize("ident", ["", LONG, "%00", "m%00", "%ff",
@@ -249,11 +261,8 @@ class Taken:
         return False
 
 
-@pytest.mark.parametrize("cause, kind", [
-    (None, "busy"), ("server_stopped", "server_stopped"),
-    ("stopped", "stopped")])
-def test_a_message_that_waited_and_got_no_turn_says_why_it_was_ended(cause,
-                                                                     kind):
+@pytest.mark.parametrize("cause", [None, "server_stopped", "stopped"])
+def test_a_message_that_waited_and_got_no_turn_says_why_it_was_ended(cause):
     """As where the server's own stop takes the turn that the first words
     let go of."""
     gate = Gate()
@@ -269,8 +278,11 @@ def test_a_message_that_waited_and_got_no_turn_says_why_it_was_ended(cause,
         if cause is not None:
             world.server.stops.set(cause)
         gate.open()
-        assert sent() == (200, [("error", {"error": kind,
-                                           "message": TOLD[kind]})])
+        assert sent() == (200, [
+            ("error", {"error": "busy", "message": TOLD["busy"]})
+            if cause is None else
+            ("reply", {"text": "", "context_tokens": None,
+                       "context_window": None, "ended": cause})])
         assert len(world.provider.submissions) == 1
     finally:
         world.server.stop()
@@ -315,5 +327,4 @@ def test_an_id_that_no_message_being_answered_has_is_kept_nowhere(world):
 def test_the_servers_own_stop_reaches_whatever_is_being_answered(world):
     joined = sending(world)
     world.server.end_replies("server_stopped")
-    assert joined()[1][-1] == ("error", {
-        "error": "server_stopped", "message": TOLD["server_stopped"]})
+    assert joined()[1][-1][1]["ended"] == "server_stopped"

@@ -340,7 +340,8 @@ def test_a_message_sent_while_it_is_written_waits_and_is_answered_after_it(
     assert status == 200
     assert stream[-1] == ("reply", {"text": ANSWER.text,
                                     "context_tokens": 9400,
-                                    "context_window": 200000})
+                                    "context_window": 200000,
+                                    "ended": None})
     assert recorded(world) == [
         ("agent", WORDS, FIRST_WORDS, FIRST_WORDS),
         ("user", "Calm and brief, please.", "m-1", None),
@@ -463,7 +464,8 @@ def test_a_message_sent_while_it_fails_is_still_taken_and_answered(made):
     status, stream = sending()
     assert stream[-1] == ("reply", {"text": ANSWER.text,
                                     "context_tokens": 9400,
-                                    "context_window": 200000})
+                                    "context_window": 200000,
+                                    "ended": None})
     assert recorded(world) == [("user", "Hello?", "m-1", None),
                                ("agent", ANSWER.text, None, None)]
 

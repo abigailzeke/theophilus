@@ -33,7 +33,12 @@ from theophilus.adapters.inbound.api_server import ApiServer, _LastContext
 from theophilus.adapters.outbound.sqlite_log import SqliteLog
 from theophilus.ports.log import Entry, LogUnavailable
 from theophilus.ports.memory import Message, Parties
-from theophilus.ports.provider import Reply, Unavailable
+from theophilus.ports.provider import (
+    USER_STOPPED,
+    Ending,
+    Reply,
+    Unavailable,
+)
 from theophilus.recording import Recorder
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import FIRST_WORDS, first_words
@@ -252,6 +257,22 @@ def test_after_a_restart_a_turn_that_failed_leaves_the_reply_before_it(
         assert start(shared, log).bar() == (19174, 1000000)
     finally:
         log.close(10)
+
+
+@pytest.mark.parametrize("tokens, window, numbers", [
+    (None, None, (19174, 1000000)), (21588, None, (19174, 1000000)),
+    (21588, 1000000, (21588, 1000000))],
+    ids=["none", "one of the two", "both"])
+def test_a_reply_that_was_ended_gives_the_two_numbers_only_where_it_has_both(
+        start, tokens, window, numbers):
+    """Else those of the reply before it stand, after a restart too."""
+    shared, log = Shared(), FakeLog()
+    before = start(shared, log, [FIRST, Reply(
+        "The 08:12 ", tokens, window, Ending(USER_STOPPED))])
+    before.send("Book the train to Florence.", "m-1")
+    before.send("And the hotel?", "m-2")
+    assert before.bar() == numbers
+    assert start(shared, log).bar() == numbers
 
 
 def test_after_a_restart_the_first_words_reply_gives_its_numbers(

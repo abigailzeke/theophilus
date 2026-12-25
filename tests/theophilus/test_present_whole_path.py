@@ -189,7 +189,8 @@ def test_a_file_written_under_outputs_is_presented_with_the_reply(started):
     assert stream[-1] == ("reply", {"text": "Done.", "context_tokens":
                                     stream[-1][1]["context_tokens"],
                                     "context_window":
-                                    stream[-1][1]["context_window"]})
+                                    stream[-1][1]["context_window"],
+                                    "ended": None})
 
     # The record: the reply holds it, and the route lists it.
     status, listed = request(theophilus, "GET", "/api/messages")

@@ -22,7 +22,6 @@ from test_claude_code import (
 from test_claude_code_ended import CUT, WHOLE, CountedRun, Runs
 from test_composition import placed, request
 from test_composition_permissions import ASKED, call
-from theophilus.adapters.inbound.api_server import TOLD
 from theophilus.adapters.outbound import claude_code
 from theophilus.composition import (
     FIRST_WORDS_TIMEOUT,
@@ -38,6 +37,12 @@ from theophilus.run_limits import Limits
 from theophilus.user_settings import UserSettings
 
 QUESTION = "Which boat leaves first?"
+
+
+def NOTHING_KEPT(cause):
+    """The last event of a reply that cause ended before it had a word."""
+    return ("reply", {"text": "", "context_tokens": None,
+                      "context_window": None, "ended": cause})
 
 
 class World:
@@ -207,8 +212,9 @@ def test_a_silent_run_is_ended_after_fifteen_minutes(world):
     world.turn(1)
     sending.join(20)
     assert run.did == [False]
-    assert sent[0][1][-1] == ("error", {"error": "silent",
-                                        "message": TOLD["silent"]})
+    kind, reply = sent[0][1][-1]
+    assert (kind, reply["ended"], len(reply["text"])) == (
+        "reply", "silent", 97)
     ended = world.ended()
     assert (ended.level, ended.fields["cause"],
             ended.fields["silent_after"]) == ("error", "silent", 900)
@@ -245,8 +251,9 @@ def test_a_server_stopped_in_order_while_it_answers_logs_that_it_was(world):
     assert run.there.wait(20)
     world.theophilus.stop()
     sending.join(20)
-    assert sent[0][1][-1] == ("error", {
-        "error": "server_stopped", "message": TOLD["server_stopped"]})
+    assert sent[0][1][-1] == ("reply", {
+        "text": "The code word is KESTREL.", "context_tokens": 10472,
+        "context_window": None, "ended": "server_stopped"})
     # SIGTERM alone, whoever came first of the two that end it.
     assert set(run.did) == {False}
     ended = world.ended()
@@ -315,7 +322,7 @@ def test_the_memory_and_the_record_are_closed_once_the_message_has_its_end(
     theophilus.stop()
     assert closed == [("memory", None), ("record", None)]
     sending.join(20)
-    assert sent[0][1][-1][1]["error"] == "server_stopped"
+    assert sent[0][1][-1][1]["ended"] == "server_stopped"
 
 
 def test_a_message_that_waits_for_the_first_words_hears_of_the_servers_stop(
@@ -324,38 +331,45 @@ def test_a_message_that_waits_for_the_first_words_hears_of_the_servers_stop(
     world.theophilus.stop()
     sending.join(20)
     assert set(words.did) == {False} and world.runs.starts == 1
-    assert sent[0][1][-1] == ("error", {
-        "error": "server_stopped", "message": TOLD["server_stopped"]})
+    assert sent[0][1][-1] == NOTHING_KEPT("server_stopped")
 
 
 # -------------------------------------------------------- the user's word
 
-def test_an_ended_message_has_no_reply(world):
-    """The next slice turns this round: what was streamed is then its reply,
-    with a word for how it ended."""
-    run = world.given(cut("message-ended-text-sigint"),
-                      FakeRunner(recorded(WHOLE)).start([], "", None))
+def test_what_was_streamed_of_an_ended_message_is_its_reply(world):
+    run = world.given(cut("message-ended-text-sigint"))
     sending, sent = world.send()
     assert run.there.wait(20)
     assert world.http("POST", "/api/messages/m-1/stop", {}) == \
         (202, {"id": "m-1", "stopping": True})
     sending.join(20)
     assert run.did == [True]
-    kinds = [kind for kind, _ in sent[0][1]]
-    assert kinds[0] == "recorded" and "text" in kinds and \
-        "reply" not in kinds
-    assert sent[0][1][-1] == ("error", {"error": "stopped",
-                                        "message": TOLD["stopped"]})
+    events = sent[0][1]
+    text = "".join(data["text"] for kind, data in events if kind == "text")
+    kind, reply = events[-1]
+    assert (kind, reply["text"], reply["ended"]) == ("reply", text, "stopped")
+    assert len(text) == 1951
     read = world.http("GET", "/api/messages")[1]
     assert [(message["sender"], message["text"]) for message in
-            read["messages"]] == [("user", QUESTION)]
+            read["messages"]] == [("agent", text), ("user", QUESTION)]
     assert read["answering"] is None
     ended = world.ended()
     assert (ended.level, ended.fields["cause"]) == ("info", "stopped")
-    # It can be sent again, and is answered.
+
+
+def test_a_message_that_was_ended_before_a_word_can_be_sent_again(world):
+    run = world.given(held(recorded("message-ended-text-sigterm"), 3),
+                      FakeRunner(recorded(WHOLE)).start([], "", None))
+    run.recording["stdout"] = run.recording["stdout"][:3]
+    sending, sent = world.send()
+    assert run.there.wait(20)
+    world.http("POST", "/api/messages/m-1/stop", {})
+    sending.join(20)
+    assert sent[0][1][1:] == [NOTHING_KEPT("stopped")]
+    assert len(world.http("GET", "/api/messages")[1]["messages"]) == 1
     sending, sent = world.send()
     sending.join(20)
-    assert sent[0][1][-1][0] == "reply"
+    assert sent[0][1][-1][1]["ended"] is None
     assert len(world.http("GET", "/api/messages")[1]["messages"]) == 2
 
 
@@ -408,7 +422,7 @@ def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
     words.on.set()
     sending.join(20)
     assert words.did == [] and world.runs.starts == 1
-    assert sent[0][1][-1][1]["error"] == "stopped"
+    assert sent[0][1][-1] == NOTHING_KEPT("stopped")
     assert [message["sender"] for message in world.http(
         "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]
 
@@ -421,7 +435,7 @@ def test_two_requests_of_one_message_are_stopped_together(world):
     words.on.set()
     for sending, sent in both:
         sending.join(20)
-        assert sent[0][1][-1][1]["error"] == "stopped"
+        assert sent[0][1][-1] == NOTHING_KEPT("stopped")
     assert world.runs.starts == 1
     assert [message["sender"] for message in world.http(
         "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]

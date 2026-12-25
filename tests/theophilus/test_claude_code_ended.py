@@ -1,5 +1,5 @@
-"""A run that is ended before it ends by itself: what ends it, how, and what
-the adapter then says. The runs are the eight counted ones of Claude Code
+"""A run that is ended before it ends by itself: what ends it, how, and the
+reply that is left of it. The runs are the eight counted ones of Claude Code
 2.1.357, each ended at the line its end was recorded after, and replayed to
 the end that it came to, on a clock the test turns. No process is started
 and nothing waits in real time but the adapter's look at its watch, which is
@@ -18,6 +18,7 @@ from test_claude_code import (
     SCHEMA,
     Replay,
     changed,
+    events,
     provider,
     recorded,
 )
@@ -30,7 +31,9 @@ from theophilus.ports.provider import (
     TIMED_OUT,
     USER_STOPPED,
     CallFailed,
-    Ended,
+    CutCall,
+    Ending,
+    Reply,
     Stop,
     Submission,
     TimedOut,
@@ -45,6 +48,24 @@ CUT = {"message-ended-command-sigterm": 23, "message-ended-text-sigterm": 78,
        "message-ended-command-killed": 34}
 # The one that came after them all and was not.
 WHOLE = "message-after-ended"
+
+# What is left of each: how many characters of text, whether Claude Code's own
+# conversation may lack them, and the calls that were cut.
+LEFT = {
+    "message-ended-command-sigterm": (25, False, (
+        CutCall("Bash", "sh -c 'sleep 241; echo over'"),)),
+    "message-ended-text-sigterm": (1230, True, ()),
+    "message-ended-text-sigint": (1951, False, ()),
+    "message-ended-command-sigint": (4, False, (
+        CutCall("Bash", "sh -c 'sleep 244; echo over'"),)),
+    # The subagent's own command has no result at all.
+    "message-ended-subagent-sigint": (80, False, (
+        CutCall("Agent", "Run sleep 245 command"),
+        CutCall("Bash", "sh -c 'sleep 245; echo over'"))),
+    # Its call was still being written, and never ran.
+    "message-ended-call-sigint": (96, False, ()),
+    "message-ended-command-killed": (97, False, (
+        CutCall("Bash", "sh -c 'sleep 247; echo over'"),))}
 
 GENTLE = (USER_STOPPED, TIMED_OUT)
 # The seconds that are told with a cause that is a limit's, by their name.
@@ -126,7 +147,7 @@ class World:
         return CountedRun(recording, waits=waits, did=self.did,
                           **{"at": at, **given})
 
-    def submit(self, *runs, tools=True, **settings):
+    def submit(self, *runs, tools=True, on_text=None, **settings):
         """The reply, or what submitting raised."""
         self.runner = Runs(*runs)
         self.adapter = provider(self.runner, **{
@@ -138,7 +159,8 @@ class World:
             **settings})
         try:
             return self.adapter.submit(Submission(
-                LATER.session, "", LATER.text, tools=tools, stop=self.stop))
+                LATER.session, "", LATER.text, tools=tools, stop=self.stop),
+                on_text)
         except Exception as error:
             return error
 
@@ -166,16 +188,14 @@ def world():
 def test_a_run_that_was_ended_is_known_by_its_cause_whatever_it_left(
         world, name, cause):
     recording = recorded(name)
-    ended = world.submit(world.run(recording, CUT[name], cause))
-    assert type(ended) is Ended
-    assert (ended.cause, ended.reason, ended.exit_code) == (
-        cause, cause, recording["code"])
-    assert ended.timed_out_after == (3600 if cause == TIMED_OUT else None)
+    reply = world.submit(world.run(recording, CUT[name], cause))
+    assert reply.ended.cause == cause
     # The cause is recorded, then what decides permission requests is told,
     # and only then is the run ended, once.
     assert world.did == [cause, cause in GENTLE]
     facts = world.facts()
-    assert (facts["outcome"], facts["cause"]) == ("Ended", cause)
+    assert (facts["outcome"], facts["cause"], facts["exit_code"]) == (
+        "Ended", cause, recording["code"])
     assert {name: facts[name] for name in
             ("silent_after", "timed_out_after") if facts[name] is not None} \
         == LIMIT_OF.get(cause, {})
@@ -189,22 +209,24 @@ def test_a_subagent_at_work_as_its_run_is_ended_reads_stopped(world):
 
 
 def test_a_run_ended_before_claude_code_began_is_ended_by_its_cause(world):
-    ended = world.submit(world.run(
+    reply = world.submit(world.run(
         {**recorded(WHOLE), "stdout": ["starting"], "code": 130}, 1,
         USER_STOPPED))
-    assert (type(ended), ended.cause, ended.exit_code) == (
-        Ended, USER_STOPPED, 130)
+    assert reply == Reply("", ended=Ending(USER_STOPPED))
+    assert world.facts()["exit_code"] == 130
 
 
 @pytest.mark.parametrize("word", ["keeper_lost", "not_listed"])
 def test_what_may_be_left_of_an_ended_run_is_said_beside_its_cause(
         world, fake_log, word):
     name = "message-ended-text-sigterm"
-    ended = world.submit(world.run(recorded(name), CUT[name], SILENT,
+    reply = world.submit(world.run(recorded(name), CUT[name], SILENT,
                                    lost=word),
                          on_activity=Recorder(fake_log).activity)
-    assert (type(ended), ended.cause, ended.exit_code) == (Ended, SILENT,
-                                                           None)
+    # The reply is what it would have been had nothing been left.
+    known = World()
+    assert reply.ended.cause == SILENT and reply == known.submit(
+        known.run(recorded(name), CUT[name], SILENT))
     [entry] = fake_log.named("provider", "run_ended")
     assert entry.fields == {"cause": SILENT, "silent_after": 900,
                             "reason": word}
@@ -229,9 +251,151 @@ def test_a_run_is_ended_though_what_is_told_of_it_raises(world):
         raise RuntimeError("no such turn")
 
     name = "message-ended-command-sigint"
-    ended = world.submit(world.run(recorded(name), CUT[name], USER_STOPPED),
+    reply = world.submit(world.run(recorded(name), CUT[name], USER_STOPPED),
                          on_ending=raises)
-    assert type(ended) is Ended and world.did == [True]
+    assert reply.ended.cause == USER_STOPPED and world.did == [True]
+
+
+# ------------------------------------------------ the reply that is left
+
+@pytest.mark.parametrize("cause", CAUSES)
+@pytest.mark.parametrize("name", CUT)
+def test_what_was_streamed_is_the_reply_of_a_run_that_was_ended(
+        world, name, cause):
+    """With what the agent is to be told of it, whatever ended it."""
+    characters, missing, cut = LEFT[name]
+    pieces = []
+    reply = world.submit(world.run(recorded(name), CUT[name], cause),
+                         on_text=pieces.append)
+    assert len(reply.text) == characters
+    assert reply.text == "".join(pieces)
+    assert reply.ended == Ending(cause, reply.text if missing else "", cut)
+
+
+@pytest.mark.parametrize("name", CUT)
+def test_the_reply_that_is_left_is_the_same_with_nobody_to_stream_it_to(
+        name):
+    """Nor to tell of what the run did."""
+    left = []
+    for given in ({"on_text": print}, {"on_activity": None}):
+        world = World()
+        left.append(world.submit(
+            world.run(recorded(name), CUT[name], USER_STOPPED), **given))
+    assert left[0] == left[1] and len(left[0].text) == LEFT[name][0]
+
+
+def test_a_finished_text_is_missing_while_its_message_goes_on(world):
+    """Claude Code saves a text as its message ends. SIGTERM comes while a
+    call is being written after it, and nothing follows."""
+    name = "message-ended-call-sigint"
+    recording = recorded(name)
+    reply = world.submit(world.run(
+        {**recording, "stdout": recording["stdout"][:CUT[name]],
+         "code": 143}, CUT[name], SERVER_STOPPED))
+    assert len(reply.text) == 96
+    assert reply.ended == Ending(SERVER_STOPPED, reply.text)
+
+
+def written(event, **more):
+    return json.dumps({"type": "stream_event", "event": {
+        "type": event, "index": 0, **more}})
+
+
+def text_of(*pieces, ends=True):
+    """The lines of a message that holds one text, whole or not."""
+    return [written("message_start"),
+            written("content_block_start", content_block={"type": "text"}),
+            *(written("content_block_delta", delta={
+                "type": "text_delta", "text": piece}) for piece in pieces),
+            *([written("content_block_stop"), written("message_stop")]
+              if ends else [])]
+
+
+def called(ident, tool="Bash", parent=None, **given):
+    """The line of a call the agent makes, or the subagent that the call
+    parent started."""
+    return json.dumps({
+        "type": "assistant", "parent_tool_use_id": parent, "message": {
+            "content": [{"type": "tool_use", "id": ident, "name": tool,
+                         "input": given}]}})
+
+
+def returned(ident, error=False, parent=None):
+    """The line of its result."""
+    return json.dumps({
+        "type": "user", "parent_tool_use_id": parent, "message": {
+            "content": [{"type": "tool_result", "tool_use_id": ident,
+                         "is_error": error, "content": "Exit code 1"}]}})
+
+
+def ended_after(world, *before, then=()):
+    """The reply to a message whose run gave the lines before, was then
+    stopped, and gave the lines then, and no result."""
+    start = recorded(WHOLE)["stdout"][0]
+    return world.submit(world.run(
+        {**recorded(WHOLE), "stdout": [start, *before, *then], "code": 143},
+        len(before) + 1, SERVER_STOPPED))
+
+
+def test_only_the_message_being_written_may_be_missing(world):
+    reply = ended_after(world, *text_of("The first", " is done."),
+                        *text_of("The sec", ends=False), then=text_of(
+                            "ond", ends=False)[2:])
+    assert reply.text == "The first is done.\n\nThe second"
+    assert reply.ended.missing == "The second"
+
+
+@pytest.mark.parametrize("then, cut", [
+    ([], True), ([returned("toolu_b", error=True)], True),
+    ([returned("toolu_b")], False)],
+    ids=["no result", "an error", "what it gives when it is done"])
+def test_a_call_was_cut_where_the_end_began_before_its_result_came(
+        world, then, cut):
+    reply = ended_after(
+        world, called("toolu_a", command="false"),
+        returned("toolu_a", error=True), called("toolu_b", command="make"),
+        then=then)
+    assert reply.ended.cut == ((CutCall("Bash", "make"),) if cut else ())
+
+
+def test_a_call_made_as_the_run_ends_was_cut_too(world):
+    """As one is that Claude Code sends again once it is refused."""
+    reply = ended_after(world, called("toolu_a", command="make"),
+                        then=[returned("toolu_a", error=True),
+                              called("toolu_b", command="make again")])
+    assert [call.what for call in reply.ended.cut] == ["make", "make again"]
+
+
+@pytest.mark.parametrize("tool, given, what", [
+    ("Bash", {"command": "make", "description": "Build it"}, "make"),
+    ("Write", {"file_path": "/w/a.md", "content": "SENTINEL"}, "/w/a.md"),
+    ("Grep", {"pattern": "SENTINEL", "path": "/w/src"}, "/w/src"),
+    ("mcp__theophilus__present_file", {"path": "outputs/a.md"},
+     "outputs/a.md"),
+    ("Agent", {"description": "Read the plan", "prompt": "SENTINEL"},
+     "Read the plan"),
+    ("mcp__post__send", {"title": "To Ana", "body": "SENTINEL"}, "To Ana"),
+    ("WebSearch", {"query": "SENTINEL"}, None),
+    ("Bash", {"command": ["make"]}, None), ("Bash", {"command": " "}, None)])
+def test_a_cut_call_is_known_by_its_command_its_path_or_its_title(
+        world, tool, given, what):
+    reply = ended_after(world, called("toolu_a", tool, **given))
+    assert reply.ended.cut == (CutCall(tool, what),)
+
+
+def test_a_message_that_began_no_text_and_no_call_leaves_nothing(world):
+    reply = ended_after(world)
+    assert reply == Reply("", ended=Ending(SERVER_STOPPED))
+
+
+@pytest.mark.parametrize("name", ["message-ended-text-sigint",
+                                  "message-ended-command-sigterm"])
+def test_the_contexts_numbers_are_what_the_ended_run_gave(world, name):
+    """A run with no result gives no window."""
+    given = [event for event in events(recorded(name))
+             if event["type"] == "result"]
+    reply = world.submit(world.run(recorded(name), CUT[name], USER_STOPPED))
+    assert (reply.context_window is not None) == bool(given)
 
 
 # ------------------------------------------- a failure, and not an end
@@ -274,6 +438,7 @@ def test_a_run_that_gave_a_whole_result_is_whole_whatever_cause_came_with_it(
                     number == WHOLE_LINES and world.cause(cause))
     reply = world.submit(run)
     assert reply.text.startswith("1. Code word: KESTREL.")
+    assert reply.ended is None
     assert world.facts()["outcome"] == "ok" and "cause" not in world.facts()
 
 
@@ -286,6 +451,7 @@ def test_a_whole_result_stands_though_an_aborted_one_follows_it(world, cause):
                     None if cause is None else WHOLE_LINES, cause)
     reply = world.submit(run)
     assert reply.text.startswith("1. Code word: KESTREL.")
+    assert reply.ended is None
     # The window is the whole result's to give.
     assert reply.context_window == 1000000
     facts = world.facts()
@@ -394,27 +560,25 @@ def not_found(world, at):
 def test_an_hour_covers_both_processes_of_one_message(world):
     """800 seconds in the first, and 2,800 in the second, 100 a line."""
     name = "message-ended-command-sigint"
-    ended = world.submit(
+    reply = world.submit(
         not_found(world, lambda: world.turn(800)),
         world.run(recorded(name), CUT[name], at=lambda number:
                   world.turn(100 if 1 < number <= CUT[name] else 0)))
-    assert (type(ended), ended.cause) == (Ended, TIMED_OUT)
+    assert reply.ended.cause == TIMED_OUT
     assert world.at - 5000 == 3600 and world.runner.starts == 2
 
 
 def test_a_stop_before_the_start_starts_nothing(world):
     world.stop.set(USER_STOPPED)
-    ended = world.submit()
-    assert (type(ended), ended.cause, ended.exit_code) == (
-        Ended, USER_STOPPED, None)
+    assert world.submit() == Reply("", ended=Ending(USER_STOPPED))
     assert world.runner.starts == 0 and world.did == []
     assert world.facts()["cause"] == USER_STOPPED
 
 
 def test_a_stop_between_the_two_processes_starts_no_second(world):
-    ended = world.submit(not_found(
+    reply = world.submit(not_found(
         world, lambda: world.stop.set(USER_STOPPED)))
-    assert (type(ended), ended.cause) == (Ended, USER_STOPPED)
+    assert reply == Reply("", ended=Ending(USER_STOPPED))
     assert world.runner.starts == 1
     assert "conversation_started" not in [
         each.kind for each in world.activities]

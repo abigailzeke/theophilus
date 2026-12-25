@@ -154,13 +154,12 @@ from theophilus.ports.provider import (
     ROLES,
     USER_STOPPED,
     CallFailed,
-    Ended,
+    Ending,
     ModelChoice,
     ModelUnavailable,
     Reply,
     Stop,
     Subagent,
-    TimedOut,
     Unavailable,
     Usage,
 )
@@ -480,11 +479,6 @@ TOLD = {
                             "nothing reached the Model.",
     "call_failed": "The provider's call failed, and the message has no "
                    "reply.",
-    "stopped": "The message was stopped, and has no reply.",
-    "silent": "The agent stopped responding, and the message has no reply.",
-    "timed_out": "The agent reached the time limit, and the message has no "
-                 "reply.",
-    "server_stopped": "The server stopped, and the message has no reply.",
     "memory_unavailable": "The memory is unavailable.",
     CONVERSATION_UNAVAILABLE: "The conversation cannot be opened.",
     "file_not_kept": "The folder that holds the message's files cannot be "
@@ -552,13 +546,11 @@ TOLD_NAMES_CONFIRMED = "The names are confirmed, and cannot be changed."
 # the memory's own wording never reaches the App.
 NAMES_REFUSED = "The memory refused these names: try two others."
 
-# Error kind for each exception type, in order: the first match wins. An
-# Ended's kind is its cause (_kind_of).
+# Error kind for each exception type, in order: the first match wins.
 KINDS = (
     (NoNames, "no_names"),
     (ModelUnavailable, "model_unavailable"),
     (Unavailable, "provider_unavailable"),
-    (TimedOut, "timed_out"),
     (CallFailed, "call_failed"),
     (MemoryUnavailable, "memory_unavailable"),
     (MemoryKeyUnavailable, "memory_unavailable"),
@@ -1551,7 +1543,8 @@ class _Handler(BaseHTTPRequestHandler):
 
         context_tokens and context_window are the two numbers of the open
         session's last reply, or null when it has had none or its reply
-        gave none. They are held with the reply's conversation ID as soon
+        gave none. A reply that was ended before the agent gave them leaves
+        those of the reply before it. They are held with the reply's conversation ID as soon
         as the Chat turn returns, before the permission events are drained.
         They are returned while that message is in the open session. So a
         reply is listed with the previous reply's numbers only between
@@ -1703,7 +1696,7 @@ class _Handler(BaseHTTPRequestHandler):
         once the message is recorded, before the reply begins, so that the
         App knows that the server has it; "text" for each piece as it comes;
         "recorded" again, once the reply is recorded; then one
-        "reply", {"text", "context_tokens", "context_window"}, or one
+        "reply", {"text", "context_tokens", "context_window", "ended"}, or one
         "error", {"error", "message"}, with "reason" too for one refused as
         "conversation_unavailable", as a route is (see _route), since the
         conversation's record cannot take it and nothing is then written.
@@ -1755,9 +1748,13 @@ class _Handler(BaseHTTPRequestHandler):
         them (see _watch_first_words). The caller's going away stops nothing:
         the turn runs to its end and its reply is recorded. A reply that is
         ended before it is whole, by the user (see _stop_message), by a limit
-        of its run or by the server's own stop, ends with an "error" whose
-        kind is why, "stopped", "silent", "timed_out" or "server_stopped", and
-        is not recorded. A message refused for its form is refused with the
+        of its run or by the server's own stop, is a reply all the same: its
+        "text" is all of it that was streamed, and its "ended" why it ended,
+        "stopped", "silent", "timed_out" or "server_stopped", where a whole
+        reply's is null. It is recorded where it has words or files, and else
+        the message has no reply and can be sent again. The context's two
+        numbers are null where the agent was ended before it gave them, and
+        those of the reply before then stand. A message refused for its form is refused with the
         refusal's kind, "invalid_character" for a text or ID that holds half
         of a surrogate pair and "message_refused" for any other rule. A
         message that names a file it cannot, by the memory's rule, is refused
@@ -1807,10 +1804,14 @@ class _Handler(BaseHTTPRequestHandler):
             events.begin()
             if not _waited(api, writing):
                 events.end()
-                # Where it was to end meanwhile, that is why it goes no
-                # further, whoever has the turn: the server's stop takes it.
-                kind = self._kind = stop.cause or "busy"
-                events.send("error", {"error": kind, "message": TOLD[kind]})
+                if stop.cause is not None:
+                    # Why it goes no further, whoever has the turn: the
+                    # server's stop takes it.
+                    return self._replied(
+                        events, Reply("", ended=Ending(stop.cause)))
+                self._kind = "busy"
+                events.send("error", {"error": "busy",
+                                      "message": TOLD["busy"]})
                 return
         self._answer_message(api, body, quotes, events, stop)
 
@@ -1848,9 +1849,11 @@ class _Handler(BaseHTTPRequestHandler):
                                  **({"quotes": quotes} if quotes else {}))
                 # Hold the numbers before the permission events are drained,
                 # so the reply, already recorded, is never listed with the
-                # previous reply's numbers.
-                api.last_context.hold(body["id"], reply.context_tokens,
-                                      reply.context_window)
+                # previous reply's numbers. One that was ended before it gave
+                # them leaves those: they are still the last there are.
+                numbers = reply.context_tokens, reply.context_window
+                if reply.ended is None or None not in numbers:
+                    api.last_context.hold(body["id"], *numbers)
             finally:
                 # Write the queued permission events and files before the
                 # reply; each write may wait as long as any write of this
@@ -1880,12 +1883,17 @@ class _Handler(BaseHTTPRequestHandler):
             self._kind = kind
             events.send("error", _error_told(kind, error))
         else:
-            self._kind = "reply"
-            events.send("reply", {"text": reply.text,
-                                  "context_tokens": reply.context_tokens,
-                                  "context_window": reply.context_window})
+            self._replied(events, reply)
         finally:
             api.turn.release()
+
+    def _replied(self, events: "_Events", reply: Reply) -> None:
+        """End a message's stream with its reply, whole or ended."""
+        self._kind = "reply"
+        events.send("reply", {
+            "text": reply.text, "context_tokens": reply.context_tokens,
+            "context_window": reply.context_window,
+            "ended": None if reply.ended is None else reply.ended.cause})
 
     def _stop_message(self, api: ApiServer, ident: str) -> None:
         """POST /api/messages/<id>/stop: stop the reply to a message, its ID
@@ -1901,7 +1909,7 @@ class _Handler(BaseHTTPRequestHandler):
         stops once, however often it is asked.
 
         The end is told as every reply's is, by the stream, whose last event
-        is then an "error" of the kind "stopped", and by the notice
+        is then a "reply" that "ended" as "stopped", and by the notice
         "reply_ended"; and the turn is held until then. A reply that was
         whole by the time it was stopped is whole. A message that waits is
         recorded, once the first words have ended, and is not answered. The
@@ -3175,10 +3183,8 @@ def _decoded(ident: str) -> str | None:
 
 
 def _kind_of(error: BaseException) -> str:
-    """The error kind of what answering a message raised: the cause, for a
-    run that was ended, and "failed" for what KINDS does not name."""
-    if isinstance(error, Ended):
-        return error.cause
+    """The error kind of what answering a message raised, "failed" for what
+    KINDS does not name."""
     return next((kind for type_, kind in KINDS if isinstance(error, type_)),
                 "failed")
 

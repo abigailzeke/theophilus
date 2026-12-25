@@ -7,14 +7,15 @@ Model through background, one stateless completion with no tools.
 A message is handed down with a Stop, the word to end its run before it ends
 by itself: one of CAUSES, set once and for good. The user's word and the
 server's come by it, and the adapter sets it itself where a limit of the run
-is reached.
+is reached. What the run had done by then is done, and what the user read of
+it is a Reply all the same, with its Ending: how it was ended, and what of it
+the agent is still to be told.
 
 Errors: Unavailable when the provider could not make the call;
 CallFailed when the call was made and failed; ModelUnavailable, an
 Unavailable that names the model, when the provider refused the model;
-Ended, a CallFailed, when a message's run was ended, by the cause its Stop
-holds; and TimedOut, a CallFailed, when any other call, the first words' or
-a memory prompt's, was stopped at its time limit.
+and TimedOut, a CallFailed, when a call that is no message's, the first
+words' or a memory prompt's, was stopped at its time limit.
 Each carries, besides its message, the facts the log keeps instead of
 the message's words, which may quote what was sent: a word for why, the
 exit code of the provider's run, and the time limit that stopped it,
@@ -122,11 +123,12 @@ class Submission:
     the agent has its tools for it: False for an instruction of
     Theophilus's own that the agent answers in words only, such as its
     first words. attachments are the files the message carries, in their
-    order, none unless given. The next two are what the agent is told by
+    order, none unless given. The next three are what the agent is told by
     Theophilus, and not by the user, each the empty text for nothing:
-    quoting of what the message quotes, told with it always; and opening
+    quoting of what the message quotes, and endings of how replies of its
+    before this message were ended, each told with it always; and opening
     when the message begins the provider's conversation for its session, and
-    only then. How these three reach the agent is the adapter's own. stop is
+    only then. How these four reach the agent is the adapter's own. stop is
     the word to end the message's run, which says nothing of what the
     message is; an instruction of Theophilus's own is ended by none."""
     session: str
@@ -135,8 +137,33 @@ class Submission:
     tools: bool = True
     attachments: tuple[Attached, ...] = ()
     quoting: str = ""
+    endings: str = ""
     opening: str = ""
     stop: Stop = field(default_factory=Stop, compare=False)
+
+
+@dataclass(frozen=True)
+class CutCall:
+    """A tool call, the agent's or a subagent's, that was cut off before it
+    had finished: its tool's full name, and by what the agent knows it, its
+    command, its path or its title, None for one that has none of them. All
+    of it is for the agent to read, and never for the log."""
+    tool: str
+    what: str | None = None
+
+
+@dataclass(frozen=True)
+class Ending:
+    """How the run of a message was ended before it ended by itself, and what
+    the agent is still to be told of its reply.
+
+    cause is one of CAUSES. missing is the text of the reply that the
+    provider's own conversation may lack, the empty text for none; and cut
+    the calls that were cut off and may be half done, in the order they were
+    made."""
+    cause: str
+    missing: str = ""
+    cut: tuple[CutCall, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -146,10 +173,13 @@ class Reply:
     text is its text. context_tokens is how many tokens the conversation
     holds in the Model's context window after the reply, and
     context_window that window's size, which the context bar shows. Each
-    number is None when the provider did not report it."""
+    number is None when the provider did not report it. ended is None for a
+    whole reply. For one that was ended it says how, and text is all of it
+    that was streamed, the empty text where nothing was."""
     text: str
     context_tokens: int | None = None
     context_window: int | None = None
+    ended: Ending | None = None
 
 
 @dataclass(frozen=True)
@@ -258,21 +288,6 @@ class CallFailed(Exception):
         self.timed_out_after = timed_out_after
 
 
-class Ended(CallFailed):
-    """A message's run was ended before it gave a whole reply, or before it
-    was started, by cause, which is one of CAUSES and reason too. What the
-    run had done by then is done. timed_out_after is None for any cause but
-    TIMED_OUT."""
-
-    def __init__(self, cause: str, usage: dict[str, Any] | None = None, *,
-                 timed_out_after: float | None = None,
-                 exit_code: int | None = None) -> None:
-        super().__init__(f"the run was ended: {cause}", usage, reason=cause,
-                         exit_code=exit_code,
-                         timed_out_after=timed_out_after)
-        self.cause = cause
-
-
 class TimedOut(CallFailed):
     """The call was made and stopped at its time limit, which is
     timed_out_after, in seconds. What it had done by then is done. reason is
@@ -334,8 +349,9 @@ class Provider(Protocol):
 
         The submission's Stop ends the run, whenever it is set: before the
         run has begun, none begins, and once the run has given its whole
-        reply, the reply stands. Otherwise Ended is raised, with the cause,
-        as it is where the run reaches a limit of its own."""
+        reply, the reply stands. Otherwise what was streamed by then is the
+        reply, with its Ending, as it is where the run reaches a limit of its
+        own."""
         ...
 
     def background(self, prompt: str, schema: dict[str, Any]) -> Answer:

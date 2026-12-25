@@ -757,7 +757,7 @@ def test_an_answer_whose_message_the_user_stops_stands_only_with_a_reply(
         assert events[-1][0] == "reply"
         assert how(world) == ([(1, 1, True)], None)
         return
-    assert events[-1][1]["error"] == "stopped"
+    assert events[-1][1]["ended"] == "stopped"
     # It waits as it did, and every open App is told before the end.
     assert world.file.read_bytes() == before
     assert how(world) == ([(1, 1, None)], 1)
@@ -783,7 +783,7 @@ def test_an_answer_whose_message_is_stopped_with_the_server_waits_again(
     world.theophilus.stop()
     sending.join(20)
     [(_, stream)] = ended
-    assert stream[-1][1]["error"] == "server_stopped"
+    assert stream[-1][1]["ended"] == "server_stopped"
     # Before the start after it looks for any.
     assert world.file.read_bytes() == before
     world.restart()
@@ -987,7 +987,7 @@ def test_a_stop_waits_for_no_start_that_waits_for_the_message_it_ends(
     assert time.monotonic() - began < 5
     [(sending, ended)] = sent
     sending.join(20)
-    assert ended[0][1][-1][1]["error"] == "server_stopped"
+    assert ended[0][1][-1][1]["ended"] == "server_stopped"
     world.restart()
     assert how(world) == ([(1, 1, None)], 1)
     # What was left of that start is no failure.

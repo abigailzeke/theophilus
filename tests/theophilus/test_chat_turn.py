@@ -21,7 +21,7 @@ from theophilus.ports.memory import (
 from theophilus.ports.provider import (
     USER_STOPPED,
     CallFailed,
-    Ended,
+    Ending,
     Reply,
     Stop,
     Submission,
@@ -284,8 +284,8 @@ def test_a_message_submitted_again_is_heard_again_at_its_own_time(memory):
 
 @pytest.mark.parametrize("fails", [
     Unavailable("the provider is not signed in"), CallFailed("exit code 1"),
-    Ended(USER_STOPPED), KeyboardInterrupt()],
-    ids=["not started", "midway", "ended", "stopped"])
+    KeyboardInterrupt()],
+    ids=["not started", "midway", "stopped"])
 def test_what_was_heard_is_told_of_a_message_that_ends_with_no_reply(memory,
                                                                      fails):
     log, heard = [], Heard()
@@ -308,10 +308,12 @@ def test_a_reply_that_is_not_recorded_is_none(memory):
     told = []
     turn(memory, FakeProvider([Reply("", 21000, 1000000)]))(
         "Tuesday.", "m-1", unanswered=lambda: told.append("empty"))
+    turn(memory, FakeProvider([Reply("", ended=Ending(USER_STOPPED))]))(
+        "Tuesday.", "m-1", unanswered=lambda: told.append("ended"))
     with pytest.raises(MemoryUnavailable):
         turn(FailsTheReply(), FakeProvider([REPLY]))(
             "Tuesday.", "m-1", unanswered=lambda: told.append("not taken"))
-    assert told == ["empty", "not taken"]
+    assert told == ["empty", "ended", "not taken"]
 
 
 def test_a_message_with_a_reply_or_never_heard_is_not_told_of(memory):
