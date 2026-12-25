@@ -771,17 +771,44 @@ def test_the_program_installed_from_the_wheel_built_holds_the_app_and_runs(
 # Nothing names a person or a machine.
 
 
+# The accounts that GitHub's machines and containers run as. Each is an
+# ordinary word and no person's name, so a file may hold it, but never its
+# home folder.
+SERVICE_ACCOUNTS = {"runner", "root"}
+
+
+def told(text: str, names: set[str], home: str, machine: str) -> set[str]:
+    """What text tells of whoever has it, in capitals or not: a person's
+    account by one of its names, the home folder, anybody's on a Mac, or the
+    machine. A name of two letters may be any word's, and is not asked."""
+    asked = {*names - SERVICE_ACCOUNTS, home, machine,
+             os.sep.join(["", "Users", ""])}
+    return {each for each in asked
+            if len(each) > 2 and each.lower() in text.lower()}
+
+
+@pytest.mark.parametrize("name, text, tells", [
+    ("analima", "Written by AnaLima.", {"analima"}),
+    ("analima", "cd {home}/work", {"analima", "{home}"}),
+    ("runner", "cd {home}/work", {"{home}"}),
+    ("runner", "Vitest is the runner of these.", set()),
+    ("root", "owned by root", set())])
+def test_a_persons_account_and_any_home_folder_are_told_and_no_service_account(
+        name, text, tells):
+    # Put together here, since this file is one of those that are read.
+    home = os.sep.join(["", "home", name])
+    assert told(text.format(home=home), {name}, home, "a-machine") == \
+        {each.format(home=home) for each in tells}
+
+
 def test_no_file_of_the_install_names_a_person_a_home_folder_or_a_machine():
     account = pwd.getpwuid(os.getuid())
-    needles = {account.pw_dir, account.pw_name, getpass.getuser(),
-               socket.gethostname().split(".")[0],
-               os.sep.join(["", "Users", ""])}
-    needles = {needle.lower() for needle in needles if len(needle) > 2}
+    names = {account.pw_name, getpass.getuser()}
+    machine = socket.gethostname().split(".")[0]
     folders = [Path(DEPLOY), REPO / "tests" / "deploy"]
     files = [path for folder in folders for path in folder.rglob("*")
              if path.is_file() and "__pycache__" not in path.parts]
     assert files
     for path in files:
-        text = path.read_text().lower()
-        for needle in needles:
-            assert needle not in text, (path, needle)
+        assert not told(path.read_text(), names, account.pw_dir,
+                        machine), path
