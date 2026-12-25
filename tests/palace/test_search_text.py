@@ -1469,7 +1469,7 @@ def test_the_largest_match_of_an_event_is_given_whole(memory, database):
     record(memory, "a")
     joined(database, *(told(database, '"' * 500, mentions=[
         f"{part}{place}" + '"' * 198 for place in range(9)])
-        for part in range(4)), text=f"harbour {'\\' * 992}")
+        for part in range(4)), text="harbour " + "\\" * 992)
     [row] = memory.search_text("harbour")["rows"]
     assert len(row["mentions"]) == 30
     assert row["mentions"][-1].startswith("38")

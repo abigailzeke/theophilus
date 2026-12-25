@@ -349,9 +349,9 @@ class Memory:
             shown, given = before or (
                 event.version if version is None else version, 0)
             if not 0 < shown <= event.version:
-                raise invalid(f"version is one from 1 to {event.version}, "
-                              f"which is the last of this event. Leave it out "
-                              f"for the event as it is now.")
+                raise invalid(f"version is none of this event's, of which the "
+                              f"last is {event.version}. Leave it out for the "
+                              f"event as it is now.")
             if shown != event.version:
                 event = unit.event(number, shown)
             episodes = [unit.episode(each) for each in
