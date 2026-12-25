@@ -436,8 +436,7 @@ def test_the_ending_of_a_reply_that_has_one_is_left_as_it_is(told):
     assert told.record.unreplied() == Unreplied((STOPPED,))
 
 
-def test_a_message_never_reached_the_agent_once_however_often_it_was_sent(
-        told):
+def test_a_message_that_no_run_began_for_is_told_once_however_often_sent(told):
     """As where two requests of one message wait for its turn, and are
     stopped together: nothing more is told for the second."""
     unstarted = Ending(USER_STOPPED, started=False)

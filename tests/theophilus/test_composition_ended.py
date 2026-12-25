@@ -507,7 +507,7 @@ def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
     assert sent[0][1][-1] == NOTHING_KEPT("stopped")
     assert said_of_each(world.http("GET", "/api/messages")[1][
         "messages"]) == [("user", "stopped"), ("agent", None)]
-    assert world.answered("m-2", whole())[1] == NEVER_REACHED
+    assert world.answered("m-2", whole())[1] == NEVER_BEGUN
 
 
 def test_two_requests_of_one_message_are_stopped_together(world):
@@ -523,7 +523,7 @@ def test_two_requests_of_one_message_are_stopped_together(world):
     assert [message["sender"] for message in world.http(
         "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]
     # It is one message all the same.
-    assert world.answered("m-2", whole())[1] == NEVER_REACHED
+    assert world.answered("m-2", whole())[1] == NEVER_BEGUN
 
 
 def test_a_stopped_message_is_recorded_though_another_took_its_turn(world):
@@ -552,7 +552,7 @@ def test_a_stopped_message_is_recorded_though_another_took_its_turn(world):
     assert sent[0][1][-1] == NOTHING_KEPT("stopped")
     assert said_of_each(world.http("GET", "/api/messages")[1][
         "messages"]) == [("user", "stopped"), ("agent", None)]
-    assert world.answered("m-2", whole())[1] == NEVER_REACHED
+    assert world.answered("m-2", whole())[1] == NEVER_BEGUN
 
 
 # ------------------------------------------------ what each device is told
@@ -646,8 +646,8 @@ def test_with_no_record_the_stream_alone_tells_it(tmp_path, fake_log,
 
 ADDED = "Added by Theophilus, not written by the user. "
 BY_THE_USER = f"{ADDED}The user stopped your last reply."
-NEVER_REACHED = (f"{ADDED}The user stopped a message of theirs before it "
-                 "reached you.")
+NEVER_BEGUN = (f"{ADDED}The user stopped a message of theirs before you began "
+               "to reply to it.")
 CUT_OFF = ("This conversation may say that the user rejected these calls. "
            "Nobody rejected them: they were cut off as the reply ended, and "
            "may be half done. An Agent call below is a subagent that had "
@@ -768,7 +768,7 @@ def test_a_message_stopped_as_claude_code_starts_leaves_the_last_reply_whole(
                      "code": 130}, 1)
     assert world.ended_by("m-2", starting, world.stops("m-2")) == (
         NOTHING_KEPT("stopped"), "")
-    assert world.answered("m-3", whole())[1] == NEVER_REACHED
+    assert world.answered("m-3", whole())[1] == NEVER_BEGUN
 
 
 def test_a_cause_of_a_later_version_shuts_nothing(world):

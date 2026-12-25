@@ -71,14 +71,19 @@ def test_a_cause_that_this_version_does_not_know_is_told_as_any_ending_is():
 
 
 @pytest.mark.parametrize("cause, said", [
-    (USER_STOPPED, "The user stopped a message of theirs before it reached "
-                   "you."),
-    (SERVER_STOPPED, "A message of the user's did not reach you, because the "
-                     "server stopped."),
-    (TIMED_OUT, "A message of the user's did not reach you."),
-    ("call_failed", "A message of the user's did not reach you.")])
-def test_a_message_that_never_reached_the_agent_is_told_as_that(cause, said):
-    """And not as a reply of the agent's, so its last is the one before."""
+    (USER_STOPPED, "The user stopped a message of theirs before you began to "
+                   "reply to it."),
+    (SERVER_STOPPED, "The server stopped before you began to reply to a "
+                     "message of the user's."),
+    (TIMED_OUT, "A message of the user's was ended before you began to reply "
+                "to it."),
+    ("call_failed", "A message of the user's was ended before you began to "
+                    "reply to it.")])
+def test_a_message_that_the_agent_never_began_to_reply_to_is_told_as_that(
+        cause, said):
+    """And not as a reply of the agent's, so its last is the one before. Nor
+    is it said that the message did not reach the agent, whose conversation
+    may hold it."""
     unstarted = Ending(cause, started=False)
     assert words(unstarted) == ADDED + said
     assert words(Ending(SILENT), Ending(USER_STOPPED), unstarted) == \
