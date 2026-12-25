@@ -636,6 +636,97 @@ def test_neither_command_works_in_a_folder_that_others_can_reach(
     assert lies(kept.folder) == before
 
 
+SAVE, REMOVE = "save_to_collection", "remove_from_collection"
+MAY_COME_AGAIN = b"may be given again"
+
+
+def saved(service):
+    """The number of a new item of the collection that ships."""
+    return service.agent.call(SAVE, {
+        "collection": "planner", "fields": {"title": "x"}})["number"]
+
+
+def removed(service, number):
+    service.agent.call(REMOVE, {"collection": "planner", "number": number})
+
+
+def test_no_number_is_given_again_after_a_restart_or_a_restore(service,
+                                                                copies):
+    """Though every item since the copy is gone, and what was there when the
+    copy was made was removed since too."""
+    service.start()
+    assert saved(service) == 1
+    copy, _ = backed_up(service, copies)
+    for number in 2, 3:
+        assert saved(service) == number
+    for number in 1, 2, 3:
+        removed(service, number)
+    service.end()
+    service.start()
+    assert saved(service) == 4
+    removed(service, 4)
+    service.end()
+    done = service.run("restore", copy)
+    assert done.returncode == 0 and MAY_COME_AGAIN not in done.stderr
+    service.start()
+    assert saved(service) == 5
+    # And a copy of another time that had gone further is not brought back.
+    copy = service.run("backup", "-").stdout
+    service.end()
+    service.store.unlink()
+    assert service.run("restore", "-", given=copy).returncode == 0
+    service.start()
+    assert saved(service) == 6
+
+
+@pytest.mark.parametrize("wrong", [
+    lambda store: store.unlink(), lambda store: store.write_bytes(b""),
+    lambda store: store.write_bytes(os.urandom(9_000)),
+    lambda store: store.chmod(0)],
+    ids=["missing", "empty", "noise", "not to be read"])
+def test_a_restore_over_a_store_that_cannot_be_read_says_what_may_come_again(
+        kept, copies, wrong):
+    copy, _ = backed_up(kept, copies)
+    wrong(kept.store)
+    done = kept.run("restore", copy)
+    assert done.returncode == 0
+    assert done.stderr.decode().endswith(
+        "The store that was here could not be read, so the numbers that were "
+        "given since the copy was made may be given again.\n"
+        "The copy is in the store's place. Start the service again.\n")
+    assert page(kept) == "the page as it was"
+
+
+def test_a_store_that_can_only_be_read_still_tells_its_numbers(service,
+                                                              copies):
+    """Though what is kept of its writes cannot be cleared."""
+    service.start()
+    copy, _ = backed_up(service, copies)
+    assert saved(service) == 1
+    service.end()
+    service.store.chmod(0o400)
+    done = service.run("restore", copy)
+    assert done.returncode == 0 and MAY_COME_AGAIN not in done.stderr
+    service.start()
+    assert saved(service) == 2
+
+
+@pytest.mark.parametrize("reason", REASONS)
+def test_a_store_whose_numbers_cannot_be_read_waits_where_they_soon_can(
+        kept, copies, monkeypatch, capfd, reason):
+    def refused(*_):
+        raise StoreUnavailable(reason)
+    copy, _ = backed_up(kept, copies)
+    before = lies(kept.folder)
+    monkeypatch.setattr(composition, "last_numbers", refused)
+    done = composition.main(("restore", str(copy)), kept.environ)
+    waits = reason in (DISK_FULL, IN_USE)
+    assert done == waits
+    assert (lies(kept.folder) == before) == waits
+    said = capfd.readouterr().err.encode()
+    assert (MAY_COME_AGAIN in said) != waits
+
+
 def test_a_long_page_is_the_same_after_a_copy(kept, copies):
     text = drawn(7, 19_000)
     kept.start().agent.call(EDIT, {"whole": {"text": text, "revision": 1}})

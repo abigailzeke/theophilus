@@ -25,9 +25,10 @@ _COUNTS_FOR = timedelta(minutes=10)
 _ALREADY = ("This change was made when the same call came before, and was not "
             "made again. The numbers are as it left them. Read it for what it "
             "says now.")
-_ANOTHER = ("This call has the ID of an earlier one, which asked for something "
-            "else and was carried out, so this one was not. Nothing was "
-            "changed by it. Send it as a new call, with an ID of its own.")
+_ANOTHER = ("This call has the ID of an earlier one, which asked for "
+            "something else and was carried out, so this one was not. "
+            "Nothing was changed by it. Send it as a new call, with an ID of "
+            "its own.")
 
 # The member that the schema of a write's answer has for a call that was
 # carried out before.

@@ -10,6 +10,7 @@ SOURCE = str(Path(__file__).resolve().parents[2] / "src")
 if sys.path[:1] != [SOURCE]:
     sys.path.insert(0, SOURCE)
 
+import shutil  # noqa: E402
 import signal  # noqa: E402
 
 import pytest  # noqa: E402
@@ -79,6 +80,15 @@ def serve(log):
     yield start
     for endpoint in started:
         endpoint.stop()
+
+
+@pytest.fixture
+def source(tmp_path):
+    """A copy of the package's source, for a test to put a file into."""
+    copy = tmp_path / "source"
+    shutil.copytree(Path(SOURCE) / "hudson", copy / "hudson",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    return copy
 
 
 @pytest.fixture

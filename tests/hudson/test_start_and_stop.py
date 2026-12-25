@@ -391,7 +391,7 @@ def test_the_endpoint_answers_while_the_store_is_held(service, holder):
     service.end()
     held = holder("BEGIN EXCLUSIVE")
     agent = service.start(opened=False).agent
-    assert set(agent.operations()) == {READ, EDIT}
+    assert {READ, EDIT} < set(agent.operations())
     assert service.run("check").returncode == 3
     assert not service.lines("store_opened")
     # Whenever it is asked and however often, it is told as held.
