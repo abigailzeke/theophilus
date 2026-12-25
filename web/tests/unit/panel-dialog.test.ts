@@ -235,6 +235,9 @@ describe('an opened panel that is being read', () => {
       expect(told()[0]).toBe(`${WHY} As of today at 07:56`)
     }
     expect([heard, timesHeard(root, 'As of today at 07:56'), part('panel-status')!.closest('[data-testid=panel-head]') !== null]).toEqual([[1, 1, 1, 1, 1], 1, true])
+    // Refused again with nobody asking, and for another cause.
+    await becomes({ ...kept, failure: 'queue_unread' })
+    expect([timesHeard(root, WHY), timesHeard(root, 'The work queue cannot be read.')]).toEqual([0, 1])
   })
 
   it('for the first time is heard to say why where that fails, once', async () => {

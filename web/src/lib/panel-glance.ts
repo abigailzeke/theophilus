@@ -17,9 +17,9 @@
 // glance's sentence; or, where the surface has its rows heard by themselves,
 // by its `short` name, its title and how it stands.
 //
-// Its first read, and one that was asked for by its own control, is said as
-// it goes on; and where that fails, `status` says why, until another is asked
-// for or the panel is filled. Any other says nothing.
+// Its first read, and each that was asked for by its own control, is said as
+// it goes on; and where one of these fails, `status` says why, until a later
+// read comes to anything else. Any other says nothing.
 
 import { computed, ref, watch } from 'vue'
 import type { HeldPanel, PanelSize } from './dashboard'
@@ -54,8 +54,7 @@ export function usePanelGlance(props: { panel: HeldPanel; now: Date }) {
   const short = computed(() => named(glance.value.standing))
   const missed = ref<string | null>(null)
   watch([() => isFirstRead.value || props.panel.refreshing, () => glance.value.failure], ([isSaid, failure], [wasSaid]) => {
-    if (isSaid || failure === null) missed.value = null
-    else if (wasSaid) missed.value = failure
+    missed.value = wasSaid && !isSaid ? failure : null
   })
   const status = computed(() => {
     if (isFirstRead.value) return W.dashboard.loadingOf(props.panel.title)
