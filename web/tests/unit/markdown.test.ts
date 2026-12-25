@@ -558,6 +558,13 @@ describe('a message of the user’s', () => {
     expect(said('1. Yes\n2. No\n\nThen:\n5. Five\n6. Six').querySelector('[data-number]')).toBeNull()
   })
 
+  it('draws the numbers of one list in one way, all by the browser or all as they were typed, so that they line up in any browser', () => {
+    const own = (text: string) => [...said(text).querySelectorAll('ol')].map((list) => [...list.children].map((item) => item.matches('.typed-number[data-number]')))
+    expect(own('1. One\n2. Two\n3. Three')).toEqual([[false, false, false]])
+    expect(own('1. One\n2. Two\n5. Five')).toEqual([[true, true, true]])
+    expect(own('1. One\n   1. In\n   1. Side\n2. Two')).toEqual([[false, false], [true, true]])
+  })
+
   it('makes no link of one with no words, or of one that leads nowhere, and leaves both as they were typed', () => {
     for (const text of ['handlers[0]()', 'if (at[i]( ))', '[](https://a.com/a/path)', '[ ](https://a.com/)', '![0]()', '**call[0]()** and `b[1]()`']) expect(said(text).textContent!.replace(/\n$/, ''), text).toBe(text.replace(/\*\*|`/g, ''))
     for (const text of ['handlers[0]()', '![0]()']) expect(said(text).querySelector('a, [class]'), text).toBeNull()

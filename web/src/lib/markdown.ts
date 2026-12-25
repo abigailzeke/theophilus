@@ -451,10 +451,11 @@ for (const name of ['link', 'image']) {
 // - the blank lines between two blocks are a box of as many line breaks,
 //   which stands in an item, at its end, where they part two items;
 // - an ordered list's item keeps the number it was given, as it was typed:
-//   the browser counts them, and one that it would draw otherwise is given
-//   its own (the theme's typed-number); and one of more than two digits
-//   takes the room of the rest (ROOM), without which its first ones would
-//   stand outside the tile;
+//   the browser counts them, and where it would draw one of a list
+//   otherwise, each of that list is given its own (the theme's
+//   typed-number), since no two browsers set theirs in the same place; and
+//   one of more than two digits takes the room of the rest (ROOM), without
+//   which its first ones would stand outside the tile;
 // - the words after a fence are the first line of its code, and two fences
 //   with nothing between them are no code, and stand as they were typed;
 // - a paragraph keeps the spaces it begins with.
@@ -472,8 +473,9 @@ typed.core.ruler.after('block', 'left_out', (state) => {
     const inline = Object.assign(new state.Token('inline', '', 0), { content: words, children: [] })
     return [new state.Token('paragraph_open', 'p', 1), inline, new state.Token('paragraph_close', 'p', -1)].map((token) => Object.assign(token, { hidden }))
   }
-  // The number the browser gives the next item of each list open.
-  const counts: number[] = []
+  // Of each numbered list that is open, its items, the number the browser
+  // gives the next, and whether it has drawn each as it was typed so far.
+  const open: Array<{ items: Token[]; next: number; counted: boolean }> = []
   let line = 0
   for (const token of state.tokens) {
     if (token.map) {
@@ -481,15 +483,19 @@ typed.core.ruler.after('block', 'left_out', (state) => {
       if (blank) tokens.splice(token.type === 'list_item_open' ? -1 : tokens.length, 0, ...paragraph('\n'.repeat(blank), true))
       line = token.map[token.nesting ? 0 : 1]
     }
-    if (token.type === 'ordered_list_open') counts.push(Number(token.attrGet('start') ?? 1))
-    if (token.type === 'ordered_list_close') counts.pop()
+    if (token.type === 'ordered_list_open') open.push({ items: [], next: Number(token.attrGet('start') ?? 1), counted: true })
     if (token.type === 'list_item_open' && token.info) {
-      const counted = counts.pop()!
-      counts.push(counted + 1)
+      const list = open.at(-1)!
+      list.items.push(token)
+      list.counted &&= `${token.info}${token.markup}` === `${list.next}.`
+      list.next += 1
       if (token.info.length > 2) token.attrJoin('class', ROOM[token.info.length - 3])
-      if (`${token.info}${token.markup}` !== `${counted}.`) {
-        token.attrJoin('class', 'typed-number')
-        token.attrSet('data-number', `${token.info}${token.markup}`)
+    }
+    if (token.type === 'ordered_list_close') {
+      const { items, counted } = open.pop()!
+      if (!counted) for (const item of items) {
+        item.attrJoin('class', 'typed-number')
+        item.attrSet('data-number', `${item.info}${item.markup}`)
       }
     }
     if (token.type === 'fence' && !`${token.info}${token.content}`.trim()) {

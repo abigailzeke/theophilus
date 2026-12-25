@@ -489,9 +489,9 @@
   --color-sunken: var(--color-user-tile-sunken);
 }
 
-/* An item of a numbered list whose number the browser would draw otherwise
-   than it was typed, as its data-number gives it, drawn where and as the
-   browser draws its own. */
+/* An item of a numbered list in which the browser would draw a number
+   otherwise than it was typed: its own, as its data-number gives it, drawn
+   as the browser draws one and beside the words. */
 @utility typed-number {
   position: relative;
   list-style: none;
