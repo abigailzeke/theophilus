@@ -28,8 +28,8 @@ FAILED = "failed"
 REASONS = {
     OPENING: "it is still being opened. Try again in a moment",
     KEY_MISSING: "its key file is missing. Put it back",
-    KEY_REFUSED: "its key file cannot be used. It must hold the key alone, "
-                 "and its owner, and nobody else, must be able to read it",
+    KEY_REFUSED: "its key file cannot be used. It must hold nothing but the "
+                 "key, and only its owner must be able to read it",
     KEY_OR_FILE: "its key does not open its file, or the file is damaged. "
                  "Put the right key back, or restore a copy of the file",
     FILE_MISSING: "its file is missing. Put it back, or restore a copy of it",

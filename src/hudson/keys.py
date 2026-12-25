@@ -35,9 +35,22 @@ class KeyRefused(Exception):
         self.why = why
 
 
+def there(path: Path) -> bool:
+    """Whether a key file is at path, whatever it holds. Raises KeyRefused
+    where its folder does not let that be known, which is not to be taken for
+    a no, and the system's own error where it is the system that failed."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except PermissionError as error:
+        raise _unreadable(path, error) from None
+    return True
+
+
 def made_key(path: Path) -> str:
     """The key in the file at path, which is made when it is absent."""
-    if not os.path.lexists(path):
+    if not there(path):
         _make(path)
     return read_key(path)
 
@@ -64,13 +77,17 @@ def read_key(path: Path) -> str:
     except FileNotFoundError:
         raise KeyRefused(path, MISSING, "the key file is missing") from None
     except PermissionError as error:
-        raise KeyRefused(path, UNREADABLE, f"the key file cannot be read "
-                                           f"({error.strerror})") from None
+        raise _unreadable(path, error) from None
     if found is None:
         raise KeyRefused(path, NOT_A_KEY,
                          "the key file does not hold a key, which is 64 "
                          "hexadecimal digits")
     return found[1].decode("ascii")
+
+
+def _unreadable(path: Path, error: PermissionError) -> KeyRefused:
+    return KeyRefused(path, UNREADABLE,
+                      f"the key file cannot be read ({error.strerror})")
 
 
 def _make(path: Path) -> None:

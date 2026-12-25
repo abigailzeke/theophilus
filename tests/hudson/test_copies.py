@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
@@ -18,7 +19,12 @@ from hudson.outbound.sqlite import (
     proved,
     put_in_place,
 )
-from hudson.ports.store import KEY_OR_FILE, NEWER_VERSION, StoreUnavailable
+from hudson.ports.store import (
+    DISK_FULL,
+    KEY_OR_FILE,
+    NEWER_VERSION,
+    StoreUnavailable,
+)
 from support import EDIT, READ, STORE_KEY, Clock, as_it_lies, drawn, until
 
 
@@ -350,6 +356,44 @@ def test_a_folder_that_is_none_takes_no_copy(kept, tmp_path, to):
     done = kept.run("backup", tmp_path / to)
     assert done.returncode == 1 and to.encode() in done.stderr
     assert b"Traceback" not in done.stderr
+
+
+def test_a_folder_that_takes_no_copy_is_named_and_none_inside_it(kept, copies):
+    """The user has never seen the hidden one that a copy is made in."""
+    copy, _ = backed_up(kept, copies)
+    for folder, given in [(copies, ("backup", copies)),
+                          (kept.folder, ("backup", "-")),
+                          (kept.folder, ("restore", copy))]:
+        folder.chmod(0o500)
+        done = kept.run(*given)
+        folder.chmod(0o700)
+        assert done.returncode == 1 and done.stdout == b""
+        assert done.stderr.decode() == f"{folder}: Permission denied.\n"
+
+
+def test_what_the_system_refuses_in_the_hidden_folder_is_told_of_its_own(
+        tmp_path, monkeypatch):
+    """By the folder's name as it was given, and of no other file's error."""
+    monkeypatch.chdir(tmp_path)
+    copies = Path("copies")
+    copies.mkdir()
+    for lost, named in [(lambda inside: inside / "nowhere" / "copy.db", copies),
+                        (lambda inside: copies / "nowhere", copies / "nowhere")]:
+        with pytest.raises(FileNotFoundError) as told:
+            with passing.passing(copies) as inside:
+                open(lost(inside))
+        assert told.value.filename == str(named)
+
+
+def test_a_disk_with_no_room_for_a_copy_is_told_as_that(store, path, tmp_path,
+                                                        monkeypatch):
+    def full(_):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(StoreUnavailable) as told:
+        copied(path, STORE_KEY, tmp_path / "copy.db")
+    assert told.value.reason == DISK_FULL
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_a_restore_while_the_service_runs_is_refused(kept, copies):

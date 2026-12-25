@@ -242,7 +242,7 @@ def copied(path: Path, key: str, to: Path) -> None:
                 connection.execute("VACUUM INTO ?", (str(to),))
             with translated(to), closing(connect(to, key)) as connection:
                 connection.execute("DELETE FROM answers")
-            os.fsync(descriptor)
+                os.fsync(descriptor)
         finally:
             os.close(descriptor)
             # A disk with no room leaves it beside what was written.

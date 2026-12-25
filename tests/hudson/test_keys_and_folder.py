@@ -98,6 +98,21 @@ def test_a_key_that_cannot_be_made_is_refused(tmp_path):
     assert why(made_key, path) == keys.NOT_MADE
 
 
+def test_whether_a_key_is_there_is_not_known_where_its_folder_is_refused(
+        tmp_path):
+    """Which is not to be taken for a no, and a key made there."""
+    path = tmp_path / "keys" / "a.key"
+    path.parent.mkdir()
+    assert not keys.there(path)
+    key = made_key(path)
+    assert keys.there(path)
+    path.parent.chmod(0)
+    for do in keys.there, made_key, read_key:
+        assert why(do, path) == keys.UNREADABLE
+    path.parent.chmod(0o700)
+    assert read_key(path) == key
+
+
 # The folder.
 
 def test_the_folder_is_made_for_its_owner_alone(tmp_path):

@@ -267,24 +267,35 @@ def _store_key(folder: Folder) -> str:
 
     Here, and nowhere else, a store that is new is told from one that has
     lost a part. A folder with neither a store nor its key is begun, and a
-    store that was begun is given a key where it has none yet. One that can be
-    given none is given up, so that a key which is put back there later is
-    taken for a lost store's, and not for its own. Any other has its key read
-    and no more, so that a key that is lost is told as missing, and a file
-    that is lost, which nobody began, as it is opened."""
-    if not (_there(folder.store) or _there(folder.store_key)):
-        begin(folder.store)
-    key = keys.made_key if begun(folder.store) else keys.read_key
+    store that was begun is given a key where it has none yet. Any other has
+    its key read and no more, so that a key that is lost is told as missing,
+    and a file that is lost, which nobody began, as it is opened. What the
+    system refuses of the key, its folder too, is told as the key's."""
     try:
-        return key(folder.store_key)
+        if not (_there(folder.store) or keys.there(folder.store_key)):
+            begin(folder.store)
+        if begun(folder.store):
+            return _first_key(folder)
+        return keys.read_key(folder.store_key)
     except keys.KeyRefused as refused:
-        if refused.why == keys.NOT_MADE:
-            if not _there(folder.store_key):
-                give_up(folder.store)
-            # The disk refused the file, and says why.
+        if refused.why == keys.NOT_MADE and \
+                not isinstance(refused.__cause__, PermissionError):
+            # It is the disk that refused the file, and says why.
             raise refused.__cause__ from None
         raise StoreUnavailable(KEY_MISSING if refused.why == keys.MISSING
                                else KEY_REFUSED) from refused
+
+
+def _first_key(folder: Folder) -> str:
+    """The key of a store that was begun, made where it has none yet. The
+    store is given up where none can be, so that a key which is put back there
+    later is taken for a lost store's, and not for its own."""
+    try:
+        return keys.made_key(folder.store_key)
+    except keys.KeyRefused:
+        if not keys.there(folder.store_key):
+            give_up(folder.store)
+        raise
 
 
 def _there(path: Path) -> bool:

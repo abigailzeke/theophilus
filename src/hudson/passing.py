@@ -21,14 +21,22 @@ _NAME = ".hudson-copy-"
 @contextlib.contextmanager
 def passing(folder: Path) -> Iterator[Path]:
     """A new folder inside folder, for its owner alone, for as long as the
-    block runs. What was left there before is cleared first."""
+    block runs. What was left there before is cleared first. What the system
+    refuses in the new one is told as refused in folder, which is the one
+    that the user knows."""
     clear(folder)
     with _reached(folder) as descriptor:
         # Where the system has no such lock, nobody clears anything either.
         with contextlib.suppress(OSError):
             fcntl.flock(descriptor, fcntl.LOCK_SH)
-        with tempfile.TemporaryDirectory(prefix=_NAME, dir=folder) as inside:
-            yield Path(inside)
+        try:
+            with tempfile.TemporaryDirectory(prefix=_NAME, dir=folder
+                                             ) as inside:
+                yield Path(inside)
+        except OSError as error:
+            if _NAME in str(error.filename):
+                error.filename = str(folder)
+            raise
 
 
 def clear(folder: Path) -> None:

@@ -348,6 +348,8 @@ WRONG = {
         KEY_REFUSED, lambda f: without_permission(f.store_key, 0o644)),
     "the key is not to be read": (KEY_REFUSED,
                                   lambda f: without_permission(f.store_key)),
+    "the key's folder is refused": (
+        KEY_REFUSED, lambda f: without_permission(f.store_key.parent)),
     "the file is missing": (FILE_MISSING, lambda f: moved(f.store)),
     "the file is not to be read": (NO_ACCESS,
                                    lambda f: without_permission(f.store)),
@@ -700,13 +702,24 @@ def test_the_key_of_a_store_that_is_there_is_never_made(folder, kept):
 
 def test_a_lost_file_is_not_begun_anew_where_its_key_cannot_be_seen(folder,
                                                                     kept):
-    """What the system does not let be known is not taken for absent."""
+    """What the system does not let be known is not taken for absent, and
+    what it refuses is the key, whatever became of the file."""
     folder.store.unlink()
     with without_permission(folder.store_key.parent):
-        assert told(kept, record) == NO_ACCESS
+        assert told(kept, record) == KEY_REFUSED
     assert told(kept, record) == FILE_MISSING
     assert [each.name for each in folder.path.iterdir()
             if each.is_file()] == []
+
+
+def test_a_folder_that_takes_no_key_is_told_as_the_keys(folder):
+    """On a first start, where neither file is there for the reason to be
+    of."""
+    with without_permission(folder.store_key.parent, 0o500):
+        with closing(SqliteStore(folder.store, lambda: _store_key(folder),
+                                 Clock())) as store:
+            assert told(store, SqliteStore.open) == KEY_REFUSED
+    assert begin(folder) == 1
 
 
 def test_a_key_with_no_store_and_no_beginning_is_a_lost_stores(folder):
@@ -823,6 +836,17 @@ def test_every_reason_is_told_in_words():
         # What it is, and then what ends it.
         assert ". " in words
     assert len(set(REASONS.values())) == len(REASONS) == 10
+
+
+def test_each_of_the_two_that_can_be_refused_is_named_by_its_reason():
+    """The key and its folder by one, the file and its folder by the
+    other."""
+    assert REASONS[KEY_REFUSED] == (
+        "its key file cannot be used. It must hold nothing but the key, and "
+        "only its owner must be able to read it")
+    assert REASONS[NO_ACCESS].startswith("the system refuses access to its "
+                                         "file.")
+    assert "key" not in REASONS[NO_ACCESS]
 
 
 def test_only_a_file_that_is_missing_or_damaged_is_to_be_restored():
