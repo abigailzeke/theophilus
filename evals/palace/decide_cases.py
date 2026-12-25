@@ -9,7 +9,7 @@ known limit says what ought to be: it is measured, and fails nothing."""
 from collections import namedtuple
 
 from palace.core.candidates import Found, chosen
-from palace.core.deciding import OfTheDay, Related, ToDecide, beside, the_day
+from palace.core.deciding import Related, ToDecide, beside, the_day
 
 from .by_hand import NADIA, ORRIN, PARTIES, event, moment, person, told
 from .cases import Check
@@ -26,14 +26,13 @@ HEDDA = person(7, "Hedda", "Nadia's aunt.")
 def _asked(batch, *, day=(), found=None, people=(), related=(), moments=(),
            instructions=""):
     """All that a call is given. day are the episodes that were said before
-    the batch on its day, with the number of the event of each that one holds.
+    the batch on its day.
     found has, by the number of a new episode, what the searches found for it:
     events and loose episodes by its words, and either by a name."""
     around = beside(tuple(batch), (*PARTIES, *people), [
         Related(NADIA, ORRIN, "The user and the agent.", None),
         *(Related(*each, None) for each in related)], moments, instructions)
-    given = the_day(around, [each if isinstance(each, OfTheDay) else
-                             OfTheDay(each, None) for each in day])
+    given = the_day(around, day)
     return ToDecide(around, given, chosen(
         [Found(*(found or {}).get(each.number, ())) for each in batch],
         given.room))
@@ -314,16 +313,17 @@ def _left_behind(number, day, minute):
 
 
 _DAY = "2027-02-17"
-_MORNING = [OfTheDay(_left_behind(number, _DAY, 360 + 4 * number), None)
+_MORNING = [_left_behind(number, _DAY, 360 + 4 * number)
             for number in range(98)]
-_MORNING[6:6] = [OfTheDay(told(
+_MORNING[6:6] = [told(
     1_351, f"{_DAY} 06:22", "A parrot in a brass cage was handed in at "
     "Nadia's desk at the station, off the first train, and said good "
-    "morning to her in Welsh.", kind="happened", mentions=("the parrot",)), 9)]
-_MORNING[40:40] = [OfTheDay(told(
+    "morning to her in Welsh.", kind="happened", mentions=("the parrot",),
+    event=9)]
+_MORNING[40:40] = [told(
     1_352, f"{_DAY} 08:34", "Nadia told Greta about the parrot in the brass "
     "cage that had greeted her in Welsh.", kind="happened",
-    names=(NADIA, 5), mentions=("the parrot",)), 9)]
+    names=(NADIA, 5), mentions=("the parrot",), event=9)]
 _AFTERNOON = [_left_behind(number, _DAY, 780 + number - 98)
               for number in range(98, 127)]
 _AFTERNOON[17:17] = [told(

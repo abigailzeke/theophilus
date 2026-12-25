@@ -24,7 +24,6 @@ from palace.core.candidates import (
 from palace.core.decided import EVENTS, FUNCTION, Decided, moments_of
 from palace.core.deciding import (
     Day,
-    OfTheDay,
     Related,
     ToDecide,
     beside,
@@ -71,7 +70,7 @@ def to_decide(running: Running, so_far: Decided, batch: Batch) -> ToDecide:
         instructions.text if instructions else "")
     before = read(lambda unit: unit.episodes_of_days(
         {each.day for each in batch}, place_of(batch[0])))
-    day = the_day(around, [OfTheDay(each, each.event) for each in before
+    day = the_day(around, [each for each in before
                            if not so_far.is_left(each.number)])
     loose, events = day.no_candidates(read(lambda unit: {
         number: unit.event(number).episodes for number in day.events}))

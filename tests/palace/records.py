@@ -61,16 +61,16 @@ def at(told):
 
 def episode(number, text="Ines spoke.", said="12:40", *, messages=None,
             kind="said", lasting=False, by="user", tells=(None, None),
-            entities=(1,), subjects=(1,), mentions=()):
+            entities=(1,), subjects=(1,), mentions=(), event=None):
     """An episode. It comes from the message of its own number, unless it is
-    given others."""
+    given others, and is loose, unless it is given an event."""
     time = at(said)
     return Episode(
         1, kind, lasting, by, text, *tells,
         (number,) if messages is None else tuple(messages),
         {each: each in subjects for each in entities},
         dict.fromkeys(mentions, True), number, time, day_of(time, 4),
-        {each: f"Person {each}" for each in entities})
+        {each: f"Person {each}" for each in entities}, event)
 
 
 def moment(number, what="Ines laughed.", note="At last.", kept="12:40"):

@@ -25,10 +25,11 @@ def _at(told):
 
 def told(number, said, text, *, kind="said", lasting=False, by="user",
          names=(NADIA,), about=None, mentions=(), tells=None, until=None,
-         message=None):
+         message=None, event=None):
     """An episode, said at a local time. It comes from a message of its own,
     unless it is given the number of one that it shares. It is about all that
-    it names, unless it says whom."""
+    it names, unless it says whom, and is loose, unless it is given the number
+    of the event that holds it."""
     time = _at(said)
     subjects = names if about is None else about
     return Episode(
@@ -36,7 +37,7 @@ def told(number, said, text, *, kind="said", lasting=False, by="user",
         (number + 5_000 if message is None else message,),
         {each: each in subjects for each in names},
         dict.fromkeys(mentions, True), number, time, day_of(time, START),
-        {})
+        {}, event)
 
 
 def event(number, days, text, *, lasting=False, tells=None, until=None):

@@ -8,13 +8,7 @@ import pytest
 from palace.core import limits
 from palace.core.answers import DECIDE
 from palace.core.candidates import Found, GivenEvent, candidate_line, chosen
-from palace.core.deciding import (
-    OfTheDay,
-    Related,
-    ToDecide,
-    beside,
-    the_day,
-)
+from palace.core.deciding import Related, ToDecide, beside, the_day
 from palace.core.limits import tokens
 from palace.core.lines import (
     day_line,
@@ -120,20 +114,19 @@ def test_the_moments_that_have_no_room_are_left_for_another_call(monkeypatch,
 # The day.
 
 def _before(count, event=lambda number: None, text="Ines spoke."):
-    return [OfTheDay(episode(number, text), event(number))
+    return [episode(number, text, event=event(number))
             for number in range(1, count + 1)]
 
 
 def _given(day):
-    return [each.episode.number for each in day.given]
+    return [each.number for each in day.given]
 
 
 def test_the_day_is_given_whole_where_it_has_room():
     before = _before(100, lambda number: 5 if number == 7 else None)
     day = the_day(_beside(), before)
     assert day.given == tuple(before)
-    assert day.lines == tuple(day_line(each.episode, each.event, False)
-                              for each in before)
+    assert day.lines == tuple(day_line(each, False) for each in before)
     assert the_day(_beside(), []).lines == ()
 
 
@@ -154,7 +147,7 @@ def test_the_dates_are_given_where_a_batch_has_several_days():
 def test_what_is_left_out_of_a_day_is_its_middle(monkeypatch, fits, given):
     """Its lines are taken from its end and from its start in turn."""
     before, around = _before(7), _beside()
-    line = size(day_line(before[0].episode, None, False))
+    line = size(day_line(before[0], False))
     for more in (0, line - 1):
         monkeypatch.setattr(limits, "CANDIDATES_LEAST",
                             around.room - fits * line - more)
@@ -164,8 +157,8 @@ def test_what_is_left_out_of_a_day_is_its_middle(monkeypatch, fits, given):
 def test_the_first_line_that_does_not_fit_ends_the_day(monkeypatch):
     """Though one from the other end would."""
     before, around = _before(5), _beside()
-    before[0] = OfTheDay(episode(1, "x" * 400), None)
-    line = size(day_line(before[1].episode, None, False))
+    before[0] = episode(1, "x" * 400)
+    line = size(day_line(before[1], False))
     monkeypatch.setattr(limits, "CANDIDATES_LEAST", around.room - 4 * line)
     assert _given(the_day(around, before)) == [5]
 
@@ -311,8 +304,7 @@ def _to_decide(**more):
     around = _beside(batch, [somebody(3, "Mara")],
                      [Related(2, 3, "They row together.", None)],
                      [moment(7)], **more)
-    day = the_day(around, [OfTheDay(episode(21), None),
-                           OfTheDay(episode(22), 6)])
+    day = the_day(around, [episode(21), episode(22, event=6)])
     return ToDecide(around, day, chosen([
         Found([EVENT], [episode(12), episode(11)])], day.room))
 
@@ -353,7 +345,7 @@ def test_nothing_that_is_stored_passes_for_the_prompt_round_it():
          somebody(2, HOSTILE, role="agent")],
         [Related(1, 2, HOSTILE, None)], [moment(7, HOSTILE, HOSTILE)],
         HOSTILE)
-    day = the_day(around, [OfTheDay(episode(21, HOSTILE), 6)])
+    day = the_day(around, [episode(21, HOSTILE, event=6)])
     prompt = ToDecide(around, day, (
         EVENT._replace(text=HOSTILE), episode(11, HOSTILE))).prompt("")
     assert_nothing_passes_for(prompt, "decide")

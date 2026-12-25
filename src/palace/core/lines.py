@@ -130,7 +130,7 @@ def new_episode_line(episode: Episode) -> str:
     return f"{_told(episode)}{numbers}: {on_one_line(episode.text)}"
 
 
-def day_line(episode: Episode, event: int | None, dated: bool) -> str:
+def day_line(episode: Episode, dated: bool) -> str:
     """An episode among those of its day: that it lasts, where it does, and
     the number of the event that holds it, where one does. dated is whether
     its date is given too."""
@@ -138,7 +138,7 @@ def day_line(episode: Episode, event: int | None, dated: bool) -> str:
     said = time.isoformat(sep=" ", timespec="minutes") if dated else \
         f"{time:%H:%M}"
     lasts = ", lasting" if episode.lasting else ""
-    held = "" if event is None else f", event {event}"
+    held = "" if episode.event is None else f", event {episode.event}"
     return (f"[{episode.number}] {said}{lasts}{held}: "
             f"{on_one_line(episode.text)}")
 

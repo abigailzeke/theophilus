@@ -48,14 +48,6 @@ class Related(NamedTuple):
     last: Place | None
 
 
-class OfTheDay(NamedTuple):
-    """An episode that was said before a batch on a day of the batch's, and
-    the event that holds it, or None."""
-
-    episode: Episode
-    event: int | None
-
-
 @dataclass(frozen=True)
 class Beside:
     """A batch, and what stands beside it whatever its day is: what the
@@ -112,21 +104,21 @@ class Day:
     log, and the room that is then left for the candidates, in tokens. dated
     is whether the batch has several days, so that each line has its date."""
 
-    given: tuple[OfTheDay, ...]
+    given: tuple[Episode, ...]
     dated: bool
     room: int
 
     @property
     def lines(self) -> tuple[str, ...]:
-        return tuple(_line_of(each, self.dated) for each in self.given)
+        return tuple(day_line(each, self.dated) for each in self.given)
 
     def no_candidates(self, episodes_of: Mapping[int, Collection[int]]
                       ) -> tuple[frozenset[int], frozenset[int]]:
         """What is given with the day and is no candidate beside it, by its
         numbers: the loose episodes, and the events of which every episode is
         there. episodes_of has the episodes of each of events."""
-        there = {each.episode.number for each in self.given}
-        return (frozenset(each.episode.number for each in self.given
+        there = {each.number for each in self.given}
+        return (frozenset(each.number for each in self.given
                           if each.event is None),
                 frozenset(event for event in self.events
                           if there.issuperset(episodes_of[event])))
@@ -138,13 +130,13 @@ class Day:
                          if each.event is not None)
 
 
-def the_day(around: Beside, before: Sequence[OfTheDay]) -> Day:
+def the_day(around: Beside, before: Sequence[Episode]) -> Day:
     """What is given of the episodes that were said before a batch on its
     days, which are before, in the order of the log: every one where there is
     room, and else in turn the last and the first that is left, until one does
     not fit, so that what is left out is the middle."""
     dated = len({each.day for each in around.batch}) > 1
-    sizes = [size(_line_of(each, dated)) for each in before]
+    sizes = [size(day_line(each, dated)) for each in before]
     room = around.room - limits.CANDIDATES_LEAST
     first, last = 0, len(before)
     while first < last:
@@ -198,7 +190,7 @@ class ToDecide:
         every one was, as standing says."""
         return standing(
             answer, self.around.batch, self._earlier,
-            {each.episode.number: each.event for each in self.day.given
+            {each.number: each.event for each in self.day.given
              if each.event is not None}, self.around.instructions)
 
     @property
@@ -214,7 +206,7 @@ class ToDecide:
     @property
     def _earlier(self) -> list[Episode]:
         """The episodes that are given beside the new ones."""
-        return [*(each.episode for each in self.day.given), *self._loose]
+        return [*self.day.given, *self._loose]
 
 
 def _lines(lines: Iterable[str]) -> str:
@@ -237,7 +229,3 @@ def _of_the_batch(batch: Batch, people: Iterable[Person]) -> list[Person]:
 
     return sorted((each for each in people if each.entity.role or
                    each.entity.number in about), key=rank)
-
-
-def _line_of(each: OfTheDay, dated: bool) -> str:
-    return day_line(each.episode, each.event, dated)
