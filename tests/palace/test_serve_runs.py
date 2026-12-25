@@ -16,7 +16,7 @@ from stand_in import StandIn, gone
 from support import said
 from test_serve import Service
 
-LONG = "word " * 1504                     # A segment by itself.
+LONG = "word " * 1200                     # A segment by itself: 1,500 tokens.
 
 
 class Consolidating(Service):
@@ -102,6 +102,19 @@ def test_the_log_becomes_episodes_that_are_listed_read_and_found(service):
                              "model_called", "model_called",
                              "consolidation_ended", "stopped"]
     assert "harbour" not in (service.folder / "log.jsonl").read_text()
+
+
+@pytest.mark.parametrize("size, calls", [(None, 2), ("1000", 1),
+                                         ("500", 2)])
+def test_a_segment_is_as_large_as_the_settings_say(service, size, calls):
+    """1,500 tokens where they say nothing, and as few as 500."""
+    if size:
+        service.environ["PALACE_SEGMENT_TOKENS"] = size
+    service.extracts()
+    service.start()
+    text = "word " * (400 if size else 601)     # 500 tokens, or 752
+    service.say(text, text)
+    assert service.ended(service.ask(2))["done"] == calls
 
 
 @pytest.mark.parametrize("how", ["killed", "stopped"])

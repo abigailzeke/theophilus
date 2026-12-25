@@ -15,7 +15,7 @@ from palace.core.memory import Memory
 from palace.outbound.sqlite import SqliteDatabase
 from palace.settings import SettingsReader
 
-from .sources import Replay
+from .sources import NOTHING, Replay
 
 # An episode as a check sees it. about has the names of the people and of the
 # mentions that it is about, and names those of all that it names.
@@ -36,8 +36,9 @@ class _Silent:
         pass
 
 
-def run(case, provider, segment_tokens=1880):
-    """Run a case, with provider for the days that a model reads."""
+def run(case, provider):
+    """Run a case, with provider for the days that a model reads. A segment
+    is as large as the service has it where nobody sets it."""
     with tempfile.TemporaryDirectory() as folder:
         database = SqliteDatabase(Path(folder) / "memory.db",
                                   lambda: "5e" * 32)
@@ -45,12 +46,13 @@ def run(case, provider, segment_tokens=1880):
         try:
             days, count = [], 0
             for day in case.days:
+                # A given day whose message is read in parts has its answer in
+                # the first of them.
                 read = provider if day.answer is None else Replay(
-                    [day.answer])
+                    [day.answer], NOTHING)
                 count = _say(database, day.messages, count)
                 failure = _consolidated(database, folder, read,
-                                        day.messages[-1][0], count,
-                                        segment_tokens)
+                                        day.messages[-1][0], count)
                 if failure:
                     return Outcome({}, failure)
                 if day.answer is None:
@@ -73,15 +75,16 @@ def _say(database, messages, count):
     return count
 
 
-def _consolidated(database, folder, provider, sent, through, segment_tokens):
+def _consolidated(database, folder, provider, sent, through):
     """Consolidate the messages up to this one, and return why that failed,
     or None."""
-    choices = Choices(SettingsReader(Path(folder) / "settings.json", {}),
-                      {"claude_code": provider}, _Silent(),
+    settings = SettingsReader(Path(folder) / "settings.json", {})
+    choices = Choices(settings, {"claude_code": provider}, _Silent(),
                       Memory(database, lambda: 4))
     faults = []
-    consolidation = Consolidation(database, choices, segment_tokens,
-                                  _Silent(), "evaluation", faults.append)
+    consolidation = Consolidation(
+        database, choices, settings.read().segment_tokens, _Silent(),
+        "evaluation", faults.append)
     consolidation.start()
     try:
         task = consolidation.request_consolidation(

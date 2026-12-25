@@ -17,13 +17,19 @@ from palace.ports.provider import (
 RECORDED = Path(__file__).parent / "recorded"
 
 
+# An answer in which there is nothing worth an episode.
+NOTHING = {"new_entities": [], "episodes": []}
+
+
 class Replay(Provider):
-    """Answers with these, one after another, and calls nothing."""
+    """Answers with these, one after another, and once they are used up with
+    then, where it is given. It calls nothing."""
 
     label = "A recording"
 
-    def __init__(self, answers):
+    def __init__(self, answers, then=None):
         self._answers = deque(answers)
+        self._then = then
 
     def ready(self):
         return True
@@ -32,9 +38,10 @@ class Replay(Provider):
         return ()
 
     def complete(self, function, prompt, schema, deadline, model):
-        if not self._answers:
+        answer = self._answers.popleft() if self._answers else self._then
+        if answer is None:
             raise ProviderLimited("The recording has no answer more.")
-        return Completion(self._answers.popleft(), None, None, None)
+        return Completion(answer, None, None, None)
 
     def stop(self):
         pass

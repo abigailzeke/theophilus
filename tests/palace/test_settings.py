@@ -24,7 +24,7 @@ NAMES = ("address", "port", "hosts", "day_start_hour", "provider", "model",
          "segment_tokens")
 
 DEFAULTS = Settings("127.0.0.1", 8643, (), 4, "claude_code", None, {},
-                    "claude", None, 1880, dict.fromkeys(NAMES, "default"))
+                    "claude", None, 1500, dict.fromkeys(NAMES, "default"))
 
 
 def _set(by, **values):
@@ -75,7 +75,7 @@ def test_a_variable_is_taken_before_the_file(read):
     held = {"address": "0.0.0.0", "port": 9000, "hosts": ["palace:9000"],
             "day_start_hour": 0, "provider": "claude_code",
             "providers": {"claude_code": entry}, "claude_program": "/a b/c",
-            "claude_config_dir": "/d", "segment_tokens": 1500}
+            "claude_config_dir": "/d", "segment_tokens": 500}
     values = {**held, "hosts": ("palace:9000",), "model": "opus"}
     assert read(held) == _set("file", **values)
     changed = {"address": "::1", "port": 9001, "hosts": ("a:1", "b"),
@@ -121,8 +121,8 @@ def test_a_variable_set_to_nothing_is_not_set(read):
     ("claude_program", None), ("claude_config_dir", "sign-in"),
     ("claude_config_dir", ""), ("claude_config_dir", None),
     ("claude_config_dir", "/a\ud800"), ("claude_config_dir", "/a\udc80"),
-    ("segment_tokens", 1499), ("segment_tokens", 2351),
-    ("segment_tokens", 1880.0), ("claude_code", {})])
+    ("segment_tokens", 499), ("segment_tokens", 2351),
+    ("segment_tokens", 1500.0), ("claude_code", {})])
 def test_a_value_that_does_not_fit_leaves_its_default_and_the_others(
         read, name, value):
     other = {"port": 9000} if name != "port" else {"day_start_hour": 5}
@@ -145,7 +145,7 @@ def test_a_value_that_does_not_fit_leaves_its_default_and_the_others(
     ("ADDRESS", "localhost"), ("HOSTS", "a b"), ("DAY_START_HOUR", "4.5"),
     ("PROVIDER", "other"), ("MODEL", "--model"), ("MODEL", "a b"),
     ("CLAUDE_PROGRAM", "bin/claude"), ("CLAUDE_CONFIG_DIR", "sign-in"),
-    ("SEGMENT_TOKENS", "1499"), ("SEGMENT_TOKENS", "2351")])
+    ("SEGMENT_TOKENS", "499"), ("SEGMENT_TOKENS", "2351")])
 def test_a_variable_that_does_not_fit_leaves_what_the_file_says(read, name,
                                                                 text):
     held = {"address": "::1", "port": 9000, "hosts": ["c"],
