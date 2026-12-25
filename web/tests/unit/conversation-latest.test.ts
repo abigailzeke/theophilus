@@ -121,9 +121,9 @@ async function conversation(content: number, height = 600) {
     scroller.dispatchEvent(new Event('scroll'))
     await frame()
   }
-  const arriving = async (reply: string, grows: number) => {
+  const arriving = async (reply: string, grows: number, more: Partial<Pending> = {}) => {
     tall += grows
-    fake.store.state.pending = [pending(reply)]
+    fake.store.state.pending = [{ ...pending(reply), ...more }]
     await nextTick()
     await nextTick()
     await frame()
@@ -285,6 +285,18 @@ describe('the conversation\'s way back to the latest message', () => {
     app.unmount()
     fake.store.state.pending = []
     expect({ untold, nothingNew, told }).toEqual({ untold: { top: 4360, shown: true }, nothingNew: { top: 4460, shown: false }, told: { top: 4460, shown: true } })
+  })
+
+  it('is shown once the line has come that says why the reply there was ended, with no word more of it', async () => {
+    const { fake, app, scroller, scrollTo, arriving, button } = await conversation(5000)
+    await scrollTo(4400)
+    await scrollTo(4360)
+    const before = button() !== null
+    await arriving('The morning.\n\n', 44, { ended: 'stopped' })
+    const come = { top: scroller.scrollTop, shown: button() !== null }
+    app.unmount()
+    fake.store.state.pending = []
+    expect({ before, come }).toEqual({ before: false, come: { top: 4360, shown: true } })
   })
 
   it('is not needed for what grows with no word of it: at its end the conversation follows it', async () => {

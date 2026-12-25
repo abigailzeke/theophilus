@@ -238,7 +238,8 @@ const worded = (entry: Extract<Entry, { type: 'user' | 'agent' }>) => entry.text
 // The pace of a reply's bubbles, while the user has it on in Settings
 // (PauseSwitch, lib/pace.ts): a reply told to
 // this device, to her last message from any, while the conversation is
-// seen and nothing of his that is not words is drawn, a card or a request.
+// seen and nothing of his that is not words is drawn, a card or a request;
+// and until it is ended, since nothing more of it is then to come.
 // Reduced motion has no say in it: a wait moves nothing, and the dots that
 // stand meanwhile are still by themselves (TypingDots).
 const visibility = useDocumentVisibility()
@@ -246,14 +247,17 @@ const replyTo = (id: string) => entries.value.find((entry): entry is Reply => en
 // Her last message, passing over any that failed: one the server never had
 // is drawn below the server's own, whenever it was sent.
 const lastSent = computed(() => entries.value.filter((entry) => entry.type === 'user').filter((entry) => entry.status !== 'failed').at(-1)?.about?.id)
+// The message this device has on its way, by its ID, or null.
+const asked = computed(() => state.pending.find((each) => each.status === 'sending' || each.status === 'streaming')?.id ?? null)
 const pace = usePace({
-  asked: () => state.pending.find((each) => each.status === 'sending' || each.status === 'streaming')?.id ?? null,
+  asked: () => asked.value,
   free: (id) =>
     state.names?.paced_bubbles === true &&
     visibility.value === 'visible' &&
     id === lastSent.value &&
     !state.requests.length &&
-    !replyTo(id)?.files,
+    !replyTo(id)?.files &&
+    replyTo(id)?.ended === undefined,
   cutOf: (id) => {
     const reply = replyTo(id)
     return reply ? { tiles: replyTiles(reply.text, !reply.streaming, sureOf(reply)), whole: !reply.streaming } : null
@@ -278,12 +282,26 @@ onMounted(stand)
 // What the conversation's one status says of a message on its way: that it
 // is being sent, and then that the agent is replying, to the reply's end,
 // whatever comes and goes of the dots.
-const status = computed(() => {
-  if (!stood.value) return ''
+const coming = computed(() => {
   if (entries.value.some((entry) => entry.type === 'user' && entry.status === 'sending')) return W.conversation.sending
   if (entries.value.some((entry) => entry.type === 'agent' && arriving(entry))) return W.conversation.replying(agent.value)
   return ''
 })
+// And then, where the reply to this device's own message was ended, why, by
+// the line that is drawn of it: once, as it befalls, and until another is on
+// its way. It is no news on another device, nor once the page is loaded again.
+const news = ref('')
+watch([asked, coming], ([now, words], [before]) => {
+  if (words) news.value = ''
+  else if (now === null && before !== null) news.value = whyEnded(before)
+})
+function whyEnded(id: string): string {
+  const reply = replyTo(id)
+  if (reply) return reply.ended ?? ''
+  const message = state.pending.find((each) => each.id === id)
+  return message?.ended ? (message.failure?.sentence ?? '') : ''
+}
+const status = computed(() => (stood.value ? coming.value || news.value : ''))
 
 // Files dragged over the conversation are taken, and dropped go to the
 // tray of the box to type in.
@@ -609,8 +627,9 @@ watch(
           <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
           <p v-if="entry.status === 'sending'" data-testid="message-status" :class="[STAMP, 'pt-1']">{{ W.conversation.sending }}</p>
           <!-- An alarm only as it befalls this device's own message: one that
-               the server's messages tell of is no news. -->
-          <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="mt-1 flex max-w-[82%] flex-col items-end gap-2" :role="entry.pending ? 'alert' : undefined">
+               the server's messages tell of is no news. Why one was ended is
+               the status's to say. -->
+          <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="mt-1 flex max-w-[82%] flex-col items-end gap-2" :role="entry.pending && !entry.pending.ended ? 'alert' : undefined">
             <p :class="[FAILURE, entry.status === 'waiting' ? 'text-warning' : 'text-destructive']">
               <CircleAlertIcon :class="FAILURE_MARK" aria-hidden="true" />{{ entry.failure.sentence }}
             </p>
@@ -662,8 +681,8 @@ watch(
           <p v-else-if="stampOf(entry.key) && !arriving(entry)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
         </div>
         <NoteLine v-else data-place :note="entry.note" />
-        <!-- Why the reply above was ended, once all of it is drawn. -->
-        <AppNote v-if="entry.type === 'agent' && entry.ended && !arriving(entry)" as="p" data-testid="reply-ended" data-place class="my-3">{{ entry.ended }}</AppNote>
+        <!-- Why the reply above was ended. -->
+        <AppNote v-if="entry.type === 'agent' && entry.ended" as="p" data-testid="reply-ended" data-place class="my-3">{{ entry.ended }}</AppNote>
       </template>
       <SuggestedAnswers v-if="suggesting" @answer-with="(words: string) => emit('answerWith', words)" />
       <AppNote v-for="session in unsavedAtEnd" :key="session.id" data-testid="unsaved" data-place class="my-3" tone="warning" says="unsaved-says" role="status">

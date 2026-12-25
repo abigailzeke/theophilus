@@ -4,7 +4,8 @@
 // three dots where his reply will stand, and then under what is drawn of
 // it, his words or a card, to its end; and one status, on the page
 // throughout, whose words change, and which is there empty before it is
-// given any, in a view mounted in the middle of a reply too. A message that
+// given any, in a view mounted in the middle of a reply too; and which says
+// why a reply was ended, on the device that sent its message. A message that
 // failed, and one a memory update holds, keep their words.
 
 import { createApp, nextTick } from 'vue'
@@ -212,6 +213,60 @@ describe('the dots on his side', () => {
     expect((await drawn(() => end(reply('I’ll look it up.\n\nThe dome is free on Friday.')))).said).toEqual([''])
     look()
     expect([...seen]).toEqual([before.status])
+  })
+})
+
+describe('the status of a message whose reply is ended', () => {
+  const ended = (text: string): Outcome => ({ ...reply(text), ended: 'stopped' }) as Outcome
+  const T = ['2026-12-25T10:00:00.000+08:00', '2026-12-25T10:00:01.000+08:00', '2026-12-25T10:00:02.000+08:00']
+  // The message as the server has it, with what it kept of the reply.
+  const asked = (id: string, text: string, why: string | null = null) => ({ id, sender: 'user' as const, text, time: T[0], ended: why })
+  const kept = { id: null, sender: 'agent' as const, text: 'The dome', time: T[1], ended: 'stopped' }
+
+  it.each([
+    ['something was kept', 'The dome', W.ended.kept.stopped],
+    ['nothing was kept', '', W.ended.nothingKept.stopped],
+  ])('says why on the device that sent it, where %s, and nothing else alarms', async (_name, text, line) => {
+    const { root, drawn, turn, end } = await sent()
+    await drawn(() => turn().started?.())
+    if (text) await drawn(() => turn().text?.(text))
+    expect((await drawn(() => end(ended(text)))).said).toEqual([line])
+    expect(root.querySelector('[data-testid=message-failure] p, [data-testid=reply-ended]')?.textContent?.trim()).toBe(line)
+    expect(root.querySelector('[role=alert]')).toBeNull()
+  })
+
+  it('goes on saying it once the server’s own message is drawn, and no more once another is on its way, from here or from elsewhere', async () => {
+    const { fake, drawn, turn, end } = await sent()
+    const { id } = fake.store.state.pending[0]
+    await drawn(() => turn().text?.('The dome'))
+    await drawn(() => end(ended('The dome')))
+    fake.world.messages = { session: 's1', messages: [kept, asked(id, 'Plan my Friday.')] }
+    await fake.store.readMessages()
+    expect(fake.store.state.pending).toEqual([])
+    expect((await drawn()).said).toEqual([W.ended.kept.stopped])
+    fake.world.messages = { session: 's1', messages: [asked('b1', 'And Saturday?'), kept, asked(id, 'Plan my Friday.')], answering: 'b1' }
+    await fake.store.readMessages()
+    expect((await drawn()).said).toEqual(REPLYING)
+    fake.world.messages = { session: 's1', messages: [{ ...kept, text: 'Free.', time: T[2], ended: null }, asked('b1', 'And Saturday?'), kept, asked(id, 'Plan my Friday.')] }
+    await fake.store.readMessages()
+    expect((await drawn()).said).toEqual([''])
+    fake.store.state.server = []
+    fake.world.messages = { session: 's1', messages: [] }
+  })
+
+  it('says nothing of one that the server’s messages tell of, as on another device or after a reload', async () => {
+    await import('../../src/app')
+    const fake = held.fake!
+    fake.store.state.names = named()
+    fake.world.messages = { session: 's1', messages: [kept, asked('b1', 'Plan my Friday.')], answering: null }
+    await fake.store.readMessages()
+    const root = await view()
+    vi.advanceTimersByTime(STOOD)
+    await nextTick()
+    const seen = [root.querySelector('[data-testid=reply-ended]')?.textContent, root.querySelector('[data-testid=conversation-status]')?.textContent]
+    fake.store.state.server = []
+    fake.world.messages = { session: 's1', messages: [] }
+    expect(seen).toEqual([W.ended.kept.stopped, ''])
   })
 })
 

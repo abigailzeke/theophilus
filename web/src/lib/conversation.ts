@@ -10,7 +10,8 @@
 //   reply drawn on this device, is followed by an empty streaming reply.
 // - A reply streaming on this device carries its message's `sure`.
 // - A reply that was ended before it was whole carries the line that says
-//   why, `ended`; and a message of the user's of which nothing was kept has
+//   why, `ended`, which is empty where the App does not know the server's
+//   word for it; and a message of the user's of which nothing was kept has
 //   it as its failure, with nothing to press where another device sent it.
 //   It has none while it is being answered again.
 // - A message carries its files, in either direction, where it has any:
@@ -133,10 +134,7 @@ const emptyReply = (text: string, files: readonly AttachedFile[] = []) => text.t
 
 // Why a reply was ended, where it was; and the same of a message of the
 // user's of which nothing was kept, as its failure, or null.
-const why = (ended: string | null | undefined): { ended?: string } => {
-  const line = endedLine(ended, true)
-  return line === null ? {} : { ended: line }
-}
+const why = (ended: string | null | undefined): { ended?: string } => (ended ? { ended: endedLine(ended, true) ?? '' } : {})
 const unanswered = (ended: string | null | undefined): Failure | null => {
   const sentence = endedLine(ended, false)
   return sentence === null ? null : { sentence, action: null }

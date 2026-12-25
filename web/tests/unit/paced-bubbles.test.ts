@@ -7,11 +7,13 @@
 // nothing; and never anything but words, nor a reply that is read back,
 // told to another device, or that comes while the App is hidden; and what
 // is held is drawn at once, before hers, as she sends another, from this
-// device or from another, or as the pause is turned off.
+// device or from another, as the pause is turned off, or as the reply is
+// ended before it is whole.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Outcome, StreamHandlers } from '../../src/lib/api'
+import { W } from '../../src/lib/words'
 import { attached } from './attached'
 import { media } from './media'
 import { named } from './named'
@@ -314,6 +316,33 @@ describe('what is held, as the pause is turned off', () => {
     await drawnNow()
     expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('what is held, as the reply is ended', () => {
+  const line = () => root.querySelector('[data-testid=reply-ended]')?.textContent ?? null
+  // A reply of three tiles, of which one is drawn as it ends.
+  async function ends(ended: string) {
+    const fake = await conversation(true)
+    const turn = await ask()
+    await tell(turn, WHOLE)
+    expect([his().tiles, his().dots, line(), said()]).toEqual([[FIRST], 1, null, ['Rowan is replying']])
+    await turn.end({ ...reply(WHOLE), ended } as Outcome)
+    return fake
+  }
+  const drawn = { tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' }
+
+  it('is drawn at once, with why under it, which the one status says too', async () => {
+    await ends('stopped')
+    expect(his()).toEqual(drawn)
+    expect([line(), said()]).toEqual([W.ended.kept.stopped, [W.ended.kept.stopped]])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('is drawn at once for a word that the App does not know, of which nothing is said', async () => {
+    await ends('abducted')
+    expect(his()).toEqual(drawn)
+    expect([line(), said()]).toEqual([null, ['']])
   })
 })
 

@@ -107,7 +107,8 @@ describe('a reply that was ended', () => {
       expect(made.store.state.pending[0]).toMatchObject({ status: 'failed', failure: { sentence: NOTHING_KEPT[cause], action: 'send_again' } })
       expect(await page()).toMatchObject([
         { says: 'Plan the trip' },
-        { what: 'message-failure', says: NOTHING_KEPT[cause], buttons: ['Resend'], alert: 'alert' },
+        // The conversation's one status says it to who cannot see it.
+        { what: 'message-failure', says: NOTHING_KEPT[cause], buttons: ['Resend'], alert: null },
       ])
       made.store.sendAgain(made.store.state.pending[0])
       await settle()
