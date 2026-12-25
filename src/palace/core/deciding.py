@@ -16,6 +16,7 @@ from palace.core import limits
 from palace.core.answers import Numbers, wrong_with_decision
 from palace.core.batches import Batch
 from palace.core.candidates import Candidate, candidate_line
+from palace.core.decided import FUNCTION
 from palace.core.episodes import last_first
 from palace.core.limits import tokens
 from palace.core.lines import (
@@ -35,7 +36,7 @@ from palace.core.standing import standing
 from palace.core.templates import Template
 from palace.ports.db import Episode, Event, Moment, Person, Relationship
 
-_TEMPLATE = Template("decide")
+_TEMPLATE = Template(FUNCTION)
 
 
 @dataclass(frozen=True)

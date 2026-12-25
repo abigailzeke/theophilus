@@ -232,6 +232,16 @@ def test_a_function_that_is_named_in_a_statement_is_found(source, names):
     assert names_a_function(source) is names
 
 
+def test_the_name_of_each_function_of_a_run_comes_from_one_constant():
+    """In the module that knows its steps."""
+    assert sorted((text, name) for name, source in PALACE.items()
+                  for text in _strings(source)
+                  if FUNCTIONS.fullmatch(text)) == [
+        ("decide", "palace.core.decided"),
+        ("decide_event", "palace.core.decided"),
+        ("extract", "palace.core.segments")]
+
+
 def test_the_products_name_comes_from_one_constant():
     assert [name for name, source in PALACE.items()
             for text in _strings(source) if "Mind Palace" in text] == \

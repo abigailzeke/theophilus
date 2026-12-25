@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 
 from palace.core import limits
 from palace.core.answers import wrong_with_events
+from palace.core.decided import EVENTS
 from palace.core.episodes import place_of
 from palace.core.lines import (
     join_lines,
@@ -26,7 +27,7 @@ from palace.core.templates import Template
 from palace.core.times import unless_repeated
 from palace.ports.db import Episode, Person
 
-_TEMPLATE = Template("decide_event")
+_TEMPLATE = Template(EVENTS)
 
 
 class Stated(NamedTuple):
