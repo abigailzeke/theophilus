@@ -62,7 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ${{ fromJSON((!github.event.repository.private || github.event_name == 'workflow_dispatch') && '["3.11", "3.14"]' || '["3.14"]') }}
-        sets: [theophilus palace, mindpalace evals deploy]
+        sets: [theophilus palace, mindpalace evals deploy, hudson]
     env:
       JOB: Python ${{ matrix.python }}, ${{ matrix.sets }}
     steps:
