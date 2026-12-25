@@ -8,6 +8,7 @@ import resource
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 
 import pytest
@@ -189,10 +190,10 @@ def of_version(folder, version):
 
 
 @contextmanager
-def held_by_another(folder):
+def held_by_another(folder, begin="BEGIN EXCLUSIVE"):
     key = folder.store_key.read_text()
     with closing(driver.connect(folder.store, key)) as connection:
-        connection.execute("BEGIN EXCLUSIVE")
+        connection.execute(begin)
         yield
 
 
@@ -518,6 +519,49 @@ def test_a_call_that_comes_as_the_store_opens_is_told_so(path):
     opening.join()
     assert record(store) is None
     store.close()
+
+
+def at_once(store, *calls):
+    """What each of the calls is told, all of them made together."""
+    together = threading.Barrier(len(calls))
+
+    def one(do):
+        together.wait()
+        return told(store, do)
+    with ThreadPoolExecutor(len(calls)) as threads:
+        return list(threads.map(one, calls))
+
+
+def test_a_file_that_another_process_holds_is_told_as_held_to_every_call(
+        folder, kept):
+    """However many come together, and at once: none waits for another to
+    find it out, and none is told that the store is still being opened."""
+    with held_by_another(folder):
+        now = time.monotonic()
+        assert set(at_once(kept, *[
+            record, lambda store: put(store, {"n": 2})] * 10)) == {IN_USE}
+        assert time.monotonic() - now < 3
+    assert record(kept).revision == 1
+
+
+def test_a_file_that_another_process_writes_is_told_as_held_to_every_write(
+        folder, kept, monkeypatch):
+    """It can be opened and read, and each write waits for it in its turn.
+    Between two of them the store is opened again, which is told as an
+    opening only where that takes long."""
+    monkeypatch.setattr(driver, "BUSY_TIMEOUT", 0.05)
+    monkeypatch.setattr(sqlite, "_PATIENCE", 0.3)
+    opened = kept._key
+
+    def slowly():
+        time.sleep(0.05)
+        return opened()
+    monkeypatch.setattr(kept, "_key", slowly)
+    with held_by_another(folder, "BEGIN IMMEDIATE"):
+        assert record(kept).revision == 1
+        assert set(at_once(kept, *[
+            lambda store: put(store, {"n": 2})] * 16)) == {IN_USE}
+    assert put(kept, {"n": 2}).revision == 2
 
 
 def test_a_call_waits_for_the_write_before_it_however_long(store,

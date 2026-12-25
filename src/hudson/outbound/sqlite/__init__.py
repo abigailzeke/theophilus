@@ -12,7 +12,9 @@ one whose file is lost is told as that. Who begins it is the caller's to say.
 One connection serves every thread, one at a time. The first use opens it,
 with the key read then, and whatever a block raises closes it, which takes
 back what the block wrote: the next use opens the file again, and so finds a
-key or a file that was put right.
+key or a file that was put right. To open it waits for no other process: a
+file that one holds is told as held to each call that comes, and not only to
+the first, with the others waiting for that one.
 
 copied, proved and put_in_place are what a backup and a restore are made of."""
 
@@ -20,6 +22,7 @@ import errno
 import json
 import os
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing, contextmanager
 from datetime import datetime
@@ -27,7 +30,12 @@ from pathlib import Path
 from typing import Any
 
 from hudson.outbound.sqlite import schema
-from hudson.outbound.sqlite.driver import Connection, connect, translated
+from hudson.outbound.sqlite.driver import (
+    Connection,
+    connect,
+    translated,
+    wait,
+)
 from hudson.ports.store import (
     FAILED,
     KEY_OR_FILE,
@@ -36,8 +44,8 @@ from hudson.ports.store import (
     StoreUnavailable,
 )
 
-# How long a call waits for its turn, in seconds, before it asks whether the
-# store is open at all.
+# How long an opening may last, in seconds, before the calls that wait for it
+# are told of it.
 _PATIENCE = 1.0
 
 # A time, as the file has it.
@@ -55,6 +63,8 @@ class SqliteStore:
         self._key = key
         self._guard = threading.Lock()
         self._connection: Connection | None = None
+        # When the opening under way began, by the monotonic clock.
+        self._opening: float | None = None
         self._closed = False
 
     def open(self) -> None:
@@ -88,9 +98,11 @@ class SqliteStore:
 
     @contextmanager
     def _turn(self) -> Iterator[None]:
-        """Wait for the connection, for as long as the store is open."""
+        """Wait for the connection, however long the calls before this one
+        take, but not for an opening that takes long."""
         while not self._guard.acquire(timeout=_PATIENCE):
-            if self._connection is None:
+            began = self._opening
+            if began is not None and time.monotonic() - began >= _PATIENCE:
                 raise StoreUnavailable(OPENING)
         try:
             yield
@@ -101,17 +113,25 @@ class SqliteStore:
         if self._closed:
             raise StoreUnavailable(FAILED)
         if self._connection is None:
-            key = self._key()
-            if begun(self._path):
-                _make(self._path, key)
-            connection = connect(self._path, key)
+            self._opening = time.monotonic()
             try:
-                schema.look(connection)
-            except BaseException:
-                connection.close()
-                raise
-            self._connection = connection
+                self._connection = self._anew()
+            finally:
+                self._opening = None
         return self._connection
+
+    def _anew(self) -> Connection:
+        key = self._key()
+        if begun(self._path):
+            _make(self._path, key)
+        connection = connect(self._path, key, waiting=False)
+        try:
+            schema.look(connection)
+            wait(connection)
+        except BaseException:
+            connection.close()
+            raise
+        return connection
 
     def _let_go(self) -> None:
         if self._connection is not None:

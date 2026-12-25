@@ -1,6 +1,7 @@
 """How the service starts and stops, and the command check, each as a process
 of its own."""
 
+import asyncio
 import json
 import signal
 import socket
@@ -213,6 +214,16 @@ def holder(service):
         process.communicate()
 
 
+def told_together(agent, calls):
+    """What the protocol's error says of each of the calls, all sent at
+    once."""
+    async def all_of_them(client):
+        return await asyncio.gather(*(
+            client.call_tool(*call) for call in calls),
+            return_exceptions=True)
+    return [str(error) for error in agent.ask(all_of_them)]
+
+
 def test_the_endpoint_answers_while_the_store_is_held(service, holder):
     service.start().agent.call(EDIT, {"add": "x"})
     service.end()
@@ -223,8 +234,12 @@ def test_the_endpoint_answers_while_the_store_is_held(service, holder):
     assert service.run("check").returncode == 0
     assert time.monotonic() - now < 10
     assert not service.lines("store_opened")
-    with pytest.raises(Exception, match="Nothing was read or changed"):
-        agent.call(READ)
+    # Whenever it is asked and however often, it is told as held.
+    assert set(told_together(agent, [
+        (READ, {}), (EDIT, {"add": "y"})] * 5)) == {
+            "Nothing was read or changed, since Hudson cannot use its "
+            "store: another process holds its file. Try again once that has "
+            "let go of it."}
     assert until(lambda: service.lines("store_unavailable")) == [{
         "reason": "in_use", "why": "another process holds its file. Try "
                                    "again once that has let go of it"}]

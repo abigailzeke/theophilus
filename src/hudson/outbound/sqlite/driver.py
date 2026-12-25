@@ -46,20 +46,24 @@ _SAID = {errno.ENOENT: FILE_MISSING,
          errno.ENOSPC: DISK_FULL, errno.EDQUOT: DISK_FULL}
 
 
-def connect(path: Path, key: str, *, reading: bool = False) -> Connection:
+def connect(path: Path, key: str, *, reading: bool = False,
+            waiting: bool = True) -> Connection:
     """Open the database file at path with key, 64 hexadecimal digits, and
     prove the key by a read before anything is written. The file is never
     made. Raises the driver's own error, which translated turns into the
     port's.
 
     A connection that is reading takes the file as it lies: it plays no
-    journal into it, and makes nothing beside it."""
+    journal into it, and makes nothing beside it. One that is not waiting
+    fails at once where another process holds the file, until wait has it do
+    otherwise."""
     if not re.fullmatch("[0-9a-fA-F]{64}", key):
         raise ValueError("a key is 64 hexadecimal digits")
     connection = _sqlcipher.connect(
         f"{path.absolute().as_uri()}?mode="
         f"{'ro&immutable=1' if reading else 'rw'}", uri=True,
-        timeout=BUSY_TIMEOUT, isolation_level=None, check_same_thread=False)
+        timeout=BUSY_TIMEOUT if waiting else 0, isolation_level=None,
+        check_same_thread=False)
     try:
         # A raw key, taken as it is with no derivation. It holds hexadecimal
         # digits alone, so it cannot end the statement, and PRAGMA key takes
@@ -78,6 +82,12 @@ def connect(path: Path, key: str, *, reading: bool = False) -> Connection:
         connection.close()
         raise
     return connection
+
+
+def wait(connection: Connection) -> None:
+    """Have each statement of the connection wait for another process's lock,
+    BUSY_TIMEOUT at the most."""
+    connection.execute(f"PRAGMA busy_timeout = {round(BUSY_TIMEOUT * 1000)}")
 
 
 @contextmanager
