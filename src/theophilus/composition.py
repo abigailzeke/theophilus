@@ -351,8 +351,8 @@ LOCK_FILE = "theophilus.lock"
 RUNS_LOCK = "runs.lock"
 
 # Seconds a start waits for the runs of a server before it to end: longer
-# than child_process.GRACE, which a keeper gives its run once that server
-# has died.
+# than child_process.GRACE and run_keeper.LISTED_IN_ALL together, the most
+# that a keeper takes to end its run once that server has died.
 RUNS_WAIT = 15
 
 # Seconds before a message's run is stopped, and a memory prompt's. A

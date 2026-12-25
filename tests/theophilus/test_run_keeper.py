@@ -9,6 +9,7 @@ import signal
 import subprocess
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -78,28 +79,35 @@ class Hung:
     the keeper that ends it did: each signal, by what it went to, and what
     it told the server. No signal is sent: os.kill and os.killpg are
     replaced. ps gives each of listings in turn, and the last again: its
-    output, or what running it raises. With exits, it exits just as its time
-    has run out."""
+    output, or what running it raises. Each takes takes seconds, on a clock
+    of the test's own. With exits, it exits just as its time has run
+    out."""
 
     PID = 500
     SERVER = 4242
 
-    def __init__(self, monkeypatch, *listings, exits=False):
+    def __init__(self, monkeypatch, *listings, exits=False, takes=0):
         self.did = []
         self.exits = exits
         self.listed = 0
+        self.seconds = 0
         self.pid, self.returncode = self.PID, None
         self.own = os.getpgrp()
 
-        def lists(command, **given):
+        def lists(command, timeout, **given):
             assert command == run_keeper.PS
             listing = listings[min(self.listed, len(listings) - 1)]
             self.listed += 1
+            self.seconds += min(takes, timeout)
+            if takes > timeout:
+                raise subprocess.TimeoutExpired(command, timeout)
             if isinstance(listing, Exception):
                 raise listing
             return subprocess.CompletedProcess(command, 0, listing)
 
         monkeypatch.setattr(subprocess, "run", lists)
+        monkeypatch.setattr(run_keeper, "time",
+                            SimpleNamespace(monotonic=lambda: self.seconds))
         monkeypatch.setattr(os, "kill", lambda process, number:
                             self.did.append((process, number)))
         monkeypatch.setattr(os, "killpg", lambda group, number:
@@ -131,10 +139,14 @@ class Hung:
         return killed[:-2]
 
 
+# When what ps lists began, as ps writes it, and a second later.
+BEGAN, LATER = "Fri Dec 25 12:20:13 2026", "Fri Dec 25 12:20:14 2026"
+
 # What ps lists of a run: the keeper, the program in its group, and a shell
 # command in a group of its own.
 OWN = os.getpgrp()
-LISTED = f"  400     1 {OWN}\n  500   400 {OWN}\n 7001   500  7001\n".encode()
+LISTED = (f"  400     1 {OWN} {BEGAN}    \n  500   400 {OWN} {BEGAN}    \n"
+          f" 7001   500  7001 {BEGAN}    \n").encode()
 
 
 def test_a_whole_listing_is_told_as_one(monkeypatch):
@@ -154,12 +166,13 @@ def test_a_program_that_exits_at_the_last_moment_is_not_looked_below(
 
 
 @pytest.mark.parametrize("listing", [
-    # 7001 would be read as 70.
-    LISTED[:-3], LISTED[:-1], b"", b"\n", LISTED.replace(b" 7001\n", b"\n"),
-    b"  PID  PPID  PGID\n" + LISTED, LISTED.replace(b"  500 ", b"  501 "),
+    LISTED[:-8], LISTED[:-1], b"", b"\n",
+    LISTED.replace(f" 7001 {BEGAN}".encode(), b" 7001"),
+    b"  PID  PPID  PGID STARTED\n" + LISTED,
+    LISTED.replace(b"  500 ", b"  501 "),
     subprocess.CalledProcessError(1, "ps"),
     subprocess.TimeoutExpired("ps", 2), FileNotFoundError("ps")],
-    ids=["cut in a number", "with no last line end", "empty", "a line end",
+    ids=["cut in a start", "with no last line end", "empty", "a line end",
          "short of a column", "with a header", "without the program",
          "failed", "too slow", "no ps"])
 def test_a_listing_that_cannot_be_trusted_ends_the_keepers_group_and_is_told(
@@ -170,9 +183,10 @@ def test_a_listing_that_cannot_be_trusted_ends_the_keepers_group_and_is_told(
 
 
 def rows(*listed):
-    """A listing of rows, each a process, its parent and its group."""
-    return "".join(f"{process} {parent} {group}\n"
-                   for process, parent, group in listed).encode()
+    """A listing of rows, each a process, its parent, its group and, where
+    it is not BEGAN, when it began."""
+    return "".join(f"{process} {parent} {group} {(*began, BEGAN)[0]}\n"
+                   for process, parent, group, *began in listed).encode()
 
 
 KEPT = (400, 1, OWN), (500, 400, OWN)
@@ -195,13 +209,48 @@ def test_what_is_started_while_a_listing_is_read_is_found_by_the_next(
     assert hung.told == bytes([128 + signal.SIGKILL])
 
 
-def test_an_id_that_was_used_again_is_let_go_on_and_not_killed(monkeypatch):
+def test_what_lost_its_parent_between_two_listings_is_killed_with_the_rest(
+        monkeypatch):
+    # 600 has ended, so nothing leads to 700 from the program any more.
+    hung = Hung(monkeypatch,
+                rows(*KEPT, (600, 500, 600), (700, 600, 700)),
+                rows(*KEPT, (700, 1, 700), (800, 700, 800)))
+    assert hung.killed() == [-800, -700]
+    assert (700, signal.SIGCONT) not in hung.did
+    assert hung.told == bytes([128 + signal.SIGKILL])
+
+
+STRANGER = (600, 900, 600, LATER)
+
+
+def test_an_id_that_was_used_again_is_let_go_on_and_told_while_it_is_listed(
+        monkeypatch):
     # 600 had ended, and is a stranger's by the second listing.
     hung = Hung(monkeypatch, rows(*KEPT, (600, 500, 600), (700, 500, 700)),
-                rows(*KEPT, (600, 900, 600), (700, 500, 700)))
+                rows(*KEPT, STRANGER, (700, 500, 700)))
     assert hung.killed() == [-700]
     assert [number for to, number in hung.did if to == 600] == \
         [signal.SIGSTOP, signal.SIGCONT]
+    # It may be the run's own after all, with a start that ps gives anew.
+    assert hung.told == bytes([128 + signal.SIGKILL, 1])
+
+
+def test_a_stranger_that_the_last_listing_does_not_hold_is_not_told(
+        monkeypatch):
+    more = (700, 500, 700)
+    hung = Hung(monkeypatch, rows(*KEPT, (600, 500, 600)),
+                rows(*KEPT, STRANGER, more), rows(*KEPT, more))
+    assert hung.killed() == [-700]
+    assert hung.told == bytes([128 + signal.SIGKILL])
+
+
+def test_an_id_that_the_run_itself_used_again_is_suspended_anew(monkeypatch):
+    hung = Hung(monkeypatch, rows(*KEPT, (600, 500, 600)),
+                rows(*KEPT, (600, 500, 600, LATER)))
+    assert [number for to, number in hung.did if to == 600] == \
+        [signal.SIGSTOP, signal.SIGSTOP]
+    assert hung.killed() == [-600]
+    assert hung.told == bytes([128 + signal.SIGKILL])
 
 
 def test_the_listings_have_an_end_and_what_they_found_is_killed(monkeypatch):
@@ -213,6 +262,17 @@ def test_the_listings_have_an_end_and_what_they_found_is_killed(monkeypatch):
     assert hung.listed == run_keeper.LISTINGS
     assert sorted(hung.killed(), reverse=True) == \
         [-process for process in range(600, 600 + run_keeper.LISTINGS)]
+    assert hung.told == bytes([128 + signal.SIGKILL, 1])
+
+
+def test_all_the_listings_together_have_three_seconds(monkeypatch):
+    # The third is given what is left of the three, and not two.
+    listings = [rows(*KEPT, *((process, 500, process)
+                              for process in range(600, 601 + count)))
+                for count in range(50)]
+    hung = Hung(monkeypatch, *listings, takes=1.25)
+    assert (hung.listed, hung.seconds) == (3, 3)
+    assert sorted(hung.killed()) == [-601, -600]
     assert hung.told == bytes([128 + signal.SIGKILL, 1])
 
 
@@ -423,18 +483,20 @@ def test_a_signal_to_the_keeper_alone_leaves_it_at_its_post(folder, number):
     assert gone(folder)
 
 
-# A keeper of which one step fails, once the program has started.
-FAILING = """
+# A keeper that is changed, and one of which one step fails, once the program
+# has started.
+CHANGED = """
 import importlib.util, sys
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("run_keeper", {keeper!r})
 keeper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(keeper)
-def fails(*_, **given):
-    raise {error}
-keeper.{step} = fails
+{change}
 keeper.main(sys.argv[1:])
 """
+FAILING = CHANGED.replace("{change}", """def fails(*_, **given):
+    raise {error}
+keeper.{step} = fails""")
 
 
 @pytest.mark.parametrize("step", ["_let_go", "_asked"])
@@ -477,6 +539,25 @@ def test_the_server_is_told_that_not_all_of_a_run_could_be_listed(
     with pytest.raises(ChildProcessError, match="^not_listed$"):
         run.wait()
     # The two in groups of their own are left, and no other.
+    assert eventually(lambda: len(at_work(folder)) == 2)
+
+
+def test_a_listing_that_hangs_is_given_up_after_two_seconds(folder,
+                                                           monkeypatch):
+    hanging = folder / "hanging_keeper.py"
+    hanging.write_text(CHANGED.format(
+        keeper=run_keeper.__file__,
+        change=f"keeper.PS = {stand_in(folder, 'deaf')}"))
+    monkeypatch.setattr(child_process, "KEEPER", hanging)
+    run = started(folder, "deaf_with_a_tree", grace=0.3)
+    lines = run.output()
+    assert [next(lines) for _ in range(3)] == ["here"] * 3
+    began = time.monotonic()
+    run.stop()
+    with pytest.raises(ChildProcessError, match="^not_listed$"):
+        run.wait()
+    assert 2.2 < time.monotonic() - began < 3.2
+    # The listing is gone, and the two in groups of their own are left.
     assert eventually(lambda: len(at_work(folder)) == 2)
 
 

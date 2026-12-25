@@ -40,11 +40,15 @@ A run is ended so: SIGTERM to the group, and GRACE seconds at most for the
 program to exit; then SIGKILL to what is left of the group, the keeper with
 it. One that is ended gently has SIGINT first, to the program alone, which
 Claude Code answers by keeping what it was writing, and SIGTERM only where
-it has not exited INTERRUPT seconds later. A program that has not exited is suspended first, with every process
-below it, and the group of each is killed, since a signal to its own group
-reaches none that is in another; and it is killed itself, wherever it has
-gone. A process that has detached itself from the program's tree is out of
-reach.
+it has not exited INTERRUPT seconds later.
+
+A program that has not exited in GRACE seconds is suspended first, with
+every process below it, listed by ps, and the group of each is killed, since
+a signal to its own group reaches none that is in another; and it is killed
+itself, wherever it has gone. All the listings together have LISTED_IN_ALL
+seconds, so a run is over that long after GRACE at the latest. A process
+that has detached itself from the program's tree is out of reach, unless a
+listing found it there before.
 
 It is a program of the standard library alone, and does nothing when it is
 imported. Outside a session of its own it starts nothing, and says why:
@@ -59,19 +63,33 @@ import signal
 import subprocess
 import sys
 import time
+from typing import NamedTuple
 
-# Every process, with its parent and its process group. Each column has an
-# -o of its own, since ps takes what follows an = for that column's header,
-# a comma among it (POSIX, ps). The = gives the column no header.
-PS = ("/bin/ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=")
+# Every process, with its parent, its process group and when it started.
+# Each column has an -o of its own, since ps takes what follows an = for
+# that column's header, a comma among it (POSIX, ps). The = gives the column
+# no header. lstart is not in POSIX, and macOS and Linux both have it: whole
+# seconds, in words with spaces between them that follow the locale, so it
+# comes last and is only ever compared with another of the same keeper's.
+PS = ("/bin/ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=",
+      "-o", "lstart=")
 
-# Seconds a listing may take before it counts as failed, and how many may
-# be made of one run.
+# Seconds a listing may take before it counts as failed, how many may be
+# made of one run, and the seconds that all of them have together.
 LISTED_WITHIN = 2
 LISTINGS = 10
+LISTED_IN_ALL = 3
 
 # What the report ends with where not all of a run could be listed.
 UNLISTED = 1
+
+
+class Listed(NamedTuple):
+    """A process as a listing has it. With its ID, when it started says
+    which process it is, since an ID is used again."""
+    parent: int
+    group: int
+    started: bytes
 
 
 def main(arguments: list[str]) -> None:
@@ -214,56 +232,82 @@ def _exits(program: subprocess.Popen, seconds: float) -> None:
 
 def _suspended(program: int) -> tuple[dict[int, int], bool]:
     """Suspend every process below program, which is suspended already, and
-    return its tree and whether that is all of it.
+    return its tree, each with its process group, and whether that is all of
+    it.
 
     What starts others may do so while it is listed. So each process found is
     suspended and the listing made again, until one finds nothing new: a
     suspended process starts none and does not end, so that listing holds
-    until the tree is killed. One that an earlier listing found below program
-    and a later one does not is let go on: its ID has been used again since,
-    or its parent has ended, which puts it out of the tree."""
+    until the tree is killed. One that an earlier listing found and that is
+    no longer below program, since its parent has ended, is still of the tree
+    where it started when that one did, with what is below it. Any other that
+    has its ID is let go on, and the tree is not told as whole while it is
+    listed: it is a stranger's, or the same with a start that ps gives
+    anew."""
     tree: dict[int, int] = {}
-    suspended = {program}
+    found: dict[int, bytes] = {}
+    let_go: set[int] = set()
+    ends = time.monotonic() + LISTED_IN_ALL
     for _ in range(LISTINGS):
+        left = ends - time.monotonic()
+        if left <= 0:
+            break
         try:
-            tree = _tree(program)
+            listed = _listed(program, min(LISTED_WITHIN, left))
         except (OSError, subprocess.SubprocessError, ValueError):
             break
-        for process in suspended - tree.keys():
+        kept = [program, *(
+            process for process, started in found.items()
+            if process in listed and listed[process].started == started)]
+        # One that has its parent among them is found below it.
+        tree = _below(listed, [process for process in kept
+                               if listed[process].parent not in kept])
+        for process in (found.keys() - tree.keys()) & listed.keys():
             _signal_process(process, signal.SIGCONT)
-        new = [process for process in tree if process not in suspended]
+            let_go.add(process)
+        new = [process for process in tree if process != program and
+               found.get(process) != listed[process].started]
         if not new:
-            return tree, True
+            return tree, not let_go & listed.keys()
         for process in new:
             _signal_process(process, signal.SIGSTOP)
-        suspended = set(tree)
+        found = {process: listed[process].started for process in tree
+                 if process != program}
     return tree, False
 
 
-def _tree(ancestor: int) -> dict[int, int]:
-    """The process ancestor and every one below it, as ps lists them now,
-    each after its parent, with its process group.
+def _listed(program: int, within: float) -> dict[int, Listed]:
+    """Every process there is, by its ID, as ps lists them now, within that
+    many seconds.
 
     Raises OSError or SubprocessError where the listing fails, and
     ValueError for one that cannot be trusted: one with a line that is not
-    three whole numbers; one whose last line has no end, since a number cut
-    short is another's; and one without ancestor, which is there."""
-    listed = subprocess.run(PS, stdout=subprocess.PIPE, check=True,
-                            timeout=LISTED_WITHIN).stdout
-    if not listed.endswith(b"\n"):
+    three whole numbers and a start; one whose last line has no end, since a
+    line cut short is another's; and one without program, which is there."""
+    listing = subprocess.run(PS, stdout=subprocess.PIPE, check=True,
+                             timeout=within).stdout
+    if not listing.endswith(b"\n"):
         raise ValueError("the listing is cut short")
-    groups: dict[int, int] = {}
-    children: dict[int, list[int]] = {}
-    for line in listed.splitlines():
-        process, parent, group = map(int, line.split())
-        groups[process] = group
-        children.setdefault(parent, []).append(process)
-    if ancestor not in groups:
+    listed = {}
+    for line in listing.splitlines():
+        process, parent, group, started = line.split(None, 3)
+        listed[int(process)] = Listed(int(parent), int(group),
+                                      started.strip())
+    if program not in listed:
         raise ValueError("the listing is not whole")
-    tree, waiting = {}, [ancestor]
+    return listed
+
+
+def _below(listed: dict[int, Listed], roots: list[int]) -> dict[int, int]:
+    """Each root and every process below it, each after its parent, with its
+    process group."""
+    children: dict[int, list[int]] = {}
+    for process, each in listed.items():
+        children.setdefault(each.parent, []).append(process)
+    tree, waiting = {}, roots
     while waiting:
         process = waiting.pop()
-        tree[process] = groups[process]
+        tree[process] = listed[process].group
         waiting += children.get(process, ())
     return tree
 

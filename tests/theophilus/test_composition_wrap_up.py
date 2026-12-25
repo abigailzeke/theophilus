@@ -43,7 +43,7 @@ from test_wrap_up_whole_path import (
     settled,
 )
 from theophilus import composition
-from theophilus.adapters.outbound import child_process
+from theophilus.adapters.outbound import child_process, run_keeper
 from theophilus.composition import (
     LOCK_FILE,
     MEMORY_TIMEOUT,
@@ -233,7 +233,7 @@ def test_a_crash_lets_go_of_the_lock(tmp_path, started):
 
 
 def test_a_start_waits_longer_than_a_run_has_to_end():
-    assert RUNS_WAIT > child_process.GRACE
+    assert RUNS_WAIT > child_process.GRACE + run_keeper.LISTED_IN_ALL
 
 
 def test_a_start_waits_for_a_run_that_is_still_being_ended(
