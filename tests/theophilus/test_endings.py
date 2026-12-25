@@ -25,6 +25,16 @@ HOW = {
             "and not by the user.",
     SERVER_STOPPED: "Your last reply was cut off because the server stopped, "
                     "and not by the user."}
+EARLIER = {
+    USER_STOPPED: "An earlier reply of yours was stopped by the user.",
+    TIMED_OUT: "An earlier reply of yours was ended at its time limit, and "
+               "not by the user.",
+    SILENT: "An earlier reply of yours was ended because you had stopped "
+            "responding, and not by the user.",
+    SERVER_STOPPED: "An earlier reply of yours was cut off because the "
+                    "server stopped, and not by the user.",
+    "call_failed": "An earlier reply of yours was ended before it was "
+                   "finished."}
 SAW = ("The user saw this part of it, which may be missing from this "
        "conversation:")
 CUT = ("These were cut off before they had finished, and may be half done. "
@@ -84,8 +94,17 @@ def test_a_reply_that_was_never_finished_is_told_as_what_is_true_of_both():
     assert words(unfinished=True) == ADDED + UNFINISHED
 
 
-def test_each_of_several_is_told_by_itself_the_oldest_first():
-    assert words(Ending(SILENT, "One"), Ending(USER_STOPPED),
-                 unfinished=True) == "\n\n".join((
-                     "\n".join((ADDED + HOW[SILENT], SAW, "> One")),
-                     ADDED + HOW[USER_STOPPED], ADDED + UNFINISHED))
+@pytest.mark.parametrize("cause", EARLIER)
+def test_of_several_the_newest_alone_is_the_last_reply(cause):
+    """Each is told by itself, the oldest first."""
+    assert words(Ending(cause, "One"), Ending(cause),
+                 Ending(USER_STOPPED)) == "\n\n".join((
+                     "\n".join((ADDED + EARLIER[cause], SAW, "> One")),
+                     ADDED + EARLIER[cause], ADDED + HOW[USER_STOPPED]))
+
+
+def test_one_that_was_never_finished_is_newer_than_every_ending():
+    """As the record says, of the newest message alone."""
+    assert words(Ending(SILENT), Ending(USER_STOPPED), unfinished=True) == \
+        "\n\n".join(ADDED + each for each in (
+            EARLIER[SILENT], EARLIER[USER_STOPPED], UNFINISHED))

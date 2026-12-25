@@ -28,8 +28,9 @@ from theophilus.ports.provider import (
 )
 from theophilus.quotes import ADDED
 
-# How a reply was ended, by its cause.
-HOW = {
+# How a reply was ended, by its cause: of the agent's last reply, and of any
+# before it.
+LAST = {
     USER_STOPPED: "The user stopped your last reply.",
     TIMED_OUT: "Your last reply was ended at its time limit, and not by the "
                "user.",
@@ -37,9 +38,19 @@ HOW = {
             "and not by the user.",
     SERVER_STOPPED: "Your last reply was cut off because the server stopped, "
                     "and not by the user."}
+EARLIER = {
+    USER_STOPPED: "An earlier reply of yours was stopped by the user.",
+    TIMED_OUT: "An earlier reply of yours was ended at its time limit, and "
+               "not by the user.",
+    SILENT: "An earlier reply of yours was ended because you had stopped "
+            "responding, and not by the user.",
+    SERVER_STOPPED: "An earlier reply of yours was cut off because the "
+                    "server stopped, and not by the user."}
 # And by a cause that this version does not know, as a later one may have
 # recorded: what is true of any ending.
-ENDED = "Your last reply was ended before it was finished."
+LAST_ENDED = "Your last reply was ended before it was finished."
+EARLIER_ENDED = ("An earlier reply of yours was ended before it was "
+                 "finished.")
 
 # What the user saw of it, and what was cut off, each before the lines of it.
 SAW = ("The user saw this part of it, which may be missing from this "
@@ -58,17 +69,22 @@ def told(unreplied: Callable[[], Unreplied]) -> str:
     """Return what the agent is told of what unreplied returns: each ending
     by itself, the oldest first, and then that the last reply was never
     finished, where it was not, with a blank line between two; or "" for
-    nothing. What unreplied raises is raised."""
+    nothing. So the last reply is the newest of these alone. What unreplied
+    raises is raised."""
     since = unreplied()
-    parts = [*map(_of, since.endings),
+    last = None if since.unfinished else len(since.endings) - 1
+    parts = [*(_of(ending, last=number == last)
+               for number, ending in enumerate(since.endings)),
              *([UNFINISHED] if since.unfinished else [])]
     return "\n\n".join(f"{ADDED} {part}" for part in parts)
 
 
-def _of(ending: Ending) -> str:
-    """What is told of one ending, a line for each thing said: a call that
-    was cut by its tool, and under it by what the agent knows it."""
-    lines = [HOW.get(ending.cause, ENDED)]
+def _of(ending: Ending, last: bool) -> str:
+    """What is told of one ending, a line for each thing said: how it was,
+    of the last reply or of an earlier one; and a call that was cut by its
+    tool, and under it by what the agent knows it."""
+    lines = [LAST.get(ending.cause, LAST_ENDED) if last else
+             EARLIER.get(ending.cause, EARLIER_ENDED)]
     if ending.missing:
         lines += [SAW, *_quoted(ending.missing)]
     if ending.cut:

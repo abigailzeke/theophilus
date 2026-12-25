@@ -613,9 +613,11 @@ def test_the_agent_is_told_how_its_last_reply_was_ended_with_the_next_message(
     last, told = world.answered("m-2", failing())
     assert last[0] == "error" and told == f"{BY_THE_USER}\n{CUT_244}"
     last, told = world.answered("m-3", whole())
-    # Of the message that failed too, as of one that a crash cut off.
+    # Of the message that failed too, as of one that a crash cut off: it is
+    # the last by now.
     assert last[1]["ended"] is None and told == (
-        f"{BY_THE_USER}\n{CUT_244}\n\n{ADDED}Your last reply was not "
+        f"{ADDED}An earlier reply of yours was stopped by the user.\n"
+        f"{CUT_244}\n\n{ADDED}Your last reply was not "
         "finished: the server stopped, or the call failed. The user may have "
         "seen part of it, and a command that was running may be half done.")
     assert world.answered("m-4", whole())[1] == ""
