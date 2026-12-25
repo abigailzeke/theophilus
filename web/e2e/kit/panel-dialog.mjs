@@ -7,17 +7,19 @@
 // width. The three ways to close it, each with the focus back on what opened
 // it, none of which is the second press of a double tap on that, nor is that
 // an answer; and, with an iPhone's own insets, its cross in one place at any
-// height.
-// How that cross is drawn while it is pressed. What passes under the control
-// at its head and under the cross at its foot: no letter is read there, none
-// is any less seen beside them, a press there answers nothing, though a drag
-// scrolls, and at the end nothing is left under the cross; and so that, under
-// the longest head and in text twice as large, each block can still be brought
-// whole between the two. How much higher or lower it is once it is read, which
-// is said and held to nothing. The control that asks for it again, by a key,
-// and where the focus and what is heard go with each answer. What a screen
-// reader has of it. And that nothing of it moves where less motion is asked
-// for.
+// height. How that cross is drawn while it is pressed. That each question a key
+// comes to stands whole in the open, in windows of each size. What passes under
+// the row at its head and the one at its foot, at every width: no letter is
+// read there or cut by the panel's edge, none is any less seen beside them, a
+// press there answers nothing, though a drag scrolls, nor does one near them,
+// wherever it is scrolled to, on a question of which no word can be read, and
+// at the end nothing is left under the cross; and so that, under the longest
+// head and in text twice as large, each block can still be brought whole
+// between the two. How much higher or lower it is once it is read, which is
+// said and held to nothing. The control that asks for it again, by a key, and
+// where the focus and what is heard go with each answer. What a screen reader
+// has of it, and that it has why it could not be read once. And that nothing of
+// it moves where less motion is asked for.
 import { drawnAt, sharpest } from '../pixels.mjs'
 import { atWidths, fixtures, lowestOf } from './panel-look.mjs'
 import { PAST, pressAt, pressTwice } from './press-twice.mjs'
