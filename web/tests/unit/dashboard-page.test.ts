@@ -207,7 +207,7 @@ describe('a tile that is lifted', () => {
     const it = await given({ panels: [one!, hidden!, two!, three!], arranging: true })
     vi.useFakeTimers()
     await rest(it, it.pick(one!.id), SHORT + 10)
-    const isDrawn = () => getComputedStyle(it.one('arrange-bar')!).display !== 'none'
+    const isDrawn = () => getComputedStyle(it.one('arrange-bar')!.parentElement!).display !== 'none'
     const lifted = [isDrawn(), it.pick(one!.id).closest('[inert]') !== null]
     await carry(it, 20, 200)
     await letGo(it)
@@ -215,6 +215,26 @@ describe('a tile that is lifted', () => {
     // It stays under the finger that let it go.
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
     expect([lifted, isDrawn(), it.pick(one!.id).getAttribute('aria-pressed'), words(it.one('dashboard-said'))]).toEqual([[false, true], true, 'true', `${one!.title}: 3 of 3`])
+  })
+
+  it('has all that stands at the page’s foot give way to it, and be there again once it is let go or put back', async () => {
+    const missed = { failure: 'xfailure', at: EARLIER }
+    const it = await given({ panels: [unheard(missed), unheard(missed)], arranging: true, refused: 'xa xb.' })
+    vi.useFakeTimers()
+    const isDrawn = (handle: string) => {
+      for (let at: HTMLElement | null = it.one(handle); at; at = at.parentElement) if (getComputedStyle(at).display === 'none') return false
+      return it.one(handle) !== null
+    }
+    const seen = []
+    for (const go of [() => it.point(window, 'pointerup'), () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))]) {
+      await rest(it, it.pick(it.props.panels[0]!.id), SHORT + 10)
+      seen.push(['dashboard-notice', 'dashboard-refused', 'arrange-bar'].map(isDrawn))
+      go()
+      await vi.advanceTimersByTimeAsync(80)
+      seen.push(['dashboard-notice', 'dashboard-refused', 'arrange-bar'].map(isDrawn))
+      await letGo(it)
+    }
+    expect(seen).toEqual([false, true, false, true].map((is) => [is, is, is]))
   })
 
   it('goes home where its order is not taken, of which nothing is heard, and asks for none where it is let go at home', async () => {

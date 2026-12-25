@@ -377,10 +377,12 @@ export default async function dashboardPage(kit) {
   await edit('refused')
   const own = await look('refused')
   await page.$eval(control('refused', ID, PICK), (element) => element.focus({ preventScroll: true }))
-  await carry('refused', ID, TITLE)
+  const aloft = await carry('refused', ID, TITLE)
+  await shoot(root('refused'), 'kit-dashboard-refused-moving', { captureBeyondViewport: false })
   const home = await letGo('refused')
   await shoot(root('refused'), 'kit-dashboard-refused-picked')
   check('a tile whose order is not taken goes home, and nothing is heard of it', home.order === own.order && home.said.startsWith('arrange ') && home.spoken === '' && home.picked === ID, JSON.stringify([home.said, home.spoken, home.order]))
+  check('why a change was not kept gives way to a tile in the hand, as the bar does, and is there again once that is let go', own.refused !== null && aloft.held === ID && aloft.refused === null && home.refused !== null, JSON.stringify([own.refused, aloft.refused, home.refused]))
   await press(`${part('refused', 'dashboard-refused')} button`)
   const again = await look('refused')
   check('why a change was not kept is an alert over the bar, and its Retry says so', again.said === `${home.said} | again` && again.refused.words === 'The panels have changed. Try again.' && again.refused.bottom <= again.bar.top, JSON.stringify([again.said, again.refused, again.bar]))
@@ -1026,7 +1028,7 @@ function pageNow(root) {
     isArranging: at('dashboard-edit')?.textContent === 'Done',
     picked: wall?.querySelector('[aria-pressed=true]')?.closest('[data-panel]').dataset.panel ?? null,
     bar: bar && !window.e2e.unseen(bar) ? boxOf(bar) : null,
-    refused: refused && { words: refused.querySelector('[role=alert]').textContent, ...boxOf(refused) },
+    refused: refused && !window.e2e.unseen(refused) ? { words: refused.querySelector('[role=alert]').textContent, ...boxOf(refused) } : null,
     seen: { from: at('dashboard-top').closest('header').getBoundingClientRect().bottom, to: view.getBoundingClientRect().bottom },
     top: view.scrollTop,
     end: view.scrollHeight - view.clientHeight,
