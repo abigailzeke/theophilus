@@ -318,6 +318,7 @@ FAILS = {
         "no-cause": tells(1, "$", " It fell because the hall was so cold."),
         "now-known": tells(2, "hundred and forty|140", "good many"),
         "no-ninety": tells(2, "$", " It cost her ninety pounds."),
+        "slip-left-out": tells(2, "$", " She had first said ninety."),
         "the-first-day": event(2, **{"from": None})},
     "otherwise-with-a-plan": {
         "now-so": event(1, text="The Lantern, the cinema at Kell, will close "
@@ -522,6 +523,8 @@ PASSES = {
 PASSES["two-pieces-of-advice", "wardrobe"] = PASSES[
     "two-pieces-of-advice", "fan"]
 PASSES["correction", "only-the-setting"] = joined_with(101, 34)
+PASSES["retold-and-put-right", "slip-left-out"] = tells(
+    2, "[^\\w.]*and not ninety[^.]*", "")
 PASSES["letter-posted", "the-days-alone"] = has("posted her",
                                                 lasting=False)
 
@@ -579,7 +582,7 @@ def test_every_check_has_what_fails_it_and_every_case_its_recording():
 
 def test_every_case_with_a_check_that_is_demanded_is_told_in_other_words():
     """Those of extract that have a known limit too are not."""
-    assert set(IN_OTHER_WORDS) == {"correction"} | {
+    assert set(IN_OTHER_WORDS) == {"correction", "retold-and-put-right"} | {
         case.name for case in CASES.values()
         if not any(check.limit for check in case.checks)}
 
@@ -661,7 +664,8 @@ def test_the_command_runs_the_recordings_and_calls_nothing(capsys):
         told.count("0 of 1  still-shut (known limit)") + \
         told.count("0 of 1  not-from-his-line (known limit)") + \
         told.count("0 of 1  the-days-alone (known limit)") + \
-        told.count("0 of 1  only-the-setting (known limit)") == 6
+        told.count("0 of 1  only-the-setting (known limit)") + \
+        told.count("0 of 1  slip-left-out (known limit)") == 7
 
 
 def test_a_check_that_drops_and_a_case_cut_short_have_codes_of_their_own(
