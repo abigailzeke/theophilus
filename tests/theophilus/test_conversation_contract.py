@@ -163,13 +163,30 @@ def test_messages_are_read_in_the_order_they_were_recorded_whatever_their_time(
 def test_a_fill_is_of_messages_newest_first_and_what_is_added_is_newer(
         tmp_path):
     made = Kept(tmp_path / "theo")
-    held = [recorded("s-1", minutes, f"{minutes}.", id=f"m-{minutes}")
-            for minutes in range(5)]
+    held = [recorded("s-1", minutes, f"{minutes}.", id=f"m-{minutes}",
+                     number=minutes + 1) for minutes in range(5)]
     assert made.record.fill(reversed(held), (), ()) == 5
     made.record.add_messages((recorded("s-1", -9, "Before.", id="m-b"),
                               recorded("s-1", -8, "After.", id="m-a")))
     assert [held.id for held in made.record.read_messages(10)] == \
         ["m-a", "m-b", "m-4", "m-3", "m-2", "m-1", "m-0"]
+    made.close()
+
+
+@pytest.mark.parametrize("given", [(3, 1, 2), (1, 2, 3), (2, 3, 1)])
+def test_a_fill_keeps_the_number_each_message_comes_with_in_any_order(
+        tmp_path, given):
+    """What is added later has the next, whatever number it comes with."""
+    made = Kept(tmp_path / "theo")
+    made.record.fill((recorded("s-1", minutes, f"{number}.",
+                               id=f"m-{number}", number=number)
+                      for minutes, number in enumerate(given)), (), ())
+    for number in (4, 5):
+        made.record.add_messages((recorded(
+            "s-1", -number, f"{number}.", id=f"m-{number}", number=90),))
+    assert [(held.text, held.number, held.place)
+            for held in made.record.read_messages(10)] == [
+        (f"{number}.", number, 1) for number in (5, 4, 3, 2, 1)]
     made.close()
 
 

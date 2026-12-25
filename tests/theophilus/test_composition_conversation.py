@@ -738,6 +738,62 @@ def test_a_message_dated_ahead_by_a_clock_that_ran_fast_hides_none_after_it(
 
 
 @each_down
+def update_now(theophilus):
+    """The session that *Update now* wraps up, or None."""
+    status, _, body = call(theophilus, "POST", "/api/new-session", b"{}",
+                           {"Content-Type": "application/json"})
+    assert status == 200
+    return json.loads(body)["wrapped_up"]
+
+
+def day_starts(theophilus):
+    """The session that the next start of a day wraps up, or None."""
+    session = theophilus.memory.open_session()
+    theophilus.scheduler.at_day_start()
+    wrapped = theophilus.memory.consolidation_state(session) is not None
+    return session if wrapped else None
+
+
+@pytest.mark.parametrize("since", ["running on", "started again",
+                                   "filled again"])
+@pytest.mark.parametrize("ended_by, later", [
+    (update_now, timedelta(0)), (day_starts, timedelta(days=1))])
+@pytest.mark.parametrize("before, after", [(5, 0), (0, -5)],
+                         ids=["fast, and put right", "set back"])
+def test_after_a_clock_was_set_messages_are_of_one_session_that_is_wrapped_up(
+        config, started, before, after, ended_by, later, since):  # noqa: F811
+    skew, at = timedelta(hours=before), running_from(LATER)
+
+    def begun():
+        return started(config, held=None, runner=holding(),
+                       clock=lambda: at() + skew)
+    theophilus = begun()
+    asked = [f"What of the {number}:12?" for number in range(4)]
+    said(theophilus, "m-0", asked[0])
+    skew = timedelta(hours=after)
+    assert update_now(theophilus) == "s-open"
+    said(theophilus, "m-1", asked[1])
+    if since != "running on":
+        theophilus.stop()
+        if since == "filled again":
+            record_of(config).unlink()
+        theophilus = begun()
+    said(theophilus, "m-2", asked[2])
+    said(theophilus, "m-3", asked[3])
+    read, shown = every_text(theophilus)
+    # The three are of one session, the memory's and the App's.
+    assert [message["text"] for message in read["messages"]][1::2] == \
+        asked[:0:-1]
+    assert read["session"] == theophilus.memory.open_session() != "s-open"
+    # And none is missing from the pages, nor in another order.
+    assert [text for text in shown if text in asked] == asked[::-1]
+    assert len(shown) == len(theophilus.memory.read_messages(1000))
+    skew += later
+    assert ended_by(theophilus) == read["session"]
+    assert theophilus.memory.open_session() is None is \
+        json.loads(get(theophilus, "/api/messages")[2])["session"]
+
+
 @pytest.mark.parametrize("record", ["none", "empty", "shut"])
 def test_with_no_conversation_to_show_a_memory_down_refuses_the_start(
         filled, begin, down, record):

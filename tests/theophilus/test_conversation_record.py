@@ -3,6 +3,7 @@ App then reads, the writes that follow the memory's, and what becomes of
 each when the record cannot take it. Over a real memory and a real file,
 with a record that fails where a test arranges it."""
 
+import json
 import shutil
 import sys
 import threading
@@ -1234,3 +1235,66 @@ def test_a_message_recorded_outlives_a_kill_at_once_after_it(kept):
     assert again.shown.read_messages(1)[0].text == "One more."
     assert level(again)
     again.close()
+
+
+# The order of recording, whatever the clock said.
+
+
+# Minutes after AT: of the last message before a wrap-up, and of the first
+# after it, by a clock that was set between the two.
+CLOCKS = {"fast, and put right": (600, 310), "set back": (300, 10)}
+
+
+def said_as_the_clock_was_set(memory, before, after):
+    """Wrap up the open session once a message was said in it before the
+    clock was set, and then say three more, each with its reply; and return
+    every text of the seven, the newest first."""
+    texts = [f"Said {number}." for number in range(4)]
+    exchanged(memory, "s-open", before, texts[0])
+    memory.begin_consolidation("s-open", "user")
+    for number, text in enumerate(texts[1:]):
+        exchanged(memory, "s-new", after + number, text)
+    return [said for text in reversed(texts)
+            for said in (f"Reply to: {text}", text)]
+
+
+def filled_after(kept):
+    kept.file.unlink()
+    return kept.palace
+
+
+def repaired_after(kept):
+    return kept.palace
+
+
+def level_all_along(kept):
+    return kept.memory
+
+
+@pytest.mark.parametrize("times", CLOCKS.values(), ids=CLOCKS)
+@pytest.mark.parametrize("taken_by", [filled_after, repaired_after,
+                                      level_all_along])
+def test_the_open_session_is_the_memorys_and_the_newest_the_last_recorded(
+        kept, taken_by, times):
+    kept.memory.bring_level()
+    before = {text for *_, text in ids(kept)}
+    texts = said_as_the_clock_was_set(taken_by(kept), *times)
+    again = kept.again()
+    again.memory.bring_level()
+    assert again.record.open_session() == "s-new" == \
+        again.palace.open_session()
+    assert [text for *_, text in ids(again)][:8] == texts
+    assert in_order(again.record) == in_order(again.palace)
+    # And the next is the newest, and none is missing from the pages.
+    exchanged(again.memory, "s-new", times[1] + 5, "And now?")
+    assert [text for *_, text in ids(again)][1:3] == ["And now?", texts[0]]
+    shown = by_the_record(again)
+    for text in (*before, *texts, "And now?"):
+        assert json.dumps(text) in shown or repr(text) in shown, text
+    again.close()
+
+
+def in_order(reads):
+    """Every message, in the order in which reads say they were recorded."""
+    return [shape(message) for message in sorted(
+        reads.read_messages(1000), key=lambda message: message.number)]

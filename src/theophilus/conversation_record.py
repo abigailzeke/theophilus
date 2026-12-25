@@ -44,8 +44,9 @@ and each file of the user's is taken, and by Levelling, which tries it again
 until the record is level. No read of the App's waits for it.
 
   the fill    A record not filled takes all that the memory holds, in one
-              write: every message in its order with its files, the files
-              that wait for a message, and every session's update. The
+              write: every message with its files, under the number the
+              memory gave it as it was recorded, the files that wait for a
+              message, and every session's update. The
               memory is only read. A fill that fails or is cut off keeps
               nothing, and the next start fills the record again. With
               messages in the memory and no names confirmed, it waits for
@@ -56,8 +57,9 @@ until the record is level. No read of the App's waits for it.
               before the record wrote meanwhile. Every message the memory
               holds is looked at, since one said under a clock set back has
               an earlier time than many that the record has. Those it
-              lacked are added as the newest, since a record that is behind
-              takes no other until it is level.
+              lacked are added as the newest, in the order the memory
+              recorded them, since a record that is behind takes no other
+              until it is level.
 
 A record that is filled and cannot be brought level raises, so that whoever
 called takes no message. What is under way is not stopped by it: a write
@@ -364,7 +366,7 @@ class KeptMemory:
 
         def messages() -> Iterator[RecordedMessage]:
             for instant in self._instants(names):
-                for message in reversed(instant):
+                for message in instant:
                     sessions[message.session] = None
                     yield message
 
@@ -396,10 +398,11 @@ class KeptMemory:
         missing: list[RecordedMessage] = []
         for instant in self._instants(names):
             held += len(instant)
-            missing += (message for message in reversed(instant)
+            missing += (message for message in instant
                         if not self._record.holds(message.id))
         if missing:
-            self._write(self._record.add_messages, missing[::-1])
+            missing.sort(key=lambda message: message.number)
+            self._write(self._record.add_messages, missing)
         waited = {attachment.id for attachment in self._record.waiting()}
         for attachment in self._waiting():
             if attachment.id not in waited:

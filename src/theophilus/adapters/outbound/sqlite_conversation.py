@@ -25,9 +25,9 @@ The file:
 
 A time is kept as UTC to the millisecond, which sorts as text, with its
 own offset in minutes beside it. No message is ordered by one, since a clock
-may be set: the newest is the last one recorded, by its number. The fill is
-given the messages newest first, and so counts down, from 0; each message
-added later has the next number up. Every table is strict and every
+may be set: the newest is the last one recorded, by its number. The fill
+gives each message the number it comes with; each message added later has the
+next number up, whatever it comes with. Every table is strict and every
 reference a foreign key. The schema refuses to change a message but for its
 delivery, to delete one, and to change or delete an attachment a message
 carries. It is made by STEPS, each of which takes a file from one version to
@@ -265,7 +265,7 @@ class SqliteConversation:
                 raise ValueError("a record is filled once")
             count = 0
             for message in messages:
-                _add_message(db, message, number=-count)
+                _add_message(db, message, message.number)
                 count += 1
             for attachment in waiting:
                 _add_attachment(db, attachment)

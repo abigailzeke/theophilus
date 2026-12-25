@@ -13,8 +13,9 @@ What the record keeps:
                 attachments, and the record's own. Its ID never changes,
                 and every message has one, the agent's replies included.
                 Its name is its sender's, as it was when the message was
-                recorded. Its place is its order among the messages of the
-                same instant. Its delivery alone may change: whether the
+                recorded. Its number is its order among all that the
+                record holds, and its place its order among the messages of
+                the same instant. Its delivery alone may change: whether the
                 memory's own service holds it. Every message is recorded
                 undelivered.
   a file that   Each attachment that no message has named yet, sent or
@@ -29,10 +30,10 @@ the same message always has the same ID, however often the record is filled
 again from the memory.
 
 The record's order of its messages is its own: the order in which they were
-recorded, and never that of their times, since a clock may be set. The newest
-is the last one recorded, and a message dated ahead hides none after it. The
-memory reads by the time alone, so what the record is filled with has the
-memory's order.
+recorded, by their numbers, and never that of their times, since a clock may
+be set. The newest is the last one recorded, and a message dated ahead hides
+none after it. What the record is filled with keeps the number the memory
+gave each, so that a record has the memory's order whenever it is filled.
 
 A record is filled once, whole: until then it holds nothing, and filled is
 False, as it is where there is no record at all. A fill that is cut off
@@ -43,7 +44,9 @@ opened, read or written, and the next tries it again, so that a key or a
 file put back is used from then on. A record is proved whole each time it is
 opened, so that none is read or written in part. The reads have the names,
 the arguments and the answers of the Memory port's reads, so that whatever
-reads the conversation back reads either."""
+reads the conversation back reads either; but for open_session, which takes
+no time, since the memory alone is asked whether a session is left open from
+before one."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -57,6 +60,8 @@ from theophilus.ports.memory import Attachment, Message
 class RecordedMessage(Message):
     """A message as the record keeps it.
 
+    number: once the record holds it, the record's own, which no other
+    message of it has; until then, that of the store it comes from.
     id: 1 to 200 characters, which no other message of the record has.
     name: its sender's name, not empty. place: its order among the
     messages of its instant, from 1. delivery: "undelivered", "held" by
@@ -183,16 +188,18 @@ class Conversation(ConversationReads, Protocol):
         """Fill the record, in one write, making it where there is none,
         and return how many messages it then holds.
 
-        messages come newest first, waiting are the files that wait, and
-        updates are the sessions' that have one. Each is taken to its end
-        before the next is begun. What any of them raises is raised, and
-        nothing is kept. Raises ValueError for a record filled already."""
+        messages come in any order, each with its number, which the record
+        keeps; waiting are the files that wait, and updates are the
+        sessions' that have one. Each is taken to its end before the next is
+        begun. What any of them raises is raised, and nothing is kept.
+        Raises ValueError for a record filled already."""
         ...
 
     def add_messages(self, messages: Iterable[RecordedMessage]) -> None:
         """Add messages, all in one write, in the order they were recorded,
-        as the newest the record holds; each with its attachments in their
-        order, which no longer wait."""
+        as the newest the record holds, each with the next number, whatever
+        it comes with; and with its attachments in their order, which no
+        longer wait."""
         ...
 
     def holds(self, id: str) -> bool:
