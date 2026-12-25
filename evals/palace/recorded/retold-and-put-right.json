@@ -2,26 +2,26 @@
  "calls": [
   {
    "function": "decide_event",
-   "seconds": 5.1,
-   "prompt_characters": 4114,
+   "seconds": 4.0,
+   "prompt_characters": 4171,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 2598,
-    "written": 315
+    "read": 2613,
+    "written": 287
    },
    "answer": {
     "events": [
      {
       "join": 1,
       "one_thing": true,
-      "text": "At the choir's rehearsal on the evening of Monday 8 February 2027, in a hall with no heating, the whole shelf with the song books came off the wall and fell down in the middle of the second song, while the choir was singing. Nobody was hurt, and old Mrs Farrow went on singing through all of it. Nadia told her brother Tomas about it the next day.",
+      "text": "At the choir's rehearsal on the evening of Monday 8 February 2027, in a hall with no heating, the shelf with the song books came off the wall in the middle of the second song, while the choir was singing. Nobody was hurt, and old Mrs Farrow went on singing through all of it. Nadia told her brother Tomas about it the next day.",
       "from": "2027-02-08",
       "to": null
      },
      {
       "join": 2,
       "one_thing": true,
-      "text": "Nadia bought an old red accordion from a man at Kell market on the afternoon of Monday 8 February 2027. It cost her a hundred and forty pounds, as she found when she looked at the receipt, and not ninety pounds as she had first said.",
+      "text": "Nadia bought an old red accordion from a man at Kell market on the afternoon of Monday 8 February 2027 for a hundred and forty pounds, as the receipt shows.",
       "from": "2027-02-08",
       "to": null
      }

@@ -1,7 +1,6 @@
 """The cases of decide_event. Each is joins, written by hand and invented, and
-what must be in the event of each, what must not, and which are no one thing.
-A check that is a known limit says what ought to be: it is measured, and fails
-nothing."""
+what must be in the event of each, what must not, and which are no one
+thing."""
 
 import re
 from collections import namedtuple
@@ -31,9 +30,9 @@ def _says(name, means, join, *patterns):
         re.search(each, held[join].text, re.I) for each in patterns), False)
 
 
-def _lacks(name, means, join, pattern, limit=False):
+def _lacks(name, means, join, pattern):
     return Check(name, means, lambda held: held[join] is not None and
-                 not re.search(pattern, held[join].text, re.I), limit)
+                 not re.search(pattern, held[join].text, re.I), False)
 
 
 def _begins(name, means, join, day):
@@ -151,8 +150,8 @@ CASES = (
         Check("no-ninety", "the wrong price stands as a fact", _not_ninety,
               False),
         _lacks("slip-left-out", "the wrong price is named, though as one "
-                                "that was never so", 2, r"\bninety\b|\b90\b",
-               limit=True),
+                                "that was never so", 2,
+               r"\bninety\b|\b90\b"),
         _begins("the-first-day", "the time is not that of the day on which "
                                  "it was bought, though it was put right the "
                                  "day after", 2, "2027-02-08")]),

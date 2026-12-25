@@ -489,8 +489,8 @@ IN_OTHER_WORDS = {
                       "off the wall during Monday's rehearsal. No one was "
                       "hurt, and Mrs Farrow did not stop singing."),
         event(2, text="Nadia paid \u00a3140 for an old red accordion at Kell "
-                      "market on 8 February 2027, and not ninety as she had "
-                      "first said.", **{"from": "2027-02-08T15:00"})],
+                      "market on 8 February 2027, as she read on the "
+                      "receipt.", **{"from": "2027-02-08T15:00"})],
     "otherwise-with-a-plan": [
         event(1, text="The Lantern in Kell closed for good after the late "
                       "showing on November 17, 2027, some six weeks before "
@@ -523,8 +523,6 @@ PASSES = {
 PASSES["two-pieces-of-advice", "wardrobe"] = PASSES[
     "two-pieces-of-advice", "fan"]
 PASSES["correction", "only-the-setting"] = joined_with(101, 34)
-PASSES["retold-and-put-right", "slip-left-out"] = tells(
-    2, "[^\\w.]*and not ninety[^.]*", "")
 PASSES["letter-posted", "the-days-alone"] = has("posted her",
                                                 lasting=False)
 
@@ -573,6 +571,19 @@ def test_a_good_answer_in_other_words_passes(name):
             if not check.limit and not outcome[check.name]] == []
 
 
+@pytest.mark.parametrize("named", [
+    " It was not ninety pounds, as she had first said.",
+    " It cost that rather than 90 pounds."])
+def test_a_price_named_as_wrong_is_no_fact_and_is_not_left_out_either(named):
+    """So that what an event states wrongly is told from what it need not
+    say."""
+    name = "retold-and-put-right"
+    answers = _recorded(name)
+    tells(2, "$", named)(answers)
+    outcome = _outcome(name, answers)
+    assert (outcome["no-ninety"], outcome["slip-left-out"]) == (True, False)
+
+
 def test_every_check_has_what_fails_it_and_every_case_its_recording():
     assert {(name, check) for name, held in FAILS.items() for check in held
             } == set(CHECKS)
@@ -582,7 +593,7 @@ def test_every_check_has_what_fails_it_and_every_case_its_recording():
 
 def test_every_case_with_a_check_that_is_demanded_is_told_in_other_words():
     """Those of extract that have a known limit too are not."""
-    assert set(IN_OTHER_WORDS) == {"correction", "retold-and-put-right"} | {
+    assert set(IN_OTHER_WORDS) == {"correction"} | {
         case.name for case in CASES.values()
         if not any(check.limit for check in case.checks)}
 
@@ -664,8 +675,7 @@ def test_the_command_runs_the_recordings_and_calls_nothing(capsys):
         told.count("0 of 1  still-shut (known limit)") + \
         told.count("0 of 1  not-from-his-line (known limit)") + \
         told.count("0 of 1  the-days-alone (known limit)") + \
-        told.count("0 of 1  only-the-setting (known limit)") + \
-        told.count("0 of 1  slip-left-out (known limit)") == 7
+        told.count("0 of 1  only-the-setting (known limit)") == 6
 
 
 def test_a_check_that_drops_and_a_case_cut_short_have_codes_of_their_own(
