@@ -67,6 +67,7 @@ class SqliteStore:
         self._connection: Connection | None = None
         # When the opening under way began, by the monotonic clock.
         self._opening: float | None = None
+        self._unusable: str | None = OPENING
         self._closed = False
 
     def open(self) -> None:
@@ -74,6 +75,13 @@ class SqliteStore:
         StoreUnavailable, with the file left as it was."""
         with self._turn(), translated(self._path):
             self._opened()
+
+    def unusable(self) -> str | None:
+        """What the last use of the store came to: why it could not be used,
+        by one of the port's reasons, or None where it could, whatever became
+        of what it was used for. It is OPENING until the first. Given at
+        once, though the store is being opened or used."""
+        return self._unusable
 
     def close(self) -> None:
         """Close the file for good, once the write under way has ended."""
@@ -106,9 +114,14 @@ class SqliteStore:
             began = self._opening
             if began is not None and time.monotonic() - began >= _PATIENCE:
                 raise StoreUnavailable(OPENING)
+        came_to = None
         try:
             yield
+        except StoreUnavailable as error:
+            came_to = error.reason
+            raise
         finally:
+            self._unusable = came_to
             self._guard.release()
 
     def _opened(self) -> Connection:

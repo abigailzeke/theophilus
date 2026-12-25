@@ -23,6 +23,7 @@ from mcp_types import (
     INTERNAL_ERROR,
     INVALID_PARAMS,
     CallToolResult,
+    DiscoverResult,
     ListToolsResult,
     TextContent,
     ToolAnnotations,
@@ -35,6 +36,10 @@ from hudson.names import CODE, PRODUCT
 # Where Claude Code gives its own ID of a call, the same one when it sends
 # the call again. What is no text there, or an empty one, is no ID.
 _CALL = "claudecode/toolUseId"
+
+# Where the answer to server/discover has why the store cannot be used, by one
+# word. The SDK sends no null, so that where it can be used nothing is there.
+STORE = "io.github.abigailzeke/store"
 
 INSTRUCTIONS = (
     f"{PRODUCT} keeps the user's own lists and pages. What it holds is what "
@@ -57,9 +62,11 @@ class _Served(NamedTuple):
     gives: Draft202012Validator
 
 
-def agent_server(tools: Iterable[Tool], release: str, log: Log) -> Server:
+def agent_server(tools: Iterable[Tool], release: str, log: Log,
+                 unusable: Callable[[], str | None]) -> Server:
     """The server of the tools' operations. Each call is told to the log, by
-    its operation's name and how it ended."""
+    its operation's name and how it ended. unusable gives, at once, the one
+    word of why the store cannot be used, or None where it can."""
     served = {operation.name: _Served(
         operation, tool.call, Draft202012Validator(operation.takes),
         Draft202012Validator(operation.gives))
@@ -77,9 +84,19 @@ def agent_server(tools: Iterable[Tool], release: str, log: Log) -> Server:
             _carried_out, served[params.name], params.arguments or {},
             call if call and isinstance(call, str) else None, log)
 
-    return Server(CODE, version=release, title=PRODUCT,
-                  instructions=INSTRUCTIONS, on_list_tools=listed,
-                  on_call_tool=called)
+    server = Server(CODE, version=release, title=PRODUCT,
+                    instructions=INSTRUCTIONS, on_list_tools=listed,
+                    on_call_tool=called)
+    itself = server.get_request_handler("server/discover")
+
+    async def discovered(ctx: Any, params: Any) -> DiscoverResult:
+        told = await itself.handler(ctx, params)
+        return told.model_copy(update={
+            "meta": {**(told.meta or {}), STORE: unusable()}})
+
+    server.add_request_handler("server/discover", itself.params_type,
+                               discovered)
+    return server
 
 
 def _listed(operation: Operation) -> Listed:

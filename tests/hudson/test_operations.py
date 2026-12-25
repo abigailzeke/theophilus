@@ -160,6 +160,23 @@ def test_the_server_says_what_it_is_and_how_it_is_used(serve, era):
     assert can.resources is None and can.prompts is None
 
 
+@pytest.mark.parametrize("word", [None, *REASONS])
+def test_the_server_says_by_one_word_whether_its_store_can_be_used(
+        serve, log, word):
+    """As it is at the time, to the client of the newest era that asks it
+    what it is."""
+    said = ["another word"]
+
+    async def what(client):
+        return client.session.discover_result.meta.get(
+            "io.github.abigailzeke/store")
+    agent = Agent(serve(MadeUp(), unusable=lambda: said[-1]).port)
+    assert agent.ask(what) == "another word"
+    said.append(word)
+    assert agent.ask(what) == word
+    assert log.lines == []
+
+
 def test_the_scratch_pads_two_operations(serve, pad, era):
     listed = Agent(serve(pad).port, mode=era).operations()
     assert list(listed) == [READ, EDIT]

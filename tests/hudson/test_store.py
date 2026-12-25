@@ -398,6 +398,53 @@ def test_each_wrong_has_its_reason_changes_nothing_and_ends(
     assert put(kept, {"n": 2}).revision == 2
 
 
+@pytest.mark.parametrize("wrong", WRONG)
+def test_the_store_says_what_its_last_use_came_to(folder, kept, wrong,
+                                                  monkeypatch):
+    """Until it is used again, whatever has been put right meanwhile."""
+    monkeypatch.setattr(driver, "BUSY_TIMEOUT", 0.05)
+    reason, make = WRONG[wrong]
+    for do in SqliteStore.open, record, lambda s: put(s, {"n": 2}):
+        kept._let_go()
+        assert kept.unusable() is None
+        with make(folder):
+            told(kept, do)
+            assert kept.unusable() == reason
+        assert kept.unusable() == reason
+        do(kept)
+        assert kept.unusable() is None
+
+
+def test_a_store_that_is_not_open_yet_says_so_at_once(path):
+    """And waits for no opening that is under way."""
+    asked, go_on = threading.Event(), threading.Event()
+
+    def key():
+        asked.set()
+        assert go_on.wait(20)
+        return STORE_KEY
+    sqlite.begin(path)
+    with closing(SqliteStore(path, key, Clock())) as store:
+        assert store.unusable() == OPENING
+        opening = threading.Thread(target=store.open)
+        opening.start()
+        assert asked.wait(20)
+        assert store.unusable() == OPENING
+        assert told(store, record) == OPENING
+        go_on.set()
+        opening.join()
+        assert store.unusable() is None
+
+
+def test_a_store_that_a_tool_refused_to_write_can_be_used(folder, kept):
+    """What a block raises of its own says nothing of the store."""
+    with moved(folder.store_key):
+        told(kept, record)
+    with pytest.raises(ZeroDivisionError), kept.part(TOOL).writing():
+        1 / 0
+    assert kept.unusable() is None
+
+
 def test_a_page_that_is_damaged_further_on_is_found_as_it_is_read(folder,
                                                                   kept):
     """Whichever of the record's pages it is: none is read as anything but

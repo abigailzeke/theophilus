@@ -2,7 +2,10 @@
 commands.
 
   python -m hudson serve   runs the service until SIGTERM or SIGINT
-  python -m hudson check   exits 0 when the service answers the agent's key
+  python -m hudson check   says whether the service answers the agent's key
+                           and can use its store, and exits with 0 when it
+                           does both, with 1 when it does not answer, and
+                           with 3 when it answers and cannot use its store
   python -m hudson backup <folder>
                            writes a copy of the store into a folder, under a
                            name with the time, or with - to standard output
@@ -30,6 +33,10 @@ any other that did not open is tried at the next call. serve ends at once
 when another service holds the folder, when the folder is open to others,
 when the agent's key is refused, or when the port cannot be had.
 
+check is told what the last use of the store came to, at once. Where that is a
+reason why it cannot be used, the service opens the store again beside the
+answer, so that the next check knows of what was put right meanwhile.
+
 backup copies the store as it is at one moment, while the service runs or
 not. The copy has its name, or goes out, only once it is whole. restore needs
 the service stopped, and proves a copy before anything is moved for it. What
@@ -54,7 +61,7 @@ from typing import BinaryIO
 from hudson import keys
 from hudson.core.scratch_pad import ScratchPad
 from hudson.folder import Folder, FolderRefused
-from hudson.inbound.check import answers
+from hudson.inbound.check import NoAnswer, found
 from hudson.inbound.http import Endpoint
 from hudson.inbound.operations import agent_server
 from hudson.log import Log
@@ -69,11 +76,13 @@ from hudson.outbound.sqlite import (
     put_in_place,
 )
 from hudson.passing import clear, passing, settle
+from hudson.ports.store import FAILED as NONE_OF_THE_OTHERS
 from hudson.ports.store import (
     IN_USE,
     KEY_MISSING,
     KEY_REFUSED,
     OPENING,
+    REASONS,
     StoreUnavailable,
 )
 
@@ -84,6 +93,7 @@ HOSTS = "HUDSON_HOSTS"
 
 FAILED = 1
 GIVEN_WRONG = 2
+NO_STORE = 3
 
 # What stands for standard input or output in the place of a path.
 _STREAM = "-"
@@ -121,7 +131,8 @@ def main(argv: Sequence[str] | None = None,
                     f"names its folder.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve", help="run the service")
-    commands.add_parser("check", help="exit 0 when the service answers")
+    commands.add_parser("check", help="exit 0 when the service answers and "
+                                      "can use its store")
     commands.add_parser("backup", help="write a copy of the store"
                         ).add_argument("to", help="a folder, or -")
     commands.add_parser("restore", help="put a copy in the store's place"
@@ -165,10 +176,11 @@ def serve(settings: _Settings) -> None:
         log = Log()
         log.take_the_libraries()
         store = SqliteStore(folder.store, lambda: _store_key(folder), _now)
-        tools = [ScratchPad(store.part("scratch-pad"))]
-        endpoint = Endpoint({agent_key: agent_server(tools, release(), log)},
-                            settings.address, settings.port, DEADLINE,
-                            settings.hosts)
+        opening = _Opening(store, log)
+        server = agent_server([ScratchPad(store.part("scratch-pad"))],
+                              release(), log, opening.unusable)
+        endpoint = Endpoint({agent_key: server}, settings.address,
+                            settings.port, DEADLINE, settings.hosts)
         try:
             endpoint.start()
         except OSError as error:
@@ -177,14 +189,10 @@ def serve(settings: _Settings) -> None:
                          ) from error
         log.add("started", release=release(), address=settings.address,
                 port=endpoint.port)
-        stopping = threading.Event()
-        opening = threading.Thread(target=_open, args=(store, stopping, log),
-                                   name="hudson-opening")
         opening.start()
         signal.sigwait(_STOPS)
-        stopping.set()
         endpoint.stop()
-        opening.join()
+        opening.stop()
         store.close()
         log.add("stopped")
     finally:
@@ -192,11 +200,18 @@ def serve(settings: _Settings) -> None:
 
 
 def check(settings: _Settings) -> None:
-    """See that the service answers the agent's key."""
+    """See that the service answers the agent's key and can use its store."""
     with _failing():
         key = keys.read_key(settings.folder.agent_key)
-    if not answers(_reached(settings.address), settings.port, key):
-        raise _Ended(f"{PRODUCT} does not answer at port {settings.port}.")
+    try:
+        reason = found(_reached(settings.address), settings.port, key)
+    except NoAnswer as error:
+        raise _Ended(f"{PRODUCT} does not answer at port {settings.port}."
+                     ) from error
+    if reason is not None:
+        why = REASONS.get(reason, REASONS[NONE_OF_THE_OTHERS])
+        raise _Ended(f"{PRODUCT} answers, and cannot use its store: {why}.",
+                     NO_STORE)
     _say(f"{PRODUCT} answers.")
 
 
@@ -312,23 +327,67 @@ def _there(path: Path) -> bool:
     return True
 
 
-def _open(store: SqliteStore, stopping: threading.Event, log: Log) -> None:
-    """Open the store, and tell whether it opened. One that another process
-    holds is tried again until it opens or the service is to stop."""
-    told = None
-    while not stopping.is_set():
-        try:
-            store.open()
-            log.add("store_opened")
-            return
-        except StoreUnavailable as error:
-            if error.reason != told:
-                log.add("store_unavailable", reason=error.reason,
-                        why=str(error))
-            told = error.reason
-            if told not in (IN_USE, OPENING):
+class _Opening:
+    """The opening of the store, in a thread of its own: as the service
+    starts, which the log is told of, and again beside each reading of
+    whether the store can be used that gives a reason why it cannot."""
+
+    def __init__(self, store: SqliteStore, log: Log) -> None:
+        self._store = store
+        self._log = log
+        self._stopping = threading.Event()
+        self._again = threading.Event()
+        self._thread = threading.Thread(target=self._run,
+                                        name="hudson-opening")
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        """End it, once the opening under way has ended."""
+        self._stopping.set()
+        self._again.set()
+        self._thread.join()
+
+    def unusable(self) -> str | None:
+        """Why the store cannot be used, as its last use has it, or None. It
+        waits for nothing, and it is the next reading that knows of what the
+        opening beside this one finds."""
+        reason = self._store.unusable()
+        if reason is not None:
+            self._again.set()
+        return reason
+
+    def _run(self) -> None:
+        self._first()
+        while True:
+            self._again.wait()
+            # Before stopping is asked, or a stop that comes between the two
+            # would not be heard.
+            self._again.clear()
+            if self._stopping.is_set():
                 return
-        stopping.wait(_AGAIN)
+            with contextlib.suppress(StoreUnavailable):
+                self._store.open()
+
+    def _first(self) -> None:
+        """Open the store, and tell whether it opened. One that another
+        process holds is tried again until it opens or the service is to
+        stop."""
+        told = None
+        while not self._stopping.is_set():
+            try:
+                self._store.open()
+                self._log.add("store_opened")
+                return
+            except StoreUnavailable as error:
+                if error.reason != told:
+                    self._log.add("store_unavailable", reason=error.reason,
+                                  why=str(error))
+                told = error.reason
+                if told not in (IN_USE, OPENING):
+                    return
+            self._stopping.wait(_AGAIN)
 
 
 @contextlib.contextmanager

@@ -14,8 +14,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from hudson import composition
-from hudson.inbound.check import answers
+from hudson.folder import Folder
+from hudson.inbound.check import NoAnswer, found
+from hudson.ports.store import FAILED, IN_USE, REASONS
 from support import (
+    AGENT_KEY,
     EDIT,
     PATIENCE,
     READ,
@@ -26,6 +29,8 @@ from support import (
     sent_and_left,
     until,
 )
+from test_operations import MadeUp
+from test_store import WRONG, moved
 
 
 def not_started(done):
@@ -220,12 +225,91 @@ def test_check_refuses_a_service_of_another_revision():
         serving = threading.Thread(target=older.serve_forever)
         serving.start()
         try:
-            assert answers("127.0.0.1", older.server_port, "a1" * 32) is False
+            with pytest.raises(NoAnswer):
+                found("127.0.0.1", older.server_port, "a1" * 32)
         finally:
             older.shutdown()
             serving.join()
     assert Older.asked[:3] == ["server/discover", "initialize",
                                "notifications/initialized"]
+
+
+@pytest.fixture
+def check(capfd):
+    """Runs the command on a folder, for a service at a port, and gives its
+    code and what it says."""
+    def run(folder, port):
+        capfd.readouterr()
+        code = composition.main(("check",), {
+            "HUDSON_DIR": str(folder), "HUDSON_PORT": str(port)})
+        out, said = capfd.readouterr()
+        assert out == ""
+        return code, said
+    return run
+
+
+ANSWERS = 0, "Hudson answers.\n"
+
+
+def cannot_use(reason):
+    return 3, f"Hudson answers, and cannot use its store: {REASONS[reason]}.\n"
+
+
+@pytest.mark.parametrize("word, says", [
+    (None, ANSWERS), *((reason, cannot_use(reason)) for reason in REASONS),
+    ("a word of another release's", cannot_use(FAILED))])
+def test_check_says_in_words_why_the_store_cannot_be_used(
+        serve, log, check, tmp_path, word, says):
+    port = serve(MadeUp(), unusable=lambda: word).port
+    folder = Folder(tmp_path / "hudson")
+    folder.make()
+    folder.agent_key.write_text(AGENT_KEY)
+    folder.agent_key.chmod(0o600)
+    assert check(folder.path, port) == says
+    assert log.lines == []
+
+
+def test_what_check_says_is_the_words_of_the_design():
+    assert cannot_use("key_missing")[1] == (
+        "Hudson answers, and cannot use its store: its key file is missing. "
+        "Put it back.\n")
+
+
+@pytest.mark.parametrize("wrong", [
+    "the key is missing", "the key is no key", "the key is another",
+    "the file is missing", "the file is newer", "the file is not to be read",
+    "another process holds the file"])
+@pytest.mark.parametrize("was_open", [False, True])
+def test_check_knows_how_the_store_is_and_the_log_nothing_of_it(
+        service, check, wrong, was_open):
+    """Where it never opened since the start, and where a call met what is
+    wrong later. Once that is put right the next one knows, though no call
+    comes between."""
+    (reason, make), folder = WRONG[wrong], Folder(service.folder)
+    service.start()
+    if was_open:
+        with moved(folder.store), pytest.raises(Exception):
+            service.agent.call(EDIT, {"add": "x"})
+    else:
+        service.end()
+    with make(folder):
+        if was_open:
+            with pytest.raises(Exception, match="cannot use its store"):
+                service.agent.call(READ)
+        else:
+            service.start(opened="store_unavailable")
+        for _ in range(3):
+            assert check(folder.path, service.port) == cannot_use(reason)
+    until(lambda: check(folder.path, service.port) == ANSWERS)
+    port = service.port
+    assert service.end() == 0
+    assert [line["kind"] for line in service.lines()] == [
+        "started", *(["store_opened", "operation", "operation"] if was_open
+                     else ["store_unavailable"]),
+        *(["store_opened"] if reason == IN_USE and not was_open else []),
+        "stopped"]
+    assert check(folder.path, port) == (
+        1, f"Hudson does not answer at port {port}.\n")
 
 
 def held_by_another(service):
@@ -279,7 +363,7 @@ def test_the_endpoint_answers_while_the_store_is_held(service, holder):
     held = holder("BEGIN EXCLUSIVE")
     agent = service.start(opened=False).agent
     assert set(agent.operations()) == {READ, EDIT}
-    assert service.run("check").returncode == 0
+    assert service.run("check").returncode == 3
     assert not service.lines("store_opened")
     # Whenever it is asked and however often, it is told as held.
     assert set(told_together(agent, [

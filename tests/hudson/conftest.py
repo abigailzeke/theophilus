@@ -67,9 +67,10 @@ def serve(log):
     stops them all once the test has ended."""
     started = []
 
-    def start(*tools, hosts=(), deadline=PATIENCE):
-        endpoint = Endpoint({AGENT_KEY: agent_server(tools, "0.0.0", log)},
-                            "127.0.0.1", 0, deadline, hosts)
+    def start(*tools, hosts=(), deadline=PATIENCE, unusable=lambda: None):
+        server = agent_server(tools, "0.0.0", log, unusable)
+        endpoint = Endpoint({AGENT_KEY: server}, "127.0.0.1", 0, deadline,
+                            hosts)
         endpoint.start()
         started.append(endpoint)
         return endpoint

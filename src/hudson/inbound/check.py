@@ -7,6 +7,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 from hudson.inbound.http import PATH
+from hudson.inbound.operations import STORE
 
 # The revision that the service and its clients speak.
 REVISION = "2026-07-28"
@@ -15,17 +16,21 @@ REVISION = "2026-07-28"
 PATIENCE = 5.0
 
 
-def answers(address: str, port: int, key: str) -> bool:
-    """Whether the service at address and port answers this key, in this
-    revision."""
+class NoAnswer(Exception):
+    """The service does not answer the key, in this revision."""
+
+
+def found(address: str, port: int, key: str) -> str | None:
+    """Why the service at address and port cannot use its store, by the one
+    word that it says of it, or None where it can. Raises NoAnswer, whatever
+    it met in the place of an answer."""
     try:
-        return anyio.run(_revision, f"http://{address}:{port}{PATH}", key
-                         ) == REVISION
-    except Exception:  # Whatever it met, the service does not answer.
-        return False
+        return anyio.run(_told, f"http://{address}:{port}{PATH}", key)
+    except Exception as error:
+        raise NoAnswer from error
 
 
-async def _revision(url: str, key: str) -> str:
+async def _told(url: str, key: str) -> str | None:
     # The key goes to this address alone, and to no proxy of the
     # environment's.
     with anyio.fail_after(PATIENCE):
@@ -34,4 +39,7 @@ async def _revision(url: str, key: str) -> str:
                 timeout=PATIENCE, trust_env=False) as http, \
                 Client(streamable_http_client(url, http_client=http)
                        ) as client:
-            return client.protocol_version
+            if client.protocol_version != REVISION:
+                raise NoAnswer
+            word = (client.session.discover_result.meta or {}).get(STORE)
+            return None if word is None else str(word)
