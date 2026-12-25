@@ -368,12 +368,47 @@ class Episode(NewEpisode):
     """An episode of the memory, with its number. time is that of its first
     message, the first in the log, and day the one it was said on. messages
     are in the order of the log, and names has the name that each of its
-    entities has now, by its number."""
+    entities has now, by its number. event is the number of the event that
+    holds it now, and None for a loose one."""
 
     number: int
     time: datetime
     day: date
     names: Mapping[int, str]
+    event: int | None = None
+
+
+@dataclass(frozen=True)
+class NewEvent:
+    """What a version of an event holds. text says what is now known of one
+    thing, in one line of 1 to 1,000 characters. told_from and told_to are the
+    time it tells of, as NewEpisode has them, and told_days the first day and
+    the last of that, or None when it tells of none. episodes are the numbers
+    of those that are the one thing, two at the least, each once."""
+
+    text: str
+    told_from: str | None
+    told_to: str | None
+    told_days: tuple[date, date] | None
+    episodes: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Event(NewEvent):
+    """A version of the event of this number, with what its episodes make it.
+    They are in the order of the log. lasting is whether one of them is. days
+    are those on which one was said, names the people that they name, as
+    Episode has them, and mentions the names of whatever else they do. Each of
+    these is there once, in the order in which an episode last had it, and as
+    that one has it: the last is the newest, and the last day is that of the
+    last episode."""
+
+    number: int
+    version: int
+    lasting: bool
+    days: tuple[date, ...]
+    names: Mapping[int, str]
+    mentions: tuple[str, ...]
 
 
 class Unit(Protocol):
@@ -654,6 +689,24 @@ class Unit(Protocol):
         stands before the one of this number in the log, each once. They are
         the same whenever they are asked for, once all that stands before
         that message was read."""
+        ...
+
+    def newest_event(self) -> int:
+        """The number of the newest event, or 0 when there is none."""
+        ...
+
+    def add_event(self, number: int, version: int, event: NewEvent,
+                  making: Making) -> None:
+        """Write a version of an event, which is its current one from then
+        on, whole, with its episodes, none of which another event holds. Its
+        number is one more than that of the version before it, and 1 for an
+        event there was not. An episode that the version before had, and this
+        one has not, is loose again."""
+        ...
+
+    def event(self, number: int, version: int | None = None) -> Event | None:
+        """That version of an event, or its current one. None when there is
+        none."""
         ...
 
 

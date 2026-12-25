@@ -172,8 +172,8 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
     """With all that it had made, and all that was there beside it: no row is
     lost, and none has another value. The run then goes on from there to its
     end."""
-    make_older(tmp_path, 3, (USER, "Ines", "Call me Nes."), (AGENT, "Leo", "b"),
-               (USER, "Ines", "c"))
+    make_older(tmp_path, 3, (USER, "Ines", "Call me Nes."),
+               (AGENT, "Leo", "b"), (USER, "Ines", "c"))
     connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
     sqlite._configure(connection)
     connection.execute("BEGIN")

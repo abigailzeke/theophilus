@@ -17,12 +17,18 @@ import json
 import os
 import sys
 import time
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Sequence,
+)
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from palace.outbound.sqlite import characters, driver, schema, search
 from palace.outbound.sqlite.turns import Turns
@@ -41,6 +47,7 @@ from palace.ports.db import (
     Edit,
     Entity,
     Episode,
+    Event,
     Gone,
     Instructions,
     Making,
@@ -48,6 +55,7 @@ from palace.ports.db import (
     Message,
     Moment,
     NewEpisode,
+    NewEvent,
     NewMessage,
     NewMoment,
     NewRun,
@@ -64,6 +72,9 @@ from palace.ports.db import (
 from palace.ports.names import alike, in_turn
 from palace.ports.provider import Usage
 from palace.whole_file import replaced_whole
+
+_Key = TypeVar("_Key")
+_Held = TypeVar("_Held")
 
 _OPENING = (OPENING, "it is still being opened")
 _CLOSED = (STOPPING, "the service is stopping")
@@ -116,8 +127,18 @@ _BY_ITS_DAYS = """((:first IS NULL OR day >= :first)
                 OR (:first IS NULL OR told_last_day >= :first)
                     AND (:last IS NULL OR told_first_day <= :last))"""
 
-# Where an episode stands in the order of the log, the last of them first.
+# Where an episode stands in the order of the log, and the last of them first.
+_IN_THE_LOG = "first_message, episodes.id"
 _LAST_FIRST = "first_message DESC, episodes.id DESC"
+
+# The episodes of events, each beside the version that has it, and those of
+# one version.
+_OF_AN_EVENT = ("event_episodes JOIN episodes "
+                "ON episodes.id = event_episodes.episode")
+_OF_THIS_VERSION = "event = ? AND event_episodes.version = ?"
+
+# The event that holds an episode now, or null for a loose one.
+_HELD_BY = "(SELECT event FROM joined WHERE episode = episodes.id)"
 
 
 class SqliteDatabase(Database):
@@ -598,13 +619,13 @@ class SqliteUnit(Unit):
     def episode(self, number: int) -> Episode | None:
         row = self._execute(
             "SELECT run, kind, lasting, said_by, episodes.text, told_from, "
-            "told_to, time, utc_offset, day FROM episodes "
+            f"told_to, time, utc_offset, day, {_HELD_BY} FROM episodes "
             "JOIN messages ON messages.id = first_message "
             "WHERE episodes.id = ?", (number,)).fetchone()
         if row is None:
             return None
         run, kind, lasting, said_by, text, told_from, told_to, *when = row
-        time, offset, day = when
+        time, offset, day, event = when
         entities = self._execute(
             "SELECT entity, subject, name FROM episode_entities "
             "JOIN entity_profiles ON entity_profiles.id = entity "
@@ -619,7 +640,7 @@ class SqliteUnit(Unit):
                 "SELECT name, subject FROM episode_mentions "
                 "WHERE episode = ? ORDER BY place", (number,))},
             number, _time(time, offset), date.fromisoformat(day),
-            {entity: name for entity, _, name in entities})
+            {entity: name for entity, _, name in entities}, event)
 
     def episodes(self, *, newest: int, most: int, after: int | None = None,
                  about: Sequence[Collection[int]] = (),
@@ -662,6 +683,62 @@ class SqliteUnit(Unit):
                 FROM episode_mentions JOIN episodes ON id = episode
                 WHERE first_message < ?)
             WHERE place = 1""", (before,))]
+
+    def newest_event(self) -> int:
+        return self._execute("SELECT coalesce(max(event), 0) "
+                             "FROM event_versions").fetchone()[0]
+
+    def add_event(self, number: int, version: int, event: NewEvent,
+                  making: Making) -> None:
+        for episode in event.episodes:
+            self._execute("INSERT INTO event_episodes (event, version, "
+                          "episode) VALUES (?, ?, ?)",
+                          (number, version, episode))
+        first, last = event.told_days or (None, None)
+        self._execute(
+            "INSERT INTO event_versions (event, version, made_at, "
+            "made_offset, made_by, made_from, text, told_from, told_to, "
+            "told_first_day, told_last_day) VALUES (?, ?, ?, ?, ?, ?, ?, ?, "
+            "?, ?, ?)",
+            (number, version, *_columns(making.time), making.by,
+             making.source, event.text, event.told_from, event.told_to,
+             _day(first), _day(last)))
+
+    def event(self, number: int, version: int | None = None) -> Event | None:
+        row = self._execute(
+            "SELECT version, text, told_from, told_to, told_first_day, "
+            "told_last_day FROM event_versions WHERE event = :event AND "
+            "version = coalesce(:version, (SELECT max(version) FROM "
+            "event_versions WHERE event = :event))",
+            {"event": number, "version": version}).fetchone()
+        if row is None:
+            return None
+        version, text, told_from, told_to, *told = row
+        this = number, version
+        episodes = self._execute(
+            f"SELECT episodes.id, lasting, day FROM {_OF_AN_EVENT} "
+            f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}",
+            this).fetchall()
+        return Event(
+            text, told_from, told_to,
+            tuple(map(date.fromisoformat, told)) if told[0] else None,
+            tuple(episode for episode, _, _ in episodes), number, version,
+            any(lasting for _, lasting, _ in episodes),
+            tuple(map(date.fromisoformat, _last_had(
+                (day, day) for _, _, day in episodes))),
+            _last_had(self._execute(
+                f"SELECT entity, name FROM {_OF_AN_EVENT} "
+                f"JOIN episode_entities AS named "
+                f"ON named.episode = episodes.id "
+                f"JOIN entity_profiles ON entity_profiles.id = entity "
+                f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, entity",
+                this)),
+            tuple(in_turn(name for name, in self._execute(
+                f"SELECT name FROM {_OF_AN_EVENT} "
+                f"JOIN episode_mentions AS named "
+                f"ON named.episode = episodes.id "
+                f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, place",
+                this))))
 
     def _found(self, table: str, words: Sequence[str], newest: int,
                skip: int, most: int, within: str, **bounds: str | None
@@ -746,6 +823,15 @@ def _entity(row: Sequence[Any]) -> Entity:
     number, role, version, name, others, *rest = row
     return Entity(number, role, version, Profile(
         name, tuple(json.loads(others)), *rest))
+
+
+def _last_had(pairs: Iterable[tuple[_Key, _Held]]) -> dict[_Key, _Held]:
+    """What each key has last, in the order in which each was last there."""
+    held: dict[_Key, _Held] = {}
+    for key, value in pairs:
+        held.pop(key, None)
+        held[key] = value
+    return held
 
 
 def _columns(moment: datetime) -> tuple[str, int]:

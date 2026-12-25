@@ -1,12 +1,23 @@
 """The events as they are stored: what the schema refuses whoever writes,
 tried on the connection itself, and with it the other rows that the decisions
 of a run leave, which are the episodes of a moment and the requests that
-wait."""
+wait; and an event as the core writes it and as it is read."""
+
+from datetime import date
 
 import pytest
 
 from palace.outbound.sqlite import driver
-from support import added, record, told
+from palace.ports.db import DayStart, Event
+from support import (
+    Uncommitted,
+    added,
+    joined,
+    person,
+    record,
+    said,
+    told,
+)
 from test_episodes import AT, _count, _row, _set
 
 EVENT = {"event": 1, "version": 1, "made_at": AT, "made_offset": 480,
@@ -261,3 +272,159 @@ def test_a_step_may_be_one_of_several_calls_at_a_message(connection):
     _set(connection, state="'completed'", ended_at=AT, ended_offset=480)
     with pytest.raises(driver.Error, match="a run that has ended"):
         _set(connection, at_call=1)
+
+
+# An event as the core writes it.
+
+def _held(database, number=1, version=None):
+    with database.reading(60, lambda: False) as unit:
+        return unit.event(number, version)
+
+
+def _episode(database, number):
+    with database.reading(60, lambda: False) as unit:
+        return unit.episode(number)
+
+
+def _on_days(memory, *days):
+    """Record a message on each of these days of December, at noon."""
+    for place, day in enumerate(days):
+        memory.record_message(**said(f"{place} {day}", "a",
+                                     time=f"2026-12-{day:02}T12:00:00Z"))
+
+
+def test_an_event_is_what_its_episodes_are(memory, database):
+    """The days, the people and the mentions are each there once, where an
+    episode last had it, and as that one has it. Nothing of them is stored
+    again."""
+    _on_days(memory, 7, 9, 8, 9)
+    mara, joan = person(database, "Mara"), person(database, "Joan")
+    ids = [told(database, "One", messages=(1,), names=(mara, joan),
+                mentions=("the  PETREL", "Oslo")),
+           told(database, "Two", messages=(4,), about=(1,), lasting=True,
+                mentions_only=("The Petrel",)),
+           told(database, "Three", messages=(3,), about=(mara,)),
+           told(database, "Four", messages=(2,), about=(1,),
+                mentions=("oslo", "Bergen"))]
+    assert joined(database, *ids[::-1], text="It is \"known\".",
+                  told_from="2026-11", told_to="2026-12-01") == "event:1"
+    held = _held(database)
+    assert held == Event(
+        "It is \"known\".", "2026-11", "2026-12-01",
+        (date(2026, 11, 1), date(2026, 12, 1)), (1, 4, 3, 2), 1, 1, True,
+        (date(2026, 12, 7), date(2026, 12, 8), date(2026, 12, 9)),
+        {joan: "Joan", mara: "Mara", 1: "Ines"},
+        ("oslo", "Bergen", "The Petrel"))
+    assert [*held.names] == [joan, mara, 1]
+    memory.record_message(**said("k", "a", name="Zoe"))
+    assert _held(database).names[1] == "Zoe"
+    # No episode was changed, and each says which event holds it.
+    assert [_episode(database, number).event for number in (1, 2, 3, 4)] == \
+        [1] * 4
+    assert _episode(database, 1).text == "One"
+    assert _held(database, 2) is None and _held(database, 1, 2) is None
+
+
+def test_an_event_is_lasting_when_one_of_its_episodes_is(memory, database):
+    record(memory, "a")
+    ids = [told(database) for _ in range(3)]
+    event = joined(database, *ids[:2])
+    assert _held(database).lasting is False
+    joined(database, told(database, lasting=True), event=event)
+    assert _held(database).lasting is True
+    assert _held(database, 1, 1).lasting is False
+    # Its latest episode decides nothing.
+    joined(database, ids[2], event=event)
+    assert _held(database).lasting is True
+
+
+def test_the_next_version_has_every_episode_of_the_one_before(memory,
+                                                              database):
+    """And those that join, each once, of forty as of two. A version stays as
+    it was."""
+    record(memory, *map(str, range(1, 44)))
+    ids = [told(database, messages=(number,)) for number in range(1, 44)]
+    assert joined(database, *ids[2:42], text="First.") == "event:1"
+    assert joined(database, ids[42], ids[0], text="Other.") == "event:2"
+    assert joined(database, ids[1], ids[5], text="Second.",
+                  event="event:1") == "event:1"
+    assert _held(database).episodes == tuple(range(2, 43))
+    assert _held(database).text == "Second."
+    assert _held(database, 1, 1).episodes == tuple(range(3, 43))
+    assert _held(database, 1, 1).text == "First."
+    assert _held(database, 2).version == 1
+    assert database._connection.execute(
+        "SELECT event, version, made_at, made_offset, made_by, made_from "
+        "FROM event_versions ORDER BY event, version").fetchall() == [
+        (1, 1, "2026-12-07T12:00:00.000Z", 480, "decide_event", None),
+        (1, 2, "2026-12-07T12:00:00.000Z", 480, "decide_event", 1),
+        (2, 1, "2026-12-07T12:00:00.000Z", 480, "decide_event", None)]
+
+
+def test_an_episode_that_another_event_holds_joins_none(memory, database):
+    """Nothing of the version is then kept."""
+    record(memory, "a")
+    ids = [told(database) for _ in range(5)]
+    joined(database, *ids[:2])
+    joined(database, *ids[2:4])
+    for given in ({}, {"event": "event:2"}):
+        with pytest.raises(driver.Error, match="in one event at most"):
+            joined(database, ids[1], ids[4], **given)
+    assert _held(database).episodes == (1, 2)
+    assert _held(database, 2).version == 1 and _held(database, 3) is None
+    assert _episode(database, 5).event is None
+
+
+def test_one_episode_is_no_event_and_an_event_there_is_not_gains_none(
+        memory, database):
+    record(memory, "a")
+    ids = [told(database) for _ in range(2)]
+    with pytest.raises(driver.Error, match="two episodes or more"):
+        joined(database, ids[0], ids[0])
+    with pytest.raises(AttributeError):
+        joined(database, *ids, event="event:7")
+    assert _held(database) is None and _held(database, 7) is None
+
+
+@pytest.mark.parametrize("told_from, told_to, first, last", [
+    (None, None, None, None), ("2025", None, "2025-01-01", "2025-12-31"),
+    ("2026-02", None, "2026-02-01", "2026-02-28"),
+    ("2026-12-01", None, "2026-12-01", "2026-12-01"),
+    ("2026-12-01T02:59", None, "2026-11-30", "2026-11-30"),
+    ("2026-12-01T03:00", None, "2026-12-01", "2026-12-01"),
+    ("2026-12-01", "2026-12-24T02:00", "2026-12-01", "2026-12-23"),
+    ("2025-11", "2026", "2025-11-01", "2026-12-31"),
+    # With its end alone, from the day of its first episode.
+    (None, "2026-12-20", "2026-12-07", "2026-12-20"),
+    (None, "2027-01", "2026-12-07", "2027-01-31")])
+def test_the_days_of_the_time_an_event_tells_of(memory, database, told_from,
+                                                told_to, first, last):
+    """By the hour that is kept, whichever episode was written first, and in
+    the next version by the first of all of them."""
+    _on_days(memory, 9, 7, 8)
+    ids = [told(database, messages=(message,),
+                start=lambda: DayStart(3, "file")) for message in (3, 2, 1)]
+    days = None if first is None else (date.fromisoformat(first),
+                                       date.fromisoformat(last))
+    event = joined(database, *ids[:2], told_from=told_from, told_to=told_to)
+    held = _held(database)
+    assert (held.told_from, held.told_to, held.told_days) == (
+        told_from, told_to, days)
+    joined(database, ids[2], event=event, told_to="2026-12-20")
+    assert _held(database).told_days == (date(2026, 12, 9),
+                                         date(2026, 12, 20))
+    joined(database, event=event, told_to="2026-12-21")
+    assert _held(database).told_days[0] == date(2026, 12, 9)
+
+
+def test_an_event_of_which_nothing_could_be_kept_is_not_there(memory,
+                                                              database):
+    record(memory, "a")
+    ids = [told(database, "harbour") for _ in range(2)]
+    connection = database._connection
+    database._connection = Uncommitted(connection)
+    with pytest.raises(Exception, match="disk is full"):
+        joined(database, *ids)
+    database._connection = connection
+    assert _held(database) is None and _episode(database, 1).event is None
+    assert joined(database, *ids) == "event:1"
