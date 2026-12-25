@@ -1019,7 +1019,8 @@ class ClaudeCodeProvider:
                 if event is None:
                     others.append(line)
                     continue
-                events.append(event)
+                if _read_later(event, events):
+                    events.append(event)
                 self._report_usage(event)
                 if on_event is not None:
                     on_event(event)
@@ -1762,14 +1763,36 @@ def _source(meta, ident):
     return None
 
 
+# The events of the stream that are read once a run has ended: how many
+# tokens its last Model call took, and by which model.
+CALL_EVENTS = ("message_start", "message_delta")
+
+
+def _read_later(event, kept):
+    """Whether an event is read once its run has ended, by _Outcome, and so
+    is kept until then; kept is those kept before it.
+
+    That is the run's start, which is its first system/init event; each
+    message of the agent's or of a subagent's; each result; and CALL_EVENTS.
+    Every other is read as it comes and let go, the pieces of text and the
+    tool results among them, which are most of what a long run gives."""
+    kind = event.get("type")
+    if kind == "stream_event":
+        return (event.get("event") or {}).get("type") in CALL_EVENTS
+    if kind == "system":
+        return event.get("subtype") == "init" and \
+            not any(each.get("type") == "system" for each in kept)
+    return kind in ("assistant", "result")
+
+
 @dataclass
 class _Outcome:
-    """One run's record: its events, the output lines that were not events,
-    its exit code and its standard error. Where something of it may be at
-    work still, left is the runner's word for why, and its exit code None.
-    end is how it was ended, or None for one that nothing ended; whether
-    that is how it ended is what ended() says. A run that was ended before
-    it could start has nothing but its end."""
+    """One run's record: its events, those that _read_later has kept, the
+    output lines that were not events, its exit code and its standard error.
+    Where something of it may be at work still, left is the runner's word for
+    why, and its exit code None. end is how it was ended, or None for one
+    that nothing ended; whether that is how it ended is what ended() says. A
+    run that was ended before it could start has nothing but its end."""
     events: list[dict]
     others: list[str]
     code: int | None
