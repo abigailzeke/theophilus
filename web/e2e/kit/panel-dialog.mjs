@@ -365,19 +365,19 @@ export default async function panelDialog(kit) {
   const moved = Object.fromEntries(Object.entries(after.places).map(([name, top]) => [name, Math.round(atRest.places[name] - top)]))
   check('as it is scrolled the control that asks again stays, and its cross; the title, the reason and the age, and the blocks, pass; and what is drawn over them at the head is there only then',
     JSON.stringify([moved, atRest.fade, after.fade]) === JSON.stringify([{ title: 100, why: 100, block: 100, refresh: 0, close: 0 }, '0', '1']), JSON.stringify({ moved, fades: [atRest.fade, after.fade] }))
-  async function lettersIn(clips, from) {
+  async function lettersIn(clips, from, by = 5) {
     const most = clips.map(() => 0)
-    for (let up = 0; up < 25; up += 5) {
+    for (let up = 0; up < 25; up += by) {
       await page.$eval(BODY, (body, top) => (body.scrollTop = top), from + up)
       for (const [index, clip] of clips.entries()) most[index] = Math.max(most[index], await sharpest(page, clip))
     }
     return most
   }
   const [box, refresh] = [await boxOf(DIALOG), await boxOf(REFRESH)]
-  const ROWS = { head: { fade: await boxOf(FADES.head), solid: [box.top, refresh.bottom], beside: [refresh.bottom + 16, refresh.bottom + 40], row: [box.top, refresh.bottom + 16] } }
-  if (isPhone) {
-    const { top } = await boxOf(CLOSE)
-    ROWS.foot = { fade: await boxOf(FADES.foot), solid: [top, box.bottom], beside: [top - 40, top - 16], row: [top - 16, box.bottom] }
+  const { top } = await boxOf(CLOSE)
+  const ROWS = {
+    head: { fade: await boxOf(FADES.head), solid: [box.top, refresh.bottom], beside: [refresh.bottom + 16, refresh.bottom + 40], row: [box.top, refresh.bottom + 16] },
+    ...(isPhone && { foot: { fade: await boxOf(FADES.foot), solid: [top, box.bottom], beside: [top - 40, top - 16], row: [top - 16, box.bottom] } }),
   }
   for (const [where, { fade, solid, beside, row }] of Object.entries(ROWS)) {
     const clips = [solid, beside].map(([from, to]) => ({ x: box.left + 36, y: from, width: 160, height: to - from }))
@@ -387,6 +387,17 @@ export default async function panelDialog(kit) {
     await page.$eval(FADES[where], (drawn) => drawn.style.removeProperty('visibility'))
     check(`what passes under the ${where === 'head' ? 'control at its head' : 'cross at its foot'} is not read there: no letter is a fiftieth as sharp as with nothing over it, down to that control's own edge; and outside that row, 16 further, each is as sharp as it is without`,
       bare > 60 && whole > 60 && under * 50 <= bare && next >= whole * 0.98 && Math.abs(fade.top - row[0]) <= 0.5 && Math.abs(fade.bottom - row[1]) <= 0.5, JSON.stringify({ under, bare, next, whole, fade: [fade.top, fade.bottom], row }))
+  }
+  // Its foot from a tablet's width, which has no control: a fade as high as the
+  // room under the last block, gone where that begins and whole at the edge.
+  if (!isPhone) {
+    const clips = [[box.bottom - 3, box.bottom - 1], [box.bottom - 40, box.bottom - 16]].map(([from, to]) => ({ x: box.left + 36, y: from, width: 160, height: to - from }))
+    const fade = await boxOf(FADES.foot)
+    const [under, next] = await lettersIn(clips, 60, 2)
+    await page.$eval(FADES.foot, (drawn) => (drawn.style.visibility = 'hidden'))
+    const [bare, whole] = await lettersIn(clips, 60, 2)
+    await page.$eval(FADES.foot, (drawn) => drawn.style.removeProperty('visibility'))
+    check('what passes at its foot is not cut by its edge: there no letter is a sixth as sharp as with nothing over it, and 16 above that each is as sharp as it is without', bare > 60 && whole > 60 && under * 6 <= bare && next >= whole * 0.98 && Math.abs(fade.top - box.bottom + 16) <= 0.5 && Math.abs(fade.bottom - box.bottom) <= 0.5, JSON.stringify({ under, bare, next, whole, fade: [fade.top, fade.bottom], edge: box.bottom }))
   }
   await scrollTo(100)
   await shoot(DIALOG, 'kit-panel-dialog-passing', { captureBeyondViewport: false })
@@ -618,9 +629,9 @@ export default async function panelDialog(kit) {
 }
 
 // Runs in the page, on a dialog: takes from the eye, or gives back, what is
-// not wholly in the open: words and marks under the row at its head, once
-// something has passed there, or under the one at its foot, or, where there is
-// none, in a rounded corner, where a picture has what is round the dialog.
+// not wholly in the open: words and marks under the row at its head or the one
+// at its foot, while something passes there, or else in a rounded corner, where
+// a picture has what is round the dialog.
 function inTheOpen(dialog, isOnly) {
   if (!isOnly) {
     for (const part of dialog.querySelectorAll('[data-is-under]')) {
@@ -631,9 +642,8 @@ function inTheOpen(dialog, isOnly) {
   }
   const box = dialog.getBoundingClientRect()
   const [head, foot] = ['head', 'foot'].map((where) => dialog.querySelector(`[data-testid=panel-${where}-fade]`))
-  const isPassing = dialog.querySelector('[data-testid=panel-body]').scrollTop > 0
-  const from = isPassing ? head.getBoundingClientRect().bottom : box.top
-  const to = foot.checkVisibility() ? foot.getBoundingClientRect().top : box.bottom - 4
+  const from = window.e2e.unseen(head) ? box.top : head.getBoundingClientRect().bottom
+  const to = window.e2e.unseen(foot) ? box.bottom - 4 : foot.getBoundingClientRect().top
   const body = dialog.querySelector('[data-testid=panel-body]')
   for (const part of [...window.e2e.texts(body, { anywhere: true }), ...body.querySelectorAll('svg')]) {
     if (part.closest('[data-testid=panel-refresh], [data-testid=panel-close]')) continue
@@ -666,7 +676,7 @@ function standsLook(dialog, { edge, isPhone }) {
   // As high as what it holds, the room for the row at its foot under that; or,
   // where that is more than there is, up to its edge.
   const body = dialog.querySelector('[data-testid=panel-body]')
-  const last = [...body.children].filter((part) => !window.e2e.unseen(part) && getComputedStyle(part).position !== 'sticky').at(-1).getBoundingClientRect()
+  const last = [...body.firstElementChild.children].filter((part) => !window.e2e.unseen(part) && getComputedStyle(part).position !== 'sticky').at(-1).getBoundingClientRect()
   if (body.scrollHeight > body.clientHeight + 1) near('its top, where it holds more than there is room for,', box.top, edge)
   else near('the room under what it holds', box.bottom - last.bottom, isPhone ? 44 + 14 + 8 : 16)
   if (box.top < edge - 0.5) problems.push(`its top ${box.top}`)
