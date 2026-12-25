@@ -16,6 +16,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -336,9 +337,17 @@ def test_the_shutdown_goes_in_order_and_closes_the_two_files_last(tmp_path):
     theophilus = Theophilus(placed(tmp_path))
     theophilus.start()
     log = []
-    for part, name in [(theophilus.api, "stop"), (theophilus.runs, "stop"),
+    # What is left of a start that went on without the memory.
+    theophilus._memory_thread = SimpleNamespace(
+        join=lambda timeout: log.append("the start's rest"))
+    for part, name in [(theophilus.api, "stop"),
+                       (theophilus.guardrails, "stop"),
+                       (theophilus.api, "end_replies"),
+                       (theophilus.runs, "stop"),
                        (theophilus.api, "wait_for_turn"),
+                       (theophilus.tools, "stop"),
                        (theophilus.scheduler, "stop"),
+                       (theophilus.levelling, "stop"),
                        (theophilus.worker, "stop"),
                        (theophilus.memory, "close"),
                        (theophilus.record, "close")]:
@@ -351,8 +360,11 @@ def test_the_shutdown_goes_in_order_and_closes_the_two_files_last(tmp_path):
             return operation(*arguments)
         setattr(part, name, logged)
     theophilus.stop()
-    assert log == ["ApiServer.stop", "_Runs.stop", "ApiServer.wait_for_turn",
-                   "Scheduler.stop", "Worker.stop", "KeptMemory.close",
+    assert log == ["ApiServer.stop", "Guardrails.stop",
+                   "ApiServer.end_replies", "_Runs.stop",
+                   "ApiServer.wait_for_turn", "ToolServer.stop",
+                   "Scheduler.stop", "the start's rest", "Levelling.stop",
+                   "Worker.stop", "KeptMemory.close",
                    "SqliteConversation.close"]
     # The Worker's stop stopped its call's runs, which start no more.
     with pytest.raises(OSError, match="stopping"):

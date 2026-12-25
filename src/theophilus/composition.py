@@ -246,11 +246,11 @@ The stop, on SIGINT or SIGTERM, in order: the API server takes no more
 requests; Guardrails withdraws every waiting permission request and
 denies every later one; the message being answered is ended by the cause
 SERVER_STOPPED, every run in flight is stopped, and its turn is waited
-for; the Tool server stops; Levelling, the Scheduler and the Worker are
-stopped, the Worker's call with it; the memory and the conversation record are
-closed; "theophilus · stopped"
-is recorded; and the log is closed last, so that a start refused in
-Theophilus's own making is recorded too.
+for; the Tool server stops; the Scheduler is stopped, and what is left of a
+start that went on without the memory is given up; Levelling and the Worker
+are stopped, the Worker's call with it; the memory and the conversation
+record are closed; "theophilus · stopped" is recorded; and the log is closed
+last, so that a start refused in Theophilus's own making is recorded too.
 
 Standard error keeps what the log cannot:
 
@@ -290,7 +290,12 @@ from theophilus import (
     tool_sources,
 )
 from theophilus.adapters.inbound.api_server import ApiServer
-from theophilus.adapters.inbound.scheduler import Scheduler, next_start
+from theophilus.adapters.inbound.scheduler import (
+    Scheduler,
+    Stopping,
+    next_start,
+    take_turn,
+)
 from theophilus.adapters.inbound.worker import Worker
 from theophilus.adapters.outbound.child_process import ChildProcessRunner
 from theophilus.adapters.outbound.claude_code import (
@@ -1011,13 +1016,14 @@ class Theophilus:
         self._unwatch: Callable[..., bool] | None = None
         self._stopped = False
         # What of the start needs the memory and is left to do, in order,
-        # once it has begun; and the thread that tries it again while the
-        # memory cannot be used.
+        # once it has begun; the thread that tries it again while the memory
+        # cannot be used; and whether it is given up, as Theophilus stops,
+        # wherever it waits.
         self._memory_steps: list[Callable[[], Any]] = []
         self._memory_tries = Tries()
         # What the tries of Levelling record.
         self._level_tries = Tries()
-        self._memory_wait = threading.Event()
+        self._memory_given_up = threading.Event()
         self._memory_thread: threading.Thread | None = None
         # What the memory raised, when the start went on without it.
         self.memory_down: Exception | None = None
@@ -1158,12 +1164,16 @@ class Theophilus:
         a message off, which has then ended with no reply. The turn is held,
         since a message may be sent as soon as the memory is back, and one
         that is being answered has no reply yet and has not ended."""
-        with self.turn:
+        take_turn(self.turn, self._memory_given_up)
+        try:
             self._quotes_cut_off.unanswered()
+        finally:
+            self.turn.release()
 
     def _memory_started(self, first: bool = False) -> bool:
         """Try what is left of the start that needs the memory, and return
-        whether it is done. What stops a try is recorded, unless the try
+        whether it is done. A stop of Theophilus's leaves the rest to the
+        next start. What else stops a try is recorded, unless the try
         before was stopped by the same. The first try raises it, and the
         start is refused, but for a memory that cannot be used while the
         record has a conversation to show."""
@@ -1173,6 +1183,8 @@ class Theophilus:
                     self._memory_steps[0]()
                     del self._memory_steps[0]
                 return True
+            except Stopping:
+                return False
             except Exception as error:
                 down = isinstance(error, UNREACHABLE)
                 if first and not (down and self._shows_a_conversation()):
@@ -1191,7 +1203,7 @@ class Theophilus:
         """Try the rest of the memory's start again every MEMORY_RETRY
         seconds, until it is done or Theophilus stops, and then tell every
         open App."""
-        while not self._memory_wait.wait(MEMORY_RETRY):
+        while not self._memory_given_up.wait(MEMORY_RETRY):
             if self._memory_started():
                 self.recorder.record("theophilus", "memory_available")
                 self.notices.announce(MEMORY_CHANGED)
@@ -1204,10 +1216,13 @@ class Theophilus:
         waiting permission request and denies every later one. The message
         being answered is told why it ends, before the runs in flight are
         stopped, and is waited for, at most STOP_WAIT seconds. The Tool
-        server stops, then Levelling, the Scheduler and the Worker, the
-        Worker's call with it. The memory and the conversation record are
-        closed, and the memory's lock file released. Then theophilus ·
-        stopped is recorded, and a log Theophilus opened itself is closed."""
+        server stops, then the Scheduler, and then what is left of a start
+        that went on without the memory: after the Scheduler, in whose start
+        it may wait for the turn, and before Levelling and the Worker, which
+        it may be about to start. These stop next, the Worker's call with it.
+        The memory and the conversation record are closed, and the memory's
+        lock file released. Then theophilus · stopped is recorded, and a log
+        Theophilus opened itself is closed."""
         if self._stopped:
             return
         self._stopped = True
@@ -1223,11 +1238,11 @@ class Theophilus:
             in_time = self.api.wait_for_turn(STOP_WAIT)
         if self.tools is not None:
             self.tools.stop()
-        self._memory_wait.set()
+        self._memory_given_up.set()
+        scheduler_stopped = self.scheduler.stop(STOP_WAIT)
         if self._memory_thread is not None:
             self._memory_thread.join(STOP_WAIT)
         self.levelling.stop(STOP_WAIT)
-        scheduler_stopped = self.scheduler.stop(STOP_WAIT)
         worker_stopped = self.worker.stop(STOP_WAIT)
         self.memory.close()
         self.record.close()

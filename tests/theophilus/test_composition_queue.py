@@ -880,6 +880,62 @@ def test_an_answer_being_given_as_the_rest_of_a_start_is_done_stands(world):
     assert log_of(world, "work_queue.wait_again") == []
 
 
+@pytest.fixture
+def left_waiting(world, monkeypatch):
+    """Have a start that went on without the memory do first, once that is
+    back, and just before the step that a test names, what the test gives,
+    and come to that step. Gives the Theophilus that it is a start of."""
+    world.message(("queue_item", DINNER))
+    world.theophilus.stop()
+    monkeypatch.setattr(composition, "MEMORY_RETRY", 0.05)
+    back = without_its_key(world.places)
+    world.restart()
+    theophilus, done = world.theophilus, []
+    steps = theophilus._memory_steps
+
+    def leave(step, first):
+        step = {"the look": theophilus._look_for_cut_off,
+                "the Scheduler's start": theophilus.scheduler.start}[step]
+        steps.insert(steps.index(step), lambda: done.append(first()))
+        back()
+        assert eventually(lambda: done and steps[0] == step, 60)
+        return theophilus
+    return leave
+
+
+def test_a_stop_waits_for_no_start_that_waits_for_the_message_it_ends(
+        world, left_waiting):
+    [dinner], sent = world.asked(), []
+    theophilus = left_waiting("the look", lambda: sent.append(being_answered(
+        world, id="m-9", text="Tuesday.", quotes=[quoted(dinner)])))
+    run = world.runner.runs[-1]
+
+    def ends(gently=False, stop=run.stop):
+        stop(gently)
+        world.runner.gate.set()
+    run.stop = ends
+    began = time.monotonic()
+    theophilus.stop()
+    assert time.monotonic() - began < 5
+    [(sending, ended)] = sent
+    sending.join(20)
+    assert ended[0][1][-1][1]["error"] == "server_stopped"
+    world.restart()
+    assert how(world) == ([(1, 1, None)], 1)
+    # What was left of that start is no failure.
+    assert log_of(world, "memory_start_failed") == []
+
+
+@pytest.mark.parametrize("step", ["the look", "the Scheduler's start"])
+def test_what_waits_for_the_turn_as_a_start_goes_on_gives_up_at_a_stop(
+        world, left_waiting, monkeypatch, step):
+    """Whoever has the turn, as a run that takes long to end."""
+    monkeypatch.setattr(composition, "STOP_WAIT", 2)
+    theophilus = left_waiting(step, world.theophilus.turn.acquire)
+    theophilus.stop()
+    assert not theophilus._memory_thread.is_alive()
+
+
 def test_a_quote_not_of_the_form_records_sends_and_answers_nothing(world):
     world.message(("queue_item", DINNER))
     [dinner] = world.asked()

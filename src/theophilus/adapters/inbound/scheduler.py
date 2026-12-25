@@ -65,13 +65,22 @@ ROLLUPS = ("day", "week", "month", "year")
 # The longest the timer waits before reading the clock again, in seconds.
 LONGEST_WAIT = 60.0
 
-# How long a wrap-up waits for the turn before checking whether the
-# Scheduler is stopping, in seconds.
+# How long the turn is waited for before checking whether whoever waits is
+# stopping, in seconds.
 TURN_POLL = 0.5
 
 
 class Stopping(Exception):
-    """The Scheduler was stopped while it waited for the turn."""
+    """Whoever waited for the turn was stopped while it did."""
+
+
+def take_turn(turn: threading.Lock, stopping: threading.Event) -> None:
+    """Take the turn, waiting for as long as it is held, which a message's
+    run may do for an hour. Raises Stopping, with the turn not taken, where
+    stopping is set while it is held."""
+    while not turn.acquire(timeout=TURN_POLL):
+        if stopping.is_set():
+            raise Stopping("stopped while the turn was waited for")
 
 
 class Scheduler:
@@ -229,10 +238,11 @@ class Scheduler:
         Returns True, or False when there was nothing to wrap up."""
         if not self.turn.acquire(blocking=False):
             began = monotonic()
-            while not self.turn.acquire(timeout=TURN_POLL):
-                if self._stopping.is_set():
-                    self._record("stopped", "info", {})
-                    raise Stopping("the scheduler is stopping")
+            try:
+                take_turn(self.turn, self._stopping)
+            except Stopping:
+                self._record("stopped", "info", {})
+                raise
             self._record("waited_for_turn", "debug", {
                 "waited_ms": round((monotonic() - began) * 1000)})
         self._wrapping.set()
