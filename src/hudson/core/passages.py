@@ -7,9 +7,7 @@ and one that cannot be made refuses them all."""
 
 from collections.abc import Iterable, Mapping, Sequence
 
-from hudson.core.tool import Refused
-
-_NONE_MADE = "None of the edits was made."
+from hudson.core.tool import NOTHING_CHANGED, Refused
 
 
 def edited(text: str, edits: Sequence[Mapping[str, str]]) -> str:
@@ -26,11 +24,12 @@ def edited_at(text: str, edits: Iterable[tuple[int, Mapping[str, str]]]
         old, start = edit["old"], text.find(edit["old"])
         if start < 0:
             raise Refused(f"edits[{place}].old is not in the text as the "
-                          f"edits before it leave it. Read the text, and "
-                          f"give a passage of it word for word. {_NONE_MADE}")
+                          f"edits before it leave it. {NOTHING_CHANGED} Read "
+                          f"the whole of it, and give a passage word for "
+                          f"word.")
         if text.find(old, start + 1) >= 0:
             raise Refused(f"edits[{place}].old is in the text more than "
-                          f"once. Give more of the words round it, so that "
-                          f"it is there once. {_NONE_MADE}")
+                          f"once. {NOTHING_CHANGED} Give more of the words "
+                          f"round it, so that it is there once.")
         text = text[:start] + edit["new"] + text[start + len(old):]
     return text

@@ -195,13 +195,22 @@ def test_an_edit_that_leaves_nothing_clears_the_field(one, made):
 
 def test_edits_of_which_one_cannot_be_made_change_nothing(one, made,
                                                           refused):
-    """The first of them named by its place among all of them."""
-    save(one, fields={made.name: "x", made.prose: "a b", made.more: "c"})
+    """The first of them named by its place among all of them, and nothing
+    of what the save gave beside them is changed, which it says."""
+    save(one, fields={made.name: "x", made.prose: "a b", made.more: "c c"})
     good = {"field": made.prose, "old": "a", "new": "1"}
-    told = refused(number=1, fields={made.line: "new"}, edits=[
-        good, {"field": made.more, "old": "c", "new": "2"},
-        {"field": made.prose, "old": MARK, "new": ""}])
-    assert told.startswith("edits[2].old is not in the text")
+    beside = {"number": 1, "fields": {made.line: "new"},
+              "status": made.statuses[1]}
+    assert refused(**beside, edits=[
+        good, {"field": made.more, "old": "c c", "new": "2"},
+        {"field": made.prose, "old": MARK, "new": ""}]) == (
+            f"edits[2].old is not in the text as the edits before it leave "
+            f"it. {NOTHING_CHANGED} Read the whole of it, and give a passage "
+            f"word for word.")
+    assert refused(**beside, edits=[
+        good, {"field": made.more, "old": "c", "new": "2"}]) == (
+            f"edits[1].old is in the text more than once. {NOTHING_CHANGED} "
+            f"Give more of the words round it, so that it is there once.")
     told = refused(number=1, edits=[good, {
         "field": made.prose, "old": "b", "new": "é" * 8_000}])
     assert f"The field {made.prose} would have 8,002 characters" in told
