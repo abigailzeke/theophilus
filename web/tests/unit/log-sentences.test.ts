@@ -66,6 +66,7 @@ const LISTED: Array<[string, string]> = [
   ['theophilus', 'conversation.close'],
   ['theophilus', 'setting_unknown'],
   ['theophilus', 'start_refused'],
+  ['theophilus', 'run_left'],
   ['theophilus', 'memory.set_parties'],
   ['theophilus', 'started'],
   ['theophilus', 'stopping'],
@@ -238,6 +239,7 @@ describe('a sentence for every entry of the design', () => {
     expect(says('guardrails', 'user_settings.add_grants', { saved: 1, grant_tool: 'Bash', subject: 'git' }, 'ok')).toBe('Saved a permission: every command that runs git, with any arguments.')
     expect(says('api_server', 'request', { method: 'POST', route: '/api/messages', status: 409, kind: 'busy' })).toBe('Answered the App’s request POST /api/messages: 409 (busy).')
     expect(says('log', 'dropped', { count: 3 })).toBe('Dropped 3 entries.')
+    expect(says('theophilus', 'run_left', { wait_seconds: 15 })).toBe('A run of the agent from before this start had not ended after 15 seconds.')
   })
 
   it('says of the dashboard which panel, by its ID, and never what it holds', () => {
@@ -343,7 +345,7 @@ describe('a sentence for every entry of the design', () => {
     ['worker', worker, 4],
     ['api_server', apiServer, 5],
     ['log', log, 5],
-    ['theophilus', composition, 6],
+    ['theophilus', composition, 7],
   ])('has a sentence for each entry that %s records of its own', (part, source, least) => {
     const call = part === 'theophilus' ? /\.record\("theophilus", "(\w+)"/g : /(?:\b_?record|_own)\(\s*(?:self\.api, |api, )?"(\w+)",/g
     const names = [...source.matchAll(call)].map(([, name]) => name)
@@ -374,11 +376,11 @@ describe('a sentence for every entry of the design', () => {
     const said = [
       says('guardrails', 'waiting', asked),
       says('guardrails', 'waiting', { ...asked, run_under_setting: true }),
-      ...['own_tool', 'not_callable', 'outputs', 'grant', 'stopped', 'unreadable', 'no_turn', 'too_many', 'timed_out'].flatMap((by) =>
+      ...['own_tool', 'not_callable', 'outputs', 'grant', 'stopped', 'unreadable', 'no_turn', 'too_many', 'timed_out', 'run_ending'].flatMap((by) =>
         ['allow', 'deny', 'odd'].map((answer) => says('guardrails', 'decided', { ...asked, by, answer })),
       ),
       ...['user', 'grant', 'odd'].map((by) => says('guardrails', 'settled', { by, answer: 'allow' })),
-      ...['timed_out', 'turn_ended', 'connection_closed', 'stopping', 'odd'].map((reason) => says('guardrails', 'withdrawn', { reason })),
+      ...['timed_out', 'turn_ended', 'connection_closed', 'stopping', 'run_ending', 'odd'].map((reason) => says('guardrails', 'withdrawn', { reason })),
     ]
     expect(said.filter((sentence) => /\bagent/i.test(sentence))).toEqual([])
     expect(said.slice(0, 2)).toEqual([
@@ -390,8 +392,10 @@ describe('a sentence for every entry of the design', () => {
       'Denied a request to use the tool approve of the server theophilus (a Theophilus tool that cannot be called).',
     )
     expect(says('guardrails', 'withdrawn', { reason: 'connection_closed' })).toBe('Denied automatically because the connection closed before an answer arrived.')
+    expect(says('guardrails', 'withdrawn', { reason: 'run_ending' })).toBe('Denied automatically because the reply was being ended.')
+    expect(says('guardrails', 'decided', { ...asked, by: 'run_ending', answer: 'deny' })).toBe('Denied a request to run the shell command git push (the reply was being ended).')
     // The conversation gives each reason in the same words.
-    for (const reason of ['timed_out', 'turn_ended', 'connection_closed', 'stopping'] as const) expect(says('guardrails', 'withdrawn', { reason })).toBe(`${W.settled.refused(W.settled[reason])}.`)
+    for (const reason of ['timed_out', 'turn_ended', 'connection_closed', 'stopping', 'run_ending'] as const) expect(says('guardrails', 'withdrawn', { reason })).toBe(`${W.settled.refused(W.settled[reason])}.`)
   })
 
   it('says a call of a subagent whose ID could not be kept as a subagent’s', () => {
@@ -422,6 +426,43 @@ describe('a sentence for every entry of the design', () => {
       'Sending a memory task’s prompt to the agent failed: timed out after 300 seconds.',
     )
     expect(says('provider', 'run_ended', { turns: 1, exit_code: 1 }, 'CallFailed')).toBe('The agent finished after 1 turn, exit code 1. Outcome: the agent stopped with an error.')
+  })
+
+  // A run that was ended is known by its cause, so nothing it left is said
+  // beside it, its exit code among them, but what may be running still.
+  it.each([
+    ['stopped', {}, 'The agent was stopped at your request.'],
+    ['silent', { silent_after: 900 }, 'The agent was stopped after 900 seconds of silence.'],
+    ['timed_out', { timed_out_after: 3600 }, 'The agent timed out after 3,600 seconds.'],
+    ['server_stopped', {}, 'The agent was stopped because Theophilus was stopping.'],
+  ])('says of a run ended by %s why, alone and beside what may be left of it', (cause, limit, said) => {
+    const left = { cause, ...limit, exit_code: 0, turns: 2, denials: 0, subtype: 'error_during_execution', terminal_reason: 'aborted_tools' }
+    expect(says('provider', 'run_ended', { cause, ...limit }, 'Ended')).toBe(said)
+    expect(says('provider', 'run_ended', left, 'Ended')).toBe(said)
+    expect(says('provider', 'run_ended', { ...left, unfinished: true, subagents_failed: 1 }, 'Ended')).toBe(`${said} 1 subagent failed. Some work was left unfinished.`)
+    expect(says('provider', 'run_ended', { ...left, reason: 'not_listed' }, 'Ended')).toBe(`${said} Some of what it started may still be running.`)
+    expect(says('provider', 'run_ended', { cause, ...limit, reason: 'keeper_lost' }, 'Ended')).toBe(`${said} Lost track of the agent, as the process that oversees it ended first. The agent may still be running.`)
+  })
+
+  it('says of the call whose run was ended why it came to nothing, and never its exit code, which is 0 after a gentle end', () => {
+    expect(says('chat_turn', 'provider.submit', { reason: 'stopped', exit_code: 0 }, 'Ended')).toBe('Sending your message to the agent failed: the agent was stopped before it replied.')
+    expect(says('chat_turn', 'provider.submit', { reason: 'timed_out', timed_out_after: 3600, exit_code: 0 }, 'Ended')).toBe('Sending your message to the agent failed: timed out after 3,600 seconds.')
+    expect(says('chat_turn', 'ended', {}, 'Ended')).toBe('Stopped replying to your message: the agent was stopped before it replied.')
+  })
+
+  it('says of a limit that the log did not keep, and of a cause it does not know, no more than it knows', () => {
+    expect(says('provider', 'run_ended', { cause: 'silent' }, 'Ended')).toBe('The agent was stopped after a silence.')
+    expect(says('provider', 'run_ended', { cause: 'timed_out' }, 'Ended')).toBe('The agent timed out.')
+    expect(says('provider', 'run_ended', { cause: 'constructor', exit_code: 1 }, 'Ended')).toBe('The agent finished. Outcome: the agent was stopped before it replied.')
+  })
+
+  it('says that a run whose keeper was lost may still be at work, and not how it ended', () => {
+    expect(says('provider', 'run_ended', { reason: 'keeper_lost' }, 'CallFailed')).toBe('Lost track of the agent, as the process that oversees it ended first. The agent may still be running.')
+    expect(says('provider', 'run_ended', { exit_code: 137 }, 'CallFailed')).toBe('The agent finished, exit code 137. Outcome: the agent stopped with an error.')
+  })
+
+  it('says that some of what a run started may still be running, where not all of it could be listed', () => {
+    expect(says('provider', 'run_ended', { timed_out_after: 600, reason: 'not_listed' }, 'TimedOut')).toBe('The agent timed out after 600 seconds. Some of what it started may still be running.')
   })
 
   it('says when the agent finished with work unfinished, or with a subagent that failed', () => {

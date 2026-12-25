@@ -147,6 +147,10 @@ WRITES = {
         named, lambda w: w.http("POST", "/api/messages",
                                 {"id": "m-1", "text": "Plan."})[0],
         200, ["message", "reply_begun", "message", "reply_ended"]),
+    # The end of the reply it stops is announced as every reply's is.
+    ("POST", "/api/messages/<id>/stop"): (
+        None, lambda w: w.http("POST", "/api/messages/m-1/stop", {})[0],
+        200, []),
     ("POST", "/api/new-session"): (
         answered, lambda w: w.http("POST", "/api/new-session", {})[0],
         200, ["session"]),

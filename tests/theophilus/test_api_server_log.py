@@ -24,6 +24,7 @@ from theophilus.user_settings import UserSettings
 # A body for each route that takes one.
 BODIES = {"/api/names": {"agent": "Lark", "user": "Ana Lima"},
           "/api/messages": {"id": "m-1", "text": "Good morning."},
+          "/api/messages/<id>/stop": {},
           "/api/new-session": {},
           "/api/permissions/<id>": {"answer": "allow"},
           "/api/every-shell-command": {"on": False},

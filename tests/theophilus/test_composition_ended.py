@@ -1,0 +1,385 @@
+"""A reply that is ended before it is whole, on the whole path: the
+composition root on a temporary directory, a real memory, and the Chat turn's
+provider replaying the counted runs of Claude Code 2.1.357 that were ended.
+The clock of every limit is the test's own, so that an hour takes no time."""
+
+import json
+import threading
+
+import pytest
+
+from first_words_support import waits_begun
+from log_support import eventually, fake_log
+from test_claude_code import (
+    PROMPT,
+    SCHEMA,
+    FakeRunner,
+    Replay,
+    recorded,
+    value,
+)
+from test_claude_code_ended import CUT, WHOLE, CountedRun, Runs
+from test_composition import placed, request
+from test_composition_permissions import ASKED, call
+from theophilus.adapters.inbound.api_server import TOLD
+from theophilus.adapters.outbound import claude_code
+from theophilus.composition import (
+    FIRST_WORDS_TIMEOUT,
+    MEMORY_TIMEOUT,
+    MESSAGE_LIMITS,
+    Theophilus,
+)
+from theophilus.guardrails import ENDED
+from theophilus.guardrails import TIMED_OUT as NO_ANSWER
+from theophilus.ports.memory import Parties
+from theophilus.ports.provider import TimedOut
+from theophilus.run_limits import Limits
+from theophilus.user_settings import UserSettings
+
+QUESTION = "Which boat leaves first?"
+
+
+class World:
+    """A Theophilus with its names saved, on a clock the test turns, whose
+    messages' runs a test gives."""
+
+    def __init__(self, tmp_path, log):
+        self.at = 5000.0
+        self.log = log
+        config = placed(tmp_path)
+        config.settings_dir.mkdir(mode=0o700)
+        UserSettings(config.settings_dir).save_names(
+            Parties("Lark", "Ana Lima"))
+        self.runs = Runs()
+        self.theophilus = Theophilus(config, runner=self, log=log,
+                                     seconds=lambda: self.at)
+        self.theophilus.start()
+
+    def start(self, args, input, cwd):
+        self.args = args
+        return self.runs.start(args, input, cwd)
+
+    def given(self, *runs):
+        self.runs = Runs(*runs)
+        return runs[0]
+
+    def turn(self, seconds):
+        self.at += seconds
+
+    def send(self, ident="m-1"):
+        """Send a message on a thread of its own. Returns the thread, and
+        the list its status and its events come in."""
+        sent = []
+        sending = threading.Thread(target=lambda: sent.append(request(
+            self.theophilus, "POST", "/api/messages",
+            {"id": ident, "text": QUESTION})))
+        sending.start()
+        return sending, sent
+
+    def http(self, *given):
+        return request(self.theophilus, *given)
+
+    def ended(self):
+        """The one entry of a run's end."""
+        [entry] = self.log.named("provider", "run_ended")
+        return entry
+
+
+@pytest.fixture
+def world(tmp_path, fake_log, monkeypatch):
+    monkeypatch.setattr(claude_code, "LOOK_S", 0.01)
+    made = World(tmp_path, fake_log)
+    yield made
+    made.theophilus.stop()
+
+
+def held(recording, line):
+    """A run that waits after a line until it is ended, or let on by its on.
+    Its there is set once it is at that line."""
+    there = threading.Event()
+    run = CountedRun(recording, waits=line, at=lambda number:
+                     there.set() if number == line else None)
+    run.there = there
+    return run
+
+
+def cut(name):
+    """The counted run of that name, which waits where its end began."""
+    return held(recorded(name), CUT[name])
+
+
+def waiting_for_the_first_words(world, messages=1):
+    """The first words' run, under way, once so many requests of one message
+    wait for it, and those requests, as send gives them."""
+    words = world.given(held(recorded(WHOLE), 3))
+    assert world.http("GET", "/api/messages")[1]["first_words"] is True
+    assert words.there.wait(20)
+    begun = waits_begun(world.theophilus.api)
+    sent = [world.send() for _ in range(messages)]
+    assert all(begun.acquire(timeout=10) for _ in sent)
+    return words, sent
+
+
+# ------------------------------------------------------------ the numbers
+
+def test_a_message_has_a_silence_and_an_hour_and_the_others_a_deadline(world):
+    provider = world.theophilus.provider
+    assert MESSAGE_LIMITS == Limits(silence=900, ceiling=3600)
+    assert provider.limits == MESSAGE_LIMITS
+    assert provider.timeout == FIRST_WORDS_TIMEOUT == 600
+    assert world.theophilus.memory_provider.timeout == MEMORY_TIMEOUT == 300
+
+
+class AskingRun(Replay):
+    """A run that asks for permission that many minutes after it began,
+    having said that it is alive every ten, and then goes on to a whole
+    reply."""
+
+    def __init__(self, world, after):
+        super().__init__(recorded(WHOLE))
+        self.world = world
+        self.tens = after // 10
+        self.answers = []
+
+    def output(self):
+        first, *rest = self.recording["stdout"]
+        yield first
+        for _ in range(self.tens):
+            self.world.turn(600)
+            yield json.dumps({"type": "tool_progress"})
+        url = json.loads(value(self.world.args, "--mcp-config"))[
+            "mcpServers"]["theophilus"]["url"]
+        self.answers.append(json.loads(call(url, "approve", ASKED)))
+        yield from rest
+
+
+def waiting(world):
+    return world.http("GET", "/api/permissions")[1]["permissions"]
+
+
+def test_a_request_may_wait_for_longer_than_a_run_may_be_silent(world):
+    run = world.given(AskingRun(world, after=0))
+    sending, sent = world.send()
+    [asked] = eventually(lambda: waiting(world))
+    world.turn(40 * 60)
+    sending.join(0.2)
+    assert world.http("POST", f"/api/permissions/{asked['id']}",
+                      {"answer": "allow"})[0] == 200
+    sending.join(20)
+    assert run.answers == [{"behavior": "allow"}]
+    assert sent[0][1][-1][0] == "reply"
+
+
+def test_a_request_raised_in_the_fiftieth_minute_can_be_answered(world):
+    run = world.given(AskingRun(world, after=50))
+    sending, sent = world.send()
+    [asked] = eventually(lambda: waiting(world))
+    assert asked["seconds_left"] == 8 * 60
+    world.turn(7 * 60)
+    assert world.http("POST", f"/api/permissions/{asked['id']}",
+                      {"answer": "allow"})[0] == 200
+    sending.join(20)
+    assert run.answers == [{"behavior": "allow"}]
+    assert sent[0][1][-1][0] == "reply"
+
+
+def test_a_request_left_waiting_is_refused_at_the_fifty_eighth_minute(world):
+    run = world.given(AskingRun(world, after=50))
+    sending, sent = world.send()
+    assert eventually(lambda: waiting(world))
+    world.turn(8 * 60 - 1)
+    assert waiting(world)[0]["seconds_left"] == 1
+    world.turn(1)
+    sending.join(20)
+    assert run.answers == [{"behavior": "deny", "message": NO_ANSWER}]
+    # The agent goes on without the call, and has two minutes to say so.
+    assert sent[0][1][-1][0] == "reply"
+
+
+def test_a_silent_run_is_ended_after_fifteen_minutes(world):
+    run = world.given(cut("message-ended-command-killed"))
+    sending, sent = world.send()
+    assert run.there.wait(20)
+    world.turn(899)
+    sending.join(0.2)
+    assert sending.is_alive()
+    world.turn(1)
+    sending.join(20)
+    assert run.did == [False]
+    assert sent[0][1][-1] == ("error", {"error": "silent",
+                                        "message": TOLD["silent"]})
+    ended = world.ended()
+    assert (ended.level, ended.fields["cause"],
+            ended.fields["silent_after"]) == ("error", "silent", 900)
+
+
+def test_a_memory_prompt_is_held_to_its_deadline_by_the_roots_clock(world):
+    recording = recorded("background")
+    run = world.given(held(
+        {**recording, "stdout": recording["stdout"][:1], "code": 143}, 1))
+    raised = []
+
+    def prompt():
+        try:
+            world.theophilus.memory_provider.background(PROMPT, SCHEMA)
+        except TimedOut as error:
+            raised.append(error.timed_out_after)
+
+    prompting = threading.Thread(target=prompt)
+    prompting.start()
+    assert run.there.wait(20)
+    world.turn(299)
+    prompting.join(0.2)
+    assert prompting.is_alive()
+    world.turn(1)
+    prompting.join(5)
+    assert raised == [300] and run.did == [False]
+
+
+# ------------------------------------------------- the server's own stop
+
+def test_a_server_stopped_in_order_while_it_answers_logs_that_it_was(world):
+    run = world.given(cut("message-ended-command-sigterm"))
+    sending, sent = world.send()
+    assert run.there.wait(20)
+    world.theophilus.stop()
+    sending.join(20)
+    assert sent[0][1][-1] == ("error", {
+        "error": "server_stopped", "message": TOLD["server_stopped"]})
+    # SIGTERM alone, whoever came first of the two that end it.
+    assert set(run.did) == {False}
+    ended = world.ended()
+    assert (ended.level, ended.outcome) == ("info", "Ended")
+    assert (ended.fields["cause"], ended.fields["exit_code"]) == (
+        "server_stopped", 143)
+
+
+def test_the_cause_is_there_before_any_run_is_stopped(world, monkeypatch):
+    """Else a run could end, and be read, with nothing to say why."""
+    theophilus, held, seen = world.theophilus, [], []
+
+    def holds(message, hold=theophilus.api.stops.hold):
+        held.append(hold(message))
+        return held[-1]
+
+    def stops(stop=theophilus.runs.stop):
+        seen.append([each.cause for each in held])
+        stop()
+
+    monkeypatch.setattr(theophilus.api.stops, "hold", holds)
+    monkeypatch.setattr(theophilus.runs, "stop", stops)
+    run = world.given(cut("message-ended-command-sigterm"))
+    sending, _ = world.send()
+    assert run.there.wait(20)
+    theophilus.stop()
+    sending.join(20)
+    assert seen == [["server_stopped"]]
+
+
+def test_a_message_that_waits_for_the_first_words_hears_of_the_servers_stop(
+        world):
+    words, [(sending, sent)] = waiting_for_the_first_words(world)
+    world.theophilus.stop()
+    sending.join(20)
+    assert set(words.did) == {False} and world.runs.starts == 1
+    assert sent[0][1][-1] == ("error", {
+        "error": "server_stopped", "message": TOLD["server_stopped"]})
+
+
+# -------------------------------------------------------- the user's word
+
+def test_an_ended_message_has_no_reply(world):
+    """The next slice turns this round: what was streamed is then its reply,
+    with a word for how it ended."""
+    run = world.given(cut("message-ended-text-sigint"),
+                      FakeRunner(recorded(WHOLE)).start([], "", None))
+    sending, sent = world.send()
+    assert run.there.wait(20)
+    assert world.http("POST", "/api/messages/m-1/stop", {}) == \
+        (202, {"id": "m-1", "stopping": True})
+    sending.join(20)
+    assert run.did == [True]
+    kinds = [kind for kind, _ in sent[0][1]]
+    assert kinds[0] == "recorded" and "text" in kinds and \
+        "reply" not in kinds
+    assert sent[0][1][-1] == ("error", {"error": "stopped",
+                                        "message": TOLD["stopped"]})
+    read = world.http("GET", "/api/messages")[1]
+    assert [(message["sender"], message["text"]) for message in
+            read["messages"]] == [("user", QUESTION)]
+    assert read["answering"] is None
+    ended = world.ended()
+    assert (ended.level, ended.fields["cause"]) == ("info", "stopped")
+    # It can be sent again, and is answered.
+    sending, sent = world.send()
+    sending.join(20)
+    assert sent[0][1][-1][0] == "reply"
+    assert len(world.http("GET", "/api/messages")[1]["messages"]) == 2
+
+
+class AsksAgain(CountedRun):
+    """A run that asks for permission where its end began, and sends the same
+    call again as a new one as it is ended, as Claude Code does."""
+
+    def __init__(self, world, name):
+        super().__init__(recorded(name), at=self.asks, waits=CUT[name])
+        self.world, self.name = world, name
+        self.answers, self.calls = [], []
+
+    def ask(self):
+        url = json.loads(value(self.world.args, "--mcp-config"))[
+            "mcpServers"]["theophilus"]["url"]
+        self.answers.append(json.loads(call(url, "approve", ASKED)))
+
+    def asks(self, number):
+        if number == CUT[self.name]:
+            self.calls.append(threading.Thread(target=self.ask))
+            self.calls[0].start()
+        elif number == CUT[self.name] + 1:
+            self.calls[0].join(20)
+            self.ask()
+
+
+def test_a_reply_stopped_while_a_request_waits_asks_for_nothing_more(world):
+    run = world.given(AsksAgain(world, "message-ended-command-sigint"))
+    sending, sent = world.send()
+    assert eventually(lambda: waiting(world))
+    assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
+    sending.join(20)
+    assert run.answers == [{"behavior": "deny", "message": ENDED}] * 2
+    assert waiting(world) == []
+    raised = [data for kind, data in sent[0][1] if kind == "permission"]
+    settled = [data for kind, data in sent[0][1]
+               if kind == "permission_settled"]
+    assert len(raised) == 1
+    assert [each["withdrawn"] for each in settled] == ["run_ending"]
+    assert [entry.fields["by"] for entry in
+            world.log.named("guardrails", "decided")] == ["run_ending"]
+
+
+def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
+        world):
+    """The first words' run goes on to its end, and the message's own never
+    begins."""
+    words, [(sending, sent)] = waiting_for_the_first_words(world)
+    assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
+    words.on.set()
+    sending.join(20)
+    assert words.did == [] and world.runs.starts == 1
+    assert sent[0][1][-1][1]["error"] == "stopped"
+    assert [message["sender"] for message in world.http(
+        "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]
+
+
+def test_two_requests_of_one_message_are_stopped_together(world):
+    """It is sent again, as after a reload, while the first still waits for
+    the first words."""
+    words, both = waiting_for_the_first_words(world, messages=2)
+    assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
+    words.on.set()
+    for sending, sent in both:
+        sending.join(20)
+        assert sent[0][1][-1][1]["error"] == "stopped"
+    assert world.runs.starts == 1
+    assert [message["sender"] for message in world.http(
+        "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]

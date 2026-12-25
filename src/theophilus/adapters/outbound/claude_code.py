@@ -27,20 +27,34 @@ A message Claude Code would read as a command is passed as text
 (as_message). A run Claude Code answers itself all the same raises
 Unavailable, and a model the API refuses raises ModelUnavailable.
 
-The program is started through a Runner, an interface of this adapter's
-own. The composition root always uses ChildProcessRunner, which starts
-the program as a child process, on a Mac and in the container alike.
+A run ends by itself, or is ended by the first of four causes, the words of
+ports/provider.py's Stop, which holds it. A message comes with its own, set
+by the user's word or by the server's stop; and a watch over the run's
+limits (run_limits.py), looked at once in LOOK_S seconds, gives the other
+two. As a cause is recorded, whoever decides permission requests is told,
+and only then is the run ended. It is sent SIGINT first where Claude Code
+may be writing a reply that is worth keeping (GENTLY), and SIGTERM alone
+otherwise. What it then left is told by its cause and never by its exit
+code, which is 0 after SIGINT: no result, or one that was aborted, is a
+message that was ended; a whole result is a whole reply, whatever was asked
+meanwhile; and any other error is a failure, as it is with no cause
+(_Outcome.ended). An ended message raises Ended. The first words and a memory
+prompt have a deadline alone, and raise TimedOut.
+
+The program is started, and ended, through a Runner, an interface of this
+adapter's own: no process is known here. The composition root always uses
+ChildProcessRunner (child_process.py), which starts the program as a child
+process, on a Mac and in the container alike.
 
 Every flag and event shape is Claude Code's own, from its CLI reference
 and the Agent SDK reference at code.claude.com, as verified with Claude
-Code 2.1.341, and what is of subagents with 2.1.357."""
+Code 2.1.341, and what is of subagents, and of a run that is ended, with
+2.1.357."""
 
 import json
 import os
 import re
-import signal
 import string
-import subprocess
 import threading
 import time
 import uuid
@@ -72,23 +86,44 @@ from theophilus.ports.provider import (
     DONE,
     FAILED,
     MEMORY,
+    SILENT,
     STOPPED,
     SUBAGENTS,
+    TIMED_OUT,
+    USER_STOPPED,
     WORKING,
     Answer,
     Attached,
     CallFailed,
+    Ended,
     ModelChoice,
     ModelUnavailable,
     Reply,
+    Stop,
     Subagent,
     Submission,
     TimedOut,
     Unavailable,
     Usage,
 )
+from theophilus.run_limits import Limits, Watch
 
-# Seconds added to the run's timeout for the Tool server's entry in the
+# Seconds between two looks at the watch over a run's limits.
+LOOK_S = 1
+
+# The causes at which a message's run is sent SIGINT first: those at which
+# Claude Code may be in the middle of a reply, which it then keeps in its own
+# conversation. A silent one is the least likely to answer a second signal,
+# and an orderly stop ends every run in one way.
+GENTLY = frozenset({USER_STOPPED, TIMED_OUT})
+
+# How the result of a run that SIGINT ended shows: its subtype, and how its
+# terminal_reason begins. "aborted_streaming" and "aborted_tools" are those
+# seen (recordings/message-ended-*-sigint.json, Claude Code 2.1.357).
+EXECUTION_ERROR = "error_during_execution"
+ABORTED = "aborted"
+
+# Seconds added to a message's ceiling for the Tool server's entry in the
 # run's MCP configuration. Without an entry timeout, Claude Code cuts a
 # call that waits more than 60 seconds to begin its answer, a permission
 # request waiting for the user among them. With one, it waits that long
@@ -471,7 +506,10 @@ class Activity:
     the names of TOTALS: the agent's, its subagents' and Claude Code's own.
     Where Claude Code gives no such count for the whole run (USED_SINCE),
     they are the agent's own, under the names a "model_call" has. A run that
-    gave no result has neither."""
+    gave no result has neither. Its "cause" is what ended it, where it was
+    ended, with the seconds of the limit that was reached, "timed_out_after"
+    or "silent_after"; and its "reason" is the runner's word for why
+    something of the run may be at work still, where that is so."""
     kind: str
     tool: str | None = None
     call: str | None = None
@@ -487,20 +525,28 @@ class Run(Protocol):
 
     def output(self) -> Iterator[str]:
         """Each line of its standard output, without its line ending, as it
-        comes, until the program closes it."""
+        comes, until the program closes it or has ended. Every line the
+        program wrote before its end is given, and nobody else who holds
+        the output is waited for."""
         ...
 
     def wait(self) -> int:
-        """Wait for the program to end, and return its exit code: 128 plus
-        the signal's number when a signal ended it."""
+        """Wait for the program to end, and return its own exit code: 128
+        plus the signal's number when a signal ended it. Raises
+        ChildProcessError, whose text is a word for why, where the runner
+        cannot tell that all of the run has ended."""
         ...
 
     def errors(self) -> str:
-        """Its standard error, once it has ended."""
+        """Its standard error, once it has ended, by the rule of its
+        output."""
         ...
 
-    def stop(self) -> None:
-        """Ends the run, if it has not ended."""
+    def stop(self, gently: bool = False) -> None:
+        """Have the run ended, if it has not ended, and return at once: wait
+        says when it has. gently has the program sent SIGINT first, alone,
+        so that Claude Code keeps what it was writing; without it, the run
+        is sent SIGTERM. A second time does nothing, whichever it asks."""
         ...
 
 
@@ -511,88 +557,9 @@ class Runner(Protocol):
               cwd: str | None) -> Run:
         """Start the program with args, in cwd, or where the Runner chooses
         when None, and write input to its standard input, then close it.
-        Raises OSError when the program cannot be started."""
+        Raises OSError when the program cannot be started, with the error's
+        own number where it, or cwd, is not there."""
         ...
-
-
-class ChildProcessRunner:
-    """The Runner that starts the program as a child process, in a process
-    group of its own.
-
-    program is the command the arguments follow, and env the environment,
-    or this process's own when None."""
-
-    def __init__(self, program: Sequence[str] = ("claude",),
-                 env: Mapping[str, str] | None = None) -> None:
-        self.program = tuple(program)
-        self.env = dict(env) if env is not None else None
-
-    def start(self, args: Sequence[str], input: str,
-              cwd: str | None) -> Run:
-        process = subprocess.Popen(
-            [*self.program, *args], stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd,
-            env=self.env, start_new_session=True)
-        return _ChildRun(process, input)
-
-
-class _ChildRun:
-    # Seconds a run has to end after SIGTERM before it is killed.
-    GRACE = 5
-
-    def __init__(self, process: subprocess.Popen, input: str) -> None:
-        self._process = process
-        self._stderr: list[bytes] = []
-        self._writer = threading.Thread(target=self._write, args=(input,),
-                                        daemon=True)
-        self._reader = threading.Thread(target=self._read_errors,
-                                        daemon=True)
-        self._writer.start()
-        self._reader.start()
-
-    def _write(self, input):
-        try:
-            self._process.stdin.write(input.encode("utf-8"))
-        except OSError:
-            pass
-        finally:
-            try:
-                self._process.stdin.close()
-            except OSError:
-                pass
-
-    def _read_errors(self):
-        for chunk in iter(lambda: self._process.stderr.read(65536), b""):
-            self._stderr.append(chunk)
-
-    def output(self) -> Iterator[str]:
-        for line in self._process.stdout:
-            yield line.decode("utf-8", "replace").rstrip("\r\n")
-
-    def wait(self) -> int:
-        code = self._process.wait()
-        self._reader.join()
-        self._writer.join()
-        self._process.stdout.close()
-        self._process.stderr.close()
-        return 128 - code if code < 0 else code
-
-    def errors(self) -> str:
-        return b"".join(self._stderr).decode("utf-8", "replace")
-
-    def stop(self) -> None:
-        if self._process.poll() is not None:
-            return
-        try:
-            os.killpg(self._process.pid, signal.SIGTERM)
-            self._process.wait(self.GRACE)
-        except ProcessLookupError:
-            return
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(self._process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
 
 
 class ClaudeCodeProvider:
@@ -670,25 +637,33 @@ class ClaudeCodeProvider:
         at most WEEK_SECONDS and CLOCK_SKEW_SECONDS after it. Any other
         event reports nothing.
     max_turns: limits a run's turns. With None, Claude Code decides.
-    timeout: seconds after which a run is stopped, or None for no limit.
-        The Tool server's entry then gets a timeout ENTRY_MARGIN seconds
-        longer, in milliseconds.
+    limits: the Limits of a message's run, over every process it takes. With
+        a ceiling, the Tool server's entry gets a timeout ENTRY_MARGIN
+        seconds longer, in milliseconds.
+    timeout: seconds after which the first words' run or a memory prompt's
+        is stopped, or None for no limit: one Model call with no tool needs
+        no other.
+    waits: returns whether a permission request waits for the user, which
+        holds a message's silence.
+    on_ending: called as a message's run is about to be ended, once its
+        cause is recorded, and before anything is sent to it.
     workspace, empty_directory: the working directory of a message's run
         and of a memory prompt. With None, the runner decides.
     run_files: a folder of the adapter's own. A run's servers and session
         context are written there, each a file only its owner can read,
         passed by its path and removed as the run ends. With None, they
         are passed as arguments.
-    clock: a monotonic clock, in seconds, that a run's start is measured
-        by.
+    clock: a monotonic clock, in seconds, that a run's start and its limits
+        are measured by.
     now: the time, as an aware datetime, that a usage's reset is held to
         as its event is read, and that a subagent starts and ends at.
 
     What on_servers, on_activity, on_model, on_subagents or on_usage raises
-    is dropped, and the run goes on. A run whose model Claude Code refused
-    raises ModelUnavailable, which names the model. A session's messages run
-    one at a time: a second submit for a session waits until the first has
-    ended, and two sessions never wait for each other. An argument longer
+    is dropped, and the run goes on; so is what on_ending raises, and the run
+    is ended all the same. A run whose model Claude Code refused raises
+    ModelUnavailable, which names the model. A session's messages run one at
+    a time: a second submit for a session waits until the first has ended,
+    and two sessions never wait for each other. An argument longer
     than Linux takes is refused before anything starts."""
 
     # Claude Code reports the account's usage, through on_usage.
@@ -713,7 +688,10 @@ class ClaudeCodeProvider:
                  None = None,
                  on_usage: Callable[[Usage], None] | None = None,
                  max_turns: int | None = None,
+                 limits: Limits = Limits(),
                  timeout: float | None = None,
+                 waits: Callable[[], bool] = lambda: False,
+                 on_ending: Callable[[], None] = lambda: None,
                  workspace: str | None = None,
                  empty_directory: str | None = None,
                  run_files: str | None = None,
@@ -739,7 +717,10 @@ class ClaudeCodeProvider:
         self.on_subagents = on_subagents
         self.on_usage = on_usage
         self.max_turns = max_turns
+        self.limits = limits
         self.timeout = timeout
+        self.waits = waits
+        self.on_ending = on_ending
         self.workspace = workspace
         self.empty_directory = empty_directory
         self.run_files = run_files
@@ -782,19 +763,29 @@ class ClaudeCodeProvider:
                 stream.skipped(name, reason)
             text = followed(listed(submission.text, submission.attachments),
                             submission.quoting)
+            bounds = _Bounds(
+                submission.stop, Watch(self.limits, self.clock, self.waits),
+                GENTLY, self.on_ending) \
+                if submission.tools else self._deadline()
             try:
                 outcome = self._run([*args, "--resume", conversation],
-                                    as_message(text), self.workspace, stream)
+                                    as_message(text), self.workspace, bounds,
+                                    stream)
                 if outcome.no_conversation():
-                    stream.started_anew()
                     outcome = self._run([*args, "--session-id",
                                          conversation],
                                         as_message(followed(
                                             text, submission.opening)),
-                                        self.workspace, stream)
+                                        self.workspace, bounds, stream,
+                                        anew=True)
             finally:
                 subagents.run_ended()
             try:
+                ended = outcome.ended()
+                if submission.tools and ended is not None:
+                    raise Ended(ended.cause, outcome.usage(),
+                                timed_out_after=ended.after(TIMED_OUT),
+                                exit_code=outcome.code)
                 result = outcome.checked(model)
             except (Unavailable, CallFailed) as error:
                 self._ran(outcome, CONVERSATION, error)
@@ -821,7 +812,8 @@ class ClaudeCodeProvider:
                                           **NO_CONNECTORS}),
                 "--system-prompt", BACKGROUND_SYSTEM_PROMPT,
                 f"--json-schema={json.dumps(schema)}"]
-        outcome = self._run(args, as_message(prompt), self.empty_directory)
+        outcome = self._run(args, as_message(prompt), self.empty_directory,
+                            self._deadline())
         try:
             result = outcome.checked(model)
         except (Unavailable, CallFailed) as error:
@@ -930,8 +922,9 @@ class ClaudeCodeProvider:
             # connects or times out. No other server gets it.
             entry = {"type": "http", "url": self.tool_server,
                      "alwaysLoad": True}
-            if self.timeout is not None:
-                entry["timeout"] = round((self.timeout + ENTRY_MARGIN) * 1000)
+            if self.limits.ceiling is not None:
+                entry["timeout"] = round(
+                    (self.limits.ceiling + ENTRY_MARGIN) * 1000)
             servers[TOOL_SERVER] = entry
         return servers, tuple(skipped)
 
@@ -994,44 +987,51 @@ class ClaudeCodeProvider:
                                           **NO_CONNECTORS})]
         return args + _context_args(submission.context, files)
 
-    def _run(self, args, input, cwd, on_event=None):
+    def _deadline(self):
+        """The bounds of the first words, or of a memory prompt: a time limit
+        alone, and SIGTERM alone, since neither has a reply to keep."""
+        return _Bounds(Stop(), Watch(Limits(ceiling=self.timeout),
+                                     self.clock))
+
+    def _run(self, args, input, cwd, bounds, on_event=None, anew=False):
+        """Run Claude Code once, within bounds, and return its _Outcome: one
+        of no run, where there was a cause to end it before it could start.
+        anew is whether it begins the conversation, since none was found."""
         _measured(args)
+        if bounds.stop.cause is not None:
+            return _Outcome([], [], None, "", None, bounds.end(False))
         if isinstance(on_event, _Stream):
-            on_event.run_began()
+            on_event.run_began(anew)
         try:
             run = self.runner.start(args, input, cwd)
         except OSError as error:
             raise Unavailable(f"Claude Code could not be started: "
                               f"{error.strerror or error}",
                               reason="not_started") from error
-        stopped = threading.Event()
-        timer = None
-        if self.timeout is not None:
-            timer = threading.Timer(self.timeout,
-                                    lambda: (stopped.set(), run.stop()))
-            timer.daemon = True
-            timer.start()
-        events, others, ended = [], [], False
+        ender = _Ender(run, bounds)
+        events, others = [], []
         try:
             for line in run.output():
+                # Any line at all, before it is read, says that Claude Code
+                # is alive.
+                bounds.watch.heard()
                 event = _event(line)
                 if event is None:
                     others.append(line)
                     continue
-                events.append(event)
+                if _read_later(event, events):
+                    events.append(event)
                 self._report_usage(event)
                 if on_event is not None:
                     on_event(event)
-            code = run.wait()
-            ended = True
+            code, left = _ended(run)
+        except BaseException:
+            run.stop()
+            _ended(run)
+            raise
         finally:
-            if timer is not None:
-                timer.cancel()
-            if not ended:
-                run.stop()
-                run.wait()
-        return _Outcome(events, others, code, run.errors(),
-                        self.timeout if stopped.is_set() else None)
+            end = ender.over()
+        return _Outcome(events, others, code, run.errors(), left, end)
 
     def _report_usage(self, event):
         """Hand on_usage the account's usage an event carries, if it carries
@@ -1046,6 +1046,90 @@ class ClaudeCodeProvider:
         except Exception:
             # A reading never stops a run.
             pass
+
+
+def _ended(run):
+    """Wait for run to end, and return its exit code and None; or, where not
+    all of it may have ended, None and the runner's word for why."""
+    try:
+        return run.wait(), None
+    except ChildProcessError as error:
+        return None, str(error)
+
+
+@dataclass(frozen=True)
+class _End:
+    """How a run was ended: by which cause, whether it was sent SIGINT
+    first, and the seconds of the limit that was reached, None for a cause
+    that is no limit's."""
+    cause: str
+    gently: bool
+    seconds: float | None
+
+    def after(self, cause):
+        """The seconds of the limit whose reaching is cause, where that is
+        what ended the run, and else None."""
+        return self.seconds if self.cause == cause else None
+
+
+@dataclass(frozen=True)
+class _Bounds:
+    """What may end the runs of one message, of the first words or of a
+    memory prompt before they end by themselves.
+
+    stop holds the cause, whoever sets it, and watch says when a limit is
+    reached. gently is the causes at which a run is sent SIGINT first, and
+    told is called before it is ended."""
+    stop: Stop
+    watch: Watch
+    gently: frozenset[str] = frozenset()
+    told: Callable[[], None] = lambda: None
+
+    def end(self, gently):
+        """The end that the cause makes, or None while there is none."""
+        cause = self.stop.cause
+        return None if cause is None else \
+            _End(cause, gently, self.watch.limits.of(cause))
+
+
+class _Ender:
+    """Ends one run once there is a cause, on a thread of its own, until the
+    run is over. It wakes as the Stop is set, and looks at the watch each
+    LOOK_S seconds."""
+
+    def __init__(self, run, bounds):
+        self._run = run
+        self._bounds = bounds
+        # Held while the run is ended, so that whoever is told of it is told
+        # while it is this run that ends, and never the next.
+        self._lock = threading.Lock()
+        self._over = False
+        self._gently = False
+        threading.Thread(target=self._look, name="run-limits",
+                         daemon=True).start()
+
+    def over(self):
+        """Take it that the run is over, end nothing from now on, and return
+        its _End, or None where there was no cause."""
+        with self._lock:
+            self._over = True
+            return self._bounds.end(self._gently)
+
+    def _look(self):
+        stop, watch = self._bounds.stop, self._bounds.watch
+        while (cause := stop.wait(LOOK_S)) is None and not self._over:
+            if (due := watch.due()) is not None:
+                stop.set(due)
+        with self._lock:
+            if self._over:
+                return
+            try:
+                self._bounds.told()
+            except Exception:
+                # What cannot be told keeps no run from its end.
+                pass
+            self._gently = cause in self._bounds.gently
+            self._run.stop(self._gently)
 
 
 def _context_args(context, files):
@@ -1220,6 +1304,13 @@ def _event(line):
     return event if isinstance(event, dict) else None
 
 
+def _carried(event):
+    """The event of the API's that a stream event carries, or {} where what
+    it carries is none."""
+    carried = event.get("event")
+    return carried if isinstance(carried, dict) else {}
+
+
 def _usage_of(event, now):
     """The account's Usage of its week that an event carries: from a
     rate_limit_event that holds the week's window, with its share and its
@@ -1287,13 +1378,12 @@ class _Stream:
         # The tool of each call made, by its ID.
         self.called = {}
 
-    def started_anew(self):
-        """Report that the conversation was not found, and is begun anew."""
-        self.resumed = False
-        self._tell(Activity("conversation_started"))
-
-    def run_began(self):
-        """Note that a run of Claude Code starts, and when."""
+    def run_began(self, anew=False):
+        """Note that a run of Claude Code starts, and when; and report, where
+        it is anew, that the conversation was not found and is begun by it."""
+        if anew:
+            self.resumed = False
+            self._tell(Activity("conversation_started"))
         self.began = self.clock() if self.clock is not None else None
         self.started = False
 
@@ -1304,24 +1394,30 @@ class _Stream:
             "server": name, "reason": reason}))
 
     def ended(self, outcome, error):
-        """Report the run's end: how it ended, by its last result, exit code
-        and time limit and the kind of its failure; what it took, over every
-        turn's result; and its subagents, once they are told of its end."""
+        """Report the run's end: how it ended, by its result, exit code
+        and the kind of its failure; what ended it, where it was ended, and
+        the limit that was reached; or why something of it may be at work
+        still, as its "reason"; what it took, over every turn's result; and
+        its subagents, once they are told of its end."""
         if self.on_activity is None:
             return
         results = outcome.results()
-        last = results[-1] if results else {}
+        result = outcome.result() or {}
         states = self.subagents.states if self.subagents else []
+        ended = outcome.ended()
         self._tell(Activity("run_ended", facts={
             "outcome": "ok" if error is None else type(error).__name__,
-            "subtype": _text_of(last.get("subtype")),
+            "subtype": _text_of(result.get("subtype")),
             "turns": _total(results, "num_turns"),
-            "terminal_reason": _text_of(last.get("terminal_reason")),
-            "api_error_status": _number(last.get("api_error_status")),
+            "terminal_reason": _text_of(result.get("terminal_reason")),
+            "api_error_status": _number(result.get("api_error_status")),
             "denials": _denials(results),
             "exit_code": outcome.code,
-            "timed_out_after": None if outcome.stopped_after is None
-            else int(outcome.stopped_after),
+            "reason": outcome.left,
+            **({} if ended is None else {
+                "cause": ended.cause,
+                "timed_out_after": _whole(ended.after(TIMED_OUT)),
+                "silent_after": _whole(ended.after(SILENT))}),
             "duration_ms": _total(results, "duration_ms"),
             "subagents": len(states) or None,
             "subagents_failed": states.count(FAILED) or None,
@@ -1344,7 +1440,7 @@ class _Stream:
         self._activity(event)
         if self.on_text is None or event.get("type") != "stream_event":
             return
-        inner = event.get("event") or {}
+        inner = _carried(event)
         if inner.get("type") == "content_block_start":
             self.fresh = True
             return
@@ -1417,7 +1513,7 @@ class _Stream:
             kind = event.get("type")
             subagent = _subagent_of(event)
             if kind == "stream_event":
-                inner = event.get("event") or {}
+                inner = _carried(event)
                 if inner.get("type") == "message_delta":
                     usage = inner.get("usage") \
                         if isinstance(inner.get("usage"), dict) else {}
@@ -1608,6 +1704,10 @@ def _number(value):
         not isinstance(value, bool) else None
 
 
+def _whole(seconds):
+    return None if seconds is None else int(seconds)
+
+
 def _usage(usage):
     """The token counts of a usage, by the log's names."""
     return {"input_tokens": _number(usage.get("input_tokens")),
@@ -1670,16 +1770,42 @@ def _source(meta, ident):
     return None
 
 
+# The events of the stream that are read once a run has ended: how many
+# tokens its last Model call took, and by which model.
+CALL_EVENTS = ("message_start", "message_delta")
+
+
+def _read_later(event, kept):
+    """Whether an event is read once its run has ended, by _Outcome, and so
+    is kept until then; kept is those kept before it.
+
+    That is the run's start, which is its first system/init event; each
+    message of the agent's or of a subagent's; each result; and CALL_EVENTS.
+    Every other is read as it comes and let go, the pieces of text and the
+    tool results among them, which are most of what a long run gives."""
+    kind = event.get("type")
+    if kind == "stream_event":
+        return _carried(event).get("type") in CALL_EVENTS
+    if kind == "system":
+        return event.get("subtype") == "init" and \
+            not any(each.get("type") == "system" for each in kept)
+    return kind in ("assistant", "result")
+
+
 @dataclass
 class _Outcome:
-    """One run's record: its events, the output lines that were not events,
-    its exit code, its standard error, and the timeout that stopped it, or
-    None."""
+    """One run's record: its events, those that _read_later has kept, the
+    output lines that were not events, its exit code and its standard error.
+    Where something of it may be at work still, left is the runner's word for
+    why, and its exit code None. end is how it was ended, or None for one
+    that nothing ended; whether that is how it ended is what ended() says. A
+    run that was ended before it could start has nothing but its end."""
     events: list[dict]
     others: list[str]
-    code: int
+    code: int | None
     errors: str
-    stopped_after: float | None
+    left: str | None
+    end: _End | None
 
     def first(self, kind, subtype=None):
         for event in self.events:
@@ -1695,8 +1821,26 @@ class _Outcome:
                 if event.get("type") == "result"]
 
     def result(self):
-        """The run's last result, which tells how it ended, or None."""
-        return (self.results() or [None])[-1]
+        """The result that tells how the run ended, or None: its last. But
+        one that was aborted tells nothing of a run that had given a whole
+        one: the last before it that was not aborted does."""
+        results = self.results()
+        if any(map(_succeeded, results)):
+            results = [each for each in results if not _aborted(each)]
+        return results[-1] if results else None
+
+    def usage(self):
+        """The usage its result gives, or None."""
+        return (self.result() or {}).get("usage")
+
+    def ended(self):
+        """How the run was ended, where that is how it ended, or None.
+
+        It is where the run gave no result, or one that was aborted. A run
+        that gave a whole result is whole, and one that gave any other error
+        failed by itself, whatever was to end it."""
+        result = self.result()
+        return self.end if result is None or _aborted(result) else None
 
     def work_stopped(self):
         """Whether Claude Code stopped background work of the run's, and
@@ -1740,19 +1884,24 @@ class _Outcome:
 
     def checked(self, model=None):
         """Return the run's result, or raise Unavailable or CallFailed, a
-        TimedOut when the run was stopped at its limit.
+        TimedOut when the run was ended at its limit.
+
+        Once something was to end the run, neither its exit code nor what of
+        it may be at work still says anything of its result.
 
         Raises ModelUnavailable when the API refused the run's model. It
         names model, the name the run was given, or the model the run's
         system/init event names when it was given none or RUNTIME_DEFAULT.
         """
-        result = self.result()
-        if self.stopped_after is not None:
+        result, ended = self.result(), self.ended()
+        if ended is not None:
             raise TimedOut(f"Claude Code was stopped after "
-                           f"{self.stopped_after:g} seconds",
-                           (result or {}).get("usage"),
+                           f"{ended.seconds:g} seconds", self.usage(),
                            exit_code=self.code,
-                           timed_out_after=self.stopped_after)
+                           timed_out_after=ended.seconds)
+        if self.left is not None and self.end is None:
+            raise CallFailed("Claude Code's run may not have ended",
+                             self.usage(), reason=self.left)
         if result is None:
             if self.first("system", "init") is None:
                 raise Unavailable(f"Claude Code ended with exit code "
@@ -1785,8 +1934,8 @@ class _Outcome:
             raise Unavailable("Claude Code answered the message itself, and "
                               "the Model was not called",
                               reason="answered_itself", exit_code=self.code)
-        if result.get("is_error") or result.get("subtype") != "success" or \
-                self.code != 0:
+        if not _succeeded(result) or \
+                (self.code != 0 and self.end is None):
             raise CallFailed(_failure(result, self), result.get("usage"),
                              reason="failed", exit_code=self.code)
         return result
@@ -1831,7 +1980,7 @@ class _Outcome:
         for event in self.main("assistant"):
             usage = (event.get("message") or {}).get("usage") or usage
         for event in self.main("stream_event"):
-            inner = event.get("event") or {}
+            inner = _carried(event)
             if inner.get("type") == "message_start":
                 model = (inner.get("message") or {}).get("model") or model
             elif inner.get("type") == "message_delta" and inner.get("usage"):
@@ -1848,6 +1997,18 @@ class _Outcome:
         window = (models.get(model) or models.get(init.get("model")) or
                   {}).get("contextWindow")
         return held, window if isinstance(window, int) else None
+
+
+def _succeeded(result):
+    """Whether a result is of a whole reply, or a whole answer."""
+    return not result.get("is_error") and result.get("subtype") == "success"
+
+
+def _aborted(result):
+    """Whether a result says that Claude Code was told to end before it had
+    finished."""
+    return result.get("subtype") == EXECUTION_ERROR and \
+        (_text_of(result.get("terminal_reason")) or "").startswith(ABORTED)
 
 
 def _failure(result, outcome):

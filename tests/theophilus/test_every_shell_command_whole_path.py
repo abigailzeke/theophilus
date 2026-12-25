@@ -93,7 +93,7 @@ class ShellRun:
     def errors(self):
         return ""
 
-    def stop(self):
+    def stop(self, gently=False):
         pass
 
 

@@ -1,0 +1,478 @@
+"""A run that is ended before it ends by itself: what ends it, how, and what
+the adapter then says. The runs are the eight counted ones of Claude Code
+2.1.357, each ended at the line its end was recorded after, and replayed to
+the end that it came to, on a clock the test turns. No process is started
+and nothing waits in real time but the adapter's look at its watch, which is
+made short here."""
+
+import json
+import threading
+import time
+
+import pytest
+
+from log_support import fake_log
+from test_claude_code import (
+    LATER,
+    PROMPT,
+    SCHEMA,
+    Replay,
+    changed,
+    provider,
+    recorded,
+)
+from theophilus.adapters.outbound import claude_code
+from theophilus.ports.provider import (
+    CAUSES,
+    SERVER_STOPPED,
+    SILENT,
+    STOPPED,
+    TIMED_OUT,
+    USER_STOPPED,
+    CallFailed,
+    Ended,
+    Stop,
+    Submission,
+    TimedOut,
+)
+from theophilus.recording import Recorder
+from theophilus.run_limits import Limits
+
+# Each run that was ended, and the line after which its end began.
+CUT = {"message-ended-command-sigterm": 23, "message-ended-text-sigterm": 78,
+       "message-ended-text-sigint": 119, "message-ended-command-sigint": 29,
+       "message-ended-subagent-sigint": 45, "message-ended-call-sigint": 162,
+       "message-ended-command-killed": 34}
+# The one that came after them all and was not.
+WHOLE = "message-after-ended"
+
+GENTLE = (USER_STOPPED, TIMED_OUT)
+# The seconds that are told with a cause that is a limit's, by their name.
+LIMIT_OF = {SILENT: {"silent_after": 900},
+            TIMED_OUT: {"timed_out_after": 3600}}
+
+
+class CountedRun(Replay):
+    """A run that goes on to the end it came to, however it is ended: every
+    line of its recording and its own exit code. at, if given, is called
+    after each line with its number, from one. After the line numbered waits
+    it waits until it is ended. did is told of each end: whether it was
+    asked for gently."""
+
+    def __init__(self, recording, at=None, waits=None, lost=None, did=None):
+        super().__init__(recording)
+        self.at, self.waits, self.lost = at, waits, lost
+        self.did = [] if did is None else did
+        self.on = threading.Event()
+
+    def output(self):
+        for number, line in enumerate(self.recording["stdout"], 1):
+            yield line
+            if self.at is not None:
+                self.at(number)
+            if number == self.waits:
+                assert self.on.wait(20), "nothing ended the run"
+
+    def wait(self):
+        if self.lost is not None:
+            raise ChildProcessError(self.lost)
+        return self.recording["code"]
+
+    def stop(self, gently=False):
+        self.did.append(gently)
+        self.on.set()
+
+
+class Runs:
+    """Gives each start the next of runs, and counts them."""
+
+    def __init__(self, *runs):
+        self.runs = list(runs)
+        self.starts = 0
+
+    def start(self, args, input, cwd):
+        self.starts += 1
+        return self.runs[self.starts - 1]
+
+
+class World:
+    """A provider over runs, with the limits of a message, a clock the test
+    turns, and all that the adapter told: did holds, in order, what it did
+    to a run and what it told of one."""
+
+    LIMITS = Limits(silence=900, ceiling=3600)
+
+    def __init__(self):
+        self.at = 5000.0
+        self.waits = False
+        self.stop = Stop()
+        self.did, self.activities, self.subagents = [], [], []
+
+    def turn(self, seconds):
+        self.at += seconds
+
+    def cause(self, cause):
+        """Bring cause about: the user's and the server's by the message's
+        own Stop, and a limit's by the clock."""
+        if cause in (USER_STOPPED, SERVER_STOPPED):
+            self.stop.set(cause)
+        else:
+            self.turn({SILENT: 900, TIMED_OUT: 3600}[cause])
+
+    def run(self, recording, waits=None, cause=None, **given):
+        """A run that waits after a line, where cause is brought about."""
+        at = None if cause is None else \
+            lambda number: number == waits and self.cause(cause)
+        return CountedRun(recording, waits=waits, did=self.did,
+                          **{"at": at, **given})
+
+    def submit(self, *runs, tools=True, **settings):
+        """The reply, or what submitting raised."""
+        self.runner = Runs(*runs)
+        self.adapter = provider(self.runner, **{
+            "limits": self.LIMITS, "timeout": 600,
+            "clock": lambda: self.at, "waits": lambda: self.waits,
+            "on_ending": lambda: self.did.append(self.stop.cause),
+            "on_activity": self.activities.append,
+            "on_subagents": lambda _, all_: self.subagents.append(all_),
+            **settings})
+        try:
+            return self.adapter.submit(Submission(
+                LATER.session, "", LATER.text, tools=tools, stop=self.stop))
+        except Exception as error:
+            return error
+
+    def facts(self):
+        """What was told of the one run's end."""
+        [ended] = [each.facts for each in self.activities
+                   if each.kind == "run_ended"]
+        return ended
+
+
+@pytest.fixture(autouse=True)
+def looks_often(monkeypatch):
+    monkeypatch.setattr(claude_code, "LOOK_S", 0.01)
+
+
+@pytest.fixture
+def world():
+    return World()
+
+
+# --------------------------------------------------- ended, by its cause
+
+@pytest.mark.parametrize("cause", CAUSES)
+@pytest.mark.parametrize("name", CUT)
+def test_a_run_that_was_ended_is_known_by_its_cause_whatever_it_left(
+        world, name, cause):
+    recording = recorded(name)
+    ended = world.submit(world.run(recording, CUT[name], cause))
+    assert type(ended) is Ended
+    assert (ended.cause, ended.reason, ended.exit_code) == (
+        cause, cause, recording["code"])
+    assert ended.timed_out_after == (3600 if cause == TIMED_OUT else None)
+    # The cause is recorded, then what decides permission requests is told,
+    # and only then is the run ended, once.
+    assert world.did == [cause, cause in GENTLE]
+    facts = world.facts()
+    assert (facts["outcome"], facts["cause"]) == ("Ended", cause)
+    assert {name: facts[name] for name in
+            ("silent_after", "timed_out_after") if facts[name] is not None} \
+        == LIMIT_OF.get(cause, {})
+
+
+def test_a_subagent_at_work_as_its_run_is_ended_reads_stopped(world):
+    name = "message-ended-subagent-sigint"
+    world.submit(world.run(recorded(name), CUT[name], USER_STOPPED))
+    [subagent] = world.subagents[-1]
+    assert subagent.state == STOPPED and subagent.ended_at is not None
+
+
+def test_a_run_ended_before_claude_code_began_is_ended_by_its_cause(world):
+    ended = world.submit(world.run(
+        {**recorded(WHOLE), "stdout": ["starting"], "code": 130}, 1,
+        USER_STOPPED))
+    assert (type(ended), ended.cause, ended.exit_code) == (
+        Ended, USER_STOPPED, 130)
+
+
+@pytest.mark.parametrize("word", ["keeper_lost", "not_listed"])
+def test_what_may_be_left_of_an_ended_run_is_said_beside_its_cause(
+        world, fake_log, word):
+    name = "message-ended-text-sigterm"
+    ended = world.submit(world.run(recorded(name), CUT[name], SILENT,
+                                   lost=word),
+                         on_activity=Recorder(fake_log).activity)
+    assert (type(ended), ended.cause, ended.exit_code) == (Ended, SILENT,
+                                                           None)
+    [entry] = fake_log.named("provider", "run_ended")
+    assert entry.fields == {"cause": SILENT, "silent_after": 900,
+                            "reason": word}
+
+
+@pytest.mark.parametrize("cause", CAUSES)
+def test_the_log_keeps_an_end_that_was_asked_for_as_no_fault(world, fake_log,
+                                                             cause):
+    name = "message-ended-subagent-sigint"
+    world.submit(world.run(recorded(name), CUT[name], cause),
+                 on_activity=Recorder(fake_log).activity)
+    [entry] = fake_log.named("provider", "run_ended")
+    assert (entry.outcome, entry.fields["cause"]) == ("Ended", cause)
+    assert entry.level == ("info" if cause in (USER_STOPPED, SERVER_STOPPED)
+                           else "error")
+    # A subagent was cut off, which makes no warning of it.
+    assert entry.fields["unfinished"] is True
+
+
+def test_a_run_is_ended_though_what_is_told_of_it_raises(world):
+    def raises():
+        raise RuntimeError("no such turn")
+
+    name = "message-ended-command-sigint"
+    ended = world.submit(world.run(recorded(name), CUT[name], USER_STOPPED),
+                         on_ending=raises)
+    assert type(ended) is Ended and world.did == [True]
+
+
+# ------------------------------------------- a failure, and not an end
+
+def test_an_aborted_result_with_no_cause_is_a_failure(world):
+    failed = world.submit(CountedRun(recorded("message-ended-text-sigint")))
+    assert (type(failed), failed.reason) == (CallFailed, "failed")
+    assert "cause" not in world.facts() and world.did == []
+
+
+@pytest.mark.parametrize("cause", CAUSES)
+def test_any_other_error_after_a_cause_is_a_failure(world, cause):
+    def change(event):
+        if event["type"] == "result":
+            event["terminal_reason"] = "prompt_too_long"
+
+    name = "message-ended-text-sigint"
+    failed = world.submit(world.run(changed(name, change), CUT[name], cause))
+    assert (type(failed), failed.reason) == (CallFailed, "failed")
+    assert world.facts()["outcome"] == "CallFailed"
+    assert "cause" not in world.facts()
+
+
+# --------------------------------------------------------- a whole reply
+
+WHOLE_LINES = len(recorded(WHOLE)["stdout"])
+
+
+@pytest.mark.parametrize("left", [{}, {"code": 143}, {"lost": "not_listed"}],
+                         ids=["by itself", "at SIGTERM", "not all listed"])
+@pytest.mark.parametrize("cause", CAUSES)
+def test_a_run_that_gave_a_whole_result_is_whole_whatever_cause_came_with_it(
+        world, cause, left):
+    left = dict(left)
+    recording = {**recorded(WHOLE), "code": left.pop("code", 0)}
+    # Where nothing else ends it, it waits to be ended, as one that hangs
+    # once it has given its result.
+    waits = WHOLE_LINES if recording["code"] or left else None
+    run = world.run(recording, waits, **left, at=lambda number:
+                    number == WHOLE_LINES and world.cause(cause))
+    reply = world.submit(run)
+    assert reply.text.startswith("1. Code word: KESTREL.")
+    assert world.facts()["outcome"] == "ok" and "cause" not in world.facts()
+
+
+@pytest.mark.parametrize("cause", [None, *CAUSES])
+def test_a_whole_result_stands_though_an_aborted_one_follows_it(world, cause):
+    """As one would that stops what it was still doing after its reply."""
+    recording = recorded(WHOLE)
+    aborted = recorded("message-ended-text-sigint")["stdout"][-1]
+    run = world.run({**recording, "stdout": [*recording["stdout"], aborted]},
+                    None if cause is None else WHOLE_LINES, cause)
+    reply = world.submit(run)
+    assert reply.text.startswith("1. Code word: KESTREL.")
+    # The window is the whole result's to give.
+    assert reply.context_window == 1000000
+    facts = world.facts()
+    assert (facts["outcome"], facts["subtype"], facts["terminal_reason"]) == (
+        "ok", "success", "completed")
+    assert "cause" not in facts
+
+
+@pytest.mark.parametrize("cause", [None, *CAUSES])
+@pytest.mark.parametrize("then", [[], ["aborted"]],
+                         ids=["last", "before an aborted one"])
+def test_an_error_that_follows_a_whole_result_is_a_failure(world, then,
+                                                           cause):
+    """One that is no abort tells of work that failed by itself, and an
+    aborted one after it takes that back no more than it does a reply."""
+    def change(event):
+        if event["type"] == "result":
+            event["terminal_reason"] = "prompt_too_long"
+
+    name = "message-ended-text-sigint"
+    after = [changed(name, change)["stdout"][-1],
+             *(recorded(name)["stdout"][-1] for _ in then)]
+    recording = recorded(WHOLE)
+    failed = world.submit(world.run(
+        {**recording, "stdout": [*recording["stdout"], *after]},
+        None if cause is None else WHOLE_LINES, cause))
+    assert (type(failed), failed.reason) == (CallFailed, "failed")
+    assert world.facts()["terminal_reason"] == "prompt_too_long"
+    assert "cause" not in world.facts()
+
+
+def test_a_whole_reply_is_not_held_up_and_nothing_is_ended_after_it(
+        world, monkeypatch):
+    monkeypatch.setattr(claude_code, "LOOK_S", 0.5)
+    began = time.monotonic()
+    reply = world.submit(world.run(recorded(WHOLE)))
+    assert time.monotonic() - began < 0.4
+    assert reply.text
+    world.stop.set(USER_STOPPED)
+    world.turn(4000)
+    time.sleep(0.6)
+    assert world.did == []
+
+
+def test_a_run_past_ten_minutes_that_still_speaks_is_whole(world):
+    run = world.run(recorded(WHOLE), at=lambda number: world.turn(60))
+    assert world.submit(run).text
+    assert world.at - 5000 > 3000 and world.did == []
+
+
+SPEECH = {
+    "text": {"type": "stream_event", "event": {
+        "type": "content_block_delta", "index": 0,
+        "delta": {"type": "text_delta", "text": ""}}},
+    "a call": {"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "toolu_made01", "name": "Bash",
+         "input": {}}]}},
+    "a result": {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "toolu_made01"}]}},
+    "a subagent's": {"type": "assistant", "parent_tool_use_id":
+                     "toolu_made01", "message": {"content": []}},
+    "a heartbeat": {"type": "tool_progress", "elapsed_time_seconds": 30},
+    "a retry": {"type": "system", "subtype": "api_retry"},
+    "not JSON": None}
+
+
+@pytest.mark.parametrize("kind", SPEECH)
+def test_each_kind_of_line_begins_the_silence_again(world, kind):
+    """A line of the kind stands in the middle of 1,600 quiet seconds."""
+    recording = recorded(WHOLE)
+    line = "Warning: {" if SPEECH[kind] is None else \
+        json.dumps(SPEECH[kind])
+    stream = recording["stdout"]
+
+    def at(number):
+        if number in (1, 2):
+            world.turn(800)
+            # Long enough for the adapter to look at its watch.
+            time.sleep(0.1)
+
+    reply = world.submit(world.run(
+        {**recording, "stdout": [stream[0], line, *stream[1:]]}, at=at))
+    assert world.did == [] and reply.text
+
+
+def test_a_waiting_permission_request_holds_the_silence(world):
+    def at(number):
+        world.waits = number == 2
+        if number == 2:
+            world.turn(2000)
+            time.sleep(0.1)
+
+    assert world.submit(world.run(recorded(WHOLE), at=at)).text
+    assert world.did == []
+
+
+# --------------------------------------- one message, and two processes
+
+def not_found(world, at):
+    """The run whose conversation is not found, which does at at its end."""
+    recording = recorded("message-resume-not-found")
+    return world.run(recording, at=lambda number:
+                     number == len(recording["stdout"]) and at())
+
+
+def test_an_hour_covers_both_processes_of_one_message(world):
+    """800 seconds in the first, and 2,800 in the second, 100 a line."""
+    name = "message-ended-command-sigint"
+    ended = world.submit(
+        not_found(world, lambda: world.turn(800)),
+        world.run(recorded(name), CUT[name], at=lambda number:
+                  world.turn(100 if 1 < number <= CUT[name] else 0)))
+    assert (type(ended), ended.cause) == (Ended, TIMED_OUT)
+    assert world.at - 5000 == 3600 and world.runner.starts == 2
+
+
+def test_a_stop_before_the_start_starts_nothing(world):
+    world.stop.set(USER_STOPPED)
+    ended = world.submit()
+    assert (type(ended), ended.cause, ended.exit_code) == (
+        Ended, USER_STOPPED, None)
+    assert world.runner.starts == 0 and world.did == []
+    assert world.facts()["cause"] == USER_STOPPED
+
+
+def test_a_stop_between_the_two_processes_starts_no_second(world):
+    ended = world.submit(not_found(
+        world, lambda: world.stop.set(USER_STOPPED)))
+    assert (type(ended), ended.cause) == (Ended, USER_STOPPED)
+    assert world.runner.starts == 1
+    assert "conversation_started" not in [
+        each.kind for each in world.activities]
+
+
+# ------------------------------- the first words, and a memory prompt
+
+def test_the_first_words_keep_their_limit_and_are_ended_by_sigterm_alone(
+        world):
+    name = "message-ended-text-sigterm"
+    # Nobody asked for them, so no word of the user's ends them; and they
+    # have no silence.
+    world.stop.set(USER_STOPPED)
+    cut = world.submit(world.run(
+        recorded(name), 3, at=lambda number:
+        world.turn({1: 599, 3: 1}.get(number, 0))), tools=False)
+    assert (type(cut), cut.reason, cut.timed_out_after, cut.exit_code) == (
+        TimedOut, TIMED_OUT, 600, 143)
+    assert world.did == [False]
+    assert (world.facts()["cause"], world.facts()["timed_out_after"]) == (
+        TIMED_OUT, 600)
+
+
+def test_a_memory_prompt_keeps_its_limit_and_is_ended_by_sigterm_alone(
+        world):
+    recording = recorded("background")
+    cut = {**recording, "stdout": recording["stdout"][:1], "code": 143}
+    adapter = provider(Runs(world.run(
+        cut, 1, at=lambda number: world.turn(300))),
+        timeout=300, clock=lambda: world.at, limits=World.LIMITS,
+        on_ending=lambda: world.did.append("told"))
+    with pytest.raises(TimedOut) as ended:
+        adapter.background(PROMPT, SCHEMA)
+    assert ended.value.timed_out_after == 300 and world.did == [False]
+
+
+# ------------------------------------------------------------- the word
+
+def test_the_first_cause_stands():
+    stop = Stop()
+    assert (stop.cause, stop.wait(0)) == (None, None)
+    stop.set(SERVER_STOPPED)
+    stop.set(USER_STOPPED)
+    assert (stop.cause, stop.wait(0)) == (SERVER_STOPPED,) * 2
+    with pytest.raises(ValueError):
+        Stop().set("tired")
+
+
+def test_a_stop_is_waited_for():
+    stop, heard = Stop(), []
+    waiting = threading.Thread(target=lambda: heard.append(stop.wait(20)))
+    waiting.start()
+    stop.set(USER_STOPPED)
+    waiting.join(5)
+    assert heard == [USER_STOPPED]
+
+
+def test_a_submission_is_the_same_whatever_its_stop():
+    assert Submission("s", "", "Hi.") == Submission("s", "", "Hi.",
+                                                    stop=Stop())
+    assert Submission("s", "", "Hi.").stop.cause is None

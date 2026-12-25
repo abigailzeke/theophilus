@@ -118,7 +118,7 @@ class PresentingRun:
     def errors(self):
         return ""
 
-    def stop(self):
+    def stop(self, gently=False):
         self.stopped.set()
 
 

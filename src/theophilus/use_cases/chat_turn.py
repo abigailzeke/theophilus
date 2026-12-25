@@ -57,6 +57,12 @@ nothing is heard too, with no quotes. Where a message that was heard ends
 with no reply recorded, whatever ended it, unanswered is told, before the
 Chat turn returns or raises. Neither hear nor unanswered raises.
 
+A message is handed down with stop, the word to end its run, which the Chat
+turn never reads: a message whose stop was set before it was recorded is
+recorded all the same, and what becomes of its run is the provider's to say.
+A run that was ended raises the provider's Ended, as any failure of its is
+raised.
+
 The provider is given, with each message, what hear returned, and what
 opening returns: what the agent is told, and the user did not write, when
 the message begins the provider's conversation for its session. The message
@@ -124,7 +130,13 @@ from theophilus.ports.notices import (
     UNHEARD,
     Notices,
 )
-from theophilus.ports.provider import Attached, Provider, Reply, Submission
+from theophilus.ports.provider import (
+    Attached,
+    Provider,
+    Reply,
+    Stop,
+    Submission,
+)
 
 # The most characters a conversation ID may hold, as the memory takes it.
 ID_LENGTH = 200
@@ -189,7 +201,8 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
               hear: Callable[[Sequence[Any], str, datetime], str] =
               lambda quotes, message, at: "",
               unanswered: Callable[[], None] = lambda: None,
-              opening: Callable[[], str] = lambda: "") -> Reply:
+              opening: Callable[[], str] = lambda: "",
+              stop: Stop | None = None) -> Reply:
     """Answer the user's message in the open session or a new one, and
     return the reply.
 
@@ -206,8 +219,9 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     read; hear is given quotes, and the message's conversation ID and time,
     and returns what the agent is told of them, or the empty text;
     unanswered is told where the message, once heard, ends with no reply
-    recorded; and opening returns what the agent is told as the provider's
-    conversation begins, or the empty text."""
+    recorded; opening returns what the agent is told as the provider's
+    conversation begins, or the empty text; and stop is the word to end the
+    message's run, None where nobody has one."""
     if names() is None:
         raise NoNames("the user's name and the agent's are not both "
                       "confirmed yet")
@@ -247,7 +261,8 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
         reply = provider.submit(
             Submission(session, _joined(description, context), text,
                        attachments=_attached(held.message.attachments),
-                       quoting=quoting, opening=opening()),
+                       quoting=quoting, opening=opening(),
+                       stop=Stop() if stop is None else stop),
             on_text)
         written(conversation_id)
         presented = memory.turn_attachments(conversation_id)

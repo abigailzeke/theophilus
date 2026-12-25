@@ -377,7 +377,7 @@ def test_an_id_another_message_holds_ends_with_id_taken(world):
 
 
 def test_any_other_failure_ends_with_failed_and_says_nothing_of_it():
-    def chat(text, conversation_id, on_text, recorded):
+    def chat(text, conversation_id, on_text, recorded, stop):
         raise RuntimeError(SECRET)
     log = FakeLog()
     world = World(chat=chat, log=log)
@@ -691,8 +691,8 @@ def test_a_chat_turn_is_given_quotes_only_for_a_message_that_has_any():
         world.server.stop()
     # A server given no table holds quotes to their form all the same.
     assert calls == [
-        (("Good morning.", "m-1"), {"on_text", "recorded"}, None),
-        ((SENT["text"], "m-1"), {"on_text", "recorded", "quotes"},
+        (("Good morning.", "m-1"), {"on_text", "recorded", "stop"}, None),
+        ((SENT["text"], "m-1"), {"on_text", "recorded", "stop", "quotes"},
          (Quote("shelf", 12),))]
 
 

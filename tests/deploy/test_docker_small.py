@@ -101,6 +101,12 @@ def test_it_starts_again_unless_it_was_stopped():
     assert "    restart: unless-stopped" in COMPOSE.splitlines()
 
 
+def test_the_container_has_an_init():
+    # What a keeper ends has lost its parent, and becomes the first
+    # process's to reap, which the server is not and does not do.
+    assert "init: true" in block("theophilus")
+
+
 def test_the_container_runs_as_theo_and_not_as_root():
     users = re.findall(r"^USER (\S+)$", DOCKERFILE, re.M)
     assert users == ["theo:theo"]
@@ -145,13 +151,20 @@ def test_the_build_refuses_a_sqlite_too_old_for_a_page_of_messages():
     assert "assert ordered == '[3,2,1]'" in check
 
 
-def test_the_image_holds_pdftoppm_for_a_read_of_a_pdf_by_page():
+# pdftoppm for a read of a PDF by page, and ps for the end of a run, by the
+# path its keeper calls it by.
+@pytest.mark.parametrize("package, program", [
+    ("poppler-utils", "/usr/bin/pdftoppm"), ("procps", "/bin/ps")])
+def test_the_image_holds_a_program_from_debians_own_repository(package,
+                                                               program):
     final = DOCKERFILE.split("\nFROM ${PYTHON_IMAGE}\n")[-1]
     [run] = re.findall(r"^RUN apt-get update .*?pdftoppm$", final,
                        re.M | re.S)
-    assert "apt-get install -y --no-install-recommends poppler-utils" in run
+    [installed] = re.findall(
+        r"apt-get install -y --no-install-recommends (.*?) \\$", run, re.M)
+    assert package in installed.split()
     assert "rm -rf /var/lib/apt/lists/*" in run
-    assert run.endswith("test -x /usr/bin/pdftoppm")
+    assert f"&& test -x {program}" in run
     assert final.index(run) < final.index("USER theo:theo")
 
 

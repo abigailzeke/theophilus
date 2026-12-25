@@ -22,9 +22,10 @@ Chat turn's provider, which First words shares, hands what a run does to
 the recorder. The Tool server and Guardrails get a log that stamps each
 entry with the message being answered. The API server gets Guardrails with
 each answer tied to its request's message; anything else the App does
-through it belongs to no message. The root records the start, a start
-refused (by its class), each key of the Settings file that this version
-does not know, by its name alone, and the stop.
+through it belongs to no message. The root records the start, a run that a
+server before it left, a start refused (by its class), each key of the
+Settings file that this version does not know, by its name alone, and the
+stop.
 
 What the parts share:
 
@@ -47,10 +48,16 @@ What the parts share:
   written, every wrap-up, and the look at start for what a crash cut off.
   "Update now" during a reply is refused with 409, and the Scheduler's
   wrap-up waits for the turn.
+- The limits of a message's run, MESSAGE_LIMITS, which the Chat turn's
+  provider holds it to by the clock seconds. Of the ceiling are worked out,
+  by whoever keeps each, Guardrails' window and the time limit of the Tool
+  server's entry. The provider asks Guardrails whether a request waits,
+  since a run that waits for the user is not silent, and tells it that a
+  run is being ended, so that no request of it is put to the user any more.
 - Guardrails' window, in which a permission request is put to the user:
   open while a message's turn runs. The user's time to answer counts
-  against CHAT_TIMEOUT, the turn's limit. First words runs in the Chat
-  turn's provider with no window, since its run has no tool.
+  against the ceiling. First words runs in the Chat turn's provider with no
+  window, since its run has no tool.
 - Each message's run's tool list, which the Chat turn's provider hands to
   Guardrails.
 - Waking the Worker: whoever queues work wakes it. That is "Update now"
@@ -204,12 +211,18 @@ The start, in order:
    of the process; the system releases it when the process ends, a crash
    included. A second start on the same memory is refused, with a
    message that names the directory.
-4. The files a crashed run left in THEOPHILUS_RUN_DIR are removed, and in
+4. The runs of a server that died before this one are waited for, since
+   two at once would split a conversation. The keeper of each run
+   (run_keeper.py) holds RUNS_LOCK, beside LOCK_FILE, until its run has
+   ended; the start takes it whole, and lets it go at once. After
+   RUNS_WAIT seconds it goes on all the same, and records "theophilus ·
+   run_left".
+5. The files a crashed run left in THEOPHILUS_RUN_DIR are removed, and in
    the Workspace the temporary files of the uploads that were cut off,
    before any is received and whether or not the memory can be used.
-5. The Tool server's port is bound on the loopback address, at a port
+6. The Tool server's port is bound on the loopback address, at a port
    the system picks, and the Chat turn's provider is given its address.
-6. The orchestrator's start: the conversation record is filled from the
+7. The orchestrator's start: the conversation record is filled from the
    memory, at its first start, or brought level with it; the memory is
    given the saved names, if any, by set_parties; each item of the work
    queue whose answer a crash cut off waits again; the Worker starts and
@@ -231,7 +244,8 @@ App is told. A try that fails as the one before it did is not logged again.
 
 The stop, on SIGINT or SIGTERM, in order: the API server takes no more
 requests; Guardrails withdraws every waiting permission request and
-denies every later one; a run in flight is stopped and its turn waited
+denies every later one; the message being answered is ended by the cause
+SERVER_STOPPED, every run in flight is stopped, and its turn is waited
 for; the Tool server stops; Levelling, the Scheduler and the Worker are
 stopped, the Worker's call with it; the memory and the conversation record are
 closed; "theophilus · stopped"
@@ -278,13 +292,13 @@ from theophilus import (
 from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.adapters.inbound.scheduler import Scheduler, next_start
 from theophilus.adapters.inbound.worker import Worker
+from theophilus.adapters.outbound.child_process import ChildProcessRunner
 from theophilus.adapters.outbound.claude_code import (
     FROM_ACCOUNT,
     FROM_SERVER_LIST,
     FROM_TOOL_SERVER,
     TOOLS,
     Activity,
-    ChildProcessRunner,
     ClaudeCodeProvider,
     Run,
     Runner,
@@ -337,7 +351,13 @@ from theophilus.ports.log import NAME_LENGTH, Log, bounded, trace_of
 from theophilus.ports.memory import MemoryUnavailable, NameTaken, Parties
 from theophilus.ports.notices import MEMORY as MEMORY_CHANGED
 from theophilus.ports.notices import MESSAGE, SERVERS, SESSION
-from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS, Usage
+from theophilus.ports.provider import (
+    CONVERSATION,
+    MEMORY,
+    SERVER_STOPPED,
+    SUBAGENTS,
+    Usage,
+)
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.ports.usage_store import UsageStore, UsageUnavailable
 from theophilus.quotes import Quotes, Row
@@ -347,6 +367,7 @@ from theophilus.recording import (
     Recorder,
     Tries,
 )
+from theophilus.run_limits import Limits
 from theophilus.subagents import LatestSubagents
 from theophilus.tool_server import (
     PRESENT_TOOL,
@@ -403,10 +424,12 @@ _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
 _HOST = re.compile(rf"(?:{_LABEL}(?:\.{_LABEL})*|\[[0-9A-Fa-f:.]+\])"
                    r"(?::([0-9]{1,5}))?")
 
-# In the memory's directory: the memory database's file, and the lock
-# file that keeps a second start off one memory.
+# In the memory's directory: the memory database's file; the lock file that
+# keeps a second start off one memory; and the one that the keeper of each
+# run holds until its run has ended.
 MEMORY_DATABASE = "palace.db"
 LOCK_FILE = "theophilus.lock"
+RUNS_LOCK = "runs.lock"
 
 # The Conversation key's file, beside the Memory key's, unless the
 # deployment names another.
@@ -421,11 +444,27 @@ MEMORY_RETRY = 30.0
 LEVEL_RETRY = 1.0
 LEVEL_RETRY_MOST = 15.0
 
-# Seconds before a message's run is stopped, and a memory prompt's. A
-# memory answer for a whole segment of a session, 15,000 tokens by
-# default, takes a minute or two on the smallest model, so five minutes
-# means the call hangs.
-CHAT_TIMEOUT = 600
+# Seconds a start waits for the runs of a server before it to end: longer
+# than child_process.GRACE and run_keeper.LISTED_IN_ALL together, the most
+# that a keeper takes to end its run once that server has died.
+RUNS_WAIT = 15
+
+# The limits of a message's run, in seconds. The silence outlasts the longest
+# step that Claude Code ends by itself, which is ten minutes, for a shell
+# command as for the retry of a request with no answer, so that Claude Code
+# names what was wrong and goes on: only one that is dead is silent for
+# longer. The ceiling leaves room for several such steps, and gives the turn
+# back within the hour. Neither is a setting: nobody has a basis to choose
+# one by.
+MESSAGE_LIMITS = Limits(silence=15 * 60, ceiling=60 * 60)
+
+# Seconds before the run of the agent's first words is stopped, and a memory
+# prompt's: each is one call of the Model with no tool. The first stays under
+# what a message waits for the first words (api_server.FIRST_WORDS_WAIT). A
+# memory answer for a whole segment of a session, 15,000 tokens by default,
+# takes a minute or two on the smallest model, so five minutes means the call
+# hangs.
+FIRST_WORDS_TIMEOUT = 600
 MEMORY_TIMEOUT = 300
 
 # Seconds shutdown waits for the message being answered to end once its
@@ -572,7 +611,8 @@ class Theophilus:
     memory_runner: starts it for the memory's prompts; runner when None.
     new_session: makes a new session's ID.
     clock: the time, for the Chat turn, the Scheduler and Guardrails.
-    seconds: a monotonic clock, for how long a permission request waits.
+    seconds: a monotonic clock, for how long a run takes and a permission
+        request waits.
     app_files: the folder the App's files are looked for in at start.
     log: the Log port every part records into. With None, Theophilus
         opens the configured log itself, and closes it as it stops.
@@ -750,10 +790,12 @@ class Theophilus:
             unasked=tuple(tool_prefix(TOOL_SERVER) + name
                           for name in UNASKED),
             workspace=configuration.workspace,
-            turn_limit=CHAT_TIMEOUT, clock=seconds, now=clock,
+            turn_limit=MESSAGE_LIMITS.ceiling, clock=seconds, now=clock,
             log=recorder.stamped())
         if runner is None:
-            runner = ChildProcessRunner(configuration.provider_command)
+            runner = ChildProcessRunner(
+                configuration.provider_command,
+                lock=configuration.memory_dir / RUNS_LOCK)
         self.runs = _Runs(runner)
         # The model each role last ran on, held in the process only, and
         # the user's choice for each, read as each run starts.
@@ -811,7 +853,10 @@ class Theophilus:
             on_activity=activity, model=configuration.model,
             chosen_models=chosen, on_model=self.models_used.ran,
             on_usage=self.usage.hold, now=clock,
-            timeout=CHAT_TIMEOUT, workspace=str(configuration.workspace),
+            limits=MESSAGE_LIMITS, timeout=FIRST_WORDS_TIMEOUT,
+            waits=lambda: bool(self.guardrails.waiting()),
+            on_ending=self.guardrails.run_ends,
+            clock=seconds, workspace=str(configuration.workspace),
             run_files=None if configuration.run_dir is None
             else str(configuration.run_dir))
         self.provider = recorder.proxy(chat_provider, CHAT_TURN_PART,
@@ -827,7 +872,8 @@ class Theophilus:
         memory_provider = ClaudeCodeProvider(
             self.memory_runs, model=configuration.model,
             chosen_models=chosen, on_model=self.models_used.ran,
-            on_usage=self.usage.hold, now=clock, timeout=MEMORY_TIMEOUT)
+            on_usage=self.usage.hold, clock=seconds, now=clock,
+            timeout=MEMORY_TIMEOUT)
         self.memory_provider = recorder.proxy(memory_provider, "memory_task",
                                               "provider")
         api_memory_provider = recorder.proxy(memory_provider, "api_server",
@@ -1044,8 +1090,12 @@ class Theophilus:
             pace_bubbles=self._api_settings.set_paced_bubbles,
             read_quotes=self.quotes.read)
         self._lock_file = _locked(self.configuration.memory_dir)
-            # Run files a killed process left, cleared once no other start
-            # holds this memory.
+        # No other start holds this memory, so whatever holds its runs' lock
+        # is a run that a server before this one left.
+        if not _runs_ended(self.configuration.memory_dir, RUNS_WAIT):
+            recorder.record("theophilus", "run_left", "error",
+                            fields={"wait_seconds": RUNS_WAIT})
+        # Run files a killed process left, cleared once no run reads them.
         if self.configuration.run_dir is not None:
             clear_run_files(str(self.configuration.run_dir))
         # The proxy logs one that fails, and it stops nothing.
@@ -1151,13 +1201,13 @@ class Theophilus:
         """Stop Theophilus, in order; stopping twice does nothing more.
 
         The API server takes no more requests. Guardrails withdraws every
-        waiting permission request and denies every later one. A run in
-        flight is stopped, and the message being answered waited for, at
-        most STOP_WAIT seconds. The Tool server stops, then Levelling, the
-        Scheduler and the Worker, the Worker's call with it. The memory is
-        closed and
-        its lock file released. Then theophilus · stopped is recorded, and
-        a log Theophilus opened itself is closed."""
+        waiting permission request and denies every later one. The message
+        being answered is told why it ends, before the runs in flight are
+        stopped, and is waited for, at most STOP_WAIT seconds. The Tool
+        server stops, then Levelling, the Scheduler and the Worker, the
+        Worker's call with it. The memory and the conversation record are
+        closed, and the memory's lock file released. Then theophilus ·
+        stopped is recorded, and a log Theophilus opened itself is closed."""
         if self._stopped:
             return
         self._stopped = True
@@ -1165,6 +1215,8 @@ class Theophilus:
         if self.api is not None:
             self.api.stop()
         self.guardrails.stop()
+        if self.api is not None:
+            self.api.end_replies(SERVER_STOPPED)
         self.runs.stop()
         in_time = None
         if self.api is not None:
@@ -1580,8 +1632,8 @@ class _KeptRun:
     def errors(self) -> str:
         return self._run.errors()
 
-    def stop(self) -> None:
-        self._run.stop()
+    def stop(self, gently: bool = False) -> None:
+        self._run.stop(gently)
 
 
 def _make_private(directory: Path) -> None:
@@ -1620,6 +1672,30 @@ def _locked(directory: Path) -> int:
         os.close(descriptor)
         raise
     return descriptor
+
+
+def _runs_ended(directory: Path, wait: float) -> bool:
+    """Wait for every run on the memory in directory to end, at most wait
+    seconds, and return whether each has.
+
+    The keeper of each holds RUNS_LOCK, shared, until its run has ended. So
+    it is taken whole here, and let go at once. The file is made when
+    missing, readable by its owner only."""
+    ends = time.monotonic() + wait
+    descriptor = os.open(directory / RUNS_LOCK,
+                         os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return True
+            except BlockingIOError:
+                if time.monotonic() >= ends:
+                    return False
+            # flock itself waits without limit or not at all.
+            time.sleep(0.1)
+    finally:
+        os.close(descriptor)
 
 
 def _record_placed(configuration: Configuration) -> bool:

@@ -11,6 +11,7 @@ A run is the first words' when it is started with no tools, by --tools
 with an empty value, and asks for no JSON Schema, as a memory prompt
 does."""
 
+import threading
 import time
 
 SCHEMA_FLAG = "--json-schema="
@@ -56,3 +57,16 @@ def first_words_ended(theophilus, seconds=10):
             return True
         time.sleep(0.02)
     return False
+
+
+def waits_begun(server):
+    """A semaphore released each time a message begins to wait for the first
+    words that an API server is writing now."""
+    writing, begun = server.first.writing(), threading.Semaphore(0)
+
+    def wait(timeout, wait=writing.wait):
+        begun.release()
+        return wait(timeout)
+
+    writing.wait = wait
+    return begun

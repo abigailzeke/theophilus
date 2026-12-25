@@ -40,9 +40,9 @@ from test_claude_code import (
     value,
 )
 from theophilus.adapters.inbound.api_server import TOLD
-from theophilus.adapters.outbound.claude_code import ChildProcessRunner
+from theophilus.adapters.outbound.child_process import ChildProcessRunner
 from theophilus.composition import (
-    CHAT_TIMEOUT,
+    MESSAGE_LIMITS,
     Configuration,
     StartRefused,
     Theophilus,
@@ -320,7 +320,7 @@ def test_shutdown_stops_the_run_in_flight_and_closes_the_memory(tmp_path):
     assert runner.runs[0].stopped.is_set()
     [(status, [(first, _), last])] = answered
     assert (status, first, last) == (200, "recorded", ("error", {
-        "error": "call_failed", "message": TOLD["call_failed"]}))
+        "error": "server_stopped", "message": TOLD["server_stopped"]}))
     with pytest.raises(MemoryUnavailable):
         theophilus.memory.read_messages()
     with pytest.raises(ConnectionRefusedError):
@@ -357,7 +357,7 @@ def test_the_provider_has_the_tool_server_and_runs_in_the_workspace(
                     THEOPHILUS_CONNECTORS="off")
     runner = WordsRefused(FakeRunner(recorded("message-resumed")))
     theophilus = started(config, runner=runner)
-    assert theophilus.provider.timeout == CHAT_TIMEOUT
+    assert theophilus.provider.limits == MESSAGE_LIMITS
     request(theophilus, "PUT", "/api/names",
             {"agent": "Lark", "user": "Ana Lima"})
     request(theophilus, "POST", "/api/messages", {"id": "m-1", "text": FIRST})
@@ -365,7 +365,7 @@ def test_the_provider_has_the_tool_server_and_runs_in_the_workspace(
     assert json.loads(value(args, "--mcp-config")) == {"mcpServers": {
         "theophilus": {"type": "http", "url": theophilus.tools.url,
                        "alwaysLoad": True,
-                       "timeout": (CHAT_TIMEOUT + 60) * 1000}}}
+                       "timeout": (MESSAGE_LIMITS.ceiling + 60) * 1000}}}
     assert value(args, "--permission-prompt-tool") == \
         "mcp__theophilus__approve"
     assert value(args, "--allowedTools") == "mcp__theophilus__search_memory"
@@ -477,10 +477,11 @@ def test_a_message_goes_in_and_its_reply_streams_out_both_recorded_and_go_on(
 
 def run_entry_point(tmp_path, **more):
     """Starts `python -m theophilus` in a process of its own, and gives it
-    once it listens, with its address."""
-    given = {**os.environ, **environment(tmp_path, **more),
-             "PYTHONPATH": str(SOURCE),
-             "THEOPHILUS_PROVIDER_COMMAND": str(tmp_path / "no-such-program")}
+    once it listens, with its address. Its provider's program does not
+    exist, unless more names one."""
+    given = {**os.environ, "PYTHONPATH": str(SOURCE),
+             "THEOPHILUS_PROVIDER_COMMAND": str(tmp_path / "no-such-program"),
+             **environment(tmp_path, **more)}
     process = subprocess.Popen([sys.executable, "-m", "theophilus"],
                                env=given, stderr=subprocess.PIPE, text=True)
     line = process.stderr.readline()
@@ -653,7 +654,7 @@ class FinishesAfterStop:
     def errors(self):
         return ""
 
-    def stop(self):
+    def stop(self, gently=False):
         self.stopped.set()
 
 

@@ -13,6 +13,7 @@ gives its request and response.
   PUT    /api/names                         confirms the two names
   GET    /api/messages                      the open session's messages
   POST   /api/messages                      sends a message, streams a reply
+  POST   /api/messages/<id>/stop            stops the reply to one
   GET    /api/usage                         the account's usage, if reported
   GET    /api/first-words                   streams the agent's first words
   POST   /api/new-session                   wraps up the open session
@@ -150,10 +151,13 @@ from theophilus.ports.memory import (
 from theophilus.ports import notices as noticed
 from theophilus.ports.provider import (
     ROLES,
+    USER_STOPPED,
     CallFailed,
+    Ended,
     ModelChoice,
     ModelUnavailable,
     Reply,
+    Stop,
     Subagent,
     TimedOut,
     Unavailable,
@@ -193,6 +197,7 @@ POLL_INTERVAL = 0.1
 
 NAMES = "/api/names"
 MESSAGES = "/api/messages"
+STOP = "/api/messages/<id>/stop"
 USAGE = "/api/usage"
 NEW_SESSION = "/api/new-session"
 PERMISSIONS = "/api/permissions"
@@ -385,8 +390,10 @@ LARGEST_ID = 2 ** 63 - 1
 ID_LENGTH = 200
 
 # Routes with an ID in the path, each with the template it is logged as.
-# The ID itself is never logged.
-WITH_ID = ((re.compile(r"/api/permissions/([^/]*)"), PERMISSION),
+# The ID itself is never logged, but a message's once it is known to be one
+# (_stop_message).
+WITH_ID = ((re.compile(r"/api/messages/([^/]*)/stop"), STOP),
+           (re.compile(r"/api/permissions/([^/]*)"), PERMISSION),
            (re.compile(r"/api/grants/([^/]*)"), GRANT),
            (re.compile(r"/api/unsaved-sessions/([^/]*)/retry"), RETRY),
            (re.compile(r"/api/connections/([^/]*)"), CONNECTION),
@@ -472,8 +479,11 @@ TOLD = {
                             "nothing reached the Model.",
     "call_failed": "The provider's call failed, and the message has no "
                    "reply.",
+    "stopped": "The message was stopped, and has no reply.",
+    "silent": "The agent stopped responding, and the message has no reply.",
     "timed_out": "The agent reached the time limit, and the message has no "
                  "reply.",
+    "server_stopped": "The server stopped, and the message has no reply.",
     "memory_unavailable": "The memory is unavailable.",
     CONVERSATION_UNAVAILABLE: "The conversation cannot be opened.",
     "file_not_kept": "The folder that holds the message's files cannot be "
@@ -507,6 +517,10 @@ TOLD_FIRST = {
                          "words were not written.",
 }
 
+# Message for a route's message ID that no message can have.
+TOLD_MESSAGE_ID = (f"A message's ID is 1 to {ID_LENGTH} characters, with no "
+                   f"NUL.")
+
 # Message for a PUT /api/models body of the wrong shape.
 TOLD_MODEL_SHAPE = ("The body is a JSON object with exactly role and model: "
                     "role is conversation, memory or subagents, and model is "
@@ -537,7 +551,8 @@ TOLD_NAMES_CONFIRMED = "The names are confirmed, and cannot be changed."
 # the memory's own wording never reaches the App.
 NAMES_REFUSED = "The memory refused these names: try two others."
 
-# Error kind for each exception type, in order: the first match wins.
+# Error kind for each exception type, in order: the first match wins. An
+# Ended's kind is its cause (_kind_of).
 KINDS = (
     (NoNames, "no_names"),
     (ModelUnavailable, "model_unavailable"),
@@ -572,10 +587,10 @@ class ApiServer:
     start serves it on a thread of its own, and stop ends it.
 
     chat: the Chat turn. Called with the text, the conversation ID,
-        on_text and recorded, which it tells each message of the turn once
-        it is recorded; files, the IDs of a message's files, only when it
-        names any; and quotes, those read_quotes returned, only when it
-        quotes any; returns the Reply.
+        on_text, recorded, which it tells each message of the turn once it
+        is recorded, and stop, the word to end the message's run; files, the
+        IDs of a message's files, only when it names any; and quotes, those
+        read_quotes returned, only when it quotes any; returns the Reply.
     naming: Naming, which confirms the two names.
     names: returns the confirmed names, or None.
     default_agent_name: the agent's label until the names are confirmed.
@@ -784,6 +799,7 @@ class ApiServer:
         self.notices = notices
         # Conversation ID of the message whose turn holds the lock, or None.
         self.answering: str | None = None
+        self.stops = _Stops()
         self.turn = turn
         self.first = FirstWordsRunner(
             self, hold=self.last_context.hold, announce=self.announce,
@@ -845,6 +861,11 @@ class ApiServer:
             {message.conversation_id for message in messages},
             None if session is None else
             partial(self.last_reply, session, messages)))
+
+    def end_replies(self, cause: str) -> None:
+        """Have the run of every message that is being answered ended, or
+        never begun, by cause, one of the provider port's CAUSES."""
+        self.stops.set(cause)
 
     def wait_for_turn(self, timeout: float) -> bool:
         """Acquire the turn, waiting at most timeout seconds.
@@ -931,17 +952,19 @@ class _Handler(BaseHTTPRequestHandler):
         file as APP_FILE, and an unknown path as "-". A sent message adds
         the kind its stream ended with, "reply" or an error kind. It also
         adds the message ID, once the body is valid and the ID is one a
-        message can have. A first-words watcher adds "reply", "none" or an
-        error kind.
+        message can have. A press that stops a message's reply adds that
+        message's ID, so that the message's own log shows the press. A
+        first-words watcher adds "reply", "none" or an error kind.
 
         Level: debug for a GET or HEAD below 400, info for a write below
         400, warning for a 4xx, error for a 5xx.
 
         No entry holds a user's text, a name, the key, the client's
-        address, a Host, an Origin, an unknown path, an ID from a route, or
-        anything the provider's program wrote. An unexpected exception in a
-        route or in the first words is recorded as "failed" by _failed, and
-        one that escapes every handler as "request_failed" by handle_error.
+        address, a Host, an Origin, an unknown path, an ID from a route that
+        nothing is known to have, or anything the provider's program wrote.
+        An unexpected exception in a route or in the first words is recorded
+        as "failed" by _failed, and one that escapes every handler as
+        "request_failed" by handle_error.
         """
         api = self.server.api
         if self._status is None:
@@ -1148,13 +1171,10 @@ class _Handler(BaseHTTPRequestHandler):
         _read_log)."""
         message = _message_of(ident)
         if message is None:
-            return self._refuse(
-                400, "bad_request",
-                f"A message's ID is 1 to {ID_LENGTH} characters, "
-                f"with no NUL.")
-        kept = api.log.read_message(message, MESSAGE_ENTRIES + 1)
+            return self._refuse(400, "bad_request", TOLD_MESSAGE_ID)
+        kept = api.log.read_message(_unmarked(message), MESSAGE_ENTRIES + 1)
         self._json(200, {
-            "id": message,
+            "id": _unmarked(message),
             "entries": [_entry(each) for each in kept[-MESSAGE_ENTRIES:]],
             "complete": len(kept) <= MESSAGE_ENTRIES})
 
@@ -1686,8 +1706,9 @@ class _Handler(BaseHTTPRequestHandler):
                               request as GET /api/permissions lists it
           permission_settled  {"id", "answer", "by", "withdrawn"}: "by" is
                               "user" or "grant", and "withdrawn" is
-                              "connection_closed", "turn_ended", "stopping"
-                              or "timed_out", or null
+                              "connection_closed", "run_ending",
+                              "turn_ended", "stopping" or "timed_out", or
+                              null
           file                a file the agent presented in this turn,
                               each time it presents one: the file object,
                               {"id", "name", "media_type", "bytes", "width",
@@ -1720,22 +1741,24 @@ class _Handler(BaseHTTPRequestHandler):
         One message is answered at a time: another is refused at once with
         409 "busy", or "wrapping_up" while a wrap-up holds the turn. A
         message sent while the first words are being written waits for
-        them (see _watch_first_words). The caller's going away stops
-        nothing: the turn runs to its end and its reply is recorded. A
-        message refused for its form is refused with the refusal's kind,
-        "invalid_character" for a text or ID that holds half of a
-        surrogate pair and "message_refused" for any other rule. A message
-        that names a file it cannot, by the memory's rule, is refused
+        them (see _watch_first_words). The caller's going away stops nothing:
+        the turn runs to its end and its reply is recorded. A reply that is
+        ended before it is whole, by the user (see _stop_message), by a limit
+        of its run or by the server's own stop, ends with an "error" whose
+        kind is why, "stopped", "silent", "timed_out" or "server_stopped", and
+        is not recorded. A message refused for its form is refused with the
+        refusal's kind, "invalid_character" for a text or ID that holds half
+        of a surrogate pair and "message_refused" for any other rule. A
+        message that names a file it cannot, by the memory's rule, is refused
         "unknown_file": one never received, forgotten, of the agent's,
-        attached to another message, or, for a message sent again, not the
-        one it was sent with at that place. Each is refused with 400, and
-        nothing is submitted; after its stream has begun, as while it
-        waits for the first words, it ends with an "error" of that kind.
-        So a malformed body is refused first, then "busy" and
-        "wrapping_up", and only then, inside the turn, these. One whose
-        file cannot be kept, since the folder it lies in cannot be written
-        to, ends with an "error" of the kind "file_not_kept", with nothing
-        recorded or submitted."""
+        attached to another message, or, for a message sent again, not the one
+        it was sent with at that place. Each is refused with 400, and nothing
+        is submitted; after its stream has begun, as while it waits for the
+        first words, it ends with an "error" of that kind. So a malformed body
+        is refused first, then "busy" and "wrapping_up", and only then, inside
+        the turn, these. One whose file cannot be kept, since the folder it
+        lies in cannot be written to, ends with an "error" of the kind
+        "file_not_kept", with nothing recorded or submitted."""
         body = self._body()
         if body is None:
             return
@@ -1751,6 +1774,17 @@ class _Handler(BaseHTTPRequestHandler):
         if _message_id(body["id"]):
             self._message_id = _unmarked(body["id"])
         events = _Events(self, api.keep_alive)
+        stop = api.stops.hold(body["id"])
+        try:
+            self._answer_in_turn(api, body, quotes, events, stop)
+        finally:
+            api.stops.let_go(stop)
+
+    def _answer_in_turn(self, api: ApiServer, body: dict[str, Any],
+                        quotes: tuple[Quote, ...], events: "_Events",
+                        stop: Stop) -> None:
+        """Take the turn for a message, waiting for the first words where
+        they are being written, and answer it; or refuse it."""
         if not api.turn.acquire(blocking=False):
             writing = api.first.writing()
             if writing is None:
@@ -1762,17 +1796,18 @@ class _Handler(BaseHTTPRequestHandler):
             events.begin()
             if not _waited(api, writing):
                 events.end()
-                self._kind = "busy"
-                events.send("error", {"error": "busy",
-                                      "message": TOLD["busy"]})
+                # Where it was to end meanwhile, that is why it goes no
+                # further, whoever has the turn: the server's stop takes it.
+                kind = self._kind = stop.cause or "busy"
+                events.send("error", {"error": kind, "message": TOLD[kind]})
                 return
-        self._answer_message(api, body, quotes, events)
+        self._answer_message(api, body, quotes, events, stop)
 
     def _answer_message(self, api: ApiServer, body: dict[str, Any],
-                        quotes: tuple[Quote, ...],
-                        events: "_Events") -> None:
-        """Answer a message, whose quotes are quotes, through the Chat turn;
-        the caller holds the turn.
+                        quotes: tuple[Quote, ...], events: "_Events",
+                        stop: Stop) -> None:
+        """Answer a message, whose quotes are quotes and whose run stop
+        ends, through the Chat turn; the caller holds the turn.
 
         Releases the turn once answered. Meanwhile GET /api/messages names
         the message in "answering", and each permission event of the turn
@@ -1796,7 +1831,7 @@ class _Handler(BaseHTTPRequestHandler):
                 # always was.
                 reply = api.chat(body["text"], body["id"],
                                  on_text=events.text,
-                                 recorded=events.recorded,
+                                 recorded=events.recorded, stop=stop,
                                  **({"files": tuple(body["files"])}
                                     if "files" in body else {}),
                                  **({"quotes": quotes} if quotes else {}))
@@ -1813,6 +1848,7 @@ class _Handler(BaseHTTPRequestHandler):
                 unwatch_files(drain=api.socket_timeout)
                 events.end()
                 api.answering = None
+                api.stops.let_go(stop)
                 api.announce(noticed.REPLY_ENDED)
         except Exception as error:
             if isinstance(error, (MessageRefused, AttachmentRefused)):
@@ -1827,8 +1863,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self._kind = kind
                 return events.send("error", {"error": kind,
                                              "message": told})
-            kind = next((kind for type_, kind in KINDS
-                         if isinstance(error, type_)), "failed")
+            kind = _kind_of(error)
             if kind == "failed":
                 _failed(api, error)
             self._kind = kind
@@ -1840,6 +1875,42 @@ class _Handler(BaseHTTPRequestHandler):
                                   "context_window": reply.context_window})
         finally:
             api.turn.release()
+
+    def _stop_message(self, api: ApiServer, ident: str) -> None:
+        """POST /api/messages/<id>/stop: stop the reply to a message, its ID
+        one segment, percent-encoded as UTF-8, as GET /api/messages gives it
+        in "answering". It names the message, so that a late press never
+        stops the reply to the next one.
+
+        Takes {}, and returns {"id", "stopping"} at once: 202 with true while
+        the message is being answered, or waits for the first words to end,
+        the same for every later request until its reply has ended; and 200
+        with false for any other, one that has its reply and one the server
+        never heard of alike, since what was asked for is so already. It
+        stops once, however often it is asked.
+
+        The end is told as every reply's is, by the stream, whose last event
+        is then an "error" of the kind "stopped", and by the notice
+        "reply_ended"; and the turn is held until then. A reply that was
+        whole by the time it was stopped is whole. A message that waits is
+        recorded, once the first words have ended, and is not answered. The
+        first words themselves are nobody's to stop: no message asked for
+        them. A body of another shape, or an ID that no message can have, is
+        400 "bad_request"."""
+        body = self._body()
+        if body is None:
+            return
+        if body != {}:
+            return self._refuse(400, "bad_request",
+                                "The body is an empty JSON object, {}.")
+        message = _message_of(ident)
+        if message is None:
+            return self._refuse(400, "bad_request", TOLD_MESSAGE_ID)
+        stopping = api.stops.set(USER_STOPPED, message)
+        if stopping:
+            self._message_id = _unmarked(message)
+        self._json(202 if stopping else 200,
+                   {"id": message, "stopping": stopping})
 
     def _watch_first_words(self, api: ApiServer) -> None:
         """GET /api/first-words: stream the first words being written.
@@ -1881,8 +1952,9 @@ class _Handler(BaseHTTPRequestHandler):
         A message sent meanwhile waits for each run, its stream open, and
         is then answered in the session they began. It ends with an "error"
         of kind "busy" if another message takes the turn in between, or if
-        the first words take more than FIRST_WORDS_WAIT seconds in all.
-        "Update now" during a run is 409 "busy"."""
+        the first words take more than FIRST_WORDS_WAIT seconds in all; and
+        of the kind its end has, "server_stopped" or "stopped", if it was to
+        end by then. "Update now" during a run is 409 "busy"."""
         writing = api.first.writing()
         events = _Events(self, api.keep_alive)
         ended: tuple[str, dict[str, Any]] = ("none", {})
@@ -2414,6 +2486,8 @@ HANDLERS: dict[tuple[str, str], Route] = {
     (MESSAGES, "GET"): lambda handler, api, ident: handler._messages(api),
     (MESSAGES, "POST"): lambda handler, api, ident:
         handler._send_message(api),
+    (STOP, "POST"): lambda handler, api, ident:
+        handler._stop_message(api, ident),
     (USAGE, "GET"): lambda handler, api, ident:
         handler._json(200, _usage(api)),
     (NEW_SESSION, "POST"): lambda handler, api, ident:
@@ -2564,6 +2638,42 @@ class _LastContext:
             if not self._known:
                 self._held, self._known = found, True
             return self._held
+
+
+class _Stops:
+    """The Stop of each message that is being answered or waits for the
+    first words, by its conversation ID.
+
+    One is there from the moment the message's request is read until its
+    reply has ended. A message sent twice may have two of them for a while,
+    as where it waits for the first words, and they are set together."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._held: dict[Stop, str] = {}
+
+    def hold(self, message: str) -> Stop:
+        """Make the Stop of a message whose request was just read."""
+        stop = Stop()
+        with self._lock:
+            self._held[stop] = message
+        return stop
+
+    def let_go(self, stop: Stop) -> None:
+        """Forget stop, whose message has its end. A second time does
+        nothing."""
+        with self._lock:
+            self._held.pop(stop, None)
+
+    def set(self, cause: str, message: str | None = None) -> bool:
+        """Set every Stop of message to cause, or every one there is where
+        message is None. Returns whether there was any."""
+        with self._lock:
+            found = [stop for stop, held in self._held.items()
+                     if message is None or held == message]
+        for stop in found:
+            stop.set(cause)
+        return bool(found)
 
 
 class _Events:
@@ -3045,6 +3155,15 @@ def _decoded(ident: str) -> str | None:
     return name if name and "\x00" not in name else None
 
 
+def _kind_of(error: BaseException) -> str:
+    """The error kind of what answering a message raised: the cause, for a
+    run that was ended, and "failed" for what KINDS does not name."""
+    if isinstance(error, Ended):
+        return error.cause
+    return next((kind for type_, kind in KINDS if isinstance(error, type_)),
+                "failed")
+
+
 def _told(told: dict[str, str], kind: str, error: BaseException) -> str:
     """Return what the user is told of an error of kind.
 
@@ -3352,19 +3471,18 @@ def _message_id(value: Any) -> bool:
 
 
 def _message_of(ident: str) -> str | None:
-    """Percent-decode a route's message ID as UTF-8, as the log keeps an ID.
-
-    Returns None when no message can have it. See _unmarked."""
+    """Percent-decode a route's message ID as UTF-8. Returns None when no
+    message can have it."""
     try:
         message = unquote(ident, errors="strict")
     except UnicodeDecodeError:
         return None
-    return _unmarked(message) if _message_id(message) else None
+    return message if _message_id(message) else None
 
 
 def _unmarked(value: str) -> str:
-    """Replace U+E000 and U+E001, which the log uses as its own marks,
-    with U+FFFD."""
+    """An ID as the log keeps it: U+E000 and U+E001, which the log uses as
+    its own marks, made U+FFFD."""
     return value.replace("\ue000", "\ufffd").replace("\ue001", "\ufffd")
 
 

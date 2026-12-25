@@ -43,26 +43,37 @@ STATES = ("theophilus:connected,fares:pending,claude.ai Example Mail:"
           "connected,claude.ai Example Board:needs-auth")
 
 
-class Clock:
-    """Gives the times it is given, one a call, and the last again once
-    they run out."""
+class SlowRunner(FakeRunner):
+    """Replays recordings, each of whose first lines comes as many seconds
+    after its start as took says, by clock."""
 
-    def __init__(self, *times):
-        self.times = list(times)
-        self.calls = 0
+    def __init__(self, *recordings, took):
+        super().__init__(*recordings)
+        self.took = took
+        self.at = 100.0
 
-    def __call__(self):
-        self.calls += 1
-        return self.times.pop(0) if len(self.times) > 1 else self.times[0]
+    def clock(self):
+        return self.at
+
+    def start(self, args, input, cwd):
+        run = super().start(args, input, cwd)
+        took, output = self.took[len(self.runs) - 1], run.output
+
+        def slow():
+            self.at += took
+            yield from output()
+
+        run.output = slow
+        return run
 
 
-def told(submission=LATER, recording="message-resumed", **settings):
-    """What on_activity was told of one run, but for the kinds that every
-    run tells."""
+def told(submission=LATER, recording="message-resumed", took=0, **settings):
+    """What on_activity was told of one run, whose first line took so many
+    seconds, but for the kinds that every run tells."""
     activities = []
-    runner = FakeRunner(with_servers(recorded(recording), SEEN))
+    runner = SlowRunner(with_servers(recorded(recording), SEEN), took=[took])
     chosen = provider(runner, connectors=True, on_activity=activities.append,
-                      **settings)
+                      clock=runner.clock, **settings)
     if submission is None:
         chosen.background(PROMPT, SCHEMA)
     else:
@@ -75,21 +86,19 @@ def told(submission=LATER, recording="message-resumed", **settings):
 # --------------------------------------- a run slow to reach its first event
 
 def test_a_run_slower_than_the_threshold_to_start_is_said_once():
-    [slow], _ = told(clock=Clock(100.0, 131.4))
+    [slow], _ = told(took=31.4)
     assert slow.kind == "slow_to_start"
     assert slow.facts == {"waited_ms": 31400, "servers": STATES}
     assert SLOW_START_S == 5
 
 
 def test_a_run_that_starts_within_the_threshold_says_nothing():
-    assert told(clock=Clock(100.0, 104.9))[0] == []
+    assert told(took=4.9)[0] == []
 
 
 def test_the_first_words_and_a_memory_prompt_are_never_measured():
-    clock = Clock(100.0, 200.0)
-    assert told(WORDS, clock=clock)[0] == []
-    assert told(None, recording="background", clock=clock)[0] == []
-    assert clock.calls == 0
+    assert told(WORDS, took=100)[0] == []
+    assert told(None, recording="background", took=100)[0] == []
 
 
 def test_each_start_of_a_message_is_measured_from_its_own_start():
@@ -98,10 +107,11 @@ def test_each_start_of_a_message_is_measured_from_its_own_start():
     # began, not from the first, which ended with no init fifty seconds
     # before.
     activities = []
-    runner = FakeRunner(recorded("message-resume-not-found"),
-                        with_servers(recorded("message-slash-as-text"), SEEN))
+    runner = SlowRunner(recorded("message-resume-not-found"),
+                        with_servers(recorded("message-slash-as-text"), SEEN),
+                        took=[50, 3])
     provider(runner, connectors=True, on_activity=activities.append,
-             clock=Clock(0.0, 50.0, 53.0)).submit(LATER)
+             clock=runner.clock).submit(LATER)
     assert [activity.kind for activity in activities
             if activity.kind == "slow_to_start"] == []
 
@@ -109,9 +119,10 @@ def test_each_start_of_a_message_is_measured_from_its_own_start():
 def test_the_entry_is_a_warning_with_how_long_and_the_servers():
     log = FakeLog()
     recorder = Recorder(log)
-    runner = FakeRunner(with_servers(recorded("message-resumed"), SEEN))
+    runner = SlowRunner(with_servers(recorded("message-resumed"), SEEN),
+                        took=[31.4])
     provider(runner, connectors=True, on_activity=recorder.activity,
-             clock=Clock(100.0, 131.4)).submit(LATER)
+             clock=runner.clock).submit(LATER)
     [entry] = [entry for entry in log.entries
                if (entry.component, entry.name) ==
                ("provider", "slow_to_start")]

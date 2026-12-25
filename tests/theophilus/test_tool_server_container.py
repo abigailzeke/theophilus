@@ -28,10 +28,8 @@ import uuid
 import pytest
 
 import theophilus.tool_server as tool_server
-from theophilus.adapters.outbound.claude_code import (
-    ChildProcessRunner,
-    ClaudeCodeProvider,
-)
+from theophilus.adapters.outbound.child_process import ChildProcessRunner
+from theophilus.adapters.outbound.claude_code import ClaudeCodeProvider
 from theophilus.ports.provider import Submission
 from tool_server_support import BOAT, filled_memory
 

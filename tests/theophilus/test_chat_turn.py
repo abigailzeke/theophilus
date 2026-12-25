@@ -18,8 +18,14 @@ from theophilus.ports.memory import (
     SessionClosed,
     SessionContext,
 )
-from theophilus.ports.provider import CallFailed, Reply, Submission, \
-    Unavailable
+from theophilus.ports.provider import (
+    USER_STOPPED,
+    CallFailed,
+    Reply,
+    Stop,
+    Submission,
+    Unavailable,
+)
 from theophilus.use_cases.chat_turn import (
     AlreadySent,
     MessageRefused,
@@ -661,6 +667,20 @@ def test_the_reply_streams_and_comes_back_whole_with_the_context_bar(memory):
                                                 on_text=pieces.append)
     assert len(pieces) > 1 and "".join(pieces) == REPLY.text
     assert (reply.context_tokens, reply.context_window) == (21588, 1000000)
+
+
+def test_the_word_to_stop_it_goes_down_with_the_message(memory):
+    provider = FakeProvider([REPLY, REPLY])
+    stop = Stop()
+    stop.set(USER_STOPPED)
+    # Set before the message is recorded, it is recorded all the same: what
+    # becomes of it is the provider's.
+    turn(memory, provider)("Book the train to Florence.", "m-1", stop=stop)
+    turn(memory, provider)("And back.", "m-2")
+    assert provider.submissions[0].stop is stop
+    assert provider.submissions[1].stop.cause is None
+    assert [message.text for message in memory.messages][::2] == [
+        "Book the train to Florence.", "And back."]
 
 
 def test_with_no_on_text_nothing_streams(memory):

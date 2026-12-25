@@ -99,7 +99,13 @@ from theophilus.ports.memory import (
     TaskNotRunning,
 )
 from theophilus.ports.notices import Notices
-from theophilus.ports.provider import CallFailed, Provider, Unavailable
+from theophilus.ports.provider import (
+    SERVER_STOPPED,
+    USER_STOPPED,
+    CallFailed,
+    Provider,
+    Unavailable,
+)
 from theophilus.ports.secret_store import SecretStore
 from theophilus.ports.usage_store import UsageStore, UsageUnavailable
 from theophilus.tool_server import Board
@@ -147,7 +153,11 @@ RECALL_LOOKS = 20
 
 # Immediate decisions logged as warnings: Guardrails' own refusals.
 REFUSING = frozenset({"not_callable", "stopped", "unreadable", "no_turn",
-                      "too_many", "timed_out"})
+                      "too_many", "timed_out", "run_ending"})
+
+# The causes by which a run is ended because somebody asked for it: no fault
+# of the run's, so its end is kept as information.
+ASKED_FOR = frozenset({USER_STOPPED, SERVER_STOPPED})
 
 # What a subagent's call is kept under when its ID is not a word an entry
 # may hold: without it, the call would read as the agent's own.
@@ -1426,13 +1436,14 @@ class Recorder:
                                     "result": "error" if error else "ok",
                                     "decision": _word(activity.source)})
             elif kind == "run_ended":
-                outcome = facts.get("outcome")
+                outcome, cause = facts.get("outcome"), facts.get("cause")
                 # A run that ended well with work it had begun not done, or
                 # with a subagent that failed, is a warning, since its reply
                 # may show no sign of it.
                 unfinished = facts.get("unfinished") is True
                 lost = unfinished or _count(facts.get("subagents_failed"))
-                level = ("warning" if lost else "info") \
+                level = "info" if cause in ASKED_FOR else \
+                    ("warning" if lost else "info") \
                     if outcome in (None, "ok") else \
                     "warning" if outcome == "Unavailable" else "error"
                 self.record("provider", "run_ended", level, stamp="context",
@@ -1441,11 +1452,13 @@ class Recorder:
                             fields={"subtype": _word(facts.get("subtype")),
                                     "terminal_reason": _word(
                                         facts.get("terminal_reason")),
+                                    "reason": _word(facts.get("reason")),
+                                    "cause": _word(cause),
                                     **_counted(facts, (
                                         "turns", "api_error_status",
                                         "denials", "exit_code",
-                                        "timed_out_after", "subagents",
-                                        "subagents_failed",
+                                        "timed_out_after", "silent_after",
+                                        "subagents", "subagents_failed",
                                         "total_input_tokens",
                                         "total_output_tokens",
                                         "total_cache_read_tokens",

@@ -62,7 +62,7 @@ class World:
             **parts(permissions=self.guardrails))
         self.server.start()
 
-    def chat(self, text, conversation_id, *, on_text, recorded):
+    def chat(self, text, conversation_id, *, on_text, recorded, stop):
         with self.guardrails.turn():
             on_text("Checking.")
             asked = self.guardrails.request(*self.request_sent, "toolu_1")
@@ -130,8 +130,8 @@ def test_a_waiting_request_is_listed_with_all_it_lists(world):
     assert waiting["input"] == BASH
     assert waiting["grants"] == [{"tool": "Bash", "family": "git"},
                                  {"tool": "Bash", "family": "npm"}]
-    assert waiting["withdrawn_at"] == "2026-12-11T09:09:30+08:00"
-    assert waiting["seconds_left"] == 570
+    assert waiting["withdrawn_at"] == "2026-12-11T09:08:00+08:00"
+    assert waiting["seconds_left"] == 480
     world.http("POST", f"/api/permissions/{waiting['id']}",
                {"answer": "deny"})
     thread.join(5)
@@ -195,7 +195,7 @@ def test_a_request_withdrawn_at_its_time_limit_is_told_so_on_the_stream(
     try:
         thread, sent = world.send_later("end the turn")
         [waiting] = world.http("GET", "/api/permissions")[1]["permissions"]
-        world.clock.seconds += 570
+        world.clock.seconds += 480
         thread.join(5)
         [(_, stream)] = sent
         assert stream[2] == ("permission_settled", {
@@ -461,7 +461,7 @@ def test_every_permission_event_queued_is_written_before_the_reply(
     monkeypatch.setattr(api_server._Events, "permission", slowly)
     world = World(tmp_path)
 
-    def chat(text, conversation_id, *, on_text, recorded):
+    def chat(text, conversation_id, *, on_text, recorded, stop):
         with world.guardrails.turn():
             world.guardrails.request("Bash", BASH, "toolu_1")
         return Reply("Done.")

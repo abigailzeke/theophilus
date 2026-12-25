@@ -27,7 +27,11 @@ import pytest
 from test_claude_code import events as recorded_events
 from test_claude_code import lines, recorded, value
 from test_composition import SOURCE, environment, placed, request
-from theophilus.composition import CHAT_TIMEOUT, PERMISSION_TOOL, Theophilus
+from theophilus.composition import (
+    MESSAGE_LIMITS,
+    PERMISSION_TOOL,
+    Theophilus,
+)
 from theophilus.guardrails import ENDED, NO_TURN, Waiting
 from theophilus.ports.memory import Parties
 from theophilus.tool_server import UNASKED
@@ -101,7 +105,7 @@ class AskingRun:
     def errors(self):
         return ""
 
-    def stop(self):
+    def stop(self, gently=False):
         self.stopped.set()
 
 
@@ -191,12 +195,12 @@ def test_the_providers_entry_waits_past_the_turns_limit(named):
         "theophilus"]
     assert entry == {"type": "http", "url": theophilus.tools.url,
                      "alwaysLoad": True,
-                     "timeout": (CHAT_TIMEOUT + 60) * 1000}
+                     "timeout": (MESSAGE_LIMITS.ceiling + 60) * 1000}
     assert value(args, "--allowedTools") == "mcp__theophilus__search_memory"
     assert value(args, "--permission-prompt-tool") == \
         f"mcp__theophilus__{PERMISSION_TOOL}"
     [asked] = theophilus.guardrails.waiting()
-    assert asked.seconds_left <= CHAT_TIMEOUT - 30
+    assert asked.seconds_left <= MESSAGE_LIMITS.ceiling - 120
     theophilus.guardrails.answer(asked.id, "deny")
     thread.join(20)
 

@@ -16,11 +16,10 @@ import uuid
 
 import pytest
 
-from theophilus.adapters.outbound.claude_code import (
-    ChildProcessRunner,
-    ClaudeCodeProvider,
-)
+from theophilus.adapters.outbound.child_process import ChildProcessRunner
+from theophilus.adapters.outbound.claude_code import ClaudeCodeProvider
 from theophilus.ports.provider import Submission
+from theophilus.run_limits import Limits
 
 CONTAINER = os.environ.get("THEOPHILUS_PROOF_CONTAINER")
 
@@ -38,7 +37,8 @@ def provider():
                                  CONTAINER, "run-as-agent", "claude"))
     return ClaudeCodeProvider(runner, tool_server="http://127.0.0.1:8765/mcp",
                               permission_tool="approve", connectors=False,
-                              model="haiku", max_turns=3, timeout=120)
+                              model="haiku", max_turns=3,
+                              limits=Limits(ceiling=120), timeout=120)
 
 
 def test_two_messages_of_a_session_are_one_conversation():
