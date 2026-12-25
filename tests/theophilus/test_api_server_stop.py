@@ -7,6 +7,7 @@ is a stand-in that a message's Stop ends, as it does the adapter's."""
 import json
 import socket
 import threading
+import time
 from urllib.parse import quote
 
 import pytest
@@ -263,10 +264,10 @@ class Taken:
 
 @pytest.mark.parametrize("cause", [None, "server_stopped", "stopped"])
 def test_a_message_that_waited_and_got_no_turn_says_why(cause):
-    """The server's own stop takes the turn that the first words let go of,
-    and nothing can then record how the message was ended. What the user has
-    stopped waits for the turn, so that it is recorded, and one that never
-    gets it is a message that was not taken, as any other."""
+    """One that was stopped waits for the turn, so that how it was ended is
+    recorded, and where it never gets it nothing records that: the stream
+    alone tells of the server's own stop, and one that the user stopped is a
+    message that was not taken, as any other."""
     gate = Gate()
     world = FirstWordsWorld(gate)
     try:
@@ -324,6 +325,26 @@ def test_an_id_that_no_message_being_answered_has_is_kept_nowhere(world):
     assert [(entry.fields["status"], entry.message_id) for entry in asked] \
         == [(200, None), (400, None), (200, None)]
     assert "flowers" not in repr(log.entries)
+
+
+def test_the_turn_is_taken_for_good_once_every_message_has_its_end(world):
+    """One that waits may want the turn too, so that it is recorded."""
+    held, taken = world.server.stops.hold("m-1"), []
+    waiting = threading.Thread(target=lambda: taken.append(
+        world.server.wait_for_turn(20)))
+    waiting.start()
+    waiting.join(0.2)
+    assert waiting.is_alive() and not world.server.turn.locked()
+    world.server.stops.let_go(held)
+    waiting.join(10)
+    assert taken == [True] and world.server.turn.locked()
+
+
+def test_a_message_that_has_no_end_is_waited_for_no_longer_than_asked(world):
+    world.server.stops.hold("m-1")
+    began = time.monotonic()
+    assert world.server.wait_for_turn(0.2)
+    assert 0.2 <= time.monotonic() - began < 5
 
 
 def test_the_servers_own_stop_reaches_whatever_is_being_answered(world):

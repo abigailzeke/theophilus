@@ -172,14 +172,14 @@ def cut(name):
     return held(recorded(name), CUT[name])
 
 
-def waiting_for_the_first_words(world, messages=1):
-    """The first words' run, under way, once so many requests of one message
-    wait for it, and those requests, as send gives them."""
+def waiting_for_the_first_words(world, *idents):
+    """The first words' run, under way, once a request of each of the
+    messages waits for it, and those requests, as send gives them."""
     words = world.given(held(recorded(WHOLE), 3))
     assert world.http("GET", "/api/messages")[1]["first_words"] is True
     assert words.there.wait(20)
     begun = waits_begun(world.theophilus.api)
-    sent = [world.send() for _ in range(messages)]
+    sent = [world.send(ident) for ident in idents]
     assert all(begun.acquire(timeout=10) for _ in sent)
     return words, sent
 
@@ -385,11 +385,28 @@ def test_the_memory_and_the_record_are_closed_once_the_message_has_its_end(
 
 def test_a_message_that_waits_for_the_first_words_hears_of_the_servers_stop(
         world):
-    words, [(sending, sent)] = waiting_for_the_first_words(world)
+    words, [(sending, sent)] = waiting_for_the_first_words(world, "m-1")
     world.theophilus.stop()
     sending.join(20)
     assert set(words.did) == {False} and world.runs.starts == 1
     assert sent[0][1][-1] == NOTHING_KEPT("server_stopped")
+
+
+def test_the_servers_stop_waits_for_every_message_that_waits(world):
+    """Each is told how it was ended, by whoever stopped it first, and each is
+    recorded with that, one after the other."""
+    words, sent = waiting_for_the_first_words(world, "m-1", "m-2", "m-3")
+    assert world.http("POST", "/api/messages/m-2/stop", {})[0] == 202
+    world.theophilus.stop()
+    how = {"m-1": "server_stopped", "m-2": "stopped", "m-3": "server_stopped"}
+    for (sending, given), cause in zip(sent, how.values()):
+        sending.join(20)
+        assert given[0][1][-1] == NOTHING_KEPT(cause)
+    assert world.runs.starts == 1
+    world.begin()
+    assert {message["id"]: message["ended"] for message in world.http(
+        "GET", "/api/messages")[1]["messages"]
+        if message["sender"] == "user"} == how
 
 
 # -------------------------------------------------------- the user's word
@@ -499,7 +516,7 @@ def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
         world):
     """The first words' run goes on to its end, and the message's own never
     begins."""
-    words, [(sending, sent)] = waiting_for_the_first_words(world)
+    words, [(sending, sent)] = waiting_for_the_first_words(world, "m-1")
     assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
     words.on.set()
     sending.join(20)
@@ -513,7 +530,7 @@ def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
 def test_two_requests_of_one_message_are_stopped_together(world):
     """It is sent again, as after a reload, while the first still waits for
     the first words."""
-    words, both = waiting_for_the_first_words(world, messages=2)
+    words, both = waiting_for_the_first_words(world, "m-1", "m-1")
     assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
     words.on.set()
     for sending, sent in both:
@@ -530,7 +547,7 @@ def test_a_stopped_message_is_recorded_though_another_took_its_turn(world):
     """It waited for the first words, and the turn that they let go of went
     to another message: the record has how it was ended once that is
     answered."""
-    words, [(sending, sent)] = waiting_for_the_first_words(world)
+    words, [(sending, sent)] = waiting_for_the_first_words(world, "m-1")
     turn = world.theophilus.api.turn
     assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
     took = threading.Event()

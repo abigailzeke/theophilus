@@ -256,9 +256,10 @@ they wait, once it is back again.
 
 The stop, on SIGINT or SIGTERM, in order: the API server takes no more
 requests; Guardrails withdraws every waiting permission request and
-denies every later one; the message being answered is ended by the cause
-SERVER_STOPPED, every run in flight is stopped, and its turn is waited
-for; the Tool server stops; the Scheduler is stopped, and what is left of a
+denies every later one; every message that is being answered, or waits for
+the first words, is ended by the cause SERVER_STOPPED, every run in flight is
+stopped, and each such message's end is waited for, and then the turn; the
+Tool server stops; the Scheduler is stopped, and what is left of a
 start that went on without the memory is given up; Levelling and the Worker
 are stopped, the Worker's call with it; the memory and the conversation
 record are closed; "theophilus · stopped" is recorded; and the log is closed
@@ -485,8 +486,9 @@ MESSAGE_LIMITS = Limits(silence=15 * 60, ceiling=60 * 60)
 FIRST_WORDS_TIMEOUT = 600
 MEMORY_TIMEOUT = 300
 
-# Seconds shutdown waits for the message being answered to end once its
-# run is stopped, and for each of the Scheduler and the Worker to end.
+# Seconds shutdown waits for every message that is being answered or waits to
+# end once the runs are stopped, and for each of the Scheduler and the Worker
+# to end.
 STOP_WAIT = 30
 
 # The permission tool's name on the Tool server; Claude Code knows it as
@@ -1252,9 +1254,10 @@ class Theophilus:
         """Stop Theophilus, in order; stopping twice does nothing more.
 
         The API server takes no more requests. Guardrails withdraws every
-        waiting permission request and denies every later one. The message
-        being answered is told why it ends, before the runs in flight are
-        stopped, and is waited for, at most STOP_WAIT seconds. The Tool
+        waiting permission request and denies every later one. Each message
+        that is being answered, or waits for the first words, is told why it
+        ends, before the runs in flight are stopped, and is waited for, at
+        most STOP_WAIT seconds for all of them. The Tool
         server stops, then the Scheduler, and then what is left of a start
         that went on without the memory: after the Scheduler, in whose start
         it may wait for the turn, and before Levelling and the Worker, which

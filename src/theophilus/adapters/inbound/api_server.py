@@ -873,11 +873,16 @@ class ApiServer:
         self.stops.set(cause)
 
     def wait_for_turn(self, timeout: float) -> bool:
-        """Acquire the turn, waiting at most timeout seconds.
+        """Acquire the turn once every message that is being answered, or
+        waits for the first words, has its end, waiting at most timeout
+        seconds in all: one that waits may want the turn itself, so that how
+        it was ended is recorded.
 
         Returns whether it was acquired. It is not released here, so from
         then on every message sent is refused as busy."""
-        return self.turn.acquire(timeout=timeout)
+        ends = time.monotonic() + timeout
+        self.stops.wait(timeout)
+        return self.turn.acquire(timeout=max(0.0, ends - time.monotonic()))
 
 
 class _Server(ThreadingHTTPServer):
@@ -1816,8 +1821,8 @@ class _Handler(BaseHTTPRequestHandler):
             if not _waited(api, writing, stop):
                 events.end()
                 if stop.cause == SERVER_STOPPED:
-                    # The server's stop takes the turn, and closes the record
-                    # that would have it: the stream alone can say it.
+                    # It never had the turn, so that nothing recorded it:
+                    # the stream alone can say it.
                     return self._replied(events, Reply("", ended=Ending(
                         stop.cause, started=False)))
                 self._kind = "busy"
@@ -1981,12 +1986,11 @@ class _Handler(BaseHTTPRequestHandler):
         is then answered in the session they began. It ends with an "error"
         of kind "busy" if another message takes the turn in between, or if
         the first words take more than FIRST_WORDS_WAIT seconds in all. One
-        that the user stops meanwhile goes on waiting, for that other message
-        too, so that it is recorded with how it was ended, and then ends with
-        a "reply" of no words, "ended" as "stopped" (see _stop_message). One
-        that the server's own stop finds waiting ends with such a "reply",
-        "ended" as "server_stopped", and is not recorded. "Update now" during
-        a run is 409 "busy"."""
+        that is stopped meanwhile, by the user or by the server's own stop,
+        goes on waiting, for that other message too, so that it is recorded
+        with how it was ended, and then ends with a "reply" of no words,
+        "ended" as "stopped" (see _stop_message) or as "server_stopped".
+        "Update now" during a run is 409 "busy"."""
         writing = api.first.writing()
         events = _Events(self, api.keep_alive)
         ended: tuple[str, dict[str, Any]] = ("none", {})
@@ -2682,26 +2686,32 @@ class _Stops:
     as where it waits for the first words, and they are set together."""
 
     def __init__(self) -> None:
-        self._lock = threading.Lock()
+        self._changed = threading.Condition()
         self._held: dict[Stop, str] = {}
 
     def hold(self, message: str) -> Stop:
         """Make the Stop of a message whose request was just read."""
         stop = Stop()
-        with self._lock:
+        with self._changed:
             self._held[stop] = message
         return stop
 
     def let_go(self, stop: Stop) -> None:
         """Forget stop, whose message has its end. A second time does
         nothing."""
-        with self._lock:
+        with self._changed:
             self._held.pop(stop, None)
+            self._changed.notify_all()
+
+    def wait(self, timeout: float) -> None:
+        """Wait at most timeout seconds until there is none."""
+        with self._changed:
+            self._changed.wait_for(lambda: not self._held, timeout)
 
     def set(self, cause: str, message: str | None = None) -> bool:
         """Set every Stop of message to cause, or every one there is where
         message is None. Returns whether there was any."""
-        with self._lock:
+        with self._changed:
             found = [stop for stop, held in self._held.items()
                      if message is None or held == message]
         for stop in found:
@@ -3309,8 +3319,8 @@ def _waited(api: ApiServer, writing: Writing | None, stop: Stop) -> bool:
     Also waits for each run begun again because a name changed, at most
     FIRST_WORDS_WAIT seconds in all. Returns whether the turn is now held:
     False when the wait ran out, or when another caller took the turn
-    once the words were done. A message that the user has stopped meanwhile,
-    by stop, waits for that caller too, for what is left of the time: it wants
+    once the words were done. A message that has been stopped meanwhile, by
+    stop, waits for that caller too, for what is left of the time: it wants
     the turn for no answer, but so that how it was ended is recorded."""
     ends = time.monotonic() + FIRST_WORDS_WAIT
 
@@ -3323,7 +3333,7 @@ def _waited(api: ApiServer, writing: Writing | None, stop: Stop) -> bool:
         if api.turn.acquire(blocking=False):
             return True
         writing = api.first.writing()
-    return stop.cause == USER_STOPPED and api.turn.acquire(timeout=left())
+    return stop.cause is not None and api.turn.acquire(timeout=left())
 
 
 def _names(api: ApiServer) -> dict[str, Any]:
