@@ -339,13 +339,13 @@ def returned(ident, error=False, parent=None):
                          "is_error": error, "content": "Exit code 1"}]}})
 
 
-def ended_after(world, *before, then=()):
+def ended_after(world, *before, then=(), on_text=None):
     """The reply to a message whose run gave the lines before, was then
     stopped, and gave the lines then, and no result."""
     start = recorded(WHOLE)["stdout"][0]
     return world.submit(world.run(
         {**recorded(WHOLE), "stdout": [start, *before, *then], "code": 143},
-        len(before) + 1, SERVER_STOPPED))
+        len(before) + 1, SERVER_STOPPED), on_text=on_text)
 
 
 def test_only_the_message_being_written_may_be_missing(world):
@@ -405,6 +405,27 @@ def test_a_cut_call_is_known_by_its_command_its_path_or_its_title(
         world, tool, given, what):
     reply = ended_after(world, called("toolu_a", tool, **given))
     assert reply.ended.cut == (CutCall(tool, what),)
+
+
+def test_half_of_a_character_is_taken_in_as_what_can_be_sent_on(world):
+    """JSON can escape half of a surrogate pair, which nothing can write as
+    UTF-8: neither what the user reads, nor what the agent is told."""
+    pieces = []
+    reply = ended_after(
+        world, called("toolu_a", "mcp__post__\ud83d", title="To \ud83d"),
+        *text_of("On \ud83d", "\ude00 the way", ends=False),
+        on_text=pieces.append)
+    assert pieces == ["On \ufffd", "\ufffd the way"]
+    assert reply.text == "On \ufffd\ufffd the way"
+    assert reply.ended == Ending(SERVER_STOPPED, reply.text, (
+        CutCall("mcp__post__\ufffd", "To \ufffd"),))
+
+
+def test_a_character_in_two_escapes_and_the_words_of_one_stay_as_they_are(
+        world):
+    said = "A boat \U0001f6f6, and \\ud83d"
+    assert "\\ud83d\\udef6, and \\\\ud83d" in json.dumps(said)
+    assert ended_after(world, *text_of(said)).text == said
 
 
 def test_a_message_that_began_no_text_and_no_call_leaves_nothing(world):

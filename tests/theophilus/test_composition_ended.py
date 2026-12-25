@@ -12,6 +12,7 @@ import pytest
 
 from first_words_support import waits_begun
 from log_support import eventually, fake_log
+from run_support import folder, stand_in
 from test_claude_code import (
     PROMPT,
     SCHEMA,
@@ -24,6 +25,7 @@ from test_claude_code_ended import CUT, WHOLE, CountedRun, Runs
 from test_composition import placed, request
 from test_composition_permissions import ASKED, call
 from theophilus.adapters.outbound import claude_code
+from theophilus.adapters.outbound.child_process import ChildProcessRunner
 from theophilus.adapters.outbound.sqlite_conversation import (
     SqliteConversation,
 )
@@ -655,6 +657,28 @@ def test_a_message_whose_server_was_killed_is_told_as_one_that_failed(world):
     assert world.answered("m-3", whole())[1].startswith(
         f"{ADDED}Your last reply was not finished: the server stopped, or "
         "the call failed.")
+
+
+def test_half_of_a_character_in_what_was_cut_shuts_nothing(world, folder):
+    """Claude Code can write one, in the words of a reply and in a call, and
+    nothing can be told it: a message that held one would reach the agent
+    empty, and so would each after it, over a restart too. The program is a
+    process here, since it is given what it reads as bytes."""
+    world.runs = ChildProcessRunner(stand_in(folder, "cut_off"))
+    sending, sent = world.send()
+    assert eventually(lambda: world.log.named("agent", "tool_called"))
+    assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
+    sending.join(20)
+    assert sent[0][1][-1][1]["text"] == "A boat \ufffd"
+    world.restart()
+    sending, sent = world.send("m-2")
+    sending.join(20)
+    kind, reply = sent[0][1][-1]
+    assert (kind, reply["ended"]) == ("reply", None) and reply["text"]
+    read = (folder / "read-2").read_text("utf-8")
+    assert read.startswith(f"{QUESTION}\n\n{BY_THE_USER}\n")
+    assert "\n> A boat \ufffd\n" in read
+    assert read.endswith("\nBash\n> echo \ufffd")
 
 
 def test_a_message_is_refused_where_the_record_cannot_say_what_to_tell(

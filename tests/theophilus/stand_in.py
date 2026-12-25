@@ -206,5 +206,32 @@ def claude():
     sys.exit(recording["code"])
 
 
+def cut_off():
+    """Claude Code, with a conversation that it finds, for a message that is
+    ended and those after it. In the first it says a word and makes a call,
+    each with half of a surrogate pair in it, and stays until it is ended; it
+    answers each other by a recording. What each gave it to read is in
+    "read-1", and on."""
+    given = sys.stdin.buffer.read()
+    number = 1 + len(list(FOLDER.glob("read-*")))
+    (FOLDER / f"read-{number}").write_bytes(given)
+    recording = json.loads((RECORDINGS / "message-slash-unmatched.json")
+                           .read_text("utf-8"))
+    if number > 1:
+        for line in recording["stdout"]:
+            say(line)
+        sys.exit(recording["code"])
+    say(recording["stdout"][0])
+    for event in (
+            {"type": "stream_event", "event": {
+                "type": "content_block_delta", "delta": {
+                    "type": "text_delta", "text": "A boat \ud83d"}}},
+            {"type": "assistant", "message": {"content": [{
+                "type": "tool_use", "id": "toolu_made01", "name": "Bash",
+                "input": {"command": "echo \ud83d"}}]}}):
+        say(json.dumps(event))
+    time.sleep(60)
+
+
 if __name__ == "__main__":
     globals()[sys.argv[2]]()

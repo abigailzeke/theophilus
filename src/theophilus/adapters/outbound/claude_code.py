@@ -288,6 +288,10 @@ CLAUDE_AI = "claudeai"
 # The memory prompt's whole system prompt, in place of Claude Code's.
 BACKGROUND_SYSTEM_PROMPT = "Answer the request exactly as it asks."
 
+# Half of a surrogate pair, once JSON is read: the two halves of one are then
+# the character they stand for.
+HALF_PAIR = re.compile("[\ud800-\udfff]")
+
 # Longest single argument on Linux: 32 pages (MAX_ARG_STRLEN), its
 # terminating null byte included (execve(2), "Limits on size of arguments
 # and environment", and E2BIG). That is 131,072 bytes with the 4 KiB pages
@@ -1317,11 +1321,21 @@ def _measured(args):
 
 
 def _event(line):
+    """The event that a line of Claude Code's output is, or None for any
+    other line.
+
+    Whatever is kept of an event is sent on: to the App, to the memory, and
+    to Claude Code again. So each half of a surrogate pair in it, which JSON
+    can escape and nothing can write as UTF-8, is made U+FFFD here, where
+    every text of the stream is taken in."""
     try:
         event = json.loads(line)
     except ValueError:
         return None
-    return event if isinstance(event, dict) else None
+    if not isinstance(event, dict):
+        return None
+    return json.loads(HALF_PAIR.sub(
+        "\ufffd", json.dumps(event, ensure_ascii=False)))
 
 
 def _carried(event):
