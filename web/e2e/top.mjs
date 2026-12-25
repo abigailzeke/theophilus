@@ -44,7 +44,7 @@ import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
 import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { glassLook } from './kit/glass.mjs'
-import { FACE, onAMac } from './on-a-mac.mjs'
+import { FACE, skippedOnLinux } from './on-linux.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -105,7 +105,7 @@ try {
   for (const theme of ['light', 'dark']) passed.push(await walk(theme, PHONE, `phone-${theme}`))
   passed.push(await walk('light', DESKTOP, 'desktop'))
   for (const theme of ['light', 'dark']) passed.push(await narrow(theme))
-  await onAMac(async (_line, walked) => passed.push(await walked()), FACE)('each state\'s line at its widest, and both its halves where a phone has room for them', widestLine)
+  await skippedOnLinux(async (_line, walked) => passed.push(await walked()), FACE)('each state\'s line at its widest, and both its halves where a phone has room for them', widestLine)
   passed.push(await oneHalf())
   passed.push(await widerLetters())
   passed.push(await sides())

@@ -62,11 +62,11 @@ def test_a_job_that_ran_no_set_fails(job, tmp_path):
     ("10 of 10 passed", "10 of 10 passed"),
     ("pass: a tab opened\nall passed", "all passed"),
     ("passed: phone-light\npassed: phone-dark", "2 passed"),
-    ("pass: a ring\nskipped: a glass: no GPU\n1 passed, 0 failed",
-     "1 passed, 0 failed, 1 skipped"),
+    ("skipped: a glass: no GPU\nxfailed: a word: faint\n1 passed, 0 failed",
+     "1 passed, 0 failed, 1 skipped, 1 xfailed"),
     ("built in 400ms", ""),
 ], ids=["vitest", "a drive, of so many", "a drive, all", "a drive, by its "
-        "lines", "a drive, some skipped", "no count"])
+        "lines", "a drive, some skipped and some expected", "no count"])
 def test_the_count_is_the_set_s_own(job, tmp_path, says, count):
     ran(job, "a-set", says)
     assert (tmp_path / "results" / "a-set.count").read_text() == f"{count}\n"

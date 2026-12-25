@@ -15,7 +15,7 @@ import { waitBehind } from './behind.mjs'
 import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 import { logEntries, serverTime } from './log-entries.mjs'
-import { PACE, onAMac } from './on-a-mac.mjs'
+import { PACE, skippedOnLinux } from './on-linux.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -331,7 +331,7 @@ try {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const scrolled = Date.now() - t0
     const seen = { rows: await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length), nodes: metrics.Nodes, heapMB: Math.round(metrics.JSHeapUsedSize / 1e6), firstPage: pages[0], lastPages: pages.slice(-3), newer, scrolled }
-    onAMac(record, PACE)('5,000 rows paged in: the last page and a newer entry each take under half a second of the processor', Math.min(...seen.lastPages) < 0.5 && Math.min(...seen.newer) < 0.5, JSON.stringify(seen))
+    skippedOnLinux(record, PACE)('5,000 rows paged in: the last page and a newer entry each take under half a second of the processor', Math.min(...seen.lastPages) < 0.5 && Math.min(...seen.newer) < 0.5, JSON.stringify(seen))
     await close()
   }
 
