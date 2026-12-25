@@ -22,7 +22,7 @@
 // is read again. How they look is held in a browser, by e2e/kit.mjs.
 
 import { h, nextTick, shallowRef } from 'vue'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, onTestFinished } from 'vitest'
 import PanelDialog from '../../src/components/PanelDialog.vue'
 import PanelTile from '../../src/components/PanelTile.vue'
 import { PANEL_SIZES, type HeldPanel } from '../../src/lib/dashboard'
@@ -63,7 +63,9 @@ function asked({ blocks }: Given): string[] {
   return questions.flatMap(({ question, suggestion, why, file_name: name, answered }) => (answered === true ? [question] : [question, suggestion, why, name, suggestion ? `${isolated(AGENT)} suggests:` : why && `${isolated(AGENT)} says:`]).filter(Boolean) as string[])
 }
 
-export const drawsUnheard = (kind: string) => it(`a panel of a tool the App has never heard of, its first block of the kind ${kind}, is drawn as a tile at every size, and opened, in its own words and the joining words alone`, { timeout: 180_000 }, async () => {
+// What `it` takes for the panels of one kind: the test's name, how long it may
+// take, and the test.
+export const drawsUnheard = (kind: string): [string, { timeout: number }, () => Promise<void>] => [`a panel of a tool the App has never heard of, its first block of the kind ${kind}, is drawn as a tile at every size, and opened, in its own words and the joining words alone`, { timeout: 180_000 }, async () => {
   const dialogs = modalDialogs()
   const panel = shallowRef<HeldPanel>(heldPanel({}))
   const made = await mount(() => [
@@ -138,4 +140,4 @@ export const drawsUnheard = (kind: string) => it(`a panel of a tool the App has 
       expect(strangeWords(given, [words, ...labels, ...hidden].join('\n').replaceAll(why || '\0', ' ').replaceAll(short || '\0', ' '), isOpened ? OPENED_ITS_OWN : TILES_ITS_OWN), told).toEqual([])
     }
   }
-})
+}]
