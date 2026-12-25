@@ -342,8 +342,8 @@ describe('what is sure of a reply while it arrives', () => {
 const said = (text: string) => element(messageHtml(text))
 
 // The lines a message is drawn on, as her tile keeps them: each block's, a
-// paragraph of line breaks alone being as many blank ones.
-const lines = (text: string) => [...said(text).querySelectorAll('p, li > div, pre')].flatMap((block) => block.textContent!.replace(/\n$/, '').split('\n'))
+// box of line breaks alone being as many blank ones.
+const lines = (text: string) => [...said(text).querySelectorAll('p, div, pre')].flatMap((block) => block.textContent!.replace(/\n$/, '').split('\n'))
 
 describe('a message of the user’s', () => {
   it('means by each mark what a reply means by it', () => {

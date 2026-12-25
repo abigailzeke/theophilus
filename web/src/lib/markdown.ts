@@ -284,8 +284,8 @@ typed.block.ruler.before('blockquote', 'marks_alone', (state, line, _end, silent
 
 // What the blocks of a message leave out, put back before their words are
 // read:
-// - the blank lines between two blocks are a paragraph of as many line
-//   breaks, which stands in an item, at its end, where they part two items;
+// - the blank lines between two blocks are a box of as many line breaks,
+//   which stands in an item, at its end, where they part two items;
 // - an ordered list's item keeps the number it was given, and one of more
 //   than two digits takes the room of the rest (ROOM), without which its
 //   first ones would stand outside the tile;
@@ -302,15 +302,16 @@ const BREAK = '\v'
 typed.core.ruler.after('block', 'left_out', (state) => {
   const lines = state.src.split('\n')
   const tokens: Token[] = []
-  const paragraph = (words: string) => {
+  // A paragraph of `words`, or, `hidden`, their box (messenger()).
+  const paragraph = (words: string, hidden = false) => {
     const inline = Object.assign(new state.Token('inline', '', 0), { content: words, children: [] })
-    return [new state.Token('paragraph_open', 'p', 1), inline, new state.Token('paragraph_close', 'p', -1)]
+    return [new state.Token('paragraph_open', 'p', 1), inline, new state.Token('paragraph_close', 'p', -1)].map((token) => Object.assign(token, { hidden }))
   }
   let line = 0
   for (const token of state.tokens) {
     if (token.map) {
       const blank = lines.slice(line, token.map[0]).filter((each) => BLANK.test(each)).length
-      if (blank) tokens.splice(token.type === 'list_item_open' ? -1 : tokens.length, 0, ...paragraph('\n'.repeat(blank)))
+      if (blank) tokens.splice(token.type === 'list_item_open' ? -1 : tokens.length, 0, ...paragraph('\n'.repeat(blank), true))
       line = token.map[token.nesting ? 0 : 1]
     }
     if (token.type === 'list_item_open' && token.info) {

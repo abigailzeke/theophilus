@@ -3,8 +3,10 @@
 // with a reply's formatting by lib/markdown.ts, which reads her marks as it
 // reads a reply's, loses nothing she typed, and keeps her words from
 // running or loading anything. Set as a reply's Markdown is (lib/tiles.ts),
-// but that every line break and space of hers stands where she put it: two
-// paragraphs with no room between them but the lines she left blank.
+// but that every line break and space of hers stands where she put it: the
+// lines she left blank, each of a line's height, are all the room between
+// what stands on either side of them, and two paragraphs with none between
+// them have no room at all.
 //
 // On her green tile her marks take the tile's own colour, since A's greys
 // and its sunken fill do not read there (the theme's prose-user-tile).
@@ -16,7 +18,7 @@ import { PROSE } from '../lib/tiles'
 const props = defineProps<{ text: string; quiet?: boolean }>()
 
 const TYPED =
-  'prose-p:whitespace-pre-wrap prose-li:[&>div]:whitespace-pre-wrap [&>p+p]:-mt-2 prose-blockquote:[&>p+p]:mt-0 prose-li:[&>p+p]:mt-0'
+  'prose-p:whitespace-pre-wrap [&_div]:whitespace-pre-wrap [&>div]:-my-2 [&>p+p]:-mt-2 prose-blockquote:[&>div]:mt-0 prose-blockquote:[&>div]:-mb-2 prose-blockquote:[&>p+p]:mt-0 prose-li:[&>p+p]:mt-0'
 
 const html = computed(() => messageHtml(props.text))
 </script>
