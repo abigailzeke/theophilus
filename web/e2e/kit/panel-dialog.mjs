@@ -14,9 +14,9 @@
 // press there answers no question that has passed out of sight, though a drag
 // scrolls, and at the end nothing is left under the cross; and so that, under
 // the longest head and in text twice as large, each block can still be brought
-// whole between the two. That wherever it is scrolled to a question of which no
-// word can be read takes no press, and one of which some can takes it on the
-// whole of its row. How much higher or lower it is once it is read, which is
+// whole between the two. That wherever it is scrolled to, in larger text too, a
+// question of which no word can be read takes no press, and one of which some
+// can takes it on the whole of its row. How much higher or lower it is once it is read, which is
 // said and held to nothing. The control that asks for it again, by a key, and
 // where the focus and what is heard go with each answer. What a screen reader
 // has of it, and that it has why it could not be read once. And that nothing of
@@ -112,6 +112,16 @@ export default async function panelDialog(kit) {
     const found = await lowestOf(page, [BODY], { at })
     await page.$eval(DIALOG, inTheOpen, false)
     return found
+  }
+  // The text at another size, by the root's, from which the theme takes every
+  // other, or by '' at its own again. Meanwhile the kit's other pages, some of
+  // which larger text makes wider than a phone, are not there.
+  const inText = async (size) => {
+    await page.$eval(section, (section, size) => {
+      for (const other of document.querySelectorAll('[id^=kit-page-]')) other.hidden = size !== '' && other !== section
+      document.documentElement.style.fontSize = size
+    }, size)
+    await settle()
   }
   const scheme = { name: 'prefers-color-scheme', value: mode.scheme }
   const inMotion = async (isLess) => {
@@ -478,56 +488,61 @@ export default async function panelDialog(kit) {
   await settle()
   check(`at its head, with a control there or without${isPhone ? ', and beside its cross at the foot' : ''}, a press where all that a question says has passed out of sight answers nothing, and one on a question in the open does; and what is scrolled from there scrolls what passes`, strays.length === 0, strays.join(' | '))
 
-  // At every place that two long panels can be scrolled to, a question of which
-  // no word can be read takes a press nowhere on its row, and one of which some
-  // can takes it on the whole of its row. Each row is held at each of its
-  // heights in the panel by what is there to take a press; and near either edge
-  // it is pressed: one that cannot be read half way over what is seen of it, its
-  // blank edge, the end of its circle or a ghost under a fade, and at the end of
-  // that nearest its words, by a touch a point wide and by one as wide as a
-  // target; and one that can on the words that can be read, and at its end that
-  // cannot be. On a phone upright and on its side, with an iPhone's own insets
-  // too; and on a laptop in a window so low that questions pass at the foot. In
+  // Wherever two long panels are scrolled to, a question of which no word can
+  // be read takes a press nowhere on its row, and one of which some can takes it
+  // on the whole of its row. Each row is held at each of its heights in the
+  // panel by what is there to take a press; and near either edge it is pressed:
+  // one that cannot be read half way over what is seen of it, its blank edge,
+  // the end of its circle or a ghost under a fade, and at the end of that
+  // nearest its words, by a touch a point wide and by one as wide as a target;
+  // and one that can on the words that can be read, and at its end that cannot
+  // be. On a phone upright and on its side, with an iPhone's own insets too; and
+  // on a laptop in a window so low that questions pass at the foot. At every
+  // place, a point apart; and in larger text at every seventh, by which each
+  // edge meets the rows, which are of many heights, at every point of theirs. In
   // the light modes alone, since a theme moves nothing.
   if (!isDark) {
-    const windows = isPhone ? [[390, 844, NONE], [390, 844, IPHONE], [844, 390, ON_ITS_SIDE]] : [[1280, 500, NONE]]
-    const walked = { places: 0, unread: 0, read: 0 }
-    const [answered, dead] = [[], []]
-    for (const [width, height, insets] of windows) {
-      await page.setViewport({ ...mode.viewport, width, height })
-      if (isPhone) await inset(insets)
-      await settle()
-      for (const name of ['asked', 'kept-asked']) {
-        const where = `${name} at ${width} by ${height}${insets === NONE ? '' : ', with insets'}`
-        await open(name)
-        await past()
-        await page.$eval(DIALOG, beginWalk)
-        for (let presses = []; presses;) {
-          const { found, places } = await page.evaluate(() => window.walk.on())
-          answered.push(...found.answered.map((problem) => `${where}, ${problem}`))
-          dead.push(...found.dead.map((problem) => `${where}, ${problem}`))
-          presses = places?.flatMap(({ at: [x, y], isRead }) => {
-            walked[isRead ? 'read' : 'unread'] += 1
-            if (!mode.viewport.hasTouch) return [page.mouse.click(x, y)]
-            return (isRead ? [1] : [1, 22]).flatMap((radius) => [
-              cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: radius, radiusY: radius }] }),
-              cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
-            ])
-          })
-          await Promise.all(presses ?? [])
+    const windows = isPhone ? [[390, 844, IPHONE], [844, 390, ON_ITS_SIDE]] : [[1280, 500, NONE]]
+    for (const [text, by] of [[100, 1], [150, 7], [200, 7]]) {
+      await inText(text === 100 ? '' : `${text}%`)
+      const walked = { places: 0, unread: 0, read: 0 }
+      const [answered, dead] = [[], []]
+      for (const [width, height, insets] of [...(isPhone && text === 100 ? [[390, 844, NONE]] : []), ...windows]) {
+        await page.setViewport({ ...mode.viewport, width, height })
+        if (isPhone) await inset(insets)
+        await settle()
+        for (const name of ['asked', 'kept-asked']) {
+          const where = `${name} at ${width} by ${height}${insets === NONE ? '' : ', with insets'}`
+          await open(name)
+          await past()
+          await page.$eval(DIALOG, beginWalk, by)
+          for (let presses = []; presses;) {
+            const { found, places, passed } = await page.evaluate(() => window.walk.on())
+            walked.places += passed
+            answered.push(...found.answered.map((problem) => `${where}, ${problem}`))
+            dead.push(...found.dead.map((problem) => `${where}, ${problem}`))
+            presses = places?.flatMap(({ at: [x, y], isRead }) => {
+              walked[isRead ? 'read' : 'unread'] += 1
+              if (!mode.viewport.hasTouch) return [page.mouse.click(x, y)]
+              return (isRead ? [1] : [1, 22]).flatMap((radius) => [
+                cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: radius, radiusY: radius }] }),
+                cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+              ])
+            })
+            await Promise.all(presses ?? [])
+          }
+          await page.mouse.move(0, 0)
+          await shut()
         }
-        walked.places += await page.$eval(BODY, (body) => body.scrollTop + 1)
-        await page.mouse.move(0, 0)
-        await shut()
       }
+      console.log(`  panel-dialog, ${mode.name}: with the text at ${text}%, at ${walked.places} places that it is scrolled to, ${walked.unread} places pressed on questions of which no word can be read and ${walked.read} on others that pass under an edge`)
+      const some = (problems) => JSON.stringify({ walked, found: problems.length, some: problems.slice(0, 8) })
+      check(`with the text at ${text}%, wherever ten questions are scrolled to, ${isPhone ? 'on a phone upright and on its side, with an iPhone\'s insets, ' : ''}one of which no word can be read takes no press${mode.viewport.hasTouch ? ', narrow or as wide as a target,' : ''} anywhere on its row`, answered.length === 0 && walked.unread > 40, some(answered))
+      check(`with the text at ${text}%, one of which some words can be read takes a press on the whole of its row, what is under a fade of it too`, dead.length === 0 && walked.read > 40, some(dead))
     }
     if (isPhone) await inset(NONE)
     await page.setViewport(mode.viewport)
-    await settle()
-    console.log(`  panel-dialog, ${mode.name}: at ${walked.places} places that it is scrolled to, ${walked.unread} places pressed on questions of which no word can be read and ${walked.read} on others that pass under an edge`)
-    const some = (problems) => JSON.stringify({ walked, found: problems.length, some: problems.slice(0, 8) })
-    check(`at every place that ten questions can be scrolled to, ${isPhone ? 'on a phone upright and on its side, with an iPhone\'s insets too, ' : ''}one of which no word can be read takes no press${mode.viewport.hasTouch ? ', narrow or as wide as a target,' : ''} anywhere on its row`, answered.length === 0 && walked.unread > 40, some(answered))
-    check('and one of which some words can be read takes a press on the whole of its row, what is under a fade of it too', dead.length === 0 && walked.read > 40, some(dead))
+    await inText('')
   }
 
   // At the end of the longest, nothing of its last block is under the cross,
@@ -551,16 +566,8 @@ export default async function panelDialog(kit) {
 
   // At a phone's narrowest, with the text twice as large: each of them, by its
   // sides and its controls; and what is under the longest title and the
-  // longest cause. Meanwhile the kit's other pages, some of which such text
-  // makes wider than a phone, are not there.
+  // longest cause.
   if (isPhone) {
-    const inText = async (size) => {
-      await page.$eval(section, (section, size) => {
-        for (const other of document.querySelectorAll('[id^=kit-page-]')) other.hidden = size !== '' && other !== section
-        document.documentElement.style.fontSize = size
-      }, size)
-      await settle()
-    }
     await inText('200%')
     await inMotion(true)
     await page.setViewport({ ...mode.viewport, width: 320 })
@@ -751,20 +758,20 @@ function standsLook(dialog, { edge, isPhone }) {
 }
 
 // Runs in the page, on a dialog: from here on, as window.walk, its walk from its
-// start to its end, a point at a time. on() goes on to the next height it is
-// scrolled to at which there is something to press, and gives the places of
-// those presses, each with whether the question there can be read, or null once
-// it is at its end; and with them what was found since it was last asked, by
+// start to its end, `by` so many points at a time. on() goes on to the next
+// height it is scrolled to at which there is something to press, and gives how
+// many it passed, and the places of those presses, each with whether the
+// question there can be read, or null once it is at its end; and with them what was found since it was last asked, by
 // the presses it gave then and on the way: the questions that take a press
 // though none of their words can be read, and those that do not on some of
 // their row though one can. A word can be read where the fade hides less than
 // half of a third of its letters' height, at the least.
-function beginWalk(dialog) {
+function beginWalk(dialog, by) {
   const found = { answered: [], dead: [] }
   const body = dialog.querySelector('[data-testid=panel-body]')
   const box = dialog.getBoundingClientRect()
   const x = box.left + 100
-  // Each fade is as high as four steps of the theme's grid at its end.
+  // Each fade gives way over four steps of the theme's grid.
   const FADE = parseFloat(getComputedStyle(document.documentElement).fontSize)
   const [head, foot] = ['head', 'foot'].map((where) => dialog.querySelector(`[data-testid=panel-${where}-fade]`))
   // How the fades are drawn now: how much of what is at a height in the window
@@ -808,12 +815,14 @@ function beginWalk(dialog) {
   })
   async function on() {
     const places = []
+    let passed = 0
     if (waited.length) await frame()
     found.dead.push(...waited.map(({ question, y }) => `scrolled by ${top}, pressed at ${y}: not ${nameOf(question)}`))
     waited = []
     while (!places.length && next <= body.scrollHeight - body.clientHeight) {
       top = next
-      next += 1
+      next += by
+      passed += 1
       body.scrollTop = top
       await frame()
       const drawn = hidings()
@@ -835,7 +844,7 @@ function beginWalk(dialog) {
         if (isRead) waited.push(...at.map((y) => ({ question, y })))
       }
     }
-    return { found: { answered: found.answered.splice(0), dead: found.dead.splice(0) }, places: places.length ? places : null }
+    return { found: { answered: found.answered.splice(0), dead: found.dead.splice(0) }, passed, places: places.length ? places : null }
   }
   window.walk = { on }
 }
