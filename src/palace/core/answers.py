@@ -1,16 +1,19 @@
-"""What a model may answer extract with: the schema, which the provider is
-given and which holds here again, and what no schema can say, each thing that
-is wrong with a sentence for the model.
+"""What a model may answer extract, decide and decide_event with: the schema
+of each, which the provider is given and which holds here again, and what no
+schema can say, each thing that is wrong with a sentence for the model.
 
 What it wrote is refused here for whatever the database would refuse it for,
 so that a slip of the model's is asked for again and is never a fault of the
 service's."""
 
 import unicodedata
+from collections import Counter
 from collections.abc import Collection, Iterator, Mapping, Sequence
-from typing import Any
+from datetime import datetime
+from typing import Any, NamedTuple
 
 from palace.core import limits
+from palace.core.ids import EPISODE, number_of, shown_id
 from palace.core.lines import entity_line
 from palace.core.quoting import on_one_line
 from palace.core.reasons import Reason
@@ -48,9 +51,23 @@ EXTRACT = _record(
         subjects=_each(_NUMBER), named_subjects=_each(_TEXT),
         messages=_each(_NUMBER))))
 
+DECIDE = _record(
+    joins=_each(_record(event={"type": ["integer", "null"]},
+                        episodes=_each(_NUMBER))),
+    relationships=_each(_record(first=_NUMBER, second=_NUMBER,
+                                because=_each(_TEXT))),
+    moments=_each(_record(moment=_NUMBER, episodes=_each(_NUMBER))),
+    pending=_each(_NUMBER))
 
-# How much of an episode's text says which it is.
+DECIDE_EVENT = _record(events=_each(_record(
+    join=_NUMBER, one_thing={"type": "boolean"},
+    text={"type": ["string", "null"]}, **{"from": _TIME}, to=_TIME)))
+
+
+# How much of an episode's text says which it is, and how many of the numbers
+# of a join.
 _WHICH = 60
+_FEW = 5
 
 
 def wrong_with(answer: Any, messages: Sequence[Message],
@@ -59,9 +76,7 @@ def wrong_with(answer: Any, messages: Sequence[Message],
     """All that is wrong with an answer about these messages, none for one
     that can be stored. numbers are the people whose lines the prompt gave,
     and people all that the memory knows."""
-    slips = [Reason(on_one_line(each)) for each in
-             faults(answer, EXTRACT, "The answer")]
-    if slips:
+    if slips := _of_its_form(answer, EXTRACT):
         return slips
     new = {alike(each["name"]) for each in answer["new_entities"]}
     given = {message.number: message for message in messages}
@@ -72,6 +87,115 @@ def wrong_with(answer: Any, messages: Sequence[Message],
               for place, episode in enumerate(answer["episodes"], 1)
               for each in _of_an_episode(episode, given, numbers, new,
                                          start_hour))]
+
+
+class Numbers(NamedTuple):
+    """What a prompt of decide gave, by the numbers that an answer may take
+    from it: the new episodes; the earlier ones, of the day and loose; the
+    events, those that hold an episode of the day among them; the people; and
+    the moments."""
+
+    new: Collection[int]
+    earlier: Collection[int]
+    events: Collection[int]
+    people: Collection[int]
+    moments: Collection[int]
+
+
+def wrong_with_decision(answer: Any, given: Numbers) -> list[Reason]:
+    """All that is wrong with an answer of decide, none for one of which what
+    stands can be kept."""
+    return _of_its_form(answer, DECIDE) or [Reason(each) for each in (
+        *_of_the_joins(answer["joins"], given),
+        *_of_the_relationships(answer["relationships"], given),
+        *_of_the_moments(answer["moments"], given),
+        *(f"The pending request {number} is no episode of <episodes>."
+          for number in answer["pending"] if number not in given.new))]
+
+
+def wrong_with_events(answer: Any, asked: Mapping[int, datetime],
+                      start_hour: int) -> list[Reason]:
+    """All that is wrong with an answer of decide_event, none for one that
+    can be stored. asked has the number of each join that it was asked about,
+    with when the first of that join's episodes was said."""
+    if slips := _of_its_form(answer, DECIDE_EVENT):
+        return slips
+    count = Counter(each["join"] for each in answer["events"])
+    wrong = [f"Join {number} is not answered." for number in asked
+             if number not in count]
+    for number, times in count.items():
+        if number not in asked:
+            wrong.append(f"There is no join {number} in <joins>.")
+        elif times > 1:
+            wrong.append(f"Join {number} is answered {times} times. Answer "
+                         f"each once.")
+    for each in answer["events"]:
+        if each["one_thing"] and each["join"] in asked:
+            wrong += (f"The event of join {each['join']} {slip}"
+                      for slip in _of_an_event(each, asked[each["join"]],
+                                               start_hour))
+    return list(map(Reason, wrong))
+
+
+def _of_its_form(answer: Any, schema: Mapping[str, Any]) -> list[Reason]:
+    return [Reason(on_one_line(each))
+            for each in faults(answer, schema, "The answer")]
+
+
+def _of_the_joins(joins: Sequence[Mapping[str, Any]], given: Numbers
+                  ) -> Iterator[str]:
+    for place, join in enumerate(joins, 1):
+        which = f"Join {place} {_listed(join['episodes'])}"
+        event = join["event"]
+        if event is not None and event not in given.events:
+            yield (f"{which} names the event {event}, which is neither in "
+                   f"<earlier_events> nor in <same_day>.")
+        for number in join["episodes"]:
+            if number not in given.new and number not in given.earlier:
+                yield (f"{which} names the episode {number}, which is in "
+                       f"none of <episodes>, <same_day> and "
+                       f"<earlier_episodes>.")
+
+
+def _of_the_relationships(pairs: Sequence[Mapping[str, Any]], given: Numbers
+                          ) -> Iterator[str]:
+    for place, pair in enumerate(pairs, 1):
+        ends = pair["first"], pair["second"]
+        which = f"Relationship {place} {_listed(ends)}"
+        for number in dict.fromkeys(ends):
+            if number not in given.people:
+                yield (f"{which} names the person {number}, who is not in "
+                       f"<entities>.")
+        if ends[0] == ends[1]:
+            yield (f"{which} is of one person, and a relationship is between "
+                   f"two.")
+        if not pair["because"]:
+            yield (f"{which} has no because. It names at least one new "
+                   f"episode, by which it changes.")
+        for source in pair["because"]:
+            if number_of(EPISODE, source) not in given.new:
+                yield (f"{which} has the because {_shown(source)}, which is "
+                       f"the ID of no episode of <episodes>, written as in "
+                       f"{shown_id(EPISODE, 31)}.")
+
+
+def _of_the_moments(moments: Sequence[Mapping[str, Any]], given: Numbers
+                    ) -> Iterator[str]:
+    for each in moments:
+        which = f"The moment {each['moment']}"
+        if each["moment"] not in given.moments:
+            yield f"{which} is not in <moments>."
+        for number in each["episodes"]:
+            if number not in given.new:
+                yield (f"{which} names the episode {number}, which is not in "
+                       f"<episodes>.")
+
+
+def _of_an_event(event: Mapping[str, Any], said: datetime, start_hour: int
+                 ) -> Iterator[str]:
+    if slip := _not_a_line(event["text"] or "", limits.EVENT):
+        yield f"has a text that {slip}."
+    yield from _of_its_time(event, said, start_hour)
 
 
 def _of_the_people(new: Sequence[Mapping[str, Any]], named: Collection[str],
@@ -152,15 +276,9 @@ def _of_its_messages(episode: Mapping[str, Any],
     for number in episode["messages"]:
         if number not in given:
             yield f"comes from message {number}, which is not in <messages>."
-    from_, to = episode["from"], episode["to"]
-    for name, told in (("from", from_), ("to", to)):
-        if told is not None and not is_told(told):
-            yield (f"has a {name} of {_shown(told)}, which is no time in one "
-                   f"of the four forms, YYYY, YYYY-MM, YYYY-MM-DD and "
-                   f"YYYY-MM-DDTHH:MM.")
-            to = None
     of = [given[number] for number in sorted(episode["messages"])
           if number in given]
+    yield from _of_its_time(episode, of[0].time if of else None, start_hour)
     if not of:
         return
     senders = {message.sender for message in of}
@@ -170,10 +288,23 @@ def _of_its_messages(episode: Mapping[str, Any],
     elif {episode["said_by"]} != senders:
         yield (f"is said by the {episode['said_by']}, and its messages are "
                f"the {of[0].sender}'s.")
-    if to is None:
+
+
+def _of_its_time(told: Mapping[str, Any], said: datetime | None,
+                 start_hour: int) -> Iterator[str]:
+    """What is wrong with the time that an episode or an event tells of, by
+    its from and its to. said is when it was said, or first was, which is
+    where it starts when no from is told, or None where that is not known."""
+    from_, to = told["from"], told["to"]
+    for name, each in (("from", from_), ("to", to)):
+        if each is not None and not is_told(each):
+            yield (f"has a {name} of {_shown(each)}, which is no time in one "
+                   f"of the four forms, YYYY, YYYY-MM, YYYY-MM-DD and "
+                   f"YYYY-MM-DDTHH:MM.")
+            to = None
+    if to is None or said is None:
         return
-    begins = from_ if from_ is not None else \
-        as_told(of[0].time, start_hour, to)
+    begins = from_ if from_ is not None else as_told(said, start_hour, to)
     fineness = min(len(begins), len(to))
     if to[:fineness] < begins[:fineness]:
         yield (f"ends before it starts: its to is {to}, and it starts at "
@@ -197,6 +328,12 @@ def _not_a_line(text: str, most: int) -> str | None:
 
 def _which(place: int, episode: Mapping[str, Any]) -> str:
     return f"Episode {place}, {_shown(episode['text'])},"
+
+
+def _listed(numbers: Sequence[int]) -> str:
+    """The first of the numbers that the model wrote."""
+    return f"({', '.join(map(str, numbers[:_FEW]))}" + (
+        ")" if len(numbers) <= _FEW else ", \u2026)")
 
 
 def _shown(text: str) -> str:

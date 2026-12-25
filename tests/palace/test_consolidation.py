@@ -64,7 +64,7 @@ def test_a_run_is_returned_before_its_work_and_told_until_it_ends(runs):
     assert run.status(given) == state
     gate.opened.set()
     assert run.ended(given) == {
-        **state, "state": "completed", "step": None, "done": 2,
+        **state, "state": "completed", "step": None, "done": 3, "total": 3,
         "ended": "2026-12-07T20:30:00.000+08:00", "model": "small",
         "usage": {"window_seconds": 604_800, "used": 0.25,
                   "resets_at": "2026-12-09T08:00:00.000+08:00"}}
@@ -204,9 +204,13 @@ def test_an_after_inside_a_segment_that_is_read_stores_nothing_twice(runs):
     assert run.run()["done"] == 1
     assert run.read() == [1, 2, 3, 4]
     state = run.run(after="message:2")
+    # The segment, a batch of what stands before the after, and one of the
+    # rest.
     assert (state["state"], state["messages"], state["done"]) == (
-        "completed", 3, 1)
+        "completed", 3, 3)
     assert run.model.asked[-1].numbers == [5]
+    assert [each.episodes for each in run.model.decided] == [[1, 2],
+                                                             [3, 4, 5]]
     assert run.read() == [1, 2, 3, 4, 5]
 
 
@@ -222,7 +226,7 @@ def test_a_run_counts_what_no_completed_run_has_taken_in(runs):
     given = run.ask(1)
     assert given["through"] == "message:3"
     state = run.ended(given)
-    assert (state["messages"], state["done"], state["total"]) == (3, 1, 1)
+    assert (state["messages"], state["done"], state["total"]) == (3, 2, 2)
     assert run.run()["messages"] == 1
     assert run.read() == [1, 2, 3, 4]
 
@@ -267,7 +271,7 @@ def test_a_run_cut_off_by_a_stop_goes_on_by_itself(runs):
     second = runs(log=first.log).start()
     state = second.ended(given)
     assert (state["state"], state["done"], state["total"]) == (
-        "completed", 2, 2)
+        "completed", 3, 3)
     assert [asked.numbers for asked in second.model.asked] == [[2, 3]]
     assert second.model.asked[0].reasons == []
     assert second.read() == [1, 2, 3]
@@ -556,7 +560,7 @@ def test_a_call_that_works_at_the_last_of_the_waits_is_as_good_as_any(runs):
     assert [facts["tokens"] for kind, facts in run.log.lines
             if kind == "model_called"] == [
         None, None, {"read": 30, "written": 4}, None,
-        {"read": 30, "written": 4}]
+        {"read": 30, "written": 4}, {"read": 30, "written": 4}]
 
 
 def test_a_run_that_failed_twice_is_finished_by_a_third(runs):
@@ -568,7 +572,7 @@ def test_a_run_that_failed_twice_is_finished_by_a_third(runs):
     states += [run.run(), run.run()]
     assert [(each["state"], each["messages"], each["done"], each["total"])
             for each in states] == [
-        ("failed", 3, 1, 3), ("failed", 3, 1, 2), ("completed", 3, 1, 1)]
+        ("failed", 3, 1, 3), ("failed", 3, 1, 2), ("completed", 3, 2, 2)]
     assert run.read() == [1, 2, 3]
     assert run.status({"task_id": tasks.pop()}) == states[0]
 

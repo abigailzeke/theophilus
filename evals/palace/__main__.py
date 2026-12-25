@@ -1,12 +1,13 @@
-"""python -m evals.palace: runs the evaluation set of the memory service, or
-some of its cases.
+"""python -m evals.palace: runs the evaluation sets of the memory service, or
+some of them, or some of their cases.
 
-    python -m evals.palace [CASE ...]
-    python -m evals.palace --from DIR [CASE ...]
+    python -m evals.palace [NAME ...]
+    python -m evals.palace --from DIR [NAME ...]
     python -m evals.palace --live PROVIDER [--model NAME] [--times N]
-                           [--most N] [--save DIR] [CASE ...]
+                           [--most N] [--save DIR] [NAME ...]
     python -m evals.palace --list
 
+A NAME is that of a set, extract, decide or decide_event, or of a case.
 Without --live it calls nothing, and checks the recordings of the repository,
 or those in DIR. With it each case is asked of the model, one call or more,
 which costs what the account's calls cost. It says of each check how often it
@@ -23,7 +24,7 @@ from pathlib import Path
 from palace.outbound.claude_code import ClaudeCode
 
 from . import runner, sources
-from .cases import CASES, cases_named
+from .sets import SETS, chosen
 
 PASSED, DROPPED, GIVEN_WRONG, CUT_SHORT = range(4)
 
@@ -34,9 +35,11 @@ PROVIDERS = {"claude_code": lambda calls: ClaudeCode("claude", None,
 def _parsed(arguments):
     parser = argparse.ArgumentParser(
         prog="python -m evals.palace",
-        description="How well a model follows the prompt of extract.")
-    parser.add_argument("cases", nargs="*", metavar="CASE",
-                        help="the cases to run, all when none is named")
+        description="How well a model follows the prompts of the memory.")
+    parser.add_argument("names", nargs="*", metavar="NAME",
+                        help="the sets and the cases to run, all when none "
+                             "is named: " + ", ".join(
+                                 each.name for each in SETS))
     parser.add_argument("--list", action="store_true",
                         help="name the cases, and run none")
     parser.add_argument("--from", dest="recorded", metavar="DIR", type=Path,
@@ -59,36 +62,38 @@ def _parsed(arguments):
 def main(arguments=None):
     options = _parsed(arguments)
     try:
-        chosen = cases_named(options.cases)
+        cases = chosen(options.names)
     except KeyError as unknown:
-        print(f"There is no case {unknown}. The cases are "
-              f"{', '.join(case.name for case in CASES)}.", file=sys.stderr)
+        print(f"There is no set and no case {unknown}. The sets are "
+              f"{', '.join(each.name for each in SETS)}, and the cases "
+              f"{', '.join(case.name for _, case in chosen([]))}.",
+              file=sys.stderr)
         return GIVEN_WRONG
     if options.list:
-        for case in chosen:
-            print(f"{case.name}: {case.about}")
+        for each, case in cases:
+            print(f"{each.name} {case.name}: {case.about}")
         return PASSED
     with tempfile.TemporaryDirectory() as folder:
         provider = PROVIDERS[options.live](Path(folder) / "calls") \
             if options.live else None
         left, ended = [options.most], []
-        for case in chosen:
+        for each, case in cases:
             outcomes = []
             for time in range(1, (options.times if provider else 1) + 1):
-                outcomes.append(_outcome(case, provider, options, left,
-                                         time))
+                outcomes.append(_outcome(each.run, case, provider, options,
+                                         left, time))
             ended.append(_told(case, outcomes))
     return max(ended)
 
 
-def _outcome(case, provider, options, left, time):
+def _outcome(run, case, provider, options, left, time):
     if provider is None:
         path = options.recorded / f"{case.name}.json"
         if not path.is_file():
             return runner.Outcome({}, f"{path} is not there")
-        return runner.run(case, sources.Replay(sources.answers_of(path)))
+        return run(case, sources.Replay(sources.answers_of(path)))
     recorder = sources.Recorder(provider, options.model, left)
-    outcome = runner.run(case, recorder)
+    outcome = run(case, recorder)
     if options.save:
         name = case.name if options.times == 1 else f"{case.name}.{time}"
         sources.save(options.save / f"{name}.json", recorder.calls)
@@ -105,6 +110,8 @@ def _told(case, outcomes):
     for outcome in outcomes:
         if outcome.failure:
             print(f"  did not end: {outcome.failure}")
+        for reason in outcome.refused:
+            print(f"  refused: {reason}")
     ran = [outcome.passed for outcome in outcomes if not outcome.failure]
     dropped = False
     for check in case.checks:

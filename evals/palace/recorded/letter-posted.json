@@ -1,0 +1,102 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 11.7,
+   "prompt_characters": 7886,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4106,
+    "written": 1094
+   },
+   "answer": {
+    "new_entities": [
+     {
+      "name": "Mr Sorley",
+      "other_names": [],
+      "line": "Nadia's landlord."
+     }
+    ],
+    "episodes": [
+     {
+      "text": "Nadia posted her letter to Mr Sorley, her landlord, about the damp.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2027-02-08",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Mr Sorley"
+      ],
+      "mentions": [
+       "Nadia's letter to Mr Sorley"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Nadia's letter to Mr Sorley"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia's letter to Mr Sorley about the damp had been lying on the hall table since Christmas before Nadia posted it.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2026-12-25",
+      "to": "2027-02-08",
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Mr Sorley"
+      ],
+      "mentions": [
+       "Nadia's letter to Mr Sorley"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Nadia's letter to Mr Sorley"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Mr Sorley is Nadia's landlord.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Mr Sorley"
+      ],
+      "mentions": [],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Mr Sorley"
+      ],
+      "messages": [
+       2
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

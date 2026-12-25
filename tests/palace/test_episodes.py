@@ -371,7 +371,7 @@ def test_a_run_is_added_as_it_starts(connection, database):
         "ended_at": None, "ended_offset": None, "provider": "claude_code",
         "model": "a-model", "last_model": None, "usage": None,
         "total": 0, "unanswered": 0, "answered": 0, "function": None,
-        "at_message": None, "at_part": None,
+        "at_message": None, "at_part": None, "at_call": None,
         "count": 0, "counted_by": "0.5.0", "failure": None,
         "failure_message": None, "failure_until": None,
         "failure_until_offset": None, "day_start_hour": 4,

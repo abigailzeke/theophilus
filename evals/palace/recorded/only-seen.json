@@ -1,0 +1,66 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 5.1,
+   "prompt_characters": 7847,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4071,
+    "written": 364
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia went down to the harbour for stamps.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": "2027-02-08",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "the harbour"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia saw that the old ferry office at the harbour has been pulled down, with nothing left of it but the steps.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2027-02-08",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "the old ferry office",
+       "the harbour"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "the old ferry office"
+      ],
+      "messages": [
+       1
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

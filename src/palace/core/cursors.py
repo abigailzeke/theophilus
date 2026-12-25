@@ -4,13 +4,16 @@ begins.
 It holds, for each kind of record, the newest ID there was at the first
 page, so that nothing recorded since is given, and how many rows were given
 already. In a list of one record's versions the newest of them stands for
-the ID. In a list of episodes, where one written between two pages may belong
-among those that were given, the ID of the last that was given stands for how
-many were. Its form is the base64 of a short JSON list, behind a digest of
-that list and of what was asked: a cursor that was damaged, and one given with
-another search or to another tool, are both refused. The digest is a check
-against damage and no protection, since anyone can work it out, so what the
-cursor holds is checked too. It holds nothing of what was searched for."""
+the ID, and in that of an event's episodes the version that they are of. In a
+list by the order of the log, of episodes, of what happened or of requests,
+where one written between two pages may belong among those that were given, the
+ID of the last that was given stands for how many were, or of an event that of
+the episode at which it stands. Its form is the base64 of a short JSON list,
+behind a digest of that list and of what was asked: a cursor that was damaged,
+and one given with another search or to another tool, are both refused. The
+digest is a check against damage and no protection, since anyone can work it
+out, so what the cursor holds is checked too. It holds nothing of what was
+searched for."""
 
 import base64
 import binascii

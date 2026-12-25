@@ -26,9 +26,10 @@ from palace.core.lines import (
     size,
 )
 from palace.core.quoting import LEFT_OUT, quoted
-from palace.core.segments import Read, parts_of
+from palace.core.segments import Read, Segment, parts_of
 from palace.core.templates import TAGS, Template
 from palace.ports.db import (
+    At,
     Attachment,
     Covered,
     Entity,
@@ -39,7 +40,7 @@ from palace.ports.db import (
     Profile,
 )
 from palace.ports.names import alike
-from runs import NOTHING, Model, answered, new, told_in
+from runs import NOTHING, Model, Units, answered, new, told_in
 from support import person, told
 
 TIME = datetime.fromisoformat("2026-12-07T12:40:59.999+08:00")
@@ -135,6 +136,17 @@ def test_what_a_failed_run_set_aside_is_read_again_first_and_once():
         assert _segments(texts, run=2, stored=[
             *before, Covered(2, 2, 2, None, None, read)]) == [
             (4, 4, None), (5, 6, None)]
+
+
+def test_a_segment_is_a_step_of_extract_and_of_no_other_function():
+    """Though the step of another begins at one of its messages."""
+    segment = Segment(3, 5)
+    assert segment.at == At("extract", 3)
+    assert segment.holds(At("extract", 5))
+    assert not segment.holds(At("extract", 6))
+    assert not segment.holds(At("extract", 5, 1))
+    assert not segment.holds(At("decide", 5))
+    assert not segment.holds(At("decide"))
 
 
 def test_a_message_goes_on_by_the_cut_its_first_part_had():
@@ -306,7 +318,10 @@ def test_no_text_takes_long_to_be_looked_at(begins, held):
 
 
 def test_every_tag_of_a_template_is_broken():
-    assert TAGS == ("before", "entities", "mentions", "messages")
+    assert TAGS == (
+        "before", "earlier_episodes", "earlier_events", "entities",
+        "episodes", "instructions", "joins", "mentions", "messages",
+        "moments", "relationships", "same_day")
     for tag in TAGS:
         for held in (f"<{tag}>", f"</{tag}>", f"<{tag.upper()}/>"):
             assert held not in quoted(f"a {held} b")
@@ -351,10 +366,16 @@ def test_nothing_stored_passes_for_the_prompt_round_it(runs, database):
 
 # The prompt.
 
-def test_the_template_is_the_one_that_was_proved():
-    path = Path(palace.core.__file__).parent / "prompts" / "extract.md"
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == (
-        "d005d4bc019cdf21ee2c31cfe8fb60806e3dbc628f6333df1000adde668c21bd")
+@pytest.mark.parametrize("function, digest", [
+    ("extract",
+     "d005d4bc019cdf21ee2c31cfe8fb60806e3dbc628f6333df1000adde668c21bd"),
+    ("decide",
+     "d4a325247d7eb6d762c81f7576cb534e7076159ae9667d12ee2ec54b3a722400"),
+    ("decide_event",
+     "8f56911e804d00297c589125ac97cf3d0d445b13331dc0d2e7a7d0b6124537f4")])
+def test_each_template_is_the_one_that_was_proved(function, digest):
+    path = Path(palace.core.__file__).parent / "prompts" / f"{function}.md"
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
 
 
 def test_a_place_in_what_is_put_in_is_no_place():
@@ -415,7 +436,7 @@ def test_a_long_message_is_read_in_parts_each_after_the_one_before(runs):
     run = runs().start()
     run.say("Look", text, "Well?")
     state = run.run()
-    assert (state["messages"], state["done"], state["set_aside"]) == (3, 5, 0)
+    assert (state["messages"], state["done"], state["set_aside"]) == (3, 6, 0)
     alone, *parts, last = run.model.asked
     texts = parts_of(text, 1880)
     assert len(texts) == 3 and alone.numbers == [1] and last.numbers == [3]
@@ -581,3 +602,16 @@ def test_the_parts_of_a_message_are_given_no_names_of_one_another(runs):
     assert [len(each.part("mentions")) for each in run.model.asked] == [
         0, 1, 1, 2]
     assert run.model.asked[2].part("mentions")[0].startswith("Oslo: ")
+
+
+def test_a_tool_has_its_turn_between_the_people_and_the_mentions(
+        runs, monkeypatch):
+    """Each is asked for in a unit of its own, for every segment, and none is
+    open while the model is asked."""
+    run = runs(Model(otherwise=lambda asked: NOTHING if not units.open else
+                     pytest.fail("a unit is open")))
+    units = Units(run, monkeypatch)
+    run.say("word " * 1504, "word " * 1504)
+    assert run.start().run()["state"] == "completed"
+    for name in ("people", "mentioned"):
+        assert [each for each in units.asked if name in each] == [[name]] * 2

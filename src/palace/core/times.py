@@ -120,6 +120,14 @@ def as_told(moment: datetime, start_hour: int, like: str) -> str:
         day_of(moment, start_hour).isoformat()[:len(like)]
 
 
+def unless_repeated(told_from: str | None, said: datetime,
+                    start_hour: int) -> str | None:
+    """The beginning of a time that is told of, or None where it only repeats
+    when it was said, as finely as it was told."""
+    return None if told_from is not None and told_from == as_told(
+        said, start_hour, told_from) else told_from
+
+
 def days_told_of(told_from: str | None, told_to: str | None, said: date,
                  start_hour: int) -> tuple[date, date] | None:
     """The first day and the last of the time that is told of on the day said:

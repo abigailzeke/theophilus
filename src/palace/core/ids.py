@@ -9,6 +9,7 @@ MESSAGE = "message"
 MOMENT = "moment"
 ENTITY = "entity"
 EPISODE = "episode"
+EVENT = "event"
 
 INSTRUCTIONS = "instructions"
 

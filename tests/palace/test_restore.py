@@ -6,6 +6,7 @@ import json
 import signal
 import threading
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -19,8 +20,18 @@ from palace.outbound.sqlite import (
     schema,
 )
 from palace.ports.db import StorageUnavailable
-from support import MEMORY_KEY, added, at_once, record, said
-from test_serve import service  # noqa: F401
+from support import (
+    MEMORY_KEY,
+    RUN,
+    added,
+    at_once,
+    ended,
+    joined,
+    record,
+    said,
+    told,
+)
+from test_serve import _beside, service  # noqa: F401
 from test_upgrade import make_older
 
 
@@ -104,14 +115,135 @@ def test_a_restored_moment_is_searched_for_by_its_words(memory, database):
         assert len(memory.search_text(words)["rows"]) == count
 
 
+def test_a_restored_moment_keeps_the_episodes_it_belongs_to(memory,
+                                                            database):
+    """Of the version it is equal to. No run looks for them again, since it
+    was kept when it was."""
+    record(memory, "a")
+    ids = [told(database) for _ in range(3)]
+    ended(database)
+    memory.keep_moment("One", "Why")
+    memory.keep_moment("Two", "Why", "moment:1")
+    with database.writing() as unit:
+        unit.link_moment(1, 1, (1, 3))
+        unit.link_moment(1, 2, (2,))
+    assert restore(database, _clock, "moment:1", 1) == (3, True)
+    assert [row["episodes"] for row in memory.read_moments("moment:1")["rows"]
+            ] == [[ids[0], ids[2]], [ids[1]], [ids[0], ids[2]]]
+
+
+# An event.
+
+@pytest.fixture
+def twice(memory, database):
+    """An event of two versions, the second of which has two episodes more,
+    beside a loose episode."""
+    for day in range(1, 6):
+        memory.record_message(**said(f"{day}", "a",
+                                     time=f"2026-12-{day:02}T12:00:00Z"))
+        told(database, f"Telling {day}.", messages=(day,))
+    joined(database, "episode:2", "episode:1",
+           text="The harbour \u6771\u4eac.", told_to="2026-12-20")
+    joined(database, "episode:3", "episode:4", event="event:1",
+           text="A boat.", told_from="2026")
+    ended(database)
+    return memory
+
+
+def test_a_restored_event_is_equal_to_the_earlier_and_made_from_it(
+        twice, database):
+    """An episode that it gained since is loose again: it is listed, found and
+    joined as any other."""
+    before = twice.read_event("event:1", 1)
+    assert restore(database, _clock, "event:1", 1) == (3, True)
+    held = twice.read_event("event:1")
+    assert held == {**before, "event": {**before["event"], "version": 3}}
+    assert database._connection.execute(
+        "SELECT made_by, made_from, told_first_day, told_last_day "
+        "FROM event_versions ORDER BY version").fetchall() == [
+        ("decide_event", None, "2026-12-01", "2026-12-20"),
+        ("decide_event", 1, "2026-01-01", "2026-12-31"),
+        ("restore", 1, "2026-12-01", "2026-12-20")]
+    assert [row["id"] for row in twice.list_episodes()["rows"]] == [
+        "episode:5", "episode:4", "episode:3"]
+    for words, found_by in (("harbour", ["event:1"]), ("boat", []),
+                            ("\u4eac", ["event:1"]),
+                            ("4", ["episode:4"]), ("1", ["event:1"])):
+        assert [row["id"] for row in twice.search_text(
+            words, ["event", "episode"])["rows"]] == found_by
+    assert joined(database, "episode:5", "episode:3") == "event:2"
+    # And the version that it had is there to be restored in its turn, but
+    # for what another event holds by now.
+    with pytest.raises(Failure) as failure:
+        restore(database, _clock, "event:1", 2)
+    assert failure.value.message == (
+        "Version 2 of event:1 has episode:3, which is in event:2 now, and an "
+        "episode is in one event at most. Nothing was restored.")
+    assert twice.read_event("event:1")["event"]["version"] == 3
+
+
+def test_an_event_that_is_as_it_was_already_is_not_written_again(twice,
+                                                                 database):
+    for version, current in ((2, (2, False)), (1, (3, True)), (1, (3, False)),
+                             (3, (3, False)), (2, (4, True))):
+        assert restore(database, _clock, "event:1", version) == current
+
+
+@pytest.mark.parametrize("changed", [
+    {"text": "Another."}, {"told_from": "2027"}, {"told_to": "2027"},
+    {"ids": ("episode:4",)}])
+def test_every_part_of_an_event_makes_it_another_version(memory, database,
+                                                         changed):
+    record(memory, "a")
+    for _ in range(4):
+        told(database)
+    ended(database)
+    joined(database, *["episode:1", "episode:2"], text="One.",
+           told_from="2026")
+    given = {"text": "One.", "told_from": "2026", **changed}
+    joined(database, *given.pop("ids", ()), event="event:1", **given)
+    assert restore(database, _clock, "event:1", 1) == (3, True)
+
+
+def test_no_event_is_restored_while_a_run_is_recorded_as_working(
+        twice, database):
+    told(database)
+    with database.writing() as unit:
+        unit.add_run(replace(RUN, task="1" * 32))
+    with pytest.raises(Failure, match="Nothing was restored") as failure:
+        restore(database, _clock, "event:1", 1)
+    assert failure.value.kind == "busy"
+    assert twice.read_event("event:1")["event"]["version"] == 2
+
+
+def test_an_episode_in_another_event_is_told_before_the_rules_of_the_index(
+        twice, database, tmp_path):
+    """And both before anything is written, with the index's own refusal for
+    a version that is free."""
+    restore(database, _clock, "event:1", 1)
+    joined(database, "episode:5", "episode:3")
+    _made_by(tmp_path / "memory.db", MEMORY_KEY, (99, "99.0.0"))
+    with pytest.raises(Failure, match="is in event:2 now"):
+        restore(database, _clock, "event:1", 2)
+    joined(database, "episode:4", event="event:2")
+    with pytest.raises(StorageUnavailable, match="99.0.0") as refused:
+        restore(database, _clock, "event:2", 1)
+    assert refused.value.reason == "other_version"
+
+
 @pytest.mark.parametrize("name, version, kind", [
+    ("event:1", 0, "invalid_argument"), ("event:1", 3, "invalid_argument"),
+    ("event:1", 10 ** 30, "invalid_argument"),
+    ("event:2", 1, "unknown_record"),
+    (f"event:{2 ** 63}", 1, "unknown_record"),
     ("instructions", 0, "invalid_argument"),
     ("instructions", 3, "invalid_argument"),
     ("instructions", 10 ** 30, "invalid_argument"),
     ("moment:1", 2, "invalid_argument"), ("moment:2", 1, "unknown_record"),
     (f"moment:{2 ** 63}", 1, "unknown_record")])
-def test_a_record_or_a_version_there_is_not_is_refused(memory, database,
-                                                       name, version, kind):
+def test_a_record_or_a_version_there_is_not_is_refused(twice, database, name,
+                                                       version, kind):
+    memory = twice
     memory.edit_instructions(0, added("One."))
     memory.edit_instructions(1, _edit("One", "Two"))
     memory.keep_moment("One", "Why")
@@ -229,12 +361,58 @@ def test_it_restores_beside_the_service_and_without_it(service, running):
         "clients", "keys", "lock", "log.jsonl", "memory.db"]
 
 
+@pytest.mark.parametrize("running", [True, False])
+def test_it_restores_an_event_beside_the_service_and_without_it(service,
+                                                                running):
+    """The service's next read gives it, with the episode that left it loose
+    again, and what another event holds by then is told and changes no
+    file."""
+    service.start()
+    for number in range(1, 5):
+        service.host.call("record_message", **said(f"{number}", "a"))
+    service.end()
+    database = _beside(service)
+    for number in range(1, 5):
+        told(database, f"Secret {number}", messages=(number,))
+    joined(database, "episode:1", "episode:2", text="Secret one")
+    joined(database, "episode:3", event="event:1", text="Secret two")
+    ended(database)
+    database.close()
+    if running:
+        service.start()
+    for said_to_be in ("version 3 was written, equal to version 1, and is "
+                       "the current one.", "the current version, 3, is equal "
+                       "to version 1 already. Nothing was written."):
+        restored = service.run("restore", "event:1", "1")
+        assert (restored.returncode, restored.stderr) == (0, "")
+        assert restored.stdout == f"event:1: {said_to_be}\n"
+    if not running:
+        service.start()
+    listed = service.agent.call("list_what_happened").held["rows"]
+    assert [(row["id"], row["text"]) for row in listed] == [
+        ("episode:4", "Secret 4"), ("episode:3", "Secret 3"),
+        ("event:1", "Secret one")]
+    service.end()
+    database = _beside(service)
+    joined(database, "episode:3", "episode:4", text="Secret three")
+    database.close()
+    if running:
+        service.start()
+    before = _files(service)
+    refused = service.run("restore", "event:1", "2")
+    assert (refused.returncode, refused.stdout) == (1, "")
+    assert "episode:3, which is in event:2 now" in refused.stderr
+    assert "Secret" not in refused.stderr and _files(service) == before
+
+
 @pytest.mark.parametrize("arguments, told", [
     (["restore"], "record"), (["restore", "instructions"], "version"),
-    (["restore", "message:1", "1"], "a moment's ID"),
-    (["restore", "moment", "1"], "a moment's ID"),
-    (["restore", "moment:0", "1"], "a moment's ID"),
-    (["restore", "Instructions", "1"], "a moment's ID"),
+    (["restore", "message:1", "1"], "the ID of a moment or of an event"),
+    (["restore", "episode:1", "1"], "the ID of a moment or of an event"),
+    (["restore", "moment", "1"], "the ID of a moment or of an event"),
+    (["restore", "moment:0", "1"], "the ID of a moment or of an event"),
+    (["restore", "event:01", "1"], "the ID of a moment or of an event"),
+    (["restore", "Instructions", "1"], "the ID of a moment or of an event"),
     (["restore", "instructions", "0"], "a whole number"),
     (["restore", "instructions", "one"], "a whole number"),
     (["restore", "instructions", "1.0"], "a whole number"),
@@ -330,6 +508,10 @@ def _version_2(service):
     return _version_1(service, 2)
 
 
+def _version_3(service):
+    return _version_1(service, 3)
+
+
 def _a_later_version(service):
     _two_versions(service)
     service.end()
@@ -349,7 +531,7 @@ def _nothing_kept(service):
 @pytest.mark.parametrize("wrong", [
     _no_folder, _an_empty_folder, _a_folder_open_to_others,
     _a_key_open_to_others, _no_key, _another_key, _an_empty_file, _version_1,
-    _version_2, _a_later_version, _nothing_kept])
+    _version_2, _version_3, _a_later_version, _nothing_kept])
 def test_a_memory_it_cannot_use_exits_with_1_and_is_left_as_it_was(service,
                                                                    wrong):
     """It makes no folder, no key and no memory, and upgrades none."""

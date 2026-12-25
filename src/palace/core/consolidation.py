@@ -20,7 +20,7 @@ step is done, or another release of the service starts."""
 
 import secrets
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, tzinfo
@@ -30,6 +30,7 @@ from typing import Any
 from palace.core import limits
 from palace.core.access import Access, Stopped, Wait
 from palace.core.choices import Choices, Chosen
+from palace.core.decide import Decide
 from palace.core.extract import Extract
 from palace.core.failures import (
     NOTHING_TO_CONSOLIDATE,
@@ -48,12 +49,13 @@ from palace.core.running import (
     Running,
     shown_usage,
 )
-from palace.core.segments import tried_again
+from palace.core.segments import set_aside, tried_again
 from palace.core.storage import read, stored, waiting
 from palace.core.times import given_time, shown_time
 from palace.core.versions import Clock
 from palace.ports.db import (
     OPENING,
+    At,
     Database,
     Gone,
     NewRun,
@@ -83,6 +85,18 @@ _FAULT = "The memory's service met a fault of its own during this run."
 _BY_HAND = " The run is not tried again by itself."
 
 
+def in_utc() -> datetime:
+    """The time by this machine's clock."""
+    return datetime.now(UTC)
+
+
+def functions(segment_tokens: int, clock: Clock = in_utc
+              ) -> tuple[Function, ...]:
+    """The functions of a run, in their order. segment_tokens is the size of a
+    segment, and clock gives the time that what they write is made at."""
+    return Extract(segment_tokens, clock), Decide(clock)
+
+
 @dataclass(frozen=True)
 class _End:
     """How a run ended: when, why, or None for one that has completed, and
@@ -96,9 +110,9 @@ class _End:
 
 class Consolidation:
     """The runs of the memory in database, with what choices has chosen.
-    segment_tokens is the size of a segment. log is told of each run and of
-    each call. release is the service's. tell is told of a fault of the code.
-    clock gives the time, an aware one, and wait is how a run waits.
+    functions are what a run does, in their order. log is told of each run and
+    of each call. release is the service's. tell is told of a fault of the
+    code. clock gives the time, an aware one, and wait is how a run waits.
 
     start is called once the memory has opened. A stop is two calls: stop,
     after which nothing more is begun and whatever ends is taken for cut off,
@@ -106,9 +120,8 @@ class Consolidation:
     providers are stopped, which ends the call that is under way."""
 
     def __init__(self, database: Database, choices: Choices,
-                 segment_tokens: int, log: Log, release: str,
-                 tell: Callable[[Exception], None],
-                 clock: Clock = lambda: datetime.now(UTC),
+                 functions: Sequence[Function], log: Log, release: str,
+                 tell: Callable[[Exception], None], clock: Clock = in_utc,
                  wait: Wait = threading.Event.wait) -> None:
         self._database = database
         self._choices = choices
@@ -116,8 +129,7 @@ class Consolidation:
         self._release = release
         self._tell = tell
         self._clock = clock
-        self._functions: tuple[Function, ...] = (
-            Extract(segment_tokens, clock),)
+        self._functions = tuple(functions)
         self._stopping = threading.Event()
         # Set once a start has seen to the run that it found.
         self._begun = threading.Event()
@@ -144,7 +156,8 @@ class Consolidation:
             with self._database.writing() as unit:
                 run, held = unit.last_run(), self._held
                 if run and held and run.number == held.run.number:
-                    run = ended = _written(unit, held)
+                    ended = _written(unit, held)
+                    run, _ = ended
                 if run is None or run.state != WORKING:
                     new, chosen = self._new(unit, run, through, time,
                                             requested_by, after)
@@ -152,7 +165,7 @@ class Consolidation:
                     run = unit.last_run()
         if ended:
             self._held = None
-            self._tell_end(ended)
+            self._tell_end(*ended)
         if chosen:
             self._log.add("consolidation_started", **_facts(run))
             self._runs.put((run, chosen.provider))
@@ -219,6 +232,7 @@ class Consolidation:
         with read(_LATE, then=""), self._database.reading(limits.READING,
                                                           gone) as unit:
             run = unit.run(task_id)
+            aside = run and set_aside(unit, run)
         if run is None:
             raise Failure(UNKNOWN_TASK, "There is no run with this task ID.")
         held = self._held
@@ -239,7 +253,7 @@ class Consolidation:
             "usage": shown_usage(run.usage and replace(
                 run.usage, resets_at=run.usage.resets_at.astimezone(at))),
             "failure": run.failure and _shown(run, at),
-            "left_stale": 0, "set_aside": run.set_aside,
+            "left_stale": 0, "set_aside": aside,
             "poll_interval_ms": POLL_INTERVAL_MS}
 
     # The service's start and its stop.
@@ -304,13 +318,24 @@ class Consolidation:
 
         def work() -> None:
             running.prepare()
-            for function in self._functions:
+            for function in self._in_turn(running.at):
                 function.work(running)
             end = _End(run, self._now(run.requested.tzinfo), None, 0)
-            self._tell_end(self._access.write(
+            self._tell_end(*self._access.write(
                 lambda unit: _written(unit, end)))
 
         self._guarded(run, work, running)
+
+    def _in_turn(self, at: At | None) -> tuple[Function, ...]:
+        """The functions as a run comes to them that is at this step already,
+        by the failed run that it finishes or since it was cut off. It first
+        goes on from the function that has the step, so that what was begun is
+        finished before anything new is, and then takes them all in their
+        order."""
+        begun = next((place for place, function in enumerate(self._functions)
+                      if at and at.function in function.names), 0)
+        return (*self._functions[begun:], *self._functions) if begun else \
+            self._functions
 
     def _guarded(self, run: Run | None, work: Callable[[], Any],
                  running: Running | None = None) -> Any:
@@ -356,12 +381,13 @@ class Consolidation:
             if not isinstance(error, StorageUnavailable):
                 self._tell_fault(error)
         else:
-            self._tell_end(ended)
+            self._tell_end(*ended)
 
-    def _tell_end(self, run: Run) -> None:
-        """Tell the log of a run that has ended."""
-        if run.set_aside:
-            self._log.add("messages_set_aside", count=run.set_aside)
+    def _tell_end(self, run: Run, aside: int) -> None:
+        """Tell the log of a run that has ended, and of how many messages it
+        set aside."""
+        if aside:
+            self._log.add("messages_set_aside", count=aside)
         self._log.add("consolidation_ended", **_facts(run), state=run.state,
                       failure=run.failure and run.failure.kind)
 
@@ -375,10 +401,12 @@ class Consolidation:
         return self._clock().astimezone(at)
 
 
-def _written(unit: Unit, end: _End) -> Run:
-    """Write the end of a run, and return the run as it then is."""
+def _written(unit: Unit, end: _End) -> tuple[Run, int]:
+    """Write the end of a run, and return the run as it then is, and how many
+    messages it set aside."""
     unit.end_run(end.run.number, end.ended, end.failure, end.count)
-    return unit.last_run()
+    run = unit.last_run()
+    return run, set_aside(unit, run)
 
 
 def _number(unit: Unit, id: str, name: str) -> int:
