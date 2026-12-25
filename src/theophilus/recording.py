@@ -1479,7 +1479,7 @@ class Recorder:
                                         "denials", "exit_code",
                                         "timed_out_after", "silent_after",
                                         "subagents", "subagents_failed",
-                                        "total_input_tokens",
+                                        "cut", "total_input_tokens",
                                         "total_output_tokens",
                                         "total_cache_read_tokens",
                                         "total_cache_write_tokens",

@@ -246,6 +246,17 @@ def test_the_log_keeps_an_end_that_was_asked_for_as_no_fault(world, fake_log,
     assert entry.fields["unfinished"] is True
 
 
+@pytest.mark.parametrize("name", CUT)
+def test_the_log_keeps_how_many_calls_were_cut_and_none_of_them(world,
+                                                                fake_log,
+                                                                name):
+    world.submit(world.run(recorded(name), CUT[name], USER_STOPPED),
+                 on_activity=Recorder(fake_log).activity)
+    [entry] = fake_log.named("provider", "run_ended")
+    assert entry.fields.get("cut", 0) == len(LEFT[name][2])
+    assert "sleep" not in repr(entry)
+
+
 def test_a_run_is_ended_though_what_is_told_of_it_raises(world):
     def raises():
         raise RuntimeError("no such turn")

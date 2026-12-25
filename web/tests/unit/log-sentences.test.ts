@@ -454,6 +454,15 @@ describe('a sentence for every entry of the design', () => {
     expect(says('chat_turn', 'ended', {}, 'Ended')).toBe('Stopped replying to your message: the agent was stopped before it replied.')
   })
 
+  it('says how many calls a run that was ended cut off, right after why, and nothing where none was', () => {
+    const cut = (count: number | null, more = {}) => says('provider', 'run_ended', { cause: 'stopped', ...(count === null ? {} : { cut: count }), ...more }, 'Ended')
+    expect(cut(1)).toBe('The agent was stopped at your request. 1 tool call was cut off, and may be half done.')
+    expect(cut(2, { subagents_failed: 1, unfinished: true })).toBe(
+      'The agent was stopped at your request. 2 tool calls were cut off, and may be half done. 1 subagent failed. Some work was left unfinished.',
+    )
+    for (const none of [null, 0]) expect(cut(none)).toBe('The agent was stopped at your request.')
+  })
+
   it('says of a limit that the log did not keep, and of a cause it does not know, no more than it knows', () => {
     expect(says('provider', 'run_ended', { cause: 'silent' }, 'Ended')).toBe('The agent was stopped after a silence.')
     expect(says('provider', 'run_ended', { cause: 'timed_out' }, 'Ended')).toBe('The agent timed out.')

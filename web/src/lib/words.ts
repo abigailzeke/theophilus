@@ -355,6 +355,11 @@ const endedBy = (facts: Facts): string | null => {
   const cause = facts.text('cause')
   return cause !== null && Object.hasOwn(ENDED_BY, cause) ? ENDED_BY[cause](facts) : null
 }
+// How many tool calls it cut off, after why it was ended; or nothing.
+const cutOff = (facts: Facts): string => {
+  const cut = facts.count('cut')
+  return cut ? ` ${counted(cut, 'tool call was', 'tool calls were')} cut off, and may be half done.` : ''
+}
 
 // How a run that no cause ended came to its end: what it took, and what it
 // left.
@@ -696,7 +701,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
       if (f.text('reason') === 'keeper_lost') return [...(ended !== null ? [t(`${ended} `)] : []), t('Lost track of the agent, as the process that oversees it ended first. The agent may still be running.')]
       const failed = f.count('subagents_failed')
       return [
-        ...(ended !== null ? [t(ended)] : finished(f)),
+        ...(ended !== null ? [t(ended + cutOff(f))] : finished(f)),
         ...(failed ? [t(` ${counted(failed, 'subagent', 'subagents')} failed.`)] : []),
         ...(f.flag('unfinished') === true ? [t(' Some work was left unfinished.')] : []),
         ...(f.text('reason') === 'not_listed' ? [t(' Some of what it started may still be running.')] : []),

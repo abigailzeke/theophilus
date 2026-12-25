@@ -74,7 +74,7 @@ _INT = ("status", "rows", "count", "limit", "parts", "characters", "queued",
         "total_cache_read_tokens", "total_cache_write_tokens",
         "context_tokens", "context_window", "port", "tool_server_port",
         "deleted", "kept", "wait_seconds", "waited_ms", "bytes", "width",
-        "height", "dropped", "item", "subagents", "subagents_failed")
+        "height", "dropped", "item", "subagents", "subagents_failed", "cut")
 _BOOL = ("created", "open", "next_page", "stored", "retried", "removed",
          "on", "ran", "wrapped", "resumed", "background", "connectors",
          "app_files", "names_saved", "every_shell_command", "in_time",
