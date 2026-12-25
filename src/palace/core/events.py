@@ -10,11 +10,12 @@ from collections.abc import Collection
 from typing import Any
 
 from palace.core import limits
-from palace.core.episodes import place_of
-from palace.core.ids import ENTITY, EPISODE, EVENT, shown_id
+from palace.core.episodes import episode_row, place_of
+from palace.core.failures import UNKNOWN_RECORD, Failure, invalid
+from palace.core.ids import ENTITY, EPISODE, EVENT, number_of, shown_id
 from palace.core.times import days_told_of
 from palace.core.versions import Clock, made_now
-from palace.ports.db import Event, NewEvent, Unit
+from palace.ports.db import Episode, Event, NewEvent, Unit
 
 
 def written(unit: Unit, clock: Clock, by: str, text: str,
@@ -42,6 +43,33 @@ def written(unit: Unit, clock: Clock, by: str, text: str,
         tuple(dict.fromkeys((*had, *joins)))),
         made_now(unit, clock, by, last))
     return number
+
+
+def event_number(id: str) -> int:
+    number = number_of(EVENT, id)
+    if number is None:
+        raise invalid(f"id is the ID of an event, such as "
+                      f"{shown_id(EVENT, 12)}, as list_what_happened and "
+                      f"search_text give it.")
+    return number
+
+
+def no_event() -> Failure:
+    return Failure(UNKNOWN_RECORD, "There is no event with this ID. Find it "
+                                   "with list_what_happened or search_text, "
+                                   "and take its ID from there.")
+
+
+def stands_at(happened: Event | Episode) -> int:
+    """The number of the episode at which one of either stands in the order of
+    the log: an event stands at its last."""
+    return happened.episodes[-1] if isinstance(happened, Event) else \
+        happened.number
+
+
+def happened_row(happened: Event | Episode) -> dict[str, Any]:
+    return event_row(happened) if isinstance(happened, Event) else \
+        episode_row(happened)
 
 
 def event_row(event: Event, most: int = limits.PAGE) -> dict[str, Any]:

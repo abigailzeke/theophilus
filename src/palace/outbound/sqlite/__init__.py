@@ -134,6 +134,12 @@ _BY_ITS_DAYS = """((:first IS NULL OR day >= :first)
 _IN_THE_LOG = "first_message, episodes.id"
 _LAST_FIRST = "first_message DESC, episodes.id DESC"
 
+# The episodes of a list from where a page of it begins, which is after one of
+# them and holds none that was written since its first page.
+_FROM_HERE = f"""episodes.id <= :newest AND (:after IS NULL OR
+                    ({_IN_THE_LOG}) < (SELECT {_IN_THE_LOG} FROM episodes
+                        WHERE id = :after))"""
+
 # The runs whose work a run has: its own, and the failed ones that it
 # finishes.
 _ITS_RUNS = """run <= :run AND run > (SELECT coalesce(max(id), 0) FROM runs
@@ -151,6 +157,21 @@ _OF_ITS_OWN = ("event = events.id "
 # for one episode at a time, which the index answers at once.
 _HELD_BY = "(SELECT event FROM joined WHERE episode = episodes.id)"
 _LOOSE = f"{_HELD_BY} IS NULL"
+
+# What bounds an event by its days: those on which one of its episodes was
+# said, and those of the time that it tells of itself.
+_BY_ITS_OWN_DAYS = f"""((:first IS NULL OR events.told_last_day >= :first)
+                    AND (:last IS NULL OR events.told_first_day <= :last)
+                OR EXISTS (SELECT 1 FROM {_OF_AN_EVENT} WHERE {_OF_ITS_OWN}
+                    AND (:first IS NULL OR day >= :first)
+                    AND (:last IS NULL OR day <= :last)))"""
+
+# That an entity is named by an episode, and by one of an event's.
+_NAMED = """SELECT 1 FROM episode_entities
+                    WHERE episode_entities.episode = episodes.id"""
+_NAMED_IN_IT = f"""SELECT 1 FROM event_episodes
+                    JOIN episode_entities USING (episode)
+                    WHERE {_OF_ITS_OWN}"""
 
 
 class SqliteDatabase(Database):
@@ -702,22 +723,15 @@ class SqliteUnit(Unit):
                  first: date | None = None, last: date | None = None,
                  kind: str | None = None, lasting: bool | None = None
                  ) -> list[Episode]:
-        named = "".join(f"""
-                AND EXISTS (SELECT 1 FROM episode_entities
-                    WHERE episode = episodes.id
-                        AND entity IN {_among(each)})""" for each in about)
-        return [self.episode(number) for number, in self._execute(
+        return self._episodes(
             f"""SELECT id FROM episodes
-            WHERE id <= :newest AND (:after IS NULL OR (first_message, id) <
-                    (SELECT first_message, id FROM episodes
-                        WHERE id = :after))
+            WHERE {_FROM_HERE}
                 AND (:kind IS NULL OR kind = :kind)
                 AND (:lasting IS NULL OR lasting = :lasting)
-                AND {_BY_ITS_DAYS}{named}
+                AND {_BY_ITS_DAYS}{_each_of(about, _NAMED)}
             ORDER BY {_LAST_FIRST} LIMIT :most""",
-            {"newest": newest, "after": after, "kind": kind,
-             "lasting": lasting, "first": _day(first), "last": _day(last),
-             "most": most}).fetchall()]
+            newest=newest, after=after, kind=kind, lasting=lasting,
+            first=_day(first), last=_day(last), most=most)
 
     def search_episodes(self, words: Sequence[str], *, newest: int,
                         skip: int, most: int, first: date | None = None,
@@ -792,6 +806,17 @@ class SqliteUnit(Unit):
                 f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, place",
                 this))))
 
+    def what_happened(self, *, newest: int, most: int,
+                      after: int | None = None,
+                      about: Sequence[Collection[int]] = (),
+                      first: date | None = None, last: date | None = None
+                      ) -> list[Event | Episode]:
+        return self._last_in_the_log(
+            f"{_BY_ITS_DAYS}{_each_of(about, _NAMED)}",
+            f"{_BY_ITS_OWN_DAYS}{_each_of(about, _NAMED_IN_IT)}", most,
+            _FROM_HERE, newest=newest, after=after, first=_day(first),
+            last=_day(last))
+
     def leave_pending(self, episode: int) -> None:
         self._execute("INSERT INTO pending_requests (episode, waits) "
                       "VALUES (?, 1)", (episode,))
@@ -844,15 +869,17 @@ class SqliteUnit(Unit):
             names=_json([*map(alike, names)]))
 
     def _last_in_the_log(self, of_episodes: str, of_events: str, most: int,
-                         **values: Any) -> list[Event | Episode]:
+                         at: str = "TRUE", **values: Any
+                         ) -> list[Event | Episode]:
         """The loose episodes and the current events of which these are true,
         the last in the order of the log first, where an event stands at its
-        last episode."""
+        last episode. at is true of the episode at which one of either
+        stands."""
         return [self.episode(episode) if event is None else self.event(event)
                 for event, episode, _ in self._execute(f"""
             SELECT NULL AS event, episodes.id AS episode,
                 first_message AS message
-            FROM episodes WHERE {_LOOSE} AND {of_episodes}
+            FROM episodes WHERE {at} AND {_LOOSE} AND {of_episodes}
             UNION ALL
             SELECT event, episodes.id, first_message FROM (
                 SELECT events.id AS event, (
@@ -860,7 +887,7 @@ class SqliteUnit(Unit):
                     WHERE {_OF_ITS_OWN} ORDER BY {_LAST_FIRST} LIMIT 1
                     ) AS latest
                 FROM events WHERE {of_events})
-                JOIN episodes ON episodes.id = latest
+                JOIN episodes ON episodes.id = latest WHERE {at}
             ORDER BY message DESC, episode DESC LIMIT :most""",
                     {"most": most, **values}).fetchall()]
 
@@ -963,6 +990,12 @@ def _among(numbers: Collection[int]) -> str:
     """Numbers as a statement has them. They are written into it, since there
     may be more than it takes values."""
     return f"({', '.join(map(str, numbers))})"
+
+
+def _each_of(about: Sequence[Collection[int]], named: str) -> str:
+    """That any one of each of these is named, by what named says of it."""
+    return "".join(f" AND EXISTS ({named} AND entity IN {_among(each)})"
+                   for each in about)
 
 
 def _none_of(numbers: Collection[int], to_come: Mapping[int, Place]) -> str:

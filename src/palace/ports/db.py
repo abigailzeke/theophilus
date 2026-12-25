@@ -754,6 +754,20 @@ class Unit(Protocol):
         none."""
         ...
 
+    def what_happened(self, *, newest: int, most: int,
+                      after: int | None = None,
+                      about: Sequence[Collection[int]] = (),
+                      first: date | None = None, last: date | None = None
+                      ) -> list[Event | Episode]:
+        """At most `most` current events and loose episodes, the last in the
+        order of the log first, where an event stands at its last episode. Of
+        these places only those that episodes has by newest and by after.
+
+        An event names whomever one of its episodes does, and is of the days
+        that search_events has. For the rest about, first and last are as in
+        episodes."""
+        ...
+
     def leave_pending(self, episode: int) -> None:
         """Have the request that an episode is wait to be settled. It asks,
         and is lasting, and was left to wait by nobody yet."""

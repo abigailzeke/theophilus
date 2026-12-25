@@ -33,6 +33,13 @@ from palace.core.episodes import (
     no_episode,
     start_hour,
 )
+from palace.core.events import (
+    event_number,
+    event_row,
+    happened_row,
+    no_event,
+    stands_at,
+)
 from palace.core.excerpts import excerpt
 from palace.core.failures import (
     KEY_CONFLICT,
@@ -43,7 +50,14 @@ from palace.core.failures import (
     Failure,
     invalid,
 )
-from palace.core.ids import EPISODE, MESSAGE, MOMENT, number_of, shown_id
+from palace.core.ids import (
+    EPISODE,
+    EVENT,
+    MESSAGE,
+    MOMENT,
+    number_of,
+    shown_id,
+)
 from palace.core.json_text import size
 from palace.core.matches import (
     KINDS,
@@ -70,6 +84,8 @@ from palace.ports.db import (
     Attachment,
     Database,
     Edit,
+    Episode,
+    Event,
     Gone,
     Instructions,
     Message,
@@ -77,6 +93,7 @@ from palace.ports.db import (
     NewMessage,
     OutOfTime,
     StorageUnavailable,
+    Unit,
 )
 from palace.ports.log import Log
 
@@ -103,6 +120,9 @@ _KEPT_LATE = ("They could not be read in time, because the memory was at "
 _HOUR_LATE = ("The memory was at work on something else, and did not say in "
               "time which hour a day starts at. Nothing was changed. Ask "
               "again.")
+
+# A page with no row.
+_EMPTY: dict[str, Any] = {"rows": [], "next": None}
 
 # What the instructions are before their first version.
 _NO_INSTRUCTIONS = Instructions(0, "", (), None)
@@ -263,23 +283,79 @@ class Memory:
         first_day to last_day, both included, or tell of one, and that are of
         the kind and lasting or not, as each of these is given."""
         first, last = given_days(first_day, last_day)
-        asked = ["list_episodes", about, first_day, last_day, kind, lasting]
+        return self._last_first(
+            ["list_episodes", about, first_day, last_day, kind, lasting],
+            cursor, gone, about, lambda unit: unit.episodes, first=first,
+            last=last, kind=kind, lasting=lasting)
+
+    def list_what_happened(self, about: Sequence[str] = (),
+                           first_day: str | None = None,
+                           last_day: str | None = None,
+                           cursor: str | None = None, *,
+                           gone: Gone = waiting) -> dict[str, Any]:
+        """A page of the events and of the episodes that none of them holds,
+        the last in the order of the log first, where an event stands at its
+        last episode: of those that name everyone in about, an event in
+        whichever of its episodes, and that are of a day from first_day to
+        last_day, both included, or tell of one."""
+        first, last = given_days(first_day, last_day)
+        return self._last_first(
+            ["list_what_happened", about, first_day, last_day], cursor, gone,
+            about, lambda unit: unit.what_happened, first=first, last=last)
+
+    def _last_first(self, asked: Any, cursor: str | None, gone: Gone,
+                    about: Sequence[str],
+                    lists: Callable[[Unit], Callable[..., Sequence[Any]]],
+                    **which: Any) -> dict[str, Any]:
+        """A page of what one of a unit's operations lists by the order of
+        the log, the last first. asked is what the tool was asked, for the
+        cursor, and which is given to the operation beside those in about."""
         before = None if cursor is None else \
             places_of(asked, (EPISODE,), cursor)[EPISODE]
         with read(_KEPT_LATE), self._database.reading(limits.READING,
                                                        gone) as unit:
             people = unit.entities() if about else []
             newest, after = before or (unit.newest_episode(), None)
-            found = unit.episodes(
+            found = lists(unit)(
                 newest=newest, after=after, most=limits.PAGE + 1,
                 about=[meant(people, each, f"about[{place}]")
-                       for place, each in enumerate(about)],
-                first=first, last=last, kind=kind, lasting=lasting)
-        rows = _fitting([episode_row(episode) for episode in
+                       for place, each in enumerate(about)], **which)
+        rows = _fitting([happened_row(each) for each in
                          found[:limits.PAGE]], (EPISODE,))
         return {"rows": rows, "next": cursor_of(asked, {
-            EPISODE: (newest, found[len(rows) - 1].number)})
+            EPISODE: (newest, stands_at(found[len(rows) - 1]))})
             if len(rows) < len(found) else None}
+
+    def read_event(self, id: str, version: int | None = None,
+                   cursor: str | None = None, *, gone: Gone = waiting
+                   ) -> dict[str, Any]:
+        """One event, as it is or as that version of it has it, and a page of
+        the episodes of the same version, in the order of the log. A page
+        after the first is of the version that the first was of."""
+        number = event_number(id)
+        asked = ["read_event", id, version]
+        before = None if cursor is None else \
+            places_of(asked, (EVENT,), cursor)[EVENT]
+        with read(_KEPT_LATE), self._database.reading(limits.READING,
+                                                       gone) as unit:
+            event = unit.event(number)
+            if event is None:
+                raise no_event()
+            shown, given = before or (
+                event.version if version is None else version, 0)
+            if not 0 < shown <= event.version:
+                raise invalid(f"version is one from 1 to {event.version}, "
+                              f"which is the last of this event. Leave it out "
+                              f"for the event as it is now.")
+            if shown != event.version:
+                event = unit.event(number, shown)
+            episodes = [unit.episode(each) for each in
+                        event.episodes[given:given + limits.PAGE]]
+        row, rows = _with_episodes(event, episodes)
+        given += len(rows)
+        return {"event": row, "episodes": {"rows": rows, "next": cursor_of(
+            asked, {EVENT: (shown, given)})
+            if given < len(event.episodes) else None}}
 
     def read_episode(self, id: str, cursor: str | None = None, *,
                      gone: Gone = waiting) -> dict[str, Any]:
@@ -472,11 +548,12 @@ def _content(message: NewMessage) -> tuple:
     return message.sender, message.text, message.attachments
 
 
-def _fitting(rows: Sequence[dict[str, Any]],
-             kinds: Sequence[str]) -> list[dict[str, Any]]:
+def _fitting(rows: Sequence[dict[str, Any]], kinds: Sequence[str],
+             empty: dict[str, Any] = _EMPTY) -> list[dict[str, Any]]:
     """The rows of a page of these kinds of record, up to the one that would
-    pass a result's limit, with room for its cursor."""
-    room = limits.RESULT - size({"rows": [], "next": None}) - longest(kinds)
+    pass a result's limit, with room for its cursor. empty is the result with
+    no row on its page."""
+    room = limits.RESULT - size(empty) - longest(kinds)
     kept: list[dict[str, Any]] = []
     for row in rows:
         room -= size(row) + 1
@@ -484,6 +561,20 @@ def _fitting(rows: Sequence[dict[str, Any]],
             break
         kept.append(row)
     return kept
+
+
+def _with_episodes(event: Event, episodes: Sequence[Episode]
+                   ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The row of an event, and those of these episodes of it that have room
+    beside it. One has, so that every page goes on: where the names of an
+    event are so long that none would, the event gives fewer of each."""
+    given = [episode_row(episode) for episode in episodes]
+    for most in range(limits.PAGE, 0, -1):
+        row = event_row(event, most)
+        rows = _fitting(given, (EVENT,), {"event": row, "episodes": _EMPTY})
+        if rows or not given:
+            break
+    return row, rows
 
 
 def _part(message: Message, text: str, part: int,

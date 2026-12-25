@@ -12,7 +12,7 @@ from palace.inbound.tools import INSTRUCTIONS, TOOLS, Core
 from palace.outbound.sqlite import SqliteDatabase
 from palace.ports.db import StorageUnavailable
 from palace.settings import SettingsReader
-from support import AGENT_KEY, HOST_KEY, RUN, Client, record, said
+from support import AGENT_KEY, HOST_KEY, RUN, Client, joined, record, said
 from support import told as told_of
 
 NAMES = [tool.name for tool in TOOLS]
@@ -25,9 +25,9 @@ def _listed(client):
 def test_each_key_is_listed_its_own_tools_in_a_fixed_order(agent, host):
     for _ in range(2):
         assert [tool["name"] for tool in _listed(agent)] == \
-            ["search_text", "read_message", "list_episodes", "read_episode",
-             "read_moments", "read_instructions", "keep_moment",
-             "edit_instructions"]
+            ["search_text", "read_message", "list_what_happened",
+             "read_event", "list_episodes", "read_episode", "read_moments",
+             "read_instructions", "keep_moment", "edit_instructions"]
         assert [tool["name"] for tool in _listed(host)] == \
             ["record_message", "request_consolidation",
              "consolidation_status", "read_settings", "change_settings",
@@ -44,7 +44,9 @@ def test_each_tool_says_whether_it_reads_and_whether_it_may_replace(agent,
     replaces = {"readOnlyHint": False, "destructiveHint": True}
     assert hints == {name: {**held, "openWorldHint": False}
                      for name, held in {
-        "search_text": reads, "read_message": reads, "list_episodes": reads,
+        "search_text": reads, "read_message": reads,
+        "list_what_happened": reads, "read_event": reads,
+        "list_episodes": reads,
         "read_episode": reads, "read_moments": reads,
         "read_instructions": reads, "keep_moment": replaces,
         "edit_instructions": replaces, "read_settings": reads,
@@ -147,7 +149,7 @@ def test_each_read_has_three_seconds_and_ends_with_its_caller(
     what says that its own caller has gone."""
     record(memory, "The harbour")
     memory.keep_moment("The harbour", "Why")
-    told_of(database)
+    joined(database, told_of(database), told_of(database))
     reading, asked = database.reading, []
 
     def told(seconds, gone):
@@ -156,7 +158,9 @@ def test_each_read_has_three_seconds_and_ends_with_its_caller(
 
     monkeypatch.setattr(database, "reading", told)
     calls = [("search_text", {"words": "harbour"}),
-             ("read_message", {"id": "message:1"}), ("list_episodes", {}),
+             ("read_message", {"id": "message:1"}),
+             ("list_what_happened", {}), ("read_event", {"id": "event:1"}),
+             ("list_episodes", {}),
              ("read_episode", {"id": "episode:1"}), ("read_moments", {}),
              ("read_moments", {"id": "moment:1"}), ("read_instructions", {}),
              ("read_settings", {}),
@@ -287,12 +291,19 @@ def test_each_result_holds_to_its_schema_and_is_told_twice(
     answers["read_log"] = host.call("read_log", after=0, limit=1)
     told_of(database, "A harbour.", mentions=("caf\xe9 \"quoted\"",),
             told_from="2026")
+    joined(database, told_of(database, mentions=("caf\xe9",)),
+           told_of(database), told_from="2026")
     answers |= {
         "search_text": agent.call("search_text", words="harbour"),
+        "list_what_happened": agent.call("list_what_happened"),
+        "read_event": agent.call("read_event", id="event:1"),
         "list_episodes": agent.call("list_episodes"),
         "read_episode": agent.call("read_episode", id="episode:1")}
     assert set(answers) == set(NAMES)
     assert len(answers["search_text"].held["rows"]) == 3
+    # A page of two kinds of row, each of its own form and of no other.
+    assert {row["id"].split(":")[0] for row in answers[
+        "list_what_happened"].held["rows"]} == {"event", "episode"}
     for name, answer in answers.items():
         jsonschema.validate(answer.held, schema[name])
         [block] = answer.result["content"]
@@ -332,6 +343,22 @@ def test_each_result_holds_to_its_schema_and_is_told_twice(
     ("read_message", {"id": "message:1", "part": True}, "part"),
     ("read_message", {"id": "message:1", "part": "1"}, "part"),
     ("read_message", {"id": "message:1", "part": 2}, "part"),
+    ("list_what_happened", {"about": []}, "about"),
+    ("list_what_happened", {"about": ["Ines"] * 6}, "about"),
+    ("list_what_happened", {"about": ["Nobody"]}, "about[0] is a name"),
+    ("list_what_happened", {"from": "yesterday"}, "The first day"),
+    ("list_what_happened", {"from": "2026-12-08", "to": "2026-12-07"},
+     "The first day is after"),
+    ("list_what_happened", {"kind": "said"}, "about, from, to, cursor"),
+    ("list_what_happened", {"joined": True}, "about, from, to, cursor"),
+    ("list_what_happened", {"cursor": "abc"}, "cursor"),
+    ("read_event", {}, "id"), ("read_event", {"id": 1}, "id"),
+    ("read_event", {"id": "episode:1"}, "id is the ID of an event"),
+    ("read_event", {"id": "event:1"}, "no event with this ID"),
+    ("read_event", {"id": "event:1", "version": 0}, "version"),
+    ("read_event", {"id": "event:1", "version": "1"}, "version"),
+    ("read_event", {"id": "event:1", "cursor": "abc"}, "cursor"),
+    ("read_event", {"id": "event:1", "part": 1}, "id, version, cursor"),
     ("list_episodes", {"about": "Ines"}, "about"),
     ("list_episodes", {"about": []}, "about"),
     ("list_episodes", {"about": ["Ines"] * 6}, "about"),
