@@ -24,6 +24,8 @@ from importlib import metadata
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 SOURCE = REPOSITORY / "src"
@@ -233,3 +235,26 @@ def test_the_package_is_in_the_wheel_and_these_run_on_the_pinned_sdk():
         "wheel"]["packages"]
     assert f"mcp=={metadata.version('mcp')}" in \
         project["project"]["dependencies"]
+
+
+def listed():
+    """The packages that an install takes on this machine, each with its
+    version, by the list of them that both installs have."""
+    path = REPOSITORY / "deploy" / "requirements.txt"
+    named = [Requirement(line.removesuffix(" \\"))
+             for line in path.read_text().splitlines() if line[:1].isalnum()]
+    return {each.name: str(each.specifier).removeprefix("==")
+            for each in named if not each.marker or each.marker.evaluate()}
+
+
+def test_these_run_on_the_packages_that_an_install_takes():
+    """Every package that Hudson's code imports is in the list, and all that
+    the list names is here, at the versions it names."""
+    given, versions = metadata.packages_distributions(), listed()
+    brought = {module.split(".")[0] for name, source in HUDSON.items()
+               for module in imports(name, source)
+               } - sys.stdlib_module_names - {"hudson"}
+    imported = {canonicalize_name(each) for top in brought
+                for each in given[top]}
+    assert {"mcp", "sqlcipher3", "uvicorn"} <= imported <= set(versions)
+    assert {name: metadata.version(name) for name in versions} == versions
