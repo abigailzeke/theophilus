@@ -151,7 +151,8 @@ _ENDED = f"""coalesce(
     (SELECT cause FROM endings WHERE reply = messages.id),
     (SELECT cause FROM endings WHERE message = messages.id AND NOT coalesce(
         (SELECT {_IS_REPLY} FROM messages AS later
-         WHERE later.number > messages.number ORDER BY number LIMIT 1), 0)
+         WHERE later.number > messages.number ORDER BY later.number
+         LIMIT 1), 0)
      ORDER BY endings.number DESC LIMIT 1))"""
 
 _FIRST = (
@@ -321,9 +322,10 @@ class SqliteConversation:
         with self._transaction() as db:
             if db is None:
                 return Unreplied()
+            # The number of the agent's last reply, or 0 with none.
             [replied] = db.execute(
-                f"SELECT coalesce(max(number), 0) FROM messages "
-                f"WHERE {_IS_REPLY}").fetchone()
+                f"SELECT coalesce((SELECT number FROM messages WHERE "
+                f"{_IS_REPLY} ORDER BY number DESC LIMIT 1), 0)").fetchone()
             endings = tuple(
                 Ending(cause, missing, tuple(
                     CutCall(*call) for call in json.loads(cut)))

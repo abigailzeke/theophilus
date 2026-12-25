@@ -678,6 +678,10 @@ def test_the_log_holds_nothing_of_what_the_agent_is_told(world):
     world.ended_by("m-1", cut("message-ended-command-sigterm"),
                    world.stops("m-1"))
     world.answered("m-2", whole())
+    # A turn that ended a reply early was no failure, and says what it did.
+    assert [(entry.level, entry.outcome, dict(entry.fields)) for entry in
+            world.log.named("chat_turn", "ended")] == [
+        ("info", "ok", {"cause": "stopped"}), ("info", "ok", {})]
     [entry] = world.log.named("chat_turn", "memory.record_ended")
     assert (entry.message_id, dict(entry.fields)) == (
         "m-1", {"cause": "stopped", "created": True})

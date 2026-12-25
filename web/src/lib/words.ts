@@ -527,6 +527,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
     began: () => [t('Started replying to your message.')],
     ended: (f) => {
       if (f.outcome !== null) return [t('Stopped replying to your message: '), failure(f.outcome), t('.')]
+      if (f.succeeded && f.text('cause') !== null) return [t('Ended the reply to your message before it was complete.')]
       return [t(f.succeeded ? 'Replied to your message.' : 'Ended the reply to your message, outcome unknown.')]
     },
     // What hears a panel's quotes failed, by the panel's ID: the message

@@ -1640,14 +1640,12 @@ class _Stream:
                     if not isinstance(block, dict) or \
                             block.get("type") != "tool_result":
                         continue
-                    ident = block.get("tool_use_id")
+                    ident = _text_of(block.get("tool_use_id"))
                     error = block.get("is_error") is True
                     self.left.returned(ident, error)
                     self._tell(Activity(
                         "tool_returned",
-                        tool=self.called.get(ident)
-                        if isinstance(ident, str) else None,
-                        call=ident if isinstance(ident, str) else None,
+                        tool=self.called.get(ident), call=ident,
                         error=error,
                         source=_source(meta, ident), subagent=subagent))
         except Exception:

@@ -1092,7 +1092,8 @@ class Recorder:
     def chat(self, chat: Callable[..., Any]) -> Callable[..., Any]:
         """Wrap the Chat turn: set its message's Correlation for the call, on
         its thread and as the message being answered, and record its began
-        and ended."""
+        and ended, with the cause of a reply that was ended before it was
+        whole."""
         def recorded_chat(*args: Any, **kwargs: Any) -> Any:
             given = args[1] if len(args) > 1 else \
                 kwargs.get("conversation_id")
@@ -1116,8 +1117,10 @@ class Recorder:
                                 duration_ms=_milliseconds(began),
                                 outcome=_class(error), held=held)
                     raise
+                ended = reply.ended
                 self.record(CHAT_TURN_PART, "ended", "info",
                             duration_ms=_milliseconds(began), outcome="ok",
+                            fields={"cause": ended and ended.cause},
                             held=held)
                 return reply
             finally:
