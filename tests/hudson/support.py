@@ -129,15 +129,17 @@ class Service:
         self.process = None
         self.written = []
 
-    def _command(self, *arguments):
-        return [sys.executable, "-m", "hudson", *map(str, arguments)]
+    def _command(self, *arguments, by=None):
+        """A command of the service, which a script may run in its place."""
+        return [sys.executable, *(["-c", by] if by else ["-m", "hudson"]),
+                *map(str, arguments)]
 
-    def run(self, *arguments, given=None, **changed):
+    def run(self, *arguments, given=None, by=None, **changed):
         """Run a command to its end, and give what it gave."""
         environ = {name: value for name, value in
                    {**self.environ, "HUDSON_PORT": str(self.port),
                     **changed}.items() if value is not None}
-        return subprocess.run(self._command(*arguments), env=environ,
+        return subprocess.run(self._command(*arguments, by=by), env=environ,
                               input=given, capture_output=True,
                               timeout=PATIENCE)
 
@@ -147,8 +149,7 @@ class Service:
         may start it in the command's place."""
         self.written = []
         self.process = subprocess.Popen(
-            [sys.executable, "-c", by] if by else self._command("serve"),
-            stderr=subprocess.PIPE,
+            self._command("serve", by=by), stderr=subprocess.PIPE,
             env={**self.environ, "HUDSON_PORT": "0", **changed})
         self._reading = threading.Thread(target=self._read,
                                          args=(self.process.stderr,))

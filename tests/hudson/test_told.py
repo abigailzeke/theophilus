@@ -1,6 +1,6 @@
 """Nothing is told: a marked word of the page, of an argument, of a key, of a
 request or of an error stands nowhere in standard error, nor in the folder as
-it lies."""
+it lies. And standard error is the log's alone, or a command's one line."""
 
 import io
 import json
@@ -10,6 +10,7 @@ import warnings
 
 import pytest
 
+from hudson.folder import Folder
 from hudson.log import Log
 from support import (
     EDIT,
@@ -20,6 +21,7 @@ from support import (
     send,
 )
 from test_operations import MadeUp
+from test_store import WRONG
 
 MARK = "xanthippe"
 
@@ -79,6 +81,37 @@ def test_nothing_of_the_page_an_argument_or_a_key_is_told(service):
         {"done", "refused"}
     refused = [each["place"] for each in service.lines("library")]
     assert any("transport_security" in place for place in refused)
+
+
+# Runs a command with SQLCipher's own log on standard error, where it is on
+# Linux by itself, and on a Mac only when it is asked for.
+AS_ON_LINUX = """if True:
+    import sys
+    from sqlcipher3 import dbapi2
+    dbapi2.connect(":memory:").execute("PRAGMA cipher_log = stderr")
+    from hudson.composition import main
+    sys.exit(main(sys.argv[1:]))"""
+
+
+@pytest.mark.parametrize("wrong", [
+    "the key is another", "the file is noise",
+    "the file's first page is damaged"])
+def test_the_database_writes_nothing_beside_the_log(service, tmp_path, wrong):
+    service.start().agent.call(EDIT, {"add": "x" * 20_000})
+    assert service.end() == 0
+    folder, copy = Folder(service.folder), tmp_path / "copy.db"
+    with WRONG[wrong][1](folder):
+        service.start(opened="store_unavailable", by=AS_ON_LINUX)
+        with pytest.raises(Exception, match="cannot use its store"):
+            service.agent.call(READ)
+        # Which has the service open the store again beside its answer.
+        assert service.run("check", by=AS_ON_LINUX).returncode == 3
+        assert service.end() == 0
+        copy.write_bytes(folder.store.read_bytes())
+        restored = service.run("restore", copy, by=AS_ON_LINUX)
+    assert [line["kind"] for line in service.lines()] == [
+        "started", "store_unavailable", "operation", "stopped"]
+    assert restored.returncode == 1 and restored.stderr.count(b"\n") == 1
 
 
 @pytest.fixture

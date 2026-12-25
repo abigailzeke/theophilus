@@ -65,6 +65,10 @@ def connect(path: Path, key: str, *, reading: bool = False,
         timeout=BUSY_TIMEOUT if waiting else 0, isolation_level=None,
         check_same_thread=False)
     try:
+        # SQLCipher writes a log of its own, on Linux to standard error, where
+        # the service's log and a command's one line stand alone. What fails
+        # is told by the driver's error.
+        connection.execute("PRAGMA cipher_log_level = NONE")
         # A raw key, taken as it is with no derivation. It holds hexadecimal
         # digits alone, so it cannot end the statement, and PRAGMA key takes
         # no parameter.
