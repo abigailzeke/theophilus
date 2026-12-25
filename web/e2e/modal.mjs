@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -128,7 +128,8 @@ try {
       let wasFocused = 'composer-text'
       if (where !== 'the conversation') {
         await page.click('#open-settings')
-        await page.waitForSelector('#open-log')
+        // Every section open, so that there is something to scroll behind.
+        await openSections(page, 'agent', 'session', 'you', 'log')
         target = '#back-to-conversation'
         scroller = '[data-testid=settings-page]'
         wasFocused = 'open-log'

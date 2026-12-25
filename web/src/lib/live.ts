@@ -35,7 +35,8 @@ export type Read = 'messages' | 'permissions' | 'unsaved' | 'names' | 'settings'
 // The account's usage changes with each run of the provider: a reply's,
 // whose end reply_ended tells, and a memory task's, whose end memory tells.
 // The files under outputs/ change with a reply, whose agent may write
-// there, and with a file deleted from the App, which outputs tells.
+// there, and with a file deleted from the App, which outputs tells. The
+// names carry a setting, whether a reply's bubbles are paced.
 // The dashboard shows what each of these changes, the open items of the
 // work queue, which queue tells, and the panels the user has chosen and
 // their order, which panels tells.
@@ -46,7 +47,7 @@ export const READS_FOR: Record<string, readonly Read[]> = {
   permission: ['permissions'],
   session: ['messages', 'unsaved', 'updates', 'dashboard'],
   names: ['names'],
-  settings: ['settings', 'models', 'dashboard'],
+  settings: ['names', 'settings', 'models', 'dashboard'],
   memory: ['unsaved', 'plaques', 'updates', 'usage', 'dashboard'],
   // The MCP servers reported by the agent's latest run. Settings, while
   // open, reads its Connections again.

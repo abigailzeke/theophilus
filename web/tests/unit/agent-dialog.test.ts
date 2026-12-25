@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { W } from '../../src/lib/words'
 import { heard } from './forms'
 import { desktop, media } from './media'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -55,12 +56,12 @@ afterEach(() => {
 async function app() {
   await import('../../src/app')
   const made = held.fake!
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   made.world.photo = null
   made.world.messages = { session: 's1', messages: [], first_words: false }
   media(desktop)
   // The fake's names are Agent and User's.
-  made.api.names = async () => ({ ok: true, data: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: made.world.photo } })
+  made.api.names = async () => ({ ok: true, data: named({ photo: made.world.photo }) })
   const { default: App } = await import('../../src/App.vue')
   const root = document.createElement('div')
   document.body.append(root)

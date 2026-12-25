@@ -53,6 +53,7 @@ const LISTED: Array<[string, string]> = [
   ['theophilus', 'files.clear_unfinished'],
   ['theophilus', 'conversation.bring_level'],
   ['theophilus', 'conversation.close'],
+  ['theophilus', 'setting_unknown'],
   ['theophilus', 'start_refused'],
   ['theophilus', 'memory.set_parties'],
   ['theophilus', 'started'],
@@ -128,6 +129,7 @@ const LISTED: Array<[string, string]> = [
   ['user_settings', 'user_settings.add_grants'],
   ['user_settings', 'user_settings.remove_grant'],
   ['user_settings', 'user_settings.set_every_shell_command'],
+  ['user_settings', 'user_settings.set_paced_bubbles'],
   ['dashboard', 'panel_filled'],
   ['dashboard', 'order_ignored'],
   ['dashboard', 'dashboard.show'],
@@ -419,6 +421,11 @@ describe('a sentence for every entry of the design', () => {
     expect(says('theophilus', 'files.clear_unfinished', { deleted: 0 }, 'ok')).toBe('Found no unfinished uploads.')
   })
 
+  it('says a setting of the settings file that the server does not know by its key, and never by what it holds', () => {
+    expect(says('theophilus', 'setting_unknown', { setting: 'theme' })).toBe('Ignored an unknown setting in the settings file: theme.')
+    expect(says('theophilus', 'setting_unknown')).toBe('Ignored an unknown setting in the settings file.')
+  })
+
   it('says a file received from the App by its type, its pixels where it is a picture, and its size, and never its name', () => {
     expect(says('api_server', 'file_received', { media_type: 'image/jpeg', bytes: 812345, width: 2576, height: 1932 })).toBe('Received a file from the App: JPEG image, 2,576 × 1,932 pixels, 812,345 bytes.')
     expect(says('api_server', 'file_received', { media_type: 'text/markdown', bytes: 2048 })).toBe('Received a file from the App: Markdown, 2,048 bytes.')
@@ -536,6 +543,8 @@ describe('a call of User settings, as an entry of its own part with its caller',
   // entry of the component user_settings, with caller naming who made it.
   it('says who changed what', () => {
     expect(says('user_settings', 'user_settings.set_every_shell_command', { caller: 'guardrails', on: true }, 'ok')).toBe('Guardrails turned on “Allow all shell commands”.')
+    expect(says('user_settings', 'user_settings.set_paced_bubbles', { caller: 'api_server', on: false }, 'ok')).toBe('The API server turned off “Pause between messages”.')
+    expect(says('user_settings', 'user_settings.set_paced_bubbles', { caller: 'api_server', on: true }, 'ok')).toBe('The API server turned on “Pause between messages”.')
     expect(says('user_settings', 'user_settings.save_names', { caller: 'naming' }, 'ok')).toBe('Naming saved the names to the settings.')
     expect(says('user_settings', 'user_settings.add_grants', { caller: 'guardrails', saved: 1, grant_tool: 'Bash', subject: 'git' }, 'ok')).toBe(
       'Guardrails saved a permission: every command that runs git, with any arguments.',

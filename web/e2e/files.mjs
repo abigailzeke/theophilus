@@ -82,7 +82,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { launchChrome } from './chrome.mjs'
-import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { SERVERS, exchanged, exchanges, fileObject, runJourneys, whereOf } from './servers.mjs'
 import { FILE_ID } from './stub.mjs'
 
@@ -1477,6 +1477,7 @@ async function dropAndPaste(server, mode) {
     await app.press('#open-settings')
     await page.waitForSelector('[data-testid=settings-page]')
     refused.settings = await stray('[data-testid=settings-page]')
+    await openSections(page, 'log')
     await app.press('#open-log')
     await page.waitForSelector('[data-testid=log-screen]')
     refused.log = await stray('[data-testid=log-screen]')

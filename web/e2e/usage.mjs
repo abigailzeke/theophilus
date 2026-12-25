@@ -31,7 +31,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
-import { FREE, QUIET, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, listen, measure, openSections, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -147,7 +147,7 @@ async function opened(mode, state, reached) {
       if (SHOTS) await (await page.$('[data-testid=composer-card]')).screenshot({ path: path.join(SHOTS, `${what}, ${mode.size}, ${mode.theme}.png`) })
 
       await page.click('#open-settings')
-      await page.waitForSelector('#settings-section-session [data-testid=context-bar]')
+      await openSections(page, 'session')
       await page.$eval('#settings-section-session', (section) => section.scrollIntoView())
       const bar = await page.evaluate(barDrawn)
       const inSettings = await page.evaluate(() => window.e2e.audit())

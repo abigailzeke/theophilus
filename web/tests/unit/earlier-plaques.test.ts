@@ -5,6 +5,7 @@ import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EarlierMessage, ServerMessage } from '../../src/lib/api'
 import type { GivenPage } from './fake'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -35,7 +36,7 @@ describe('the plaques of an earlier session', () => {
   it('never says a session is being taken into the memory while it says, at the end, that the same session could not be saved', async () => {
     await import('../../src/app')
     const made = held.fake!
-    made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+    made.store.state.names = named()
     const said = [...run('s-1', 40, 0), ...run('s-2', 40, 24 * 60)]
     const newest = [...said].reverse()
     const states = { 's-1': { consolidation: 'pending' as const, wrapped_up_at: null }, 's-2': { consolidation: 'pending' as const, wrapped_up_at: null } }

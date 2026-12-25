@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { W } from '../../src/lib/words'
 import { fake, request, settle } from './fake'
 import { eye } from './forms'
+import { named } from './named'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -84,7 +85,7 @@ describe('the names form', () => {
     await import('../../src/app')
     const made = held.fake!
     made.store.state.phase = 'names'
-    made.store.state.names = { confirmed: false, agent: 'Theo', user: null, photo: null }
+    made.store.state.names = named({ confirmed: false, agent: 'Theo', user: null })
     const { default: NamesForm } = await import('../../src/components/NamesForm.vue')
     const root = document.createElement('div')
     document.body.append(root)
@@ -117,7 +118,7 @@ describe('the memory’s line', () => {
     await import('../../src/app')
     const made = held.fake!
     made.store.state.phase = 'ready'
-    made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+    made.store.state.names = named()
     made.store.state.server = [{ id: 'm1', sender: 'user', text: 'Plan Saturday.', time: '2026-12-13T08:00:00+08:00' }]
     made.store.state.context = { tokens: 18000, window: 100000 }
     made.store.state.memory = { latest: null, updatedAt: null, hour: 4, next: null }

@@ -27,9 +27,9 @@ export interface Names {
   user: string | null
   // The version of the agent's photo, or null when there is none.
   photo: string | null
-  // The features on trial that are on, by name; left out when none is. Read
-  // by lib/features.ts.
-  features?: string[]
+  // Whether a reply's bubbles are drawn one at a time (lib/pace.ts): the
+  // user's choice, or on until there is one.
+  paced_bubbles: boolean
 }
 
 // A message of the open session. `files`, as the store keeps it, is
@@ -201,6 +201,10 @@ export interface StreamHandlers {
   // version before that event, by the first event of the reply. A stream
   // that is open tells nothing of it, since a keep-alive may open it.
   started?: () => void
+  // Called with each message of the turn as the server says that it is
+  // recorded: who sent it, and its time, as the conversation's messages
+  // give them. One of a version before it said so never does.
+  recorded?: (sender: ServerMessage['sender'], time: string) => void
   text?: (piece: string) => void
   // Called with each file the agent presents in the turn, as it does,
   // shaped as the conversation's files are, its direction `presented`.
@@ -246,6 +250,7 @@ export interface Api {
   grants(): Promise<Result<Grants>>
   removeGrant(id: string): Promise<Result<{ removed: string }>>
   everyShellCommand(on: boolean): Promise<Result<{ every_shell_command: boolean }>>
+  pacedBubbles(on: boolean): Promise<Result<{ paced_bubbles: boolean }>>
   unsavedSessions(): Promise<Result<{ sessions: UnsavedSession[] }>>
   retryUnsaved(id: string): Promise<Result<{ id: string }>>
   // models() reads every role's models. setModel() sets one role's choice:
@@ -342,6 +347,7 @@ export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => 
     grants: () => call('GET', '/api/grants'),
     removeGrant: (grantId) => call('DELETE', pathOf`/api/grants/${grantId}`),
     everyShellCommand: (on) => call('PUT', '/api/every-shell-command', { on }),
+    pacedBubbles: (on) => call('PUT', '/api/paced-bubbles', { on }),
     unsavedSessions: () => call('GET', '/api/unsaved-sessions'),
     retryUnsaved: (sessionId) => call('POST', pathOf`/api/unsaved-sessions/${sessionId}/retry`, {}),
     models: () => call('GET', '/api/models'),
@@ -398,10 +404,10 @@ function reasonOf(shaped: { reason?: unknown }): { reason?: string } {
   return typeof shaped.reason === 'string' ? { reason: shaped.reason } : {}
 }
 
-// Sends a message and reads the reply stream: `recorded`, `text` pieces and
-// permission events, then one `reply` or `error`. A stream that ends before
-// either is `broken`. The body is {id, text}, with `files` only when the
-// message carries any.
+// Sends a message and reads the reply stream: `recorded` for the message
+// and then for its reply, `text` pieces and permission events, then one
+// `reply` or `error`. A stream that ends before either is `broken`. The body
+// is {id, text}, with `files` only when the message carries any.
 export async function send(fetcher: Fetch, id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome> {
   const outcome = await streamed(
     fetcher,
@@ -541,6 +547,9 @@ async function streamed(fetcher: Fetch, path: string, init: RequestInit, handler
       handlers.started?.()
     }
     switch (event.event) {
+      case 'recorded':
+        if ((shaped.sender === 'user' || shaped.sender === 'agent') && typeof shaped.time === 'string') handlers.recorded?.(shaped.sender, shaped.time)
+        return false
       case 'text':
         if (typeof shaped.text === 'string') handlers.text?.(shaped.text)
         return false

@@ -5,13 +5,14 @@ import { describe, expect, it } from 'vitest'
 import type { EarlierMessage, ServerMessage } from '../../src/lib/api'
 import { buildEntries, earlierRuns } from '../../src/lib/conversation'
 import { fake, settle, type GivenPage } from './fake'
+import { named } from './named'
 
 const START = Date.UTC(2026, 11, 9, 21)
 const at = (minutes: number) => new Date(START + minutes * 60000).toISOString()
 
 function fresh() {
   const made = fake()
-  made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  made.store.state.names = named()
   return made
 }
 

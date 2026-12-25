@@ -176,7 +176,8 @@ def test_a_file_presented_once_the_reply_is_written_reaches_it_by_its_record(
             "Here.", 900, 200000)]), names=lambda: Parties("Lark", "Ana"),
         new_session=lambda: "s-1", clock=lambda: AT, written=written)
     sent = events(world.send())
-    assert [event for event, _ in sent] == ["recorded", "text", "reply"]
+    assert [event for event, _ in sent] == ["recorded", "text", "recorded",
+                                            "reply"]
     [reply] = [message for message in memory.messages
                if message.sender == "agent"]
     assert reply.attachments == (late,)

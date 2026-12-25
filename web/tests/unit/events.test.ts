@@ -121,6 +121,14 @@ describe('a sent message’s stream', () => {
     expect(await toldBy([': keep-alive\n\n', 'event: recorded\ndata: {}\n\n', ': keep-alive\n\n', PIECE])).toEqual([false, true, true, true])
   })
 
+  it('tells who sent each message recorded and its time, and nothing of a word that lacks either', async () => {
+    const said = (data: unknown) => `event: recorded\ndata: ${JSON.stringify(data)}\n\n`
+    const told: string[][] = []
+    const parts = [said({ sender: 'user', time: '18:47' }), said({ sender: 'user' }), said({ sender: 'system', time: '18:47' }), PIECE, said({ sender: 'agent', time: '18:48' })]
+    await send(async () => response(parts), 'm1', 'hi', [], { recorded: (...given) => told.push(given) })
+    expect(told).toEqual([['user', '18:47'], ['agent', '18:48']])
+  })
+
   it('of a server of a version before that word, says it at the first event of the reply, never at the stream’s opening', async () => {
     const REQUEST = 'event: permission\ndata: {"id": "a1"}\n\n'
     for (const first of [PIECE, REQUEST]) expect(await toldBy([': keep-alive\n\n', first, PIECE])).toEqual([false, true, true])

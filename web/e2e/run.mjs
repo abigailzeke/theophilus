@@ -16,7 +16,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { createStub } from './stub.mjs'
-import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { FREE, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { faceLook, failureLook, formattingLook, noteLook, repliesLook } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -659,6 +659,7 @@ async function run(variant) {
     stub.state.settingsUnreadable = true
     refuse(500, '/api/grants')
     await page.click('#open-settings')
+    await openSections(page, 'you')
     await waitText(page, '[data-testid=settings-panel] [role=alert]', 'Could not read the settings file.')
     await check(page, 'Settings unreadable')
     await page.click('#back-to-conversation')
@@ -666,6 +667,7 @@ async function run(variant) {
 
     // Settings: a grant removed, and the switch turned on.
     await page.click('#open-settings')
+    await openSections(page, 'you')
     await waitText(page, '[data-testid=grants]', 'Every command that runs git, with any arguments.')
     await waitText(page, '[data-testid=grants]', 'Fetching any page from fares.example.com.')
     await waitText(page, '[data-testid=shell-risk]', 'The agent runs shell commands without asking. A command can read, change or send any data your account can access, and content the agent reads, such as a web page, can instruct it to run one.')

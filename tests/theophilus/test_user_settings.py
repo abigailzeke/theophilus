@@ -1,12 +1,15 @@
 """User settings: the Settings file in the directory it is given, JSON
 with a version number, written atomically and readable by its owner alone.
 It holds the two confirmed names, the MCP server list and the grants. The
-agent's name is filled in with a default that is never saved. A missing
-file reads as settings with no names, and a file that cannot be read as
-settings is an error that names it, and is never written over."""
+agent's name is filled in with a default that is never saved. A key that is
+not known, as one a later version wrote, is read past and kept by every
+save. A missing file reads as settings with no names, and a file that
+cannot be read as settings is an error that names it and the key at fault,
+and is never written over."""
 
 import json
 import os
+import re
 import stat
 import threading
 import time
@@ -19,6 +22,9 @@ from theophilus.ports.memory import Parties
 from theophilus.user_settings import (
     DEFAULT_AGENT_NAME,
     FILE_NAME,
+    KEYS,
+    OPTIONAL_KEYS,
+    Grant,
     Settings,
     SettingsUnreadable,
     UserSettings,
@@ -164,7 +170,6 @@ UNREADABLE = {
     "a version that is true": settings_file(version=True),
     "a later version": settings_file(version=2),
     "a key missing": settings_file(grants=...),
-    "a key unknown": settings_file(theme="dark"),
     "names of one party": settings_file(names={"agent": "Lark"}),
     "a name that is a number": settings_file(names={"agent": "Lark",
                                                     "user": 7}),
@@ -202,6 +207,58 @@ def test_a_file_that_cannot_be_read_as_settings_is_never_written_over(
             save()
     assert path.read_bytes() == content
     assert os.listdir(tmp_path) == [FILE_NAME]
+
+
+@pytest.mark.parametrize("fault, content", [
+    ("version", settings_file(version=...)),
+    ("version", settings_file(version=2)),
+    *((key, settings_file(**{key: ...}))
+      for key in ("names", "mcp_servers", "grants")),
+    *((key, settings_file(**{key: 7}))
+      for key in ("names", "mcp_servers", "grants", "models", "connectors",
+                  "every_shell_command", "paced_bubbles")),
+])
+def test_a_refusal_names_the_key_at_fault_and_no_other(tmp_path, fault,
+                                                       content):
+    (tmp_path / FILE_NAME).write_bytes(content)
+    with pytest.raises(SettingsUnreadable) as raised:
+        UserSettings(tmp_path).read()
+    reason = str(raised.value).split(f"{FILE_NAME}: ")[1]
+    said = set(re.findall(r"\w+", reason.split(", and each of")[0]))
+    assert said & {*KEYS, *OPTIONAL_KEYS} == {fault}
+
+
+# What a later version may write beside the keys known here, of any shape.
+LATER = {"theme": "dark", "quiet_hours": {"from": "22:00", "to": None},
+         "voices": [], "volume": 0, "features": {"paced_bubbles": False}}
+
+SAVES = {
+    "the names": lambda settings: settings.save_names(NAMES),
+    "the MCP server list": lambda settings:
+        settings.save_mcp_servers(SERVERS),
+    "an MCP server": lambda settings: settings.add_mcp_server(SERVERS[0]),
+    "the grants": lambda settings: settings.save_grants(GRANTS),
+    "a grant": lambda settings: settings.add_grants([Grant("WebSearch")]),
+    "every shell command": lambda settings:
+        settings.set_every_shell_command(True),
+    "a model": lambda settings: settings.set_model("memory", "haiku"),
+    "the connectors": lambda settings: settings.set_connectors(False),
+    "the pause": lambda settings: settings.set_paced_bubbles(False),
+}
+
+
+@pytest.mark.parametrize("save", SAVES.values(), ids=SAVES.keys())
+def test_a_key_not_known_is_read_past_and_every_save_writes_it_back(
+        tmp_path, save):
+    path = tmp_path / FILE_NAME
+    path.write_bytes(settings_file(**LATER))
+    settings = UserSettings(tmp_path)
+    assert settings.read() == Settings(unknown=LATER)
+    save(settings)
+    kept = held(tmp_path)
+    assert {key: kept[key] for key in LATER} == LATER
+    assert settings.read().unknown == LATER
+    assert settings.read() != Settings(unknown=LATER)
 
 
 def test_a_directory_in_the_files_place_is_an_error_naming_it(tmp_path):

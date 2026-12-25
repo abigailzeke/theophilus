@@ -13,6 +13,7 @@ import { sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
 import type { Shown } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
 import { fake, request } from './fake'
+import { named } from './named'
 
 let held = false
 
@@ -55,7 +56,7 @@ async function settings(on: boolean) {
   const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
   const root = document.createElement('div')
   document.body.append(root)
-  const app = createApp(SettingsPanel, { names: { confirmed: true, agent: 'Agent', user: 'User' } })
+  const app = createApp(SettingsPanel, { names: named({ agent: 'Agent', user: 'User' }) })
   app.mount(root)
   await flush()
   return { root, app }

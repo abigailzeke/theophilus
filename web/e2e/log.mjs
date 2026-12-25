@@ -29,7 +29,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
-import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { FREE, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { HOSTILE, ODD_ID, logEntries, serverTime } from './log-entries.mjs'
 import { selectLook } from './kit/controls.mjs'
 import { alertLook } from './kit/display.mjs'
@@ -669,7 +669,7 @@ async function run(variant) {
       // The log is in Settings, opened from the portrait.
       await page.focus('#open-settings')
       await page.keyboard.press('Enter')
-      await page.waitForSelector('#open-log')
+      await openSections(page, 'log')
       await logReads(page)
       await page.focus('#open-log')
       await page.keyboard.press('Enter')
@@ -693,7 +693,7 @@ async function run(variant) {
       await page.keyboard.press('Enter')
       await page.focus('#open-settings')
       await page.keyboard.press('Enter')
-      await page.waitForSelector('#open-log')
+      await openSections(page, 'log')
       await logReads(page)
       await page.focus('#open-log')
       await page.keyboard.press('Enter')
@@ -811,10 +811,8 @@ async function clickButton(page, text) {
 // conversation, and holds the log; the log goes back to where it was
 // opened from.
 async function openLog(page) {
-  if (!(await page.$('#open-log'))) {
-    await page.click('#open-settings')
-    await page.waitForSelector('#open-log')
-  }
+  if (!(await page.$('#open-log'))) await page.click('#open-settings')
+  await openSections(page, 'log')
   await logReads(page)
   await page.click('#open-log')
 }

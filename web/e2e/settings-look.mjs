@@ -5,23 +5,21 @@
 // e2e/kit/controls.mjs and e2e/kit/display.mjs, and a pill's face by
 // e2e/messages-look.mjs's faceLook.
 
-// Settings as it stands, at rest:
+// Settings as it stands, every section open, at rest:
 // - its title, 2xl, 3xl on a wide screen with a fine pointer;
-// - each section's heading, xl and semibold, its line in grey 4 under it,
-//   16 between its head and what it holds, and 40 between one section and
-//   the next;
-// - each card, the surface edged all round by a hairline at A's corner, its
-//   groups padded 20 by 16, 24 at the sides from md on and 24 above and
-//   below with a fine pointer alone, and split by hairlines; Connections,
-//   which draws its own groups, is read by its own drives;
+// - each section a card, 12 between one and the next, its head read by the
+//   kit's own drive; the surface edged all round by a hairline at A's
+//   corner, its groups padded 20 by 16, 24 at the sides from md on and 24
+//   above and below with a fine pointer alone, and split by hairlines;
+//   Connections, which draws its own groups, is read by its own drives;
 // - the groups' headings in the base size, semibold;
 // - Appearance's pill edged in the control's edge, the chosen segment in
 //   her green with its words light, the others bare; each segment a target
 //   tall and 16 in at its sides, the pill round them by its edge;
 // - each model's select a field tall, as wide as its field, and no wider
 //   than a form's column from md on;
-// - the shell's switch a row a target tall, or as tall as its words where
-//   they wrap, the width of its group;
+// - the switches of the pause and of the shell each a row a target tall, or
+//   as tall as its words where they wrap, the width of its group;
 // - Remove and View log, each a target tall and 20 in at its sides.
 
 export function settingsLook() {
@@ -45,21 +43,18 @@ export function settingsLook() {
 
   const sections = [...document.querySelectorAll('[data-testid=settings-section]')]
   sections.forEach((section, at) => {
-    want(`${section.id}'s heading`, words(section.querySelector('h2')), [themed('font-size', '--text-xl'), '600', colour('foreground')])
-    const line = section.querySelector('[data-testid=settings-section-says]')
-    want(`${section.id}'s line`, [...words(line), Math.round(line.getBoundingClientRect().top - section.querySelector('h2').getBoundingClientRect().bottom)], [themed('font-size', '--text-sm'), '400', colour('muted-foreground'), step])
-    const head = section.querySelector('h2').parentElement
-    want(`the room under ${section.id}'s head`, Math.round(head.nextElementSibling.getBoundingClientRect().top - head.getBoundingClientRect().bottom), 4 * step)
-    if (at) want(`the room above ${section.id}`, Math.round(section.getBoundingClientRect().top - sections[at - 1].getBoundingClientRect().bottom), 10 * step)
+    if (section.querySelector('[data-slot=collapsible-content]').hasAttribute('hidden')) problems.push(`${section.id} is closed`)
+    if (at) want(`the room above ${section.id}`, Math.round(section.getBoundingClientRect().top - sections[at - 1].getBoundingClientRect().bottom), 3 * step)
   })
 
   const hairline = `1px solid ${colour('border-subtle')}`
-  for (const card of document.querySelectorAll('[data-testid=settings-panel] [data-slot=card]')) {
-    const where = card.closest('section').id
+  for (const card of sections) {
+    const where = card.id
     const style = getComputedStyle(card)
     want(`${where}'s card`, [style.backgroundColor, ...['Top', 'Right', 'Bottom', 'Left'].map((side) => edge(style, side)), style.borderTopLeftRadius], [colour('card'), hairline, hairline, hairline, hairline, themed('border-top-left-radius', '--radius-card')])
     // Settings' own groups: Connections draws its own, and holds them.
-    const groups = [...card.children].filter((group) => !group.matches('[data-testid=connections-group]'))
+    const groups = [...card.querySelector('[data-slot=collapsible-content] > div').children].filter((group) => !group.matches('[data-testid=connections-group]'))
+    want(`${where}, that it holds groups`, groups.length > 0, true)
     groups.forEach((group, at) => {
       const each = getComputedStyle(group)
       const closed = group.nextElementSibling !== null
@@ -100,12 +95,12 @@ export function settingsLook() {
     want(`${select.id}'s size`, [Math.round(select.getBoundingClientRect().width), select.getBoundingClientRect().height], [Math.round(Math.min(field, widest)), parseFloat(themed('height', '--spacing-field'))])
   }
 
-  const row = document.querySelector('[data-testid=every-shell-command]')
-  if (row) {
-    const group = getComputedStyle(row.parentElement)
-    const room = row.parentElement.getBoundingClientRect().width - parseFloat(group.paddingLeft) - parseFloat(group.paddingRight)
+  for (const row of document.querySelectorAll('#paced-bubbles, [data-testid=every-shell-command]')) {
+    const group = row.closest('[data-slot=card-content]')
+    const { paddingLeft, paddingRight } = getComputedStyle(group)
+    const room = group.getBoundingClientRect().width - parseFloat(paddingLeft) - parseFloat(paddingRight)
     const words = row.querySelector('[data-slot=switch-label]').getBoundingClientRect().height
-    want("the shell's switch's size", [Math.round(row.getBoundingClientRect().width), row.getBoundingClientRect().height], [Math.round(room), Math.max(parseFloat(target), words)])
+    want(`the size of the switch "${row.querySelector('[data-slot=switch-label]').textContent.trim()}"`, [Math.round(row.getBoundingClientRect().width), row.getBoundingClientRect().height], [Math.round(room), Math.max(parseFloat(target), words)])
   }
 
   for (const pill of document.querySelectorAll('[data-testid=grant-remove], #open-log')) {

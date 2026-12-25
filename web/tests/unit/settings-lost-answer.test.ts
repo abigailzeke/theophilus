@@ -4,6 +4,7 @@
 
 import { createApp, nextTick } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
+import { named } from './named'
 
 const calls = { grants: 0, switched: 0 }
 let held = false
@@ -45,7 +46,7 @@ describe('the switch for every shell command', () => {
     const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
     const root = document.createElement('div')
     document.body.append(root)
-    const app = createApp(SettingsPanel, { names: { confirmed: true, agent: 'Agent', user: 'User' } })
+    const app = createApp(SettingsPanel, { names: named({ agent: 'Agent', user: 'User' }) })
     app.mount(root)
     await flush()
     const button = root.querySelector('[data-testid=every-shell-command]') as HTMLButtonElement
