@@ -720,6 +720,12 @@ export default async function dashboardPage(kit) {
   await hand.up()
   await alone(false)
   await settle()
+  // Each picture of the pages after this one lays the whole of the kit's page
+  // out again, and these many tiles are most of that: they are looked at no
+  // more.
+  await page.$eval(section, (section) => {
+    for (const stand of section.querySelectorAll('[data-said]')) stand.style.contentVisibility = 'hidden'
+  })
   check('at 40 real tiles the work of a frame of a drag was measured, in frames that only moved one and in frames that gave it another place', cost.moved.frames > 20 && cost.placed.frames > 2, JSON.stringify(cost))
   console.log(`  ${mode.name}: at 40 real tiles, ${timesSaid(cost)}`)
 }

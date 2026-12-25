@@ -23,11 +23,11 @@ const stands: Record<string, Partial<Stood>> = {
   reading: { phase: 'reading' },
   failed: { phase: 'failed', failure: 'unreachable' },
   missed: { panels: TWELVE.map((panel, at) => ([1, 3, 4, 5].includes(at) ? { ...panel, ...missed } : panel)) },
-  unloaded: { panels: TWELVE.map((panel, at) => (at === 3 ? { ...STATES.never, id: panel.id } : at === 4 ? { ...panel, ...missed } : panel)) },
+  unloaded: { panels: TWELVE.slice(0, 3).map((panel, at) => (at === 1 ? { ...STATES.never, id: panel.id } : at === 2 ? { ...panel, ...missed } : panel)) },
   silent: { panels: silent },
-  asking: { panels: silent, refreshing: true },
+  asking: { panels: silent.slice(0, 3), refreshing: true },
   none: { panels: MANY_AWAY },
-  refused: { panels: of(12), refused: 'The panels have changed. Try again.', takes: false },
+  refused: { panels: of(3), refused: 'The panels have changed. Try again.', takes: false },
   fixed: { panels: of(3), arranges: false },
 }
 </script>
