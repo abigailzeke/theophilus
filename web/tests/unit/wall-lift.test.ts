@@ -12,8 +12,24 @@ import { anyWall, numbers } from './any-wall'
 import { mount } from './kit-mount'
 
 const [ROW, GAP] = [60, 12]
-// One column, and on up to the six there are at the most.
-const WIDTHS = [240, 358, 600, 780, 980, 1232]
+// One column, and on up to the six there are at the most, each with how many
+// of the things on its boards have more rows than their own, at the least:
+// in one column there is no hole to close.
+const WIDTHS = [
+  { wide: 240, stretched: 0 },
+  { wide: 358, stretched: 21 },
+  { wide: 600, stretched: 31 },
+  { wide: 780, stretched: 16 },
+  { wide: 980, stretched: 16 },
+  { wide: 1232, stretched: 21 },
+]
+// The boards, each at one of the widths in turn, and where on each of its
+// things the mouse takes it, as shares of the thing's width and its height.
+const next = numbers(31)
+const BOARDS = Array.from({ length: 200 }, (_, time) => {
+  const things = anyWall(next)
+  return { wide: WIDTHS[time % WIDTHS.length]!.wide, things: things.map((thing) => ({ ...thing, held: [next(), next()] as const })) }
+})
 // Where the wall begins on the screen.
 const [LEFT, TOP] = [16, 70]
 
@@ -58,14 +74,12 @@ afterEach(() => {
 })
 
 describe('a thing let go where it was lifted', () => {
-  it('leaves the order as it was given, whatever it is, wherever it is held and however far it was stretched, over boards at every number of columns', async () => {
-    const next = numbers(31)
+  it.each(WIDTHS)('leaves the order as it was given, whatever it is, wherever it is held and however far it was stretched, over boards $wide wide', async ({ wide, stretched }) => {
     const found = { lifts: 0, stretched: 0, moved: [] as string[] }
     // Low enough that a high thing is made smaller in the hand.
     vi.stubGlobal('innerHeight', 480)
-    for (let time = 0; time < 200; time += 1) {
-      width = WIDTHS[time % WIDTHS.length]!
-      const things = anyWall(next)
+    width = wide
+    for (const { things } of BOARDS.filter((board) => board.wide === wide)) {
       const dropped: string[] = []
       vi.useRealTimers()
       const made = await mount(() => h(Wall, { things, byMouse: true, onDrop: (order) => dropped.push(order.join()) }, { default: ({ id }: { id: string }) => h('button', id) }))
@@ -73,10 +87,10 @@ describe('a thing let go where it was lifted', () => {
       unmount = made.unmount
       const wall = made.root.querySelector('ul')!
       const given = things.map(({ id }) => id).join()
-      for (const { id, down } of things) {
+      for (const { id, down, held } of things) {
         const item = [...wall.children].find((each) => idOf(each) === id)!
         const place = item.getBoundingClientRect()
-        const [x, y] = [place.left + next() * place.width, place.top + next() * place.height]
+        const [x, y] = [place.left + held[0] * place.width, place.top + held[1] * place.height]
         const mouse = (type: string, aside: number) => item.querySelector('button')!.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, buttons: 1, clientX: x + aside, clientY: y }))
         mouse('pointerdown', 0)
         // A mouse lifts a thing by its first points, and is held still there.
@@ -92,8 +106,8 @@ describe('a thing let go where it was lifted', () => {
       unmount()
       unmount = () => {}
     }
-    expect(found.lifts).toBeGreaterThan(2000)
-    expect(found.stretched).toBeGreaterThan(100)
+    expect(found.lifts).toBeGreaterThan(350)
+    expect(found.stretched).toBeGreaterThanOrEqual(stretched)
     expect(found.moved).toEqual([])
   }, 20000)
 })
