@@ -206,7 +206,7 @@ def test_the_decision_and_all_it_was_asked_about_are_in_its_step(runs):
         told_in(1), told_in(2, said_by="agent", entities=[2], subjects=[2])))
     run.run()
     assert steps(run) == [{
-        "batch": 1, "episodes": [1, 2], "moments": [], "answer": answer,
+        "batch": [1, 2], "episodes": [1, 2], "moments": [], "answer": answer,
         "kept": decision((None, 1, 2), relationships=[pair])}]
     [held] = steps(run, "decide_event")
     assert held == {"episode": 1, "joins": [1],
@@ -729,6 +729,23 @@ def test_a_stop_in_a_halving_leaves_what_is_done_and_cuts_the_rest_anew(
     assert state["state"] == "completed"
 
 
+def test_what_a_stop_leaves_of_a_batch_is_asked_about_by_itself(runs,
+                                                                monkeypatch):
+    """And the batch after it is the one that it was."""
+    monkeypatch.setattr(limits, "BATCH", 3)
+    first = runs(Model(decides=[NO, NO, NO, decision()])).start()
+    first.model.decides_otherwise = first.model.waits
+    first.say(*map(str, range(6)))
+    given = first.ask()
+    for _ in range(5):
+        first.model.deciding()
+    first.stop()
+    second = runs().start()
+    assert second.ended(given)["state"] == "completed"
+    assert [each.episodes for each in second.model.decided] == [
+        [2, 3], [4, 5, 6]]
+
+
 def _ended_at_each(runs, database, before, during):
     """Have one service after another take up the run there is, each of which
     is ended outright at one statement more than the one before it, counted
@@ -1105,7 +1122,8 @@ def test_a_batch_that_is_refused_is_cut_in_two_twice_at_the_most(runs):
             state["total"]) == ("completed", 0, 6, 6)
     assert [(each["batch"], each["episodes"], each["answer"] is None)
             for each in steps(run)] == [
-        (1, [1, 2], False), (1, [3, 4], True), (1, [5, 6, 7, 8], False)]
+        ([*range(1, 9)], *piece) for piece in (
+            ([1, 2], False), ([3, 4], True), ([5, 6, 7, 8], False))]
 
 
 def test_the_second_attempt_is_told_why_the_first_was_refused(runs):
@@ -1177,6 +1195,27 @@ def test_a_batch_of_which_two_pieces_are_refused_counts_once(runs):
     state = run.run()
     assert (state["state"], len(steps(run))) == ("completed", 4)
     assert len(run.model.decided) == 21
+
+
+def test_a_batch_counts_once_however_often_the_service_is_stopped_in_it(runs):
+    """Between two of its pieces: what is left of it is of that batch still,
+    and four that were refused of one are not four of four."""
+    run, given = runs(), None
+    run.say(*map(str, range(1, 9)))
+    for _ in range(3):
+        run = runs(Model(decides=[NO] * 9)).start()
+        run.model.decides_otherwise = run.model.waits
+        given = given or run.ask()
+        for _ in range(10):
+            run.model.deciding()
+        run.stop()
+    last = runs(Model(decides_otherwise=NO)).start()
+    assert last.ended(given)["state"] == "completed"
+    assert last.model.decided[0].episodes == [5, 6, 7, 8]
+    assert [each["episodes"] for each in steps(last)] == [
+        [1, 2], [3], [4], [5], [6], [7], [8]]
+    assert {(*each["batch"],) for each in steps(last)} == {
+        (*range(1, 9),)}
 
 
 def test_an_end_just_after_one_batch_too_many_does_not_lose_that(

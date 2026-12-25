@@ -2,10 +2,10 @@
 
 A run decides about the episodes that it made, and about those of the failed
 runs that it finishes, a batch at a time. What came of a batch is a decision,
-and a step of decide holds it whole: which episodes it was about, which
-moments it was given, the model's answer, and what code kept of that. What is
-left is read from the steps alone, so that a run which was cut off goes on as
-if it had not been, and nothing is decided about twice.
+and a step of decide holds it whole: which batch it is of, which episodes it
+was about, which moments it settled, the model's answer, and what code kept of
+that. What is left is read from the steps alone, so that a run which was cut
+off goes on as if it had not been, and nothing is decided about twice.
 
 A decision of the run's own stands, whatever it came to. One of a failed run
 stands where there was an answer to keep: what that run was refused, this one
@@ -40,13 +40,14 @@ EVENTS = "decide_event"
 @dataclass(frozen=True)
 class Piece:
     """Episodes that are asked about together: a batch, or a half or a quarter
-    of one that was refused. batch is the number of the first episode of the
-    whole of it, by which the pieces of a batch are known for one, and cuts
-    how often that was cut. call is which of several batches it is that begin
-    at one message, from 1, or None where there is but one."""
+    of one that was refused, or what is left of one that a stop came into.
+    batch has the numbers of all the episodes of the whole of it, by which the
+    pieces of a batch are known for one, and cuts is how often this was cut.
+    call is which of several batches it is that begin at one message, from 1,
+    or None where there is but one."""
 
     episodes: Batch
-    batch: int
+    batch: tuple[int, ...]
     cuts: int = 0
     call: int | None = None
 
@@ -102,15 +103,15 @@ class MomentsLeft:
 @dataclass(frozen=True)
 class Decision:
     """What came of a call of decide: where it stood; the first message of the
-    last of its episodes; the batch that these are, or are of; their numbers;
-    the moments that it was given and settled, each by its number and its
-    version; the model's answer, or None where none could be kept; and what
-    code kept, in the form of an answer. One about moments alone has no batch
-    and no episode."""
+    last of its episodes; the batch that these are, or are of, by the numbers
+    of all that it has; their own numbers; the moments that it was given and
+    settled, each by its number and its version; the model's answer, or None
+    where none could be kept; and what code kept, in the form of an answer.
+    One about moments alone has no batch and no episode."""
 
     at: At
     last: int | None
-    batch: int | None
+    batch: tuple[int, ...] | None
     episodes: tuple[int, ...]
     moments: tuple[tuple[int, int], ...]
     answer: Any
@@ -143,7 +144,8 @@ def _standing(run: int, decisions: Iterable[Stored]) -> list[Decision]:
 def _of(step: NewStep) -> Decision:
     held = step.answer
     return Decision(
-        At(FUNCTION, step.first, None, step.call), step.last, held["batch"],
+        At(FUNCTION, step.first, None, step.call), step.last,
+        None if held["batch"] is None else tuple(held["batch"]),
         tuple(held["episodes"]), tuple(map(tuple, held["moments"])),
         held["answer"], held["kept"])
 
@@ -212,9 +214,9 @@ class Decided:
         self._asked: dict[int, set[int]] = {}
         self._calls: Counter[int] = Counter()
         # The batches that anything stands of, and those of them of which this
-        # run could keep nothing of some piece, each by its number.
-        self.batches: set[int] = set()
-        self.refused: set[int] = set()
+        # run could keep nothing of some piece.
+        self.batches: set[tuple[int, ...]] = set()
+        self.refused: set[tuple[int, ...]] = set()
         # The requests that were left to wait, by their episodes, also by a
         # decision that does not stand.
         self.waiting = {episode for _, step in decisions
@@ -254,10 +256,14 @@ class Decided:
 
     def left(self) -> list[Piece]:
         """What is to be decided about, a batch at a time, what was read late
-        first and in batches of its own."""
+        first and in batches of its own. What is left of a batch that is
+        decided about in part is of that batch still."""
         late, own = self._parted()
-        return [Piece(batch, batch[0].number, call=self._call_of(batch[0]))
-                for batch in batches(own, late)]
+        begun = {number: batch for batch in self.batches for number in batch}
+        return [Piece(batch, begun.get(batch[0].number) or tuple(
+            each.number for each in batch), call=self._call_of(batch[0]))
+            for batch in batches(own, late,
+                                 lambda each: begun.get(each.number))]
 
     def _call_of(self, first: Episode) -> int | None:
         """Which of the batches that begin at a message begins with this

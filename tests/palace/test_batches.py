@@ -66,6 +66,14 @@ def test_what_was_read_late_is_in_no_batch_with_the_runs_own():
         tuple(own)]
 
 
+def test_what_is_left_of_a_batch_is_in_no_batch_with_anything_else():
+    """Though there is room beside it, before it and after it."""
+    told = _told(1, 1, 1, 1, 1)
+    left = {each.number: "a batch" for each in told[1:3]}
+    assert batches(told, begun=lambda each: left.get(each.number)) == [
+        tuple(told[:1]), tuple(told[1:3]), tuple(told[3:])]
+
+
 def test_a_batch_is_cut_in_two_between_two_messages():
     """At the middle one, and each half again."""
     [batch] = batches(_told(1, 4, 2, 3, 1))

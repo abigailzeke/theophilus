@@ -6,8 +6,9 @@ one message, each by the first that it comes from, are in one batch, so that
 nothing told at once is decided about apart, unless the message alone gives
 more than a batch holds."""
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator
 from itertools import groupby
+from typing import Any
 
 from palace.core import limits
 from palace.core.episodes import place_of
@@ -16,13 +17,17 @@ from palace.ports.db import Episode
 Batch = tuple[Episode, ...]
 
 
-def batches(own: Iterable[Episode], late: Iterable[Episode] = ()
+def batches(own: Iterable[Episode], late: Iterable[Episode] = (),
+            begun: Callable[[Episode], Any] = lambda each: None
             ) -> list[Batch]:
     """The batches of a run's new episodes, those of late first. late are
     those of messages that an earlier run had set aside, which are in no batch
     with the run's own: what was said between the two is known to the one,
-    and not to the other."""
-    return [*_together(late), *_together(own)]
+    and not to the other. begun says of which batch an episode is that was
+    decided about in part, or None, and what is left of one is by itself."""
+    return [batch for part in (late, own)
+            for _, held in groupby(sorted(part, key=place_of), begun)
+            for batch in _together(held)]
 
 
 def halves(batch: Batch) -> tuple[Batch, ...]:
@@ -38,7 +43,7 @@ def halves(batch: Batch) -> tuple[Batch, ...]:
 
 def _together(episodes: Iterable[Episode]) -> list[Batch]:
     held: list[Batch] = []
-    for message in _by_message(sorted(episodes, key=place_of)):
+    for message in _by_message(episodes):
         for start in range(0, len(message), limits.BATCH):
             part = message[start:start + limits.BATCH]
             if held and len(held[-1]) + len(part) <= limits.BATCH:
@@ -48,6 +53,6 @@ def _together(episodes: Iterable[Episode]) -> list[Batch]:
     return held
 
 
-def _by_message(episodes: Sequence[Episode]) -> Iterator[Batch]:
+def _by_message(episodes: Iterable[Episode]) -> Iterator[Batch]:
     for _, together in groupby(episodes, lambda each: each.messages[0]):
         yield tuple(together)
