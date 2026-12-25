@@ -10,7 +10,7 @@ on:
     branches: [main, '**-main']
   workflow_dispatch:
 
-# A newer push to a branch stops the older run of that branch.
+# A newer run of a branch stops the older one.
 concurrency:
   group: whole-${{ github.ref }}
   cancel-in-progress: true
