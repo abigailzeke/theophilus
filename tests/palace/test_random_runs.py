@@ -1,17 +1,27 @@
 """Runs in chains made by chance: messages of every length, requests of every
-kind, answers that are refused, calls that fail, faults, stops, and starts
-with another model and another size of a segment. Whatever comes, no message
-and no part of one is stored twice, and a run that completes leaves none of
-its own that was neither read nor set aside. Once every call is answered, the
-next run completes, and nothing is left that there was no answer about.
+kind, answers that are refused, calls that fail, faults, stops, services that
+are ended outright, and starts with another model and another size of a
+segment.
+
+Whatever comes, no message and no part of one is stored twice, and a run that
+completes leaves none of its own that was neither read nor set aside. No
+episode is in two events, no version of an event says again what the one
+before it did, and what is in an event is one thing. A run that completes
+leaves no episode, of its own or of a failed run that it finishes, that was
+decided about by neither, none is decided about twice, and every request waits
+once. Once every call is answered, the next run completes, and nothing is left
+that there was no answer about.
 
 Each chain is made of its number alone, so that one that fails is the same
 chain when it is made again."""
 
+import json
 import random
+import threading
 
 import pytest
 
+from palace.core import limits
 from palace.core.failures import Failure
 from palace.ports.provider import (
     AnswerCutOff,
@@ -21,7 +31,8 @@ from palace.ports.provider import (
     RefusedByModel,
     RequestInvalid,
 )
-from runs import Model, answered, told_in
+from runs import Model, answered, by_topic, decision, known, told_in
+from test_consolidation import Ended
 
 BAD = answered(told_in(999_999))
 
@@ -32,9 +43,12 @@ def _part(line):
 
 
 def _each_part(asked):
-    """An episode for each message or part, whose text says which it is."""
+    """An episode for each message or part, whose text says which it is, and
+    then which of five things it tells of. Every seventh message asks."""
     return answered(*(
-        told_in(number, f"Of {number}, {_part(line)}") for number, line in
+        told_in(number, f"Of {number}, {_part(line)}, thing{number % 5}",
+                **{"kind": "asked", "lasting": True} if number % 7 == 0
+                else {}) for number, line in
         zip(asked.numbers, (line for line in asked.part("messages")
                             if line.startswith("[")), strict=True)))
 
@@ -50,22 +64,37 @@ class Chain:
         self.start()
 
     def start(self):
-        self.run = self.runs(Model(otherwise=self.answer),
+        self.run = self.runs(Model(otherwise=self.answer,
+                                   decides_otherwise=self.answer),
                              segment=self.chance.choice((4, 8, 20))
                              ).start()
 
     def answer(self, asked):
+        reads = asked.function == "extract"
+        good = (_each_part if reads else by_topic)(asked)
         what = self.chance.random()
         if what < 0.1:
-            # A stop, before the answer has come or just as it does.
+            # A stop, before the answer has come or just as it does; or an end
+            # in the call.
+            how = self.chance.random()
+            if how < 0.3:
+                return Ended()
             self.run.itself.stop()
-            return self.chance.choice((_each_part(asked), CallFailed("Cut.")))
-        return _each_part(asked) if what < 0.1 + 0.9 * \
+            return good if how < 0.65 else CallFailed("Cut.")
+        return good if what < 0.1 + 0.9 * \
             self.goes_well else self.chance.choice(
-            (BAD, BAD, RefusedByModel("No."), DeadlinePassed("Late."),
+            (BAD if reads else self.wrong(asked), RefusedByModel("No."),
+             RefusedByModel("No."), DeadlinePassed("Late."),
              DeadlinePassed("Late."), AnswerCutOff("Cut off."),
              RequestInvalid("Not valid."), ModelUnavailable("Gone."),
              KeyError("a fault")))
+
+    def wrong(self, asked):
+        """An answer that is refused, or that says of nothing that it is one
+        thing with another."""
+        return self.chance.choice((decision((None, 999_999)), decision())) \
+            if asked.function == "decide" else self.chance.choice(
+            (known(asked, text=" "), known(asked, *asked.joins)))
 
     def newest(self):
         with self.run.database.reading(60, lambda: False) as unit:
@@ -100,7 +129,8 @@ class Chain:
         while True:
             self.run.itself._thread.join(0 if not self.run.itself._stopping
                                          .is_set() else 30)
-            if self.run.itself._stopping.is_set():
+            if self.run.itself._stopping.is_set() or \
+                    not self.run.itself._thread.is_alive():
                 self.run.stop()
                 self.start()
             elif self.run.status(given)["state"] != "working":
@@ -113,15 +143,54 @@ class Chain:
         with self.run.database.reading(60, lambda: False) as unit:
             run = unit.run(given["task_id"])
             covered = unit.covered(run.number, "extract")
+        self.held_together(run)
         if run.state == "completed":
             done = {number for each in covered
                     for number in range(each.first, each.last + 1)}
             assert done >= set(range(run.begins_after + 1, run.through + 1))
 
+    def held_together(self, run):
+        read = self.run.database._connection.execute
+        versions = {}
+        for event, version, episode, text in read(
+                "SELECT event, version, episode, episodes.text "
+                "FROM event_episodes JOIN episodes ON episodes.id = episode "
+                "ORDER BY 1, 2, 3"):
+            versions.setdefault(event, {}).setdefault(version, set()).add(
+                (episode, text.rsplit(" ", 1)[1]))
+        current = []
+        for every in versions.values():
+            assert all(every[version] < every[version + 1]
+                       for version in range(1, len(every))), every
+            current += every[len(every)]
+            assert len({thing for _, thing in every[len(every)]}) == 1
+        assert len(current) == len(set(current))
+        # What is decided about: by the last run that has, whatever came of
+        # it, and by a run before it where there was an answer.
+        stands, asks = {}, set()
+        steps = read("SELECT steps.run, state, answer FROM steps JOIN runs "
+                     "ON runs.id = steps.run WHERE steps.function = 'decide' "
+                     "ORDER BY steps.id").fetchall()
+        for by, state, answer in steps:
+            held = json.loads(answer)
+            asks.update(held["kept"]["pending"])
+            if state == "completed" or by == run.number or held["answer"]:
+                for episode in held["episodes"]:
+                    assert episode not in stands
+                    stands[episode] = by
+        assert {episode for episode, in read(
+            "SELECT episode FROM pending_requests")} == asks
+        if run.state == "completed":
+            made = {episode for episode, in read("SELECT id FROM episodes")}
+            assert made == set(stands)
+            assert asks == {episode for episode, in read(
+                "SELECT id FROM episodes WHERE kind = 'asked'")}
 
     def ends_well(self):
         self.run.stop()
-        self.run = self.runs(Model(otherwise=_each_part), segment=20).start()
+        self.run = self.runs(Model(otherwise=_each_part,
+                                   decides_otherwise=by_topic), segment=20
+                             ).start()
         self.run.say("w")
         given = self.run.ask()
         assert self.run.ended(given)["state"] == "completed"
@@ -139,7 +208,13 @@ class Chain:
 
 
 @pytest.mark.parametrize("seed", range(20, 50))
-def test_nothing_is_stored_twice_and_nothing_is_passed_over(runs, seed):
+def test_nothing_is_stored_twice_and_nothing_is_passed_over(
+        runs, monkeypatch, seed):
+    """With batches of six, and two joins at the most in a call of
+    decide_event, so that a run has many of either."""
+    monkeypatch.setattr(limits, "BATCH", 6)
+    monkeypatch.setattr(limits, "JOINS", 130)
+    monkeypatch.setattr(threading, "excepthook", lambda ended: None)
     chain = Chain(runs, seed)
     for _ in range(6):
         chain.step()
