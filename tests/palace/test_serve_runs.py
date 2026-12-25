@@ -253,14 +253,31 @@ def test_a_fault_of_the_codes_own_is_told_on_standard_error(service):
     assert "extract.py:" in errors and errors.count("\n") == 1
 
 
-def _with_a_deadline(service, seconds):
-    """Have the calls of a service be ended after so many seconds."""
+def _late_once_it_hangs(service):
+    """Have the deadline of each call of a service come once the program that
+    it started has said that it is there, and hangs, however long that
+    takes."""
     script = f"""if True:
         import sys
+        import time
+        from functools import partial
+        from pathlib import Path
         from palace import composition
         from palace.core import limits
 
-        limits.CALL = {seconds}
+        seen, calls = Path({str(service.program.folder / "seen")!r}), []
+
+        def wait(event, seconds):
+            if seconds != limits.CALL:
+                return event.wait(seconds)
+            calls.append(event)
+            until = time.monotonic() + 60
+            while len(list(seen.glob("*.json"))) < len(calls):
+                if event.wait(0.01) or time.monotonic() > until:
+                    sys.exit("The program did not start.")
+            return event.is_set()
+
+        composition.ClaudeCode = partial(composition.ClaudeCode, wait=wait)
         sys.exit(composition.main(["serve"]))"""
     service._command = lambda *arguments: [sys.executable, "-c", script]
 
@@ -269,7 +286,7 @@ def test_a_program_that_hangs_is_told_of_and_what_it_left_is_read_later(
         service):
     """After three messages in a row by themselves, with nothing left
     running."""
-    _with_a_deadline(service, 0.5)
+    _late_once_it_hangs(service)
     service.never_ends()
     service.start()
     service.say("The boat", "The pier", "The harbour")
