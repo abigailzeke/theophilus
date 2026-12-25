@@ -186,6 +186,37 @@ async function leastOf(behind, filled, clip, items) {
   })
 }
 
+// Runs in the page, on tiles: every line of words that goes on past the side
+// of what cuts it there ends in an ellipsis, so that none is cut through a
+// letter from the side either.
+export function endedLines(root) {
+  const problems = []
+  for (const element of window.e2e.texts(root, { anywhere: true })) {
+    if (window.kit.cutAway(element)) continue
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const words = range.getBoundingClientRect()
+    let [right, isEnded] = [Infinity, false]
+    for (let at = element; at && at !== root; at = at.parentElement) {
+      const { overflow, textOverflow, webkitLineClamp } = getComputedStyle(at)
+      if (overflow === 'visible') continue
+      const clip = at.getBoundingClientRect()
+      if (clip.right < right - 0.5) [right, isEnded] = [clip.right, false]
+      if (clip.right < right + 0.5) isEnded ||= textOverflow === 'ellipsis' || webkitLineClamp !== 'none'
+    }
+    if (words.right > right + 0.5 && !isEnded) problems.push(`"${element.textContent.trim().slice(0, 24)}" goes on ${(words.right - right).toFixed(1)} past what cuts it`)
+  }
+  return problems
+}
+
+// Runs in the page, on tiles: draws them as a browser does that cannot count
+// how many lines a room has, as Safari before 26 cannot, or, by `isOlder`
+// false, as this one does again. Such a browser drops the one line of the
+// theme's `line-clamp-room` that it cannot read, and keeps the rest.
+export function asOlder(root, isOlder) {
+  for (const words of root.querySelectorAll('[class*=line-clamp-room]')) words.style.webkitLineClamp = isOlder ? 'none' : ''
+}
+
 // Runs in the page, on a tile's state: every line of words that is drawn is
 // drawn whole, neither its top nor its foot cut away; and, where `unbroken`,
 // no word of them goes on in the line below.

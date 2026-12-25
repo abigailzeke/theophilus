@@ -169,6 +169,7 @@ export const full = held({ title: 'Weekly usage', mark: 'usage', blocks: [{ kind
 
 // Questions as long, and rows of them.
 export const longAsked = held({ ...asking([{ number: 1, asks: 'review', question: LONG, suggestion: LONG, why: LONG }, { number: 2, question: LONG, file: 'a.md', file_name: LONG }]), title: LONG, ...inRows, failure: 'unreachable' })
+export const longRows = held({ title: LONG, mark: 'tool', lead: 'title', ...inRows, count: 34, failure: 'unreachable', blocks: [list(...Array.from({ length: 5 }, (_, index) => ({ title: LONG, note: index % 2 ? LONG : undefined, detail: LONG, time: at(14, 21) })))] })
 export const longBrief = held({ title: LONG, mark: 'tool', tool: 'connection:trains', kind: 'connection', state: 'connected', blocks: [text(LONG)] })
 
-export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, longPicture, longLine, longPair, longName, longAsked, longBrief, wide, full }
+export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, longPicture, longLine, longPair, longName, longAsked, longRows, longBrief, wide, full }

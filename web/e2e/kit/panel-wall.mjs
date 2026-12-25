@@ -1,27 +1,43 @@
 // Tiles of the dashboard on the kit's wall, kit/pages/panel-wall.vue, driven
-// by e2e/kit.mjs in each of its modes: three, twelve and forty of them. At
-// every width of a phone and of a laptop they stand with no hole between them
-// and none over another. Each fills its place, and is by itself as high as the
-// rows that the wall was told of it and the gaps between those, and no higher
-// for what it holds. So it is with a row and a gap of other sizes, each of
-// which is said in one place.
+// by e2e/kit.mjs in each of its modes: three, twelve and forty of them, and
+// every size of those whose words are the longest there are. At every width of
+// a phone and of a laptop, and with the text at twice its size too, they stand
+// with no hole between them and none over another. Each fills its place, and
+// is by itself as high as the rows that the wall was told of it and the gaps
+// between those, and no higher for what it holds: no letter of it is cut
+// through, in a browser that cannot count the lines of a room either, nothing
+// of it passes a side, and every control of it is as large as a target. The
+// wall has one column where two would no longer hold a word. So it is with a
+// row and a gap of other sizes, each of which is said in one place.
 //
 // Then each of the forty is lifted by its title and let go where it is, which
-// moves none and presses none. And one is carried by its title, and by a
-// question on it: by a finger on the phones and by the mouse on the laptops.
-// That is a press of neither, nor is lifting it and letting go where it is;
-// while it is held nothing in it answers a press or a key; and a press on
-// either afterwards is one. What had the focus in it has it again once it is
-// let go, dropped or put back.
+// moves none and presses none, and so is each that was given more rows than
+// its own. And one is carried by its title, and by a question on it, and one
+// on a wall of one column: by a finger on the phones and by the mouse on the
+// laptops. That is a press of neither, nor is lifting it and letting go where
+// it is; while it is held nothing in it answers a press or a key; and a press
+// on either afterwards is one. What had the focus in it has it again once it
+// is let go, dropped or put back.
 
-import { fixtures } from './panel-look.mjs'
+import { asOlder, endedLines, fixtures, wholeWords } from './panel-look.mjs'
 import { WIDTHS, gridOf, handOf, highOf, standing, wait } from './wall-look.mjs'
 
 export { fixtures }
 
 const COUNTS = [3, 12, 40]
+// Those, and the one of tiles whose words are the longest there are, and how
+// many it has.
+const WALLS = [...COUNTS, 'longest']
+const LONGEST = 57
+// The narrowest that a column may be where there are more than one, in widths
+// of the page's text.
+const NARROWEST = 8
+const isTooNarrow = (columns, width, gap, text) => columns > 1 && (width - (columns - 1) * gap) / columns < NARROWEST * text - 0.5
 // The tile that is carried on each wall, by its number: the one that asks.
 const ID = '1'
+// One half as high, for a wall of one column, on which the first is as high as
+// most of the window.
+const SMALL = '10'
 const TITLE = '[data-testid=tile-title]'
 const QUESTION = 'li:nth-child(1) button'
 
@@ -34,22 +50,50 @@ export default async function panelWall(kit) {
   const hand = await handOf(page, byTouch)
   await page.waitForFunction((where) => [...document.querySelectorAll(`${where} [data-slot=picture] img`)].every((img) => img.complete), {}, kit.section)
 
-  // What is wrong with how the tiles stand, on each of the walls.
+  // What is wrong with how the tiles stand, on each of the walls, and how many
+  // columns those have.
   const wrong = async () => {
     const problems = []
     const grid = await gridOf(page)
-    for (const count of COUNTS) {
-      const { tiles, width, columns } = await look(count)
-      if (tiles.length !== count) problems.push(`${count}: ${tiles.length} tiles`)
-      problems.push(...[...standing(tiles, width, columns, grid.gap), ...fitting(tiles, grid)].map((problem) => `${count}: ${problem}`))
+    const text = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+    for (const name of WALLS) {
+      const { tiles, width, columns } = await look(name)
+      if (tiles.length !== (COUNTS.includes(name) ? name : LONGEST)) problems.push(`${name}: ${tiles.length} tiles`)
+      if (isTooNarrow(columns, width, grid.gap, text) || (columns === 1 && !isTooNarrow(2, width, grid.gap, text))) problems.push(`${name}: ${columns} columns in ${width}, in text of ${text}`)
+      problems.push(...[...standing(tiles, width, columns, grid.gap), ...fitting(tiles, grid)].map((problem) => `${name}: ${problem}`))
     }
     return problems
   }
+  // What is wrong with their words, their controls and their sides; and the
+  // words again, as an older browser draws them, which has no ellipsis.
+  const said = async () => {
+    const problems = await page.$eval(kit.section, (section) => [...window.e2e.controls(section).problems, ...window.e2e.pastTheSide(section.querySelectorAll('*')), ...(document.documentElement.scrollWidth > window.innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide`] : [])])
+    problems.push(...await page.$eval(kit.section, wholeWords, false), ...await page.$eval(kit.section, endedLines))
+    await page.$eval(kit.section, asOlder, true)
+    const older = [...await page.$eval(kit.section, wholeWords, false), ...await wrong()]
+    await page.$eval(kit.section, asOlder, false)
+    return { problems, older }
+  }
+  // The page's text at a size, or at its own, by "". Meanwhile the kit's other
+  // pages, some of which such text makes wider than a phone, are not there.
+  const inText = async (size) => {
+    await page.$eval(kit.section, (section, size) => {
+      for (const other of document.querySelectorAll('[id^=kit-page-]')) other.hidden = size !== '' && other !== section
+      document.documentElement.style.fontSize = size
+    }, size)
+    await settle()
+  }
   for (const width of WIDTHS[byTouch ? 'phone' : 'laptop']) {
     await page.setViewport({ ...mode.viewport, width })
-    await settle()
-    const problems = await wrong()
-    check(`at ${width}, 3, 12 and 40 tiles stand with no hole and none over another, each as high as its rows, and none higher for what it holds`, problems.length === 0, problems.join(' | '))
+    for (const size of ['100%', '200%']) {
+      await inText(size)
+      const problems = [...await wrong(), ...await page.evaluate((width) => (window.innerWidth === width ? [] : [`a window of ${window.innerWidth}`]), width)]
+      check(`at ${width}, the text at ${size}, 3, 12 and 40 tiles and those of the longest words stand with no hole and none over another, each as high as its rows, and none higher for what it holds, in columns that each hold a word`, problems.length === 0, problems.join(' | '))
+      const { problems: words, older } = await said()
+      check(`and there no letter is cut through, from below or from the side, nothing passes a side, and every control is 44 by 44 at the least`, words.length === 0, words.join(' | '))
+      check(`nor is a letter in a browser that cannot count the lines of a room, where the tiles stand the same`, older.length === 0, older.join(' | '))
+    }
+    await inText('')
   }
   await page.setViewport(mode.viewport)
   await settle()
@@ -67,18 +111,26 @@ export default async function panelWall(kit) {
     return look(count)
   }
 
-  // Each of them, on the wall as it is given.
-  const strayed = []
-  let stood = await look(40)
-  for (const { id } of stood.tiles) {
-    const at = await page.$eval(control(40, id, TITLE), middleInWindow)
-    await hand.lift(at.x, at.y)
-    const { held } = await look(40)
-    const now = await letGo(40)
-    if (held !== id || now.held !== null || now.order !== stood.order || now.pressed !== stood.pressed) strayed.push(`${id}, held as ${held}: ${stood.order} to ${now.order}, pressed "${now.pressed}"`)
-    stood = now
+  // Each of them, on the wall as it is given; and those of the longest words
+  // that have more rows than their own there, to close a hole.
+  const liftEach = async (name, isLifted) => {
+    const strayed = []
+    let stood = await look(name)
+    const lifted = stood.tiles.filter(isLifted)
+    for (const { id } of lifted) {
+      const at = await page.$eval(control(name, id, TITLE), middleInWindow)
+      await hand.lift(at.x, at.y)
+      const { held } = await look(name)
+      const now = await letGo(name)
+      if (held !== id || now.held !== null || now.order !== stood.order || now.pressed !== stood.pressed) strayed.push(`${id}, held as ${held}: ${stood.order} to ${now.order}, pressed "${now.pressed}"`)
+      stood = now
+    }
+    return { lifted: lifted.length, strayed }
   }
-  check('each of the forty, lifted by its title and let go where it is, keeps its place and is not pressed', strayed.length === 0, strayed.join(' | '))
+  const forty = await liftEach(40, () => true)
+  check('each of the forty, lifted by its title and let go where it is, keeps its place and is not pressed', forty.lifted === 40 && forty.strayed.length === 0, forty.strayed.join(' | '))
+  const grown = await liftEach('longest', ({ height, own }) => height > own + 1)
+  check('and so does each that is higher in its place than by itself', grown.lifted > 0 && grown.strayed.length === 0, `${grown.lifted}: ${grown.strayed.join(' | ')}`)
 
   // Takes the tile `id` by the middle of a control in it and carries it over
   // another, as far from there as the window shows one; and gives the wall as
@@ -99,27 +151,41 @@ export default async function panelWall(kit) {
   const after = await letGo(3)
   check('a tile that is carried and let go has no ring round it', plain.held === ID && after.held === null && !after.isRinged, JSON.stringify([plain.held, after.focus]))
 
-  for (const count of COUNTS) {
-    for (const [what, part, said] of [['title', TITLE, ID], ['question', QUESTION, `${ID}-reply-4`]]) {
-      // The control has the focus, as by a keyboard.
-      await page.$eval(control(count, ID, part), (element) => element.focus({ preventScroll: true }))
-      const before = await look(count)
-      const held = await carry(count, ID, part)
-      await page.keyboard.press('Enter')
-      const dropped = await letGo(count)
-      check(`at ${count}, a tile carried by its ${what} takes another place, and that is no press`, held.held === ID && dropped.held === null && dropped.order !== before.order && dropped.pressed === before.pressed, JSON.stringify({ held: held.held, order: [before.order, dropped.order], pressed: dropped.pressed }))
-      check(`and while it is held, by its ${what}, all it holds is inert, under the finger and to a key`, held.controls > 1 && held.answering.length === 0, JSON.stringify([held.controls, held.answering]))
-      check(`and let go, its ${what} has the focus it had`, before.focus !== null && dropped.focus === before.focus, JSON.stringify([before.focus, dropped.focus]))
-      await press(control(count, ID, part))
-      const { pressed } = await look(count)
-      check(`and a press on its ${what} then is one`, pressed === `${before.pressed} ${said}`.trim(), JSON.stringify([before.pressed, pressed]))
-      const at = await page.$eval(control(count, ID, part), middleInWindow)
-      await hand.lift(at.x, at.y)
-      const lifted = await look(count)
-      const same = await letGo(count)
-      check(`and lifted by its ${what} and let go where it is, it is not pressed`, lifted.held === ID && same.held === null && same.order === dropped.order && same.pressed === pressed, JSON.stringify([lifted.held, dropped.order, same.order, pressed, same.pressed]))
-    }
+  // The tile `id` carried by a control in it, which has the focus, as by a
+  // keyboard, and which a press says `said` by.
+  const carried = async (where, count, id, what, part, said) => {
+    await page.$eval(control(count, id, part), (element) => element.focus({ preventScroll: true }))
+    const before = await look(count)
+    const held = await carry(count, id, part)
+    await page.keyboard.press('Enter')
+    const dropped = await letGo(count)
+    check(`${where}, a tile carried by its ${what} takes another place, and that is no press`, held.held === id && dropped.held === null && dropped.order !== before.order && dropped.pressed === before.pressed, JSON.stringify({ held: held.held, order: [before.order, dropped.order], pressed: dropped.pressed }))
+    check(`and while it is held, by its ${what}, all it holds is inert, under the finger and to a key`, held.controls > 0 && held.answering.length === 0, JSON.stringify([held.controls, held.answering]))
+    check(`and let go, its ${what} has the focus it had`, before.focus !== null && dropped.focus === before.focus, JSON.stringify([before.focus, dropped.focus]))
+    await press(control(count, id, part))
+    const { pressed } = await look(count)
+    check(`and a press on its ${what} then is one`, pressed === `${before.pressed} ${said}`.trim(), JSON.stringify([before.pressed, pressed]))
+    const at = await page.$eval(control(count, id, part), middleInWindow)
+    await hand.lift(at.x, at.y)
+    const lifted = await look(count)
+    const same = await letGo(count)
+    check(`and lifted by its ${what} and let go where it is, it is not pressed`, lifted.held === id && same.held === null && same.order === dropped.order && same.pressed === pressed, JSON.stringify([lifted.held, dropped.order, same.order, pressed, same.pressed]))
   }
+  for (const count of COUNTS) {
+    await carried(`at ${count}`, count, ID, 'title', TITLE, ID)
+    await carried(`at ${count}`, count, ID, 'question', QUESTION, `${ID}-reply-4`)
+  }
+
+  // On a wall of one column, as large text makes it: a laptop's is one in a
+  // window that is narrower.
+  if (!byTouch) await page.setViewport({ ...mode.viewport, width: 500 })
+  await inText('200%')
+  const { columns: one } = await look(12)
+  await carried(`at 12, of ${one} column`, 12, SMALL, 'title', TITLE, SMALL)
+  await inText('')
+  await page.setViewport(mode.viewport)
+  await settle()
+  check('and that wall was of one column, with the text at 200%', one === 1, one)
 
   // Put back, with the finger or the mouse still down.
   await page.$eval(control(12, ID, TITLE), (element) => element.focus({ preventScroll: true }))
