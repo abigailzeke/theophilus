@@ -111,7 +111,8 @@ at a time:
                are given, and the part, from 1, of one that is read in parts
   count, counted_by
                how often that step has ended the service, or ended in a fault
-               of the service's own, and the release that counted it
+               of the service's own or in a request that is not valid, and the
+               release that counted it
   failure, failure_message, failure_until, failure_until_offset
                its failure's kind, the sentence that says it, and when a limit
                ends, where that was told

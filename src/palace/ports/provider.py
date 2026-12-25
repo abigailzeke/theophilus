@@ -71,13 +71,27 @@ class ProviderUnavailable(NoCompletion):
 
 class CallFailed(NoCompletion):
     """The call was sent and ended without an answer, at a stop of the
-    service among others. One that ended at its deadline is a
-    DeadlinePassed."""
+    service among others. The four that follow say more of why."""
 
 
-class DeadlinePassed(CallFailed):
-    """The call failed at its deadline: there was too little time for what
-    was asked, of this model at this hour."""
+class TooMuch(CallFailed):
+    """What was asked was more than one call can do, so that less of it may
+    have an answer. What is raised is one of the two that follow."""
+
+
+class DeadlinePassed(TooMuch):
+    """The call came to its deadline: there was too little time for what was
+    asked, of this model at this hour."""
+
+
+class AnswerCutOff(TooMuch):
+    """The model answered, and the provider cut its answer off for its
+    length."""
+
+
+class RequestInvalid(CallFailed):
+    """The provider took the request for one that is not valid, as it would
+    the same request again."""
 
 
 class ModelUnavailable(NoCompletion):

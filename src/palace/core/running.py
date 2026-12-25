@@ -23,6 +23,7 @@ from palace.core.times import shown_time
 from palace.ports.db import At, NewStep, Run, RunFailure, Unit
 from palace.ports.log import Log
 from palace.ports.provider import (
+    AnswerCutOff,
     CallFailed,
     Completion,
     DeadlinePassed,
@@ -31,6 +32,8 @@ from palace.ports.provider import (
     ProviderLimited,
     ProviderUnavailable,
     RefusedByModel,
+    RequestInvalid,
+    TooMuch,
     Usage,
 )
 
@@ -52,11 +55,14 @@ _Given = TypeVar("_Given")
 
 
 class RunFailed(Exception):
-    """The run ends here, for this failure."""
+    """The run ends here, for this failure. counted is whether it counts
+    against the step, as one does that would come again however often the step
+    were begun."""
 
-    def __init__(self, failure: RunFailure) -> None:
+    def __init__(self, failure: RunFailure, counted: bool = False) -> None:
         super().__init__(failure.kind)
         self.failure = failure
+        self.counted = counted
 
 
 class Refused(Exception):
@@ -148,9 +154,9 @@ class Running:
         says what is wrong with it. prompt gives the prompt, with these
         reasons in it. One that is refused is asked for again, so many times
         in all. Where cut_when_too_much says that less can be asked for, an
-        answer that is too long, or that did not come by the call's deadline,
-        is not asked for again: it was too much. Raises Refused, and for the
-        second of these Unanswered."""
+        answer that is too long, or was cut off for that, or that did not come
+        by the call's deadline, is not asked for again: it was too much.
+        Raises Refused, and for the last of these Unanswered."""
         reasons: list[Reason] = []
         for attempt in range(1, attempts + 1):
             text, numbers = told(reasons)
@@ -200,11 +206,15 @@ class Running:
                     self._called(function, attempt, began)
                 # A call that a stop ended has failed too, and is no failure.
                 self._access.go_on()
-                if cut_when_too_much and isinstance(error, DeadlinePassed):
-                    raise Unanswered from error
+                if isinstance(error, AnswerCutOff):
+                    self._answered(None, None)
+                if cut_when_too_much and isinstance(error, TooMuch):
+                    raise (Unanswered if isinstance(error, DeadlinePassed)
+                           else Refused) from error
                 if again is None:
-                    raise RunFailed(RunFailure(PROVIDER_UNAVAILABLE,
-                                               str(error))) from error
+                    raise RunFailed(
+                        RunFailure(PROVIDER_UNAVAILABLE, str(error)),
+                        isinstance(error, RequestInvalid)) from error
                 self._access.pause(again)
             else:
                 self._called(function, attempt, began, given)

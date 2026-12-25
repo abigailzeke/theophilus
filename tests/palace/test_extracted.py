@@ -16,6 +16,7 @@ from palace.core.running import Running
 from palace.core.schemas import faults
 from palace.ports.db import DayStart, Entity, Person, Profile
 from palace.ports.provider import (
+    AnswerCutOff,
     DeadlinePassed,
     ModelUnavailable,
     RefusedByModel,
@@ -332,6 +333,32 @@ def test_a_segment_that_took_too_long_is_halved_and_not_asked_for_again(
     assert run.read() == [1, 2, 3, 4, 5]
     # The call was sent, and the log says so.
     assert sum(kind == "model_called" for kind, _ in run.log.lines) == 6
+
+
+CUT_OFF = AnswerCutOff("The model's answer was cut off for its length.")
+
+
+def test_a_segment_whose_answer_was_cut_off_is_halved_as_a_late_one_is(runs):
+    """At once, and never asked for again whole. A message alone whose answer
+    is cut off is one that the model answered: it is set aside, is tried once
+    more, and is no sign of a provider that hangs."""
+    def reads(asked):
+        return CUT_OFF if len(asked.numbers) > 2 or 5 in asked.numbers \
+            else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say(*"abcde")
+    state = run.run()
+    assert [each.numbers for each in run.model.asked] == [
+        [1, 2, 3, 4, 5], [1, 2], [3, 4, 5], [3], [4, 5], [4], [5]]
+    assert run.waits.asked == []
+    assert (state["state"], state["set_aside"]) == ("completed", 1)
+    assert run.run()["state"] == "completed"
+    with pytest.raises(Failure, match="no message left"):
+        run.ask()
+    run.model.otherwise = CUT_OFF
+    run.say(*"abcd")
+    assert run.run()["failure"]["kind"] == "output_refused"
 
 
 def test_a_message_that_reaches_the_deadline_by_itself_is_due_at_every_run(

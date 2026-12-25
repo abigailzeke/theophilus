@@ -224,8 +224,7 @@ class NewRun:
     requested_by is user, share, clock or full, and requested the time of the
     request. It takes in the messages up to through, and none up to after,
     where that is given. at is the step that it takes up, and count how often
-    that step has ended the service or failed by a fault of the service's
-    own: both are those of the failed run that it finishes, and None and 0
+    that step has ended the service, or failed as it would again: both are those of the failed run that it finishes, and None and 0
     for any other. release is the one of the service that counted it.
     provider and model are what it is to call, the first by the name that the
     settings have it by, and the second None for the provider's own.

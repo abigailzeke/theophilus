@@ -20,6 +20,7 @@ from palace.ports.provider import (
     ProviderLimited,
     ProviderUnavailable,
     RefusedByModel,
+    RequestInvalid,
     Usage,
 )
 from runs import AT, Gate, Model, each_told, new, told_in
@@ -850,6 +851,46 @@ def test_a_spent_count_stays_so_when_the_step_fails_otherwise(killer):
         "provider_unavailable", False)
     assert failure["message"].startswith("Busy.") and \
         BY_ITSELF in failure["message"]
+
+
+INVALID = RequestInvalid("The provider refused the request as not valid.")
+
+
+def test_a_request_that_is_not_valid_is_not_made_again_without_end(killer):
+    """Each run that it ends counts against the step, so that a host which
+    goes by retryable asks for three. No start begins it again, and the user's
+    own hand does, once."""
+    each = killer.start(otherwise=INVALID)
+    states = [each.run()]
+    while states[-1]["failure"]["retryable"]:
+        assert len(states) < 10
+        states.append(each.run())
+    assert len(states) == 3 and killer.count() == 3
+    assert len(each.model.asked) == 12
+    assert each.waits.asked == [10, 60, 300] * 3
+    assert {state["failure"]["kind"] for state in states} == {
+        "provider_unavailable"}
+    first, _, last = (state["failure"]["message"] for state in states)
+    assert first == str(INVALID) and BY_ITSELF in last
+    each.stop()
+    after = killer.start(otherwise=INVALID)
+    assert after.itself._begun.wait(30) and after.model.asked == []
+    assert after.run()["failure"]["retryable"] is False
+    assert len(after.model.asked) == 4
+    after.model.otherwise = each_told
+    assert after.run()["state"] == "completed" and after.read() == [1, 2]
+
+
+def test_a_request_that_is_valid_the_next_time_counts_nothing(killer):
+    """Within the waits of one run, and in the run after it."""
+    each = killer.start(INVALID, INVALID, INVALID, each_told, INVALID,
+                        INVALID, INVALID, INVALID)
+    state = each.run()
+    assert (state["done"], state["failure"]["retryable"]) == (1, True)
+    assert killer.count() == 1
+    each.model.otherwise = each_told
+    assert each.run()["state"] == "completed"
+    assert killer.count() == 0
 
 
 def test_a_spent_count_is_cleared_when_the_step_is_stored(killer):

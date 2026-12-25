@@ -23,12 +23,14 @@ from datetime import UTC, datetime
 from typing import Any
 
 from palace.ports.provider import (
+    AnswerCutOff,
     CallFailed,
     Completion,
     ModelUnavailable,
     ProviderLimited,
     ProviderUnavailable,
     RefusedByModel,
+    RequestInvalid,
     Tokens,
     Usage,
 )
@@ -61,6 +63,13 @@ _REFUSALS = {_NO_MODEL, *_AT_LIMIT, *_BUSY, *_SHUT}
 # often the program asked for it again.
 _NEVER_FITTED = "error_max_structured_output_retries"
 
+# The word of an error for an answer that was cut off at the most that the
+# model may write, and why the model then stopped; and the word and the status
+# of a request that is refused as it stands.
+_CUT_OFF = "max_output_tokens"
+_AT_ITS_MOST = "max_tokens"
+_INVALID = ("invalid_request", 400)
+
 # The window of an account's usage that is told, and its length.
 _WEEK = "seven_day"
 _WEEK_SECONDS = 7 * 24 * 60 * 60
@@ -81,6 +90,8 @@ class Told:
         self._model: str | None = None
         # The words by which requests were refused, in their order.
         self._refused: list[str] = []
+        # The error of the last message, or None where it had none.
+        self._error: str | None = None
         self._declined = False
         self._by_itself = False
         # When the limit that the account is at ends, while it is at one.
@@ -129,6 +140,13 @@ class Told:
                               self._usage)
         if self._declined or result.get("stop_reason") == "refusal":
             raise RefusedByModel("The model declined to answer.")
+        why = self._error or _held(result, "api_error_status", int)
+        if why == _CUT_OFF or result.get("stop_reason") == _AT_ITS_MOST:
+            raise AnswerCutOff("The model's answer was cut off for its "
+                               "length.")
+        if why in _INVALID:
+            raise RequestInvalid("The provider refused the request as one "
+                                 "that is not valid.")
         if ended_well or how == _NEVER_FITTED:
             raise RefusedByModel("The model gave no answer in the form it "
                                  "was asked for.")
@@ -157,7 +175,9 @@ class Told:
         if error in _REFUSALS:
             self._refused.append(error)
         message = _held(event, "message", dict)
-        self._declined = _held(message, "stop_reason", str) == "refusal"
+        stopped = _held(message, "stop_reason", str)
+        self._error = _CUT_OFF if stopped == _AT_ITS_MOST else error
+        self._declined = stopped == "refusal"
         self._by_itself |= "local_command_outcome" in event
 
     def _limits(self, info: dict[str, Any] | None) -> None:

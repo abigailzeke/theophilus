@@ -12,9 +12,10 @@ No run stays as working for ever. Whatever ends its work, but a stop, ends the
 run and says why. Where that itself cannot be written, as on a full disk, it
 is held here and told for as long as the service runs.
 
-A step that ends the service, or that a fault of the service's own ends, is
-counted, and is begun by a start no more once it has FAULTS of them. Only a
-run that is asked for then begins it again. Two things clear the count: the
+A step that ends the service, or that a fault of the service's own ends, or a
+request that the provider takes for one that is not valid, is counted, and is
+begun by a start no more once it has FAULTS of them. Only a run that is asked
+for then begins it again. Two things clear the count: the
 step is done, or another release of the service starts."""
 
 import secrets
@@ -314,9 +315,9 @@ class Consolidation:
     def _guarded(self, run: Run | None, work: Callable[[], Any],
                  running: Running | None = None) -> Any:
         """What work gives. Whatever ends it but a stop ends the run, where
-        there is one, for a reason of one of the kinds there are. What a stop
-        cut off, and what fails otherwise than by a fault of the service's
-        own, is not counted."""
+        there is one, for a reason of one of the kinds there are. A fault of
+        the service's own is counted, and a failure that says that it is. What
+        a stop cut off is not, nor any other failure."""
         try:
             return work()
         except Stopped:
@@ -326,14 +327,17 @@ class Consolidation:
             return None
         except RunFailed as failed:
             failure, fault = failed.failure, None
+            counted = failed.counted
         except StorageUnavailable as error:
             failure, fault = RunFailure(
                 STORAGE_FAILED, f"The memory cannot be used: {error}."), None
+            counted = False
         except Exception as error:
             failure, fault = RunFailure(SERVICE_FAULT, _FAULT), error
+            counted = True
         if run:
             count = run.count if running is None else \
-                running.count if fault else running.before
+                running.count if counted else running.before
             self._fail(_End(run, self._now(run.requested.tzinfo), failure,
                             count))
         if fault:

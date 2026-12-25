@@ -17,12 +17,14 @@ from palace.folder import Folder
 from palace.outbound.claude_code import ClaudeCode, child
 from palace.outbound.claude_code.events import Told
 from palace.ports.provider import (
+    AnswerCutOff,
     CallFailed,
     DeadlinePassed,
     ModelUnavailable,
     ProviderLimited,
     ProviderUnavailable,
     RefusedByModel,
+    RequestInvalid,
     Tokens,
     Usage,
 )
@@ -310,8 +312,18 @@ AT_ITS_LIMIT = {"status": "rejected", "resetsAt": ENDS,
     ([INIT, ANSWER], 1, CallFailed, "without an answer"),
     ([INIT, {**ANSWER, "is_error": True}], 0, CallFailed, "without"),
     (_refused("server_error", 500), 1, CallFailed, "without an answer"),
-    (_refused("max_output_tokens"), 1, CallFailed, "without an answer"),
-    (_refused("invalid_request", 400), 1, CallFailed, "without an answer"),
+    # An answer that was cut off for its length, and a request that is
+    # refused as it stands.
+    (_refused("max_output_tokens"), 1, AnswerCutOff, "for its length"),
+    ([INIT, {"type": "assistant", "message": {"stop_reason": "max_tokens"}},
+      FAILED], 1, AnswerCutOff, "for its length"),
+    ([*_refused("max_output_tokens")[:-1], {
+        **FAILED, "subtype": "error_max_structured_output_retries"}], 1,
+     AnswerCutOff, "for its length"),
+    (_refused("invalid_request", 400), 1, RequestInvalid, "not valid"),
+    (_refused("invalid_request"), 1, RequestInvalid, "not valid"),
+    (_refused(None, 400), 1, RequestInvalid, "not valid"),
+    (_refused("server_error", 400), 1, CallFailed, "without an answer"),
     ([INIT, {**FAILED, "subtype": "error_max_turns"}], 1, CallFailed,
      "without an answer"),
     ([INIT, {**FAILED, "subtype": "error_during_execution"}], 1, CallFailed,
@@ -329,6 +341,23 @@ def test_each_ending_is_one_of_the_five(events, code, kind, word):
         assert raised.value.until == (
             datetime.fromtimestamp(ENDS, UTC) if "by itself" in word
             else None)
+
+
+@pytest.mark.parametrize("error", ["max_output_tokens", "invalid_request"])
+def test_an_answer_that_comes_after_all_is_as_good_as_any(error):
+    """The program may ask again by itself, and what it then gives holds."""
+    told = Told()
+    for event in (*_refused(error)[:-1], ANSWER):
+        told.line(json.dumps(event).encode() + b"\n")
+    assert told.completion(0).output == ANSWER["structured_output"]
+    # And what comes to nothing after a message with no error is not that.
+    told = Told()
+    for event in (*_refused(error)[:-1], {"type": "assistant", "message": {}},
+                  FAILED):
+        told.line(json.dumps(event).encode() + b"\n")
+    with pytest.raises(CallFailed) as raised:
+        told.completion(1)
+    assert type(raised.value) is CallFailed
 
 
 @pytest.mark.parametrize("limit", [
