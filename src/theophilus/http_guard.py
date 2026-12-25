@@ -5,7 +5,8 @@ only when it is sent with its length, and ask whether a caller that waits
 on a stream or a permission request has gone. Each server words its own
 refusals, and each keeps its own rule for an Origin. A body is read whole,
 by sized_body, or as it arrives, by streamed_body, which never holds more
-than a piece of it at once."""
+than a piece of it at once. What both set on the standard library's server
+stands here too."""
 
 import contextlib
 import json
@@ -22,6 +23,16 @@ LOOPBACK = "127.0.0.1"
 # The Host names allowed besides those a server is given, each with the
 # server's port.
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
+
+# The connections that wait at a server's socket to be taken. The standard
+# library's 5 are fewer than come at once, and Linux resets the rest. 128 is
+# the most that macOS keeps at any socket (kern.ipc.somaxconn): more would
+# wait on Linux alone.
+CONNECTIONS_WAITING = 128
+
+# What a request is taken for until its first line has been read, so that
+# one that cannot be read is answered with a status line too.
+UNREAD_VERSION = "HTTP/1.0"
 
 # Why sized_body refuses a body, with the status for each; and json_body's
 # reasons, which add two of their own.
