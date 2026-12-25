@@ -110,6 +110,16 @@ describe('an order that was asked for', () => {
     expect(askedAgain([...now], askedFor([...was], [...asked], id)).ids.join('')).toBe(again)
   })
 
+  // By the letters of the panels: as they stand by then, and whether they have it.
+  it.each([
+    ['past one that has gone, and one that is there', 'cad', true],
+    ['past one that has gone, and not past one that is there', 'acd', false],
+    ['past none that is there', 'cd', true],
+    ['and gone itself', 'abd', false],
+  ])('is there once what was moved is where it was asked to be, of those that are there still: %s', (_how, now, is) => {
+    expect(isArranged([...now], askedFor([...'abcd'], [...'cabd'], 'c'))).toBe(is)
+  })
+
   it('has nothing left to ask for of a panel that is moved anew, or of two that are moved past each other anew, and all of the rest', () => {
     const [one, two] = [askedFor([...'abcd'], [...'bcad'], 'a'), askedFor([...'bcad'], [...'dbca'], 'd')]
     const both = madeOf(one, two)
