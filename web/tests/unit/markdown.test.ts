@@ -560,6 +560,8 @@ describe('a message of the user’s', () => {
     expect(parts('> ```\n> make\nTwo')).toEqual(['blockquote: ```\nmake', 'p: Two'])
     expect(parts('> ```\n\n```\nmake\n```')).toEqual(['blockquote: ```', 'div: ', 'pre: make'])
     expect(parts('````\nOne\n\n```\nmake\n```')).toEqual(['p: ````\nOne', 'div: ', 'pre: make'])
+    expect(parts('```\nmake\n```\n```\nTwo')).toEqual(['pre: make', 'p: ```\nTwo'])
+    expect(parts('```\nmake\n```\nTwo\n```')).toEqual(['pre: make', 'p: Two', 'p: ```'])
   })
 
   it('draws a message of 20,000 fences that nothing closes within 2 seconds', () => {
