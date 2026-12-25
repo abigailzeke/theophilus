@@ -95,8 +95,10 @@ export interface Glance {
   // where neither does.
   more: number
   // How many rows of its first block a wide tile shows, as many as the panel
-  // asks for and that block has; or null where it shows its lead: the panel
-  // asks for none, that block has none, or the state of its tool comes first.
+  // asks for and that block has, or, while it is read for the first time, as
+  // it asks for, whose room is there before them; or null where it shows its
+  // lead: the panel asks for none, that block has none, or the state of its
+  // tool comes first.
   rows: number | null
   // How many things in it wait for the user, or null.
   count: number | null
@@ -168,7 +170,9 @@ export function glanceOf(panel: ReadPanel, now: Date): Glance {
   const cause = isUnread && failure !== unread(panel) ? failure : null
   const after = afterOf(first, now) ?? footOf(second, now)
   const more = lead.kind === 'item' ? moreAfter(1, 1 + after.length, count) : 0
-  const rows = panel.rows !== null && (first?.kind === 'list' || first?.kind === 'questions') ? Math.min(panel.rows, first.items.length) : null
+  const isAwaited = !wasRead && failure === null && !panel.blocks.length && (!state || state.tone === 'good')
+  const has = first?.kind === 'list' || first?.kind === 'questions' ? first.items.length : isAwaited ? Infinity : 0
+  const rows = panel.rows !== null && has ? Math.min(panel.rows, has) : null
   const asOf = panel.asOf ?? (panel.failure !== null && panel.blocks.length ? panel.at : null)
   const aged = asOf && !state ? relativeTime(asOf, now, 'behind') : null
   const brief = count === null && !isLost && (state ? state.tone === 'good' || state.tone === 'waiting' : panel.tool === null && line !== null)

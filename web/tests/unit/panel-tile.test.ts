@@ -116,6 +116,18 @@ describe('how high a tile stands', () => {
     }
   })
 
+  it('is, while a wide one is read for the first time, what it is once the rows that its panel asks for are there, and it draws none of them yet', async () => {
+    const items = Array.from({ length: 4 }, (_, at) => ({ title: `Item ${at}` }))
+    for (const from of [{}, { tool: 'a', state: 'connected' }]) {
+      const seen = []
+      for (const read of [{ at: null }, list('title', ...items)]) {
+        const { part } = await tile({ rows: 3, ...from, ...read }, 'wide')
+        seen.push([part('panel-tile')!.style.getPropertyValue('--rows'), part('tile-loading') !== null, part('tile-rows') !== null])
+      }
+      expect(seen).toEqual([['4', true, false], ['4', false, true]])
+    }
+  })
+
   it('is the same however long its words are', () => {
     const long = 'A line of far more words than anyone would write to be read at a glance. '.repeat(3)
     for (const size of PANEL_SIZES) {
