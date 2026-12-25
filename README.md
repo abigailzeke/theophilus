@@ -276,7 +276,7 @@ claude mcp add --transport http hudson http://127.0.0.1:8644/mcp --header "Autho
 
 ### Back up and restore
 
-`backup` copies what Hudson keeps while Hudson runs. The copy is encrypted and opens only with Hudson's key, which is not in it. Keep a copy of the key too, in another place. `restore` puts a copy in place of what Hudson keeps, which it sets aside in the same folder. It needs Hudson stopped, which takes up to 15 seconds, and refuses until then.
+`backup` copies what Hudson keeps while Hudson runs. The copy is encrypted and opens only with Hudson's key, which is not in it. Keep a copy of the key too, in another place. `restore` puts a copy in place of what Hudson keeps, which it sets aside in the same folder. It needs Hudson stopped, and refuses while Hudson runs.
 
 From source on macOS, back up into a folder, here `~/Documents`. The key is `~/Library/Application Support/Theophilus/Hudson/keys/hudson.key`.
 
@@ -285,7 +285,7 @@ export HUDSON_DIR="$HOME/Library/Application Support/Theophilus/Hudson"
 "$HOME/Library/Application Support/Theophilus/Program/bin/python" -I -m hudson backup ~/Documents
 ```
 
-To restore, give the copy's own name:
+To restore, run these commands one at a time, with the copy's own name. Hudson takes up to 15 seconds to stop: if `restore` says that the service is running, wait and run it again.
 
 ```sh
 export HUDSON_DIR="$HOME/Library/Application Support/Theophilus/Hudson"
