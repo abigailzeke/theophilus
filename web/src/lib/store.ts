@@ -435,9 +435,9 @@ export function createStore(deps: Deps) {
   // Count of this device's turns whose stream ended whole. A messages read
   // started before one ended does not set `answering` back.
   let turnsEnded = 0
-  // Count of messages of this device's turns that the memory has recorded. A
-  // read of the memory started before one does not say that it is down.
-  let recordings = 0
+  // Count of what this device's messages have said of the memory
+  // (memorySays). A read of it started before the last says nothing of it.
+  let sayings = 0
   // Count of messages reads started. Only the newest read applies its
   // result. "Update now" always starts its own read, so any read started
   // before it is discarded.
@@ -750,6 +750,13 @@ export function createStore(deps: Deps) {
     state.banner = bannerFor({ ...causes, shut, behind })
   }
 
+  // What a message says of the memory: that it can be used, as it recorded the
+  // message, or that it is down, as the message was refused for it.
+  function memorySays(memoryDown: boolean): void {
+    sayings += 1
+    met({ silent: false, memoryDown })
+  }
+
   // The conversation cannot be read, for `reason`: none of it is shown any
   // longer, so that nothing is taken for what it holds. What the user has
   // written and had no answer to stays, a message on its way or refused;
@@ -780,12 +787,11 @@ export function createStore(deps: Deps) {
     }
     met({ silent: false, shut: null, behind: result.data.behind ?? null })
     if (ended === turnsEnded) state.answering = result.data.answering
-    // A message that is being answered, from any device, is one that the
-    // memory has taken, or is about to: where it is held to be down, it is
-    // asked again at once.
-    if (causes.memoryDown && result.data.answering !== null) void readMemory()
     const list: ServerMessage[] = [...result.data.messages].reverse().map(withFiles)
     const held = (id: string) => list.some((message) => message.sender === 'user' && message.id === id)
+    // The memory took a message of another device's that is recorded and being
+    // answered: where it is held to be down, it is asked again at once.
+    if (causes.memoryDown && result.data.answering !== null && held(result.data.answering)) void readMemory()
     // If the open session has changed, the messages this device held for
     // it become earlier messages (`former`). The first earlier page may
     // start among them, as when the session was wrapped up on another
@@ -1012,14 +1018,12 @@ export function createStore(deps: Deps) {
   async function readMemory(): Promise<void> {
     const from = notices.began('updates')
     const mine = ++memoryReadings
-    const before = recordings
+    const before = sayings
     const result = await api.memory()
     if (mine !== memoryReadings) return notices.ended('updates', from, 'passed')
-    if (!result.ok) {
-      if (result.kind === 'refused' && result.error === 'memory_unavailable' && before === recordings) met({ memoryDown: true })
-      return notices.ended('updates', from, 'failed')
-    }
-    met({ memoryDown: false })
+    const down = !result.ok && result.kind === 'refused' && result.error === 'memory_unavailable'
+    if ((result.ok || down) && before === sayings) met({ memoryDown: down })
+    if (!result.ok) return notices.ended('updates', from, 'failed')
     state.memory = memoryOf(result.data)
     notices.ended('updates', from, 'shown', result.notice)
   }
@@ -1239,8 +1243,7 @@ export function createStore(deps: Deps) {
         },
         recorded: (sender, time) => {
           if (!live) return
-          recordings += 1
-          met({ silent: false, memoryDown: false })
+          memorySays(false)
           pending.recordedAt = { ...pending.recordedAt, [sender]: time }
         },
         text: (piece) => {
@@ -1355,7 +1358,7 @@ export function createStore(deps: Deps) {
     pending.waits = 0
     pending.taken = (outcome.kind === 'error' || outcome.kind === 'refused') && outcome.error === 'id_taken'
     const why = outcome.kind === 'error' || outcome.kind === 'refused' ? outcome.error : null
-    if (why === 'memory_unavailable') met({ silent: false, memoryDown: true })
+    if (why === 'memory_unavailable') memorySays(true)
     // A conversation that takes no message may still be read, or not.
     if (why === 'already_sent' || why === 'conversation_unavailable') {
       pending.afterWrapUp = false

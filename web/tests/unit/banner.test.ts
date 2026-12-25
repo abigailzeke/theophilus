@@ -212,20 +212,25 @@ describe('the banner, by the answer to a message', () => {
     expect(await sending(one, null)).toBe(null)
   })
 
-  it('is not brought back by a read of the memory that began before the message was recorded, and is by one that began after', async () => {
+  it.each([
+    { said: 'recorded', outcome: null, after: null, other: refused('memory_unavailable'), then: DOWN },
+    { said: 'refused for the memory', outcome: { kind: 'error', error: 'memory_unavailable', message: '' } as Outcome, after: DOWN, other: null, then: null },
+  ])('goes by a message $said and not by a read of the memory that began before it, and by one that began after', async ({ outcome, after, other, then }) => {
     const one = await opened()
-    await one.read({ memory: refused('memory_unavailable') })
-    const answer = async (given: Refusal, meanwhile: () => Promise<unknown>) => {
+    await one.read({ memory: other === null ? null : refused('memory_unavailable') })
+    const memory = one.api.memory
+    const read = async (meanwhile: () => Promise<unknown>) => {
       let end = () => {}
-      one.api.memory = () => new Promise((resolve) => (end = () => resolve(given)))
-      const read = one.store.readMemory()
+      const held = new Promise<void>((resolve) => (end = resolve))
+      one.api.memory = () => held.then(memory)
+      const reading = one.store.readMemory()
       await meanwhile()
       end()
-      await read
+      await reading
       return one.store.state.banner
     }
-    expect(await answer(refused('memory_unavailable'), () => sending(one, null))).toBe(null)
-    expect(await answer(refused('memory_unavailable'), settle)).toBe(DOWN)
+    expect(await read(() => sending(one, outcome))).toBe(after)
+    expect(await read(settle)).toBe(then)
   })
 
   it('goes on another device as it is told of the message that is being answered, where the memory then answers, and stays where it does not', async () => {
@@ -236,6 +241,12 @@ describe('the banner, by the answer to a message', () => {
     await settle()
     expect(one.store.state.banner).toBe(DOWN)
     one.answers.memory = null
+    // One that is not recorded yet says nothing of the memory.
+    one.world.messages = { ...one.world.messages, answering: 'm-2' }
+    await one.store.readMessages()
+    await settle()
+    expect(one.store.state.banner).toBe(DOWN)
+    one.world.messages = { ...one.world.messages, answering: 'm-1' }
     await one.store.readMessages()
     await settle()
     expect(one.store.state.banner).toBe(null)
