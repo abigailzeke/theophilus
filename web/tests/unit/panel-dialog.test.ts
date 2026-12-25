@@ -1,6 +1,6 @@
 // A panel opened (PanelDialog, with PanelSays and PanelShapes), as jsdom sees
 // it, whose modal dialogs are a stand-in's (modal-dialogs.ts): what leads it,
-// large, and the line under that, by where it comes from; an
+// large, under its mark, and the line under that, by where it comes from; an
 // old state, and old blocks under one that is not; why it could not be read
 // and how old it is, each once and in its place, drawn and heard, and the
 // control that asks for it again; its shapes while it is read for the first
@@ -83,6 +83,13 @@ const PAIRS = { kind: 'pairs', pairs: [{ name: 'Last update', value: 'Today' }] 
 const WELL = { kind: 'status', tone: 'good', text: 'Up to date', note: 'Next update', time: at(16, 4) }
 const trains = (state: string, more: Given = {}): Given => ({ title: 'Trains', tool: 'connection:trains', kind: 'connection', state, ...more })
 
+describe('an opened panel’s title', () => {
+  it('is isolated, so that one written the other way turns nothing beside it', async () => {
+    const title = (await opened({ title: 'مكتبة' })).root.querySelector('h2')!
+    expect([title.childElementCount, title.firstElementChild!.localName, title.firstElementChild!.textContent]).toEqual([1, 'bdi', 'مكتبة'])
+  })
+})
+
 describe('what leads an opened panel', () => {
   it('is its tool’s state, large, over where that tool comes from and the panel’s one line', async () => {
     const said = async (given: Given) => {
@@ -98,6 +105,15 @@ describe('what leads an opened panel', () => {
     expect(await said(trains('disabled', { kind: 'of a later version', blocks: [line('4 tools')] }))).toEqual([['Turned off', tools], []])
     // A state of more than one line, whose lines are blocks under it.
     expect(await said(trains('failed', { blocks: [line('4 tools'), line('2 servers')] }))).toEqual([['Failed', 'Connection'], ['block-text', 'block-text']])
+  })
+
+  it('is under the panel’s mark, by where its tool comes from where it is about nothing but that', async () => {
+    const markOf = async (given: Given) => (await opened(given)).part('panel-says')!.querySelector('[data-testid=panel-mark]')!.outerHTML
+    const marks = []
+    for (const kind of [null, 'account', 'connection', 'built-in', 'own']) marks.push(await markOf(trains('connected', { kind })))
+    expect([new Set(marks).size, await markOf(trains('connected', { kind: 'of a later version' })) === marks[0]]).toEqual([5, true])
+    // One that says what it is about has one mark, wherever its tool is from.
+    expect(await markOf(trains('connected', { mark: 'mail', kind: 'account' }))).toBe(await markOf(trains('connected', { mark: 'mail', kind: 'connection' })))
   })
 
   it('is its first block, where that is a status, over what is said of a time and the time; a connected tool’s too, whose own state is no news', async () => {
