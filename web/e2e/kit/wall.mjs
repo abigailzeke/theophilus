@@ -9,8 +9,9 @@
 // the mouse. A finger that moves at once scrolls, and one that rests lifts;
 // the page is still under a box that is carried, wherever it was scrolled
 // to, and though what stands under the wall goes up and down with it; it
-// moves near the foot and just below the top, never past its own end; in
-// every frame the box is under the finger; each of a dozen drops
+// moves near the foot and just below the top, never past its own end, but not
+// under a box that is lifted there and held still; in every frame the box is
+// under the finger; each of a dozen drops
 // lands where the dashes were; one let go stays over the others until it is
 // home; one brought back to its own place leaves the order as it was; Escape,
 // and a gesture the system takes, put it back; what lifted a box presses
@@ -309,6 +310,33 @@ export default async function wall(kit) {
   await page.keyboard.press('Escape')
   await hand.up()
   await settle()
+
+  // Lifted there and held still for a second; and carried from there, and back
+  // to it.
+  const run = []
+  for (const [where, down] of [['foot', 1], ['head', -1]]) {
+    const at = await show(40, START)
+    await settle()
+    const { boxes, drawn } = await look(40)
+    const y = down > 0 ? at.bottom - 24 : at.top + TOP + 24
+    const one = boxes.find((each) => each.y < y - 8 && each.y + each.height > y + 8)
+    await lift(one.x + 40, y)
+    await wait(1000)
+    const still = await look(40)
+    await hand.up()
+    await settle()
+    const left = await look(40)
+    await lift(one.x + 40, y)
+    await hand.to(one.x + 40, y - down * EDGE, 8)
+    await hand.to(one.x + 40, y, 8)
+    await wait(200)
+    const { top } = await look(40)
+    await page.keyboard.press('Escape')
+    await hand.up()
+    await settle()
+    if (still.held !== one.id || still.top !== START || left.top !== START || left.drawn !== drawn || (top - START) * down < 20) run.push(`${where}: ${JSON.stringify([one.id, still.held, still.top, left.top, left.drawn === drawn, top])}`)
+  }
+  check('a box lifted near an edge and held still for a second moves nothing, and let go it is where it was; carried from there and back, it moves the page', run.length === 0, run.join(' | '))
 
   // By single presses.
   await show(12)
