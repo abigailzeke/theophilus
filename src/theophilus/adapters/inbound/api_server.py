@@ -836,6 +836,9 @@ class ApiServer:
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    # The connections that wait to be taken: the standard library's 5 are
+    # fewer than come at once, and Linux resets the rest.
+    request_queue_size = 128
 
     def __init__(self, address: str, port: int, api: ApiServer) -> None:
         self.api = api
