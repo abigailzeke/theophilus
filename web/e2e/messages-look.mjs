@@ -212,8 +212,9 @@ export function formattingLook(headings) {
 //   list's marks, a quotation and its bar, and a link's ring while it has
 //   the focus, and code has no fill, since A has no colour for one on her
 //   green; an earlier session's are a reply's, on her pale green;
-// - a line she typed begins where the one before it does, and a blank line
-//   is one line's height, whatever stands on either side of it;
+// - a line she typed begins where the one before it does, one under a
+//   quotation where her words do and not where the quotation's do, and a
+//   blank line is one line's height, whatever stands on either side of it;
 // - an item's number stands whole inside the tile, however long it is.
 export const TYPED = [
   'The **Duomo**, *early*, ~~at 9:30~~ at `8:15`,',
@@ -226,6 +227,7 @@ export const TYPED = [
   '2026. A long number',
   '',
   '> Open daily.',
+  'We go at nine.',
   '',
   '```',
   'make test',
@@ -267,6 +269,8 @@ export function typedLook() {
     under.setStart(typed.currentNode, typed.currentNode.data.indexOf('\nand') + 1)
     under.setEnd(typed.currentNode, typed.currentNode.data.indexOf('\nand') + 4)
     want(`${where}, where its second line begins`, Math.round(under.getBoundingClientRect().left - first.getBoundingClientRect().left), 0)
+    const answer = at('blockquote').nextElementSibling
+    want(`${where}, the line under its quotation`, [at('blockquote').textContent.trim(), answer.textContent, Math.round(answer.getBoundingClientRect().left - first.getBoundingClientRect().left)], ['Open daily.', 'We go at nine.', 0])
     const rooms = blocks.flatMap((block, index) => (block.textContent.trim() ? [] : [blocks[index + 1].getBoundingClientRect().top - blocks[index - 1].getBoundingClientRect().bottom]))
     want(`${where}, the room each of its blank lines gives`, rooms.map(Math.round), [line, line, line, line])
     const pen = document.createElement('canvas').getContext('2d')
