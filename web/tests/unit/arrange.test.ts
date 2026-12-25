@@ -114,6 +114,8 @@ describe('an order that was asked for', () => {
     const [one, two] = [askedFor([...'abcd'], [...'bcad'], 'a'), askedFor([...'bcad'], [...'dbca'], 'd')]
     const both = madeOf(one, two)
     const left = (anew: Asked) => leftOf(both, anew)?.past.map(({ id, other }) => id + other) ?? null
+    // It is of the one that was moved last, of those that are left.
+    expect([askedFor([...'bcad'], [...'dbca'], 'd'), askedFor([...'abcd'], [...'acdb'], 'b')].map((anew) => leftOf(both, anew)?.id)).toEqual(['a', 'd'])
     expect([left(askedFor([...'abcd'], [...'abcd'], 'a')), left(askedFor([...'abcd'], [...'bacd'], 'a')), left(askedFor([...'abcd'], [...'acdb'], 'b')), left(both)]).toEqual([['ab', 'ac', 'db', 'dc', 'da'], ['db', 'dc', 'da'], ['ab', 'ac', 'dc', 'da'], null])
     // Of two moved past each other, the one that was moved last.
     expect(leftOf(madeOf(askedFor([...'abc'], [...'bac'], 'a'), askedFor([...'bac'], [...'acb'], 'b')), askedFor([...'abc'], [...'acb'], 'b'))).toBeNull()

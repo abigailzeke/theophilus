@@ -14,8 +14,7 @@ import { computed, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import DashboardPage, { type PanelQuestion } from '@/components/DashboardPage.vue'
 import DashboardTop from '@/components/DashboardTop.vue'
 import { ScrollEdge } from '@/components/ui/scroll-edge'
-import type { DashboardPhase, HeldPanel } from '@/lib/dashboard'
-import { W, sentenceFor } from '@/lib/words'
+import type { DashboardPhase, HeldPanel, NotKept } from '@/lib/dashboard'
 import { madeUpServer, type MadeUpServer } from './made-up-server'
 import { AGENT, NOW } from './panels'
 
@@ -26,27 +25,24 @@ export interface Stood {
   arranges: boolean
   arranging: boolean
   refreshing: boolean
-  refused: string | null
+  notKept: NotKept | null
   takes: boolean
   served: boolean
   high: number
 }
 const props = defineProps<{ given: Partial<Stood> }>()
-const stood = reactive<Stood & { quoted: PanelQuestion[] }>({ phase: 'shown', failure: null, panels: [], arranges: true, arranging: false, refreshing: false, refused: null, takes: true, served: false, high: window.innerHeight, quoted: [], ...props.given })
+const stood = reactive<Stood & { quoted: PanelQuestion[] }>({ phase: 'shown', failure: null, panels: [], arranges: true, arranging: false, refreshing: false, notKept: null, takes: true, served: false, high: window.innerHeight, quoted: [], ...props.given })
 const said = ref<string[]>([])
 const say = (...words: unknown[]) => void said.value.push(words.join(' '))
 const panelOf = (id: string) => stood.panels.find((panel) => panel.id === id)!
 
-const D = W.dashboard
 const server = shallowRef<MadeUpServer | null>(null)
 watch(() => stood.served, (isServed) => (server.value = isServed ? madeUpServer(stood.panels) : null), { flush: 'sync', immediate: true })
-// What the page is given: what stands here, or what the store holds, with why
-// the last change was not kept, in words.
+// What the page is given: what stands here, or what the store holds.
 const held = computed(() => {
   if (!server.value) return stood
   const { phase, failure, panels, notKept } = server.value.dashboard.state
-  const refused = notKept && sentenceFor(notKept.failure, notKept.id === null ? D.notArrangedFor : D.notSavedFor, D.notSaved)
-  return { ...stood, phase, failure, panels, refused }
+  return { ...stood, phase, failure, panels, notKept }
 })
 
 function arrange(order: readonly string[], id: string) {

@@ -198,11 +198,12 @@ export interface HeldPanel extends ReadPanel {
   saving: boolean
 }
 
-// A change that the server did not keep: of the panel by its ID, which was to
-// be shown or hidden, or, by null, of the order of them all; and the kind of
-// the failure.
+// A change that the server did not keep: whether it was of one panel, which was
+// to be shown or hidden, or of the order of them all; that panel, or the one
+// that was moved, by its ID; and the kind of the failure.
 export interface NotKept {
-  id: string | null
+  of: 'panel' | 'order'
+  id: string
   failure: string
 }
 
@@ -377,7 +378,9 @@ interface Choice {
 }
 type Change = Choice | Asked
 const isOrder = (change: Change): change is Asked => 'ids' in change
-const idOf = (change: Change): string | null => (isOrder(change) ? null : change.id)
+// Whether the later of two changes says how the other ended: both are orders, or
+// both are of whether one panel is shown.
+const isOfSame = (one: Change, other: Change): boolean => isOrder(one) === isOrder(other) && (isOrder(one) || one.id === other.id)
 
 // The panels with one of them shown or hidden, which is being saved.
 const chosen = (panels: HeldPanel[], { id, shown }: Choice): HeldPanel[] =>
@@ -399,7 +402,7 @@ function arranged(panels: HeldPanel[], { ids }: Asked): HeldPanel[] {
 // left to ask for of it once another is asked for, or null for nothing.
 const made = (panels: HeldPanel[], change: Change): HeldPanel[] => (isOrder(change) ? arranged(panels, change) : chosen(panels, change))
 const isIn = (panels: readonly Panel[], change: Change): boolean => (isOrder(change) ? isArranged(idsOf(panels), change) : panels.some(({ id, shown }) => id === change.id && shown === change.shown))
-const leftBy = (change: Change, anew: Change): Change | null => (isOrder(change) && isOrder(anew) ? leftOf(change, anew) : idOf(change) === idOf(anew) ? null : change)
+const leftBy = (change: Change, anew: Change): Change | null => (isOrder(change) && isOrder(anew) ? leftOf(change, anew) : isOfSame(change, anew) ? null : change)
 
 const nothingRead = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null })
 
@@ -417,7 +420,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     savingOrder: computed(() => changes.value.some(isOrder)),
     notKept: computed((): NotKept | null => {
       const last = refused.value.at(-1)
-      return last ? { id: idOf(last.change), failure: last.failure } : null
+      return last ? { of: isOrder(last.change) ? 'order' : 'panel', id: last.change.id, failure: last.failure } : null
     }),
   })
   // How many views hold the dashboard, and whether it is held, which it is
@@ -509,7 +512,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
   // Holds a change that was not kept, unless the same has been asked for since,
   // of an order with what was moved for this one.
   function refuse(change: Change, failure: string) {
-    const later = changes.value.find((each) => idOf(each) === idOf(change))
+    const later = changes.value.find((each) => isOfSame(each, change))
     if (!later) refused.value = [...refused.value, { change, failure }]
     else if (isOrder(change) && isOrder(later)) changes.value = changes.value.map((each) => (each === later ? madeOf(change, later) : each))
   }

@@ -62,7 +62,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Wall, type Thing } from '@/components/ui/wall'
 import { orderOf, type Move } from '../lib/arrange'
 import { useColumns } from '../lib/columns'
-import type { DashboardPhase, HeldPanel, PanelSize } from '../lib/dashboard'
+import type { DashboardPhase, HeldPanel, NotKept, PanelSize } from '../lib/dashboard'
 import { asOfWords, glanceOf } from '../lib/glance'
 import { useKeptFocus, type Heir } from '../lib/kept-focus'
 import { useKeptHeight } from '../lib/kept-height'
@@ -94,10 +94,9 @@ const props = withDefaults(defineProps<{
   arranging?: boolean
   // Whether the whole dashboard is being asked for again.
   refreshing?: boolean
-  // Why the last change was not kept, in words, but for a server that was not
-  // reached, which the panels say for as long as that is so.
-  refused?: string | null
-}>(), { quoted: () => [], refused: null })
+  // The last change that was not kept, or null.
+  notKept?: NotKept | null
+}>(), { quoted: () => [], notKept: null })
 const emit = defineEmits<{
   open: [id: string]
   reply: [question: PanelQuestion]
@@ -117,6 +116,9 @@ const LONG = 500
 const SHORT = 250
 // How many panels that could not be read are said once and for all.
 const TOLD_ONCE = 2
+// Why a change was not kept, in words, by what it was of; but for a server that
+// was not reached, which the panels say for as long as that is so.
+const NOT_KEPT = { panel: D.notSavedFor, order: D.notArrangedFor }
 
 const page = useTemplateRef<HTMLElement>('page')
 const wall = useTemplateRef<InstanceType<typeof Wall>>('wall')
@@ -157,7 +159,7 @@ const isSilent = computed(() => props.panels.some(({ unanswered }) => unanswered
 const missed = computed(() => [...tiles.value.keys()].map((id) => glances.value.get(id)!).filter(({ failure }) => failure !== null))
 // What the notice is of: a change that was not kept; the server, which was not
 // reached for any panel; tiles that could not be read; or nothing.
-const about = computed(() => (props.refused !== null ? 'change' : isSilent.value ? 'server' : missed.value.length >= TOLD_ONCE ? 'tiles' : null))
+const about = computed(() => (props.notKept !== null ? 'change' : isSilent.value ? 'server' : missed.value.length >= TOLD_ONCE ? 'tiles' : null))
 const isOfChange = computed(() => about.value === 'change')
 // What it says: of the server why that was not reached and when the last of the
 // panels was read, after that a change was not kept where one was not.
@@ -168,7 +170,7 @@ const notice = computed(() => {
     const why = glances.value.get(last.id)!.failure!
     return [isOfChange.value && D.notSaved, why, last.at && `${asOfWords(last.at, props.now)}.`].filter(Boolean).join(' ')
   }
-  if (isOfChange.value) return props.refused
+  if (props.notKept) return sentenceFor(props.notKept.failure, NOT_KEPT[props.notKept.of], D.notSaved)
   return missed.value.every(({ wasRead }) => wasRead) ? D.notRefreshedCount(missed.value.length) : D.notLoadedCount(missed.value.length)
 })
 
@@ -277,7 +279,7 @@ const { keep: keepHeight, letGo: letGoOfHeight } = useKeptHeight(page, empty)
 // Before each change that is the page's own is drawn, and no other, as it is
 // read too, where an answer may come after Done: the wall says of a place that
 // it gives to what is carried by itself. Done alone lets go of the height.
-watch([() => props.phase, isArranging, () => props.panels, () => props.refused, picked, held], ([, now], [phase, was]) => {
+watch([() => props.phase, isArranging, () => props.panels, () => props.notKept, picked, held], ([, now], [phase, was]) => {
   if (was && !now) letGoOfHeight()
   else if (phase === 'shown') keepHeight()
 })

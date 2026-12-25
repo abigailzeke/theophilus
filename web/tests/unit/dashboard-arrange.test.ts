@@ -9,7 +9,7 @@ import { h, nextTick, reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DashboardTop from '../../src/components/DashboardTop.vue'
 import { idsOf } from '../../src/lib/place'
-import { away, board, focus, layOut, stand, unheard } from './dashboard-stand'
+import { away, board, focus, layOut, lost, stand, unheard } from './dashboard-stand'
 import { mount } from './kit-mount'
 
 type Stand = Awaited<ReturnType<typeof stand>>
@@ -131,11 +131,12 @@ describe('the bar', () => {
   })
 
   it('has why the last change was not kept over it, whose Retry asks for it again', async () => {
-    const it = await given({ panels: board('small'), arranging: true, refused: 'xa xb.' })
-    await it.press(it.pick(it.props.panels[0]!.id))
+    const [panel] = board('small')
+    const it = await given({ panels: [panel], arranging: true, notKept: lost(panel) })
+    await it.press(it.pick(panel.id))
     const refusal = it.one('dashboard-refused')!
     await it.press(refusal.querySelector('button')!)
-    expect([heard(refusal.querySelector('[role=alert]')), Boolean(refusal.compareDocumentPosition(it.one('arrange-bar')!) & Node.DOCUMENT_POSITION_FOLLOWING), it.said]).toEqual(['xa xb.', true, [['again']]])
+    expect([heard(refusal.querySelector('[role=alert]')), Boolean(refusal.compareDocumentPosition(it.one('arrange-bar')!) & Node.DOCUMENT_POSITION_FOLLOWING), it.said]).toEqual(['Could not save the change.', true, [['again']]])
   })
 })
 
@@ -270,11 +271,11 @@ describe('the focus', () => {
     await nextTick()
     const seen = [focus()]
     // And, from what asks again for a change, in the bar under it.
-    Object.assign(it.props, { arranging: true, refused: 'xa' })
+    Object.assign(it.props, { arranging: true, notKept: lost(it.props.panels[0]!) })
     await nextTick()
     await it.press(it.pick(id))
     it.one('dashboard-refused')!.querySelector('button')!.focus()
-    it.props.refused = null
+    it.props.notKept = null
     await nextTick()
     expect([...seen, focus()]).toEqual(['dashboard', `arrange-hide of ${id}`])
   })

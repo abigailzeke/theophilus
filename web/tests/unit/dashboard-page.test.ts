@@ -10,7 +10,7 @@ import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { glanceOf } from '../../src/lib/glance'
 import { idsOf } from '../../src/lib/place'
-import { away, board, focus, layOut, stand, standHigh, unheard } from './dashboard-stand'
+import { away, board, focus, layOut, lost, stand, standHigh, unheard } from './dashboard-stand'
 
 vi.mock('../../src/lib/glance', async (original) => {
   const glance = await original<typeof import('../../src/lib/glance')>()
@@ -173,7 +173,7 @@ describe('the states of the page', () => {
       return [above.style.minHeight, above.contains(it.one('dashboard-notice') ?? document.body)]
     }
     const seen = []
-    for (const change of [{ panels: silent }, { arranging: true }, { arranging: false }, { arranging: true }, { panels: well }, { arranging: false }, { panels: silent }, { panels: well }, { panels: silent }, { refused: 'xa xb.' }, { refused: null }, { panels: well }]) {
+    for (const change of [{ panels: silent }, { arranging: true }, { arranging: false }, { arranging: true }, { panels: well }, { arranging: false }, { panels: silent }, { panels: well }, { panels: silent }, { notKept: lost(it.props.panels[0]!) }, { notKept: null }, { panels: well }]) {
       Object.assign(it.props, change)
       await nextTick()
       seen.push(room())
@@ -189,15 +189,27 @@ describe('the states of the page', () => {
     const said = () => [...it.root.querySelectorAll('[role=alert]')].map(words)
     const silent = (is: boolean) => panels.map((panel) => ({ ...panel, ...(is && { failure: 'unreachable', unanswered: true }) }))
     const seen = []
-    for (const change of [{}, { refused: 'xa xb.' }, { panels: silent(true) }, { refused: null }, { refused: 'xa xb.' }, { panels: silent(false) }]) {
+    const notKept = lost(panels[0]!, { failure: 'newer_version' })
+    for (const change of [{}, { notKept }, { panels: silent(true) }, { notKept: null }, { notKept }, { panels: silent(false) }]) {
       Object.assign(it.props, change)
       await nextTick()
       seen.push(said())
       await it.press(it.root.querySelector<HTMLElement>('[data-slot=alert] button')!)
     }
-    const [MISSED, SILENT] = ['2 panels could not be refreshed.', 'The server is not responding. As of today at 07:56.']
-    expect(seen).toEqual([[MISSED], ['xa xb.'], [`Could not save the change. ${SILENT}`], [SILENT], [`Could not save the change. ${SILENT}`], ['xa xb.']])
+    const [MISSED, NEWER, SILENT] = ['2 panels could not be refreshed.', 'The dashboard was saved by a newer version of Theophilus, and this version cannot change it.', 'The server is not responding. As of today at 07:56.']
+    expect(seen).toEqual([[MISSED], [NEWER], [`Could not save the change. ${SILENT}`], [SILENT], [`Could not save the change. ${SILENT}`], [NEWER]])
     expect(it.said).toEqual([['retry'], ['again'], ['again'], ['retry'], ['again'], ['again']])
+  })
+
+  it.each([
+    ['the order, of panels that have changed', { of: 'order', failure: 'unknown_panel' }, 'The panels have changed. Try again.'],
+    ['the order, for a reason with no words here', { of: 'order' }, 'Could not save the change.'],
+    ['a panel, for a settings file', { failure: 'settings_unreadable' }, 'Could not save the change. The settings file cannot be read.'],
+    ['a panel, for a server that is reached again', { failure: 'unreachable' }, 'Could not save the change.'],
+  ] as const)('says why a change was not kept by what that was of: %s', async (_what, more, says) => {
+    const [panel] = board('small')
+    const it = await given({ panels: [panel], arranging: true, notKept: lost(panel, more) })
+    expect(words(it.one('dashboard-refused')!.querySelector('[role=alert]'))).toBe(says)
   })
 
   it('says that nothing is shown, with Edit where arranging is offered', async () => {
@@ -278,8 +290,8 @@ describe('a tile that is lifted', () => {
       return it.one(handle) !== null
     }
     const seen = []
-    for (const [refused, handle] of [[null, 'dashboard-notice'], ['xa xb.', 'dashboard-refused']] as const) for (const go of [() => it.point(window, 'pointerup'), () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))]) {
-      it.props.refused = refused
+    for (const [notKept, handle] of [[null, 'dashboard-notice'], [lost(it.props.panels[0]!), 'dashboard-refused']] as const) for (const go of [() => it.point(window, 'pointerup'), () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))]) {
+      it.props.notKept = notKept
       await rest(it, it.pick(it.props.panels[0]!.id), SHORT + 10)
       seen.push([handle, 'arrange-bar'].map(isDrawn))
       go()
@@ -421,7 +433,7 @@ describe('the page’s height', () => {
     const least = () => it.one('dashboard')!.style.minHeight
     standHigh(900)
     const kept = []
-    for (const change of [{ now: new Date(2027, 3, 15, 8, 17) }, { quoted: [{ panel: it.props.panels[0]!.id, number: 4 }] }, { panels: [...it.props.panels].reverse() }, { refused: 'xa' }, { refused: null }]) {
+    for (const change of [{ now: new Date(2027, 3, 15, 8, 17) }, { quoted: [{ panel: it.props.panels[0]!.id, number: 4 }] }, { panels: [...it.props.panels].reverse() }, { notKept: lost(it.props.panels[0]!) }, { notKept: null }]) {
       Object.assign(it.props, change)
       await nextTick()
       kept.push(least())

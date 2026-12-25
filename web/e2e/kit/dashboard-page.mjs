@@ -887,7 +887,7 @@ export default async function dashboardPage(kit) {
       await edit(12)
       await windowOf(12, width, height)
       await tap(control(12, ID, PICK), nearTop)
-      await give(12, { refused: 'Could not save the change.' })
+      await give(12, { notKept: { of: 'panel', id: ID, failure: 'failed' } })
       await page.$eval(root(12), isSilent, true)
       await page.$eval(root(12), (stand) => stand.scrollIntoView({ block: 'start' }))
       await page.$eval(part(12, 'view'), (view) => (view.scrollTop = 400))

@@ -6,7 +6,7 @@
 import { h, nextTick, reactive } from 'vue'
 import { vi } from 'vitest'
 import DashboardPage from '../../src/components/DashboardPage.vue'
-import type { HeldPanel, PanelSize } from '../../src/lib/dashboard'
+import type { HeldPanel, NotKept, PanelSize } from '../../src/lib/dashboard'
 import { heldPanel } from './held-panel'
 import { mount, settle } from './kit-mount'
 import { madeUp, NOW, type Given } from './made-up-panels'
@@ -47,6 +47,9 @@ export function unheard(more: Given = {}): HeldPanel {
 export const board = (...sizes: (PanelSize | 'brief')[]): HeldPanel[] =>
   sizes.map((size) => (size === 'brief' ? unheard({ size: 'small', count: null, blocks: [], state: 'connected' }) : unheard({ size, count: 3, state: 'connected', blocks: [{ kind: 'status', tone: 'good', text: 'xa' }] })))
 export const away = (panels: readonly HeldPanel[]): HeldPanel[] => panels.map((panel) => ({ ...panel, shown: false }))
+// A change of a panel that was not kept, for a reason that has no words here;
+// or with more said of it.
+export const lost = ({ id }: HeldPanel, more: Partial<NotKept> = {}): NotKept => ({ of: 'panel', id, failure: 'xfailure', ...more })
 
 type OfThePage = InstanceType<typeof DashboardPage>['$props']
 type PageProps = { -readonly [Name in keyof OfThePage]: OfThePage[Name] }

@@ -27,7 +27,7 @@ const stands: Record<string, Partial<Stood>> = {
   silent: { panels: silent },
   asking: { panels: silent.slice(0, 3), refreshing: true },
   none: { panels: MANY_AWAY },
-  refused: { panels: of(3), refused: 'The panels have changed. Try again.', takes: false },
+  refused: { panels: of(3), notKept: { of: 'order', id: FORTY[0]!.id, failure: 'unknown_panel' }, takes: false },
   fixed: { panels: of(3), arranges: false },
 }
 </script>
