@@ -229,7 +229,8 @@ class At:
     """A step of a run, by where it is: the function; the first of the
     messages it is given, None for one that is given none; of a message that
     is read in parts the number of the part, from 1; and where several calls
-    of the function begin at that message, the number of this one, from 1."""
+    of the function may begin at that message, the number of this one, from
+    1."""
 
     function: str
     message: int | None = None
@@ -308,15 +309,17 @@ class Run(NewRun):
 @dataclass(frozen=True)
 class NewStep:
     """What a run has stored of one step: the first and the last of the
-    messages it was given, and of a message that is read in parts the number
-    of the part, with cut_by, the most tokens of a part that the message was
-    cut by. answer is the model's, a JSON value, and None where the messages
-    could not be read and were set aside. call is the number of one of several
-    that begin at one message, as At has it."""
+    messages it was given, each None for one that was given none, and of a
+    message that is read in parts the number of the part, with cut_by, the
+    most tokens of a part that the message was cut by. answer is a JSON value:
+    of a step that reads messages the model's own, and None where they could
+    not be read and were set aside; and of any other what its function keeps
+    of the step. call is the number of one of several that begin at one
+    message, as At has it."""
 
     function: str
-    first: int
-    last: int
+    first: int | None
+    last: int | None
     part: int | None
     cut_by: int | None
     answer: Any
@@ -801,8 +804,8 @@ class Unit(Protocol):
 
     # What a run asks for that decides which episodes are one thing. to_come
     # has, for each run some of whose episodes are still to be decided about,
-    # the first place where one is: neither that episode nor any that stands
-    # after it and that the same run made is given.
+    # the place from which on they all are: neither the episode there nor any
+    # that stands after it and that the same run made is given.
 
     def episodes_of_run(self, run: int, *, most: int,
                         after: Place | None = None) -> list[Episode]:

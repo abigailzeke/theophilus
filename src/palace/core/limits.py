@@ -86,8 +86,10 @@ ANSWER = 8_000
 RUN_READING = 30.0
 RUN_AGAIN = 1.0
 
-# The messages that a run reads at once to cut them into segments.
+# The messages that a run reads at once to cut them into segments, and the
+# episodes to put them into batches.
 RUN_MESSAGES = 100
+RUN_EPISODES = 100
 
 # How long a call of a model may take, in seconds, how long to wait after each
 # that failed before it is made again, and how often an output that is refused
@@ -106,7 +108,8 @@ FAULTS = 3
 UNANSWERED = 3
 
 # The messages set aside that a run may have whatever it takes in, and of how
-# many of its messages one more may be one.
+# many of its messages one more may be one; and the same of the batches that
+# nothing could be kept of.
 ASIDE = 3
 ASIDE_IN = 20
 
@@ -125,6 +128,9 @@ EVENT = 1_000
 BATCH = 30
 BY_WORDS = 4
 BY_NAME = 3
+
+# How often a batch whose answers are refused is cut in two.
+CUTS = 2
 
 # The episodes of an event that decide_event is given all of, those that join
 # it now among them, and how many of a larger one's it is given beside these.

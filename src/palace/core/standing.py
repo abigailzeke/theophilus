@@ -25,7 +25,8 @@ def standing(answer: Any, batch: Sequence[Episode],
     else:
         episodes = {each.number: each for each in (*earlier, *batch)}
         kept = {
-            "joins": list(_joins(answer["joins"], episodes, held)),
+            "joins": list(joins_that_stand(answer["joins"], episodes,
+                                           held)),
             "relationships": list(_relationships(answer["relationships"],
                                                  episodes)),
             "moments": _moments(answer["moments"])}
@@ -46,9 +47,9 @@ def requests_that_wait(answer: Any, batch: Sequence[Episode],
     return [each for each in asks if each in answer["pending"]]
 
 
-def _joins(joins: Sequence[Mapping[str, Any]],
-           episodes: Mapping[int, Episode], held: Mapping[int, int]
-           ) -> Iterator[dict[str, Any]]:
+def joins_that_stand(joins: Sequence[Mapping[str, Any]],
+                     episodes: Mapping[int, Episode],
+                     held: Mapping[int, int]) -> Iterator[dict[str, Any]]:
     """The joins that stand, each with the event it is with, or None. One of
     two events does not, nor one that adds nothing to its event, nor a new one
     of fewer than two episodes or of what one message told, nor one that has
@@ -69,7 +70,8 @@ def _joins(joins: Sequence[Mapping[str, Any]],
             continue
         taken.update(joining)
         joined |= events
-        yield {"event": next(iter(events), None), "episodes": joining}
+        yield {**join, "event": next(iter(events), None),
+               "episodes": joining}
 
 
 def _relationships(pairs: Sequence[Mapping[str, Any]],
