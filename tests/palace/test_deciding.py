@@ -56,7 +56,7 @@ def test_the_people_of_a_batch_are_given_and_nobody_else():
     """The parties first, whoever is named, then those that an episode is
     about and those that are only named, the last named first."""
     batch = [episode(900, entities=(3, 4, 5, 6, 2), subjects=(3, 6)),
-             episode(901, entities=(4, 7), subjects=(4,))]
+             episode(901, entities=(4, 7, 6), subjects=(4,))]
     people = [somebody(3, last=(8, 1)), somebody(4, last=(9, 1)),
               somebody(5, last=(8, 7)), somebody(6, last=(8, 2)),
               somebody(7, last=(9, 1)), somebody(8, last=(99, 1))]
@@ -275,12 +275,26 @@ def test_with_one_part_a_token_over_a_prompt_is_within_the_whole(over):
 
 def test_a_batch_beside_which_nothing_has_room_has_no_day():
     """Episodes that come from more messages than any does in life."""
-    batch = [episode(900 + n, messages=tuple(range(1_000, 1_400)))
+    batch = [episode(900 + n, messages=tuple(range(1_000, 1_450)))
              for n in range(30)]
     around = _beside(batch)
-    assert around.room < 2_000
+    assert around.room < 0
     day = the_day(around, _before(9))
-    assert day.given == () and day.room == max(0, around.room)
+    assert day.given == ()
+    assert chosen([Found([], [episode(1)])], day.room) == ()
+
+
+def test_all_that_stands_beside_a_batch_is_taken_from_the_room():
+    """As it stands there: what is broken in the instructions is longer."""
+    bare = _beside().room
+    pair = Related(1, 2, "They row together.", None)
+    assert _beside(related=[pair]).room == bare - size(
+        "1 and 2: They row together.")
+    assert _beside(moments=[moment(7)]).room == bare - size(
+        moment_line(moment(7)))
+    plain, broken = "x a\n" * 100, "# a\n" * 100
+    assert _beside(instructions=plain).room == bare - 100
+    assert _beside(instructions=broken).room == bare - 125
 
 
 # The prompt, and what is made of its answer.

@@ -98,6 +98,8 @@ def test_none_by_a_name_is_among_the_four_by_words():
 @pytest.mark.parametrize("named, order", [
     ("", "e1 l1 e2 l2 e3 l3 e4"), ("l9", "e1 l9 l1 e2 l2 e3 l3"),
     ("l9 e9", "e1 l9 l1 e9 e2 l2 e3"),
+    # What a name found is not counted among the words too.
+    ("e3", "e1 e3 l1 e2 l2 l3 e4"),
     # An event and an episode of one number are two.
     ("l1 e4", "e1 e4 l1 e2 l2 e3 l3")])
 def test_a_place_that_no_name_fills_goes_to_the_words(named, order):

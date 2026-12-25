@@ -167,7 +167,7 @@ def test_a_call_with_all_its_joins_and_reasons_is_within_the_whole():
 
 
 def test_an_answer_is_held_to_the_joins_and_to_when_they_were_first_told():
-    joins = (Join(3, STANDS, (TOMORROW, TODAY), (LATER,)),)
+    joins = (Join(3, STANDS, (TODAY,), (TOMORROW,)),)
     asked = ToJoin(joins, PEOPLE, 4)
     event = {"join": 3, "one_thing": True, "text": "It sank.", "from": None,
              "to": "2026-12-07"}

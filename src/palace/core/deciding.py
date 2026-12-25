@@ -155,7 +155,7 @@ def the_day(around: Beside, before: Sequence[OfTheDay]) -> Day:
             first += 1
     left = around.room - sum(sizes[:first]) - sum(sizes[last:])
     return Day((*before[:first], *before[last:]), dated,
-               max(0, min(left, limits.CANDIDATES_MOST)))
+               min(left, limits.CANDIDATES_MOST))
 
 
 @dataclass(frozen=True)
