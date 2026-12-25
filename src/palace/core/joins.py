@@ -10,10 +10,20 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 from palace.core import limits
+from palace.core.answers import wrong_with_events
 from palace.core.batches import place_of
-from palace.core.lines import join_lines, size, standing_line
+from palace.core.lines import (
+    join_lines,
+    names_of_the_parties,
+    size,
+    standing_line,
+)
+from palace.core.reasons import Reason
+from palace.core.templates import Template
 from palace.core.times import unless_repeated
-from palace.ports.db import Episode
+from palace.ports.db import Episode, Person
+
+_TEMPLATE = Template("decide_event")
 
 
 class Stated(NamedTuple):
@@ -70,21 +80,44 @@ def calls_of(joins: Sequence[Join]) -> list[tuple[Join, ...]]:
     return calls
 
 
-def stated(answer: Any, joins: Sequence[Join], start_hour: int
-           ) -> dict[int, Stated | None]:
-    """What the event of each join states, by the join's number, of an answer
-    that was not refused, and None for one that is not one thing. A beginning
-    that only repeats when the first of the episodes was said is left out
-    where all of them were said on that day. Where they were not, it says
-    which of the days it was."""
-    held = {}
-    events = {each["join"]: each for each in answer["events"]}
-    for join in joins:
-        event = events[join.number]
-        begins = event["from"]
-        if len({each.day for each in join.episodes}) == 1:
-            begins = unless_repeated(begins, join.episodes[0].time,
-                                     start_hour)
-        held[join.number] = Stated(event["text"], begins, event["to"]) \
-            if event["one_thing"] else None
-    return held
+@dataclass(frozen=True)
+class ToJoin:
+    """All that a call of decide_event is asked about, and what is made of
+    its answer. people are those that the memory knows, of whom the parties
+    are named, and start_hour is the hour a day starts."""
+
+    joins: tuple[Join, ...]
+    people: Sequence[Person]
+    start_hour: int
+
+    def prompt(self, reasons: str) -> str:
+        """The prompt, with the reasons for which the answer before was
+        refused, or nothing."""
+        return _TEMPLATE.filled(
+            **names_of_the_parties(self.people),
+            joins="\n\n".join(join.text for join in self.joins),
+            reasons=reasons)
+
+    def wrong_with(self, answer: Any) -> list[Reason]:
+        """Why an answer is refused, or nothing."""
+        return wrong_with_events(answer, {
+            join.number: join.episodes[0].time for join in self.joins},
+            self.start_hour)
+
+    def stated(self, answer: Any) -> dict[int, Stated | None]:
+        """What the event of each join states, by the join's number, of an
+        answer that was not refused, and None for one that is not one thing.
+        A beginning that only repeats when the first of the episodes was said
+        is left out where all of them were said on that day. Where they were
+        not, it says which of the days it was."""
+        held = {}
+        events = {each["join"]: each for each in answer["events"]}
+        for join in self.joins:
+            event, told = events[join.number], join.episodes
+            begins = event["from"]
+            if len({each.day for each in told}) == 1:
+                begins = unless_repeated(begins, told[0].time,
+                                         self.start_hour)
+            held[join.number] = Stated(event["text"], begins, event["to"]) \
+                if event["one_thing"] else None
+        return held

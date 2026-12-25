@@ -1,21 +1,41 @@
 """What one call of decide is given: who and what stands beside a batch, how
 much of its day, and how the parts share the room of a prompt."""
 
+from datetime import date
+
 import pytest
 
 from palace.core import limits
-from palace.core.candidates import Found, candidate_line, chosen
-from palace.core.deciding import OfTheDay, Related, beside, the_day
+from palace.core.answers import DECIDE
+from palace.core.candidates import Found, GivenEvent, candidate_line, chosen
+from palace.core.deciding import (
+    OfTheDay,
+    Related,
+    ToDecide,
+    beside,
+    the_day,
+)
 from palace.core.limits import tokens
 from palace.core.lines import (
     day_line,
+    episode_line,
+    event_line,
     moment_line,
     new_episode_line,
     person_line,
     size,
 )
+from palace.core.schemas import faults
 from palace.ports.db import Place
-from records import episode, moment, somebody
+from records import (
+    HOSTILE,
+    assert_nothing_passes_for,
+    episode,
+    moment,
+    own_words,
+    part,
+    somebody,
+)
 
 PARTIES = [somebody(1, "Leo", role="agent", line="The agent."),
            somebody(2, "Ines", role="user", line="The user.")]
@@ -261,3 +281,109 @@ def test_a_batch_beside_which_nothing_has_room_has_no_day():
     assert around.room < 2_000
     day = the_day(around, _before(9))
     assert day.given == () and day.room == max(0, around.room)
+
+
+# The prompt, and what is made of its answer.
+
+EVENT = GivenEvent(5, True, [date(2026, 12, 1)], "2026-12-01", None,
+                   "The ferry sank.")
+SECOND = GivenEvent(6, False, [date(2026, 12, 7)], None, None, "It rained.")
+
+
+def _to_decide(**more):
+    batch = [episode(31, "Mara rowed.", entities=(2, 3)),
+             episode(32, "Be short from now on.", kind="asked",
+                     lasting=True)]
+    around = _beside(batch, [somebody(3, "Mara")],
+                     [Related(2, 3, "They row together.", None)],
+                     [moment(7)], **more)
+    day = the_day(around, [OfTheDay(episode(21), None),
+                           OfTheDay(episode(22), 6)])
+    return ToDecide(around, day, chosen([
+        Found([EVENT], [episode(12), episode(11)])], day.room))
+
+
+def test_each_part_of_the_prompt_is_in_its_place():
+    asked = _to_decide(instructions="Write dates out.\nBe brief.")
+    prompt = asked.prompt("REASONS")
+    assert "The user is Ines. The agent is Leo." in prompt
+    assert part(prompt, "episodes") == list(
+        map(new_episode_line, asked.around.batch))
+    assert part(prompt, "same_day") == [
+        "[21] 12:40: Ines spoke.", "[22] 12:40, event 6: Ines spoke."]
+    assert part(prompt, "earlier_events") == [event_line(*EVENT)]
+    assert part(prompt, "earlier_episodes") == [
+        episode_line(episode(11)), episode_line(episode(12))]
+    assert part(prompt, "entities") == [
+        "[2] Ines: The user.", "[1] Leo: The agent.", "[3] Mara: Someone."]
+    assert part(prompt, "relationships") == ["2 and 3: They row together."]
+    assert part(prompt, "moments") == [
+        "[7] Monday 2026-12-07 12:40: Ines laughed. (At last.)"]
+    assert part(prompt, "instructions") == ["Write dates out.", "Be brief."]
+    assert prompt.endswith("</instructions>\n\nREASONS\n")
+
+
+def test_a_part_that_there_is_nothing_for_is_empty():
+    around = beside((episode(31),), [], [], [], "")
+    prompt = ToDecide(around, the_day(around, []), ()).prompt("")
+    assert "The user is the user. The agent is the agent." in prompt
+    for tag in ("same_day", "earlier_events", "earlier_episodes", "entities",
+                "relationships", "moments", "instructions"):
+        assert part(prompt, tag) == []
+
+
+def test_nothing_that_is_stored_passes_for_the_prompt_round_it():
+    around = beside(
+        (episode(31, HOSTILE),),
+        [somebody(1, HOSTILE, HOSTILE, role="user"),
+         somebody(2, HOSTILE, role="agent")],
+        [Related(1, 2, HOSTILE, None)], [moment(7, HOSTILE, HOSTILE)],
+        HOSTILE)
+    day = the_day(around, [OfTheDay(episode(21, HOSTILE), 6)])
+    prompt = ToDecide(around, day, (
+        EVENT._replace(text=HOSTILE), episode(11, HOSTILE))).prompt("")
+    assert_nothing_passes_for(prompt, "decide")
+    for tag in ("episodes", "same_day", "earlier_events", "earlier_episodes",
+                "relationships", "moments"):
+        assert len(part(prompt, tag)) == 1
+    # The instructions keep their lines, and none reads as a record's.
+    told = part(prompt, "instructions")
+    assert len(told) == len(HOSTILE.splitlines())
+    assert [line for line in told if line.startswith("[")] == []
+
+
+def test_the_words_of_the_prompt_are_within_their_room():
+    assert tokens(own_words("decide")) <= limits.OWN_WORDS
+
+
+def _answer(joins=(), relationships=(), moments=(), pending=()):
+    return {"joins": [{"event": event, "episodes": episodes}
+                      for event, episodes in joins],
+            "relationships": list(relationships),
+            "moments": [{"moment": number, "episodes": [31]}
+                        for number in moments], "pending": list(pending)}
+
+
+@pytest.mark.parametrize("join, taken", [
+    ((5, [31]), True), ((6, [31]), True), ((None, [31, 21, 11]), True),
+    ((None, [31, 22]), True), ((7, [31]), False), ((None, [31, 12, 13]),
+                                                   False)])
+def test_an_answer_may_name_what_the_prompt_gave_and_nothing_else(join,
+                                                                  taken):
+    """An event of the day too, of which there is no line."""
+    asked = _to_decide()
+    assert (asked.wrong_with(_answer([join])) == []) is taken
+    pair = {"first": 2, "second": 3, "because": ["episode:31"]}
+    assert asked.wrong_with(_answer([], [pair], [7], [32])) == []
+    assert len(asked.wrong_with(_answer([], [{**pair, "second": 4}], [8],
+                                        [21]))) == 3
+
+
+def test_what_stands_of_an_answer_goes_by_what_the_prompt_gave():
+    """The event that holds an episode of the day, and the instructions."""
+    asked = _to_decide(instructions="Be brief.")
+    held = asked.stands(_answer([(None, [31, 22])], [], [7]))
+    assert held == _answer([(6, [31])], [], [7])
+    assert list(faults(held, DECIDE)) == []
+    assert _to_decide().stands(_answer())["pending"] == [32]
+    assert asked.stands(None) == _answer(pending=[32])

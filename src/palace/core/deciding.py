@@ -10,23 +10,31 @@ is kept for the candidates, and the candidates what is then left."""
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from palace.core import limits
+from palace.core.answers import Numbers, wrong_with_decision
 from palace.core.batches import Batch
-from palace.core.candidates import Candidate
+from palace.core.candidates import Candidate, GivenEvent, candidate_line
 from palace.core.limits import tokens
 from palace.core.lines import (
     day_line,
     fitting,
     moment_line,
+    names_of_the_parties,
     new_episode_line,
     person_line,
     relationship_line,
     size,
 )
 from palace.core.quoting import quoted
+from palace.core.reasons import Reason
+from palace.core.standing import standing
+from palace.core.templates import Template
 from palace.ports.db import Episode, Moment, Person, Place
+
+
+_TEMPLATE = Template("decide")
 
 
 class Related(NamedTuple):
@@ -49,12 +57,14 @@ class OfTheDay(NamedTuple):
 
 @dataclass(frozen=True)
 class Beside:
-    """A batch, and what stands beside it whatever its day is: the lines of
-    the people and the relationships that have room, and the numbers of these
-    people; the moments that have, and those that have none and are left for
-    another call; and the instructions."""
+    """A batch, and what stands beside it whatever its day is: what the
+    parties are called; the lines of the people and the relationships that
+    have room, and the numbers of these people; the moments that have, and
+    those that have none and are left for another call; and the
+    instructions."""
 
     batch: Batch
+    names: Mapping[str, str]
     people: tuple[str, ...]
     relationships: tuple[str, ...]
     numbers: frozenset[int]
@@ -72,7 +82,7 @@ class Beside:
             quoted(self.instructions))
 
 
-def beside(batch: Batch, people: Iterable[Person],
+def beside(batch: Batch, people: Sequence[Person],
            related: Iterable[Related], moments: Sequence[Moment],
            instructions: str) -> Beside:
     """What stands beside a batch, of all the people that the memory knows,
@@ -89,8 +99,9 @@ def beside(batch: Batch, people: Iterable[Person],
     # The two share one room, in which everybody comes before any pair.
     pairs = pairs[:fitting(pairs, limits.PEOPLE - sum(map(size, lines)))]
     kept = fitting(map(moment_line, moments), limits.MOMENTS_GIVEN)
-    return Beside(batch, tuple(lines[:count]), tuple(pairs), numbers,
-                  tuple(moments[:kept]), tuple(moments[kept:]), instructions)
+    return Beside(batch, names_of_the_parties(people), tuple(lines[:count]),
+                  tuple(pairs), numbers, tuple(moments[:kept]),
+                  tuple(moments[kept:]), instructions)
 
 
 @dataclass(frozen=True)
@@ -150,11 +161,62 @@ def the_day(around: Beside, before: Sequence[OfTheDay]) -> Day:
 
 @dataclass(frozen=True)
 class ToDecide:
-    """All that a call of decide is asked about and given."""
+    """All that a call of decide is asked about and given, and what is made
+    of its answer."""
 
     around: Beside
     day: Day
     candidates: tuple[Candidate, ...]
+
+    def prompt(self, reasons: str) -> str:
+        """The prompt, with the reasons for which the answer before was
+        refused, or nothing."""
+        return _TEMPLATE.filled(
+            **self.around.names, episodes=_lines(
+                map(new_episode_line, self.around.batch)),
+            same_day=_lines(self.day.lines),
+            earlier_events=_lines(map(candidate_line, self._events)),
+            earlier_episodes=_lines(map(candidate_line, self._loose)),
+            entities=_lines(self.around.people),
+            relationships=_lines(self.around.relationships),
+            moments=_lines(map(moment_line, self.around.moments)),
+            instructions=quoted(self.around.instructions), reasons=reasons)
+
+    def wrong_with(self, answer: Any) -> list[Reason]:
+        """Why an answer is refused, or nothing."""
+        return wrong_with_decision(answer, Numbers(
+            {each.number for each in self.around.batch},
+            {each.number for each in self._earlier},
+            {*self.day.events, *(each.number for each in self._events)},
+            self.around.numbers,
+            {each.number for each in self.around.moments}))
+
+    def stands(self, answer: Any) -> dict[str, Any]:
+        """What is kept of an answer that was not refused, or of None where
+        every one was, as standing says."""
+        return standing(
+            answer, self.around.batch, self._earlier,
+            {each.episode.number: each.event for each in self.day.given
+             if each.event is not None}, self.around.instructions)
+
+    @property
+    def _events(self) -> list[GivenEvent]:
+        return [each for each in self.candidates
+                if isinstance(each, GivenEvent)]
+
+    @property
+    def _loose(self) -> list[Episode]:
+        return [each for each in self.candidates
+                if isinstance(each, Episode)]
+
+    @property
+    def _earlier(self) -> list[Episode]:
+        """The episodes that are given beside the new ones."""
+        return [*(each.episode for each in self.day.given), *self._loose]
+
+
+def _lines(lines: Iterable[str]) -> str:
+    return "\n".join(lines)
 
 
 def _of_the_batch(batch: Batch, people: Iterable[Person]) -> list[Person]:

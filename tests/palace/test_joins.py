@@ -4,9 +4,17 @@ about, and what becomes of its answer."""
 import pytest
 
 from palace.core import limits
-from palace.core.joins import Join, Stated, calls_of, stated
+from palace.core.joins import Join, Stated, ToJoin, calls_of
+from palace.core.limits import tokens
 from palace.core.lines import episode_line, size
-from records import episode
+from records import (
+    HOSTILE,
+    assert_nothing_passes_for,
+    episode,
+    own_words,
+    part,
+    somebody,
+)
 
 STANDS = Stated("The ferry sank.", "2026-12-01", None)
 
@@ -87,9 +95,9 @@ def test_a_join_that_is_longer_than_the_room_is_asked_about_alone(
 # What an event then states.
 
 def _stated(joins, *events):
-    return stated({"events": [
+    return ToJoin(tuple(joins), (), 4).stated({"events": [
         {"join": join, "one_thing": True, "text": "It sank.", "from": None,
-         "to": None, **more} for join, more in events]}, joins, 4)
+         "to": None, **more} for join, more in events]})
 
 
 def test_what_is_not_one_thing_states_nothing():
@@ -127,3 +135,42 @@ def test_a_beginning_is_held_against_the_first_of_the_log():
                          ("2026-12-08T02:30", "2026-12-08T02:30"),
                          ("2026-12", None), ("2026-12-06", "2026-12-06")):
         assert _stated([join], (1, {"from": told}))[1].told_from == begins
+
+
+# The prompt, and the check of its answer.
+
+PEOPLE = [somebody(1, "Ines", role="user"), somebody(2, "Leo", role="agent")]
+
+
+def test_the_prompt_has_each_join_apart_from_the_next():
+    joins = (Join(1, None, (), _episodes(10, 2)),
+             Join(2, STANDS, _episodes(20, 2), _episodes(30, 1)))
+    prompt = ToJoin(joins, PEOPLE, 4).prompt("REASONS")
+    assert "The user is Ines. The agent is Leo." in prompt
+    assert part(prompt, "joins") == [*_lines(joins[0]), "",
+                                     *_lines(joins[1])]
+    assert prompt.endswith("</joins>\n\nREASONS\n")
+
+
+def test_nothing_that_is_stored_passes_for_the_prompt_round_it():
+    join = Join(1, Stated(HOSTILE, None, None), (episode(1, HOSTILE),),
+                (episode(2, HOSTILE),))
+    people = [somebody(1, HOSTILE, role="user")]
+    prompt = ToJoin((join,), people, 4).prompt("")
+    assert_nothing_passes_for(prompt, "decide_event")
+    assert len(part(prompt, "joins")) == 5
+
+
+def test_a_call_with_all_its_joins_and_reasons_is_within_the_whole():
+    assert tokens(own_words("decide_event")) <= limits.OWN_WORDS
+    assert limits.OWN_WORDS + limits.JOINS + limits.REASONS == limits.PROMPT
+
+
+def test_an_answer_is_held_to_the_joins_and_to_when_they_were_first_told():
+    joins = (Join(3, STANDS, (TOMORROW, TODAY), (LATER,)),)
+    asked = ToJoin(joins, PEOPLE, 4)
+    event = {"join": 3, "one_thing": True, "text": "It sank.", "from": None,
+             "to": "2026-12-07"}
+    assert asked.wrong_with({"events": [event]}) == []
+    assert len(asked.wrong_with({"events": [{**event, "to": "2026-12-06"},
+                                            {**event, "join": 1}]})) == 2

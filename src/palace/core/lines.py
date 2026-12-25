@@ -16,7 +16,7 @@ from datetime import date, datetime
 from palace.core import limits
 from palace.core.limits import tokens
 from palace.core.quoting import LEFT_OUT, PART, on_one_line, quoted
-from palace.ports.db import Episode, Message, Moment, Profile
+from palace.ports.db import Episode, Message, Moment, Person, Profile
 
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
          "Sunday")
@@ -85,6 +85,14 @@ def entity_line(number: int, profile: Profile) -> str:
         others = profile.other_names[-limits.OTHER_NAMES:]
         names += f", also {', '.join(map(on_one_line, others))}"
     return f"[{number}] {names}: {on_one_line(profile.line)}"
+
+
+def names_of_the_parties(people: Iterable[Person]) -> dict[str, str]:
+    """What a prompt calls the user and the agent, by these two words. One
+    that has said nothing yet has no name."""
+    return {"user": "the user", "agent": "the agent"} | {
+        each.entity.role: on_one_line(each.entity.profile.name)
+        for each in people if each.entity.role}
 
 
 def mention_line(name: str, text: str) -> str:
