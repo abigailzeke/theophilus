@@ -10,14 +10,15 @@
 // shown, by a clock held by fake timers; without, none does. Held, its close
 // control is held, and neither that nor the scrim nor Escape closes it; and
 // where the browser closes it all the same, it opens again, but not where its
-// caller does.
+// caller does. Its body has the height of what it holds, by its class, since
+// jsdom lays nothing out.
 // What only a browser does, the focus held and given back, the page behind
 // it inert, and how it looks, is e2e/kit.mjs's to hold.
 
 import { h, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle } from '../../src/components/ui/dialog'
-import { mount, pastTheMountingMillisecond, settle } from './kit-mount'
+import { classes, mount, pastTheMountingMillisecond, settle } from './kit-mount'
 import { modalDialogs } from './modal-dialogs'
 
 let calls: ReturnType<typeof modalDialogs>
@@ -97,6 +98,13 @@ describe('the kit’s dialog', () => {
       focused: true,
       opened: 1,
     })
+  })
+
+  // From a basis of 0% WebKit gives it no height, and Chrome its own, so that
+  // no drive sees it.
+  it('has a body whose height begins as that of what it holds, and never as nothing', async () => {
+    const { element } = await dialog(true)
+    expect(classes(element.querySelector('[data-slot=dialog-body]')).filter((each) => /(^|:)(flex-(\d|\[|auto|initial|none)|basis-)/.test(each))).toEqual(['flex-auto'])
   })
 
   it('is open from the start where it is given open', async () => {
