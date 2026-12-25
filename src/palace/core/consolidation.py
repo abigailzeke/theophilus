@@ -30,6 +30,7 @@ from typing import Any
 from palace.core import limits
 from palace.core.access import Access, Stopped, Wait
 from palace.core.choices import Choices, Chosen
+from palace.core.decide import Decide
 from palace.core.extract import Extract
 from palace.core.failures import (
     NOTHING_TO_CONSOLIDATE,
@@ -93,7 +94,7 @@ def functions(segment_tokens: int, clock: Clock = in_utc
               ) -> tuple[Function, ...]:
     """The functions of a run, in their order. segment_tokens is the size of a
     segment, and clock gives the time that what they write is made at."""
-    return (Extract(segment_tokens, clock),)
+    return Extract(segment_tokens, clock), Decide(clock)
 
 
 @dataclass(frozen=True)

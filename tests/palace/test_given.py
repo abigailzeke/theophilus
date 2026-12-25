@@ -424,7 +424,7 @@ def test_a_long_message_is_read_in_parts_each_after_the_one_before(runs):
     run = runs().start()
     run.say("Look", text, "Well?")
     state = run.run()
-    assert (state["messages"], state["done"], state["set_aside"]) == (3, 5, 0)
+    assert (state["messages"], state["done"], state["set_aside"]) == (3, 6, 0)
     alone, *parts, last = run.model.asked
     texts = parts_of(text, 1880)
     assert len(texts) == 3 and alone.numbers == [1] and last.numbers == [3]

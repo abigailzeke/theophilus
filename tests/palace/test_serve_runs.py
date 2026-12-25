@@ -91,7 +91,7 @@ def test_the_log_becomes_episodes_that_are_listed_read_and_found(service):
     given = service.ask(3)
     state = service.ended(given)
     assert (state["state"], state["messages"], state["done"],
-            state["total"], state["model"]) == ("completed", 3, 2, 2, "small")
+            state["total"], state["model"]) == ("completed", 3, 3, 3, "small")
     assert service.read() == ["message:1", "message:2", "message:3"]
     [row] = service.agent.call("search_text", words="2",
                                kinds=["episode"]).held["rows"]
@@ -99,7 +99,7 @@ def test_the_log_becomes_episodes_that_are_listed_read_and_found(service):
     assert service.end() == (0, "")
     assert list((service.folder / "calls").iterdir()) == []
     assert service.log() == ["started", "consolidation_started",
-                             "model_called", "model_called",
+                             *["model_called"] * 3,
                              "consolidation_ended", "stopped"]
     assert "harbour" not in (service.folder / "log.jsonl").read_text()
 
@@ -114,7 +114,8 @@ def test_a_segment_is_as_large_as_the_settings_say(service, size, calls):
     service.start()
     text = "word " * (400 if size else 601)     # 500 tokens, or 752
     service.say(text, text)
-    assert service.ended(service.ask(2))["done"] == calls
+    # And one call more, for the batch of the episodes.
+    assert service.ended(service.ask(2))["done"] == calls + 1
 
 
 @pytest.mark.parametrize("how", ["killed", "stopped"])
@@ -340,7 +341,7 @@ def test_the_prompt_goes_in_by_standard_input_and_no_argument(service):
     service.start()
     service.say("The boat")
     service.ended(service.ask(1))
-    [seen] = service.program.seen(1)
+    seen, _ = service.program.seen(2)
     assert "[1] Monday 2026-12-07 18:15, user, Ines: The boat" in \
         seen["input"]
     assert not any("The boat" in each for each in seen["arguments"])

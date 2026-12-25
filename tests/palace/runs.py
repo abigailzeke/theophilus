@@ -32,6 +32,11 @@ NOW = datetime(2026, 12, 7, 12, 30, tzinfo=UTC)
 AT = "2026-12-07T20:30:00.000+08:00"
 
 
+def number_of(line):
+    """The number that a line of a prompt begins with."""
+    return int(line[1:line.index("]")])
+
+
 class Asked(NamedTuple):
     function: str
     prompt: str
@@ -53,8 +58,24 @@ class Asked(NamedTuple):
     @property
     def numbers(self):
         """The numbers of the messages that are given to be read."""
-        return [int(line[1:line.index("]")]) for line in
-                self.part("messages") if line.startswith("[")]
+        return [number_of(line) for line in self.part("messages")
+                if line.startswith("[")]
+
+    @property
+    def episodes(self):
+        """The numbers of the episodes that are to be decided about."""
+        return [number_of(line) for line in self.part("episodes")]
+
+    @property
+    def joins(self):
+        """The episodes of each join that is asked about, by its number."""
+        held = {}
+        for line in self.part("joins"):
+            if line.startswith("Join "):
+                held[number := int(line[5:])] = []
+            elif line.startswith("["):
+                held[number].append(number_of(line))
+        return held
 
 
 NOTHING = {"new_entities": [], "episodes": []}
@@ -85,21 +106,93 @@ def each_told(asked):
                       for number in asked.numbers))
 
 
+def decision(*joins, moments=(), pending=(), relationships=()):
+    """An answer of decide. A join is its event, or None, and its episodes;
+    and a moment its number and its episodes."""
+    return {"joins": [{"event": event, "episodes": list(episodes)}
+                      for event, *episodes in joins],
+            "relationships": list(relationships),
+            "moments": [{"moment": number, "episodes": list(episodes)}
+                        for number, *episodes in moments],
+            "pending": list(pending)}
+
+
+def known(asked, *not_one, **more):
+    """An answer of decide_event by which every join is one thing, but for
+    those of these numbers. The text of each event says of which episodes it
+    is known."""
+    return {"events": [{
+        "join": number, "one_thing": number not in not_one,
+        "text": None if number in not_one else
+        f"Known of {' '.join(map(str, episodes))}.", "from": None,
+        "to": None, **more} for number, episodes in asked.joins.items()]}
+
+
+def nothing_joined(asked):
+    """What either function of the deciding is answered with where a test says
+    nothing of it."""
+    return known(asked) if asked.function == "decide_event" else decision()
+
+
+def _topic(line):
+    return line.rsplit(" ", 1)[1].rstrip(".")
+
+
+def by_topic(asked):
+    """Answers as somebody would for whom a thing is the last word of a text:
+    what has the same is one thing."""
+    if asked.function == "decide_event":
+        lines = [line for line in asked.part("joins") if line[:1] == "["]
+        topics = {number_of(line): _topic(line) for line in lines}
+        return {"events": [{
+            "join": number, "one_thing": True, "from": None, "to": None,
+            "text": f"What is known of the {topics[episodes[0]]}."}
+            for number, episodes in asked.joins.items()]}
+    held, joins = {}, []
+    for line in asked.part("same_day"):
+        if line:
+            event = line.split(": ")[0].partition(", event ")[2]
+            held.setdefault(_topic(line), (set(), set()))[not event].add(
+                int(event or number_of(line)))
+    for place, tag in enumerate(("earlier_events", "earlier_episodes")):
+        for line in filter(None, asked.part(tag)):
+            held.setdefault(_topic(line), (set(), set()))[place].add(
+                number_of(line))
+    new = {}
+    for line in asked.part("episodes"):
+        new.setdefault(_topic(line), []).append(number_of(line))
+    for topic, numbers in new.items():
+        events, loose = held.get(topic, ((), ()))
+        assert len(events) < 2, f"The {topic} has the events {events}."
+        if events or len(loose) + len(numbers) > 1:
+            joins.append((next(iter(events), None), *sorted(loose), *numbers))
+    return decision(*joins)
+
+
 class Model(Provider):
-    """A provider that answers each call with the next of its answers, and
-    once they are used up with otherwise. An answer is an output, an error to
-    raise, or a function of what was asked that gives either."""
+    """A provider that answers each call of extract with the next of its
+    answers, and once they are used up with otherwise; and each call of decide
+    and of decide_event with the next of decides, and then with
+    decides_otherwise. An answer is an output, an error to raise, or a
+    function of what was asked that gives either. asked has the calls of
+    extract, decided the others, and calls all of them in their order."""
 
     label = "The stand-in"
 
-    def __init__(self, *answers, otherwise=each_told):
+    def __init__(self, *answers, otherwise=each_told, decides=(),
+                 decides_otherwise=nothing_joined):
         self.answers = deque(answers)
         self.otherwise = otherwise
+        self.decides = deque(decides)
+        self.decides_otherwise = decides_otherwise
         self.asked = []
+        self.decided = []
+        self.calls = []
         self.usage = None
         self.named = "small"
         self._stopped = threading.Event()
         self._begun = threading.Semaphore(0)
+        self._deciding = threading.Semaphore(0)
 
     def ready(self):
         return True
@@ -111,9 +204,13 @@ class Model(Provider):
         if self._stopped.is_set():
             raise ProviderUnavailable("The service is stopping.")
         asked = Asked(function, prompt, schema, deadline, model)
-        self.asked.append(asked)
-        self._begun.release()
-        answer = self.answers.popleft() if self.answers else self.otherwise
+        self.calls.append(asked)
+        reads = function == "extract"
+        (self.asked if reads else self.decided).append(asked)
+        (self._begun if reads else self._deciding).release()
+        answers, otherwise = (self.answers, self.otherwise) if reads else (
+            self.decides, self.decides_otherwise)
+        answer = answers.popleft() if answers else otherwise
         if callable(answer) and not isinstance(answer, type):
             answer = answer(asked)
         if isinstance(answer, BaseException):
@@ -129,8 +226,12 @@ class Model(Provider):
         return CallFailed("The call was ended, since the service is stopping.")
 
     def begun(self):
-        """Wait until one call more has reached it."""
+        """Wait until one call more of extract has reached it."""
         assert self._begun.acquire(timeout=30)
+
+    def deciding(self):
+        """Wait until one call more of the other two has."""
+        assert self._deciding.acquire(timeout=30)
 
 
 class Gate:

@@ -32,9 +32,12 @@ class StandIn:
              output open: "waits", or "deaf", which also passes over the
              request to end
     litter   whether it leaves files in its folder
-    extracts whether it answers what extract asks, in place of the events:
-             with an episode for each message that it is given, which says
-             its number"""
+    extracts whether it answers what a run asks, in place of the events:
+             extract with an episode for each message that it is given, which
+             says its number; decide with nothing that is one thing; and
+             decide_event with every join as one
+    joins    whether it answers decide with all that it is given as one
+             thing"""
 
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -131,28 +134,52 @@ _CHILD = {"waits": f"import signal; signal.alarm({_LEFT}); signal.pause()",
                   f"flush=True); signal.pause()"}
 
 
-def _extracted(prompt):
-    """The events of a run of Claude Code that extracts an episode from each
-    message of the prompt."""
-    held = prompt.rsplit("<messages>\n", 1)[1].split("\n</messages>")[0]
-    known = prompt.rsplit("<entities>\n", 1)[1].split("\n</entities>")[0]
-    entity = int(known[1:known.index("]")])
-    episodes = []
-    for line in held.splitlines():
-        if line.startswith("["):
-            number = int(line[1:line.index("]")])
-            episodes.append({
-                "text": f"Message {number} told of the harbour.",
-                "other_phrasings": [], "kind": "said", "lasting": False,
-                "said_by": line.split(", ")[1], "from": None, "to": None,
-                "entities": [entity], "new_entities": [],
-                "mentions": ["the harbour"], "subjects": [entity],
-                "named_subjects": [], "messages": [number]})
+def _lines(prompt, tag):
+    """The lines of a part of the prompt that begin with a number, each with
+    that number."""
+    held = prompt.rsplit(f"<{tag}>\n", 1)[1].split(f"\n</{tag}>")[0]
+    return [(int(line[1:line.index("]")]), line)
+            for line in held.splitlines() if line.startswith("[")]
+
+
+def _answered(prompt, joins):
+    """The events of a run of Claude Code that answers what a run of the
+    consolidation asks."""
+    if "<joins>\n" in prompt:
+        held = prompt.rsplit("<joins>\n", 1)[1].split("\n</joins>")[0]
+        output = {"events": [{
+            "join": int(line[5:]), "one_thing": True,
+            "text": "All that is known of the harbour.", "from": None,
+            "to": None} for line in held.splitlines()
+            if line.startswith("Join ")]}
+    elif "<episodes>\n" in prompt:
+        events = [number for number, _ in _lines(prompt, "earlier_events")]
+        events += [int(line.split(", event ")[1].split(":")[0]) for _, line
+                   in _lines(prompt, "same_day") if ", event " in line]
+        episodes = [number for tag in ("episodes", "earlier_episodes")
+                    for number, _ in _lines(prompt, tag)]
+        output = {"joins": [{"event": next(iter(events), None),
+                             "episodes": episodes}] * joins,
+                  "relationships": [], "moments": [], "pending": []}
+    else:
+        output = _extracted(prompt)
     return [{"type": "system", "subtype": "init", "model": "small"},
             {"type": "result", "subtype": "success", "is_error": False,
-             "num_turns": 2, "structured_output": {
-                 "new_entities": [], "episodes": episodes},
+             "num_turns": 2, "structured_output": output,
              "usage": {"input_tokens": 10, "output_tokens": 4}}]
+
+
+def _extracted(prompt):
+    """An episode for each message of the prompt."""
+    entity, _ = _lines(prompt, "entities")[0]
+    return {"new_entities": [], "episodes": [{
+        "text": f"Message {number} told of the harbour.",
+        "other_phrasings": [], "kind": "said", "lasting": False,
+        "said_by": line.split(", ")[1], "from": None, "to": None,
+        "entities": [entity], "new_entities": [],
+        "mentions": ["the harbour"], "subjects": [entity],
+        "named_subjects": [], "messages": [number]}
+        for number, line in _lines(prompt, "messages")]}
 
 
 def _run(folder, arguments):
@@ -181,8 +208,8 @@ def _run(folder, arguments):
     seen = {"arguments": arguments, "environ": dict(os.environ),
             "folder": os.getcwd(), "inside": os.listdir(), "input": given,
             "process": os.getpid(), "child": child}
-    for event in _extracted(given) if plan.get("extracts") else \
-            plan["events"]:
+    for event in _answered(given, plan.get("joins", False)) \
+            if plan.get("extracts") else plan["events"]:
         print(event if isinstance(event, str) else json.dumps(event),
               flush=True)
     new = folder / "seen" / f"{os.getpid()}.new"
