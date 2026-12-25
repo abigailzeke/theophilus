@@ -1,8 +1,10 @@
 """Hudson as a service of its own: a suite of the user's life tools, which
 keeps its own data in one encrypted file and speaks the Model Context
-Protocol and nothing else. Its first tool is a scratch pad.
+Protocol and nothing else. Its tools are a scratch pad and the user's
+collections, each of which one file defines.
 
-  core/         the tools, which know the ports alone
+  core/         the tools, which know the ports alone, and in collections/
+                the files that define the collections
   ports/        the store's port
   inbound/      the MCP server, over the protocol's own SDK: the operations,
                 the gate that knows a request by its key, the HTTP endpoint,
