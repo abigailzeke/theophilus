@@ -5,7 +5,9 @@
 // against what is behind them, from pixels, at rest, under the pointer,
 // pressed and in focus; and, on a phone, its controls and its sides at each
 // width. The three ways to close it, each with the focus back on what opened
-// it, and, with an iPhone's own insets, its cross in one place at any height.
+// it, none of which is the second press of a double tap on that, nor is that
+// an answer; and, with an iPhone's own insets, its cross in one place at any
+// height.
 // How that cross is drawn while it is pressed. What passes under the control
 // at its head and under the cross at its foot: no letter is read there, none
 // is any less seen beside them, a press there answers nothing, though a drag
@@ -18,6 +20,7 @@
 // for.
 import { drawnAt, sharpest } from '../pixels.mjs'
 import { atWidths, fixtures, lowestOf } from './panel-look.mjs'
+import { PAST, pressAt, pressTwice } from './press-twice.mjs'
 
 export { fixtures }
 
@@ -53,9 +56,6 @@ const LONG_SAYS = /^long-(status|wanting|well|line|brief)$/
 const PHONE = 8
 const WINDOW = 16
 const IPHONE = { top: 47, bottom: 34, left: 0, right: 0 }
-// Past the 400 ms after a dialog is shown in which a press on the dimmed page
-// closes nothing, in milliseconds.
-const PAST = 500
 
 export default async function panelDialog(kit) {
   const { page, mode, section, check, state, press, settle, shoot } = kit
@@ -158,14 +158,16 @@ export default async function panelDialog(kit) {
 
   // The three ways to close it, and the cross by a key.
   const outside = isPhone ? [195, 12] : [100, 400]
-  const pressAt = async ([x, y]) => {
-    if (mode.viewport.hasTouch) await page.touchscreen.tap(x, y)
-    else await page.mouse.click(x, y)
+  const past = () => new Promise((resolve) => setTimeout(resolve, PAST))
+  const pressOnce = async (at) => {
+    await pressAt(kit, at)
     await settle()
   }
-  const past = () => new Promise((resolve) => setTimeout(resolve, PAST))
   const WAYS = {
-    'its cross': () => press(CLOSE),
+    'its cross': async () => {
+      await past()
+      await press(CLOSE)
+    },
     'its cross, by a key': async () => {
       await page.focus(CLOSE)
       await page.keyboard.press('Enter')
@@ -177,7 +179,7 @@ export default async function panelDialog(kit) {
     },
     'a press on the page round it': async () => {
       await past()
-      await pressAt(outside)
+      await pressOnce(outside)
     },
   }
   const closed = []
@@ -189,6 +191,27 @@ export default async function panelDialog(kit) {
     if (now.isOpen || now.focus !== 'kit-panel-dialog-status' || now.said !== 'close') closed.push(`${way}: ${JSON.stringify(now)}`)
   }
   check('its cross, Escape and a press on the page round it each close it, and say so once, with the focus back on the control that opened it', closed.length === 0, closed.join(' | '))
+
+  // The second press of a double tap on what opened it, on a question and on
+  // its cross.
+  const middle = (selector) => page.$eval(selector, (control) => {
+    const { left, top, width, height } = control.getBoundingClientRect()
+    return [left + width / 2, top + height / 2]
+  })
+  await open('asked')
+  const places = { 'a question': await middle(`${DIALOG} li:nth-child(2) h3`), 'its cross': await middle(CLOSE) }
+  await shut()
+  const twice = []
+  for (const [what, place] of Object.entries(places)) {
+    for (const gap of [60, 250]) {
+      const before = await says()
+      const after = await pressTwice(kit, opener('asked'), place, gap)
+      const now = { isOpen: await isOpen(), said: (await says()).slice(before.length).trim() }
+      if (after === null || !now.isOpen || now.said !== '') twice.push(`on ${what}, ${after} ms after: ${JSON.stringify(now)}`)
+      if (now.isOpen) await shut()
+    }
+  }
+  check('the second press of a double tap on what opened it answers no question and closes nothing', twice.length === 0, twice.join(' | '))
 
   // On an iPhone, by its own insets: the cross in one place, however high the
   // panel is, and a tap there or on the page above it closes it.
@@ -205,12 +228,13 @@ export default async function panelDialog(kit) {
       const cross = crosses[name]
       if (cross.width !== 44 || cross.height !== 44 || cross.top < height - 80 || cross.bottom !== height - IPHONE.bottom || cross.right !== width - PHONE - 14) problems.push(`${name}: its cross at ${JSON.stringify(cross)}`)
       if (name === 'kept-long') await shoot('html', 'kit-panel-dialog-on-an-iphone', { captureBeyondViewport: false, clip: { x: 0, y: 0, width: mode.viewport.width, height: mode.viewport.height } })
-      await pressAt([width - PHONE - 14 - 22, height - IPHONE.bottom - 22])
+      await past()
+      await pressOnce([width - PHONE - 14 - 22, height - IPHONE.bottom - 22])
       if (await isOpen()) problems.push(`${name}: a tap on its cross's place closed nothing`)
     }
     await open('kept-long')
     await past()
-    await pressAt([195, IPHONE.top / 2])
+    await pressOnce([195, IPHONE.top / 2])
     if (await isOpen()) problems.push('a tap on the page above the longest closed nothing')
     await inset({ top: 0, bottom: 0, left: 0, right: 0 })
     check('with an iPhone\'s own insets, its cross is in one place at the shortest and at the longest, whole in the lowest 80 points of the window and clear of the home indicator, where a tap closes it; and at the longest, which ends 8 below the status bar, a tap on the page above it does too', problems.length === 0 && JSON.stringify(crosses.nothing) === JSON.stringify(crosses['kept-long']), JSON.stringify({ problems, crosses }))
@@ -375,11 +399,12 @@ export default async function panelDialog(kit) {
       return false
     }, { x, to })
     const said = {}
+    await past()
     for (const [how, at] of [['open', (top + bottom) / 2], ['hidden', y]]) {
       const isThere = await bring(at)
       await settle()
       const before = await says()
-      await pressAt([x, at])
+      await pressOnce([x, at])
       said[how] = [isThere, (await says()).slice(before.length).trim()]
     }
     const scrolled = async () => page.$eval(BODY, (body) => body.scrollTop)

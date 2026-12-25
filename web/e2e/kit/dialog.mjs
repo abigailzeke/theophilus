@@ -13,20 +13,22 @@
 // the window's top and foot, its header where it was as its body scrolls,
 // by the keys with the focus on its title too.
 //
+// It takes no press in its first 400 ms, as the second tap of a double tap on
+// what opened it, on its close control, on a control of its own or on the
+// dimmed page; and a key it takes at once.
+//
 // A third takes the option by which a press on the dimmed page closes it:
-// it does, by a tap or a click that begins and ends there, once the dialog
-// has been shown for 400 ms, and a drag out of its words, or into it, closes
-// nothing. Held, neither the dimmed page, nor Escape, again and again, nor
-// its close control, drawn as held, closes it, and closed by a script it
-// opens again; let go, each closes it.
+// it does, by a tap or a click that begins and ends there, and a drag out of
+// its words, or into it, closes nothing. Held, neither the dimmed page, nor
+// Escape, again and again, nor its close control, drawn as held, closes it,
+// and closed by a script it opens again; let go, each closes it.
+
+import { PAST, pressAt, pressTwice } from './press-twice.mjs'
 
 // The room between a dialog and the window's sides, in points, and a
 // dialog's widest, --container-dialog.
 const MARGIN = 16
 const WIDEST = 544
-// Past the 400 ms after a dialog is shown in which a press on the dimmed
-// page closes nothing, in milliseconds.
-const PAST = 500
 
 export default async function dialog(kit) {
   const { page, mode, check, state, press, tabTo, settle } = kit
@@ -42,6 +44,12 @@ export default async function dialog(kit) {
     return at.dataset.slot === 'dialog-title' ? 'its title' : at.getAttribute('aria-label') || at.textContent.trim()
   })
   const cdp = await page.createCDPSession()
+  // A press on something in a dialog, once that takes one.
+  const past = () => new Promise((resolve) => setTimeout(resolve, PAST))
+  const pressIn = async (selector) => {
+    await past()
+    await press(selector)
+  }
 
   for (const [name, title] of [['short', 'A short dialog'], ['long', 'A long dialog, whose title goes on until it wraps onto a second line on a phone']]) {
     const closed = await page.$eval(inside(name), (element) => ({ open: element.open, holds: element.childElementCount, drawn: element.getBoundingClientRect().height }))
@@ -84,20 +92,19 @@ export default async function dialog(kit) {
     // does nothing.
     const behind = async () => page.evaluate(() => ({ pressed: document.querySelector('[data-testid=behind-control]').dataset.pressed, scrolled: document.querySelector('[data-testid=behind-box]').scrollTop }))
     const before = await behind()
+    await past()
     for (const target of ['[data-testid=behind-control]', '[data-testid=behind-box]']) {
       const point = await page.$eval(target, (element) => {
         const box = element.getBoundingClientRect()
         return { x: box.left + 4, y: box.top + box.height / 2, height: window.innerHeight }
       })
       if (point.y < 0 || point.y > point.height) continue
-      if (mode.viewport.hasTouch) await page.touchscreen.tap(point.x, point.y)
-      else await page.mouse.click(point.x, point.y)
+      await pressAt(kit, [point.x, point.y])
       await page.mouse.move(point.x, point.y)
       await page.mouse.wheel({ deltaY: 200 })
       await settle()
     }
-    if (mode.viewport.hasTouch) await page.touchscreen.tap(4, 4)
-    else await page.mouse.click(4, 4)
+    await pressAt(kit, [4, 4])
     await page.mouse.move(0, 0)
     await settle()
     const after = await behind()
@@ -107,7 +114,7 @@ export default async function dialog(kit) {
     await settle()
     check(`dialog-${name}: Escape closes it, and the focus is on the control that opened it`, !(await page.$eval(inside(name), (element) => element.open)) && (await focus()).startsWith('Open the'), await focus())
     await press(opener(name))
-    await press(`${inside(name)} [aria-label=Close]`)
+    await pressIn(`${inside(name)} [aria-label=Close]`)
     check(`dialog-${name}: a press on its close control closes it, and the focus is on the control that opened it`, !(await page.$eval(inside(name), (element) => element.open)) && (await focus()).startsWith('Open the'), await focus())
   }
 
@@ -165,13 +172,11 @@ export default async function dialog(kit) {
   await cdp.detach()
 
   // The one the dimmed page closes. The dimmed page is pressed at the
-  // window's side, half way down, each time once a press there may close it.
+  // window's side, half way down.
   const side = [4, mode.viewport.height / 2]
-  const past = () => new Promise((resolve) => setTimeout(resolve, PAST))
   const pressSide = async () => {
     await past()
-    if (mode.viewport.hasTouch) await page.touchscreen.tap(...side)
-    else await page.mouse.click(...side)
+    await pressAt(kit, side)
     await settle()
   }
   const drag = async (from, to) => {
@@ -202,9 +207,37 @@ export default async function dialog(kit) {
   check('dialog-light: a press on the dimmed page closes it, the focus on the control that opened it, and a drag out of its words or into it closes nothing',
     out.open && out.selected.length > 0 && into && !closed.open && closed.focus.startsWith('Open the light'), JSON.stringify({ out, into, closed }))
 
+  // The second press of a double tap on its opener, on each of its controls
+  // and on the dimmed page; and a key at once.
+  const middle = (selector) => page.$eval(selector, (control) => {
+    const { left, top, width, height } = control.getBoundingClientRect()
+    return [left + width / 2, top + height / 2]
+  })
+  await again()
+  const places = { 'its close control': await middle(`${inside('light')} [aria-label=Close]`), 'a control of its own': await middle('[data-testid=light-hold]'), 'the dimmed page': side }
+  const twice = []
+  for (const [what, place] of Object.entries(places)) {
+    for (const gap of [60, 250]) {
+      await page.keyboard.press('Escape')
+      await settle()
+      const after = await pressTwice(kit, opener('light'), place, gap)
+      const [open, isHeld] = [await page.$eval(inside('light'), (element) => element.open), await page.$eval(inside('light'), (element) => element.querySelector('[data-testid=light-hold]')?.getAttribute('aria-pressed'))]
+      if (after === null || !open || isHeld !== 'false') twice.push(`on ${what}, ${after} ms after: ${JSON.stringify({ open, isHeld })}`)
+      await again()
+    }
+  }
+  await page.keyboard.press('Escape')
+  await settle()
+  await page.$eval(opener('light'), (control) => control.click())
+  await page.focus(`${inside('light')} [aria-label=Close]`)
+  await page.keyboard.press('Enter')
+  await settle()
+  const isStillOpen = await page.$eval(inside('light'), (element) => element.open)
+  check('dialog-light: the second press of a double tap on what opened it does nothing, on its close control, on a control of its own or on the dimmed page; and Enter on its close control closes it at once', twice.length === 0 && !isStillOpen, JSON.stringify({ twice, isStillOpen }))
+
   // Held, and let go.
   await again()
-  await press('[data-testid=light-hold]')
+  await pressIn('[data-testid=light-hold]')
   const heldLook = await page.$eval(`${inside('light')} [aria-label=Close]`, (control) => `${control.getAttribute('aria-disabled')} ${getComputedStyle(control, '::before').borderTopStyle}`)
   const held = {}
   const tries = [
@@ -213,7 +246,7 @@ export default async function dialog(kit) {
       for (let time = 0; time < 4; time += 1) await page.keyboard.press('Escape')
       await settle()
     }],
-    ['its close control', () => press(`${inside('light')} [aria-label=Close]`)],
+    ['its close control', () => pressIn(`${inside('light')} [aria-label=Close]`)],
     ['a script', async () => {
       await page.$eval(inside('light'), (element) => element.close())
       await settle()
@@ -227,7 +260,7 @@ export default async function dialog(kit) {
   check('dialog-light, held: neither the dimmed page, nor Escape, nor its close control, drawn as held, closes it, and closed by a script it opens again',
     Object.values(held).every(Boolean) && heldLook === 'true dashed', JSON.stringify({ held, heldLook }))
   await kit.shoot(inside('light'), 'kit-dialog-light-held')
-  await press('[data-testid=light-hold]')
+  await pressIn('[data-testid=light-hold]')
   const free = {}
   for (const [how, tried] of tries) {
     await again()

@@ -6,8 +6,9 @@
 // close control, by the browser, as on Escape, and as `open` becomes false,
 // and says so; and a file field's own `cancel`, which rises through it,
 // closes nothing. With scrimCloses, a press that begins and ends on the scrim
-// closes it, and no other, nor one that begins within 400 ms of its being
-// shown, by a clock held by fake timers; without, none does. Held, its close
+// closes it, and no other; without, none does. A press that begins within 400
+// ms of its being shown, by a clock held by fake timers, is none, wherever in
+// it that falls, and a key is not held back by it. Held, its close
 // control is held, and neither that nor the scrim nor Escape closes it; and
 // where the browser closes it all the same, it opens again, but not where its
 // caller does. Its body has the height of what it holds, by its class, since
@@ -57,18 +58,23 @@ async function dialog(first = false, options: { scrimCloses?: boolean } = {}) {
   const element = made.root.querySelector('dialog') as HTMLDialogElement
   // jsdom lays nothing out: the dialog is given a box, 100 by 100 at 50.
   element.getBoundingClientRect = () => ({ left: 50, top: 50, right: 150, bottom: 150, width: 100, height: 100, x: 50, y: 50, toJSON: () => ({}) })
-  // The first half of a press: down on an element at a place, stamped by
-  // the page's clock, as a browser stamps it and jsdom does not.
-  const down = ([on, at]: [Element, number], began = performance.now()) => {
-    const event = new MouseEvent('pointerdown', { bubbles: true, clientX: at, clientY: at })
-    Object.defineProperty(event, 'timeStamp', { value: began })
+  // An event of the mouse's on an element at a place, stamped by the page's
+  // clock, as a browser stamps it and jsdom does not: whether what it does by
+  // itself was refused.
+  const send = (type: string, [on, at]: [Element, number], stamp = performance.now()) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, detail: type === 'click' ? 1 : 0, clientX: at, clientY: at })
+    Object.defineProperty(event, 'timeStamp', { value: stamp })
     on.dispatchEvent(event)
+    return event.defaultPrevented
   }
+  // The first half of a press.
+  const down = (at: [Element, number], began?: number) => send('pointerdown', at, began)
   // A press: down on one element at a place, and its click on another, as
-  // the browser gives one that ends elsewhere to what holds both.
+  // the browser gives one that ends elsewhere to what holds both. A browser
+  // counts the click of a press, and that of a key as none.
   const press = async (from: [Element, number], to: [Element, number] = from, began?: number) => {
     down(from, began)
-    to[0].dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: to[1], clientY: to[1] }))
+    send('click', to)
     await settle()
   }
   // Escape, as the browser asks first: whether it was refused.
@@ -77,7 +83,7 @@ async function dialog(first = false, options: { scrimCloses?: boolean } = {}) {
     element.dispatchEvent(event)
     return event.defaultPrevented
   }
-  return { open, held, said, element, down, press, escape }
+  return { open, held, said, element, send, down, press, escape }
 }
 
 // Past the time after it is shown in which a press on the scrim closes
@@ -180,6 +186,46 @@ describe('the kit’s dialog', () => {
     ;(element.querySelector('button') as HTMLButtonElement).click()
     await settle()
     expect([element.open, said.length]).toEqual([false, 3])
+  })
+
+  it('takes no press that begins within 400 ms of its being shown, on anything in it, however late that ends or the page comes to it, nor the end of one that began before, and one that begins then, each time it opens', async () => {
+    const { open, element, send, down, press } = await dialog()
+    const [heard, begun] = [vi.fn(), vi.fn()]
+    for (let time = 1; time <= 2; time += 1) {
+      vi.advanceTimersByTime(PAST)
+      open.value = true
+      await nextTick()
+      const field = element.querySelector('input')!
+      field.addEventListener('click', heard)
+      field.addEventListener('pointerdown', begun)
+      // The end of a press that began on what was there before, which does
+      // nothing by itself either, as one on a link would.
+      expect(send('click', [field, 80])).toBe(true)
+      await press([field, 80])
+      // One that ended nowhere, as one that scrolls does.
+      down([field, 80])
+      vi.advanceTimersByTime(399)
+      await press([field, 80])
+      const inside = performance.now()
+      vi.advanceTimersByTime(1)
+      await press([field, 80], [field, 80], inside)
+      expect([heard.mock.calls.length, begun.mock.calls.length]).toEqual([time - 1, time - 1])
+      await press([field, 80])
+      expect([heard.mock.calls.length, begun.mock.calls.length]).toEqual([time, time])
+      open.value = false
+      await nextTick()
+      await settle()
+    }
+  })
+
+  it('holds back no key within that time, after a press that it did not take too', async () => {
+    const { said, element, press } = await dialog(true)
+    const control = element.querySelector('button')!
+    await press([control, 80])
+    expect([element.open, said]).toEqual([true, []])
+    control.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await settle()
+    expect([element.open, said]).toEqual([false, [false]])
   })
 
   it('without it, closes at no press on the scrim', async () => {

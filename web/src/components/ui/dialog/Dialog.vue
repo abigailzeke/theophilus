@@ -26,10 +26,14 @@ import { DIALOG, dialogEntrance } from '.'
 // dialog that only shows things, and never for one that needs an answer.
 // The press begins and ends there, so that a selection dragged out of the
 // dialog closes nothing; and it is the click that closes, and not the
-// finger's lifting, whose click would then fall on what was behind. For
-// SCRIM_INERT_MS after the dialog is shown, a press that begins there
-// closes nothing, so that the second tap of a double tap does not close
-// what the first opened. Escape and a DialogClose close it at once.
+// finger's lifting, whose click would then fall on what was behind.
+//
+// For INERT_MS after the dialog is shown it takes no press, on the dimmed
+// page or on anything in it: neither its beginning nor its click comes to
+// what it fell on, and the click does nothing by itself. So the second tap of
+// a double tap on what opened the dialog neither answers it nor closes it.
+// What counts is when the press began. No key is held back, and Escape and a
+// DialogClose close it at once by one.
 //
 // While it is `held`, as while something it began is on its way, none of
 // them closes it, and its DialogClose is held with it. Where a browser
@@ -42,10 +46,10 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:open': [open: boolean] }>()
 
-// How long after the dialog is shown a press on its scrim closes nothing,
-// in milliseconds: longer than the two taps of a double tap are apart, and
-// of its own, whatever time the entrance takes, with reduced motion too.
-const SCRIM_INERT_MS = 400
+// How long after the dialog is shown it takes no press, in milliseconds:
+// longer than the two taps of a double tap are apart, and of its own,
+// whatever time the entrance takes, with reduced motion too.
+const INERT_MS = 400
 
 const dialog = ref<HTMLDialogElement | null>(null)
 const title = ref<HTMLElement | null>(null)
@@ -75,20 +79,29 @@ function closed() {
 }
 
 // Whether an event fell on the scrim, which is the dialog's own, outside
-// its box; and whether the press now on its way began there, once a press
-// there may close the dialog. When it began is the event's own stamp, since
-// a busy page may come to it later.
+// its box.
 function onScrim({ target, clientX, clientY }: MouseEvent) {
   const box = dialog.value!.getBoundingClientRect()
   return target === dialog.value && (clientX < box.left || clientX > box.right || clientY < box.top || clientY > box.bottom)
 }
-let isScrimPress = false
+
+// The press now on its way: when it began, by the event's own stamp, since
+// a busy page may come to it later, and whether that was on the scrim. One
+// that began before the dialog was there is known by its click alone, and is
+// as old as that. A click by a key or by a script is told by its `detail`,
+// which counts presses, and is 0 for both.
+let press: { at: number; isOnScrim: boolean } | null = null
+const isEarly = (at: number) => at - shownAt < INERT_MS
 function pressed(event: PointerEvent) {
-  isScrimPress = props.scrimCloses && event.timeStamp - shownAt >= SCRIM_INERT_MS && onScrim(event)
+  press = { at: event.timeStamp, isOnScrim: onScrim(event) }
+  if (isEarly(press.at)) event.stopPropagation()
 }
 function clicked(event: MouseEvent) {
-  if (isScrimPress && onScrim(event)) close()
-  isScrimPress = false
+  if (event.detail > 0 && isEarly(press?.at ?? event.timeStamp)) {
+    event.stopPropagation()
+    event.preventDefault()
+  } else if (props.scrimCloses && press?.isOnScrim && onScrim(event)) close()
+  press = null
 }
 </script>
 
@@ -101,8 +114,8 @@ function clicked(event: MouseEvent) {
     :closedby="props.held ? 'none' : undefined"
     @cancel.self="props.held && $event.preventDefault()"
     @close="closed"
-    @pointerdown="pressed"
-    @click="clicked"
+    @pointerdown.capture="pressed"
+    @click.capture="clicked"
   >
     <slot v-if="props.open" />
   </dialog>
