@@ -40,6 +40,7 @@ from theophilus.conversation_record import (
 from theophilus.ports.conversation import (
     Conversation,
     ConversationUnavailable,
+    Unreplied,
 )
 from theophilus.ports.memory import (
     AttachmentRefused,
@@ -49,9 +50,18 @@ from theophilus.ports.memory import (
     Parties,
     SessionClosed,
 )
+from theophilus.ports.provider import (
+    SILENT,
+    USER_STOPPED,
+    CutCall,
+    Ending,
+)
 from theophilus.user_settings import SettingsUnreadable
 
 WRITES = ("add_messages", "add_waiting", "forget_attachment", "save_update")
+
+# How a run was ended, and what the agent is still to be told of it.
+STOPPED = Ending(USER_STOPPED, "Glad", (CutCall("Bash", "make"),))
 
 
 class Failing:
@@ -300,6 +310,14 @@ def reply_at(memory, minutes):
     memory.record_message(said("s-open", minutes, "Gladly.", sender="agent"))
 
 
+def ended_reply(memory):
+    end = getattr(memory, "record_ended", None)
+    given = said("s-open", 801, "Glad", sender="agent")
+    # The memory alone takes it as any other.
+    end("s-open-219", STOPPED, given) if end else \
+        memory.record_message(given)
+
+
 def first_words(memory):
     memory.record_message(said("s-new", 802, "Hello again.", "hello",
                                "agent", job="first_words"))
@@ -332,8 +350,8 @@ def retried(memory):
     assert memory.retry_consolidation("s-failed")
 
 
-STEPS = [user_message, reply, first_words, upload, presented, forgetting,
-         wrap_up, retried_and_done, retried]
+STEPS = [user_message, reply, ended_reply, first_words, upload, presented,
+         forgetting, wrap_up, retried_and_done, retried]
 each_step = pytest.mark.parametrize("step", STEPS,
                                     ids=[step.__name__ for step in STEPS])
 
@@ -405,6 +423,108 @@ def test_what_was_stopped_between_the_two_writes_is_added_at_the_next_start(
     assert level(again)
     assert again.memory.bring_level() is None
     again.close()
+
+
+def how(kept):
+    """What the record says of the newest message and the one before it, and
+    of what has had no reply since."""
+    return ([message.ended for message in kept.record.read_messages(2)],
+            kept.record.unreplied())
+
+
+def test_a_reply_that_was_ended_is_in_the_record_with_its_ending(kept):
+    before = by_the_memory(kept)
+    ended_reply(kept.memory)
+    assert how(kept) == ([USER_STOPPED, None], Unreplied((STOPPED,)))
+    # The memory took a reply as any other, and was told nothing of it.
+    assert by_the_memory(kept) != before
+    assert [shape(message) for message in kept.palace.read_messages(1000)] \
+        == [shape(message) for message in kept.record.read_messages(1000)]
+    assert "stopped" not in repr(kept.palace.read_messages(1))
+
+
+def test_an_ending_of_which_nothing_was_kept_is_written_alone(kept):
+    kept.memory.record_message(said("s-open", 800, "One more.", "last"))
+    held = by_the_memory(kept)
+    assert kept.memory.record_ended("last", STOPPED) is None
+    assert how(kept) == ([USER_STOPPED, None], Unreplied((STOPPED,)))
+    assert by_the_memory(kept) == held
+    assert kept.memory.bring_level() is None
+
+
+@pytest.mark.parametrize("words", ["words", "nothing"])
+def test_an_ending_the_record_did_not_take_goes_in_as_it_is_brought_level(
+        kept, words):
+    record = failing(kept)
+    kept.memory.bring_level()
+    kept.memory.record_message(said("s-open", 800, "One more.", "last"))
+    told = []
+    kept.memory._changed = lambda: told.append(kept.memory.behind())
+    record.failing.add("add_messages")
+    given = said("s-open", 801, "Glad", sender="agent") \
+        if words == "words" else None
+    # Nothing of the record's is raised once the memory has taken the reply.
+    held = kept.memory.record_ended("last", STOPPED, given)
+    assert (held is None) == (given is None)
+    assert kept.memory.behind() == "disk_full" and told == ["disk_full"]
+    assert how(kept)[0][0] is None
+    record.failing.clear()
+    assert kept.memory.bring_level() == Levelled(False, int(held is not None))
+    # Every App is told to read it, and it goes in once, however often the
+    # record is brought level after it.
+    assert told == ["disk_full", None] and level(kept)
+    for _ in range(2):
+        assert how(kept) == ([USER_STOPPED, None], Unreplied((STOPPED,)))
+        kept.record._drop()
+        kept.memory.bring_level()
+
+
+def test_the_endings_that_wait_go_in_each_with_its_own_reply(kept):
+    """In the order they were given, though the record has neither message
+    of theirs, and though the first try fails too."""
+    record = failing(kept)
+    kept.memory.bring_level()
+    record.failing.add("add_messages")
+    for number, id in enumerate(("a", "b")):
+        kept.memory.record_message(said("s-open", 800, f"{id}?", id))
+        # Of one instant, so that the ID each reply takes is by its place.
+        kept.memory.record_ended(id, Ending(SILENT, id), said(
+            "s-open", 800, f"{id}!", sender="agent"))
+    kept.memory.record_message(said("s-open", 801, "c?", "c"))
+    kept.memory.record_ended("c", STOPPED)
+    with pytest.raises(ConversationUnavailable):
+        kept.memory.bring_level()
+    record.failing.clear()
+    assert kept.memory.bring_level() == Levelled(False, 5)
+    assert [(message.text, message.ended) for message in
+            reversed(kept.record.read_messages(5))] == [
+        ("a?", None), ("a!", SILENT), ("b?", None), ("b!", SILENT),
+        ("c?", USER_STOPPED)]
+    assert kept.record.unreplied() == Unreplied(
+        (Ending(SILENT, "b"), STOPPED))
+    assert level(kept) and kept.memory.bring_level() is None
+
+
+def test_a_reply_whose_session_was_closed_is_recorded_by_whoever_asks_again(
+        kept):
+    kept.memory.begin_consolidation("s-open", "user")
+    with pytest.raises(SessionClosed):
+        ended_reply(kept.memory)
+    assert kept.record.unreplied() == Unreplied()
+    kept.memory.record_ended("s-open-219", STOPPED, said(
+        "s-new", 802, "Glad", sender="agent"))
+    [message] = kept.record.read_messages(1)
+    assert (message.session, message.ended) == ("s-new", USER_STOPPED)
+    assert kept.memory.bring_level() is None
+
+
+def test_with_no_record_there_is_nowhere_to_keep_an_ending(unfilled):
+    ended_reply(unfilled.memory)
+    assert unfilled.palace.read_messages(1)[0].text == "Glad"
+    assert not unfilled.file.exists()
+    unfilled.memory.bring_level()
+    assert unfilled.record.unreplied() == Unreplied()
+    assert unfilled.record.read_messages(1)[0].ended is None
 
 
 def test_an_update_that_fails_again_is_failed_in_the_record(kept):
@@ -835,7 +955,8 @@ def test_every_operation_is_followed_or_changes_nothing_the_app_reads():
     followed = {name for name, value in vars(KeptMemory).items()
                 if callable(value) and not name.startswith("_") and
                 "call" not in value.__code__.co_name} - {
-                    "bring_level", "behind", "waits_in_both"}
+                    "bring_level", "behind", "waits_in_both",
+                    "record_ended"}
     assert followed == {
         "record_message", "record_attachment", "forget_attachment",
         "begin_consolidation", "next_task", "complete_task", "fail_task",
@@ -886,13 +1007,13 @@ def test_a_repair_that_fails_part_way_adds_no_message_and_is_done_again(
     add = Conversation.add_messages.__name__
     real = getattr(kept.record, add)
 
-    def broken(messages):
+    def broken(messages, endings):
         def some():
             for number, message in enumerate(messages):
                 if number == 600:
                     raise RuntimeError("broken off")
                 yield message
-        real(some())
+        real(some(), endings)
 
     monkeypatch.setattr(kept.record, add, broken)
     with pytest.raises(ConversationUnavailable) as raised:

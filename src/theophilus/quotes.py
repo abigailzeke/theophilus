@@ -52,10 +52,14 @@ WHAT_THEY_ARE = (
     "1, which a thing that can be answered needs and any other may leave "
     "out; and no other member.")
 
-# What the agent is told of the things a message quotes: who wrote the lines,
-# since they stand under the user's words; and a line for each thing, by its
-# panel's title and its number, and that it had changed where it had.
-QUOTING = "Added by Theophilus, not written by the user. This message quotes:"
+# What begins whatever the agent is told beside a message: who wrote the
+# lines, since they stand under the user's words.
+ADDED = "Added by Theophilus, not written by the user."
+
+# What the agent is told of the things a message quotes: a line for each
+# thing, by its panel's title and its number, and that it had changed where it
+# had.
+QUOTING = f"{ADDED} This message quotes:"
 LINE = "{title}, item {number}"
 CHANGED = ", which changed after it was quoted"
 

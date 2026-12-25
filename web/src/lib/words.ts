@@ -55,7 +55,8 @@ const FAILURES: Record<string, string> = {
   ModelUnavailable: 'the model is not available',
   CallFailed: 'the agent stopped with an error',
   TimedOut: 'the agent reached the time limit',
-  Ended: 'the agent was stopped before it replied',
+  Ended: 'the agent was stopped before it finished',
+  EndedBeforeStart: 'the message was stopped before the agent began',
   // The agent's first message, and the names.
   NothingSaid: 'the agent wrote nothing',
   NamesChanged: 'a name was changed while it was being written',
@@ -337,8 +338,9 @@ const limitAndExit = (facts: Facts): string[] => {
   return [...(after !== null ? [timedOut(after)] : []), ...exitCode(facts)]
 }
 
-// Why a run of the agent was ended before it ended by itself, by its cause.
-// A limit's length is the log's to say, and is left out where it is missing.
+// Why a run of the agent was ended before it ended by itself, by its cause:
+// for one the App does not know, no more than that it was. A limit's length is
+// the log's to say, and is left out where it is missing.
 const ENDED_BY: Record<string, (facts: Facts) => string> = {
   stopped: () => 'The agent was stopped at your request.',
   silent: (facts) => {
@@ -351,9 +353,23 @@ const ENDED_BY: Record<string, (facts: Facts) => string> = {
   },
   server_stopped: () => 'The agent was stopped because Theophilus was stopping.',
 }
+// The same of a message that somebody ended before the agent had begun, so
+// that there was no agent to stop: it waited for its turn, or the agent was
+// still being started.
+const ENDED_BEFORE_START: Record<string, string> = {
+  stopped: 'The message was stopped at your request before the agent began.',
+  server_stopped: 'The message was stopped before the agent began, because Theophilus was stopping.',
+}
 const endedBy = (facts: Facts): string | null => {
   const cause = facts.text('cause')
-  return cause !== null && Object.hasOwn(ENDED_BY, cause) ? ENDED_BY[cause](facts) : null
+  if (cause === null) return null
+  if (facts.outcome === 'EndedBeforeStart' && Object.hasOwn(ENDED_BEFORE_START, cause)) return ENDED_BEFORE_START[cause]
+  return Object.hasOwn(ENDED_BY, cause) ? ENDED_BY[cause](facts) : 'The agent was stopped before it finished.'
+}
+// How many tool calls it cut off, after why it was ended; or nothing.
+const cutOff = (facts: Facts): string => {
+  const cut = facts.count('cut')
+  return cut ? ` ${counted(cut, 'tool call was', 'tool calls were')} cut off, and may be half done.` : ''
 }
 
 // How a run that no cause ended came to its end: what it took, and what it
@@ -522,6 +538,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
     began: () => [t('Started replying to your message.')],
     ended: (f) => {
       if (f.outcome !== null) return [t('Stopped replying to your message: '), failure(f.outcome), t('.')]
+      if (f.succeeded && f.text('cause') !== null) return [t(f.flag('created') === false ? 'Stopped before replying to your message.' : 'Ended the reply to your message before it was complete.')]
       return [t(f.succeeded ? 'Replied to your message.' : 'Ended the reply to your message, outcome unknown.')]
     },
     // What hears a panel's quotes failed, by the panel's ID: the message
@@ -696,7 +713,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
       if (f.text('reason') === 'keeper_lost') return [...(ended !== null ? [t(`${ended} `)] : []), t('Lost track of the agent, as the process that oversees it ended first. The agent may still be running.')]
       const failed = f.count('subagents_failed')
       return [
-        ...(ended !== null ? [t(ended)] : finished(f)),
+        ...(ended !== null ? [t(ended + cutOff(f))] : finished(f)),
         ...(failed ? [t(` ${counted(failed, 'subagent', 'subagents')} failed.`)] : []),
         ...(f.flag('unfinished') === true ? [t(' Some work was left unfinished.')] : []),
         ...(f.text('reason') === 'not_listed' ? [t(' Some of what it started may still be running.')] : []),
@@ -892,6 +909,11 @@ const CALLS: Record<string, Call> = {
     ],
     doing: (f) => [t(sender(f, 'Recording your message', 'Recording the agent’s reply', 'Recording a message'))],
   },
+  // How a reply was ended is its run's entry to say.
+  'memory.record_ended': {
+    done: (f) => [t(f.flag('created') === false ? 'Recorded that your message has no reply' : 'Recorded the agent’s incomplete reply')],
+    doing: () => [t('Recording the agent’s incomplete reply')],
+  },
   'memory.read_messages': {
     done: (f) => [t('Read the session’s messages'), ...(f.count('count') !== null ? [t(`: ${figure(f.count('count') ?? 0)}`)] : [])],
     doing: () => [t('Reading the session’s messages')],
@@ -1001,6 +1023,9 @@ const CALLS: Record<string, Call> = {
     done: (f) => {
       const tokens = f.count('context_tokens')
       const window = f.count('context_window')
+      // One that was ended before the agent had begun was not sent, or
+      // nobody knows.
+      if (f.flag('started') === false) return [t('Stopped sending your message to the agent')]
       return [t('Sent your message to the agent'), ...(tokens !== null && window !== null ? [t(`. Context: ${figure(tokens)} of ${figure(window)} tokens`)] : [])]
     },
     doing: () => [t('Sending your message to the agent')],
@@ -1072,6 +1097,7 @@ const CALLS: Record<string, Call> = {
   'conversation.add_waiting': plainCall('Added a file to the conversation', 'Adding a file to the conversation'),
   'conversation.forget_attachment': plainCall('Removed a file from the conversation', 'Removing a file from the conversation'),
   'conversation.unfinished': plainCall('Read the conversation’s memory updates', 'Reading the conversation’s memory updates'),
+  'conversation.unreplied': plainCall('Checked how the agent’s last reply ended', 'Checking how the agent’s last reply ended'),
   'conversation.save_update': plainCall('Recorded a memory update in the conversation', 'Recording a memory update in the conversation'),
   'conversation.attachment': {
     done: (f) => [t('Looked up a file in the conversation'), ...foundOne(f)],
@@ -1617,6 +1643,23 @@ export const W = {
     show: (title: string) => `Show ${isolated(title)}`,
   },
 
+  // Why a reply was ended before it was whole, by the server's word for it:
+  // under what was kept of it, or, where nothing was, under the message.
+  ended: {
+    kept: {
+      stopped: 'This reply was stopped. Any changes the agent made remain.',
+      silent: 'The agent stopped responding, so this reply is incomplete. Any changes it made remain.',
+      timed_out: 'The agent reached the time limit, so this reply is incomplete. Any changes it made remain.',
+      server_stopped: 'The server stopped, so this reply is incomplete. Any changes the agent made remain.',
+    } as Record<string, string>,
+    nothingKept: {
+      stopped: 'This message was stopped before a reply. Any changes the agent made remain.',
+      silent: 'The agent stopped responding, so this message has no reply. Any changes it made remain.',
+      timed_out: 'The agent reached the time limit, so this message has no reply. Any changes it made remain.',
+      server_stopped: 'The server stopped, so this message has no reply. Any changes the agent made remain.',
+    } as Record<string, string>,
+  },
+
   failure: {
     sendAgain: 'Resend',
     sendAsNew: 'Send as new message',
@@ -1624,10 +1667,6 @@ export const W = {
     no_names: 'Enter both names before you send a message.',
     provider_unavailable: 'The agent is unavailable, so this message has no reply.',
     call_failed: 'The agent failed before replying, so this message has no reply.',
-    stopped: 'This message was stopped before a reply. Any changes the agent made remain.',
-    silent: 'The agent stopped responding, so this message has no reply. Any changes it made remain.',
-    timed_out: 'The agent reached the time limit before replying, so this message has no reply. Any changes it made remain.',
-    server_stopped: 'The server stopped, so this message has no reply. Any changes the agent made remain.',
     memory_unavailable: 'The memory is unavailable, so this message was not answered.',
     conversation_unavailable: 'The conversation cannot be opened, so this message was not sent.',
     // Where the conversation may still be read, and takes no message, by
@@ -2185,3 +2224,9 @@ export const sentenceFor = (word: string, sentences: Record<string, string>, oth
 // where it gave none. The banner says it, and each panel of the dashboard
 // that reads the conversation.
 export const conversationShut = (reason: string): string => sentenceFor(reason, W.conversationShut, W.conversationShutOther)
+
+// The line that says why a reply was ended, by the server's word for it: of
+// one of which something was `kept`, or of a message that has none. Null for
+// one that was not ended, and for a word the App does not know.
+export const endedLine = (ended: string | null | undefined, kept: boolean): string | null =>
+  sentenceFor(ended ?? '', kept ? W.ended.kept : W.ended.nothingKept, '') || null

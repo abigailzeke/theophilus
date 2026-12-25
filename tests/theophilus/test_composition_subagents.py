@@ -15,7 +15,6 @@ from test_claude_code import FakeRunner, Replay, recorded, value
 from test_composition import placed, request, started  # noqa: F401
 from test_composition_permissions import call
 from test_log_whole_path import entries
-from theophilus.adapters.inbound.api_server import TOLD
 from theophilus.run_limits import Limits
 
 QUESTION = "Start two subagents."
@@ -190,8 +189,8 @@ def test_a_reply_stopped_at_the_time_limit_says_so_and_so_does_its_log(
     theophilus.provider.limits = Limits(ceiling=1)
     status, stream = request(theophilus, "POST", "/api/messages", {
         "id": "m-1", "text": QUESTION})
-    assert (status, stream[-1]) == (200, ("error", {
-        "error": "timed_out", "message": TOLD["timed_out"]}))
+    assert (status, stream[-1][0], stream[-1][1]["ended"]) == (
+        200, "reply", "timed_out")
     [cut] = subagents(theophilus)["subagents"]
     assert cut["state"] == "stopped"
     shown = {entry["name"]: entry for entry in request(

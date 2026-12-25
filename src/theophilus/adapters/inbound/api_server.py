@@ -79,6 +79,7 @@ from theophilus.conversation import (
     READ_LIMIT,
     UnknownCursor,
     earlier_page,
+    ended_shown,
     file_shown,
     files_shown,
     first_page,
@@ -154,15 +155,15 @@ from theophilus.ports.memory import (
 from theophilus.ports import notices as noticed
 from theophilus.ports.provider import (
     ROLES,
+    SERVER_STOPPED,
     USER_STOPPED,
     CallFailed,
-    Ended,
+    Ending,
     ModelChoice,
     ModelUnavailable,
     Reply,
     Stop,
     Subagent,
-    TimedOut,
     Unavailable,
     Usage,
 )
@@ -482,11 +483,6 @@ TOLD = {
                             "nothing reached the Model.",
     "call_failed": "The provider's call failed, and the message has no "
                    "reply.",
-    "stopped": "The message was stopped, and has no reply.",
-    "silent": "The agent stopped responding, and the message has no reply.",
-    "timed_out": "The agent reached the time limit, and the message has no "
-                 "reply.",
-    "server_stopped": "The server stopped, and the message has no reply.",
     "memory_unavailable": "The memory is unavailable.",
     CONVERSATION_UNAVAILABLE: "The conversation cannot be opened.",
     "file_not_kept": "The folder that holds the message's files cannot be "
@@ -554,13 +550,11 @@ TOLD_NAMES_CONFIRMED = "The names are confirmed, and cannot be changed."
 # the memory's own wording never reaches the App.
 NAMES_REFUSED = "The memory refused these names: try two others."
 
-# Error kind for each exception type, in order: the first match wins. An
-# Ended's kind is its cause (_kind_of).
+# Error kind for each exception type, in order: the first match wins.
 KINDS = (
     (NoNames, "no_names"),
     (ModelUnavailable, "model_unavailable"),
     (Unavailable, "provider_unavailable"),
-    (TimedOut, "timed_out"),
     (CallFailed, "call_failed"),
     (MemoryUnavailable, "memory_unavailable"),
     (MemoryKeyUnavailable, "memory_unavailable"),
@@ -652,7 +646,8 @@ class ApiServer:
         routes carry.
     dashboard: the Dashboard, whose panels the dashboard's routes give, show
         or hide, and put in an order.
-    seconds: a monotonic clock, for the pause after First words fails.
+    seconds: a monotonic clock, for the pause after First words fails, and
+        for how long a message waits for them.
     log: the Log port. Every request except the log routes' own is
         recorded in it, and the log routes read it.
     last_reply: Recorder.last_reply. Given the open session and its
@@ -881,11 +876,16 @@ class ApiServer:
         self.stops.set(cause)
 
     def wait_for_turn(self, timeout: float) -> bool:
-        """Acquire the turn, waiting at most timeout seconds.
+        """Acquire the turn once every message that is being answered, or
+        waits for the first words, has its end, waiting at most timeout
+        seconds in all: one that waits may want the turn itself, so that how
+        it was ended is recorded.
 
         Returns whether it was acquired. It is not released here, so from
         then on every message sent is refused as busy."""
-        return self.turn.acquire(timeout=timeout)
+        ends = time.monotonic() + timeout
+        self.stops.wait(timeout)
+        return self.turn.acquire(timeout=max(0.0, ends - time.monotonic()))
 
 
 class _Server(ThreadingHTTPServer):
@@ -1534,10 +1534,16 @@ class _Handler(BaseHTTPRequestHandler):
         """GET /api/messages: the open session's messages.
 
         Returns {"session", "messages", "context_tokens", "context_window",
-        "answering", "earlier", "first_words", "behind"}. Each message is {"id",
-        "sender", "text", "time", "files"}: "files" its files in their
-        order, each as POST /api/files gives one (see _receive_file), and
-        empty when it has none. "earlier" is the first page of earlier
+        "answering", "earlier", "first_words", "behind"}. Each message is
+        {"id", "sender", "text", "time", "files", "ended"}: "files" its files
+        in their order, each as POST /api/files gives one (see
+        _receive_file), and empty when it has none; and "ended" how the run
+        it belongs to was ended before it ended by itself, "stopped",
+        "silent", "timed_out" or "server_stopped": on a reply, of the run it
+        was kept of; on a message of the user's, of its latest run, where
+        nothing was kept of that and the message has no reply since; and null
+        on any other, and on each while the record is not filled.
+        "earlier" is the first page of earlier
         messages (see _earlier_page), "answering" is described in _route,
         and "first_words" in _watch_first_words. With ?before=, returns an
         earlier page instead.
@@ -1555,7 +1561,9 @@ class _Handler(BaseHTTPRequestHandler):
 
         context_tokens and context_window are the two numbers of the open
         session's last reply, or null when it has had none or its reply
-        gave none. They are held with the reply's conversation ID as soon
+        gave none. A reply that was ended before the agent gave them leaves
+        those of the reply before it.
+        They are held with the reply's conversation ID as soon
         as the Chat turn returns, before the permission events are drained.
         They are returned while that message is in the open session. So a
         reply is listed with the previous reply's numbers only between
@@ -1599,9 +1607,10 @@ class _Handler(BaseHTTPRequestHandler):
           messages  up to EARLIER_PAGE messages before the oldest of the
                     open session's, or the newest with no session open,
                     newest first, each {"session", "sender", "text",
-                    "time", "id", "files"}. "id" is the conversation ID of
-                    a user's message, for matching only, and null for the
-                    agent's; "files" are as GET /api/messages gives them.
+                    "time", "id", "files", "ended"}. "id" is the conversation
+                    ID of a user's message, for matching only, and null for
+                    the agent's; "files" and "ended" are as GET /api/messages
+                    gives them.
           sessions  for each session on the page, {"consolidation",
                     "wrapped_up_at", "wrapped_up_by"}, described below
           before    the cursor of the next older page, or null when no
@@ -1707,7 +1716,7 @@ class _Handler(BaseHTTPRequestHandler):
         once the message is recorded, before the reply begins, so that the
         App knows that the server has it; "text" for each piece as it comes;
         "recorded" again, once the reply is recorded; then one
-        "reply", {"text", "context_tokens", "context_window"}, or one
+        "reply", {"text", "context_tokens", "context_window", "ended"}, or one
         "error", {"error", "message"}, with "reason" too for one refused as
         "conversation_unavailable", as a route is (see _route), since the
         conversation's record cannot take it and nothing is then written.
@@ -1759,9 +1768,14 @@ class _Handler(BaseHTTPRequestHandler):
         them (see _watch_first_words). The caller's going away stops nothing:
         the turn runs to its end and its reply is recorded. A reply that is
         ended before it is whole, by the user (see _stop_message), by a limit
-        of its run or by the server's own stop, ends with an "error" whose
-        kind is why, "stopped", "silent", "timed_out" or "server_stopped", and
-        is not recorded. A message refused for its form is refused with the
+        of its run or by the server's own stop, is a reply all the same: its
+        "text" is all of it that was streamed, and its "ended" why it ended,
+        "stopped", "silent", "timed_out" or "server_stopped", where a whole
+        reply's is null. It is recorded where it has words or files, and else
+        the message has no reply and can be sent again. Each of the context's
+        two numbers is null where the agent was ended before it gave it, and
+        those of the reply before then stand, unless both are there.
+        A message refused for its form is refused with the
         refusal's kind, "invalid_character" for a text or ID that holds half
         of a surrogate pair and "message_refused" for any other rule. A
         message that names a file it cannot, by the memory's rule, is refused
@@ -1809,12 +1823,16 @@ class _Handler(BaseHTTPRequestHandler):
             # The first words are being written: open the stream, wait for
             # them, then answer in the session they began.
             events.begin()
-            if not _waited(api, writing):
+            if not _waited(api, writing, stop):
                 events.end()
-                # Where it was to end meanwhile, that is why it goes no
-                # further, whoever has the turn: the server's stop takes it.
-                kind = self._kind = stop.cause or "busy"
-                events.send("error", {"error": kind, "message": TOLD[kind]})
+                if stop.cause == SERVER_STOPPED:
+                    # It never had the turn, so that nothing recorded it:
+                    # the stream alone can say it.
+                    return self._replied(events, Reply("", ended=Ending(
+                        stop.cause, started=False)))
+                self._kind = "busy"
+                events.send("error", {"error": "busy",
+                                      "message": TOLD["busy"]})
                 return
         self._answer_message(api, body, quotes, events, stop)
 
@@ -1852,9 +1870,9 @@ class _Handler(BaseHTTPRequestHandler):
                                  **({"quotes": quotes} if quotes else {}))
                 # Hold the numbers before the permission events are drained,
                 # so the reply, already recorded, is never listed with the
-                # previous reply's numbers.
-                api.last_context.hold(body["id"], reply.context_tokens,
-                                      reply.context_window)
+                # previous reply's numbers, unless it leaves those.
+                if reply.context is not None:
+                    api.last_context.hold(body["id"], *reply.context)
             finally:
                 # Write the queued permission events and files before the
                 # reply; each write may wait as long as any write of this
@@ -1884,12 +1902,17 @@ class _Handler(BaseHTTPRequestHandler):
             self._kind = kind
             events.send("error", _error_told(kind, error))
         else:
-            self._kind = "reply"
-            events.send("reply", {"text": reply.text,
-                                  "context_tokens": reply.context_tokens,
-                                  "context_window": reply.context_window})
+            self._replied(events, reply)
         finally:
             api.turn.release()
+
+    def _replied(self, events: "_Events", reply: Reply) -> None:
+        """End a message's stream with its reply, whole or ended."""
+        self._kind = "reply"
+        events.send("reply", {
+            "text": reply.text, "context_tokens": reply.context_tokens,
+            "context_window": reply.context_window,
+            "ended": None if reply.ended is None else reply.ended.cause})
 
     def _stop_message(self, api: ApiServer, ident: str) -> None:
         """POST /api/messages/<id>/stop: stop the reply to a message, its ID
@@ -1905,13 +1928,13 @@ class _Handler(BaseHTTPRequestHandler):
         stops once, however often it is asked.
 
         The end is told as every reply's is, by the stream, whose last event
-        is then an "error" of the kind "stopped", and by the notice
+        is then a "reply" that "ended" as "stopped", and by the notice
         "reply_ended"; and the turn is held until then. A reply that was
         whole by the time it was stopped is whole. A message that waits is
-        recorded, once the first words have ended, and is not answered. The
-        first words themselves are nobody's to stop: no message asked for
-        them. A body of another shape, or an ID that no message can have, is
-        400 "bad_request"."""
+        recorded, once the first words have ended and it has the turn, and is
+        not answered. The first words themselves are nobody's to stop: no
+        message asked for them. A body of another shape, or an ID that no
+        message can have, is 400 "bad_request"."""
         body = self._body()
         if body is None:
             return
@@ -1967,9 +1990,12 @@ class _Handler(BaseHTTPRequestHandler):
         A message sent meanwhile waits for each run, its stream open, and
         is then answered in the session they began. It ends with an "error"
         of kind "busy" if another message takes the turn in between, or if
-        the first words take more than FIRST_WORDS_WAIT seconds in all; and
-        of the kind its end has, "server_stopped" or "stopped", if it was to
-        end by then. "Update now" during a run is 409 "busy"."""
+        the first words take more than FIRST_WORDS_WAIT seconds in all. One
+        that is stopped meanwhile, by the user or by the server's own stop,
+        goes on waiting, for that other message too, so that it is recorded
+        with how it was ended, and then ends with a "reply" of no words,
+        "ended" as "stopped" (see _stop_message) or as "server_stopped".
+        "Update now" during a run is 409 "busy"."""
         writing = api.first.writing()
         events = _Events(self, api.keep_alive)
         ended: tuple[str, dict[str, Any]] = ("none", {})
@@ -2665,26 +2691,32 @@ class _Stops:
     as where it waits for the first words, and they are set together."""
 
     def __init__(self) -> None:
-        self._lock = threading.Lock()
+        self._changed = threading.Condition()
         self._held: dict[Stop, str] = {}
 
     def hold(self, message: str) -> Stop:
         """Make the Stop of a message whose request was just read."""
         stop = Stop()
-        with self._lock:
+        with self._changed:
             self._held[stop] = message
         return stop
 
     def let_go(self, stop: Stop) -> None:
         """Forget stop, whose message has its end. A second time does
         nothing."""
-        with self._lock:
+        with self._changed:
             self._held.pop(stop, None)
+            self._changed.notify_all()
+
+    def wait(self, timeout: float) -> None:
+        """Wait at most timeout seconds until there is none."""
+        with self._changed:
+            self._changed.wait_for(lambda: not self._held, timeout)
 
     def set(self, cause: str, message: str | None = None) -> bool:
         """Set every Stop of message to cause, or every one there is where
         message is None. Returns whether there was any."""
-        with self._lock:
+        with self._changed:
             found = [stop for stop, held in self._held.items()
                      if message is None or held == message]
         for stop in found:
@@ -3179,10 +3211,8 @@ def _decoded(ident: str) -> str | None:
 
 
 def _kind_of(error: BaseException) -> str:
-    """The error kind of what answering a message raised: the cause, for a
-    run that was ended, and "failed" for what KINDS does not name."""
-    if isinstance(error, Ended):
-        return error.cause
+    """The error kind of what answering a message raised, "failed" for what
+    KINDS does not name."""
     return next((kind for type_, kind in KINDS if isinstance(error, type_)),
                 "failed")
 
@@ -3288,21 +3318,27 @@ def _wrapping(api: ApiServer) -> bool:
     return api.renewing.is_set() or bool(api.wrapping_up())
 
 
-def _waited(api: ApiServer, writing: Writing | None) -> bool:
+def _waited(api: ApiServer, writing: Writing | None, stop: Stop) -> bool:
     """Wait for the first words, then try to take the turn.
 
     Also waits for each run begun again because a name changed, at most
     FIRST_WORDS_WAIT seconds in all. Returns whether the turn is now held:
     False when the wait ran out, or when another caller took the turn
-    once the words were done."""
-    ends = time.monotonic() + FIRST_WORDS_WAIT
+    once the words were done. A message that has been stopped meanwhile, by
+    stop, waits for that caller too, for what is left of the time: it wants
+    the turn for no answer, but so that how it was ended is recorded."""
+    ends = api.seconds() + FIRST_WORDS_WAIT
+
+    def left() -> float:
+        return max(0.0, ends - api.seconds())
+
     while writing is not None:
-        if not writing.wait(max(0.0, ends - time.monotonic())):
+        if not writing.wait(left()):
             return False
         if api.turn.acquire(blocking=False):
             return True
         writing = api.first.writing()
-    return False
+    return stop.cause is not None and api.turn.acquire(timeout=left())
 
 
 def _names(api: ApiServer) -> dict[str, Any]:
@@ -3351,7 +3387,7 @@ def _shown(message: Message) -> dict[str, Any]:
     return {"id": message.conversation_id, "sender": message.sender,
             "text": message.text,
             "time": message.time.isoformat(timespec="milliseconds"),
-            "files": files_shown(message)}
+            "files": files_shown(message), "ended": ended_shown(message)}
 
 
 # A header's value as percent-encoding writes it: printable ASCII, each

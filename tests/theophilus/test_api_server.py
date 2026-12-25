@@ -26,7 +26,6 @@ from theophilus.conversation import READ_LIMIT
 from theophilus.http_guard import LOOPBACK
 from theophilus.ports.memory import Message, Parties
 from theophilus.ports.provider import (
-    CAUSES,
     CallFailed,
     Reply,
     TimedOut,
@@ -274,9 +273,10 @@ def test_the_open_sessions_messages_are_given_newest_first(world):
     assert (status, open_session_part(data)) == (200, {
         "session": "session-1", "messages": [
         {"id": None, "sender": "agent", "text": REPLY.text,
-         "time": "2026-12-10T09:31:00.000+08:00", "files": []},
+         "time": "2026-12-10T09:31:00.000+08:00", "files": [], "ended": None},
         {"id": "m-1", "sender": "user", "text": "Book the train to Florence.",
-         "time": "2026-12-10T09:30:00.000+08:00", "files": []}],
+         "time": "2026-12-10T09:30:00.000+08:00", "files": [],
+         "ended": None}],
         "context_tokens": 21588, "context_window": 1000000})
 
 
@@ -289,7 +289,8 @@ def test_only_the_open_sessions_messages_are_given(world):
     assert open_session_part(world.request("GET", "/api/messages")[2]) == {
         "session": "s-2", "messages": [
             {"id": "m-9", "sender": "user", "text": "Hello again.",
-             "time": "2026-12-11T09:30:00.000+08:00", "files": []}],
+             "time": "2026-12-11T09:30:00.000+08:00", "files": [],
+             "ended": None}],
         "context_tokens": None, "context_window": None}
 
 
@@ -304,7 +305,7 @@ def test_a_reply_streams_as_text_events_then_one_reply_event(world):
     assert len(pieces) > 1 and {event for event, _ in pieces} == {"text"}
     assert "".join(data["text"] for _, data in pieces) == REPLY.text
     assert last == ("reply", {"text": REPLY.text, "context_tokens": 21588,
-                              "context_window": 1000000})
+                              "context_window": 1000000, "ended": None})
     assert [message.sender for message in world.memory.messages] == \
         ["user", "agent"]
 
@@ -315,7 +316,7 @@ def test_a_reply_the_provider_left_uncounted_has_null_numbers():
         assert world.send("Good morning.")[1] == [
             RECORDED, ("text", {"text": "Done."}), REPLY_RECORDED,
             ("reply", {"text": "Done.", "context_tokens": None,
-                       "context_window": None})]
+                       "context_window": None, "ended": None})]
     finally:
         world.server.stop()
 
@@ -335,7 +336,7 @@ class StreamsThenFails(FakeProvider):
      [RECORDED], "call_failed"),
     (dict(replies=[TimedOut(f"Claude Code was stopped: {SECRET}",
                             timed_out_after=600, exit_code=143)]),
-     [RECORDED], "timed_out"),
+     [RECORDED], "call_failed"),
     (dict(memory="closed"), [], "memory_unavailable"),
 ], ids=["no names", "provider unavailable", "call failed", "timed out",
         "memory unavailable"])
@@ -354,7 +355,7 @@ def test_a_turn_that_fails_ends_with_one_error_event_of_its_kind(
         world.server.stop()
 
 
-@pytest.mark.parametrize("kind", [*CAUSES, "file_not_kept", "busy",
+@pytest.mark.parametrize("kind", ["file_not_kept", "busy",
                                   "provider_unavailable", "already_sent"])
 def test_the_drives_stub_says_of_an_error_what_the_server_does(kind):
     """The App's drives run against a stub of this server, which says of an
@@ -1016,7 +1017,7 @@ def test_each_piece_reaches_the_caller_as_it_comes():
         connection.close()
         assert events(rest.partition(b"\r\n\r\n")[2].decode())[-1] == (
             "reply", {"text": "The 08:12 is booked.", "context_tokens": 21588,
-                      "context_window": 1000000})
+                      "context_window": 1000000, "ended": None})
     finally:
         world.provider.released.set()
         world.server.stop()
@@ -1233,7 +1234,7 @@ def test_a_message_sent_again_after_the_provider_failed_is_answered():
         assert (first, answered) == (RECORDED, recorded_at("agent", 2))
         assert last == ("reply", {
             "text": REPLY.text, "context_tokens": 21588,
-            "context_window": 1000000})
+            "context_window": 1000000, "ended": None})
         assert [(message.sender, message.conversation_id)
                 for message in world.memory.messages] == \
             [("user", "m-1"), ("agent", None)]

@@ -5,6 +5,7 @@ of its own."""
 
 import contextlib
 import errno
+import json
 import os
 import random
 import resource
@@ -34,7 +35,12 @@ from theophilus.adapters.outbound.key_file import (
     KeyExists,
     create_conversation_key,
 )
-from theophilus.ports.conversation import ConversationUnavailable
+from theophilus.ports.conversation import (
+    ConversationUnavailable,
+    RecordedEnding,
+    Unreplied,
+)
+from theophilus.ports.provider import USER_STOPPED, CutCall, Ending
 
 # The bytes of one page of the file.
 PAGE = 4096
@@ -83,6 +89,89 @@ def test_a_message_is_never_changed(kept, change):
 def test_a_message_is_never_deleted_and_keeps_its_files(kept, statement):
     with pytest.raises(sqlcipher.IntegrityError):
         raw(kept).execute(statement)
+
+
+def test_an_ending_is_there_once_the_record_is_opened_again(kept):
+    ended = Ending(USER_STOPPED, "On the way", (CutCall("Bash", "make"),))
+    reply = recorded("s-open", 900, "On the way", id="r-1", sender="agent")
+    kept.record.add_messages((reply,), (RecordedEnding(
+        "s-open-219", ended, "r-1"),))
+    again = kept.again()
+    assert again.record.unreplied() == Unreplied((ended,))
+    assert again.record.read_messages(1)[0].ended == USER_STOPPED
+    again.close()
+
+
+def test_a_call_that_was_cut_is_kept_by_the_names_of_its_parts(kept):
+    kept.record.add_messages((), (RecordedEnding("s-open-219", Ending(
+        USER_STOPPED, "", (CutCall("Bash", "make"), CutCall("WebSearch")))),))
+    [[cut]] = raw(kept).execute("SELECT cut FROM endings").fetchall()
+    assert json.loads(cut) == [{"tool": "Bash", "what": "make"},
+                               {"tool": "WebSearch", "what": None}]
+
+
+@pytest.mark.parametrize("cut, read", [
+    ([{"tool": "Bash", "what": "make", "by": "subagent-1"}],
+     (CutCall("Bash", "make"),)),
+    ([{"tool": "Bash"}, {"tool": "Bash", "what": ["make"]}],
+     (CutCall("Bash"),) * 2),
+    ([{"count": 2}, {"tool": 7, "what": "make"}, ["Bash", "make"], "Bash",
+      None, {"tool": "Read", "what": "/w/a.md"}],
+     (CutCall("Read", "/w/a.md"),)),
+    ({"calls": [{"tool": "Bash", "what": "make"}]}, ()), (None, ())],
+    ids=["a member more", "a member less, and one of another kind",
+         "what is no call", "no list", "nothing"])
+def test_what_an_ending_holds_that_nobody_here_knows_is_passed_over(
+        kept, cut, read):
+    """As a later version may have recorded it, before its user went back:
+    the ending is read all the same, by what of it is known."""
+    kept.record.add_messages((recorded("s-open", 900, "And then?",
+                                       id="m-900"),))
+    raw(kept).execute(
+        "INSERT INTO endings (message, cause, missing, cut, started) "
+        "VALUES ('m-900', 'call_failed', 'On the way', ?, 1)",
+        (json.dumps(cut),))
+    assert kept.record.unreplied() == Unreplied((
+        Ending("call_failed", "On the way", read),))
+
+
+@pytest.mark.parametrize("statement", [
+    "UPDATE endings SET cause = 'silent'",
+    "UPDATE endings SET reply = NULL",
+    "UPDATE endings SET number = 9",
+    "DELETE FROM endings"])
+def test_an_ending_is_never_changed_and_never_deleted(kept, statement):
+    kept.record.add_messages((), (RecordedEnding(
+        "f-1", Ending(USER_STOPPED)),))
+    with pytest.raises(sqlcipher.IntegrityError, match="an ending"):
+        raw(kept).execute(statement)
+
+
+@pytest.mark.parametrize("statement", [
+    "REPLACE INTO messages SELECT * FROM messages WHERE id = 'f-1'",
+    "REPLACE INTO attachments SELECT * FROM attachments "
+    "WHERE id = '0000000000000001'",
+    "UPDATE OR REPLACE attachments SET id = '0000000000000001' "
+    "WHERE id = '0000000000000006'",
+    "REPLACE INTO endings SELECT * FROM endings",
+    "REPLACE INTO endings SELECT number + 1, message, reply, 'silent', "
+    "missing, cut, started FROM endings"],
+    ids=["a message", "a file", "a file, by another", "an ending",
+         "the ending of a reply"])
+def test_no_row_that_never_changes_can_be_replaced(kept, statement):
+    """SQLite takes the row that is in the way with none of the triggers of
+    its deletion, unless a connection asks for them: so it is the record's
+    own that is asked here."""
+    reply = recorded("s-open", 900, "On the way", id="r-1", sender="agent")
+    kept.record.add_messages((reply,), (RecordedEnding(
+        "s-open-219", Ending(USER_STOPPED), "r-1"),))
+    before = kept.record.read_messages(1000), kept.record.unreplied()
+    with pytest.raises(ConversationUnavailable,
+                       match="never deleted|keeps its attachments"):
+        with kept.record._writing() as db:
+            db.execute(statement)
+    assert (kept.record.read_messages(1000),
+            kept.record.unreplied()) == before
 
 
 def test_every_message_is_undelivered_once_filled(kept):

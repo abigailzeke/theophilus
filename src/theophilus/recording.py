@@ -100,10 +100,11 @@ from theophilus.ports.memory import (
 )
 from theophilus.ports.notices import Notices
 from theophilus.ports.provider import (
-    SERVER_STOPPED,
-    USER_STOPPED,
+    ASKED_FOR,
     CallFailed,
+    Ending,
     Provider,
+    Reply,
     Unavailable,
 )
 from theophilus.ports.secret_store import SecretStore
@@ -155,10 +156,6 @@ RECALL_LOOKS = 20
 REFUSING = frozenset({"not_callable", "stopped", "unreadable", "no_turn",
                       "too_many", "timed_out", "run_ending"})
 
-# The causes by which a run is ended because somebody asked for it: no fault
-# of the run's, so its end is kept as information.
-ASKED_FOR = frozenset({USER_STOPPED, SERVER_STOPPED})
-
 # What a subagent's call is kept under when its ID is not a word an entry
 # may hold: without it, the call would read as the agent's own.
 UNKNOWN_SUBAGENT = "unknown"
@@ -174,10 +171,13 @@ _STOPPED = re.compile(r"stopped after ([0-9]+)(?:\.[0-9]+)? seconds")
 @dataclass
 class Correlation:
     """The message, the session and the memory task an entry belongs to,
-    each None when unknown."""
+    each None when unknown. kept is whether anything was kept of the reply to
+    that message, once one that was ended is recorded, for the entry of its
+    turn's end; and None otherwise."""
     message_id: str | None = None
     session: str | None = None
     task: int | None = None
+    kept: bool | None = None
 
 
 _CORRELATION: contextvars.ContextVar[Correlation | None] = \
@@ -353,6 +353,11 @@ def _recorded_session(call: Call, held: Correlation) -> None:
         _set_session(call.result.message.session, held)
 
 
+def _recorded_ended(call: Call, held: Correlation) -> None:
+    if call.error is None:
+        held.kept = call.result is not None
+
+
 def _next_task(call: Call, held: Correlation) -> None:
     if call.error is None and call.result is not None:
         held.task = call.result.id
@@ -379,6 +384,17 @@ MEMORY = Table(Memory, "memory", (
         session=lambda call: call.result.message.session if _ok(call)
         else call.arg(0, "message").session,
         correlate=_recorded_session),
+    # KeptMemory's own, beside the port's: how a run was ended, by its cause
+    # and whether a reply was kept of it, and nothing of what the agent is
+    # still to be told.
+    "record_ended": Member(
+        "info",
+        lambda call: {"cause": _word(call.arg(1, "ending").cause),
+                      **({"created": call.result is not None}
+                         if _ok(call) else {})},
+        session=lambda call: call.result.message.session
+        if _ok(call) and call.result is not None else None,
+        correlate=_recorded_ended),
     "read_messages": Member(
         "debug",
         lambda call: {"limit": call.arg(0, "limit", 100),
@@ -495,7 +511,7 @@ CONVERSATION = Table(Conversation, "conversation", (), {
     **{name: Member(recorded=_failed_alone) for name in (
         "filled", "add_messages", "holds", "count", "count_at", "waiting",
         "add_waiting", "forget_attachment", "unfinished", "save_update",
-        "close", "behind", "waits_in_both")},
+        "unreplied", "close", "behind", "waits_in_both")},
     "bring_level": Member(
         "info", lambda call: {"created": call.result.filled,
                               "count": call.result.added}
@@ -504,11 +520,21 @@ CONVERSATION = Table(Conversation, "conversation", (), {
         (call.result.filled or call.result.added > 0)),
 })
 
+
+def _ended(ending: Ending) -> dict[str, Value]:
+    """How the reply to a message was ended: by which cause, and that the
+    agent had not started, where the message was called off before it had."""
+    return {"cause": ending.cause,
+            **({"started": False} if ending.called_off else {})}
+
+
 PROVIDER = Table(Provider, "provider", (Unavailable,), {
     "submit": Member(
         "info",
         lambda call: {"context_tokens": call.result.context_tokens,
-                      "context_window": call.result.context_window}
+                      "context_window": call.result.context_window,
+                      **({} if call.result.ended is None
+                         else _ended(call.result.ended))}
         if _ok(call) else _failure(call.error),
         session=lambda call: call.arg(0, "submission").session),
     "background": Member(
@@ -1038,9 +1064,10 @@ class Recorder:
         is read for the turns of the RECALL_LOOKS recorded last, by their
         numbers and never by their times, that hold a conversation ID. The
         first with a REPLY_ENTRY of REPLY_PARTS that succeeded, in this
-        session, gives the numbers; a failed turn is passed over. A number
-        that is not whole reads as None. Raises LogUnavailable when the log
-        cannot be read."""
+        session, gives the numbers; a failed turn is passed over, and so is a
+        reply that leaves those of the one before it. A number that is not
+        whole reads as None. Raises LogUnavailable when the log cannot be
+        read."""
         looked = 0
         for message in sorted(messages, key=lambda message: message.number,
                               reverse=True):
@@ -1056,9 +1083,9 @@ class Recorder:
                 if entry.name == REPLY_ENTRY and entry.outcome == "ok" and \
                         entry.component in REPLY_PARTS and \
                         entry.session == _unmarked(session):
-                    return (conversation_id,
-                            _count(entry.fields.get("context_tokens")),
-                            _count(entry.fields.get("context_window")))
+                    numbers = _reply_of(entry).context
+                    if numbers is not None:
+                        return (conversation_id, *numbers)
         return None
 
     # The message being answered.
@@ -1077,7 +1104,8 @@ class Recorder:
     def chat(self, chat: Callable[..., Any]) -> Callable[..., Any]:
         """Wrap the Chat turn: set its message's Correlation for the call, on
         its thread and as the message being answered, and record its began
-        and ended."""
+        and ended, with the cause of a reply that was ended before it was
+        whole, and whether anything was kept of it."""
         def recorded_chat(*args: Any, **kwargs: Any) -> Any:
             given = args[1] if len(args) > 1 else \
                 kwargs.get("conversation_id")
@@ -1101,8 +1129,11 @@ class Recorder:
                                 duration_ms=_milliseconds(began),
                                 outcome=_class(error), held=held)
                     raise
+                ended = reply.ended
                 self.record(CHAT_TURN_PART, "ended", "info",
                             duration_ms=_milliseconds(began), outcome="ok",
+                            fields={"cause": ended and ended.cause,
+                                    "created": held.kept},
                             held=held)
                 return reply
             finally:
@@ -1444,7 +1475,8 @@ class Recorder:
                 outcome, cause = facts.get("outcome"), facts.get("cause")
                 # A run that ended well with work it had begun not done, or
                 # with a subagent that failed, is a warning, since its reply
-                # may show no sign of it.
+                # may show no sign of it. One that somebody asked to end is
+                # no fault, so its end is kept as information.
                 unfinished = facts.get("unfinished") is True
                 lost = unfinished or _count(facts.get("subagents_failed"))
                 level = "info" if cause in ASKED_FOR else \
@@ -1464,7 +1496,7 @@ class Recorder:
                                         "denials", "exit_code",
                                         "timed_out_after", "silent_after",
                                         "subagents", "subagents_failed",
-                                        "total_input_tokens",
+                                        "cut", "total_input_tokens",
                                         "total_output_tokens",
                                         "total_cache_read_tokens",
                                         "total_cache_write_tokens",
@@ -2497,6 +2529,15 @@ def _whole(value: Any) -> bool:
 
 def _count(value: Any) -> int | None:
     return value if _whole(value) else None
+
+
+def _reply_of(entry: Entry) -> Reply:
+    """The reply that an entry of REPLY_ENTRY is of, as the log keeps one:
+    with no words."""
+    cause = entry.fields.get("cause")
+    return Reply("", _count(entry.fields.get("context_tokens")),
+                 _count(entry.fields.get("context_window")),
+                 None if cause is None else Ending(cause))
 
 
 def _flag(value: Any) -> bool | None:

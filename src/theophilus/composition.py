@@ -43,6 +43,12 @@ What the parts share:
   the conversation again, and says so while it lacks something, the one
   whose message brought the record level too (see
   theophilus.conversation_record).
+- A reply that was ended before it was whole, and a message that was ended
+  before a run of it had started: how each was is kept in that record alone.
+  The Chat turn has it recorded there, with the reply where there is one,
+  through KeptMemory, and asks the record, before each message is written, for
+  the endings that the agent has not replied since, which endings.py words
+  for the provider. The Memory port knows nothing of either.
 - The turn: one lock. A message's turn holds it from before its session
   is chosen until its reply is recorded, First words while its words are
   written, every wrap-up, and the look at start for what a crash cut off.
@@ -250,9 +256,10 @@ they wait, once it is back again.
 
 The stop, on SIGINT or SIGTERM, in order: the API server takes no more
 requests; Guardrails withdraws every waiting permission request and
-denies every later one; the message being answered is ended by the cause
-SERVER_STOPPED, every run in flight is stopped, and its turn is waited
-for; the Tool server stops; the Scheduler is stopped, and what is left of a
+denies every later one; every message that is being answered, or waits for
+the first words, is ended by the cause SERVER_STOPPED, every run in flight is
+stopped, and each such message's end is waited for, and then the turn; the
+Tool server stops; the Scheduler is stopped, and what is left of a
 start that went on without the memory is given up; Levelling and the Worker
 are stopped, the Worker's call with it; the memory and the conversation
 record are closed; "theophilus · stopped" is recorded; and the log is closed
@@ -289,6 +296,7 @@ from typing import Any
 # The parts it wires.
 from theophilus import (
     __version__,
+    endings,
     own_data,
     panel_definitions,
     queue_tools,
@@ -478,8 +486,9 @@ MESSAGE_LIMITS = Limits(silence=15 * 60, ceiling=60 * 60)
 FIRST_WORDS_TIMEOUT = 600
 MEMORY_TIMEOUT = 300
 
-# Seconds shutdown waits for the message being answered to end once its
-# run is stopped, and for each of the Scheduler and the Worker to end.
+# Seconds shutdown waits for every message that is being answered or waits to
+# end once the runs are stopped, and for each of the Scheduler and the Worker
+# to end.
 STOP_WAIT = 30
 
 # The permission tool's name on the Tool server; Claude Code knows it as
@@ -622,8 +631,8 @@ class Theophilus:
     memory_runner: starts it for the memory's prompts; runner when None.
     new_session: makes a new session's ID.
     clock: the time, for the Chat turn, the Scheduler and Guardrails.
-    seconds: a monotonic clock, for how long a run takes and a permission
-        request waits.
+    seconds: a monotonic clock, for how long a run takes, and a permission
+        request waits, and a message for the first words.
     app_files: the folder the App's files are looked for in at start.
     log: the Log port every part records into. With None, Theophilus
         opens the configured log itself, and closes it as it stops.
@@ -714,8 +723,8 @@ class Theophilus:
             set_aside=lambda: recorder.record(
                 "theophilus", "conversation_journal_set_aside", "warning"))
         record_of = {caller: recorder.proxy(record, caller, "conversation")
-                     for caller in ("memory", "api_server", "dashboard",
-                                    "theophilus")}
+                     for caller in ("memory", "chat_turn", "api_server",
+                                    "dashboard", "theophilus")}
         self.record = record_of["theophilus"]
         database = configuration.memory_dir / MEMORY_DATABASE
 
@@ -963,7 +972,10 @@ class Theophilus:
                     written=self.board.close, hear=self.quotes.hear,
                     unanswered=self.quotes.unanswered,
                     opening=partial(queue_tools.opening, self._queue_of[
-                        "chat_turn"].unsettled, queue_shown)),
+                        "chat_turn"].unsettled, queue_shown),
+                    endings=partial(endings.told,
+                                    record_of["chat_turn"].unreplied),
+                    record_ended=memory_of["chat_turn"].record_ended),
             self.guardrails)))
         self.first_words = recorder.first_words(partial(
             first_words, memory=memory_of["first_words"],
@@ -1242,9 +1254,10 @@ class Theophilus:
         """Stop Theophilus, in order; stopping twice does nothing more.
 
         The API server takes no more requests. Guardrails withdraws every
-        waiting permission request and denies every later one. The message
-        being answered is told why it ends, before the runs in flight are
-        stopped, and is waited for, at most STOP_WAIT seconds. The Tool
+        waiting permission request and denies every later one. Each message
+        that is being answered, or waits for the first words, is told why it
+        ends, before the runs in flight are stopped, and is waited for, at
+        most STOP_WAIT seconds for all of them. The Tool
         server stops, then the Scheduler, and then what is left of a start
         that went on without the memory: after the Scheduler, in whose start
         it may wait for the turn, and before Levelling and the Worker, which

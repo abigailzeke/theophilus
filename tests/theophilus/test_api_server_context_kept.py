@@ -19,6 +19,7 @@ import http.client
 import itertools
 import json
 import threading
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from functools import partial
 
@@ -33,7 +34,12 @@ from theophilus.adapters.inbound.api_server import ApiServer, _LastContext
 from theophilus.adapters.outbound.sqlite_log import SqliteLog
 from theophilus.ports.log import Entry, LogUnavailable
 from theophilus.ports.memory import Message, Parties
-from theophilus.ports.provider import Reply, Unavailable
+from theophilus.ports.provider import (
+    USER_STOPPED,
+    Ending,
+    Reply,
+    Unavailable,
+)
 from theophilus.recording import Recorder
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import FIRST_WORDS, first_words
@@ -252,6 +258,32 @@ def test_after_a_restart_a_turn_that_failed_leaves_the_reply_before_it(
         assert start(shared, log).bar() == (19174, 1000000)
     finally:
         log.close(10)
+
+
+def test_a_reply_says_itself_whether_it_gives_the_contexts_numbers():
+    """One owner of it, for the server that holds them and for the log that
+    gives them back: a whole reply gives what it has, none among it."""
+    for tokens, window in ((None, None), (7, None), (None, 9), (7, 9)):
+        given = Reply("", tokens, window)
+        assert given.context == (tokens, window)
+        assert replace(given, ended=Ending(USER_STOPPED)).context == (
+            (7, 9) if (tokens, window) == (7, 9) else None)
+
+
+@pytest.mark.parametrize("tokens, window, numbers", [
+    (None, None, (19174, 1000000)), (21588, None, (19174, 1000000)),
+    (21588, 1000000, (21588, 1000000))],
+    ids=["none", "one of the two", "both"])
+def test_a_reply_that_was_ended_gives_the_two_numbers_only_where_it_has_both(
+        start, tokens, window, numbers):
+    """Else those of the reply before it stand, after a restart too."""
+    shared, log = Shared(), FakeLog()
+    before = start(shared, log, [FIRST, Reply(
+        "The 08:12 ", tokens, window, Ending(USER_STOPPED))])
+    before.send("Book the train to Florence.", "m-1")
+    before.send("And the hotel?", "m-2")
+    assert before.bar() == numbers
+    assert start(shared, log).bar() == numbers
 
 
 def test_after_a_restart_the_first_words_reply_gives_its_numbers(

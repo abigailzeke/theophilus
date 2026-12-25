@@ -121,12 +121,16 @@ async function conversation(content: number, height = 600) {
     scroller.dispatchEvent(new Event('scroll'))
     await frame()
   }
-  const arriving = async (reply: string, grows: number) => {
+  const arriving = async (reply: string, grows: number, more: Partial<Pending> = {}) => {
     tall += grows
-    fake.store.state.pending = [pending(reply)]
+    fake.store.state.pending = [{ ...pending(reply), ...more }]
     await nextTick()
     await nextTick()
+    // How far from its end the view is as this is drawn, before the browser
+    // tells of any size.
+    const short = below()
     await frame()
+    return short
   }
   // Laid out anew, `content` tall in a view of `height`, as a change of the
   // store's draws it: the browser clamps the view's place, and tells of that
@@ -161,6 +165,14 @@ describe('the conversation\'s end', () => {
     app.unmount()
     fake.store.state.pending = []
     expect({ opened, following }).toEqual({ opened: 0, following: 0 })
+  })
+
+  it('is moved at once by the line that says why the reply was ended, with no word more of it', async () => {
+    const { fake, app, arriving } = await conversation(5000)
+    const short = await arriving('The morning.\n\n', 44, { ended: 'stopped' })
+    app.unmount()
+    fake.store.state.pending = []
+    expect(short).toBe(0)
   })
 
   it('is left by a scroll of the user’s own, which a change of the view\'s size does not undo', async () => {

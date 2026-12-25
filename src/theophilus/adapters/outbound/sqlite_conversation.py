@@ -18,6 +18,11 @@ The file:
   messages     one row a message, numbered in the order they were recorded
   attachments  one row a file, with its message and its order there, or
                neither while it waits
+  endings      one row a run that was ended before it ended by itself, in
+               the order they were recorded, with the user's message, the
+               reply that was kept of it or none, and what the agent is still
+               to be told; and one each time that a message was ended before a
+               run of it had started
   filled       one row, once the record is filled, with how many messages
                it was filled with
   written      one row: the mark of the file's last write, and that of the
@@ -29,8 +34,14 @@ may be set: the newest is the last one recorded, by its number. The fill
 gives each message the number it comes with; each message added later has the
 next number up, whatever it comes with. Every table is strict and every
 reference a foreign key. The schema refuses to change a message but for its
-delivery, to delete one, and to change or delete an attachment a message
-carries. It is made by STEPS, each of which takes a file from one version to
+delivery, to delete one, to change or delete an attachment a message carries,
+and to change or delete an ending, or to replace any of these. An ending's
+cause is held to be a word and no more, and each call that was cut is an
+object, so that one more cause, or one more thing of a call, needs no other
+table; and what an ending holds that this version does not know is passed
+over as it is read (_calls), so that a user who goes back from a later one is
+still answered.
+The schema is made by STEPS, each of which takes a file from one version to
 the next, so that a later one adds to what is there. They are taken in a
 copy, which is given the file's name once it is whole. Each write is one
 transaction, on disk when it returns. It is made over a rollback journal,
@@ -75,10 +86,13 @@ from sqlcipher3 import dbapi2 as sqlcipher
 
 from theophilus.ports.conversation import (
     ConversationUnavailable,
+    RecordedEnding,
     RecordedMessage,
     SessionUpdate,
+    Unreplied,
 )
 from theophilus.ports.memory import Attachment, Message
+from theophilus.ports.provider import CutCall, Ending
 from theophilus.ports.secret_store import (
     ConversationKeyUnavailable,
     SecretStore,
@@ -133,6 +147,28 @@ _HELD = object()
 _ATTACHMENT = ("id, direction, path, name, media_type, bytes, time, "
                "utc_offset, turn, width, height")
 
+# Whether a message is the agent's, and one that a message asked for.
+_IS_REPLY = "sender = 'agent' AND job IS NULL"
+
+# How a message of the table messages was ended: a reply by the ending it was
+# kept with; and a message of the user's by its latest, while the message
+# after it is no reply, so that nothing was kept of it since.
+_ENDED = f"""coalesce(
+    (SELECT cause FROM endings WHERE reply = messages.id),
+    (SELECT cause FROM endings WHERE message = messages.id AND NOT coalesce(
+        (SELECT {_IS_REPLY} FROM messages AS later
+         WHERE later.number > messages.number ORDER BY later.number
+         LIMIT 1), 0)
+     ORDER BY endings.number DESC LIMIT 1))"""
+
+# Whether an ending is all there is to tell of its message: its run had
+# started; or it had not, and no later one of the message says the same, as
+# where two requests of one message wait for its turn and are ended there
+# together, or where it was sent again and ended as early.
+_TELLS = """(started OR NOT EXISTS (
+    SELECT 1 FROM endings AS later WHERE later.message = endings.message
+    AND NOT later.started AND later.number > endings.number))"""
+
 _FIRST = (
     """CREATE TABLE sessions (
         session TEXT NOT NULL PRIMARY KEY,
@@ -184,6 +220,16 @@ _FIRST = (
     ) STRICT""",
     "CREATE INDEX attachments_waiting ON attachments (time) "
     "WHERE message IS NULL",
+    """CREATE TABLE endings (
+        number INTEGER PRIMARY KEY,
+        message TEXT NOT NULL REFERENCES messages (id),
+        reply TEXT UNIQUE REFERENCES messages (id),
+        cause TEXT NOT NULL CHECK (cause <> ''),
+        missing TEXT NOT NULL,
+        cut TEXT NOT NULL CHECK (json_valid(cut)),
+        started INTEGER NOT NULL CHECK (started IN (0, 1))
+    ) STRICT""",
+    "CREATE INDEX endings_of_a_message ON endings (message)",
     """CREATE TABLE filled (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         messages INTEGER NOT NULL
@@ -209,6 +255,10 @@ _FIRST = (
     """CREATE TRIGGER attachments_not_deleted BEFORE DELETE ON attachments
     WHEN OLD.message IS NOT NULL
     BEGIN SELECT RAISE(ABORT, 'a message keeps its attachments'); END""",
+    """CREATE TRIGGER endings_not_changed BEFORE UPDATE ON endings
+    BEGIN SELECT RAISE(ABORT, 'an ending is never changed'); END""",
+    """CREATE TRIGGER endings_not_deleted BEFORE DELETE ON endings
+    BEGIN SELECT RAISE(ABORT, 'an ending is never deleted'); END""",
 )
 
 # The statements that take a file from each version to the next, the first
@@ -221,6 +271,10 @@ _SETTINGS = (
     # the end of its journal, without which it would be undone.
     "PRAGMA fullfsync = ON", "PRAGMA synchronous = EXTRA",
     "PRAGMA journal_mode = DELETE", "PRAGMA foreign_keys = ON",
+    # REPLACE deletes the row that is in its way, and SQLite fires the
+    # triggers of that deletion only with recursive triggers on: with them, a
+    # row that is never changed is never replaced either.
+    "PRAGMA recursive_triggers = ON",
     # Nothing is sorted in a plain file.
     "PRAGMA temp_store = MEMORY")
 
@@ -275,10 +329,36 @@ class SqliteConversation:
                        (count,))
             return count
 
-    def add_messages(self, messages: Iterable[RecordedMessage]) -> None:
+    def add_messages(self, messages: Iterable[RecordedMessage],
+                     endings: Iterable[RecordedEnding] = ()) -> None:
         with self._writing() as db:
             for message in messages:
                 _add_message(db, message)
+            for ended in endings:
+                _add_ending(db, ended)
+
+    def unreplied(self) -> Unreplied:
+        with self._transaction() as db:
+            if db is None:
+                return Unreplied()
+            # The number of the agent's last reply, or 0 with none.
+            [replied] = db.execute(
+                f"SELECT coalesce((SELECT number FROM messages WHERE "
+                f"{_IS_REPLY} ORDER BY number DESC LIMIT 1), 0)").fetchone()
+            endings = tuple(
+                Ending(cause, missing, _calls(cut), bool(started))
+                for cause, missing, cut, started in db.execute(
+                    "SELECT cause, missing, cut, started FROM endings "
+                    "JOIN messages ON id = coalesce(reply, message) "
+                    f"WHERE messages.number >= ? AND {_TELLS} "
+                    "ORDER BY endings.number",
+                    (replied,)))
+            asked = db.execute(
+                "SELECT number, EXISTS (SELECT 1 FROM endings "
+                "WHERE message = id) FROM messages WHERE sender = 'user' "
+                "ORDER BY number DESC LIMIT 1").fetchone()
+            return Unreplied(endings, asked is not None and
+                             asked[0] > replied and not asked[1])
 
     def holds(self, id: str) -> bool:
         with self._reading() as db:
@@ -342,7 +422,7 @@ class SqliteConversation:
             rows = db.execute(
                 f"SELECT number, id, session, time, utc_offset, sender, "
                 f"text, conversation_id, job, name, place, delivery, "
-                f"memory_id "
+                f"memory_id, {_ENDED} "
                 f"FROM messages {where}"
                 f"ORDER BY number DESC LIMIT ?",
                 (*given, limit)).fetchall()
@@ -356,10 +436,10 @@ class SqliteConversation:
         return tuple(RecordedMessage(
             session, _time(time, offset), sender, text, conversation_id, job,
             tuple(carried.get(id, ())), number, id=id, name=name,
-            place=place, delivery=delivery, memory_id=memory_id)
+            place=place, delivery=delivery, memory_id=memory_id, ended=ended)
             for (number, id, session, time, offset, sender, text,
-                 conversation_id, job, name, place, delivery, memory_id)
-            in rows)
+                 conversation_id, job, name, place, delivery, memory_id,
+                 ended) in rows)
 
     def open_session(self) -> str | None:
         with self._reading() as db:
@@ -783,6 +863,18 @@ def _add_message(db: Any, message: RecordedMessage,
                    "WHERE id = ?", (message.id, position, attachment.id))
 
 
+def _add_ending(db: Any, ended: RecordedEnding) -> None:
+    """Add how a run was ended, unless its reply has its ending."""
+    ending = ended.ending
+    db.execute(
+        "INSERT INTO endings (message, reply, cause, missing, cut, started) "
+        "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+        (ended.message, ended.reply, ending.cause, ending.missing,
+         json.dumps([{"tool": call.tool, "what": call.what}
+                     for call in ending.cut]),
+         ending.started))
+
+
 def _add_attachment(db: Any, attachment: Attachment) -> None:
     """Add an attachment with no message, unless the record has it."""
     db.execute(
@@ -805,6 +897,19 @@ def _save_update(db: Any, session: str, update: SessionUpdate | None) -> None:
         "requested_by = excluded.requested_by",
         (session, state, *((None, None) if begun is None else _kept(begun)),
          by))
+
+
+def _calls(cut: str) -> tuple[CutCall, ...]:
+    """Return the calls that were cut, as an ending keeps them: a list of
+    objects, each read by the names of what is known of a call here. Whatever
+    else is there, as a later version may have put it, is passed over, since
+    an ending that could not be read would leave every message refused."""
+    calls = json.loads(cut)
+    return tuple(
+        CutCall(call["tool"],
+                call["what"] if isinstance(call.get("what"), str) else None)
+        for call in (calls if isinstance(calls, list) else ())
+        if isinstance(call, dict) and isinstance(call.get("tool"), str))
 
 
 def _attachment(row: Any) -> Attachment:

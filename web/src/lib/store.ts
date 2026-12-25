@@ -50,7 +50,7 @@ import { describe } from './requests'
 import { conversationModel, memoryOf, type MemoryUpdates } from './top'
 import { createTray } from './tray'
 import { timeOf } from './when'
-import { W, conversationShut, sentenceFor } from './words'
+import { W, conversationShut, endedLine, sentenceFor } from './words'
 
 export type Action = 'send_again' | 'send_as_new' | 'confirm_names' | null
 
@@ -71,6 +71,9 @@ export interface Pending {
   // The files the agent presented with the reply, in the order they first
   // came, once each by its ID, while only this device holds the reply.
   presented?: AttachedFile[]
+  // Why the reply was ended before it was whole, in the server's word, once
+  // it was.
+  ended?: string
   // The time the server has recorded each message of its turn with, his
   // among them, once the stream has said it.
   recordedAt?: Partial<Record<ServerMessage['sender'], string>>
@@ -229,6 +232,7 @@ export function pageOf(given: unknown): Page | null {
       time: message.time,
       ...(message.sender === 'user' && typeof message.id === 'string' ? { id: message.id } : {}),
       ...(files.length ? { files } : {}),
+      ...(typeof message.ended === 'string' ? { ended: message.ended } : {}),
     })
   }
   const sessions: Record<string, Standing> = {}
@@ -328,17 +332,17 @@ export function bannerFor(causes: Causes): string | null {
 export function failureFor(outcome: Outcome, models: ModelRole | null = null): Failure {
   if (outcome.kind === 'unreachable') return { sentence: W.failure.unreachable, action: 'send_again' }
   if (outcome.kind === 'broken') return { sentence: W.failure.broken, action: 'send_again' }
-  if (outcome.kind === 'reply') return { sentence: '', action: null }
+  // Only a reply that was ended with nothing kept of it has one.
+  if (outcome.kind === 'reply') {
+    const sentence = endedLine(outcome.ended, false)
+    return sentence === null ? { sentence: '', action: null } : { sentence, action: 'send_again' }
+  }
   const kind = outcome.error
   switch (kind) {
     case 'no_names':
       return { sentence: W.failure.no_names, action: 'confirm_names' }
     case 'provider_unavailable':
     case 'call_failed':
-    case 'stopped':
-    case 'silent':
-    case 'timed_out':
-    case 'server_stopped':
     case 'memory_unavailable':
     case 'file_not_kept':
     case 'failed':
@@ -812,6 +816,7 @@ export function createStore(deps: Deps) {
           time: message.time,
           ...(message.sender === 'user' && message.id ? { id: message.id } : {}),
           ...(message.files ? { files: message.files } : {}),
+          ...(message.ended ? { ended: message.ended } : {}),
         }))
       }
       if (state.session !== null) state.context = null
@@ -867,6 +872,8 @@ export function createStore(deps: Deps) {
       if (end.every((message, index) => sameMessage(message, page.messages[index]))) overlap = length
     }
     if (held && overlap > 0) {
+      // How a message was ended may have come after it was first read.
+      known.slice(known.length - overlap).forEach((message, index) => (message.ended = page.messages[index].ended))
       held.messages = [...known, ...page.messages.slice(overlap)]
       held.sessions = { ...held.sessions, ...page.sessions }
       if (overlap === known.length) held.before = page.before
@@ -1199,6 +1206,7 @@ export function createStore(deps: Deps) {
     pending.status = 'sending'
     pending.failure = null
     pending.reply = ''
+    delete pending.ended
     pending.sure = 0
     // Pieces accumulate here and are drawn at most once per DRAW_EVERY.
     const drawing = { gathered: '', at: -Infinity, cancel: null as (() => void) | null }
@@ -1303,9 +1311,14 @@ export function createStore(deps: Deps) {
   async function settleMessage(pending: Pending, outcome: Outcome): Promise<void> {
     if (outcome.kind === 'reply') {
       met({ silent: false })
-      pending.status = 'answered'
+      // One that was ended with neither words nor files is no reply: the
+      // message says why it has none, and can be sent again.
+      const kept = outcome.text.trim() !== '' || Boolean(pending.presented?.length)
+      const failure = kept ? null : failureFor(outcome)
+      pending.failure = failure?.sentence ? failure : null
+      pending.status = pending.failure ? 'failed' : 'answered'
       pending.reply = outcome.text
-      pending.failure = null
+      if (outcome.ended !== undefined) pending.ended = outcome.ended
       pending.waits = 0
       if (pending.afterWrapUp || state.shut !== null) {
         // Resent after a wrap-up: read the new session's messages. Or the
@@ -1313,8 +1326,13 @@ export function createStore(deps: Deps) {
         pending.afterWrapUp = false
         await readMessages()
       }
-      replies += 1
-      state.context = { tokens: outcome.contextTokens, window: outcome.contextWindow }
+      // A reply that was ended before the agent gave both numbers leaves those
+      // of the reply before it, as it does on the server.
+      const { contextTokens: tokens, contextWindow: window } = outcome
+      if (outcome.ended === undefined || (tokens !== null && window !== null)) {
+        replies += 1
+        state.context = { tokens, window }
+      }
       // While the previous session is still being consolidated, read the
       // messages after each reply too, so the note under that session
       // stays current.

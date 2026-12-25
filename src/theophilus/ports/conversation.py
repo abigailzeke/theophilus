@@ -23,6 +23,14 @@ What the record keeps:
   a session     Its update: where the session's consolidation stands, when
                 it was wrapped up and who requested it, as the memory gave
                 them last. A session with none is open.
+  an ending     A RecordedEnding, one for each run of a message of
+                the user's that was ended before it ended by itself, and one
+                for each time that a message was ended before a run of it had
+                started: how, with what of it the agent is still to be told,
+                and the reply that was kept of it, if one was. It never
+                changes. The record alone has
+                it, and the memory is told nothing of it, so a record that is
+                filled again has none of before.
 
 A message's ID is the ID its sender gave it. A message that was given none,
 as a reply is, takes one made of its instant and its place, by message_id:
@@ -54,6 +62,7 @@ from datetime import datetime, timezone
 from typing import Literal, Protocol, runtime_checkable
 
 from theophilus.ports.memory import Attachment, Message
+from theophilus.ports.provider import Ending
 
 
 @dataclass(frozen=True)
@@ -67,12 +76,45 @@ class RecordedMessage(Message):
     messages of its instant, from 1. delivery: "undelivered", "held" by
     the memory's service, or "set_aside", which it refused for good.
     memory_id: that service's own ID of a message it holds, and None for
-    any other."""
+    any other. ended: how its run was ended, by the cause of the provider
+    port's Ending, by the endings that the record holds: a reply's, on the
+    reply that was kept of it, and, on a message of the user's, that of its
+    latest run where nothing was kept of it and the message has no reply
+    since. None otherwise, and nothing the record takes from a message it is
+    given."""
     id: str = ""
     name: str = ""
     place: int = 1
     delivery: Literal["undelivered", "held", "set_aside"] = "undelivered"
     memory_id: str | None = None
+    ended: str | None = None
+
+
+@dataclass(frozen=True)
+class RecordedEnding:
+    """How a run of a message of the user's was ended, or the message before a
+    run of it had started, as the record keeps it. message is its ID, and reply
+    the ID of the reply that was kept of the run, or None where nothing was.
+    The two may be in two sessions, where the first was closed meanwhile."""
+    message: str
+    ending: Ending
+    reply: str | None = None
+
+
+@dataclass(frozen=True)
+class Unreplied:
+    """What of the agent's runs has had no reply of the agent's since.
+
+    endings are those after which none was recorded, that which was kept of
+    the run itself aside, the oldest first; and of those of one message that
+    came before a run of it had started, the newest alone, since it is one
+    message however often it was sent. unfinished is whether the newest
+    message of the user's has neither a reply nor an ending, as one has whose
+    call failed, or whose server was killed as it was being answered: the
+    record cannot tell the two apart. A reply is a message of the agent's
+    that a message asked for."""
+    endings: tuple[Ending, ...] = ()
+    unfinished: bool = False
 
 
 @dataclass(frozen=True)
@@ -195,11 +237,20 @@ class Conversation(ConversationReads, Protocol):
         Raises ValueError for a record filled already."""
         ...
 
-    def add_messages(self, messages: Iterable[RecordedMessage]) -> None:
-        """Add messages, all in one write, in the order they were recorded,
-        as the newest the record holds, each with the next number, whatever
-        it comes with; and with its attachments in their order, which no
-        longer wait."""
+    def add_messages(self, messages: Iterable[RecordedMessage],
+                     endings: Iterable[RecordedEnding] = ()) -> None:
+        """Add messages, in the order they were recorded, as the newest the
+        record holds, each with the next number, whatever it comes with; and
+        with its attachments in their order, which no longer wait. And then
+        endings, the oldest first, each of a message that the record holds by
+        then, and so with its reply where it has one. All of it is one write.
+        An ending whose reply has one already is left as it is."""
+        ...
+
+    def unreplied(self) -> Unreplied:
+        """Return what has had no reply of the agent's since, by the record's
+        own order and never by the times. Nothing, for a record that is not
+        filled."""
         ...
 
     def holds(self, id: str) -> bool:

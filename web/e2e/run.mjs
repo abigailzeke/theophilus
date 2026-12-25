@@ -521,12 +521,13 @@ async function run(variant) {
     await check(page, 'the same message sent again')
     await shot(page, '06-sent-again')
 
-    // A reply ended by each of its causes, and a message whose file cannot
-    // be kept: each said in the App's words, and sent again with the same ID.
+    // A message ended by each of its causes before it had a word of a reply,
+    // and one whose file cannot be kept: each said in the App's words, and
+    // sent again with the same ID.
     const causes = {
       stopped: 'This message was stopped before a reply. Any changes the agent made remain.',
       silent: 'The agent stopped responding, so this message has no reply. Any changes it made remain.',
-      timed_out: 'The agent reached the time limit before replying, so this message has no reply. Any changes it made remain.',
+      timed_out: 'The agent reached the time limit, so this message has no reply. Any changes it made remain.',
       server_stopped: 'The server stopped, so this message has no reply. Any changes the agent made remain.',
       file_not_kept: 'Theophilus cannot write to the folder of this message’s files, so the message was not sent. Check the permissions of the folders under uploads in the Workspace, then resend.',
     }
@@ -534,8 +535,9 @@ async function run(variant) {
     for (const kind of Object.keys(causes)) {
       stub.script(async (turn) => {
         endedIds.add(turn.id)
-        if (kind !== 'file_not_kept') turn.record()
-        turn.error(kind)
+        if (kind === 'file_not_kept') return turn.error(kind)
+        turn.record()
+        turn.reply('', null, null, kind)
       })
     }
     stub.script(async (turn) => {
@@ -552,6 +554,41 @@ async function run(variant) {
     assert.equal(await page.$('[data-testid=message-failure]'), null)
     assert.equal(endedIds.size, 1, 'an ended message is sent again with the same ID')
     await check(page, 'a message ended by each cause, and sent again')
+
+    // A reply that is ended as it is written stays on the screen, with why
+    // under it; and so it does once the page is loaded again, as on another
+    // device, beside a message of which nothing was kept, which then has
+    // nothing to press.
+    stub.script(async (turn) => {
+      turn.record()
+      turn.piece('The first part of')
+      await turn.wait(200)
+      turn.reply('The first part of', null, null, 'stopped')
+    })
+    await send(page, 'Write it once more.')
+    await waitText(page, '[data-testid=reply-ended]', 'This reply was stopped. Any changes the agent made remain.')
+    const kept = () => page.evaluate(() => {
+      const line = document.querySelector('[data-testid=reply-ended]')
+      const above = line.previousElementSibling
+      return { words: above.querySelector('[data-testid=reply-text]')?.textContent.trim(), under: line.getBoundingClientRect().top >= above.getBoundingClientRect().bottom, buttons: line.querySelectorAll('button').length }
+    })
+    assert.deepEqual(await kept(), { words: 'The first part of', under: true, buttons: 0 }, 'what was read stays, with why it ended under it')
+    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '26%')
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: a reply that was stopped, where it stands`)
+    await check(page, 'a reply that was stopped')
+    await shot(page, '06b-ended')
+    stub.script(async (turn) => {
+      turn.record()
+      turn.reply('', null, null, 'server_stopped')
+    })
+    await send(page, 'And now?')
+    await waitText(page, '[data-testid=message-failure]', causes.server_stopped)
+    await page.reload({ waitUntil: 'networkidle0' })
+    await waitText(page, '[data-testid=message-failure]', causes.server_stopped)
+    assert.equal(await page.$('[data-testid=message-failure] button'), null, 'there is nothing to press once the page is loaded again')
+    assert.deepEqual(await kept(), { words: 'The first part of', under: true, buttons: 0 }, 'what was read is there once the page is loaded again')
+    await check(page, 'two messages that were ended, once the page is loaded again')
+    await shot(page, '06c-ended-reloaded')
 
     // Refused before any event, for an invalid character: said in the
     // App's words, not the server's.

@@ -99,7 +99,7 @@ def test_each_file_presented_in_the_turn_is_one_file_event_before_the_reply(
         ("file", file_shown(PLAN)),
         ("file", file_shown(HILL)),
         ("reply", {"text": "Here is the plan.", "context_tokens": 900,
-                   "context_window": 200000})]
+                   "context_window": 200000, "ended": None})]
 
 
 def test_a_file_event_is_the_file_object_exactly(made):
@@ -193,7 +193,7 @@ def test_what_the_streams_watcher_raises_is_recorded_and_the_reply_sent(
     sent = events(world.send())
     assert sent[1:] == [("file", file_shown(PLAN)), (
         "reply", {"text": "Here is the plan.", "context_tokens": 900,
-                  "context_window": 200000})]
+                  "context_window": 200000, "ended": None})]
     failed = [entry for entry in world.server.log.entries
               if entry.name == "failed"]
     assert [(entry.component, entry.level, entry.fields["error"])

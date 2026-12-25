@@ -1,6 +1,7 @@
 """The Chat turn, against the fakes of the Memory and Provider ports: the
 order of its calls, the session it chooses, names first, the clock, the
-conversation ID, what a message quotes, the stream, and each failure."""
+conversation ID, what a message quotes, how a reply that was ended is recorded
+and told, the stream, and each failure."""
 
 from datetime import datetime, timedelta, timezone
 from functools import partial
@@ -8,6 +9,7 @@ from functools import partial
 import pytest
 
 from fakes import FakeMemory, FakeProvider
+from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.memory import (
     AttachmentRefused,
     ContextPart,
@@ -21,7 +23,8 @@ from theophilus.ports.memory import (
 from theophilus.ports.provider import (
     USER_STOPPED,
     CallFailed,
-    Ended,
+    CutCall,
+    Ending,
     Reply,
     Stop,
     Submission,
@@ -282,10 +285,98 @@ def test_a_message_submitted_again_is_heard_again_at_its_own_time(memory):
     assert heard.given == [(("one",), "m-1", AT)] * 2
 
 
+# A reply that was ended.
+
+STOPPED = Ending(USER_STOPPED, "The 08:12", (CutCall("Bash", "make"),))
+
+
+class Kept:
+    """Takes an ended reply as the memory with its record does: the reply to
+    the memory, and what it is given to given."""
+
+    def __init__(self, memory):
+        self.memory, self.given = memory, []
+
+    def __call__(self, message, ending, reply=None):
+        recorded = None if reply is None else \
+            self.memory.record_message(reply)
+        self.given.append((message, ending, reply))
+        return recorded
+
+
+def test_a_reply_that_was_ended_is_recorded_with_its_ending(memory):
+    kept, told = Kept(memory), []
+    ended = Reply("The 08:12", 21588, None, STOPPED)
+    answer = turn(memory, FakeProvider([ended, REPLY]))
+    assert answer("Book the train.", "m-1", record_ended=kept,
+                  recorded=told.append,
+                  unanswered=lambda: told.append("unanswered")) == ended
+    reply = said("new-1", "The 08:12", "agent", time=AT + timedelta(
+        minutes=1))
+    assert kept.given == [("m-1", STOPPED, reply)]
+    assert told == memory.messages and memory.messages[1:] == [reply]
+    # A whole one is recorded as it always was.
+    answer("And the hotel?", "m-2", record_ended=kept)
+    assert len(kept.given) == 1 and len(memory.messages) == 4
+
+
+def test_an_ending_of_which_nothing_was_kept_is_recorded_alone(memory):
+    kept, told = Kept(memory), []
+    turn(memory, FakeProvider([Reply(" \n", ended=STOPPED)]))(
+        "Book the train.", "m-1", record_ended=kept,
+        unanswered=lambda: told.append(len(kept.given)))
+    assert kept.given == [("m-1", STOPPED, None)]
+    assert [message.sender for message in memory.messages] == ["user"]
+    # Whoever waits for the reply is told there is none, once it is written.
+    assert told == [1]
+
+
+def test_a_reply_whose_session_was_closed_as_it_was_ended_begins_another():
+    class Closing(FakeProvider):
+        def submit(self, submission, on_text=None):
+            memory.begin_consolidation(submission.session)
+            return Reply("The 08:12", ended=STOPPED)
+    memory = FakeMemory(context=CONTEXT)
+    kept = Kept(memory)
+    turn(memory, Closing())("Book the train.", "m-1", record_ended=kept)
+    assert [(message, ending, reply.session) for message, ending, reply
+            in kept.given] == [("m-1", STOPPED, "new-2")]
+    assert [message.session for message in memory.messages] == ["new-1",
+                                                                "new-2"]
+
+
+def test_what_is_told_of_endings_is_asked_before_anything_is_written(memory):
+    log, provider = [], FakeProvider([REPLY])
+
+    def endings():
+        assert memory.messages == []
+        log.append("endings")
+        return "Your last reply was stopped."
+    turn(Logged(memory, "memory", log), provider)(
+        "And the hotel?", "m-1", endings=endings,
+        keep=lambda path: log.append("keep"))
+    assert log.index("endings") < log.index("memory.build_context")
+    [submitted] = provider.submissions
+    assert (submitted.text, submitted.endings) == (
+        "And the hotel?", "Your last reply was stopped.")
+    assert memory.messages[0].text == "And the hotel?"
+
+
+def test_a_message_is_refused_where_endings_cannot_be_told(memory):
+    def endings():
+        raise ConversationUnavailable("in use", reason="in_use")
+    log, provider = [], FakeProvider([REPLY])
+    with pytest.raises(ConversationUnavailable):
+        turn(Logged(memory, "memory", log), provider)(
+            "And the hotel?", "m-1", endings=endings, recorded=log.append,
+            unanswered=lambda: log.append("unanswered"))
+    assert (log, memory.messages, provider.submissions) == ([], [], [])
+
+
 @pytest.mark.parametrize("fails", [
     Unavailable("the provider is not signed in"), CallFailed("exit code 1"),
-    Ended(USER_STOPPED), KeyboardInterrupt()],
-    ids=["not started", "midway", "ended", "stopped"])
+    KeyboardInterrupt()],
+    ids=["not started", "midway", "stopped"])
 def test_what_was_heard_is_told_of_a_message_that_ends_with_no_reply(memory,
                                                                      fails):
     log, heard = [], Heard()
@@ -308,10 +399,12 @@ def test_a_reply_that_is_not_recorded_is_none(memory):
     told = []
     turn(memory, FakeProvider([Reply("", 21000, 1000000)]))(
         "Tuesday.", "m-1", unanswered=lambda: told.append("empty"))
+    turn(memory, FakeProvider([Reply("", ended=Ending(USER_STOPPED))]))(
+        "Tuesday.", "m-1", unanswered=lambda: told.append("ended"))
     with pytest.raises(MemoryUnavailable):
         turn(FailsTheReply(), FakeProvider([REPLY]))(
             "Tuesday.", "m-1", unanswered=lambda: told.append("not taken"))
-    assert told == ["empty", "not taken"]
+    assert told == ["empty", "ended", "not taken"]
 
 
 def test_a_message_with_a_reply_or_never_heard_is_not_told_of(memory):
