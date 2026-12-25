@@ -1860,11 +1860,9 @@ class _Handler(BaseHTTPRequestHandler):
                                  **({"quotes": quotes} if quotes else {}))
                 # Hold the numbers before the permission events are drained,
                 # so the reply, already recorded, is never listed with the
-                # previous reply's numbers. One that was ended before it gave
-                # them leaves those: they are still the last there are.
-                numbers = reply.context_tokens, reply.context_window
-                if reply.ended is None or None not in numbers:
-                    api.last_context.hold(body["id"], *numbers)
+                # previous reply's numbers, unless it leaves those.
+                if reply.context is not None:
+                    api.last_context.hold(body["id"], *reply.context)
             finally:
                 # Write the queued permission events and files before the
                 # reply; each write may wait as long as any write of this

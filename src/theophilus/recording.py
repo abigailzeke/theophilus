@@ -103,7 +103,9 @@ from theophilus.ports.provider import (
     SERVER_STOPPED,
     USER_STOPPED,
     CallFailed,
+    Ending,
     Provider,
+    Reply,
     Unavailable,
 )
 from theophilus.ports.secret_store import SecretStore
@@ -1051,9 +1053,9 @@ class Recorder:
         numbers and never by their times, that hold a conversation ID. The
         first with a REPLY_ENTRY of REPLY_PARTS that succeeded, in this
         session, gives the numbers; a failed turn is passed over, and so is a
-        reply that was ended, which its cause says, before it gave both. A
-        number that is not whole reads as None. Raises LogUnavailable when the
-        log cannot be read."""
+        reply that leaves those of the one before it. A number that is not
+        whole reads as None. Raises LogUnavailable when the log cannot be
+        read."""
         looked = 0
         for message in sorted(messages, key=lambda message: message.number,
                               reverse=True):
@@ -1066,14 +1068,12 @@ class Recorder:
             for kept in reversed(self.log.read_message(
                     _unmarked(conversation_id))):
                 entry = kept.entry
-                numbers = (_count(entry.fields.get("context_tokens")),
-                           _count(entry.fields.get("context_window")))
                 if entry.name == REPLY_ENTRY and entry.outcome == "ok" and \
                         entry.component in REPLY_PARTS and \
-                        entry.session == _unmarked(session) and \
-                        ("cause" not in entry.fields or
-                         None not in numbers):
-                    return (conversation_id, *numbers)
+                        entry.session == _unmarked(session):
+                    numbers = _reply_of(entry).context
+                    if numbers is not None:
+                        return (conversation_id, *numbers)
         return None
 
     # The message being answered.
@@ -2515,6 +2515,15 @@ def _whole(value: Any) -> bool:
 
 def _count(value: Any) -> int | None:
     return value if _whole(value) else None
+
+
+def _reply_of(entry: Entry) -> Reply:
+    """The reply that an entry of REPLY_ENTRY is of, as the log keeps one:
+    with no words."""
+    cause = entry.fields.get("cause")
+    return Reply("", _count(entry.fields.get("context_tokens")),
+                 _count(entry.fields.get("context_window")),
+                 None if cause is None else Ending(cause))
 
 
 def _flag(value: Any) -> bool | None:

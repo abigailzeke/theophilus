@@ -19,6 +19,7 @@ import http.client
 import itertools
 import json
 import threading
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from functools import partial
 
@@ -257,6 +258,16 @@ def test_after_a_restart_a_turn_that_failed_leaves_the_reply_before_it(
         assert start(shared, log).bar() == (19174, 1000000)
     finally:
         log.close(10)
+
+
+def test_a_reply_says_itself_whether_it_gives_the_contexts_numbers():
+    """One owner of it, for the server that holds them and for the log that
+    gives them back: a whole reply gives what it has, none among it."""
+    for tokens, window in ((None, None), (7, None), (None, 9), (7, 9)):
+        given = Reply("", tokens, window)
+        assert given.context == (tokens, window)
+        assert replace(given, ended=Ending(USER_STOPPED)).context == (
+            (7, 9) if (tokens, window) == (7, 9) else None)
 
 
 @pytest.mark.parametrize("tokens, window, numbers", [

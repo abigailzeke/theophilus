@@ -185,6 +185,14 @@ class Reply:
     context_window: int | None = None
     ended: Ending | None = None
 
+    @property
+    def context(self) -> tuple[int | None, int | None] | None:
+        """The context's two numbers as the reply leaves them, or None where
+        it leaves those of the reply before it: one that was ended before the
+        agent gave both, since those are still the last there are."""
+        numbers = self.context_tokens, self.context_window
+        return numbers if self.ended is None or None not in numbers else None
+
 
 @dataclass(frozen=True)
 class Answer:
