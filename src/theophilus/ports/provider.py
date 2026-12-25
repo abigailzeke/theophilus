@@ -51,6 +51,17 @@ class ModelChoice:
     label: str
 
 
+# Why the run of a message is ended before it ends by itself: the provider
+# has written nothing for too long; the run has taken as long as it may; the
+# user asked for it; and the server was stopped in order while it went on.
+# The words are the same on the wire and in the log.
+SILENT = "silent"
+TIMED_OUT = "timed_out"
+USER_STOPPED = "stopped"
+SERVER_STOPPED = "server_stopped"
+CAUSES = (SILENT, TIMED_OUT, USER_STOPPED, SERVER_STOPPED)
+
+
 @dataclass(frozen=True)
 class Attached:
     """A file a submitted message carries: its path, relative to the
