@@ -65,6 +65,18 @@ SEGMENT_AS_IT_STANDS = 8_500
 BEFORE = 1_500
 KNOWN = 6_000
 
+# Of decide, beside a batch of episodes and the instructions, which are given
+# whole: the people and their relationships together; the moments; and what is
+# kept free of the episodes of the day for the candidates, with the most that
+# these are given.
+PEOPLE = 2_000
+MOMENTS_GIVEN = 1_000
+CANDIDATES_LEAST = 2_000
+CANDIDATES_MOST = 8_000
+
+# Of decide_event, the joins of one call.
+JOINS = 16_000
+
 # An answer, as its JSON is written.
 ANSWER = 8_000
 
@@ -103,6 +115,21 @@ ASIDE_IN = 20
 EPISODE = 500
 LINE = 200
 NAMES = 12
+
+# An event's text, in characters.
+EVENT = 1_000
+
+# The episodes that decide is asked about at once, and how many records are
+# looked for that may tell of the same as one of them: by its words, and by a
+# name.
+BATCH = 30
+BY_WORDS = 4
+BY_NAME = 3
+
+# The episodes of an event that decide_event is given all of, those that join
+# it now among them, and how many of a larger one's it is given beside these.
+EVENT_EPISODES = 20
+NEWEST_EPISODES = 10
 
 # What is given of the first line of a message that is cut, in characters, and
 # how many other names a person's line gives.
