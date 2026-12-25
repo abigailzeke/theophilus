@@ -50,7 +50,8 @@ class Usage:
 class Completion:
     """What a call gave: its output, the model it ran on, its tokens and the
     account's usage, each but the output None where the provider did not tell
-    it."""
+    it. A name that is blank, or that UTF-8 cannot hold, is none that was
+    told."""
 
     output: dict[str, Any]
     model: str | None

@@ -8,7 +8,8 @@ which its callers see to by the facts they give.
 
 As the log opens, lines over KEPT_DAYS old are dropped, but for the newest,
 whose number the next follows, and so is anything that is not a whole line,
-as one that a stop cut off. From then on lines are only added. A line that
+as one that a stop cut off. From then on lines are only added. What no text
+can hold, half of a surrogate pair, is a question mark in a line. A line that
 cannot be written is lost, and said on standard error: the log never stops
 the work it tells of.
 
@@ -18,6 +19,7 @@ import json
 import sys
 import threading
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -101,12 +103,12 @@ class ServiceLog:
             standing = self._standing(kind, over) if over else None
             if standing and standing.facts == facts:
                 return
-            entry = {"number": self._number + 1,
-                     "time": _written(self._clock()), "kind": kind,
-                     "facts": facts}
-            line = json.dumps(entry, ensure_ascii=False,
-                              separators=(",", ":")).encode("utf-8")
             try:
+                line = json.dumps(
+                    {"number": self._number + 1,
+                     "time": _written(self._clock()), "kind": kind,
+                     "facts": facts}, ensure_ascii=False, allow_nan=False,
+                    separators=(",", ":")).encode("utf-8", "replace")
                 with open(self._path, "ab", buffering=0) as file:
                     data = (b"\n" if self._torn else b"") + line + b"\n"
                     self._torn = True
@@ -114,7 +116,7 @@ class ServiceLog:
                         self._torn = False
                         self._number += 1
                         self._newest[kind] = _Said(self._number, facts)
-            except OSError as error:
+            except Exception as error:
                 self._lost(error)
 
     def _open(self) -> None:
@@ -139,9 +141,12 @@ class ServiceLog:
             write_whole(self._path, kept)
             self._torn = False
 
-    def _lost(self, error: OSError) -> None:
-        print(f"{self._path}: the service's log cannot be written "
-              f"({error.strerror}).", file=sys.stderr, flush=True)
+    def _lost(self, error: Exception) -> None:
+        why = getattr(error, "strerror", None) or type(error).__name__
+        # Where nobody can be told, the work goes on all the same.
+        with suppress(OSError, ValueError):
+            print(f"{self._path}: the service's log cannot be written "
+                  f"({why}).", file=sys.stderr, flush=True)
 
 
 def _lines(held: bytes) -> list[_Line]:

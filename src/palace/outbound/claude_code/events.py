@@ -96,7 +96,7 @@ class Told:
         kind = _held(event, "type", str)
         if kind == "system" and event.get("subtype") == "init":
             self._began = True
-            self._model = _held(event, "model", str)
+            self._model = _name(_held(event, "model", str))
         elif kind == "assistant" and not event.get("parent_tool_use_id"):
             self._message(event)
         elif kind == "rate_limit_event":
@@ -197,6 +197,16 @@ def _held(value: Any, name: str, kind: type) -> Any:
     kind, or where there is no object."""
     held = value.get(name) if isinstance(value, dict) else None
     return held if isinstance(held, kind) else None
+
+
+def _name(told: str | None) -> str | None:
+    """A name that can be kept, or None for one that says nothing, or that no
+    text can hold: it is then as if it had not been told."""
+    try:
+        return told if told and told.strip() and told.encode("utf-8") \
+            else None
+    except UnicodeEncodeError:
+        return None
 
 
 def _number(value: Any) -> bool:

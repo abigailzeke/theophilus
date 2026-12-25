@@ -45,12 +45,12 @@ class OverClaudeCode:
         self.provider = ClaudeCode(str(self.program.path), None, {},
                                    self.calls, wait=self.time.wait)
 
-    def answers(self, output):
-        """Have it answer every call with this output, on the model "small",
-        having read 30 tokens and written 4, with half of the week used."""
+    def answers(self, output, model="small"):
+        """Have it answer every call with this output, on this model, having
+        read 30 tokens and written 4, with half of the week used."""
         ends = (datetime.now(UTC) + timedelta(days=3)).timestamp()
         self.program.does(
-            {"type": "system", "subtype": "init", "model": "small"},
+            {"type": "system", "subtype": "init", "model": model},
             {"type": "rate_limit_event", "rate_limit_info": {
                 "status": "allowed", "unifiedWindows": {
                     "seven_day": {"utilization": 0.5, "resetsAt": ends}}}},
@@ -124,6 +124,15 @@ def test_an_answer_comes_with_its_model_its_tokens_and_the_usage(over):
     left = given.usage.resets_at - datetime.now(UTC)
     assert timedelta(days=2) < left <= timedelta(days=3)
     assert over.nothing_is_left()
+
+
+@pytest.mark.parametrize("model", ["", "  ", "\ud800", "a\udfffb", 5, None])
+def test_a_models_name_that_nothing_can_store_is_taken_as_not_told(over,
+                                                                   model):
+    """The answer is as good as any."""
+    over.answers({"word": "yes"}, model=model)
+    given = _call(over)
+    assert (given.output, given.model) == ({"word": "yes"}, None)
 
 
 @pytest.mark.parametrize("how", FIVE, ids=lambda how: how.__name__)

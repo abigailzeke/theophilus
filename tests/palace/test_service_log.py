@@ -183,3 +183,41 @@ def test_a_log_that_cannot_be_written_stops_nothing(tmp_path, capfd):
     log = ServiceLog(tmp_path / "none" / "log.jsonl")
     log.add("a")
     assert "cannot be written" in capfd.readouterr().err
+
+
+class _Unshown:
+    """Standard error with nobody to read it."""
+
+    def write(self, text):
+        raise OSError("closed")
+
+    def flush(self):
+        raise OSError("closed")
+
+
+@pytest.mark.parametrize("facts, kept", [
+    ({"model": "small\ud800"}, {"model": "small?"}),
+    ({"model": object()}, None), ({"used": float("nan")}, None)])
+def test_a_line_that_cannot_be_written_as_it_is_ends_nothing(
+        tmp_path, capsys, facts, kept):
+    """What no text can hold is left out of it, and one that is no JSON is
+    lost, which standard error says. The lines after it go on."""
+    log = ServiceLog(tmp_path / "log.jsonl")
+    log.add("model_called", **facts)
+    log.add_once("settings_refused", "settings_mended", **facts)
+    log.add("stopped")
+    told = [(entry.kind, entry.facts) for entry in log.entries(0, 9)[0]]
+    assert told == [*[(kind, kept) for kind in (
+        "model_called", "settings_refused") if kept], ("stopped", {})]
+    assert [entry.number for entry in log.entries(0, 9)[0]] == \
+        list(range(1, len(told) + 1))
+    assert capsys.readouterr().err.count("cannot be written") == \
+        (0 if kept else 2)
+
+
+def test_a_log_that_nobody_can_be_told_of_never_raises_either(tmp_path,
+                                                              monkeypatch):
+    log = ServiceLog(tmp_path / "gone" / "log.jsonl")
+    monkeypatch.setattr("sys.stderr", _Unshown())
+    log.add("started")
+    log.add("model_called", model=object())
