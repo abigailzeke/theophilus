@@ -512,7 +512,7 @@ def test_a_moment_may_be_kept_in_an_empty_log(connection):
 def test_the_file_says_what_it_is_and_of_which_version(connection):
     assert connection.execute("PRAGMA application_id").fetchone()[0] == \
         int.from_bytes(b"PALC", "big")
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 4
 
 
 def test_the_index_is_written_in_the_transaction_of_its_row(memory,

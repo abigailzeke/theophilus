@@ -11,8 +11,8 @@ on what to do then.
 
 A function that writes reads what it rests on in the unit that writes, so
 that a call sent twice, one after the other or at once, writes once. The log
-is told of a version once it is on disk, and of nothing that was not
-written.
+is told of a version, and of how many requests were settled, once that is on
+disk, and of nothing that was not written.
 
 Of the hour a day starts the memory also answers whatever shows the settings
 or changes them, by read_kept_hour and hold_kept_hour."""
