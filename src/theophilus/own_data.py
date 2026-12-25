@@ -149,14 +149,16 @@ _DOWN = (MemoryUnavailable, MemoryKeyUnavailable)
 
 @contextmanager
 def _read() -> Iterator[None]:
-    """Raise NotFilled for what the memory or the conversation's record
-    raises when it cannot be read."""
+    """Raise NotFilled for what the memory, the conversation's record or the
+    work queue raises when it cannot be read."""
     try:
         yield
     except _DOWN as error:
         raise NotFilled(MEMORY_UNAVAILABLE) from error
     except ConversationUnavailable as error:
         raise NotFilled(CONVERSATION_UNAVAILABLE, error.reason) from error
+    except QueueUnread as error:
+        raise NotFilled(QUEUE_UNREAD) from error
 
 
 class OwnData:
@@ -206,10 +208,8 @@ class OwnData:
         return self._panels[panel]()
 
     def _asked(self) -> Given:
-        try:
+        with _read():
             items = self._queue()
-        except QueueUnread as error:
-            raise NotFilled(QUEUE_UNREAD) from error
         if not items:
             return Given([{"kind": TEXT, "text": NO_ITEMS}])
         return Given([{"kind": QUESTIONS, "items": [
