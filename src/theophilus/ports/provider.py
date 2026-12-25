@@ -28,12 +28,12 @@ that may be chosen, each with a name to pass and a label to show,
 "Default" first, whose name is None: the provider's own.
 
 A provider declares, by reports_usage, whether its runs report the
-account's Usage. One whose runs do hands each reading to a callback its
-adapter takes, outside the port. A provider may also report the Subagents a
-message's run starts, through another such callback; one that reports none
-does nothing. The subagents are handed over as a list, whole, each time
-anything of it changes, so that a change missed is made good by the
-next."""
+account's Usage. One whose runs do hands each reading, with the time it is
+of, to a callback its adapter takes, outside the port. A provider may also
+report the Subagents a message's run starts, through another such callback;
+one that reports none does nothing. The subagents are handed over as a
+list, whole, each time anything of it changes, so that a change missed is
+made good by the next."""
 
 import threading
 from collections.abc import Callable
@@ -167,10 +167,13 @@ class Usage:
 
     window is the window's length, in seconds; used the share of it spent,
     from 0 to 1; resets_at when the window starts again, an aware
-    datetime."""
+    datetime; and read_at the time all this is of, when the provider's
+    adapter read it from the run, an aware datetime too, or None for a usage
+    whose time is not known."""
     window: int
     used: float
     resets_at: datetime
+    read_at: datetime | None = None
 
 
 # How a subagent stands: at work; ended with its work done; ended by a

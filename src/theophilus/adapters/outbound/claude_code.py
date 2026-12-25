@@ -634,8 +634,8 @@ class ClaudeCodeProvider:
         rate_limit_event reports one when it holds the week's window
         (WEEK) with its share and its reset each a number within its
         bounds: SHARE_BOUNDS, and a reset after the moment now gives and
-        at most WEEK_SECONDS and CLOCK_SKEW_SECONDS after it. Any other
-        event reports nothing.
+        at most WEEK_SECONDS and CLOCK_SKEW_SECONDS after it. That moment
+        is the time the usage is of. Any other event reports nothing.
     max_turns: limits a run's turns. With None, Claude Code decides.
     limits: the Limits of a message's run, over every process it takes. With
         a ceiling, the Tool server's entry gets a timeout ENTRY_MARGIN
@@ -655,8 +655,9 @@ class ClaudeCodeProvider:
         are passed as arguments.
     clock: a monotonic clock, in seconds, that a run's start and its limits
         are measured by.
-    now: the time, as an aware datetime, that a usage's reset is held to
-        as its event is read, and that a subagent starts and ends at.
+    now: the time, as an aware datetime, that a usage is of and its reset
+        is held to, as its event is read, and that a subagent starts and
+        ends at.
 
     What on_servers, on_activity, on_model, on_subagents or on_usage raises
     is dropped, and the run goes on; so is what on_ending raises, and the run
@@ -1314,9 +1315,9 @@ def _carried(event):
 def _usage_of(event, now):
     """The account's Usage of its week that an event carries: from a
     rate_limit_event that holds the week's window, with its share and its
-    reset each a number within its bounds; now gives the moment the reset
-    is held to. None for any other event, and for any event of any shape
-    it raises nothing."""
+    reset each a number within its bounds; now gives the moment the usage
+    is of, which the reset is held to. None for any other event, and for any
+    event of any shape it raises nothing."""
     if event.get("type") != RATE_LIMIT_EVENT:
         return None
     info = event.get("rate_limit_info")
@@ -1327,12 +1328,13 @@ def _usage_of(event, now):
     share, reset = week.get("utilization"), week.get("resetsAt")
     if not (_real(share) and SHARE_BOUNDS[0] <= share <= SHARE_BOUNDS[1]):
         return None
-    read_at = now().timestamp()
-    last = read_at + WEEK_SECONDS + CLOCK_SKEW_SECONDS
-    if not (_real(reset) and read_at < reset <= last):
+    read_at = now().astimezone(timezone.utc)
+    moment = read_at.timestamp()
+    last = moment + WEEK_SECONDS + CLOCK_SKEW_SECONDS
+    if not (_real(reset) and moment < reset <= last):
         return None
     return Usage(WEEK_SECONDS, float(share),
-                 datetime.fromtimestamp(reset, timezone.utc))
+                 datetime.fromtimestamp(reset, timezone.utc), read_at)
 
 
 def _real(value):

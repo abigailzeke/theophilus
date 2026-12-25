@@ -4,7 +4,7 @@ words' and a memory prompt's alike, as the event comes, so before a run
 refused for its rate limit raises. Any other event, and a reading of the
 wrong kind or out of its bounds, reports nothing, and the run goes on. A
 reset is held to the moment the event is read: after it, and at most a
-week after it.
+week after it. That moment is the time the usage is of.
 
 message-usage.json is message-resumed.json with its rate_limit_event in
 the shape Claude Code 2.1.346 printed, with made-up numbers: the week a
@@ -15,6 +15,7 @@ of 2.1.346, carries message-usage.json's. Replayed through the fake runner
 of test_claude_code.py."""
 
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -47,7 +48,7 @@ from theophilus.ports.provider import Submission, Unavailable, Usage
 READ_AT = datetime(2026, 1, 1, tzinfo=timezone.utc)
 RESETS = 1767517200
 REPORTED = Usage(WEEK_SECONDS, 0.37,
-                 datetime(2026, 1, 4, 9, tzinfo=timezone.utc))
+                 datetime(2026, 1, 4, 9, tzinfo=timezone.utc), READ_AT)
 
 # The bounds of a reset read at READ_AT, in seconds since 1970.
 AFTER = int(READ_AT.timestamp())
@@ -146,6 +147,23 @@ def test_it_is_reported_as_its_event_comes_before_the_run_ends():
     assert heard[0] < len(recording["stdout"])
 
 
+def test_a_usage_is_of_the_moment_its_event_was_read_by_one_reading():
+    # A clock east of UTC, a minute on at each reading.
+    read, reported = [], []
+
+    def now():
+        read.append(READ_AT.astimezone(timezone(timedelta(hours=8))) +
+                    timedelta(minutes=len(read)))
+        return read[-1]
+    provider(FakeRunner(recorded("message-usage")), now=now,
+             on_usage=reported.append).submit(LATER)
+    [usage] = reported
+    assert [usage.read_at] == read
+    # In UTC, as its reset is.
+    assert usage.read_at.utcoffset() == usage.resets_at.utcoffset() == \
+        timedelta(0)
+
+
 def test_a_memory_prompt_reports_it_too():
     runner = FakeRunner(carrying("background", info_of("message-usage")))
     answering, reported = reporting(runner)
@@ -180,7 +198,7 @@ def test_a_run_refused_for_its_rate_limit_reports_before_it_raises():
 
     with pytest.raises(Unavailable, match="rate_limit"):
         provider(runner, **read_at(on_usage=hear)).submit(LATER)
-    assert heard == [(Usage(WEEK_SECONDS, 1.0, REPORTED.resets_at),
+    assert heard == [(replace(REPORTED, used=1.0),
                       where_the_event_is(recording))]
 
 
@@ -193,7 +211,8 @@ def test_each_bound_is_within(share, reset):
     reading, reported = reporting(runner)
     reading.submit(LATER)
     assert reported == [Usage(WEEK_SECONDS, float(share),
-                              datetime.fromtimestamp(reset, timezone.utc))]
+                              datetime.fromtimestamp(reset, timezone.utc),
+                              READ_AT)]
 
 
 def test_the_bounds_are_a_share_a_week_and_the_clocks_skew():
@@ -210,7 +229,7 @@ def test_a_fresh_week_is_read_by_a_clock_a_second_behind_the_accounts():
     behind = REPORTED.resets_at - timedelta(days=7, seconds=1)
     assert provider(runner, **read_at(behind, on_usage=reported.append)
                     ).submit(LATER).text == LATER_REPLY
-    assert reported == [REPORTED]
+    assert reported == [replace(REPORTED, read_at=behind)]
 
 
 @pytest.mark.parametrize("moment", [
