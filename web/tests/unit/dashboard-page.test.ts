@@ -148,6 +148,24 @@ describe('the states of the page', () => {
     expect([[...seen, isAtFoot()], it.said]).toEqual([[[false], [true], [true], [false]], [['retry']]])
   })
 
+  // Two would stand over Done on a small phone, in large text.
+  it('says one thing at a time, of one control: that a change was not kept in place of how many could not be read, together with a server that was not reached for as long as that is so, and by itself then', async () => {
+    const panels = [unheard(missed), unheard(missed)]
+    const it = await given({ panels, arranging: true })
+    const said = () => [...it.root.querySelectorAll('[role=alert]')].map(words)
+    const silent = (is: boolean) => panels.map((panel) => ({ ...panel, ...(is && { failure: 'unreachable', unanswered: true }) }))
+    const seen = []
+    for (const change of [{}, { refused: 'xa xb.' }, { panels: silent(true) }, { refused: null }, { refused: 'xa xb.' }, { panels: silent(false) }]) {
+      Object.assign(it.props, change)
+      await nextTick()
+      seen.push(said())
+      await it.press(it.root.querySelector<HTMLElement>('[data-slot=alert] button')!)
+    }
+    const [MISSED, SILENT] = ['2 panels could not be refreshed.', 'The server is not responding. As of today at 07:56.']
+    expect(seen).toEqual([[MISSED], ['xa xb.'], [`Could not save the change. ${SILENT}`], [SILENT], [`Could not save the change. ${SILENT}`], ['xa xb.']])
+    expect(it.said).toEqual([['retry'], ['again'], ['again'], ['retry'], ['again'], ['again']])
+  })
+
   it('says that nothing is shown, with Edit where arranging is offered', async () => {
     const it = await given({ panels: away([unheard()]) })
     const edit = () => it.one('dashboard-empty')!.parentElement!.querySelector('button')
@@ -219,22 +237,23 @@ describe('a tile that is lifted', () => {
 
   it('has all that stands at the page’s foot give way to it, and be there again once it is let go or put back', async () => {
     const missed = { failure: 'xfailure', at: EARLIER }
-    const it = await given({ panels: [unheard(missed), unheard(missed)], arranging: true, refused: 'xa xb.' })
+    const it = await given({ panels: [unheard(missed), unheard(missed)], arranging: true })
     vi.useFakeTimers()
     const isDrawn = (handle: string) => {
       for (let at: HTMLElement | null = it.one(handle); at; at = at.parentElement) if (getComputedStyle(at).display === 'none') return false
       return it.one(handle) !== null
     }
     const seen = []
-    for (const go of [() => it.point(window, 'pointerup'), () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))]) {
+    for (const [refused, handle] of [[null, 'dashboard-notice'], ['xa xb.', 'dashboard-refused']] as const) for (const go of [() => it.point(window, 'pointerup'), () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))]) {
+      it.props.refused = refused
       await rest(it, it.pick(it.props.panels[0]!.id), SHORT + 10)
-      seen.push(['dashboard-notice', 'dashboard-refused', 'arrange-bar'].map(isDrawn))
+      seen.push([handle, 'arrange-bar'].map(isDrawn))
       go()
       await vi.advanceTimersByTimeAsync(80)
-      seen.push(['dashboard-notice', 'dashboard-refused', 'arrange-bar'].map(isDrawn))
+      seen.push([handle, 'arrange-bar'].map(isDrawn))
       await letGo(it)
     }
-    expect(seen).toEqual([false, true, false, true].map((is) => [is, is, is]))
+    expect(seen).toEqual([false, true, false, true, false, true, false, true].map((is) => [is, is]))
   })
 
   it('goes home where its order is not taken, of which nothing is heard, and asks for none where it is let go at home', async () => {

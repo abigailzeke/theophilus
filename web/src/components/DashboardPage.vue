@@ -20,13 +20,17 @@
 // and the keyboard alone does all of it. Every order asked for is that of all
 // the panels as they were given, with one of them moved (lib/arrange.ts).
 //
-// Several tiles that could not be read are said once, and so is a server that
-// was not reached, which every panel knows of itself, those that are not shown
-// among them: each tile then leaves that to the page. While all of it is being
-// asked for again (`refreshing`), the notice's control is held. As the page is
-// read that stands over the tiles, and while it is arranged at the page's foot,
-// where why a change was not kept stands too, so that nothing that comes or
-// goes there moves a tile.
+// The page says one thing at a time, in one notice with one control. Several
+// tiles that could not be read are said once, and so is a server that was not
+// reached, which every panel knows of itself, those that are not shown among
+// them: each tile then leaves that to the page. While all of it is being asked
+// for again (`refreshing`), the notice's control is held. That a change was not
+// kept is said in place of how many tiles could not be read, each of which has
+// its own mark, and together with a server that was not reached: what asks for
+// the change again asks for all of it, since the whole dashboard is its answer.
+// As the page is read the notice stands over the tiles, but for one that is of
+// a change, and while it is arranged at the page's foot, so that nothing that
+// comes or goes there moves a tile.
 //
 // What scrolls is the holder's, and holds nothing but the page. It is an
 // element and not the window, since by its edges the hand knows where the page
@@ -89,7 +93,8 @@ const props = withDefaults(defineProps<{
   arranging?: boolean
   // Whether the whole dashboard is being asked for again.
   refreshing?: boolean
-  // Why the last change was not kept, in words.
+  // Why the last change was not kept, in words, but for a server that was not
+  // reached, which the panels say for as long as that is so.
   refused?: string | null
 }>(), { quoted: () => [], refused: null })
 const emit = defineEmits<{
@@ -148,15 +153,17 @@ const shapes = useTemplateRef<HTMLElement>('shapes')
 const columns = useColumns(shapes)
 
 const isSilent = computed(() => props.panels.some(({ unanswered }) => unanswered))
-// What is said once, for all of the tiles: why the server was not reached,
-// which is every panel's, and when the last of them was read; or how many
-// could not be; or nothing.
+const isRefused = computed(() => props.refused !== null)
+// What is said once: why the server was not reached, which is every panel's,
+// and when the last of them was read, after that a change was not kept where one
+// was not; why one was not; how many tiles could not be read; or nothing.
 const notice = computed(() => {
   if (isSilent.value) {
     const last = props.panels.filter(({ unanswered }) => unanswered).reduce((one, other) => (Number(other.at) > Number(one.at) ? other : one))
     const why = glances.value.get(last.id)!.failure!
-    return last.at ? `${why} ${asOfWords(last.at, props.now)}.` : why
+    return [isRefused.value && D.notSaved, why, last.at && `${asOfWords(last.at, props.now)}.`].filter(Boolean).join(' ')
   }
+  if (isRefused.value) return props.refused
   const missed = [...tiles.value.keys()].map((id) => glances.value.get(id)!).filter(({ failure }) => failure !== null)
   if (missed.length < TOLD_ONCE) return null
   return missed.every(({ wasRead }) => wasRead) ? D.notRefreshedCount(missed.length) : D.notLoadedCount(missed.length)
@@ -165,8 +172,8 @@ const notice = computed(() => {
 const isArranging = computed(() => props.arranges && props.arranging && props.phase === 'shown')
 const held = computed(() => wall.value?.held ?? null)
 const hasBar = computed(() => isArranging.value && things.value.length > 0)
-const isNoticeAtFoot = computed(() => isArranging.value && notice.value !== null)
-const hasFoot = computed(() => hasBar.value || isNoticeAtFoot.value || props.refused !== null)
+const isNoticeAtFoot = computed(() => notice.value !== null && (isArranging.value || isRefused.value))
+const hasFoot = computed(() => hasBar.value || isNoticeAtFoot.value)
 // The panel picked, by its ID, which may be of one about to be shown.
 const picked = ref<string | null>(null)
 const panel = computed(() => tiles.value.get(picked.value ?? '') ?? null)
@@ -348,16 +355,17 @@ useKeptFocus(page, (had): Heir => {
            for as long as it is kept higher than what it holds. -->
       <div class="relative flex-1" aria-hidden="true"><div ref="empty" class="absolute inset-x-0 top-[var(--foot-height)] bottom-[calc(-1*var(--foot-height))]" /></div>
       <!-- At the foot of what is seen of the page, over what passes there, and
-           at the page's end after the last of it. A press beside what stands
-           in it is on what is beneath. While a tile is in the hand none of it
+           at the page's end after the last of it. Where it is as high as what
+           is seen it goes beneath the top, as a tile does, so that Done is
+           always there to be pressed. A press beside what stands in it is on
+           what is beneath. While a tile is in the hand none of it
            is drawn, and its room is kept. Drawn again, its controls can be
            seen, pressed and given the focus at once, where one that had only
            been made invisible could take none before the next frame, since the
            kit's button passes over to every look it is given. -->
-      <div v-if="hasFoot" ref="foot" data-testid="dashboard-foot" class="pointer-events-none sticky bottom-0 z-top mx-auto w-full max-w-96 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))]" :style="{ minHeight: held === null ? undefined : 'var(--foot-height)' }">
+      <div v-if="hasFoot" ref="foot" data-testid="dashboard-foot" class="pointer-events-none sticky bottom-0 z-5 mx-auto w-full max-w-96 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))]" :style="{ minHeight: held === null ? undefined : 'var(--foot-height)' }">
         <div v-show="held === null" class="flex flex-col gap-2 *:pointer-events-auto">
-          <PageNotice v-if="notice !== null && isNoticeAtFoot" data-testid="dashboard-notice" :says="notice" :busy="refreshing" class="shadow-lg" @retry="emit('retry')" />
-          <PageNotice v-if="refused !== null" data-testid="dashboard-refused" :says="refused" class="shadow-lg" @retry="emit('again')" />
+          <PageNotice v-if="notice !== null && isNoticeAtFoot" :data-testid="isRefused ? 'dashboard-refused' : 'dashboard-notice'" :says="notice" :busy="refreshing && !isRefused" class="shadow-lg" @retry="isRefused ? emit('again') : emit('retry')" />
           <DashboardArrange
             v-if="hasBar"
             ref="bar"

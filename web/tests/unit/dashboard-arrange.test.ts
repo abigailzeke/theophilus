@@ -263,14 +263,14 @@ describe('the focus', () => {
   })
 
   it('stays in the page as what asked for all of it again goes', async () => {
-    const it = await given({ panels: board('small').map((panel) => ({ ...panel, failure: 'unreachable', unanswered: true })), refused: 'xa' })
+    const it = await given({ panels: board('small').map((panel) => ({ ...panel, failure: 'unreachable', unanswered: true })) })
     const { id } = it.props.panels[0]!
     it.one('dashboard-notice')!.querySelector('button')!.focus()
     it.props.panels = it.props.panels.map((panel) => ({ ...panel, failure: null, unanswered: false }))
     await nextTick()
     const seen = [focus()]
     // And, from what asks again for a change, in the bar under it.
-    it.props.arranging = true
+    Object.assign(it.props, { arranging: true, refused: 'xa' })
     await nextTick()
     await it.press(it.pick(id))
     it.one('dashboard-refused')!.querySelector('button')!.focus()
