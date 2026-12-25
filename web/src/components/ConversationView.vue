@@ -89,7 +89,8 @@ const now = useNow()
 // taller than the time it takes the place of, View log's target of 44
 // reaching past its line, so that nothing moves when a tap opens it, and
 // drawn above the tiles its target reaches over while it has the
-// keyboard's focus, so that its ring shows whole.
+// keyboard's focus, so that its ring shows whole; and why a message has no
+// reply, with its mark.
 const DAY = 'mt-5 mb-2 self-center font-heading text-xs font-normal tracking-label text-muted-foreground'
 const DAY_NAME = 'font-semibold text-foreground'
 const USER_TILE = 'min-w-0 max-w-full rounded-tile px-3.5 py-2.5 text-base whitespace-pre-wrap wrap-anywhere'
@@ -97,6 +98,8 @@ const STAMP = 'px-1 text-xs text-muted-foreground tabular-nums'
 const TAPPED_STAMP = '-mb-3 pt-1 pb-3'
 const MENU = 'flex items-center gap-1 pt-1'
 const VIEW_LOG = '-my-3.5 px-3 text-sm focus-visible:relative focus-visible:z-1'
+const FAILURE = 'text-right text-sm font-medium'
+const FAILURE_MARK = 'mr-1 inline size-icon-sm align-text-bottom'
 
 // A message's time: as shown, to the minute, and as ISO 8601 for its time
 // element.
@@ -424,7 +427,7 @@ const last = computed(() => {
     : entry.type === 'user'
       ? `${entry.text.length}:${entry.status}:${entry.failure?.sentence ?? ''}`
       : entry.type === 'agent'
-        ? `${entry.text.length}:${entry.sure ?? ''}:${entry.files?.length ?? 0}:${entry.streaming}:${pace.drawn(entry.about?.id)}`
+        ? `${entry.text.length}:${entry.sure ?? ''}:${entry.files?.length ?? 0}:${entry.streaming}:${pace.drawn(entry.about?.id)}:${entry.ended ?? ''}`
         : entry.key
   // Includes the newest earlier message and its session's state. Older
   // pages are inserted above, so they change neither and never move the
@@ -514,6 +517,9 @@ watch(
                 <p v-if="worded(entry)" data-testid="message-text" :class="[USER_TILE, toneClasses(toneOf('user', true))]"><span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
               </div>
               <p v-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+              <div v-if="entry.failure" data-testid="message-failure" class="mt-1 max-w-[82%]">
+                <p :class="[FAILURE, 'text-destructive']"><CircleAlertIcon :class="FAILURE_MARK" aria-hidden="true" />{{ entry.failure.sentence }}</p>
+              </div>
             </div>
             <div v-else-if="entry.type === 'agent'" data-testid="agent-message" data-place class="flex min-w-0 flex-col items-start">
               <div data-testid="message-row" class="flex min-w-0 max-w-9/10">
@@ -525,6 +531,7 @@ watch(
               </div>
               <p v-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
             </div>
+            <AppNote v-if="entry.type === 'agent' && entry.ended" as="p" data-testid="reply-ended" data-place class="my-3">{{ entry.ended }}</AppNote>
           </template>
           <div v-if="says(run)" data-testid="session-end" class="flex flex-col items-center">
             <h2 v-if="dayOf(run.key)" data-testid="day" :class="DAY">
@@ -600,9 +607,11 @@ watch(
           </p>
           <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
           <p v-if="entry.status === 'sending'" data-testid="message-status" :class="[STAMP, 'pt-1']">{{ W.conversation.sending }}</p>
-          <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="mt-1 flex max-w-[82%] flex-col items-end gap-2" role="alert">
-            <p class="text-right text-sm font-medium" :class="entry.status === 'waiting' ? 'text-warning' : 'text-destructive'">
-              <CircleAlertIcon class="mr-1 inline size-icon-sm align-text-bottom" aria-hidden="true" />{{ entry.failure.sentence }}
+          <!-- An alarm only as it befalls this device's own message: one that
+               the server's messages tell of is no news. -->
+          <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="mt-1 flex max-w-[82%] flex-col items-end gap-2" :role="entry.pending ? 'alert' : undefined">
+            <p :class="[FAILURE, entry.status === 'waiting' ? 'text-warning' : 'text-destructive']">
+              <CircleAlertIcon :class="FAILURE_MARK" aria-hidden="true" />{{ entry.failure.sentence }}
             </p>
             <Button v-if="entry.failure.action && entry.status === 'failed'" variant="outline" type="button" :disabled="state.streaming" @click="act(entry.pending, entry.failure.action)">
               {{ actionLabel(entry.failure.action) }}
@@ -652,6 +661,8 @@ watch(
           <p v-else-if="stampOf(entry.key) && !arriving(entry)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
         </div>
         <NoteLine v-else data-place :note="entry.note" />
+        <!-- Why the reply above was ended, once all of it is drawn. -->
+        <AppNote v-if="entry.type === 'agent' && entry.ended && !arriving(entry)" as="p" data-testid="reply-ended" data-place class="my-3">{{ entry.ended }}</AppNote>
       </template>
       <SuggestedAnswers v-if="suggesting" @answer-with="(words: string) => emit('answerWith', words)" />
       <AppNote v-for="session in unsavedAtEnd" :key="session.id" data-testid="unsaved" data-place class="my-3" tone="warning" says="unsaved-says" role="status">

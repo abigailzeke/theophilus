@@ -1602,6 +1602,23 @@ export const W = {
     },
   },
 
+  // Why a reply was ended before it was whole, by the server's word for it:
+  // under what was kept of it, or, where nothing was, under the message.
+  ended: {
+    kept: {
+      stopped: 'This reply was stopped. Any changes the agent made remain.',
+      silent: 'The agent stopped responding, so this reply is incomplete. Any changes it made remain.',
+      timed_out: 'The agent reached the time limit, so this reply is incomplete. Any changes it made remain.',
+      server_stopped: 'The server stopped, so this reply is incomplete. Any changes the agent made remain.',
+    } as Record<string, string>,
+    nothingKept: {
+      stopped: 'This message was stopped before a reply. Any changes the agent made remain.',
+      silent: 'The agent stopped responding, so this message has no reply. Any changes it made remain.',
+      timed_out: 'The agent reached the time limit, so this message has no reply. Any changes it made remain.',
+      server_stopped: 'The server stopped, so this message has no reply. Any changes the agent made remain.',
+    } as Record<string, string>,
+  },
+
   failure: {
     sendAgain: 'Resend',
     sendAsNew: 'Send as new message',
@@ -1609,10 +1626,6 @@ export const W = {
     no_names: 'Enter both names before you send a message.',
     provider_unavailable: 'The agent is unavailable, so this message has no reply.',
     call_failed: 'The agent failed before replying, so this message has no reply.',
-    stopped: 'This message was stopped before a reply. Any changes the agent made remain.',
-    silent: 'The agent stopped responding, so this message has no reply. Any changes it made remain.',
-    timed_out: 'The agent reached the time limit before replying, so this message has no reply. Any changes it made remain.',
-    server_stopped: 'The server stopped, so this message has no reply. Any changes the agent made remain.',
     memory_unavailable: 'The memory is unavailable, so this message was not answered.',
     conversation_unavailable: 'The conversation cannot be opened, so this message was not sent.',
     // Where the conversation may still be read, and takes no message, by
@@ -2170,3 +2183,9 @@ export const sentenceFor = (word: string, sentences: Record<string, string>, oth
 // where it gave none. The banner says it, and each panel of the dashboard
 // that reads the conversation.
 export const conversationShut = (reason: string): string => sentenceFor(reason, W.conversationShut, W.conversationShutOther)
+
+// The line that says why a reply was ended, by the server's word for it: of
+// one of which something was `kept`, or of a message that has none. Null for
+// one that was not ended, and for a word the App does not know.
+export const endedLine = (ended: string | null | undefined, kept: boolean): string | null =>
+  sentenceFor(ended ?? '', kept ? W.ended.kept : W.ended.nothingKept, '') || null
