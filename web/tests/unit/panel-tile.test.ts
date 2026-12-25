@@ -604,7 +604,21 @@ describe('a tile whose panel could not be read again', () => {
     const { root, part, lead } = await tile({ failure: 'memory_unavailable', at: null })
     expect([lead(), Boolean(part('tile-failed')), part('tile-age')]).toEqual([['Could not load.', 'The memory is unavailable.'], true, null])
     expect(drawnRuns(root).slice(1)).toEqual(['Could not load.', 'The memory is unavailable.'])
-    expect((await tile({ failure: 'memory_unavailable', at: null }, 'small', { told: true })).part('tile-failed')).toBeNull()
+  })
+
+  it('says no more than that on a page that says why once for every tile, with no mark, and is heard to say why as before', async () => {
+    const silent = { failure: 'unreachable', unanswered: true }
+    for (const size of PANEL_SIZES) {
+      for (const [given, drawn, heard] of [
+        [{ ...silent, at: null }, ['Could not load.'], 'The server is not responding.'],
+        [{ ...silent, at: NOW }, ['Could not refresh.'], 'The server is not responding.'],
+        [{ ...silent, at: null, tool: 'a', state: 'not seen' }, ['Not checked yet', 'Could not load.'], 'Not checked yet. The server is not responding.'],
+      ] as const) {
+        const { part, lead } = await tile(given, size, { told: true })
+        expect([lead(), part('tile-cause'), part('tile-failed')]).toEqual([drawn, null, null])
+        expect(part('tile-title')!.getAttribute('aria-label')!.replace(/[\u2068\u2069]/g, '')).toBe(`One: ${heard}`)
+      }
+    }
   })
 
   it('says that it is being read where that was asked for, a spinner in the place of its mark', async () => {

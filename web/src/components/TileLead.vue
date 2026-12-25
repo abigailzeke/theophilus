@@ -25,6 +25,7 @@
 //   tool's state, and under them the cause, whole. That is its room's last
 //   part and has no end of its own, so that it is the first to go, and is
 //   there with every line of it or not at all; and nothing gives way for it.
+//   It is not there with `told`, for a page that says why once for every tile.
 // - A share: its figure, its ring, and its second line, or its label. The
 //   time of a second line goes to the next one whole where it must, and ends
 //   there in an ellipsis where that is too narrow for it.
@@ -54,7 +55,7 @@ import type { MomentParts } from '../lib/moments'
 import { W } from '../lib/words'
 import PanelMark from './PanelMark.vue'
 
-const props = defineProps<{ glance: Glance; size: PanelSize; read: Date | null }>()
+const props = defineProps<{ glance: Glance; size: PanelSize; read: Date | null; told?: boolean }>()
 
 const D = W.dashboard
 const lead = computed(() => props.glance.lead)
@@ -144,7 +145,7 @@ const isAlone = computed(() => (lead.value.kind === 'status' ? lead.value.note =
 
       <div v-else :class="['line-clamp-room-0/6 text-base font-medium wrap-anywhere', inks.words]"><bdi>{{ lead.text }}</bdi></div>
 
-      <div v-if="glance.cause" data-testid="tile-cause" :class="['pt-1 text-xs wrap-anywhere', inks.small]">{{ glance.cause }}</div>
+      <div v-if="glance.cause && !told" data-testid="tile-cause" :class="['pt-1 text-xs wrap-anywhere', inks.small]">{{ glance.cause }}</div>
 
       <div v-for="(item, index) in following" :key="index" data-testid="tile-after" :class="['pt-2.5', index === 0 && 'mt-auto']">
         <div v-if="item.time || item.name" :class="['truncate text-xs tabular-nums', inks.small]"><template v-if="item.time">{{ beside(item.time) }}</template><bdi v-else>{{ item.name }}</bdi></div>

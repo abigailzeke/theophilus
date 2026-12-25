@@ -50,9 +50,10 @@
 // it has of its own accord, and the mark stands before its age; why is heard
 // in the title's name. Where it never was, the mark stands alone, and that it
 // could not be loaded is drawn, in what leads, with why under it where the
-// tile has room for all of it. A panel of which no failure is known has none,
-// read or not, and none has it with `told`, for a page that says so once of
-// every tile. Which of these a panel is, is its glance's to say.
+// tile has room for all of it. A panel of which no failure is known has no
+// mark, read or not. With `told`, for a page that says once for every tile
+// that it could not be read, and why, no tile has the mark or the why, and
+// each is heard as before. Which of these a panel is, is its glance's to say.
 import { ChevronRightIcon } from '@lucide/vue'
 import { computed, useTemplateRef } from 'vue'
 import { Badge } from '@/components/ui/badge'
@@ -191,7 +192,7 @@ const line = computed(() => {
           @reply="(number) => emit('reply', number)"
           @more="emit('press')"
         />
-        <div v-else class="contents" aria-hidden="true"><TileLead :glance="glance" :size="drawn" :read="panel.at" /></div>
+        <div v-else class="contents" aria-hidden="true"><TileLead :glance="glance" :size="drawn" :read="panel.at" :told="told" /></div>
       </template>
     </div>
     <p data-testid="tile-status" class="sr-only" role="status">{{ status }}</p>

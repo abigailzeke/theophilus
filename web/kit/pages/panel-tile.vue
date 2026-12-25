@@ -32,7 +32,7 @@ const states = [
   ...Object.entries(TOOLS).map(([kind, panel]) => shown(`tool-${kind}`, panel)),
 ]
 const longs = [...Object.entries(LONGS).map(([state, panel]) => shown(kebab(state), panel, state === 'many' ? 'tall' : ['longPicture', 'longAsked', 'longOne', 'longOneKept', 'longRows', 'longOneItem'].includes(state) ? 'wide' : 'small', { takesReplies: true })), shown('long-wide', LONGS.long, 'wide'), shown('long-who-wide', LONGS.longWho, 'wide')]
-const causes = [shown('cause-longer', CAUSES.longer), shown('cause-longest', CAUSES.longest), shown('cause-longest-tall', CAUSES.longest, 'tall'), shown('cause-state', CAUSES.state), shown('cause-empty', CAUSES.empty)]
+const causes = [shown('cause-longer', CAUSES.longer), shown('cause-longest', CAUSES.longest), shown('cause-longest-tall', CAUSES.longest, 'tall'), shown('cause-state', CAUSES.state), shown('cause-empty', CAUSES.empty), shown('cause-told', CAUSES.state, 'small', { told: true })]
 const under = Object.entries(UNDER).map(([kind, panel]) => shown(`under-${kind}`, panel))
 const GROUPS = [...kinds, rows, states, longs, causes, under]
 

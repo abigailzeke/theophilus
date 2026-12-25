@@ -43,10 +43,11 @@ const AGES = { kept: ['20m ago', 'failed'], 'kept-small': ['20m ago', 'failed'],
 // which nothing could be loaded, all of it there to be read, and what is heard
 // of them in place of that, where the App has words for why.
 const FAILED = ['kept', 'kept-well', 'kept-below', 'kept-small', 'connected-kept', 'empty-kept', 'connected-named', 'empty-kept-wide', 'connected-kept-wide', 'asked-kept', 'one-kept', 'wanting-silent', 'cause-longer', 'cause-longest', 'cause-longest-tall', 'cause-state', 'cause-empty', 'never', 'never-connected', 'never-seen', 'long', 'long-wide', 'long-picture', 'long-asked', 'long-one-kept', 'long-rows', 'long-one-item', ...['time', 'who', 'picture', 'title', 'share', 'status', 'pair'].map((kind) => `under-${kind}`)]
-const UNREAD = { never: ['Could not load.'], 'never-connected': ['Connected', 'Could not load.'], 'never-seen': ['Not checked yet', 'Could not load.'] }
-const WHY = { never: 'The memory is unavailable.' }
+const UNREAD = { never: ['Could not load.'], 'never-connected': ['Connected', 'Could not load.'], 'never-seen': ['Not checked yet', 'Could not load.'], 'cause-told': ['Not checked yet', 'Could not load.'] }
+const WHY = { never: 'The memory is unavailable.', 'cause-told': 'Not checked yet. The server is not responding.' }
 // Those with a cause that has words, that have the room for all of it at the
-// page's own width, and that have not.
+// page's own width, and that have not; the one on a page that says it once for
+// every tile is neither.
 const CAUSED = { drawn: ['never', 'cause-longer', 'cause-longest-tall', 'cause-state', 'cause-empty'], gone: ['cause-longest'] }
 // What is left on a small tile, by what leads it, under a head as high as any
 // is.
