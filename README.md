@@ -43,11 +43,11 @@ Theophilus is installed in one of two ways. Choose one.
 
 | | Option 1: Docker | Option 2: From source on macOS |
 |---|---|---|
-| Runs on | macOS or Linux, in a container. Docker on Windows should work but has not been tested. | A Mac, directly on the system |
-| The agent's access | The container only, with no access to the host's files | The user's own account on the Mac |
+| Runs on | macOS or Linux, in containers. Docker on Windows should work but has not been tested. | A Mac, directly on the system |
+| The agent's access | Its container only, with no access to the host's files | The user's own account on the Mac |
 | Requires | Git, and Docker with Compose v2 | macOS 13 or later, Git, Python, Node.js and Claude Code |
 
-Both options require a Claude subscription that includes Claude Code.
+Both options require a Claude subscription that includes Claude Code, and both install [Hudson](#hudson), a second service, beside Theophilus.
 
 ## Option 1: Docker
 
@@ -60,7 +60,7 @@ Both options require a Claude subscription that includes Claude Code.
    cd theophilus
    ```
 
-2. Build the image and start the container. The first build takes a few minutes. To change the port, the time zone or the accepted addresses, set them first, as [Configuration](#configuration) describes.
+2. Build the image and start the containers, Theophilus's and Hudson's. The first build takes a few minutes. To change the port, the time zone or the accepted addresses, set them first, as [Configuration](#configuration) describes.
 
    ```sh
    docker compose -f deploy/docker/compose.yaml up -d --build
@@ -92,9 +92,9 @@ Set a variable in the shell before `up`, or as a line such as `THEOPHILUS_PORT=8
 | `TZ` | `Etc/UTC` | The time zone of the memory's days, for example `Europe/London`. |
 | `THEOPHILUS_HOSTS` | none | Additional addresses the server accepts, separated by commas. Each must be exactly what the browser shows after `https://`: the host with its port, or the host alone on port 443, which the browser does not show. Required for access from another device. |
 
-If another program is using port 8642, the container fails to start with `address already in use`. Set `THEOPHILUS_PORT` and run step 2 again.
+If another program is using port 8642, Theophilus's container fails to start with `address already in use`. Set `THEOPHILUS_PORT` and run step 2 again.
 
-Every clone of the repository uses the Compose project name `theophilus`, so a command run from a second clone on the same machine acts on the first one's container and volumes. To keep two copies apart, set another `THEOPHILUS_PORT` for the second, and add `-p` and another project name to each of its `docker compose` commands, as in `docker compose -p theophilus-2 -f deploy/docker/compose.yaml up -d --build`.
+Every clone of the repository uses the Compose project name `theophilus`, so a command run from a second clone on the same machine acts on the first one's containers and volumes. To keep two copies apart, set another `THEOPHILUS_PORT` for the second, and add `-p` and another project name to each of its `docker compose` commands, as in `docker compose -p theophilus-2 -f deploy/docker/compose.yaml up -d --build`.
 
 ### Access from a phone
 
@@ -121,25 +121,27 @@ To stop serving the port, run `tailscale serve --https=8642 off`.
 
 ### Data
 
-Data is kept in three named volumes. Docker lists each with the project name before it, as in `theophilus_theophilus-data`.
+Data is kept in five named volumes. Docker lists each with the project name before it, as in `theophilus_theophilus-data`.
 
 | Volume | Contents |
 |---|---|
 | `theophilus-data` | Settings, grants, the agent's photo, the work queue, the latest weekly usage, the memory and the conversation, each with its key, and the log. |
 | `theophilus-sign-in` | Claude Code's own files: its sign-in and the records of its runs. Theophilus stores no credentials itself. |
 | `theophilus-workspace` | The Workspace, the agent's files. The files the user sends are kept in it under `uploads/`, and those the agent makes where it writes them. |
+| `hudson-data` | What Hudson keeps, in one file, with its key. Hudson's container alone has it. |
+| `hudson-clients` | The key by which a client calls Hudson. Theophilus's container can read it. |
 
-A memory deleted together with its key cannot be recovered. The memory and the conversation are encrypted, each under its own key. The files in the Workspace are not, and neither is the work queue, which holds what the agent asks the user and what came of it.
+A memory deleted together with its key cannot be recovered, and neither can what Hudson keeps. The memory, the conversation and what Hudson keeps are encrypted, each under its own key. The files in the Workspace are not, and neither is the work queue, which holds what the agent asks the user and what came of it.
 
 ### Stop, update and uninstall
 
-Stop the container and keep the volumes:
+Stop the containers and keep the volumes:
 
 ```sh
 docker compose -f deploy/docker/compose.yaml down
 ```
 
-To start it again, run the same command with `up -d` in place of `down`. While the container is not stopped, Docker restarts it whenever Docker starts. To update, run `git pull`, then step 2. An update keeps the volumes. From a version that kept the conversation in the memory alone, the first start copies it into a file of its own in `theophilus-data`, `conversation/conversation.db`, and leaves the memory as it was. From an earlier version, it upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `theophilus-data`: `memory/palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5.
+To start it again, run the same command with `up -d` in place of `down`. While the containers are not stopped, Docker restarts them whenever Docker starts. To update, run `git pull`, then step 2. An update keeps the volumes. From a version that kept the conversation in the memory alone, the first start copies it into a file of its own in `theophilus-data`, `conversation/conversation.db`, and leaves the memory as it was. From an earlier version, it upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `theophilus-data`: `memory/palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5.
 
 Version 0.2.5 does not start on a settings file with a key that it does not know, and version 0.2.6 adds one, `paced_bubbles`, once "Pause between messages" has been turned on or off in Settings. Before going back to 0.2.5, run this command. It removes from the file what 0.2.5 does not know, and keeps the rest. Run it last, and while this version is still running: a container of 0.2.5 that does not start is restarted over and over, and no command reaches it.
 
@@ -155,7 +157,9 @@ file.write_text(json.dumps({key: settings[key] for key in known if key in settin
 
 An icon added to an iPhone's home screen on version 0.2.6 leaves the message box too high on 0.2.5, by 62 points on an iPhone 17: remove it from the home screen afterwards, and add it again.
 
-To uninstall, sign out and remove the container, the image and all three volumes:
+A version before 0.4.0 has no Hudson. To go back to one, add `--remove-orphans` to the command of step 2. It removes Hudson's container, which would otherwise keep running, and keeps its volumes.
+
+To uninstall, sign out and remove the containers, the images and all five volumes:
 
 ```sh
 docker compose -f deploy/docker/compose.yaml exec theophilus claude auth logout
@@ -164,9 +168,9 @@ docker compose -f deploy/docker/compose.yaml down --volumes --rmi local
 
 ### Limitations
 
-- The server and the agent run as the same account, `theo`. The memory database, the conversation, their keys, the settings and the log are within the agent's reach.
+- The server and the agent run as the same account, `theo`. The memory database, the conversation, their keys, the settings and the log are within the agent's reach. What Hudson keeps is not, but the agent can read the key by which a client calls Hudson.
 - The App has no authentication. The port is published on the host's loopback address only, where any local program can reach it.
-- The volumes are not backed up. Removing them deletes the memory and the conversation.
+- The volumes are not backed up. Removing them deletes the memory, the conversation and what Hudson keeps.
 - Theophilus removes a file that was uploaded and never sent once it is more than 24 hours old, at a start or as a day starts, and at each start what is left of uploads that were cut off. It removes no other file under `uploads/` in the Workspace. The files that were sent stay. A file whose message was refused, or cut off as Theophilus stopped, and never sent again may stay too. They are yours to remove.
 - A file is opened by its path in the Workspace. Once moved or removed, it stays in the conversation by its name and can no longer be opened.
 - Background shell commands are turned off for the agent, and a command that reaches its timeout is stopped.
@@ -176,7 +180,7 @@ docker compose -f deploy/docker/compose.yaml down --volumes --rmi local
 
 The agent runs as the user's own account and has that account's access to the Mac. The permissions granted in the App are the only control on it.
 
-**Requirements:** macOS 13 or later; Git; Python 3.11 or later; Node.js 20.19 or later, or 22.12 or later, with npm; and Claude Code on the login shell's `PATH`. Optional: poppler on the login shell's `PATH`, for the agent to read a PDF by page, installed with `brew install poppler`.
+**Requirements:** macOS 13 or later; Git; Python 3.11 to 3.15; Node.js 20.19 or later, or 22.12 or later, with npm; and Claude Code on the login shell's `PATH`. Optional: poppler on the login shell's `PATH`, for the agent to read a PDF by page, installed with `brew install poppler`.
 
 1. Clone the repository.
 
@@ -191,29 +195,30 @@ The agent runs as the user's own account and has that account's access to the Ma
    python3 deploy/mac/install.py
    ```
 
-   The installer asks for the Workspace, the agent's folder (`~/Theophilus` by default); whether to keep the Mac awake while on power; the addresses other devices use to open the App, such as the Mac's Tailscale name; and the macOS privacy consents to request. It then builds the App, signs Theophilus in to Claude Code in the browser, installs the program and starts it through a launch agent, which also starts it at each login. `--help` lists the options, and `--dry-run` lists each step without making changes.
+   The installer asks for the Workspace, the agent's folder (`~/Theophilus` by default); whether to keep the Mac awake while on power; the addresses other devices use to open the App, such as the Mac's Tailscale name; and the macOS privacy consents to request. It then builds the App, signs Theophilus in to Claude Code in the browser, installs the program, and starts Theophilus and Hudson, each through a launch agent, which also starts it at each login. `--help` lists the options, and `--dry-run` lists each step without making changes.
 
 3. Open the App at the address the installer prints, port 8642 on the Mac, and enter the user's name and the agent's name. The names cannot be changed later.
 
 ### Data
 
-- `~/Library/Application Support/Theophilus`: `Settings`, with the work queue, `Memory`, `Conversation`, `Key` (the memory's key and the conversation's), `Log`, `Provider` (Claude Code's own files, including its sign-in), `Program` and `Runs`.
-- `~/Library/Logs/Theophilus/theophilus.log`: the server's output.
-- `~/Library/LaunchAgents`: `local.theophilus.plist` and `local.theophilus.awake.plist`.
+- `~/Library/Application Support/Theophilus`: `Settings`, with the work queue, `Memory`, `Conversation`, `Key` (the memory's key and the conversation's), `Log`, `Provider` (Claude Code's own files, including its sign-in), `Hudson` (what Hudson keeps, with its key and its client's), `Program`, `Runs` and `modules.json`, which tells Theophilus of Hudson.
+- `~/Library/Logs/Theophilus`: `theophilus.log`, the server's output, and `hudson.log`, Hudson's.
+- `~/Library/LaunchAgents`: `local.theophilus.plist`, `local.theophilus.awake.plist` and `local.theophilus.hudson.plist`.
 - `~/Theophilus`, or the folder chosen at install: the Workspace. The files the user sends are kept in it under `uploads/`, and those the agent makes where it writes them.
 
-A memory deleted together with its key cannot be recovered. The memory and the conversation are encrypted, each under its own key. The files in the Workspace are not, and neither is the work queue, which holds what the agent asks the user and what came of it.
+A memory deleted together with its key cannot be recovered, and neither can what Hudson keeps. The memory, the conversation and what Hudson keeps are encrypted, each under its own key. The files in the Workspace are not, and neither is the work queue, which holds what the agent asks the user and what came of it.
 
 ### Stop, update and uninstall
 
-Stop Theophilus and the launch agent that keeps the Mac awake. Both start again at the next login.
+Stop Theophilus, the launch agent that keeps the Mac awake, and Hudson. All three start again at the next login.
 
 ```sh
 launchctl bootout gui/$(id -u)/local.theophilus
 launchctl bootout gui/$(id -u)/local.theophilus.awake
+launchctl bootout gui/$(id -u)/local.theophilus.hudson
 ```
 
-To start Theophilus again, or to update it from a newer copy of the repository, run the installer again. It keeps the memory, the conversation, the settings and the sign-in. It leaves the Workspace and its files as they are. From a version that kept the conversation in the memory alone, the first start copies it into a file of its own, `conversation.db` in `Conversation`, and leaves the memory as it was. From an earlier version, the update upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `Memory`: `palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. After an update of the Python that runs Theophilus, run the installer with `--consents`.
+To start Theophilus again, or to update it from a newer copy of the repository, run the installer again. It keeps the memory, the conversation, the settings, what Hudson keeps and the sign-in. It leaves the Workspace and its files as they are. From a version that kept the conversation in the memory alone, the first start copies it into a file of its own, `conversation.db` in `Conversation`, and leaves the memory as it was. From an earlier version, the update upgrades the memory to schema version 5 at the first start, after keeping a copy of the memory as it was, encrypted with the same key, beside it in `Memory`: `palace.db.version-4-copy`, named for the schema version it held. An earlier version does not open a memory at version 5. After an update of the Python that runs Theophilus, run the installer with `--consents`.
 
 Version 0.2.5 does not start on a settings file with a key that it does not know, and version 0.2.6 adds one, `paced_bubbles`, once "Pause between messages" has been turned on or off in Settings. Before going back to 0.2.5, run this command, and then the installer of 0.2.5. The command removes from the file what 0.2.5 does not know, and keeps the rest.
 
@@ -229,13 +234,20 @@ file.write_text(json.dumps({key: settings[key] for key in known if key in settin
 
 An icon added to an iPhone's home screen on version 0.2.6 leaves the message box too high on 0.2.5, by 62 points on an iPhone 17: remove it from the home screen afterwards, and add it again.
 
+A version before 0.4.0 has no Hudson, and its installer neither stops nor removes it. Before going back to one, stop Hudson and remove its launch agent. What it keeps stays.
+
+```sh
+launchctl bootout gui/$(id -u)/local.theophilus.hudson
+rm ~/Library/LaunchAgents/local.theophilus.hudson.plist
+```
+
 To uninstall:
 
 ```sh
 python3 deploy/mac/remove.py
 ```
 
-It removes the program, the launch agents and `Runs`, and asks for confirmation before removing the data, the memory and the conversation among it, or signing out of Claude Code. The Workspace is never removed.
+It removes the program, the launch agents, `Runs` and `modules.json`, and asks for confirmation before removing the data, the memory, the conversation and what Hudson keeps among it, or signing out of Claude Code. The Workspace is never removed.
 
 ### Limitations
 
@@ -243,6 +255,59 @@ It removes the program, the launch agents and `Runs`, and asks for confirmation 
 - A file is opened by its path in the Workspace. Once moved or removed, or when the Workspace is changed at an update, it stays in the conversation by its name and can no longer be opened.
 - Background shell commands are turned off for the agent, and a command that reaches its timeout is stopped.
 - The log is not encrypted, and keeps the path of each file the agent reads, writes or edits with Claude Code's file tools, of each file it presents, and of each file deleted from the Files view.
+
+## Hudson
+
+Hudson is a suite of life tools for an agent. It is a service of its own, with one encrypted file, and speaks MCP. Its first tool is a scratch pad, one page of plain text that an agent reads, and writes on at the user's word. Neither the App nor Theophilus's agent uses it yet. Any MCP client on the same machine can, with its key.
+
+### Use from Claude Code
+
+From source on macOS:
+
+```sh
+claude mcp add --transport http hudson http://127.0.0.1:8644/mcp --header "Authorization: Bearer $(cat "$HOME/Library/Application Support/Theophilus/Hudson/clients/agent.key")"
+```
+
+In Docker, Hudson's port is not published. Remove the `#` before `ports` under `hudson` in `deploy/docker/compose.yaml`, which publishes it on the host's loopback address only, run the command of step 2 again, then:
+
+```sh
+claude mcp add --transport http hudson http://127.0.0.1:8644/mcp --header "Authorization: Bearer $(docker compose -f deploy/docker/compose.yaml exec -T hudson cat /var/lib/hudson/clients/agent.key)"
+```
+
+### Back up and restore
+
+`backup` copies what Hudson keeps while Hudson runs. The copy is encrypted and opens only with Hudson's key, which is not in it. Keep a copy of the key too, in another place. `restore` puts a copy in place of what Hudson keeps, which it sets aside in the same folder. It needs Hudson stopped, which takes up to 15 seconds, and refuses until then.
+
+From source on macOS, back up into a folder, here `~/Documents`. The key is `~/Library/Application Support/Theophilus/Hudson/keys/hudson.key`.
+
+```sh
+export HUDSON_DIR="$HOME/Library/Application Support/Theophilus/Hudson"
+"$HOME/Library/Application Support/Theophilus/Program/bin/python" -I -m hudson backup ~/Documents
+```
+
+To restore, give the copy's own name:
+
+```sh
+export HUDSON_DIR="$HOME/Library/Application Support/Theophilus/Hudson"
+launchctl bootout gui/$(id -u)/local.theophilus.hudson
+"$HOME/Library/Application Support/Theophilus/Program/bin/python" -I -m hudson restore ~/Documents/hudson-2026-12-26T090000Z.db
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.theophilus.hudson.plist
+```
+
+In Docker, back up into the current folder, with the key:
+
+```sh
+docker compose -f deploy/docker/compose.yaml exec -T hudson /opt/theophilus/bin/python -I -m hudson backup - > hudson-copy.db
+docker compose -f deploy/docker/compose.yaml exec -T hudson cat /var/lib/hudson/keys/hudson.key > hudson-copy.key
+```
+
+To restore:
+
+```sh
+docker compose -f deploy/docker/compose.yaml stop hudson
+docker compose -f deploy/docker/compose.yaml run --rm -T hudson /opt/theophilus/bin/python -I -m hudson restore - < hudson-copy.db
+docker compose -f deploy/docker/compose.yaml start hudson
+```
 
 ## On an iPhone's home screen
 

@@ -32,6 +32,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -333,6 +334,48 @@ class Recorder(deployment.System):
 
     def changes(self) -> list[Command]:
         return [command for command in self.commands if not command.probe]
+
+
+class Launching(Recorder):
+    """A Recorder that starts one service for real, as launchd would by its
+    launch agent, and runs its real check. What it started is ended by
+    stop."""
+
+    def __init__(self, home, service, **given):
+        super().__init__(home, **given)
+        self.plist = str(deployment.Paths(home).plist(service.label))
+        self.process = None
+
+    def launchctl(self, argv):
+        done = super().launchctl(argv)
+        if argv[1] == "bootstrap" and argv[3] == self.plist:
+            self.start()
+        return done
+
+    def start(self):
+        with open(self.plist, "rb") as file:
+            agent = plistlib.load(file)
+        with open(agent["StandardErrorPath"], "ab") as log:
+            self.process = subprocess.Popen(
+                agent["ProgramArguments"], stdout=log, stderr=log,
+                env=agent["EnvironmentVariables"])
+
+    def stop(self) -> int | None:
+        """The code that the service ended with, none where none runs."""
+        if self.process is None:
+            return None
+        self.process.terminate()
+        code, self.process = self.process.wait(timeout=30), None
+        return code
+
+    def check(self, package, env):
+        return self.really([str(deployment.Paths(self.home).python), "-I",
+                            "-m", package, "check"], env, None)
+
+    def sleep(self, seconds):
+        super().sleep(seconds)
+        if self.process is not None:
+            time.sleep(0.2)
 
 
 class DryRecorder(deployment.DryRun, Recorder):

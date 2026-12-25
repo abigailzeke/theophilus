@@ -14,7 +14,6 @@ import plistlib
 import random
 import socket
 import string
-import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -27,6 +26,7 @@ from hudson.folder import Folder
 from hudson.inbound.http import PATH
 from mac_support import (
     DryRecorder,
+    Launching,
     Recorder,
     install,
     needs_wheelhouse,
@@ -516,33 +516,6 @@ def test_a_second_service_in_the_table_goes_the_whole_way(
 # Hudson itself.
 
 
-class Launching(Recorder):
-    """A Recorder that starts Hudson for real, as launchd would by its launch
-    agent, and runs its real check."""
-
-    process = None
-
-    def launchctl(self, argv):
-        done = super().launchctl(argv)
-        if argv[1] == "bootstrap" and \
-                argv[3] == str(Paths(self.home).plist(HUDSON.label)):
-            agent = load(Path(argv[3]))
-            with open(agent["StandardErrorPath"], "ab") as log:
-                self.process = subprocess.Popen(
-                    agent["ProgramArguments"], stdout=log, stderr=log,
-                    env=agent["EnvironmentVariables"])
-        return done
-
-    def check(self, package, env):
-        return self.really([str(Paths(self.home).python), "-I", "-m", package,
-                            "check"], env, None)
-
-    def sleep(self, seconds):
-        super().sleep(seconds)
-        if self.process is not None:
-            deployment.System.sleep(self, 0.2)
-
-
 @needs_wheelhouse
 def test_hudson_itself_runs_by_its_launch_agent_where_the_list_says(
         home, repo, recorder):
@@ -550,7 +523,7 @@ def test_hudson_itself_runs_by_its_launch_agent_where_the_list_says(
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
     edit_installed(home, HUDSON_PORT=str(port))
-    rec = Launching(home, signed_in=True, loaded=running(home),
+    rec = Launching(home, HUDSON, signed_in=True, loaded=running(home),
                     real_wheel=True)
     try:
         assert install(rec, repo) == 0, (rec.warned, rec.outputs)
@@ -571,6 +544,4 @@ def test_hudson_itself_runs_by_its_launch_agent_where_the_list_says(
         assert statuses == [401, 400]
         assert Paths(home).kept_by(HUDSON).stat().st_mode & 0o777 == 0o700
     finally:
-        if rec.process is not None:
-            rec.process.terminate()
-            assert rec.process.wait(timeout=30) == 0
+        assert rec.stop() == 0
