@@ -58,8 +58,8 @@ def test_a_set_that_failed_fails_its_job_and_keeps_its_log(job, tmp_path):
         "2 failed, 5 passed in 0.12s\n"
 
 
-def test_a_job_that_ran_no_set_fails(job, tmp_path):
-    (tmp_path / "results").mkdir()
+def test_a_job_that_ran_no_set_fails(job):
+    # As where an install failed: set.sh, which makes the folder, never ran.
     done = job("verdict.sh")
     assert done.returncode == 1
     assert "::error::no set ran" in done.stdout
