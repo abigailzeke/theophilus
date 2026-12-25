@@ -601,6 +601,21 @@ def test_a_memory_that_stays_down_is_logged_once_and_again_when_it_ends(
     assert said_of_it("memory_available").count("memory_available") == 1
 
 
+def test_a_start_without_the_memory_names_once_a_setting_it_does_not_know(
+        filled, begin):
+    config, _ = filled
+    path = config.settings_dir / "settings.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()),
+                                "theme": "dark"}))
+    back = without_its_key(config)
+    theophilus = begin(config)
+    assert eventually(lambda: named(theophilus, "memory_unavailable"), 60)
+    back()
+    said(theophilus, "m-1", "Hello?")
+    assert [entry.fields for entry in named(
+        theophilus, "setting_unknown")] == [{"setting": "theme"}]
+
+
 def test_a_stop_while_the_memory_is_waited_for_is_taken_at_once(filled,
                                                                 begin):
     config, _ = filled
@@ -971,6 +986,33 @@ def test_a_reply_under_way_as_the_record_is_shut_is_in_it_once_it_opens(
     texts = [message["text"] for message in json.loads(
         get(theophilus, "/api/messages")[2])["messages"]]
     assert texts[1:4] == ["And again?", reply.text, "Hello?"]
+
+
+def test_a_message_the_record_took_late_has_the_time_it_was_sent_with(
+        filled, begin):
+    """The time that the stream of its own turn gave, once every App reads
+    it from the record."""
+    config, _ = filled
+    gate = threading.Event()
+    theophilus = begin(config, runner=holding(gate=gate))
+    streamed = []
+    asking = threading.Thread(target=lambda: streamed.extend(
+        send(theophilus, {"id": "m-1", "text": "Hello?"})[1]))
+    asking.start()
+    assert eventually(lambda: theophilus.memory.read_messages(1)[0]
+                      .conversation_id == "m-1", 60)
+    back = its_key_missing(config)
+    opened_anew(theophilus)
+    gate.set()
+    asking.join(60)
+    assert call(theophilus, "GET", "/api/messages")[0] == 503
+    back()
+    said(theophilus, "m-2", "And again?")
+    reply, message = json.loads(
+        get(theophilus, "/api/messages")[2])["messages"][2:4]
+    assert [data for name, data in streamed if name == "recorded"] == [
+        {"sender": sender, "time": held["time"]}
+        for sender, held in (("user", message), ("agent", reply))]
 
 
 def writing_elsewhere(config):
