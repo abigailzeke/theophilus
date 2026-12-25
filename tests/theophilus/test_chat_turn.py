@@ -319,6 +319,21 @@ def test_a_message_with_a_reply_or_never_heard_is_not_told_of(memory):
     assert told == []
 
 
+def test_a_reply_once_recorded_is_one_whatever_fails_as_it_is_told(memory):
+    told = []
+
+    def recorded(message):
+        if message.sender == "agent":
+            raise RuntimeError("the stream has gone")
+    with pytest.raises(RuntimeError):
+        turn(memory, FakeProvider([REPLY]))(
+            "Tuesday.", "m-1", recorded=recorded,
+            unanswered=lambda: told.append(1))
+    assert [message.sender for message in memory.messages] == ["user",
+                                                               "agent"]
+    assert told == []
+
+
 def test_an_empty_context_is_submitted_as_the_self_description_alone():
     provider = FakeProvider([REPLY])
     turn(FakeMemory(), provider)("Good morning.", "m-1")
