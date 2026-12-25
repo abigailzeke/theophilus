@@ -231,6 +231,7 @@ export const TYPED = [
   '',
   '```',
   'make test',
+  'make build',
   '```',
 ].join('\n')
 export function typedLook() {
@@ -279,6 +280,25 @@ export function typedLook() {
     if (room < 0) problems.push(`${where}, its number 2026 begins ${(-room).toFixed(1)} outside its tile`)
   }
   return problems
+}
+
+// The lines of a block of code each begin where the first does, in a reply
+// and in a message of hers. The page holds a block of two lines at the least.
+export function codeLinesLook() {
+  const problems = []
+  let held = 0
+  for (const code of document.querySelectorAll('[data-testid=message-text] pre > code')) {
+    const words = code.firstChild
+    const starts = [...words.data.matchAll(/^(?=\S)/gm)].map(({ index }) => {
+      const letter = document.createRange()
+      letter.setStart(words, index)
+      letter.setEnd(words, index + 1)
+      return Math.round(letter.getBoundingClientRect().left * 10) / 10
+    })
+    if (starts.length > 1) held += 1
+    if (starts.some((start) => start !== starts[0])) problems.push(`the lines of "${words.data.trim().slice(0, 30)}" begin at ${starts.join(', ')}`)
+  }
+  return held ? problems : ['no block of code of two lines']
 }
 
 // The day's headings and the times, as A draws them: a heading centred in

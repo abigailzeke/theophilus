@@ -31,9 +31,10 @@ export const toneClasses = (tone: Tone): string => TONES[tone]
 // item; a link in the weight of the words it stands in; a quotation as a
 // messenger draws one, its bar and its grey alone, with no italics, weight
 // or quotation marks of its own; code in a sunken pill with no backticks;
-// and wells at A's corner.
+// and wells at A's corner, the code in one with no pill's room at its sides,
+// which its first line alone would have.
 export const PROSE =
-  'prose prose-tile flex max-w-none flex-col gap-2 text-base prose-p:my-0 prose-ul:my-0 prose-ol:my-0 prose-li:my-1 prose-li:[&>*+*]:mt-1 prose-pre:my-0 prose-pre:rounded-well prose-blockquote:my-0 prose-blockquote:font-normal prose-blockquote:not-italic prose-p:before:content-none prose-p:after:content-none prose-blockquote:[&>*+*]:mt-2 prose-table:my-0 prose-a:[font-weight:inherit] prose-code:rounded-xs prose-code:bg-sunken prose-code:px-1 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none'
+  'prose prose-tile flex max-w-none flex-col gap-2 text-base prose-p:my-0 prose-ul:my-0 prose-ol:my-0 prose-li:my-1 prose-li:[&>*+*]:mt-1 prose-pre:my-0 prose-pre:rounded-well prose-blockquote:my-0 prose-blockquote:font-normal prose-blockquote:not-italic prose-p:before:content-none prose-p:after:content-none prose-blockquote:[&>*+*]:mt-2 prose-table:my-0 prose-a:[font-weight:inherit] prose-code:rounded-xs prose-code:bg-sunken prose-code:px-1 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none prose-pre:[&>code]:px-0'
 
 // The ring drawn round what a message shows while its own control, the
 // row's button, has the keyboard's focus (the theme's message-focus).

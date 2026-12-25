@@ -26,7 +26,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { FREE, QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
-import { TYPED, typedLook } from './messages-look.mjs'
+import { TYPED, codeLinesLook, typedLook } from './messages-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -519,6 +519,7 @@ async function typed({ name, viewport, theme }) {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=user-message] blockquote').length === 2)
     assert.deepEqual(await page.evaluate(typedLook), [], `${name} ${theme}, a message of hers written with marks`)
+    assert.deepEqual(await page.evaluate(codeLinesLook), [], `${name} ${theme}, the lines of her code`)
     for (const [shot, selector] of [['10-typed-earlier', '[data-testid=earlier] [data-testid=user-message]'], ['11-typed', '[data-testid=user-message]:not([data-testid=earlier] *)']]) {
       await page.$eval(selector, (message) => message.scrollIntoView({ block: 'center' }))
       await sleep(250)
