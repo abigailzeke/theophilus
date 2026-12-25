@@ -1921,10 +1921,10 @@ class _Handler(BaseHTTPRequestHandler):
         is then a "reply" that "ended" as "stopped", and by the notice
         "reply_ended"; and the turn is held until then. A reply that was
         whole by the time it was stopped is whole. A message that waits is
-        recorded, once the first words have ended, and is not answered. The
-        first words themselves are nobody's to stop: no message asked for
-        them. A body of another shape, or an ID that no message can have, is
-        400 "bad_request"."""
+        recorded, once the first words have ended and it has the turn, and is
+        not answered. The first words themselves are nobody's to stop: no
+        message asked for them. A body of another shape, or an ID that no
+        message can have, is 400 "bad_request"."""
         body = self._body()
         if body is None:
             return
