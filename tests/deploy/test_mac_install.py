@@ -781,6 +781,18 @@ def test_a_dry_run_says_every_step_and_command_and_changes_nothing(
 # The real program.
 
 
+def held_by(paths) -> dict[str, str]:
+    """The packages that the program holds, each with its version, but pip,
+    which Python brings, and Theophilus."""
+    held = subprocess.run(
+        [str(paths.python), "-I", "-c", "from importlib.metadata import "
+         "distributions as held; print(*(f'{each.name}=={each.version}' "
+         "for each in held() if each.name not in ('pip', 'theophilus')))"],
+        capture_output=True, text=True, timeout=60)
+    return {re.sub("[_.]+", "-", name).lower(): version for name, version in (
+        each.split("==") for each in held.stdout.split())}
+
+
 @needs_wheelhouse
 def test_the_program_installed_from_the_wheel_built_holds_the_app_and_runs(
         home, repo, recorder):
@@ -798,15 +810,7 @@ def test_the_program_installed_from_the_wheel_built_holds_the_app_and_runs(
     assert paths.program in page.parents
     # It holds what the list names for this Mac and no more: nothing that
     # built the wheel.
-    held = subprocess.run(
-        [str(paths.python), "-I", "-c", "from importlib.metadata import "
-         "distributions as held; print(*(f'{each.name}=={each.version}' "
-         "for each in held() if each.name not in ('pip', 'theophilus')))"],
-        capture_output=True, text=True, timeout=60)
-    listed = versions_for(locked("requirements.txt"))
-    assert sorted(re.sub("[_.]+(?=.*==)", "-", each).lower()
-                  for each in held.stdout.split()) == sorted(
-        f"{name}=={version}" for name, version in listed.items())
+    assert held_by(paths) == versions_for(locked("requirements.txt"))
     # Started with no environment, as launchd would without the launch
     # agent's variables, the program's Theophilus refuses, and exits with 0.
     refused = subprocess.run(
@@ -815,6 +819,24 @@ def test_the_program_installed_from_the_wheel_built_holds_the_app_and_runs(
         capture_output=True, text=True, timeout=60)
     assert refused.returncode == 0, refused.stderr
     assert "THEOPHILUS_SETTINGS_DIR is not set" in refused.stderr
+
+
+@needs_wheelhouse
+def test_what_the_user_has_on_a_python_path_is_not_taken_for_installed(
+        home, repo, recorder, tmp_path):
+    """Every package of the two lists is there, at the version listed."""
+    theirs = tmp_path / "theirs"
+    for name in ("requirements.txt", "build-requirements.txt"):
+        for package, version in versions_for(locked(name)).items():
+            told = theirs / (f"{package.replace('-', '_')}-{version}"
+                             f".dist-info") / "METADATA"
+            told.parent.mkdir(parents=True)
+            told.write_text(f"Metadata-Version: 2.1\nName: {package}\n"
+                            f"Version: {version}\n")
+    rec = recorder(real_wheel=True)
+    rec.environ["PYTHONPATH"] = str(theirs)
+    assert install(rec, repo) == 0, rec.outputs
+    assert held_by(Paths(home)) == versions_for(locked("requirements.txt"))
 
 
 # Nothing names a person or a machine.

@@ -1840,9 +1840,11 @@ class Install(Mac):
     def pip(self, verb: str, *given: str,
             env: Mapping[str, str] | None = None) -> bool:
         """Runs the program's own pip, and says whether it did what it was
-        given to do."""
+        given to do. It runs as the program does, without the user's
+        PYTHONPATH, where it would take what is there for installed. What
+        builds the wheel is started by pip, and does read the variable."""
         return self.system.run(
-            [str(self.paths.python), "-m", "pip", verb, "--quiet",
+            [str(self.paths.python), "-I", "-m", "pip", verb, "--quiet",
              "--disable-pip-version-check", *given], env=env,
             capture=False).code == 0
 

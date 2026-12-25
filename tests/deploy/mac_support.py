@@ -90,8 +90,8 @@ def kind(argv: list[str]) -> str:
         return "npm " + " ".join(argv[1:])
     if argv[1:3] == ["-m", "venv"]:
         return "venv"
-    if argv[1:3] == ["-m", "pip"]:
-        return f"pip {argv[3]}" + (" to build" if "--target" in argv else "")
+    if argv[1:4] == ["-I", "-m", "pip"]:
+        return f"pip {argv[4]}" + (" to build" if "--target" in argv else "")
     if argv[1:3] == ["-I", "-m"]:
         return " ".join(argv[3:])
     return "unknown: " + " ".join(argv)
