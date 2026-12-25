@@ -449,7 +449,7 @@ async function walk(theme, viewport, name) {
     const SHUT = 'The conversation cannot be opened. Its key does not match it, or its file is damaged. Restore the key, or move conversation.db to another folder to rebuild the conversation from the memory.'
     const DOWN = 'The memory is unavailable. You can read the conversation, but not send a message.'
     const again = () => tab.evaluate(() => document.querySelector('[data-testid=top] [data-testid=banner] button').click())
-    const said = () => tab.$$eval('[data-testid=message-text]', (texts) => texts.map((text) => text.textContent))
+    const said = () => tab.$$eval('[data-testid=message-text]', (texts) => texts.map((text) => text.textContent.trim()))
     const shown = await said()
     stub.state.memoryDown = true
     stub.state.conversationShut = 'key_or_file'
