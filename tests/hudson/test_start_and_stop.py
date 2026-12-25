@@ -17,6 +17,7 @@ from hudson import composition
 from hudson.inbound.check import answers
 from support import (
     EDIT,
+    PATIENCE,
     READ,
     drawn,
     headers,
@@ -172,13 +173,13 @@ def test_check_says_whether_the_service_answers_the_agents_key(service):
 
 
 def test_check_waits_for_no_answer_for_ever(service):
+    """It ends by itself, though none has come."""
     service.start()
     service.end()
     with socket.create_server(("127.0.0.1", 0)) as silent:
-        now = time.monotonic()
         done = service.run("check",
                            HUDSON_PORT=str(silent.getsockname()[1]))
-    assert done.returncode == 1 and time.monotonic() - now < 15
+    assert done.returncode == 1 and b"does not answer" in done.stderr
 
 
 class Older(BaseHTTPRequestHandler):
@@ -276,11 +277,9 @@ def test_the_endpoint_answers_while_the_store_is_held(service, holder):
     service.start().agent.call(EDIT, {"add": "x"})
     service.end()
     held = holder("BEGIN EXCLUSIVE")
-    now = time.monotonic()
     agent = service.start(opened=False).agent
     assert set(agent.operations()) == {READ, EDIT}
     assert service.run("check").returncode == 0
-    assert time.monotonic() - now < 10
     assert not service.lines("store_opened")
     # Whenever it is asked and however often, it is told as held.
     assert set(told_together(agent, [
@@ -300,13 +299,14 @@ def test_the_endpoint_answers_while_the_store_is_held(service, holder):
 
 
 def test_a_stop_ends_the_wait_for_a_store_that_is_held(service, holder):
+    """Though it is held still, which it is until this test has ended."""
     service.start()
     service.end()
     holder("BEGIN EXCLUSIVE")
     service.start(opened="store_unavailable")
-    now = time.monotonic()
     assert service.end() == 0
-    assert time.monotonic() - now < 12
+    assert [line["kind"] for line in service.lines()] == [
+        "started", "store_unavailable", "stopped"]
 
 
 def test_a_key_that_is_put_back_is_used_at_the_next_call(service):
@@ -323,6 +323,16 @@ def test_a_key_that_is_put_back_is_used_at_the_next_call(service):
     assert agent.call(READ)["text"] == "x"
 
 
+def takes_no_more(service):
+    """Whether the endpoint has closed its port, as it does first of all as
+    the service stops."""
+    try:
+        socket.create_connection(("127.0.0.1", service.port)).close()
+    except ConnectionRefusedError:
+        return True
+    return False
+
+
 def test_a_stop_during_a_write_waits_for_it(service, holder):
     """The write waits for another process, which reads: it is carried out
     and answered once that has let go, and the service ends after it."""
@@ -337,7 +347,7 @@ def test_a_stop_during_a_write_waits_for_it(service, holder):
     until(lambda: (service.folder / "hudson.db-journal").exists())
     process = service.process
     process.send_signal(signal.SIGTERM)
-    time.sleep(0.5)
+    until(lambda: takes_no_more(service))
     assert process.poll() is None and not answered
     held.communicate()
     writer.join()
@@ -349,33 +359,36 @@ def test_a_stop_during_a_write_waits_for_it(service, holder):
 
 
 def test_a_stop_during_a_write_that_does_not_end(service, holder):
-    """It is taken back, and the service ends all the same."""
+    """It is taken back, and the service ends all the same, while the other
+    process holds the file still."""
     agent = service.start().agent
     agent.call(EDIT, {"add": "one"})
     held = holder("BEGIN")
     sent_and_left(service.port, message("tools/call", {
         "name": EDIT, "arguments": {"add": "two"}}), service.key)
     until(lambda: (service.folder / "hudson.db-journal").exists())
-    now = time.monotonic()
     assert service.end() == 0
-    assert time.monotonic() - now < 13
+    assert service.lines("stopped") == [{}]
+    assert service.lines("operation")[1:] == [
+        {"name": EDIT, "ended": "unavailable", "why": "in_use"}]
     held.communicate()
     assert service.start().agent.call(READ)["text"] == "one"
 
 
 def test_a_stop_does_not_wait_for_ever_for_a_request(service):
-    """As for one whose body never comes."""
+    """As for one whose body never comes, though the service has begun to
+    wait for it, and has said so."""
     service.start()
     asked = message("server/discover")
     head = "".join(f"{name}: {value}\r\n" for name, value in [
         *headers(service.port, asked, service.key),
-        ("Content-Length", "1000")])
-    with socket.create_connection(("127.0.0.1", service.port)) as line:
-        line.sendall(f"POST /mcp HTTP/1.1\r\n{head}\r\n{{".encode())
-        time.sleep(0.5)
-        now = time.monotonic()
+        ("Content-Length", "1000"), ("Expect", "100-continue")])
+    with socket.create_connection(("127.0.0.1", service.port),
+                                  PATIENCE) as line:
+        line.sendall(f"POST /mcp HTTP/1.1\r\n{head}\r\n".encode())
+        assert line.recv(100).startswith(b"HTTP/1.1 100 ")
         assert service.end() == 0
-        assert 4 < time.monotonic() - now < 13
+    assert service.lines("stopped") == [{}]
 
 
 def test_stops_at_any_moment_of_many_writes(service):

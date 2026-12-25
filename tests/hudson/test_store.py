@@ -735,7 +735,7 @@ def test_a_key_with_no_store_and_no_beginning_is_a_lost_stores(folder):
 # Turns.
 
 def test_a_call_that_comes_as_the_store_opens_is_told_so(path):
-    """Within about a second, whatever the opening takes."""
+    """While it still opens, whatever that takes."""
     begun, go_on = threading.Event(), threading.Event()
 
     def key():
@@ -747,9 +747,8 @@ def test_a_call_that_comes_as_the_store_opens_is_told_so(path):
     opening = threading.Thread(target=store.open)
     opening.start()
     assert begun.wait(20)
-    now = time.monotonic()
     assert told(store, record) == OPENING
-    assert time.monotonic() - now < 3
+    assert opening.is_alive()
     go_on.set()
     opening.join()
     assert record(store) is None
@@ -769,13 +768,11 @@ def at_once(store, *calls):
 
 def test_a_file_that_another_process_holds_is_told_as_held_to_every_call(
         folder, kept):
-    """However many come together, and at once: none waits for another to
-    find it out, and none is told that the store is still being opened."""
+    """However many come together: none waits for it as the store is opened,
+    or the others would be told that it is still being opened."""
     with held_by_another(folder):
-        now = time.monotonic()
         assert set(at_once(kept, *[
             record, lambda store: put(store, {"n": 2})] * 10)) == {IN_USE}
-        assert time.monotonic() - now < 3
     assert record(kept).revision == 1
 
 

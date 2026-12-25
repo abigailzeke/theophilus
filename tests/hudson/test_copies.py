@@ -377,8 +377,9 @@ def test_what_the_system_refuses_in_the_hidden_folder_is_told_of_its_own(
     monkeypatch.chdir(tmp_path)
     copies = Path("copies")
     copies.mkdir()
-    for lost, named in [(lambda inside: inside / "nowhere" / "copy.db", copies),
-                        (lambda inside: copies / "nowhere", copies / "nowhere")]:
+    for lost, named in [
+            (lambda inside: inside / "nowhere" / "copy.db", copies),
+            (lambda inside: copies / "nowhere", copies / "nowhere")]:
         with pytest.raises(FileNotFoundError) as told:
             with passing.passing(copies) as inside:
                 open(lost(inside))
