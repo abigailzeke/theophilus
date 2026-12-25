@@ -10,7 +10,7 @@ import PanelTile from '@/components/PanelTile.vue'
 import type { HeldPanel, PanelSize } from '@/lib/dashboard'
 import { glanceOf } from '@/lib/glance'
 import { acrossOf, heightOf } from '@/lib/panel-glance'
-import { AGENT, HALVES, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, UNDER, quoting, tenAsked, threeAsked } from '../panels'
+import { AGENT, CAUSES, HALVES, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, UNDER, quoting, tenAsked, threeAsked } from '../panels'
 
 const shown = (name: string, panel: HeldPanel, size: PanelSize = 'small', more: { takesReplies?: boolean; quoted?: number[]; told?: boolean } = {}) => ({ name, panel: { ...panel, size }, more })
 // Where a tile stands, of a grid as a wall's is: as many rows and columns as
@@ -32,8 +32,9 @@ const states = [
   ...Object.entries(TOOLS).map(([kind, panel]) => shown(`tool-${kind}`, panel)),
 ]
 const longs = [...Object.entries(LONGS).map(([state, panel]) => shown(kebab(state), panel, state === 'many' ? 'tall' : ['longPicture', 'longAsked', 'longOne', 'longOneKept', 'longRows', 'longOneItem'].includes(state) ? 'wide' : 'small', { takesReplies: true })), shown('long-wide', LONGS.long, 'wide'), shown('long-who-wide', LONGS.longWho, 'wide')]
+const causes = [shown('cause-longer', CAUSES.longer), shown('cause-longest', CAUSES.longest), shown('cause-longest-tall', CAUSES.longest, 'tall'), shown('cause-state', CAUSES.state), shown('cause-empty', CAUSES.empty)]
 const under = Object.entries(UNDER).map(([kind, panel]) => shown(`under-${kind}`, panel))
-const GROUPS = [...kinds, rows, states, longs, under]
+const GROUPS = [...kinds, rows, states, longs, causes, under]
 
 // One that says on what holds it what was pressed, in order; one whose
 // question is quoted by a press on it, and no more by another; and one whose

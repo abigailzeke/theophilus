@@ -75,10 +75,9 @@ export const kept = held({ ...mail, failure: 'failed', blocks: [LETTERS] }, { at
 // A status that was good when it was read, and could not be read again.
 export const keptWell = held({ title: 'Memory', mark: 'memory', failure: 'memory_unavailable', blocks: [{ kind: 'status', tone: 'good', text: 'Up to date', note: 'Next update', time: at(16, 4) }] })
 export const again = { ...kept, refreshing: true }
-// Those of which nothing could be loaded: with no tool, for the cause whose
-// words are the longest; with one that was there to be asked; and with one
-// that no one has asked yet.
-export const never = held({ title: 'Memory', mark: 'memory', failure: 'conversation_unavailable', reason: 'key_or_file' }, { at: null })
+// Those of which nothing could be loaded: with no tool; with one that was
+// there to be asked; and with one that no one has asked yet.
+export const never = held({ title: 'Memory', mark: 'memory', failure: 'memory_unavailable' }, { at: null })
 export const neverConnected = held({ ...drive, state: 'connected', failure: 'failed' }, { at: null })
 export const neverSeen = held({ ...drive, state: 'not seen', failure: 'failed' }, { at: null })
 // Never read either, since its tool is not there to be asked, which its
@@ -132,6 +131,20 @@ export const STATES = { loading, kept, keptWell, keptBelow, keptAgain, again, ne
 
 // A tool of each kind, and one of none this App knows.
 export const TOOLS = Object.fromEntries([['account', 'Google Drive'], ['connection', 'trains'], ['built-in', 'Web search'], ['own', 'Theophilus'], ['new', 'Later']].map(([kind, title]) => [kind, held({ title, mark: 'tool', tool: `${kind}:${title}`, kind, state: 'connected' })]))
+
+// Those that say that they could not be read, each with a cause that has words:
+// a short one, a longer one, and the longest there is; under the state of a
+// tool; under a title of two lines; and of one that was read before, and held
+// nothing then.
+const SHUT = { failure: 'conversation_unavailable', reason: 'key_missing' }
+export const CAUSES = {
+  short: never,
+  longer: held({ title: 'Context', mark: 'context', ...SHUT }, { at: null }),
+  longest: held({ title: 'Context', mark: 'context', ...SHUT, reason: 'key_or_file' }, { at: null }),
+  state: held({ ...drive, state: 'not seen', failure: 'unreachable' }, { at: null, unanswered: true }),
+  named: held({ title: 'A name so long that it has two lines, and then an end that neither holds', mark: 'memory', failure: 'memory_unavailable' }, { at: null }),
+  empty: held({ title: 'Work queue', mark: 'queue', failure: 'queue_unread' }, { at: new Date(2027, 3, 15, 7, 56) }),
+}
 
 // Those that ask for their first rows on a wide tile: the questions, three,
 // ten of which two are answered, as they stand, and all of them answered;

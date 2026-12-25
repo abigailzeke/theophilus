@@ -11,7 +11,7 @@ import { drawnBlocks, panelsOf } from '../../src/lib/dashboard'
 import { asOfWords, glanceOf, type Glance } from '../../src/lib/glance'
 import { KINDS, MARKS } from '../../src/lib/panel-mark'
 import { bannerFor } from '../../src/lib/store'
-import { NOW, UNHEARD, failed, isBrief, madeUp, rowsOf, rule, strangeWords, type Given } from './made-up-panels'
+import { NOW, UNHEARD, cause, failed, isBrief, madeUp, rowsOf, rule, strangeWords, type Given } from './made-up-panels'
 
 const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hour, minute).toISOString()
 
@@ -88,11 +88,12 @@ describe('what leads a panel at a glance', () => {
     expect(glance({ tool: 'connection:trains', state: 'needs sign-in', blocks: [status(), { kind: 'list', items: MAIL }] }).after).toEqual([])
   })
 
-  it('is, of a panel that holds nothing, that there is nothing to show, or that it could not be loaded, in the same few words whatever the cause, which is said whole beside them and heard', () => {
-    expect(glance({})).toMatchObject({ lead: { kind: 'nothing', text: 'Nothing to show.' }, failure: null, sentence: 'Nothing to show.' })
-    expect(['memory_unavailable', 'queue_unread', 'failed', 'constructor'].map((failure) => glance({ failure, at: null })).map(({ lead, failure, sentence }) => [lead, failure, sentence])).toEqual(
-      ['The memory is unavailable.', 'The work queue cannot be read.', 'Could not load.', 'Could not load.'].map((words) => [{ kind: 'nothing', text: 'Could not load.' }, words, words]),
-    )
+  it('is, of a panel that holds nothing, that there is nothing to show, or that it could not be loaded, in the same few words whatever the cause, which is under them where there are words for it, and heard in their place', () => {
+    expect(glance({})).toMatchObject({ lead: { kind: 'nothing', text: 'Nothing to show.' }, cause: null, failure: null, sentence: 'Nothing to show.' })
+    const found = (at: Date | null) => ['memory_unavailable', 'queue_unread', 'failed', 'constructor'].map((failure) => glance({ failure, at })).map(({ lead, cause, failure, sentence }) => [lead, cause, failure, sentence])
+    for (const [at, says] of [[null, 'Could not load.'], [NOW, 'Could not refresh.']] as const) {
+      expect(found(at)).toEqual(['The memory is unavailable.', 'The work queue cannot be read.', null, null].map((why) => [{ kind: 'nothing', text: says }, why, why ?? says, why ?? says]))
+    }
   })
 
   it('is, of a panel that could not be refreshed, what it showed before, with the failure beside it and at the end of its sentence', () => {
@@ -108,8 +109,9 @@ describe('what leads a panel at a glance', () => {
     for (const reason of ['key_missing', 'key_refused', 'key_or_file', 'other_version', 'in_use', 'no_access', 'other_program', 'disk_full', 'failed', 'toString', undefined]) {
       const banner = bannerFor({ silent: false, shut: reason ?? '', behind: null, memoryDown: false })
       expect(banner).toMatch(/^The conversation cannot be opened\./)
-      expect(glance({ failure: 'conversation_unavailable', reason, at: null })).toMatchObject({ lead: { kind: 'nothing', text: 'Could not load.' }, failure: banner, sentence: banner })
-      expect(glance({ failure: 'conversation_unavailable', reason, blocks: [text('A line')] }).failure).toBe(banner)
+      expect(glance({ failure: 'conversation_unavailable', reason, at: null })).toMatchObject({ lead: { kind: 'nothing', text: 'Could not load.' }, cause: banner, failure: banner, sentence: banner })
+      // What it held stays, and nothing is said beside it but that it is old.
+      expect(glance({ failure: 'conversation_unavailable', reason, blocks: [text('A line')] })).toMatchObject({ lead: { text: 'A line' }, cause: null, failure: banner })
     }
     // The reason of no other failure is one the App knows.
     expect(glance({ failure: 'memory_unavailable', reason: 'key_missing' }).failure).toBe('The memory is unavailable.')
@@ -150,7 +152,8 @@ describe('whether a panel could be read', () => {
     for (const [state, words] of [['needs sign-in', 'Needs sign-in'], ['pending', 'Still connecting'], ['connected', 'Connected'], ['not seen', 'Not checked yet']]) {
       const silent = { failure: 'unreachable', unanswered: true }
       expect(drive(state, silent)).toMatchObject({ failure: 'The server is not responding.', wasRead: true, old: true, age: null, says: `${words}. The server is not responding.` })
-      expect(glance({ tool: 'account:drive', state, ...silent, at: NEVER })).toMatchObject({ lead: { text: words, note: 'Could not load.' }, failure: 'The server is not responding.', old: true, brief: false })
+      expect(glance({ tool: 'account:drive', state, ...silent, at: READ }).cause).toBeNull()
+      expect(glance({ tool: 'account:drive', state, ...silent, at: NEVER })).toMatchObject({ lead: { text: words, note: 'Could not load.' }, cause: 'The server is not responding.', failure: 'The server is not responding.', old: true, brief: false })
     }
   })
 
@@ -321,7 +324,7 @@ describe('a panel of a tool the App has never heard of', { timeout: 60_000 }, ()
       expect(found.lead, told).toMatchObject(rule(given))
       expect([found.title, found.mark, found.kind], told).toEqual([given.title, MARKS.find((mark) => mark === given.mark) ?? 'tool', KINDS.find((kind) => kind === given.kind) ?? null])
       expect([found.rows, found.count, found.brief], told).toEqual([rowsOf(given)?.rows.length ?? null, given.count ?? null, isBrief(given)])
-      expect([found.failure, found.wasRead], told).toEqual([failed(given), given.at !== null])
+      expect([found.failure, found.cause, found.wasRead], told).toEqual([failed(given), cause(given), given.at !== null])
     }
   })
 

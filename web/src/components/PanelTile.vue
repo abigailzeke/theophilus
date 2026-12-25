@@ -49,10 +49,10 @@
 // panel failed. Where it was read before, what it showed stays, on the ground
 // it has of its own accord, and the mark stands before its age; why is heard
 // in the title's name. Where it never was, the mark stands alone, and that it
-// could not be loaded is drawn, in what leads, whatever the cause, which is
-// heard there too. A panel of which no failure is known has none, read
-// or not, and none has it with `told`, for a page that says so once of every
-// tile. Which of these a panel is, is its glance's to say.
+// could not be loaded is drawn, in what leads, with why under it where the
+// tile has room for all of it. A panel of which no failure is known has none,
+// read or not, and none has it with `told`, for a page that says so once of
+// every tile. Which of these a panel is, is its glance's to say.
 import { ChevronRightIcon } from '@lucide/vue'
 import { computed, useTemplateRef } from 'vue'
 import { Badge } from '@/components/ui/badge'

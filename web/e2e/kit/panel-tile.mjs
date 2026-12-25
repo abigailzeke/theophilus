@@ -1,21 +1,22 @@
 // The tile of a panel of the dashboard, kit/pages/panel-tile.vue, driven by
-// e2e/kit.mjs in each of its modes: what a tile is on each of its grounds,
-// and its head, with how many things wait, how old it is and the sign that it
+// e2e/kit.mjs in each of its modes: what a tile is on each of its grounds, and
+// its head, with how many things wait, how old it is and the sign that it
 // opens; what leads it, by each kind and at each size; that no word of it is
 // cut or broken, and that a tall tile has of what follows the lead what there
-// is room for, each whole; a picture's place, and a file's icon where it
-// cannot be loaded; one with no more to say than that it is there, half as
-// high; its rows, in part; a panel being read, one that could not be read
-// again and one that could not be loaded, which is there to be read, and the
-// failure's mark on those two alone; what is left of what leads a
-// small tile under a head as high as any is; its one control, which is the
-// whole of it, but for its rows', and what a press on each says; its title,
-// which gives up its second line as a question is quoted; its name and its
-// ring, and how it gives under the finger; its words and its marks against what is behind them, from
-// pixels, at rest and, on a laptop, under the pointer and pressed; and, on a
-// phone, its controls and its sides at each width.
+// is room for, each whole; a picture's place, and a file's icon where it cannot
+// be loaded; one with no more to say than that it is there, half as high; its
+// rows, in part; a panel being read, one that could not be read again and one
+// that could not be loaded, which is there to be read, with why where there is
+// room for all of it, and the failure's mark on those two alone; what is left
+// of what leads a small tile under a head as high as any is; its one control,
+// which is the whole of it, but for its rows', and what a press on each says;
+// its title, which gives up its second line as a question is quoted; its name
+// and its ring, and how it gives under the finger; its words and its marks
+// against what is behind them, from pixels, at rest and, on a laptop, under the
+// pointer and pressed; and, on a phone, its controls and its sides at each
+// width.
 import { rowRing } from './block-look.mjs'
-import { atWidths, fixtures, givesWay, keptToRows, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
+import { atWidths, causes, fixtures, givesWay, keptToRows, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
 import { gridOf, highOf } from './wall-look.mjs'
 
 export { fixtures }
@@ -41,9 +42,12 @@ const AGES = { kept: ['20m ago', 'failed'], 'kept-small': ['20m ago', 'failed'],
 // Every state of the page that has the failure's mark; and what those say of
 // which nothing could be loaded, all of it there to be read, and what is heard
 // of them in place of that, where the App has words for why.
-const FAILED = ['kept', 'kept-well', 'kept-below', 'kept-small', 'connected-kept', 'empty-kept', 'connected-named', 'empty-kept-wide', 'connected-kept-wide', 'asked-kept', 'one-kept', 'wanting-silent', 'never', 'never-connected', 'never-seen', 'long', 'long-wide', 'long-picture', 'long-asked', 'long-one-kept', 'long-rows', 'long-one-item', ...['time', 'who', 'picture', 'title', 'share', 'status', 'pair'].map((kind) => `under-${kind}`)]
+const FAILED = ['kept', 'kept-well', 'kept-below', 'kept-small', 'connected-kept', 'empty-kept', 'connected-named', 'empty-kept-wide', 'connected-kept-wide', 'asked-kept', 'one-kept', 'wanting-silent', 'cause-longer', 'cause-longest', 'cause-longest-tall', 'cause-state', 'cause-empty', 'never', 'never-connected', 'never-seen', 'long', 'long-wide', 'long-picture', 'long-asked', 'long-one-kept', 'long-rows', 'long-one-item', ...['time', 'who', 'picture', 'title', 'share', 'status', 'pair'].map((kind) => `under-${kind}`)]
 const UNREAD = { never: ['Could not load.'], 'never-connected': ['Connected', 'Could not load.'], 'never-seen': ['Not checked yet', 'Could not load.'] }
-const WHY = { never: 'The conversation cannot be opened. Its key does not match it, or its file is damaged. Restore the key, or move conversation.db to another folder to rebuild the conversation from the memory.' }
+const WHY = { never: 'The memory is unavailable.' }
+// Those with a cause that has words, that have the room for all of it at the
+// page's own width, and that have not.
+const CAUSED = { drawn: ['never', 'cause-longer', 'cause-longest-tall', 'cause-state', 'cause-empty'], gone: ['cause-longest'] }
 // What is left on a small tile, by what leads it, under a head as high as any
 // is.
 const UNDER = { time: ['Today', '18:30', 'Call with Nina'], who: ['Casa Lucerna', '07:52', 'Your arrival on Monday'], picture: [], title: ['The Stones of Florence', 'Mary McCarthy', '2 more', 'Yesterday 21:00'], share: ['24%', 'Resets', 'Sunday at 09:00'], status: ['Up to date', 'Next update', 'tomorrow at 04:00'], pair: ['£366', 'Left to spend'] }
@@ -119,6 +123,8 @@ export default async function panelTile(kit) {
   const unread = async () => (await Promise.all(Object.entries(UNREAD).map(async ([each, meant]) => (await page.$eval(state(`tile-${each}`), unreadLook, meant, WHY[each])).map((problem) => `${each}: ${problem}`)))).flat()
   const lost = await unread()
   check('a tile of whose panel nothing could be loaded says so in the same few words whatever the cause, each of them there to be read, and is heard to say why, whole', lost.length === 0, lost.join(' | '))
+  const caused = await page.$eval(section, causes)
+  check('and has why under that to be read too, whole, where it has room for all of it, and no line of it where it has not', JSON.stringify([caused.problems, caused.drawn.toSorted(), caused.gone.toSorted()]) === JSON.stringify([[], CAUSED.drawn.toSorted(), CAUSED.gone.toSorted()]), JSON.stringify(caused))
   const counts = []
   for (const [each, meant] of Object.entries(COUNTS)) counts.push(...(await page.$eval(state(`tile-${each}`), countLook, { meant, isDark: (mode.chosen ?? mode.scheme) === 'dark' })).map((problem) => `${each}: ${problem}`))
   check('how many things wait stands beside the title, in a filled green circle of 20, and in dark in the light green; and nothing where none do', counts.length === 0, counts.join(' | '))
@@ -263,6 +269,7 @@ export default async function panelTile(kit) {
     ...(await Promise.all(['tile-share-small', 'tile-full', 'tile-aged'].map((each) => page.$eval(state(each), ringClear)))).flat(),
     ...(await Promise.all(Object.entries(AGES).map(async ([each, meant]) => (await page.$eval(state(`tile-${each}`), headLook, meant)).map((problem) => `${each}: ${problem}`)))).flat(),
     ...await unread(),
+    ...(await page.$eval(section, causes)).problems,
   ])
   check('at 320, 360, 390 and 430 wide, every control of a tile is 44 by 44 at least, nothing runs past the side, no word is cut or broken, the name of a tool of one or two words is whole at 320 and 390 on a tile half as high, with the failure\'s mark or without, a tile\'s age stands clear of its title, and why nothing could be loaded is there to be read', narrow.length === 0, narrow.join(' | '))
 }

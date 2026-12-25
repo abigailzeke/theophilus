@@ -1458,8 +1458,8 @@ export const W = {
     // Why a panel could not be filled, by the server's word for it, but for
     // a conversation that cannot be read, which conversationShut() says; and,
     // where there is none for it here, that a panel never read could not be
-    // loaded, or that one read before could not be refreshed, which is all
-    // that a tile draws of any cause.
+    // loaded, or that one read before could not be refreshed, which a tile
+    // says before any cause.
     notLoaded: 'Could not load.',
     notRefreshed: 'Could not refresh.',
     notFilledFor: {

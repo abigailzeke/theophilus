@@ -263,6 +263,38 @@ export function asOlder(root, isOlder) {
   for (const words of root.querySelectorAll('[class*=line-clamp-room]')) words.style.webkitLineClamp = isOlder ? 'none' : ''
 }
 
+// Runs in the page, on tiles: the cause of each that could not be read, by the
+// tile's number on its wall or the name of its state. It is `drawn`, all of its
+// words within the room it stands in, where that has the height for it under
+// what comes before it, and `gone`, none of them, where it has not; and its
+// words are those the title is heard by, with no end of their own.
+export function causes(root) {
+  const found = { problems: [], drawn: [], gone: [] }
+  for (const cause of root.querySelectorAll('[data-testid=tile-cause]')) {
+    const tile = cause.closest('[data-testid=panel-tile]')
+    const name = tile.dataset.panel ?? cause.closest('[data-testid^=kit-tile-]').dataset.testid.replace('kit-tile-', '')
+    const said = (problem) => found.problems.push(`${name}, "${cause.textContent.slice(0, 40)}": ${problem}`)
+    const room = cause.parentElement
+    const box = room.getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(cause)
+    const lines = [...range.getClientRects()]
+    const isIn = ({ left, right, top, bottom }) => left > box.left - 0.5 && right < box.right + 0.5 && top > box.top - 1.5 && bottom < box.bottom + 1.5
+    const isOut = ({ left, right, top, bottom }) => left > box.right - 0.5 || right < box.left + 0.5 || top > box.bottom - 0.5 || bottom < box.top + 0.5
+    const before = [...room.children].slice(0, [...room.children].indexOf(cause))
+    const high = [...before, cause].reduce((sum, part) => sum + part.getBoundingClientRect().height, 0)
+    const hasRoom = high < box.height + 0.5
+    if (lines.length && lines.every(isIn)) found.drawn.push(name)
+    else if (lines.every(isOut)) found.gone.push(name)
+    else said(`${lines.filter(isIn).length} of its ${lines.length} lines are drawn`)
+    if (hasRoom !== found.drawn.includes(name)) said(`it is ${hasRoom ? 'not drawn' : 'drawn'}, ${high.toFixed(1)} high with what is before it in a room of ${box.height.toFixed(1)}`)
+    const { webkitLineClamp, textOverflow } = getComputedStyle(cause)
+    if (webkitLineClamp !== 'none' || textOverflow !== 'clip' || cause.scrollHeight > cause.clientHeight + 1) said('it is ended before its end')
+    if (!tile.querySelector('[data-testid=tile-title]').getAttribute('aria-label').endsWith(cause.textContent)) said('the title is heard by other words')
+  }
+  return found
+}
+
 // Runs in the page, on a tile's state: every line of words that is drawn is
 // drawn whole, neither its top nor its foot cut away; and, where `unbroken`,
 // no word of them goes on in the line below.

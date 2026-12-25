@@ -55,8 +55,7 @@ export function failed({ tool, state, failure, reason, unanswered, at = NOW }: G
   return FAILURES[failure as string] ?? (at ? 'Could not refresh.' : 'Could not load.')
 }
 const isLost = (panel: Given) => failed(panel) !== null && panel.at === null
-// What is drawn of that where the panel has nothing else to show, or null:
-// never why, which is as long as its cause has it.
+// What is said first of that where the panel has nothing else to show, or null.
 export const unread = (panel: Given): string | null => failed(panel) && (panel.at === null ? 'Could not load.' : 'Could not refresh.')
 const STATES: Record<string, string> = { 'connected': 'Connected', 'needs sign-in': 'Needs sign-in', 'failed': 'Failed', 'pending': 'Still connecting', 'disabled': 'Turned off', 'not seen': 'Not checked yet' }
 
@@ -121,6 +120,13 @@ export function rule(panel: Given): Given {
   if (first.kind === 'pairs') return { kind: 'pair', name: (first.pairs as Given[])[0].name }
   const [{ title, note, ...rest }] = first.items as Given[]
   return { kind: 'item', by: lead === 'who' || ((lead === 'time' || lead === 'picture') && rest[lead]) ? lead : 'title', title, note: note ?? null }
+}
+
+// Why, whole, under the words that say a panel could not be read, where those
+// are there and there are words for why; or null.
+export function cause(panel: Given): string | null {
+  const [says, why, { text, note }] = [unread(panel), failed(panel), rule(panel)]
+  return says !== null && why !== says && (text === says || note === says) ? why : null
 }
 
 // The rows a wide tile of a panel shows in place of what leads it, each by

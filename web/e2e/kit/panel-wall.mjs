@@ -1,13 +1,15 @@
-// Tiles of the dashboard on the kit's wall, kit/pages/panel-wall.vue, driven
-// by e2e/kit.mjs in each of its modes: three, twelve and forty of them, and
-// every size of those whose words are the longest there are. At every width of
-// a phone and of a laptop, and with the text at twice its size too, they stand
-// with no hole between them and none over another. Each fills its place, and
-// is by itself as high as the rows that the wall was told of it and the gaps
-// between those, and no higher for what it holds: no letter of it is cut
-// through, in a browser that cannot count the lines of a room either, nothing
-// of it passes a side, and every control of it is as large as a target; and
-// what leads it has every line that its title could give up for it. The
+// Tiles of the dashboard on the kit's wall, kit/pages/panel-wall.vue, driven by
+// e2e/kit.mjs in each of its modes: three, twelve and forty of them, and every
+// size of those whose words are the longest there are and of those that could
+// not be read. At every width of a phone and of a laptop, and with the text at
+// twice its size too, they stand with no hole between them and none over
+// another. Each fills its place, and is by itself as high as the rows that the
+// wall was told of it and the gaps between those, and no higher for what it
+// holds: no letter of it is cut through, in a browser that cannot count the
+// lines of a room either, nothing of it passes a side, and every control of it
+// is as large as a target; and what leads it has every line that its title
+// could give up for it. One that could not be read has under that why, whole,
+// where there is room for all of it, and nothing of it where there is not. The
 // wall has one column where two would no longer hold a word. So it is with a
 // row and a gap of other sizes, each of which is said in one place.
 //
@@ -20,16 +22,16 @@
 // on either afterwards is one. What had the focus in it has it again once it
 // is let go, dropped or put back.
 
-import { asOlder, endedLines, fixtures, givesWay, keptToRows, wholeWords } from './panel-look.mjs'
+import { asOlder, causes, endedLines, fixtures, givesWay, keptToRows, wholeWords } from './panel-look.mjs'
 import { WIDTHS, gridOf, handOf, highOf, standing, wait } from './wall-look.mjs'
 
 export { fixtures }
 
 const COUNTS = [3, 12, 40]
-// Those, and the one of tiles whose words are the longest there are, and how
-// many it has.
+// Those, and the one of tiles whose words are the longest there are and of
+// those that say why they could not be read, and how many it has.
 const WALLS = [...COUNTS, 'longest']
-const LONGEST = 66
+const LONGEST = 84
 // The narrowest that a column may be where there are more than one, in widths
 // of the page's text.
 const NARROWEST = 8
@@ -71,7 +73,7 @@ export default async function panelWall(kit) {
     const problems = await page.$eval(kit.section, (section) => [...window.e2e.controls(section).problems, ...window.e2e.pastTheSide(section.querySelectorAll('*')), ...(document.documentElement.scrollWidth > window.innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide`] : [])])
     problems.push(...await page.$eval(kit.section, wholeWords, false), ...await page.$eval(kit.section, endedLines), ...await page.$eval(kit.section, keptToRows))
     await page.$eval(kit.section, asOlder, true)
-    const older = [...await page.$eval(kit.section, wholeWords, false), ...await wrong()]
+    const older = [...await page.$eval(kit.section, wholeWords, false), ...(await page.$eval(kit.section, causes)).problems, ...await wrong()]
     await page.$eval(kit.section, asOlder, false)
     return { problems, older }
   }
@@ -94,6 +96,8 @@ export default async function panelWall(kit) {
       if (width === 320 && size === '200%') await shoot(root(12), 'kit-tiles-12-at-320-twice-as-large')
       const given = await page.$eval(kit.section, givesWay)
       check(`and there what leads a tile has every line that its title could give up for it, and no title gives one up for nothing`, given.length === 0, given.join(' | '))
+      const why = await page.$eval(root('longest'), causes)
+      check(`and there a tile that could not be read has why under that, whole, where it has room for all of it, and no line of it where it has not, and there are tiles of both`, why.problems.length === 0 && why.drawn.length > 0 && why.gone.length > 0, JSON.stringify(why))
       const { problems: words, older } = await said()
       check(`and there no letter is cut through, from below or from the side, no hairline runs through a row's words, nothing passes a side, and every control is 44 by 44 at the least`, words.length === 0, words.join(' | '))
       check(`nor is a letter in a browser that cannot count the lines of a room, where the tiles stand the same`, older.length === 0, older.join(' | '))

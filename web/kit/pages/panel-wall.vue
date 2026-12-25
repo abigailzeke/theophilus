@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // Tiles of the dashboard on the kit's wall, as a board stands them: three,
-// twelve and forty, and then those whose words are the longest there are, in
-// every size, each wall in an element named kit-tiles-<how many>, or
-// kit-tiles-longest, which says what was pressed on it, in order, by the
-// tile's number. How large each
-// tile is, the wall is told by what the panel and its glance say, and nothing
-// here knows one panel from another; how many rows it was told of a tile
+// twelve and forty, and then those whose words are the longest there are, and
+// those that say that they could not be read and why, in every size, each wall
+// in an element named kit-tiles-<how many>, or kit-tiles-longest, which says
+// what was pressed on it, in order, by the tile's number. How large each tile
+// is, the wall is told by what the panel and its glance say, and nothing here
+// knows one panel from another; how many rows it was told of a tile
 // stands on the tile. One can be lifted and carried, and what it holds then
 // answers nothing. Its panels are made up, in kit/panels.ts.
 // e2e/kit/panel-wall.mjs drives it.
@@ -15,7 +15,7 @@ import { Wall, type Thing } from '@/components/ui/wall'
 import { PANEL_SIZES, type HeldPanel, type PanelSize } from '@/lib/dashboard'
 import { glanceOf } from '@/lib/glance'
 import { acrossOf, heightOf } from '@/lib/panel-glance'
-import { AGENT, HALVES, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, shareAlone } from '../panels'
+import { AGENT, CAUSES, HALVES, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, shareAlone } from '../panels'
 
 const sized = (size: PanelSize, panel: HeldPanel): HeldPanel => ({ ...panel, size })
 
@@ -26,7 +26,7 @@ const BOARD = [
   sized('small', STATES.wanting), sized('small', TOOLS.account), sized('small', STATES.off), sized('wide', ROWS.agenda),
 ]
 const FORTY = [...BOARD, ...Object.values(STATES)]
-const LONGEST = [...Object.values(LONGS), ...Object.values(HALVES)].flatMap((panel) => PANEL_SIZES.map((size) => sized(size, panel)))
+const LONGEST = [...Object.values(LONGS), ...Object.values(HALVES), ...Object.values(CAUSES)].flatMap((panel) => PANEL_SIZES.map((size) => sized(size, panel)))
 const PANELS = new Map([...FORTY, ...LONGEST].map((panel, at) => [String(at + 1), panel]))
 const THINGS = new Map([...PANELS].map(([id, panel]): [string, Thing] => [id, { id, across: acrossOf(panel.size), down: heightOf(glanceOf(panel, NOW), panel.size) }]))
 const things = [...THINGS.values()]
