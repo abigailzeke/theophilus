@@ -7,7 +7,6 @@
 // and the pages it is so on, by their scale and their theme.
 const WITHOUT_GPU = {
   'the ground inside a ring': { why: 'which leaves the tint of the glass on the ground inside a ring', on: () => true },
-  'the letters beneath an edge': { why: 'which softens nothing beneath the scroll edge at a scale above 1', on: ({ scale }) => scale > 1 },
   'the shadow at an edge': { why: 'which draws the faint shadow of a light glass in whole steps at a scale of 1', on: ({ scale, dark }) => scale === 1 && !dark },
 }
 

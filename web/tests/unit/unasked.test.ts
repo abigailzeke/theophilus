@@ -22,7 +22,6 @@ function pageOf({ compositing = 'enabled', scale = 1, dark = false, faces = [] }
 
 describe('a check of a glass', () => {
   const RING = 'the ground inside a ring'
-  const LETTERS = 'the letters beneath an edge'
   const SHADOW = 'the shadow at an edge'
   const isAsked = async (what, page) => {
     const lines = printed()
@@ -34,16 +33,13 @@ describe('a check of a glass', () => {
     return record.mock.calls.length === 1
   }
 
-  it.each([RING, LETTERS, SHADOW])('of %s is recorded where Chrome has a GPU, on every page', async (what) => {
+  it.each([RING, SHADOW])('of %s is recorded where Chrome has a GPU, on every page', async (what) => {
     for (const scale of [1, 2, 3]) for (const dark of [false, true]) expect(await isAsked(what, { scale, dark })).toBe(true)
   })
 
   it.each([
     [RING, { scale: 1, dark: false }, false],
     [RING, { scale: 2, dark: true }, false],
-    [LETTERS, { scale: 1, dark: false }, true],
-    [LETTERS, { scale: 2, dark: false }, false],
-    [LETTERS, { scale: 3, dark: true }, false],
     [SHADOW, { scale: 1, dark: false }, false],
     [SHADOW, { scale: 1, dark: true }, true],
     [SHADOW, { scale: 2, dark: false }, true],
