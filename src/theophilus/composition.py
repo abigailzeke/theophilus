@@ -44,8 +44,9 @@ What the parts share:
   theophilus.conversation_record).
 - The turn: one lock. A message's turn holds it from before its session
   is chosen until its reply is recorded, First words while its words are
-  written, and every wrap-up. "Update now" during a reply is refused with
-  409, and the Scheduler's wrap-up waits for the turn.
+  written, every wrap-up, and the look at start for what a crash cut off.
+  "Update now" during a reply is refused with 409, and the Scheduler's
+  wrap-up waits for the turn.
 - Guardrails' window, in which a permission request is put to the user:
   open while a message's turn runs. The user's time to answer counts
   against CHAT_TIMEOUT, the turn's limit. First words runs in the Chat
@@ -129,9 +130,10 @@ What the parts share:
   stands only with its message: where one has ended with no reply, which the
   memory's record alone says, the items it answered wait again. That is read
   as a message ends with none; as the next is heard, for one that ended while
-  the queue or the memory could not be used; and at start, before the API
-  server serves, for one that a crash cut off, behind proxies of the root's
-  own, since no Chat turn runs then.
+  the queue or the memory could not be used; and at start, for one that a
+  crash cut off, behind proxies of the root's own, since no Chat turn runs
+  then. That is before the API server serves, or, for a start that went on
+  without the memory, once that is back, and with the turn held.
 - What a message quotes: the table of what hears it, a row for each panel
   whose things may be quoted, the work queue's alone today. The API server
   reads a message's quotes by it before the message is recorded, and the
@@ -892,8 +894,8 @@ class Theophilus:
                 unchecked=recorder.answers_unchecked)
 
         self.quotes = quotes("chat_turn")
-        # What a start looks for, which no Chat turn does.
-        self._look_for_cut_off = quotes("theophilus").unanswered
+        # What a start looks through, which no Chat turn does.
+        self._quotes_cut_off = quotes("theophilus")
         self.chat = recorder.chat(_first(self._bring_level, _in_turn(
             partial(chat_turn, memory=memory_of["chat_turn"],
                     provider=self.provider,
@@ -1100,6 +1102,14 @@ class Theophilus:
         names = self._theophilus_names()
         if names is not None:
             self.memory.set_parties(names)
+
+    def _look_for_cut_off(self) -> None:
+        """Have what hears a message's quotes told that a crash may have cut
+        a message off, which has then ended with no reply. The turn is held,
+        since a message may be sent as soon as the memory is back, and one
+        that is being answered has no reply yet and has not ended."""
+        with self.turn:
+            self._quotes_cut_off.unanswered()
 
     def _memory_started(self, first: bool = False) -> bool:
         """Try what is left of the start that needs the memory, and return

@@ -30,12 +30,13 @@ from first_words_support import WordsRefused
 from log_support import eventually
 from test_claude_code import value
 from test_composition import placed, request, started  # noqa: F401
+from test_composition_conversation import without_its_key
 from test_composition_dashboard import panels, show
 from test_log_whole_path import entries
 from test_present_whole_path import tool_call
 from test_recording_ports import members
 from test_wrap_up_whole_path import ModelRunner
-from theophilus import outputs
+from theophilus import composition, outputs
 from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.composition import PERMISSION_TOOL
@@ -783,6 +784,58 @@ def test_an_answer_that_a_crash_left_stands_only_if_its_message_has_a_reply(
             if entry.message_id is None]
     assert [dict(entry.fields) for entry in kept] == (
         [] if replied else [{"caller": "theophilus", "item": 1}])
+
+
+def test_an_answer_that_a_crash_left_waits_again_once_the_memory_is_back(
+        world, monkeypatch):
+    world.message(("queue_item", DINNER))
+    [dinner] = world.asked()
+    sending, _ = being_answered(world, id="m-9", text="Tuesday.",
+                                quotes=[quoted(dinner)])
+    left = world.file.read_bytes()
+    world.theophilus.stop()
+    sending.join(20)
+    world.file.write_bytes(left)
+    back = without_its_key(world.places)
+    monkeypatch.setattr(composition, "MEMORY_RETRY", 0.05)
+    world.restart()
+    # Only the memory says that its message has no reply.
+    assert how(world) == ([(1, 1, True)], None)
+    held, steps = [], world.theophilus._memory_steps
+    steps.insert(steps.index(world.theophilus.worker.start),
+                 lambda: held.append(how(world)))
+    back()
+    assert eventually(lambda: not steps, 60)
+    assert held == [([(1, 1, None)], 1)] == [how(world)]
+    assert [(entry.message_id, dict(entry.fields))
+            for entry in log_of(world, "work_queue.wait_again")
+            if entry.message_id is None] == [
+        (None, {"caller": "theophilus", "item": 1})]
+
+
+def test_an_answer_being_given_as_the_rest_of_a_start_is_done_stands(world):
+    """The memory is back, a message is sent, and only then is what the start
+    left done: the message has no reply yet, and is not cut off."""
+    world.message(("queue_item", DINNER))
+    [dinner] = world.asked()
+    world.theophilus.stop()
+    back = without_its_key(world.places)
+    world.restart()
+    back()
+    sending, ended = being_answered(world, id="m-9", text="Tuesday.",
+                                    quotes=[quoted(dinner)])
+    rest = threading.Thread(target=world.theophilus._memory_started)
+    rest.start()
+    rest.join(0.5)
+    assert how(world) == ([(1, 1, True)], None)
+    world.runner.gate.set()
+    sending.join(20)
+    rest.join(20)
+    [(status, stream)] = ended
+    assert (status, stream[-1][0]) == (200, "reply")
+    assert not world.theophilus._memory_steps
+    assert how(world) == ([(1, 1, True)], None)
+    assert log_of(world, "work_queue.wait_again") == []
 
 
 def test_a_quote_not_of_the_form_records_sends_and_answers_nothing(world):
