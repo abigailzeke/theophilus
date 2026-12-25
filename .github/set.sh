@@ -9,7 +9,8 @@
 # that a drive skipped or expected to fail; and <name>.time, in seconds. A
 # drive's pictures, under pictures/<name>, stay where it failed alone. It ends
 # with 0 whatever the command did, so that the job goes on to its next set:
-# verdict.sh, run last, fails the job.
+# verdict.sh, run last, fails the job, and so it does where a set has a log and
+# no exit code, having been cut off.
 
 set -euo pipefail
 

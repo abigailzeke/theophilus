@@ -1,7 +1,8 @@
 """The workflow that runs the whole of the tests on GitHub: that a set that
-fails fails its job, with its own count and its exit code kept, and that no
-set of tests/ is left out of it. Its two scripts are run here as a job runs
-them, on commands made up for the test."""
+fails, or is cut off, fails its job, with its own count and its exit code
+kept and what failed said first; and that no set of tests/ is left out of
+it. Its two scripts are run here as a job runs them, on commands made up for
+the test."""
 
 import os
 import re
@@ -28,7 +29,8 @@ def job(tmp_path):
 
 
 def ran(job, name, says, code=0):
-    done = job("set.sh", name, "sh", "-c", f"echo '{says}'; exit {code}")
+    done = job("set.sh", name, "sh", "-c", 'printf "%s\n" "$0"; exit "$1"',
+               says, str(code))
     assert done.returncode == 0, done.stderr
 
 
@@ -54,7 +56,50 @@ def test_a_set_that_failed_fails_its_job_and_keeps_its_log(job, tmp_path):
 
 def test_a_job_that_ran_no_set_fails(job, tmp_path):
     (tmp_path / "results").mkdir()
-    assert job("verdict.sh").returncode != 0
+    done = job("verdict.sh")
+    assert done.returncode == 1
+    assert "::error::no set ran" in done.stdout
+
+
+def test_a_set_that_was_cut_off_is_named_and_fails_its_job(job, tmp_path):
+    ran(job, "evals", "3 passed in 0.12s")
+    # What set.sh leaves of a set that it does not see the end of.
+    (tmp_path / "results" / "theophilus.log").write_text("....\n")
+    done = job("verdict.sh")
+    assert done.returncode == 1
+    assert "| theophilus |  | cut off |  |" in \
+        (tmp_path / "summary.md").read_text()
+    assert "::error::theophilus was cut off before its end" in done.stdout
+
+
+@pytest.mark.parametrize("says", [
+    "FAILED tests/evals/test_a.py::test_b - assert 1 == 2",
+    "ERROR tests/evals/test_a.py::test_b - OSError: no such file",
+    "FAIL: phone, light: the ring is seen (1.20)",
+    "AssertionError [ERR_ASSERTION]: a name stands whole",
+    " FAIL  tests/unit/a.test.ts > a name > stands whole",
+    "src/App.vue(3,7): error TS2322: Type 'string' is not a number.",
+    "error during build:",
+], ids=["pytest, a test", "pytest, an error", "a drive, a check",
+        "a drive that stopped", "vitest", "the type check", "the build"])
+def test_what_failed_is_said_before_the_end_of_any_log(job, says):
+    # More lines after it than the end of a log is printed by.
+    after = "\n".join(f"passed: {number}" for number in range(100))
+    ran(job, "a-set", f"{says}\n{after}", code=1)
+    ran(job, "b-set", "FAIL: the last\n1 failed", code=1)
+    lines = job("verdict.sh").stdout.splitlines()
+    ends = lines.index("::group::The end of a-set.log")
+    assert lines[ends - 4:ends] == ["::error::a-set failed", says,
+                                    "::error::b-set failed", "FAIL: the last"]
+
+
+def test_the_pictures_of_a_set_are_kept_where_it_failed_alone(job, tmp_path):
+    for name, code in (("green", 0), ("red", 1)):
+        job("set.sh", name, "sh", "-c", 'touch "$E2E_SHOTS/a.png"; exit "$0"',
+            str(code))
+    pictures = tmp_path / "results" / "pictures"
+    assert [str(path.relative_to(pictures))
+            for path in pictures.rglob("*.png")] == ["red/a.png"]
 
 
 @pytest.mark.parametrize("says, count", [
