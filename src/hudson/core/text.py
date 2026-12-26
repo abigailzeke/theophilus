@@ -1,10 +1,17 @@
 """What a text may hold, by one rule for whatever the suite keeps: so many
 characters, and no control character but the line feed and the tab. Nothing
-else is asked of it, and it is kept as it is written."""
+else is asked of it, and it is kept as it is written. What a panel shows of it
+is a line as any block takes one, which is made of it here too."""
 
 import unicodedata
 
 from hudson.core.tool import NOTHING_CHANGED, Refused
+
+# What a line of a block has a space in the place of: a tab, and the marks
+# that turn the direction of the text after them, by which a line can be drawn
+# as another.
+_SPACED = str.maketrans(dict.fromkeys(
+    "\t\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069", " "))
 
 
 def seen(text: str, most: int, where: str) -> None:
@@ -26,3 +33,9 @@ def seen(text: str, most: int, where: str) -> None:
                           f"U+{ord(character):04X}, and {where} keeps no "
                           f"control character but the line feed and the tab. "
                           f"{NOTHING_CHANGED} Write it without that.")
+
+
+def as_line(text: str) -> str:
+    """A text of one line as any block of a panel takes it, with no space
+    round it. It is empty where the text has nothing but what is made one."""
+    return text.translate(_SPACED).strip()

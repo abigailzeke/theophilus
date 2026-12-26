@@ -313,11 +313,21 @@ def a_word(*others):
     return word
 
 
-def made_up(chance=random, day=True):
+def an_icon(chance=random):
+    """An icon that nobody has drawn, as a file of a definition's holds it."""
+    points = " ".join(f"{chance.randint(2, 22)} {chance.randint(2, 22)}"
+                      for _ in range(chance.randint(2, 9)))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+            f'<path d="M{points}"/></svg>').encode()
+
+
+def made_up(chance=random, day=True, shown=False):
     """A definition whose every word is drawn at random: a name, a second
     line, prose twice, and three times, two of them its day's, in an order of
-    their own, and up to six statuses, one or more of them open. The parts of
-    it by what they are for are beside it."""
+    their own, and up to six statuses, one or more of them open. Where it is
+    shown it has an icon too, and one or more of its statuses are on its
+    panel, and one or more of those done. The parts of it by what they are for
+    are beside it."""
     name, line, prose, more, start, end, time = words = [
         a_word() for _ in range(7)]
     fields = {name: {"type": "line", "needed": True}, line: {"type": "line"},
@@ -333,10 +343,22 @@ def made_up(chance=random, day=True):
                          for each in statuses]}
     if day:
         kept["day"] = {"from": start, "to": end, "open": opened}
+    data = {"id": a_word(), "title": a_word(), "one": a_word(), "kept": kept}
+    on_it, done = [], []
+    if shown:
+        on_it = chance.sample(statuses, chance.randint(1, len(statuses) - 1))
+        done = chance.sample(on_it, chance.randint(1, len(on_it)))
+        data["shown"] = {
+            "icon": f"{a_word()}.svg",
+            "size": chance.choice(["small", "wide", "tall"]),
+            "shown": chance.choice([True, False]),
+            "rows": chance.randint(1, 10),
+            "as": {"schedule": on_it, "done": done, "untimed": a_word()},
+            "empty": [f"No {a_word()} yet.",
+                      f"Tell {{agent}} of a {a_word()}."]}
     return MadeUpCollection(
-        {"id": a_word(), "title": a_word(), "one": a_word(), "kept": kept},
-        name, line, prose, more, start, end, time, tuple(statuses),
-        tuple(opened))
+        data, name, line, prose, more, start, end, time, tuple(statuses),
+        tuple(opened), tuple(on_it), tuple(done), an_icon(chance))
 
 
 class MadeUpCollection(NamedTuple):
@@ -350,7 +372,19 @@ class MadeUpCollection(NamedTuple):
     time: str
     statuses: tuple
     open: tuple
+    shown: tuple
+    done: tuple
+    icon: bytes
 
     @property
     def id(self):
         return self.data["id"]
+
+    def put_into(self, folder):
+        """Have it ship from a folder: its file and its icon's. Gives where
+        the first is."""
+        if "shown" in self.data:
+            (folder / self.data["shown"]["icon"]).write_bytes(self.icon)
+        file = folder / f"{self.id}.json"
+        file.write_text(json.dumps(self.data))
+        return file

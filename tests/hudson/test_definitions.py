@@ -1,27 +1,36 @@
-"""What defines a collection: the files that ship, and that a definition which
-is wrong is refused, by the place in it that is."""
+"""What defines a collection: the files that ship, its icon among them, and
+that a definition which is wrong is refused, by the place in it that is."""
 
+import dataclasses
 import json
+import random
 import re
+import xml.etree.ElementTree as ElementTree
 
 import pytest
 
-from hudson.core import definitions
 from hudson.core.definitions import (
     DefinitionRefused,
+    Shown,
     definition_of,
     shipped,
 )
-from support import made_up
+from support import made_up, seeds
 from test_boundaries import HUDSON, SOURCE
 
 FOLDER = SOURCE / "hudson" / "core" / "collections"
-FILES = sorted(FOLDER.iterdir())
+FILES = sorted(FOLDER.glob("*.json"))
+ICONS = sorted(FOLDER.glob("*.svg"))
 
 
 def test_each_file_that_ships_defines_a_collection_by_its_own_name():
-    assert FILES and all(path.suffix == ".json" for path in FILES)
-    assert [each.id for each in shipped()] == [path.stem for path in FILES]
+    """But the icons, each of which a definition has."""
+    assert FILES and [each.id for each in shipped()] == [
+        path.stem for path in FILES]
+    assert {path.name for path in FOLDER.iterdir()} == {
+        path.name for path in FILES} | {
+        json.loads(path.read_text())["shown"]["icon"] for path in FILES
+        if "shown" in json.loads(path.read_text())}
 
 
 def test_the_planner_is_as_the_design_has_it():
@@ -35,6 +44,11 @@ def test_the_planner_is_as_the_design_has_it():
     assert list(planner.statuses) == ["planned", "done", "dropped"]
     assert (planner.day.start, planner.day.end, planner.day.open) == (
         "when", "until", ("planned",))
+    assert planner.shown == Shown(
+        icon=(FOLDER / "planner.svg").read_bytes(), size="wide", shown=True,
+        rows=3, scheduled=("planned", "done"), done=("done",),
+        untimed="No time set",
+        empty=("Nothing planned today.", "Tell {agent} what is coming up."))
 
 
 def test_no_module_names_a_collection_that_ships():
@@ -60,7 +74,21 @@ def test_a_made_up_definition_is_what_it_says():
                               for each in kept["statuses"]}
     assert (given.day.start, given.day.end, given.day.open) == (
         made.start, made.end, made.open)
+    assert given.shown is None
     assert definition_of(made_up(day=False).data).day is None
+
+
+@pytest.mark.parametrize("seed", seeds(5))
+def test_a_made_up_collection_is_shown_as_it_says(defined, seed):
+    made = made_up(random.Random(seed), shown=True)
+    said = made.data["shown"]
+    given = defined(made)
+    assert given.shown == Shown(
+        made.icon, said["size"], said["shown"], said["rows"],
+        made.shown, made.done, said["as"]["untimed"], tuple(said["empty"]))
+    # All else of it is as that of one that is not shown.
+    del made.data["shown"]
+    assert dataclasses.replace(given, shown=None) == definition_of(made.data)
 
 
 def put(*place, value):
@@ -87,7 +115,7 @@ def without(*place):
 
 @pytest.mark.parametrize("change, where", [
     # A member that is not known, that is missing or that is of another form.
-    (put("shown", value={}), "the definition has shown"),
+    (put("colour", value="red"), "the definition has colour"),
     (put("kept", "cover", value={}), "kept has cover"),
     (put("kept", "fields", "$line", "most", value=7), "has most"),
     (put("kept", "statuses", 0, "open", value=True), "has open"),
@@ -149,13 +177,164 @@ def test_what_is_no_definition_is_refused(given):
         definition_of(given)
 
 
-@pytest.fixture
-def ships(tmp_path, monkeypatch):
-    """Has other files ship."""
-    monkeypatch.setattr(definitions, "_FOLDER", tmp_path)
+# How it is shown.
 
+LINE = "one line of text, of 1 to 200 characters"
+
+
+def an_icon_of(size):
+    """A change by which the icon is a drawing of a size, in bytes."""
+    def change(made, folder):
+        icon = made.icon.replace(b"/>", b" />", 1)
+        (folder / made.data["shown"]["icon"]).write_bytes(
+            icon + b" " * (size - len(icon)))
+    return change
+
+
+def no_day(made):
+    del made.data["kept"]["day"]
+
+
+@pytest.mark.parametrize("change, where", [
+    # A member that is not known, that is missing or that is of another form.
+    (put("shown", "colour", value="red"), "shown has colour"),
+    (put("shown", "lead", value="x"), "shown has lead"),
+    (put("shown", "as", "order", value="x"), "shown.as has order"),
+    (put("shown", "as", value={"shelves": ["x"]}), "shown.as has no schedule"),
+    (put("shown", value=None), "shown is not an object"),
+    (put("shown", "as", value="schedule"), "shown.as is not an object"),
+    *((without("shown", name), f"shown has no {name}")
+      for name in ("icon", "size", "shown", "rows", "as", "empty")),
+    *((without("shown", "as", name), f"shown.as has no {name}")
+      for name in ("schedule", "done", "untimed")),
+    *((put("shown", "size", value=value), "shown.size is not")
+      for value in ("large", "Wide", "", 3, None, ["wide"])),
+    *((put("shown", "shown", value=value), "shown.shown is not true or false")
+      for value in ("yes", 1, None)),
+    *((put("shown", "rows", value=value),
+       "shown.rows is not a whole number from 1 to 10")
+      for value in (0, 11, -1, 3.0, True, "3", None)),
+    # What does not agree with the rest of it.
+    (no_day, "shown.as has a schedule, and kept has no day"),
+    (put("shown", "as", "schedule", value=[]), "shown.as.schedule is not"),
+    (put("shown", "as", "schedule", 0, value="nowhere"),
+     "shown.as.schedule is not one of its statuses"),
+    (put("shown", "as", "done", value="x"), "shown.as.done is not a list"),
+    (put("shown", "as", "done", 0, value="nowhere"),
+     "shown.as.done is not one of those in shown.as.schedule"),
+    (put("shown", "as", "done", 0, value=lambda made: next(
+        each for each in made.statuses if each not in made.shown)),
+     "shown.as.done is not one of those in shown.as.schedule"),
+    # A text that is no line of a panel's.
+    *((put(*place, value=value), f"{'.'.join(map(str, name))} is not {LINE}")
+      for *name, place in [
+          ("title", ("title",)),
+          ("shown", "as", "untimed", ("shown", "as", "untimed")),
+          ("shown", "empty", ("shown", "empty", 0)),
+          ("shown", "empty", ("shown", "empty", 1))]
+      for value in ("one\ntwo", "one\u2028two", "x" * 201, " x", "x\t",
+                    "a\tb", "a\u202eb", "\u2066", "a\ab", "", " ", 7, None)),
+    *((put(*place, value=value), "has another word in braces than {agent}")
+      for place in [("title",), ("shown", "as", "untimed"),
+                    ("shown", "empty", 0), ("shown", "empty", 1)]
+      for value in ("Tell {user}.", "{agent} and {", "}", "{{agent}}", "{}",
+                    "{Agent}", "{ag{agent}ent}")),
+    *((put("shown", "empty", value=value), "shown.empty is not")
+      for value in ("x", [], ["x"], ["x", "y", "z"])),
+    # An icon that is none.
+    *((put("shown", "icon", value=value), "shown.icon is not the plain name")
+      for value in ("../x.svg", "/x.svg", "a/x.svg", "a\\x.svg", ".x.svg",
+                    ".svg", "x.png", "x.svg.png", "x", "x.svg\n", "X.svg", "",
+                    7, None, ["x.svg"], "data:image/svg+xml;base64,x")),
+    (put("shown", "icon", value="nowhere.svg"),
+     "shown.icon is a file that is not beside it"),
+])
+def test_a_collection_that_is_shown_wrong_is_refused(defined, change, where):
+    made = made_up(shown=True)
+    defined(made)
+    change(made)
+    with pytest.raises(DefinitionRefused) as told:
+        definition_of(made.data)
+    assert where in str(told.value)
+
+
+def test_a_line_that_a_panel_shows_is_so_long_and_may_name_the_agent(
+        defined):
+    made = made_up(shown=True)
+    for line in "x" * 200, "{agent}, {agent}", "Ünlü \u200fשלום 你好 \U0001f95b":
+        made.data["title"] = line
+        made.data["shown"]["as"]["untimed"] = line
+        made.data["shown"]["empty"] = [line, line]
+        given = defined(made)
+        assert {given.title, given.shown.untimed, *given.shown.empty} == {
+            line}
+
+
+def test_an_icon_has_8_kib_at_the_most(defined, folder_of_definitions):
+    made = made_up(shown=True)
+    defined(made)
+    an_icon_of(8 * 1024)(made, folder_of_definitions)
+    assert len(definition_of(made.data).shown.icon) == 8 * 1024
+    an_icon_of(8 * 1024 + 1)(made, folder_of_definitions)
+    with pytest.raises(DefinitionRefused, match="shown.icon has more than "
+                                                "8,192 bytes"):
+        definition_of(made.data)
+
+
+def test_the_title_of_one_that_is_not_shown_is_any_text():
+    """As it was before one could be."""
+    made = made_up()
+    made.data["title"] = " {one}\ntwo"
+    assert definition_of(made.data).title == " {one}\ntwo"
+
+
+# What the host takes of an icon, which draws its shape anew.
+SVG = "{http://www.w3.org/2000/svg}"
+SHAPES = {f"{SVG}{name}" for name in (
+    "path", "circle", "ellipse", "line", "polyline", "polygon", "rect", "g")}
+
+
+def is_taken(icon):
+    """Whether the host takes an icon's file."""
+    if len(icon) > 8 * 1024 or b"<!" in icon.replace(b"<!--", b""):
+        return False
+    try:
+        root = ElementTree.fromstring(icon.decode("utf-8"))
+    except (UnicodeDecodeError, ElementTree.ParseError):
+        return False
+    shapes = list(root.iter())[1:]
+    return root.tag == f"{SVG}svg" and root.get("viewBox") == "0 0 24 24" \
+        and shapes != [] and {each.tag for each in shapes} <= SHAPES \
+        and not any("transform" in each.keys() for each in root.iter())
+
+
+@pytest.mark.parametrize("path", ICONS, ids=lambda path: path.name)
+def test_an_icon_that_ships_is_one_that_the_host_takes(path):
+    assert is_taken(path.read_bytes())
+
+
+@pytest.mark.parametrize("old, new", [
+    ("</svg>", ""), ("0 0 24 24", "0 0 16 16"), ("viewBox", "viewbox"),
+    ("http://www.w3.org/2000/svg", "http://www.w3.org/1999/xhtml"),
+    ("<svg", "<!DOCTYPE svg><svg"), ("<svg", "<!ENTITY a 'b'><svg"),
+    ("<path", "<text>a</text><path"), ("<path", "<script/><path"),
+    ("<path", "<g transform='scale(2)'/><path"),
+    ("<path", "<path transform='scale(2)'"), ("<path", "é"),
+    ("</svg>", f"</svg>{' ' * 8 * 1024}")])
+def test_an_icon_that_the_host_does_not_take_is_known(old, new):
+    """By what the test before this one holds an icon to."""
+    icon = made_up(shown=True).icon.decode()
+    assert is_taken(icon.encode()) and icon.count(old)
+    assert not is_taken(icon.replace(old, new, 1).encode("latin-1"))
+
+
+# The files.
+
+@pytest.fixture
+def ships(folder_of_definitions):
+    """Has other files ship."""
     def ships(name, held):
-        (tmp_path / name).write_bytes(
+        (folder_of_definitions / name).write_bytes(
             held if isinstance(held, bytes) else held.encode())
     return ships
 
@@ -188,6 +367,18 @@ def test_a_stray_file_among_them_stops_nothing(ships, name):
     for held in b"\0\0\0\1Bud1\xff", b"{", json.dumps(made_up().data):
         ships(name, held)
         assert [each.id for each in shipped()] == [made.id]
+
+
+def test_an_icon_that_is_wrong_is_told_by_the_file_that_names_it(
+        ships, folder_of_definitions):
+    made = made_up(shown=True)
+    ships(f"{made.id}.json", json.dumps(made.data))
+    with pytest.raises(DefinitionRefused,
+                       match=f"{made.id}.json: shown.icon is a file"):
+        shipped()
+    made.put_into(folder_of_definitions)
+    [given] = shipped()
+    assert given.shown.icon == made.icon
 
 
 def test_no_collection_has_the_id_of_another_tools_part(ships):

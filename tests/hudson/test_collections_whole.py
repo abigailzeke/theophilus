@@ -35,9 +35,7 @@ THE_DAY = "2026-12-26"
 def ships(source):
     """Has a definition ship, and gives where its file is."""
     def ships(made):
-        file = source / "hudson" / "core" / "collections" / f"{made.id}.json"
-        file.write_text(json.dumps(made.data))
-        return file
+        return made.put_into(source / "hudson" / "core" / "collections")
     return ships
 
 

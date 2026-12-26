@@ -17,5 +17,13 @@
       {"id": "dropped", "title": "Dropped"}
     ],
     "day": {"from": "when", "to": "until", "open": ["planned"]}
+  },
+  "shown": {
+    "icon": "planner.svg",
+    "size": "wide",
+    "shown": true,
+    "rows": 3,
+    "as": {"schedule": ["planned", "done"], "done": ["done"], "untimed": "No time set"},
+    "empty": ["Nothing planned today.", "Tell {agent} what is coming up."]
   }
 }
