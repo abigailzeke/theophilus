@@ -91,7 +91,8 @@ def test_a_copy_goes_out_and_comes_back_through_the_streams(kept):
     assert done.returncode == 0
     assert str(kept.folder / "keys" / "hudson.key").encode() in done.stderr
     assert sorted(lies(kept.folder)) == [
-        "clients/agent.key", "hudson.db", "keys/hudson.key"]
+        "clients/agent.key", "clients/host.key", "hudson.db",
+        "keys/hudson.key"]
     kept.start().agent.call(EDIT, {"add": "more"})
     kept.end()
     back = kept.run("restore", "-", given=done.stdout)
