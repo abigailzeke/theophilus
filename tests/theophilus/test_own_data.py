@@ -568,7 +568,7 @@ def test_with_no_reading_of_the_usage_a_line_says_so(own):
 
 def test_the_app_says_the_same_where_it_has_no_reading():
     # The App's words are a module of its own, in TypeScript, and the
-    # server's are here: nothing holds the two alike but this. The ring's
+    # server's are here: nothing holds the two alike but this. The bar's
     # have no stop.
     words = WORDS.read_text(encoding="utf-8")
     [said] = re.findall(r"^ *usageNone: '([^']*)',$", words, re.M)

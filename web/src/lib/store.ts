@@ -1054,8 +1054,8 @@ export function createStore(deps: Deps) {
     return usageToDraw(state.usage, now)
   }
 
-  // The share of the usage to draw now, in whole percent, as the week's
-  // ring under the box and its bar in Settings show it, or null for none.
+  // The share of the usage to draw now, in whole percent, as the week's bar
+  // in Settings shows it, or null for none.
   function drawnPercent(now: Date): number | null {
     const drawn = drawnUsage(now)
     return drawn && Math.round(drawn.used * 100)

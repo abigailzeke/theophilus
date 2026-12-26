@@ -1896,8 +1896,7 @@ export const W = {
     // The same, where the provider reports the week's usage.
     sessionSaysUsage: 'How full this session’s context is, and your weekly usage.',
     contextResets: 'Updating memory resets the context.',
-    // The week's usage, under the context, where the provider reports it:
-    // under the box, its ring says "Week".
+    // The week's usage, under the context, where the provider reports it.
     usage: 'Weekly usage',
     youHeading: 'You',
     youSays: 'Your name, how the App looks, and what the agent may do without asking.',

@@ -123,9 +123,9 @@ STANDINGS = {None: (WAITING, "Not updated yet"),
 ASKS = {ANSWER: TO_ANSWER, REVIEW: TO_REVIEW, COMMENT: TO_COMMENT}
 
 # The other words a user reads. NO_READING is said of the context and of the
-# usage alike, and the App's ring says the same of the usage, with no stop
-# (web/src/lib/words.ts, usageNone): it is true before the first report and
-# after a reset.
+# usage alike, and the week's bar in the App's Settings says the same, with no
+# stop (web/src/lib/words.ts, usageNone): it is true before the first report
+# and after a reset.
 NO_ITEMS = "Nothing waiting."
 LAST_UPDATE = "Last update"
 NEXT_UPDATE = "Next update"

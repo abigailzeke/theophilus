@@ -28,9 +28,9 @@
 // asks for confirmation first, in UpdateQuestion, which takes
 // MessageComposer's place. It is held, and says so, while a reply is being
 // written on any device. From half the context, "Update now" is filled with
-// amber, as the context's ring is drawn in it, and the memory line says that
-// an update is due and when the last was, but while an update is running or
-// the latest one failed.
+// amber, as the context's bar in Settings is drawn in it, and the memory line
+// says that an update is due and when the last was, but while an update is
+// running or the latest one failed.
 import { CircleAlertIcon, FolderIcon, RotateCwIcon, SettingsIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -55,7 +55,7 @@ const now = useNow()
 
 // An update running, per the server or on this device.
 const working = computed(() => updating(state.memory, state.wrapping))
-// Half the context, as its ring reads it: "Update now" is filled with
+// Half the context, as its bar in Settings reads it: "Update now" is filled with
 // amber, and the memory line says that an update is due.
 const half = computed(() => contextHalf(state.context))
 const line = computed<MemoryLine | null>(() => {
