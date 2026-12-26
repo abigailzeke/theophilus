@@ -2,6 +2,7 @@
 // (kit/pages/panel-tile.vue).
 
 import { fileURLToPath } from 'node:url'
+import { pictureAt } from '../pixels.mjs'
 
 // The picture the page's panels lead by, served at the route the App makes
 // its address of.
@@ -37,15 +38,11 @@ export async function atWidths({ page, mode, settle }, look) {
 // faint behind the words, counts as it is drawn. With `isShaded` something is
 // laid over the words too, as the pointer's shade is, and each one's ink is
 // read from a second picture, in which its box is filled with it; without,
-// it is the ink the page computes. For a picture that goes past the window
-// Chrome lays the page out again, and takes it as that stands: the pointer is
-// on nothing until it has told the page where it is once more, and a part of
-// an opened dialog may not be drawn yet, so that the page behind it is read in
-// its place. So a picture keeps to the window wherever what is read is whole
-// in it, as a dialog is, and as pointedAt() has put it.
+// it is the ink the page computes. What is read is best whole in the window,
+// as a dialog is, and as pointedAt() has put it (pictureAt(), ../pixels.mjs).
 async function fromPixels(page, selector, isShaded) {
-  const { items, clip, isInWindow } = await page.$eval(selector, hide)
-  const picture = () => page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: !isInWindow })
+  const { items, clip } = await page.$eval(selector, hide)
+  const picture = () => pictureAt(page, clip)
   const behind = await picture()
   if (isShaded) await page.$eval(selector, fill)
   const filled = isShaded ? await picture() : null
@@ -132,8 +129,7 @@ function hide(root) {
   }
   root.style.setProperty('-webkit-text-fill-color', 'transparent')
   const box = root.getBoundingClientRect()
-  const isInWindow = box.left >= 0 && box.top >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight
-  return { items, isInWindow, clip: { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height } }
+  return { items, clip: { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height } }
 }
 
 // Runs in the page, after hide(): each word and each mark as a box of its
