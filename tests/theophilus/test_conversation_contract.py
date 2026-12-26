@@ -16,6 +16,7 @@ from conversation_support import (
     said,
     shape,
 )
+from theophilus.conversation import updates_by_messages
 from theophilus.ports.conversation import (
     ConversationUnavailable,
     RecordedEnding,
@@ -105,6 +106,57 @@ def test_the_open_session_is_the_memorys(kept, tmp_path):
     made.memory.bring_level()
     assert made.record.open_session() is None is made.palace.open_session()
     made.close()
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3, 4, 50])
+def test_the_latest_updates_are_those_that_the_messages_lead_to(kept, limit):
+    """The record is asked for them alone, and the memory, which has no such
+    read, for its messages."""
+    given = kept.record.latest_updates(limit)
+    assert given == updates_by_messages(kept.palace, limit)
+    assert [update.state for update in given] == \
+        ["pending", "pending", "failed", "done"][:limit]
+    assert all(update.begun is not None for update in given)
+
+
+def test_the_updates_of_a_conversation_put_back_are_those_of_its_messages(
+        made):
+    """With one session's messages between another's, one that was never
+    wrapped up and is not the open one, and the newest wrapped up or not."""
+    def asked():
+        given = made.record.latest_updates(50)
+        assert given == updates_by_messages(made.record, 50)
+        return [update and update.state for update in given]
+    assert asked() == []
+    done = SessionUpdate("done", AT, "user")
+    for session, number in (("s-1", 1), ("s-2", 2), ("s-1", 3), ("s-3", 4),
+                            ("s-2", 5), ("s-4", 6), ("s-4", 7)):
+        made.record.add_messages((recorded(session, number, "Hello.",
+                                           id=f"m-{number}"),))
+    assert asked() == [None, None, None]
+    made.record.save_update("s-4", SessionUpdate("failed"))
+    assert asked() == ["failed", None, None, None]
+    made.record.save_update("s-3", done)
+    assert asked() == ["failed", None, "done"]
+
+
+def test_an_exchange_is_a_message_and_the_one_recorded_next(made):
+    """While both are among the newest that are asked for, and all of those
+    since are of one session."""
+    for number, session in enumerate(("s-1", "s-2", "s-1", "s-1", "s-1")):
+        made.record.add_messages((recorded(session, number, "Hello.",
+                                           id=f"m-{number}"),))
+    newest = made.record.read_messages(5)
+
+    def asked(number, limit=1000):
+        return made.record.exchange(f"m-{number}", limit)
+    assert asked(4) == newest[:1]
+    assert asked(3) == newest[:2]
+    assert asked(2) == newest[1:3]
+    # Another session's is newer than the first, and the second is that one.
+    assert asked(1) == asked(0) == asked("no-message") == ()
+    # Two are newer than it.
+    assert (asked(2, limit=3), asked(2, limit=2)) == (newest[1:3], ())
 
 
 def test_each_attachment_is_the_memorys_and_an_unknown_one_is_none(kept):

@@ -92,6 +92,7 @@ from dataclasses import dataclass, fields
 from datetime import datetime, timezone
 from typing import Any, Literal
 
+from theophilus.conversation import updates_by_messages
 from theophilus.ports.conversation import (
     Conversation,
     ConversationReads,
@@ -616,7 +617,9 @@ class Levelling:
 
 class ShownConversation:
     """What the App reads of the conversation, by the Conversation port's
-    reads: from record once it is filled, and until then from memory."""
+    reads: from record once it is filled, and until then from memory, which
+    has neither of the last two and is asked for its messages in their
+    place."""
 
     def __init__(self, record: Conversation, memory: Memory) -> None:
         self._record = record
@@ -662,6 +665,17 @@ class ShownConversation:
     def consolidation_requested_by(
             self, session: str) -> Literal["user", "schedule"] | None:
         return self._source().consolidation_requested_by(session)
+
+    def latest_updates(self, limit: int
+                       ) -> tuple[SessionUpdate | None, ...]:
+        return self._record.latest_updates(limit) if self._record.filled() \
+            else updates_by_messages(self._memory, limit)
+
+    def exchange(self, id: str, limit: int) -> tuple[Message, ...]:
+        """Return the record's exchange; or the limit newest of the memory's
+        messages, among which the two stand where they are to be given."""
+        return self._record.exchange(id, limit) if self._record.filled() \
+            else self._memory.read_messages(limit)
 
 
 def _recorded(message: Message, place: int,

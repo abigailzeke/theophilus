@@ -500,8 +500,8 @@ def test_a_reply_held_while_they_are_read_back_wins():
     def recall():
         held.hold("m-3", 31000, 1000000)
         return "m-2", 23110, 1000000
-    assert held.of({"m-2", "m-3"}, recall) == ("m-3", 31000, 1000000)
-    assert held.of({"m-2", "m-3"}) == ("m-3", 31000, 1000000)
+    assert held.read(recall) == ("m-3", 31000, 1000000)
+    assert held.read() == ("m-3", 31000, 1000000)
 
 
 def test_new_session_while_they_are_read_back_wins():
@@ -510,7 +510,7 @@ def test_new_session_while_they_are_read_back_wins():
     def recall():
         held.clear()
         return "m-2", 23110, 1000000
-    assert held.of({"m-2"}, recall) == (None, None, None)
+    assert held.read(recall) is None
 
 
 def test_once_held_or_cleared_the_log_is_not_asked():
@@ -521,10 +521,10 @@ def test_once_held_or_cleared_the_log_is_not_asked():
         return "m-1", 1, 2
     held = _LastContext()
     held.hold("m-2", 5, 6)
-    assert held.of({"m-1", "m-2"}, recall) == ("m-2", 5, 6)
+    assert held.read(recall) == ("m-2", 5, 6)
     cleared = _LastContext()
     cleared.clear()
-    assert cleared.of({"m-1"}, recall) == (None, None, None)
+    assert cleared.read(recall) is None
     assert asked == []
 
 
@@ -535,9 +535,8 @@ def test_what_was_read_back_is_asked_once_and_held_as_one():
         asked.append(True)
         return "m-1", 19174, 1000000
     held = _LastContext()
-    assert held.of({"m-1"}, recall) == ("m-1", 19174, 1000000)
-    assert held.of({"m-1"}, recall) == ("m-1", 19174, 1000000)
-    assert held.of({"m-9"}, recall) == (None, None, None)
+    assert held.read(recall) == ("m-1", 19174, 1000000)
+    assert held.read(recall) == ("m-1", 19174, 1000000)
     assert asked == [True]
 
 
@@ -547,8 +546,8 @@ def test_nothing_read_back_is_held_as_none_and_not_asked_again():
     def recall():
         asked.append(True)
     held = _LastContext()
-    assert held.of({"m-1"}, recall) == (None, None, None)
-    assert held.of({"m-1"}, recall) == (None, None, None)
+    assert held.read(recall) is None
+    assert held.read(recall) is None
     assert asked == [True]
 
 

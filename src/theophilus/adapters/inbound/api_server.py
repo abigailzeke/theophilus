@@ -86,6 +86,7 @@ from theophilus.conversation import (
     memory_update,
     reply_to,
     unsaved,
+    updates_by_messages,
 )
 from theophilus.dashboard import ChoiceRefused, Dashboard
 from theophilus.file_board import FileBoard
@@ -129,7 +130,10 @@ from theophilus.ports.log import (
     bounded,
     trace_of,
 )
-from theophilus.ports.conversation import ConversationUnavailable
+from theophilus.ports.conversation import (
+    ConversationUnavailable,
+    SessionUpdate,
+)
 from theophilus.ports.files import (
     GONE,
     NOT_A_FILE,
@@ -598,6 +602,11 @@ class ApiServer:
     read_messages: returns at most n of the newest messages. With before,
         only those older than the message with that conversation ID; raises
         KeyError if no message has it.
+    exchange: given a conversation ID and n, returns what the Conversation
+        port's exchange does, or the n newest messages, among which that
+        stands. With None, these.
+    latest_updates: the Conversation port's. With None, they are found by the
+        messages.
     new_session: wraps up the open session ("Update now") and returns its
         ID, or None if none was open. Called with the turn held.
     permissions: Guardrails, whose requests and grants the routes carry.
@@ -743,6 +752,10 @@ class ApiServer:
                  Callable[[str], Attachment | None] | None = None,
                  remembered:
                  Callable[[int], tuple[Message, ...]] | None = None,
+                 exchange:
+                 Callable[[str, int], tuple[Message, ...]] | None = None,
+                 latest_updates: Callable[
+                     [int], tuple[SessionUpdate | None, ...]] | None = None,
                  behind: Callable[[], str | None] = lambda: None,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone(),
@@ -765,6 +778,10 @@ class ApiServer:
         self.read_messages = read_messages
         self.remembered = remembered if remembered is not None else \
             lambda limit: self.read_messages(limit)
+        self.exchange = exchange if exchange is not None else \
+            lambda id, limit: self.read_messages(limit)
+        self.latest_updates = latest_updates if latest_updates is not None \
+            else partial(updates_by_messages, self)
         self.behind = behind
         self.new_session = new_session
         self.permissions = permissions
@@ -844,31 +861,56 @@ class ApiServer:
 
     def read_open_session(self) -> OpenSession:
         """Read the open session: its ID, its messages, newest first, and
-        the context numbers of its last reply, with that reply's time.
+        the context numbers of its last reply, with that reply's time, as
+        read_context gives them. Raises what the conversation's reads
+        raise."""
+        session = self.open_session()
+        messages = [] if session is None else \
+            _in_a_row(session, self.read_messages(READ_LIMIT))
+        return OpenSession(session, messages,
+                           *self._context(session, lambda answered: messages))
 
-        GET /api/messages and the dashboard's own data both read the
-        numbers by this, so that the App is never given two readings of
+    def read_context(self) -> tuple[tuple[int | None, int | None],
+                                    datetime | None]:
+        """Read the context numbers of the open session's last reply, or
+        (None, None), and that reply's time, or None, with none of its
+        messages but that reply and what it answered: all that the
+        dashboard's own data asks of the session. Raises what the
+        conversation's reads raise."""
+        session = self.open_session()
+        return self._context(session, lambda answered: _in_a_row(
+            session, self.read_messages(READ_LIMIT) if answered is None else
+            self.exchange(answered, READ_LIMIT)))
+
+    def _context(self, session: str | None,
+                 messages_of: Callable[[str | None], list[Message]]
+                 ) -> tuple[tuple[int | None, int | None], datetime | None]:
+        """Return the context numbers of the last reply of session, the open
+        one, and that reply's time.
+
+        GET /api/messages and the dashboard's own data both have the
+        numbers from here, so that the App is never given two readings of
         one session that differ. GET /api/messages documents them. The
         reply is not always the agent's latest message, since one that was
         ended leaves the numbers of the one before: it is the reply to the
-        message that the numbers are held with, among those read here, and
-        so has the time that the App shows it with. Raises what the
-        conversation's reads raise."""
-        session = self.open_session()
-        # The newest in a row. Other sessions lie between them and any more
-        # of its messages where an older memory was put back, or, while the
-        # memory is what is read, the clock was set: those are among the
-        # earlier messages with the rest.
-        messages = [] if session is None else list(itertools.takewhile(
-            lambda message: message.session == session,
-            self.read_messages(READ_LIMIT)))
-        answered, tokens, window = self.last_context.of(
-            {message.conversation_id for message in messages},
-            None if session is None else
-            partial(self.last_reply, session, messages))
-        reply = None if answered is None else reply_to(messages, answered)
-        return OpenSession(session, messages, (tokens, window),
-                           None if reply is None else reply.time)
+        message that the numbers are held with, and so has the time that the
+        App shows it with. messages_of returns, of the session's newest in a
+        row, the message of a conversation ID and its reply at least, or all
+        of them with None, which are asked for only until the numbers have
+        been read back from the log."""
+        if session is None:
+            return (None, None), None
+        held = self.last_context.read(
+            None if self.last_context.known else
+            partial(self.last_reply, session, messages_of(None)))
+        if held is None:
+            return (None, None), None
+        answered, *numbers = held
+        messages = messages_of(answered)
+        if all(message.conversation_id != answered for message in messages):
+            return (None, None), None
+        reply = reply_to(messages, answered)
+        return tuple(numbers), None if reply is None else reply.time
 
     def end_replies(self, cause: str) -> None:
         """Have the run of every message that is being answered ended, or
@@ -1579,8 +1621,8 @@ class _Handler(BaseHTTPRequestHandler):
         null for a log that cannot be read too, which is tried again at the
         next read. The read is answered as usual in each case. The two are
         held and read as one pair, so a reader never mixes the numbers of
-        two replies. The dashboard's panel of them reads them by the same
-        read_open_session."""
+        two replies. The dashboard's panel of them has them from the same
+        place, by read_context."""
         cursors = [value for name, value in parse_qsl(
             urlsplit(self.path).query, keep_blank_values=True)
             if name == "before"]
@@ -2631,7 +2673,7 @@ class _LastContext:
     Holds (conversation_id, tokens, window) as one tuple, set and read
     under a lock, so a reader always has both numbers of one reply, and the
     ID of the message it replied to, or its own for the first words. Until
-    a reply is held or clear is called, of may call recall once to read
+    a reply is held or clear is called, read may call recall once to read
     them back from the log. A hold or a clear made while recall runs wins.
     """
 
@@ -2641,6 +2683,11 @@ class _LastContext:
         # True once a reply is held, clear is called, or the log has been
         # read back.
         self._known = False
+
+    @property
+    def known(self) -> bool:
+        """Whether read has no more use for a recall."""
+        return self._known
 
     def hold(self, conversation_id: str, tokens: int | None,
              window: int | None) -> None:
@@ -2653,22 +2700,20 @@ class _LastContext:
             self._held = None
             self._known = True
 
-    def of(self, conversation_ids: set[str | None],
-           recall: Callable[[], tuple[str, int | None, int | None] | None]
-           | None = None) -> tuple[str | None, int | None, int | None]:
-        """Return the tuple held if its message is in conversation_ids.
+    def read(self, recall: Callable[[], tuple[str, int | None, int | None]
+                                    | None] | None = None
+             ) -> tuple[str, int | None, int | None] | None:
+        """Return the tuple held, or None. Whether its message is in the open
+        session is for whoever asks to see.
 
-        Otherwise returns (None, None, None). conversation_ids are the open
-        session's. If nothing is known yet and recall is given, it is
-        called: it returns the tuple as the log keeps it, or None.
-        LogUnavailable from it leaves recall to be tried at the next read;
-        any other exception counts as None."""
+        If nothing is known yet and recall is given, it is called: it
+        returns the tuple as the log keeps it, or None. LogUnavailable from
+        it leaves recall to be tried at the next read; any other exception
+        counts as None."""
         with self._lock:
             held, known = self._held, self._known
         if not known and recall is not None:
             held = self._recalled(recall)
-        if held is None or held[0] not in conversation_ids:
-            return None, None, None
         return held
 
     def _recalled(self, recall: Callable[[], tuple[str, int | None,
@@ -3347,6 +3392,15 @@ def _waited(api: ApiServer, writing: Writing | None, stop: Stop) -> bool:
             return True
         writing = api.first.writing()
     return False
+
+
+def _in_a_row(session: str, newest: Iterable[Message]) -> list[Message]:
+    """Return the messages of session, the open one, of the newest: the first
+    in a row. Other sessions lie between them and any more of its messages
+    where an older memory was put back, or, while the memory is what is read,
+    the clock was set: those are among the earlier messages with the rest."""
+    return list(itertools.takewhile(
+        lambda message: message.session == session, newest))
 
 
 def _names(api: ApiServer) -> dict[str, Any]:

@@ -498,10 +498,10 @@ def _failed_alone(call: Call) -> bool:
 
 # The conversation record, and what keeps it level with the memory. The
 # App's reads of it are described as the memory's of the same names. Any
-# other call of it goes with a call of the memory's, or with a read, that
-# has an entry of its own, so it is recorded only when it fails, but for
-# the fill. Bringing it level is recorded when it did something: created
-# for a record filled, and how many messages it added.
+# other call of it goes with a call of the memory's, with a read, or with a
+# panel filled, that has an entry of its own, so it is recorded only when it
+# fails, but for the fill. Bringing it level is recorded when it did
+# something: created for a record filled, and how many messages it added.
 CONVERSATION = Table(Conversation, "conversation", (), {
     **{name: MEMORY.members[name] for name in (
         "read_messages", "open_session", "attachment", "consolidation_state",
@@ -511,7 +511,8 @@ CONVERSATION = Table(Conversation, "conversation", (), {
     **{name: Member(recorded=_failed_alone) for name in (
         "filled", "add_messages", "holds", "count", "count_at", "waiting",
         "add_waiting", "forget_attachment", "unfinished", "save_update",
-        "unreplied", "close", "behind", "waits_in_both")},
+        "unreplied", "latest_updates", "exchange", "close", "behind",
+        "waits_in_both")},
     "bring_level": Member(
         "info", lambda call: {"created": call.result.filled,
                               "count": call.result.added}

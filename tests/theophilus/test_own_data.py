@@ -16,7 +16,11 @@ from files_support import png, png_of
 from test_api_server_earlier import Conversation
 from test_failed_consolidations import NOTHING_FOUND, fails_for_good
 from test_outputs import opened_of, read_of
-from theophilus.conversation import memory_update, next_update_at
+from theophilus.conversation import (
+    memory_update,
+    next_update_at,
+    updates_by_messages,
+)
 from theophilus.outputs import Outputs
 from theophilus.own_data import (
     FILES_SHOWN,
@@ -67,6 +71,9 @@ class Reads:
 
     def __getattr__(self, name):
         return getattr(self._memory, name)
+
+    def latest_updates(self, limit):
+        return updates_by_messages(self, limit)
 
     def next_day_start(self, hour):
         return AT_FOUR + timedelta(days=1)

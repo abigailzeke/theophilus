@@ -1076,6 +1076,8 @@ class Theophilus:
             default_agent_name=DEFAULT_AGENT_NAME,
             open_session=recorder.passing(shown.open_session),
             read_messages=recorder.passing(shown.read_messages),
+            exchange=recorder.passing(shown.exchange),
+            latest_updates=recorder.passing(shown.latest_updates),
             new_session=recorder.passing(self._new_session),
             permissions=recorder.answering(self.guardrails), turn=self.turn,
             wrapping_up=lambda: self.scheduler.wrapping_up,
@@ -1356,14 +1358,15 @@ class Theophilus:
             consolidation_state=shown.consolidation_state,
             consolidation_begun=shown.consolidation_begun,
             consolidation_requested_by=shown.consolidation_requested_by,
+            latest_updates=shown.latest_updates,
             failed_consolidations=memory.failed_consolidations,
             day_start_hour=memory.day_start_hour,
             next_day_start=self._next_day_start)
 
         def context() -> tuple[int | None, int | None, datetime | None]:
             # Held by the API server, which is made at start.
-            session = self.api.read_open_session()
-            return *session.context, session.replied_at
+            numbers, replied_at = self.api.read_context()
+            return *numbers, replied_at
 
         data = own_data.OwnData(
             queue=self._queue_of["dashboard"].unsettled,
