@@ -254,14 +254,15 @@ def test_every_python_test_is_found_by_a_set_that_is_run():
 
 
 def test_the_packages_are_those_that_an_install_takes_each_by_its_hash():
-    """And so is the folder of wheels that this folder's own tests use. Pytest
-    alone, which neither list names, is taken by the extra dev."""
+    """And so are those that the tests alone need, which are a list too, and
+    the folder of wheels that this folder's own tests use. The project itself
+    is then installed with nothing fetched."""
     assert """
       - &packages
         name: The project's packages
         run: |
-          pip install --quiet --require-hashes --only-binary :all: -r deploy/requirements.txt -r deploy/build-requirements.txt
-          pip install --quiet --no-build-isolation --check-build-dependencies '.[dev]'
+          pip install --quiet --require-hashes --only-binary :all: -r deploy/requirements.txt -r deploy/build-requirements.txt -r deploy/test-requirements.txt
+          pip install --quiet --no-index --no-build-isolation --check-build-dependencies '.[dev]'
 """ in job_of("python")
     assert """
       - name: zsh, and the wheels for an offline pip

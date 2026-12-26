@@ -73,18 +73,18 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      # As an install takes them: the packages of the two lists, each refused
-      # unless its SHA-256 is one listed, and the project's own wheel, built
-      # with these alone. Neither list names pytest, which the extra dev
-      # brings, with what it alone needs.
+      # As an install takes them: the packages of its two lists, with those
+      # that the tests alone need, from a third, each refused unless its
+      # SHA-256 is one listed; and the project's own wheel, built with these
+      # alone. By then the extra dev is there, and nothing is fetched for it.
       - &packages
         name: The project's packages
         run: |
-          pip install --quiet --require-hashes --only-binary :all: -r deploy/requirements.txt -r deploy/build-requirements.txt
-          pip install --quiet --no-build-isolation --check-build-dependencies '.[dev]'
+          pip install --quiet --require-hashes --only-binary :all: -r deploy/requirements.txt -r deploy/build-requirements.txt -r deploy/test-requirements.txt
+          pip install --quiet --no-index --no-build-isolation --check-build-dependencies '.[dev]'
       # tests/deploy installs the program with no network, from a folder of
-      # the wheels of both lists, and runs what it asks of a login shell in
-      # zsh, a Mac's own.
+      # the wheels of an install's two lists, and runs what it asks of a login
+      # shell in zsh, a Mac's own.
       - name: zsh, and the wheels for an offline pip
         run: |
           sudo apt-get update --quiet

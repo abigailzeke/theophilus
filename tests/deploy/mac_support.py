@@ -15,7 +15,7 @@ of plutil's own answer is skipped.
 
 pip has no network here. It builds and installs offline from the folder
 that THEOPHILUS_WHEELHOUSE names, which holds the wheels for this Python of
-every package of the two lists in deploy/, as this fills it:
+every package of the two lists that an install takes, as this fills it:
 
   pip download --require-hashes --only-binary :all: --dest <folder> \
       -r deploy/requirements.txt -r deploy/build-requirements.txt
