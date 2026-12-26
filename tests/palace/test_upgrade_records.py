@@ -194,7 +194,8 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
         "event_versions", "event_episodes", "moment_episodes",
         "pending_requests"}
     for table, rows in before.items():
-        more = ((None,) if table in ("runs", "steps") else ())
+        more = ((None,) if table in ("runs", "steps", "episode_mentions")
+                else ())
         assert after[table] == [(*row, *more) for row in rows], table
     assert database._connection.execute("PRAGMA foreign_key_check"
                                         ).fetchall() == []

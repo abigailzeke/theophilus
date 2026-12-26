@@ -113,10 +113,12 @@ UNANSWERED = 3
 ASIDE = 3
 ASIDE_IN = 20
 
-# An episode's text, and the line that says who a person is, in characters;
-# and the names of an episode, its people's and its mentions' together.
+# An episode's text, the line that says who a person is, and the one that says
+# what a thing is, in characters; and the names of an episode, its people's and
+# its mentions' together.
 EPISODE = 500
 LINE = 200
+WHAT = 100
 NAMES = 12
 
 # An event's text, in characters.

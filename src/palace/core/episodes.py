@@ -1,12 +1,14 @@
 """An episode: how it is written, on the day it was said, and the row by which
 it is given; and the hour a day starts, which is kept with the first."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import Any, NamedTuple
 
+from palace.core import limits
 from palace.core.failures import UNKNOWN_RECORD, Failure, invalid
 from palace.core.ids import ENTITY, EPISODE, EVENT, number_of, shown_id
+from palace.core.segments import all_read
 from palace.core.times import day_of, days_told_of, shown_time
 from palace.ports.db import DayStart, Episode, NewEpisode, Place, Unit
 from palace.ports.names import alike
@@ -44,16 +46,22 @@ def written(unit: Unit, episode: NewEpisode,
     within one that writes, so that none is kept that was just changed.
 
     Of mentions of one name the first is kept, and the episode is about it
-    when it is about any of them."""
+    when it is about any of them. What it says that one of them is, is kept
+    where that is new, so that the first to say so stays the one that says
+    it."""
     start = unit.day_start()
     if start is None:
         start = by_settings()
         unit.keep_day_start(start)
     first = unit.message(min(episode.messages))
     day = day_of(first.time, start.hour)
+    episode = _with_each_name_once(episode)
     return unit.add_episode(
-        _with_each_name_once(episode), day,
-        days_told_of(episode.told_from, episode.told_to, day, start.hour))
+        replace(episode, things={
+            name: what for name, what in episode.things.items()
+            if not _is_said(unit, episode.run, name, what, first.number)}),
+        day, days_told_of(episode.told_from, episode.told_to, day,
+                          start.hour))
 
 
 def _with_each_name_once(episode: NewEpisode) -> NewEpisode:
@@ -63,7 +71,19 @@ def _with_each_name_once(episode: NewEpisode) -> NewEpisode:
     return replace(episode, mentions={
         name: any(subject for other, subject in episode.mentions.items()
                   if alike(other) == each)
-        for each, name in held.items()})
+        for each, name in held.items()},
+        things={held[alike(name)]: what
+                for name, what in episode.things.items()})
+
+
+def _is_said(unit: Unit, run: int, name: str, what: str, first: int) -> bool:
+    """Whether an episode that begins at this message says of a thing what
+    stands for it there already. Where a message between the two is still to be
+    read, that one may yet say otherwise, and would pass what is said again
+    here if this were not kept."""
+    said = unit.said_to_be(name, first)
+    return said is not None and alike(said.what) == alike(what) and \
+        all_read(unit, run, said.by.message, first)
 
 
 def place_of(episode: Episode) -> Place:

@@ -14,7 +14,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, NamedTuple, Protocol
 
@@ -208,11 +208,21 @@ class Relationship:
 @dataclass(frozen=True)
 class Mentioned:
     """A name that episodes mention, as the last of them by the order of the
-    log has it, with that episode and its text."""
+    log has it, with that episode and its text. what says what the thing is,
+    as the last of them to say so has it, or is None while none does."""
 
     name: str
     last: Place
     text: str
+    what: str | None = None
+
+
+class SaidToBe(NamedTuple):
+    """What a thing is, in the words of the episode that gave them, and where
+    that stands."""
+
+    what: str
+    by: Place
 
 
 @dataclass(frozen=True)
@@ -373,8 +383,9 @@ class NewEpisode:
     are those it names, by their numbers, and mentions the names of whatever
     else it names, each a line as a profile's name is. Each has whether the
     episode is about it, as at least one is, and there are at most twelve of
-    the two together, so that a result always holds an episode's row beside
-    the largest message."""
+    the two together. things has what some of these mentions are, by their
+    names in mentions, where the episode is the one to say so: each a line of
+    1 to 100 characters with no control character."""
 
     run: int
     kind: str
@@ -386,6 +397,7 @@ class NewEpisode:
     messages: tuple[int, ...]
     entities: Mapping[int, bool]
     mentions: Mapping[str, bool]
+    things: Mapping[str, str] = field(default_factory=dict, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -394,13 +406,16 @@ class Episode(NewEpisode):
     message, the first in the log, and day the one it was said on. messages
     are in the order of the log, and names has the name that each of its
     entities has now, by its number. event is the number of the event that
-    holds it now, and None for a loose one."""
+    holds it now, and None for a loose one. what has what each of its mentions
+    is, by its name, in the words that stand for it now, whichever episode gave
+    them, and has none for one of which nothing says it."""
 
     number: int
     time: datetime
     day: date
     names: Mapping[int, str]
     event: int | None = None
+    what: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -426,7 +441,8 @@ class Event(NewEvent):
     Episode has them, and mentions the names of whatever else they do. Each of
     these is there once, in the order in which an episode last had it, and as
     that one has it: the last is the newest, and the last day is that of the
-    last episode."""
+    last episode. what has what each of the mentions is, as Episode has it,
+    though the episode that gave it be in no event."""
 
     number: int
     version: int
@@ -434,6 +450,7 @@ class Event(NewEvent):
     days: tuple[date, ...]
     names: Mapping[int, str]
     mentions: tuple[str, ...]
+    what: Mapping[str, str] = field(default_factory=dict)
 
 
 class Unit(Protocol):
@@ -703,7 +720,8 @@ class Unit(Protocol):
         """Add an episode, said on this day, and return its number, which is
         above every other's. told is the first day and the last of the time
         that it tells of, or None when it tells of none. No two of its
-        mentions are of one name."""
+        mentions are of one name, and what it says that one is, is given by
+        the name that stands there."""
         ...
 
     def newest_episode(self) -> int:
@@ -733,15 +751,23 @@ class Unit(Protocol):
                         skip: int, most: int, first: date | None = None,
                         last: date | None = None) -> list[Episode]:
         """The loose episodes whose text or whose mentions hold any of the
-        words, as search_messages has it, of the days that episodes has. No
-        word is found that begins in one name and ends in the next."""
+        words, or what they themselves say that one of these is, as
+        search_messages has it, of the days that episodes has. No word is
+        found that begins in one name, or in what it is, and ends in the
+        next."""
         ...
 
     def mentioned(self, before: int) -> list[Mentioned]:
         """Every name that is mentioned by the episodes whose first message
-        stands before the one of this number in the log, each once. They are
-        the same whenever they are asked for, once all that stands before
-        that message was read."""
+        stands before the one of this number in the log, each once, with what
+        these say that it is. They are the same whenever they are asked for,
+        once all that stands before that message was read."""
+        ...
+
+    def said_to_be(self, name: str, through: int) -> SaidToBe | None:
+        """What a thing is, as the last to say so has it of the episodes whose
+        first message is one up to that of this number, or None where none
+        says it."""
         ...
 
     def newest_event(self) -> int:

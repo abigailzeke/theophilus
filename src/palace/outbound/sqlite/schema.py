@@ -192,7 +192,15 @@ steps and runs gain call and at_call, the number, from 1, of one of several
 calls of a function that may begin at one message, and none where there can be
 but one. part is another thing, the part of a message that is read in parts. A
 step that asks about moments alone is given no message, and has none. The
-episodes gain two indexes, by the run that made them and by their day."""
+episodes gain two indexes, by the run that made them and by their day.
+
+Version 5. episode_mentions gains what, a line that says what the thing is
+where its episode gave it, and null where that gave nothing. What stands for a
+name is the one that the last episode to give any gave, by the order of the
+log, and is said nowhere: episode_mentions_said_to_be, an index of those rows
+alone, finds it. The indexes of an episode hold what it gave in the column of
+the names, each after its name and behind the same divider. An episode of
+before gave nothing, and stands in them as it did."""
 
 from collections.abc import Callable
 
@@ -791,7 +799,25 @@ _VERSION_4 = (
     "CREATE INDEX episodes_of_a_day ON episodes (day, first_message, id)",
 )
 
-STEPS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4)
+_VERSION_5 = (
+    f"""ALTER TABLE episode_mentions ADD COLUMN what TEXT CHECK (
+            {_LINE.format('what', 100)}
+            AND {_PLAIN.format('what')})""",
+    """CREATE INDEX episode_mentions_said_to_be
+    ON episode_mentions (alike, episode) WHERE what IS NOT NULL""",
+    # What an episode's own row says, and never what stands for a name now:
+    # the first index is held to it.
+    "DROP VIEW episode_texts",
+    f"""CREATE VIEW episode_texts AS
+    SELECT id, text, (
+        SELECT coalesce(group_concat(
+            name || ifnull(' {characters.DIVIDER} ' || what, ''),
+            ' {characters.DIVIDER} ' ORDER BY place), '')
+        FROM episode_mentions WHERE episode = episodes.id) AS mentions
+    FROM episodes""",
+)
+
+STEPS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4, _VERSION_5)
 
 VERSION = len(STEPS)
 

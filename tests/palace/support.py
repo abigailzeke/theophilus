@@ -252,13 +252,14 @@ def person(database, name, *others, line="Someone."):
 
 
 def told(database, text="Something happened.", *, messages=(1,), about=(1,),
-         names=(), mentions=(), mentions_only=(),
+         names=(), mentions=(), mentions_only=(), things={},
          start=lambda: DayStart(4, "default"), kind="happened",
          lasting=False, said_by="user", told_from=None, told_to=None):
     """Write an episode of the one run there is, which is added with the
     first, and return its ID. It is about the entities in about and the
     mentions in mentions, and only names those in names and in
-    mentions_only. start gives the hour a day starts by the settings."""
+    mentions_only, and says what those in things are. start gives the hour a
+    day starts by the settings."""
     with database.writing() as unit:
         run = unit.connection.execute("SELECT max(id) FROM runs").fetchone(
             )[0] or unit.add_run(RUN)
@@ -267,7 +268,13 @@ def told(database, text="Something happened.", *, messages=(1,), about=(1,),
             tuple(messages),
             {**dict.fromkeys(names, False), **dict.fromkeys(about, True)},
             {**dict.fromkeys(mentions, True),
-             **dict.fromkeys(mentions_only, False)}), start))
+             **dict.fromkeys(mentions_only, False)}, things=things), start))
+
+
+def named(*names):
+    """The mentions of a row, each a name, or a name and what the thing is."""
+    return [dict(zip(("name", "what"), (each, None) if isinstance(each, str)
+                     else each, strict=True)) for each in names]
 
 
 def ended(database):

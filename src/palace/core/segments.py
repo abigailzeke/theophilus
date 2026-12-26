@@ -141,6 +141,21 @@ def set_aside(unit: Unit, run: Run) -> int:
                 each.first > run.begins_after})
 
 
+def all_read(unit: Unit, run: int, after: int, before: int) -> bool:
+    """Whether nothing more can come of any message between these two, since
+    each has been read, by a run that has completed, by this one or by a
+    failed one that it finishes. One that these read in parts is not known to
+    be read to its end."""
+    if any(after < each.message < before for each in unit.left_aside()):
+        return False
+    # A completed run left no other of those that it took in.
+    left = {*range(max(after, unit.consolidated() or 0) + 1, before)}
+    for each in unit.covered(run, FUNCTION) if left else ():
+        if each.read and each.part is None:
+            left.difference_update(range(each.first, each.last + 1))
+    return not left
+
+
 def tried_again(aside: Sequence[Aside], provider: str, model: str | None,
                 stored: Iterable[Covered] = ()) -> list[Segment]:
     """The messages that completed runs set aside, and that a run with this

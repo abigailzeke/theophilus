@@ -430,7 +430,8 @@ def test_every_question_of_what_is_loose_or_current_goes_by_an_index(
     lists that go through the log from its end until they are full."""
     record(memory, "a")
     ids = [told(database, "A boat.", mentions=("the Petrel",), kind="asked",
-                lasting=True) for _ in range(4)]
+                lasting=True, things={"the Petrel": "a ferry"})
+           for _ in range(4)]
     joined(database, *ids[:2], text="A boat.")
     connection, to_come = database._connection, {1: Place(1, 4)}
 
@@ -451,9 +452,12 @@ def test_every_question_of_what_is_loose_or_current_goes_by_an_index(
     current = ("event_versions USING COVERING INDEX "
                "sqlite_autoindex_event_versions_1 (event=?)")
     its_own = "event_episodes USING PRIMARY KEY (event=? AND version=?)"
+    # What a thing is, among the rows alone that say it.
+    said = "said USING INDEX episode_mentions_said_to_be (alike=?)"
     for ask, by in (
-            (lambda unit: unit.episode(1), [held_by, current]),
-            (lambda unit: unit.event(1), [current, its_own]),
+            (lambda unit: unit.episode(1), [held_by, current, said]),
+            (lambda unit: unit.event(1), [current, its_own, said]),
+            (lambda unit: unit.said_to_be("the Petrel", 1), [said]),
             (lambda unit: unit.episodes_of_run(1, most=9),
              ["episodes USING COVERING INDEX episodes_of_a_run (run"]),
             (lambda unit: unit.episodes_of_days([date(2026, 12, 7)],

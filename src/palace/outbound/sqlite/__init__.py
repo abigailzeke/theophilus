@@ -68,6 +68,7 @@ from palace.ports.db import (
     Relationship,
     Run,
     RunFailure,
+    SaidToBe,
     StorageUnavailable,
     Stored,
     Unit,
@@ -165,6 +166,18 @@ _NAMED = """SELECT 1 FROM episode_entities
 _NAMED_IN_IT = f"""SELECT 1 FROM event_episodes
                     JOIN episode_entities USING (episode)
                     WHERE {_OF_ITS_OWN}"""
+
+
+def _said_to_be(name: str, columns: str = "what",
+                within: str = "TRUE") -> str:
+    """What the last episode to say it says that the thing of a name is, as
+    alike has the name, of those within the bounds. It is looked for among the
+    rows that say it alone, of which a name has few."""
+    return f"""SELECT {columns} FROM episode_mentions AS said
+                CROSS JOIN episodes ON episodes.id = said.episode
+                WHERE said.alike = {name} AND said.what IS NOT NULL
+                    AND {within}
+                ORDER BY {_LAST_FIRST} LIMIT 1"""
 
 
 class SqliteDatabase(Database):
@@ -673,8 +686,10 @@ class SqliteUnit(Unit):
                           (number, entity, subject))
         for place, (name, subject) in enumerate(episode.mentions.items(), 1):
             self._execute("INSERT INTO episode_mentions (episode, place, "
-                          "name, alike, subject) VALUES (?, ?, ?, ?, ?)",
-                          (number, place, name, alike(name), subject))
+                          "name, alike, subject, what) "
+                          "VALUES (?, ?, ?, ?, ?, ?)",
+                          (number, place, name, alike(name), subject,
+                           episode.things.get(name)))
         first, last = told or (None, None)
         self._execute(
             "INSERT INTO episodes (id, run, first_message, day, kind, "
@@ -704,17 +719,21 @@ class SqliteUnit(Unit):
             "SELECT entity, subject, name FROM episode_entities "
             "JOIN entity_profiles ON entity_profiles.id = entity "
             "WHERE episode = ? ORDER BY entity", (number,)).fetchall()
+        mentions = self._execute(
+            f"SELECT name, subject, what, ({_said_to_be('named.alike')}) "
+            f"FROM episode_mentions AS named "
+            f"WHERE episode = ? ORDER BY place", (number,)).fetchall()
         return Episode(
             run, kind, bool(lasting), said_by, text, told_from, told_to,
             tuple(message for message, in self._execute(
                 "SELECT message FROM episode_messages WHERE episode = ? "
                 "ORDER BY message", (number,))),
             {entity: bool(subject) for entity, subject, _ in entities},
-            {name: bool(subject) for name, subject in self._execute(
-                "SELECT name, subject FROM episode_mentions "
-                "WHERE episode = ? ORDER BY place", (number,))},
+            {name: bool(subject) for name, subject, _, _ in mentions},
             number, _time(time, offset), date.fromisoformat(day),
-            {entity: name for entity, _, name in entities}, event)
+            {entity: name for entity, _, name in entities}, event,
+            _said((name, now) for name, _, _, now in mentions),
+            things=_said((name, own) for name, _, own, _ in mentions))
 
     def episodes(self, *, newest: int, most: int, after: int | None = None,
                  about: Sequence[Collection[int]] = (),
@@ -741,14 +760,22 @@ class SqliteUnit(Unit):
             last=_day(last))]
 
     def mentioned(self, before: int) -> list[Mentioned]:
-        return [Mentioned(name, Place(message, episode), text)
-                for name, message, episode, text in self._execute(
-                    f"""SELECT name, first_message, id, text FROM (
-                SELECT name, first_message, id, text, row_number() OVER (
-                    PARTITION BY alike ORDER BY {_LAST_FIRST}) AS place
+        said = _said_to_be("latest.alike", within="first_message < :before")
+        return [Mentioned(name, Place(message, episode), text, what)
+                for name, message, episode, text, what in self._execute(
+                    f"""SELECT name, first_message, id, text, ({said}) FROM (
+                SELECT name, alike, first_message, id, text, row_number()
+                    OVER (PARTITION BY alike ORDER BY {_LAST_FIRST}) AS place
                 FROM episode_mentions JOIN episodes ON id = episode
-                WHERE first_message < ?)
-            WHERE place = 1""", (before,))]
+                WHERE first_message < :before) AS latest
+            WHERE place = 1""", {"before": before})]
+
+    def said_to_be(self, name: str, through: int) -> SaidToBe | None:
+        row = self._execute(
+            _said_to_be(":name", "what, first_message, episodes.id",
+                        "first_message <= :through"),
+            {"name": alike(name), "through": through}).fetchone()
+        return None if row is None else SaidToBe(row[0], Place(*row[1:]))
 
     def newest_event(self) -> int:
         return self._execute("SELECT coalesce(max(event), 0) "
@@ -785,6 +812,12 @@ class SqliteUnit(Unit):
             f"SELECT episodes.id, lasting, day FROM {_OF_AN_EVENT} "
             f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}",
             this).fetchall()
+        mentions = tuple(in_turn(name for name, in self._execute(
+            f"SELECT name FROM {_OF_AN_EVENT} "
+            f"JOIN episode_mentions AS named "
+            f"ON named.episode = episodes.id "
+            f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, place",
+            this)))
         return Event(
             text, told_from, told_to,
             tuple(map(date.fromisoformat, told)) if told[0] else None,
@@ -798,13 +831,10 @@ class SqliteUnit(Unit):
                 f"ON named.episode = episodes.id "
                 f"JOIN entity_profiles ON entity_profiles.id = entity "
                 f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, entity",
-                this)),
-            tuple(in_turn(name for name, in self._execute(
-                f"SELECT name FROM {_OF_AN_EVENT} "
-                f"JOIN episode_mentions AS named "
-                f"ON named.episode = episodes.id "
-                f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, place",
-                this))))
+                this)), mentions, _said(self._execute(
+                    f"SELECT value ->> 0, "
+                    f"({_said_to_be('value ->> 1')}) FROM json_each(?)",
+                    (_json([(name, alike(name)) for name in mentions]),))))
 
     def search_events(self, words: Sequence[str], *, newest: int, skip: int,
                       most: int, first: date | None = None,
@@ -1085,6 +1115,11 @@ def _last_had(pairs: Iterable[tuple[_Key, _Held]]) -> dict[_Key, _Held]:
         held.pop(key, None)
         held[key] = value
     return held
+
+
+def _said(held: Iterable[tuple[str, str | None]]) -> dict[str, str]:
+    """What each of these is, but for those of which nothing says it."""
+    return {name: what for name, what in held if what is not None}
 
 
 def _columns(moment: datetime) -> tuple[str, int]:
