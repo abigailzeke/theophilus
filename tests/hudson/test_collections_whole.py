@@ -5,6 +5,7 @@ Its words and what is kept of it are drawn at random, and no code changes."""
 import asyncio
 import base64
 import json
+import os
 import random
 import signal
 
@@ -161,6 +162,42 @@ def test_the_host_is_told_of_no_collection_that_it_cannot_list(its_service,
                               "fields": {made.name: "x"}})
         until(lambda: listening.heard)
         assert listening.heard == [f"hudson://panels/{shown.id}"]
+
+
+# What an icon's file is not to be, and what is said of it.
+def fifo(icon):
+    icon.unlink()
+    os.mkfifo(icon)
+
+
+def linked(icon):
+    icon.rename(icon.with_name("elsewhere"))
+    icon.symlink_to(icon.with_name("elsewhere"))
+
+
+def folder(icon):
+    icon.unlink()
+    icon.mkdir()
+
+
+@pytest.mark.parametrize("wrong, says", [
+    (fifo, "is not a plain file"), (linked, "is not a plain file"),
+    (folder, "is not a plain file"),
+    (lambda icon: icon.chmod(0o200), "cannot be read"),
+    (lambda icon: icon.write_bytes(b" " * 8_193), "more than 8,192 bytes"),
+    (lambda icon: icon.unlink(), "is not beside it")])
+def test_an_icon_that_is_no_file_of_the_folder_starts_nothing(
+        its_service, ships, wrong, says):
+    """And keeps nobody waiting: the start ends, and names the definition and
+    what is wrong."""
+    made = made_up(shown=True)
+    file = ships(made)
+    wrong(file.with_name(made.data["shown"]["icon"]))
+    done = its_service.run("serve")
+    [line] = done.stderr.splitlines()
+    why = json.loads(line)["facts"]["why"]
+    assert done.returncode == 1
+    assert why.startswith(f"{file.name}: shown.icon ") and says in why
 
 
 @pytest.mark.parametrize("wrong, told", [

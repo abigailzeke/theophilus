@@ -31,7 +31,9 @@ A definition that has anything else, or that does not agree with itself, is
 refused, and so is one whose part of the store would be another tool's."""
 
 import json
+import os
 import re
+import stat
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from importlib import resources
@@ -231,19 +233,27 @@ def _shown(given: Any, statuses: Mapping[str, str], day: Day | None
 
 
 def _icon(given: Any) -> bytes:
-    """What an icon's file holds, which lies beside the definition."""
+    """What an icon's file holds, which lies beside the definition. What it is
+    is asked before it is opened, since to open a pipe is to wait for another
+    end of it, and a link leads out of the folder."""
     if not isinstance(given, str) or not _ICON.fullmatch(given):
         raise DefinitionRefused("shown.icon is not the plain name of a file "
                                 "that ends in .svg")
+    icon = _FOLDER.joinpath(given)
     try:
-        icon = _FOLDER.joinpath(given).read_bytes()
+        status = os.lstat(icon)
     except FileNotFoundError as error:
         raise DefinitionRefused("shown.icon is a file that is not beside it"
                                 ) from error
-    if len(icon) > MOST_OF_AN_ICON:
+    if not stat.S_ISREG(status.st_mode):
+        raise DefinitionRefused("shown.icon is not a plain file, which a "
+                                "link, a folder and a pipe are not")
+    if status.st_size > MOST_OF_AN_ICON:
         raise DefinitionRefused(f"shown.icon has more than "
                                 f"{MOST_OF_AN_ICON:,} bytes")
-    return icon
+    if not os.access(icon, os.R_OK):
+        raise DefinitionRefused("shown.icon is a file that cannot be read")
+    return icon.read_bytes()
 
 
 def _object(given: Any, where: str, *needed: str,

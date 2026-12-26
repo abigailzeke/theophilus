@@ -1,8 +1,11 @@
 """What defines a collection: the files that ship, its icon among them, and
 that a definition which is wrong is refused, by the place in it that is."""
 
+import builtins
 import dataclasses
+import io
 import json
+import os
 import random
 import re
 import xml.etree.ElementTree as ElementTree
@@ -291,6 +294,38 @@ def test_an_icon_that_the_host_takes_is_known(drawn):
     """Its other words, as its colour, are passed over."""
     assert is_taken(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24'
                     f' 24">{drawn}</svg>'.encode())
+
+
+@pytest.mark.parametrize("wrong, says", [
+    (lambda icon: (icon.unlink(), os.mkfifo(icon)), "is not a plain file"),
+    (lambda icon: (icon.unlink(), icon.symlink_to(FILES[0])),
+     "is not a plain file"),
+    (lambda icon: (icon.unlink(), icon.mkdir()), "is not a plain file"),
+    (lambda icon: icon.chmod(0o200), "is a file that cannot be read"),
+    (lambda icon: os.truncate(icon, 2 ** 31), "has more than 8,192 bytes")],
+    ids=["a FIFO", "a link", "a folder", "not to be read", "2 GiB"])
+def test_an_icon_that_is_refused_is_never_opened(
+        folder_of_definitions, monkeypatch, wrong, says):
+    """Which one that is taken is, and is seen to be."""
+    made = made_up(shown=True)
+    icon = folder_of_definitions / made.data["shown"]["icon"]
+    opened, may_be = [], [True]
+    for module, name in (io, "open"), (os, "open"), (builtins, "open"):
+        def noted(path, *given, _open=getattr(module, name), **more):
+            if str(path) == str(icon):
+                opened.append(name)
+                assert may_be, "it was opened"
+            return _open(path, *given, **more)
+        monkeypatch.setattr(module, name, noted)
+    made.put_into(folder_of_definitions)
+    opened.clear()
+    assert definition_of(made.data).shown.icon == made.icon and opened
+    wrong(icon)
+    may_be.clear()
+    opened.clear()
+    with pytest.raises(DefinitionRefused, match=f"^shown.icon {says}"):
+        definition_of(made.data)
+    assert opened == []
 
 
 def test_the_title_of_one_that_is_not_shown_is_any_text():
