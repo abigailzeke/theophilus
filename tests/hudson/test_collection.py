@@ -298,8 +298,8 @@ def a_field(chance, made, name):
         return chance.choice(["2026-12-26", "2026-12-26T09:00+08:00",
                               "2024-02-29T23:59:59.5-03:30"])
     lines = name in (made.prose, made.more)
-    while not (text := (drawn if lines else drawn_line)(
-            chance.random(), chance.randint(1, 60))).strip():
+    while not any(map(str.isalnum, text := (drawn if lines else drawn_line)(
+            chance.random(), chance.randint(1, 60)))):
         pass
     return text
 
@@ -618,15 +618,17 @@ def test_a_title_is_shown_as_a_line_and_kept_as_it_was_written(
 
 
 @pytest.mark.parametrize("title", ["\t", *TURNS, "".join(TURNS),
-                                   f" {''.join(TURNS)}\t" * 18], ids=ascii)
+                                   f" {''.join(TURNS)}\t" * 18, "\u200b",
+                                   "\u3164"], ids=ascii)
 def test_a_title_that_would_show_nothing_is_never_kept(one, made, refused,
                                                        title):
     """Of a new item, or of one that is there, shown or not."""
     number(one, made)
     for asked in {}, {"number": 1}:
         assert refused(**asked, fields={made.name: title}) == (
-            f"The field {made.name} takes one line of text, of 1 to 200 "
-            f"characters. {NOTHING_CHANGED} Write it so.")
+            f"The field {made.name} takes one line of text with something "
+            f"to read in it, of 1 to 200 characters. {NOTHING_CHANGED} Write "
+            f"it so.")
 
 
 # Pages.

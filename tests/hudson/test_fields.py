@@ -58,14 +58,49 @@ def test_the_types_there_are():
     assert set(FIELDS) == {LINE, PROSE, TIME} == {"line", "prose", "time"}
 
 
-@pytest.mark.parametrize("type_", FIELDS)
-@pytest.mark.parametrize("given", [None, 7, True, 1.5, [], {}, ["a"],
-                                   {"xanthippe": 1}, "", " ", " \t"])
+@pytest.mark.parametrize("type_, given", [
+    *((type_, given) for type_ in FIELDS for given in (
+        None, 7, True, 1.5, [], {}, ["a"], {"xanthippe": 1})),
+    *((type_, given) for type_ in (PROSE, TIME) for given in ("", " ",
+                                                              " \t"))])
 def test_what_is_no_text_or_an_empty_one_is_refused_by_what_it_takes(
         type_, given):
     told = refused(FIELDS[type_].held, given, WHERE)
     assert told == (f"The field xanthippe takes {FIELDS[type_].says}. "
                     f"Nothing was changed. Write it so.")
+
+
+# What draws nothing, or only turns or joins what is beside it: the characters
+# that the tester found kept each by itself, as far as he names them; the
+# marks that turn a text; white space; and the letters that draw blank.
+NOTHING = ["\u200b", "\u200e", "\u200f", "\u2060", "\ufeff", "\u00ad",
+           "\u3164", "\u2800", "\u115f", "\u1160", "\uffa0",
+           "\u200c", "\u200d", "\u061c", "\u180e", "\u2061", "\u206a",
+           "\U000e0001", "\U000e0041", "\u202e", "\u2069", "\u00a0",
+           "\u3000", "\u2003", " ", "\t"]
+
+
+@pytest.mark.parametrize("given", ["", *NOTHING, "".join(NOTHING),
+                                   "\u202e" * 3, "\u200b" * 200], ids=ascii)
+def test_a_line_with_nothing_to_read_in_it_is_refused_for_that(given):
+    """In a sentence that says so, since it may be one line all the same."""
+    assert refused(FIELDS[LINE].held, given, WHERE) == (
+        "The field xanthippe takes one line of text with something to read "
+        "in it, of 1 to 200 characters. Nothing was changed. Write it so.")
+    # With one sign that can be read it is kept as it was written.
+    for sign in "a", ".", "é", "你", "\U0001f95b", "ש", "7":
+        line = f"{given[:199]}{sign}"
+        assert FIELDS[LINE].held(line, WHERE) == line
+
+
+@pytest.mark.parametrize("given, says", [
+    ("a\nb", "takes one line of text, of 1 to 200 characters. "),
+    ("x" * 201, "would have 201 characters"),
+    ("x\a", "keeps no control character")])
+def test_a_line_that_is_refused_for_another_fault_is_told_of_that(given,
+                                                                  says):
+    told = refused(FIELDS[LINE].held, given, WHERE)
+    assert says in told and "something to read" not in told
 
 
 @pytest.mark.parametrize("type_, most", [(LINE, 200), (PROSE, 8_000)])

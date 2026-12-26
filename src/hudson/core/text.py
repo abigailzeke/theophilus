@@ -1,11 +1,21 @@
 """What a text may hold, by one rule for whatever the suite keeps: so many
 characters, and no control character but the line feed and the tab. Nothing
-else is asked of it, and it is kept as it is written. What a panel shows of it
-is a line as any block takes one, which is made of it here too."""
+else is asked of it, and it is kept as it is written. Whether a line has
+anything to read in it is asked here too, and what a panel shows of one, which
+is a line as any block takes it, is made here."""
 
 import unicodedata
 
 from hudson.core.tool import NOTHING_CHANGED, Refused
+
+# What is there to be read by nobody, by its general category in Unicode: the
+# separators, and the control and the format characters, which turn, join or
+# part what is beside them.
+_UNREAD = ("Zs", "Zl", "Zp", "Cc", "Cf")
+
+# The signs of other categories that draw a blank: the fillers of Hangul, and
+# the pattern of Braille that has no dot.
+_BLANK = "\u115f\u1160\u2800\u3164\uffa0"
 
 # What a line of a block has a space in the place of: a tab, and the marks
 # that turn the direction of the text after them, by which a line can be drawn
@@ -35,7 +45,14 @@ def seen(text: str, most: int, where: str) -> None:
                           f"{NOTHING_CHANGED} Write it without that.")
 
 
+def is_read(line: str) -> bool:
+    """Whether a line has something to read in it, one character at the
+    least."""
+    return any(unicodedata.category(character) not in _UNREAD
+               and character not in _BLANK for character in line)
+
+
 def as_line(text: str) -> str:
     """A text of one line as any block of a panel takes it, with no space
-    round it. It is empty where the text has nothing but what is made one."""
+    round it."""
     return text.translate(_SPACED).strip()
