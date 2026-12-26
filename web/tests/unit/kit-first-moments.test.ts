@@ -1,0 +1,128 @@
+// The kit's guard of the first moments, as jsdom sees it, over a view that has
+// just come and a control that has just changed into another, by a clock held by
+// fake timers. A press that begins within 400 ms of either is none, wherever in
+// it that falls, and does nothing by itself, by which it would move the focus,
+// select a word or follow a link; so is one that began before; and what counts
+// is when it began, however late it ends or the page comes to it. A press from
+// 400 ms on is taken, and so is any before the first moments begin, and any
+// key. The kit's dialog is held to the same in kit-dialog.test.ts, and in a
+// browser by e2e/kit/dialog.mjs.
+
+import { defineComponent, h, onMounted, ref, watch } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Button } from '../../src/components/ui/button'
+import { useFirstMoments } from '../../src/components/ui/first-moments'
+import { mount, settle } from './kit-mount'
+
+let made: Awaited<ReturnType<typeof mount>> | null = null
+beforeEach(() => void vi.useFakeTimers({ toFake: ['performance'] }))
+afterEach(() => {
+  made?.unmount()
+  made = null
+  vi.useRealTimers()
+})
+
+// An event of the mouse's, stamped by the page's clock, as a browser stamps it
+// and jsdom does not, and which counts so many presses, as a browser counts
+// those of a click: whether what it does by itself was refused.
+function send(on: Element, type: string, stamp = performance.now(), presses = type === 'click' ? 1 : 0) {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, detail: presses })
+  Object.defineProperty(event, 'timeStamp', { value: stamp })
+  on.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
+// The two halves of a press, and one that is whole: whether what each does by
+// itself was refused. A key's click counts no press.
+const down = (on: Element, began?: number) => {
+  send(on, 'pointerdown', began)
+  return send(on, 'mousedown')
+}
+const press = (on: Element, began?: number) => [down(on, began), send(on, 'click')]
+const key = (on: Element) => send(on, 'click', performance.now(), 0)
+
+const [REFUSED, TAKEN] = [[true, true], [false, false]]
+
+// A view whose first moments begin as it comes, with a link in it, and what
+// that and the view itself hear of a press.
+async function view() {
+  const heard: string[] = []
+  const hears = (what: string) => Object.fromEntries(['Pointerdown', 'Mousedown', 'Click'].map((type) => [`on${type}`, () => heard.push(`${what} ${type.toLowerCase()}`)]))
+  let begin = () => {}
+  const View = defineComponent(() => {
+    const first = useFirstMoments()
+    begin = first.begin
+    onMounted(begin)
+    return () => h('section', { ...first.guard, ...hears('view') }, h('a', { href: '#there', ...hears('link') }, 'A link'))
+  })
+  made = await mount(() => h(View))
+  const all = ['link pointerdown', 'view pointerdown', 'link mousedown', 'view mousedown', 'link click', 'view click']
+  return { link: made.root.querySelector('a')!, heard, all, begin }
+}
+
+describe('the kit’s guard of the first moments', () => {
+  it('keeps a press that begins within 400 ms of a view’s coming from everything in it and from what it does by itself, and takes one that begins then, each time they begin', async () => {
+    const { link, heard, all, begin } = await view()
+    for (let time = 1; time <= 2; time += 1) {
+      const early = [press(link)]
+      // One that ended nowhere, as one that scrolls does.
+      early.push([down(link), true])
+      vi.advanceTimersByTime(399)
+      early.push(press(link))
+      expect([early, heard]).toEqual([[REFUSED, REFUSED, REFUSED], []])
+      vi.advanceTimersByTime(1)
+      expect([press(link), heard]).toEqual([TAKEN, all])
+      heard.length = 0
+      begin()
+    }
+  })
+
+  it('goes by when a press began, however late it ends or the page comes to it, and by its click where that is all there is of it', async () => {
+    const { link, heard } = await view()
+    // The end of a press on what was there before the view.
+    const ended = [send(link, 'mousedown'), send(link, 'click')]
+    vi.advanceTimersByTime(399)
+    down(link)
+    const inside = performance.now()
+    vi.advanceTimersByTime(1000)
+    const late = [send(link, 'click'), ...press(link, inside)]
+    expect([ended, late, heard]).toEqual([REFUSED, [true, true, true], []])
+    expect([send(link, 'click'), heard]).toEqual([false, ['link click', 'view click']])
+  })
+
+  it('lets a control that a press has changed into another take no second press at once, nor one that began before it changed, and take one later', async () => {
+    const isSure = ref(false)
+    const done: string[] = []
+    const Control = defineComponent(() => {
+      const { begin, guard } = useFirstMoments()
+      watch(isSure, begin)
+      const pressed = () => {
+        done.push(isSure.value ? 'delete' : 'ask')
+        isSure.value = true
+      }
+      return () => h(Button, { ...guard, onClick: pressed }, () => (isSure.value ? 'Delete it' : 'Delete'))
+    })
+    made = await mount(() => h(Control))
+    const control = made.root.querySelector('button')!
+    // It takes a press from the start, since it has not changed.
+    const first = press(control)
+    await settle()
+    const second = press(control)
+    expect([control.textContent, first, second, done]).toEqual(['Delete it', TAKEN, REFUSED, ['ask']])
+    vi.advanceTimersByTime(400)
+    expect([press(control), done]).toEqual([TAKEN, ['ask', 'delete']])
+    // Pressed as it changes by itself, and let go long after.
+    down(control)
+    isSure.value = false
+    await settle()
+    vi.advanceTimersByTime(1000)
+    expect([send(control, 'click'), done]).toEqual([true, ['ask', 'delete']])
+  })
+
+  it('holds back no key, after a press that it did not take too', async () => {
+    const { link, heard } = await view()
+    const before = key(link)
+    down(link)
+    expect([before, key(link), heard]).toEqual([false, false, ['link click', 'view click', 'link click', 'view click']])
+  })
+})
