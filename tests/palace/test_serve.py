@@ -446,7 +446,7 @@ def test_a_choice_is_kept_through_a_restart_and_told_in_the_log(service):
     """The other settings of the file stand as they were."""
     service.folder.mkdir(mode=0o700)
     path = service.folder / "settings.json"
-    path.write_text('{"segment_tokens": 1600}')
+    path.write_text('{"segment_tokens": 1590}')
     service.start()
     changed = service.host.call("change_settings", changes={
         "provider": "claude_code", "model": "haiku", "day_start_hour": 5})
@@ -456,7 +456,7 @@ def test_a_choice_is_kept_through_a_restart_and_told_in_the_log(service):
     assert [row["value"] for row in changed.held["settings"]] == \
         ["claude_code", "haiku", 5]
     assert json.loads(path.read_text()) == {
-        "segment_tokens": 1600, "provider": "claude_code",
+        "segment_tokens": 1590, "provider": "claude_code",
         "day_start_hour": 5, "providers": {"claude_code": {
             "model": "haiku"}}}
     page = service.host.call("read_log", after=0, limit=200).held
@@ -702,6 +702,23 @@ def test_a_file_mended_while_the_service_runs_is_told_of_in_the_log(service):
     assert service.log() == ["settings_refused", "started",
                              "settings_mended", "stopped",
                              "settings_refused", "started"]
+
+
+@pytest.mark.parametrize("in_file", [True, False])
+@pytest.mark.parametrize("size, refused", [(1590, False), (1591, True)])
+def test_a_segment_has_at_most_1590_tokens_wherever_that_is_set(
+        service, in_file, size, refused):
+    """One of more is told of, and is no setting."""
+    service.folder.mkdir(mode=0o700)
+    if in_file:
+        (service.folder / "settings.json").write_text(
+            json.dumps({"segment_tokens": size}))
+    else:
+        service.environ["PALACE_SEGMENT_TOKENS"] = str(size)
+    service.start()
+    code, told = service.end()
+    assert (code, "is not a whole number from 500 to 1590" in told,
+            "settings_refused" in service.log()) == (0, refused, refused)
 
 
 def test_check_tells_of_a_slip_in_the_settings_beside_its_answer(service):

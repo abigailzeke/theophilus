@@ -83,7 +83,7 @@ def test_a_variable_is_taken_before_the_file(read):
     changed = {"address": "::1", "port": 9001, "hosts": ("a:1", "b"),
                "day_start_hour": 23, "provider": "claude_code",
                "model": "haiku", "claude_program": "claude-2",
-               "claude_config_dir": "/e", "segment_tokens": 1600}
+               "claude_config_dir": "/e", "segment_tokens": 1590}
     found = read(held, **{
         **{f"PALACE_{name.upper()}": str(value)
            for name, value in changed.items()}, "PALACE_HOSTS": "a:1, b"})
@@ -123,7 +123,7 @@ def test_a_variable_set_to_nothing_is_not_set(read):
     ("claude_program", None), ("claude_config_dir", "sign-in"),
     ("claude_config_dir", ""), ("claude_config_dir", None),
     ("claude_config_dir", "/a\ud800"), ("claude_config_dir", "/a\udc80"),
-    ("segment_tokens", 499), ("segment_tokens", 1601),
+    ("segment_tokens", 499), ("segment_tokens", 1591),
     ("segment_tokens", 1500.0), ("claude_code", {})])
 def test_a_value_that_does_not_fit_leaves_its_default_and_the_others(
         read, name, value):
@@ -147,14 +147,14 @@ def test_a_value_that_does_not_fit_leaves_its_default_and_the_others(
     ("ADDRESS", "localhost"), ("HOSTS", "a b"), ("DAY_START_HOUR", "4.5"),
     ("PROVIDER", "other"), ("MODEL", "--model"), ("MODEL", "a b"),
     ("CLAUDE_PROGRAM", "bin/claude"), ("CLAUDE_CONFIG_DIR", "sign-in"),
-    ("SEGMENT_TOKENS", "499"), ("SEGMENT_TOKENS", "1601")])
+    ("SEGMENT_TOKENS", "499"), ("SEGMENT_TOKENS", "1591")])
 def test_a_variable_that_does_not_fit_leaves_what_the_file_says(read, name,
                                                                 text):
     held = {"address": "::1", "port": 9000, "hosts": ["c"],
             "day_start_hour": 5, "provider": "claude_code",
             "providers": {"claude_code": {"model": "haiku"}},
             "claude_program": "/c", "claude_config_dir": "/d",
-            "segment_tokens": 1600}
+            "segment_tokens": 1590}
     found = read(held, **{f"PALACE_{name}": text})
     [fault] = found.faults
     assert fault.said.startswith(f"PALACE_{name} is not ")
@@ -427,7 +427,7 @@ def test_a_change_is_in_the_file_and_in_force_at_the_next_read(written):
 
 def test_every_name_it_was_not_asked_about_stands_as_it_was_in_its_order(
         written):
-    held = {"segment_tokens": 1600, "hosts": ["b", "\u6e2f"],
+    held = {"segment_tokens": 1590, "hosts": ["b", "\u6e2f"],
             "day_start_hour": 5, "claude_program": "/caf\u00e9/claude",
             "providers": {"claude_code": {"address": "http://a",
                                           "model": "opus"}}, "port": 9000}

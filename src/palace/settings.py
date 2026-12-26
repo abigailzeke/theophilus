@@ -19,7 +19,7 @@ is separated by commas.
                      and its model
   claude_program     Claude Code's program, by its name or its whole path
   claude_config_dir  the folder of Claude Code's sign-in, or none for its own
-  segment_tokens     the most tokens of a segment, from 500 to 1600
+  segment_tokens     the most tokens of a segment, from 500 to 1590
 
 A model stands in the file in one place, with its provider, so that each
 provider keeps its own, and its variable sets that of whichever provider is
@@ -246,8 +246,8 @@ _SETTINGS = {
                                          "whole path", _program, str),
     "claude_config_dir": _Setting(None, "the whole path of a folder", _path,
                                   str),
-    "segment_tokens": _Setting(1500, "a whole number from 500 to 1600",
-                               _whole(500, 1600), _digits),
+    "segment_tokens": _Setting(1500, "a whole number from 500 to 1590",
+                               _whole(500, 1590), _digits),
 }
 
 _IN_FILE = {name: each for name, each in _SETTINGS.items() if each.in_file}
