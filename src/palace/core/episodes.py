@@ -112,7 +112,18 @@ def no_episode() -> Failure:
                                    "and take its ID from there.")
 
 
-def episode_row(episode: Episode) -> dict[str, Any]:
+def mention_rows(names: Iterable[str], what: Mapping[str, str],
+                 most: int = limits.WHAT) -> list[dict[str, Any]]:
+    """Each of these names, with what the thing is, or None while nothing says
+    it. Of words longer than most the beginning is given, with a mark that
+    says so."""
+    return [{"name": name, "what": None if (held := what.get(name)) is None
+             else held if len(held) <= most else f"{held[:most]}\u2026"}
+            for name in names]
+
+
+def episode_row(episode: Episode, most: int = limits.WHAT) -> dict[str, Any]:
+    """An episode, with at most so many characters of what each thing is."""
     return {
         "id": shown_id(EPISODE, episode.number),
         "day": episode.day.isoformat(), "time": shown_time(episode.time),
@@ -121,5 +132,6 @@ def episode_row(episode: Episode) -> dict[str, Any]:
         "said_by": episode.said_by, "text": episode.text,
         "entities": [{"id": shown_id(ENTITY, number), "name": name}
                      for number, name in episode.names.items()],
-        "mentions": list(episode.mentions), "event":
-        None if episode.event is None else shown_id(EVENT, episode.event)}
+        "mentions": mention_rows(episode.mentions, episode.what, most),
+        "event": None if episode.event is None else
+        shown_id(EVENT, episode.event)}

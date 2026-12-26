@@ -35,7 +35,7 @@ from palace.core.episodes import (
 )
 from palace.core.events import (
     event_number,
-    event_row,
+    event_row_within,
     happened_row,
     no_event,
     stands_at,
@@ -85,8 +85,6 @@ from palace.ports.db import (
     Attachment,
     Database,
     Edit,
-    Episode,
-    Event,
     Gone,
     Instructions,
     Message,
@@ -225,9 +223,7 @@ class Memory:
             rows.append({
                 "id": shown_id(match.kind, match.number),
                 "day": match.day.isoformat(), "said_by": match.said_by,
-                "text": text[start:end],
-                "mentions": None if match.mentions is None else
-                list(match.mentions),
+                "text": text[start:end], "mentions": match.mentions,
                 "cut": end - start < len(text), "beginning": beginning,
                 "stale": False})
         return rows
@@ -325,8 +321,8 @@ class Memory:
                 newest=newest, after=after, most=limits.PAGE + 1,
                 about=[meant(people, each, f"about[{place}]")
                        for place, each in enumerate(about)], **which)
-        rows = _fitting([happened_row(each) for each in
-                         found[:limits.PAGE]], (EPISODE,))
+        rows = _fitting([happened_row(each, _room((EPISODE,)) - 1)
+                         for each in found[:limits.PAGE]], (EPISODE,))
         return {"rows": rows, "next": cursor_of(asked, {
             EPISODE: (newest, stands_at(found[len(rows) - 1]))})
             if len(rows) < len(found) else None}
@@ -356,7 +352,11 @@ class Memory:
                 event = unit.event(number, shown)
             episodes = [unit.episode(each) for each in
                         event.episodes[given:given + limits.PAGE]]
-        row, rows = _with_episodes(event, episodes)
+        beside = [episode_row(each) for each in episodes]
+        # The first of them has room beside it, so that every page goes on.
+        row = event_row_within(event, _room((EVENT,), {
+            "event": {}, "episodes": {**_EMPTY, "rows": beside[:1]}}))
+        rows = _fitting(beside, (EVENT,), {"event": row, "episodes": _EMPTY})
         given += len(rows)
         return {"event": row, "episodes": {"rows": rows, "next": cursor_of(
             asked, {EVENT: (shown, given)})
@@ -365,7 +365,9 @@ class Memory:
     def read_episode(self, id: str, cursor: str | None = None, *,
                      gone: Gone = waiting) -> dict[str, Any]:
         """One episode, and a page of the messages it came from, in the order
-        of the log. A long message is cut, and is read by read_message."""
+        of the log. A long message is cut, and is read by read_message. Where
+        the longest names there are leave no room for the first of them, what
+        the things are is given by its beginning, as much as leaves some."""
         number = episode_number(id)
         asked = ["read_episode", id]
         before = None if cursor is None else \
@@ -378,12 +380,14 @@ class Memory:
             newest, given = before or (episode.messages[-1], 0)
             messages = [unit.message(each) for each in
                         episode.messages[given:given + limits.PAGE]]
-        held = {"episode": episode_row(episode),
-                "messages": {"rows": [], "next": None}}
-        rows = _quoted(messages, limits.RESULT - size(held)
-                       - longest((MESSAGE,)))
+        for most in range(limits.WHAT, 0, -1):
+            row = episode_row(episode, most)
+            rows = _quoted(messages, _room((MESSAGE,), {
+                "episode": row, "messages": _EMPTY}))
+            if rows or not messages:
+                break
         given += len(rows)
-        return {**held, "messages": {"rows": rows, "next": cursor_of(
+        return {"episode": row, "messages": {"rows": rows, "next": cursor_of(
             asked, {MESSAGE: (newest, given)})
             if given < len(episode.messages) else None}}
 
@@ -600,7 +604,7 @@ def _fitting(rows: Sequence[dict[str, Any]], kinds: Sequence[str],
     """The rows of a page of these kinds of record, up to the one that would
     pass a result's limit, with room for its cursor. empty is the result with
     no row on its page."""
-    room = limits.RESULT - size(empty) - longest(kinds)
+    room = _room(kinds, empty)
     kept: list[dict[str, Any]] = []
     for row in rows:
         room -= size(row) + 1
@@ -610,18 +614,10 @@ def _fitting(rows: Sequence[dict[str, Any]], kinds: Sequence[str],
     return kept
 
 
-def _with_episodes(event: Event, episodes: Sequence[Episode]
-                   ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """The row of an event, and those of these episodes of it that have room
-    beside it. One has, so that every page goes on: where the names of an
-    event are so long that none would, the event gives fewer of each."""
-    given = [episode_row(episode) for episode in episodes]
-    for most in range(limits.PAGE, 0, -1):
-        row = event_row(event, most)
-        rows = _fitting(given, (EVENT,), {"event": row, "episodes": _EMPTY})
-        if rows or not given:
-            break
-    return row, rows
+def _room(kinds: Sequence[str], empty: dict[str, Any] = _EMPTY) -> int:
+    """What is left of a result for the rows of its page, with room for the
+    page's cursor."""
+    return limits.RESULT - size(empty) - longest(kinds)
 
 
 def _part(message: Message, text: str, part: int,
@@ -642,9 +638,9 @@ def _message_row(message: Message, text: str, cut: bool) -> dict[str, Any]:
 
 def _quoted(messages: Sequence[Message], room: int) -> list[dict[str, Any]]:
     """The rows of the messages, each with its text up to QUOTED, up to the
-    one that would pass room. The first is given all the same, with as much
-    of its text as there is room for, so that every page goes on: beside the
-    largest row of an episode there is some for the largest message."""
+    one that would pass room. The first is given with as much of its text as
+    there is room for, and is left out only where there is none for a
+    character of it."""
     rows: list[dict[str, Any]] = []
     for message in messages:
         text = message.text[:limits.QUOTED]

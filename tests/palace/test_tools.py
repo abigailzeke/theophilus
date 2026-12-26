@@ -12,7 +12,16 @@ from palace.inbound.tools import INSTRUCTIONS, TOOLS, Core
 from palace.outbound.sqlite import SqliteDatabase
 from palace.ports.db import StorageUnavailable
 from palace.settings import SettingsReader
-from support import AGENT_KEY, HOST_KEY, RUN, Client, joined, record, said
+from support import (
+    AGENT_KEY,
+    HOST_KEY,
+    RUN,
+    Client,
+    joined,
+    named,
+    record,
+    said,
+)
 from support import told as told_of
 
 NAMES = [tool.name for tool in TOOLS]
@@ -302,7 +311,8 @@ def test_what_the_search_says_of_itself_is_true(host, agent, database):
     # And what it says of a moment, of an event and of an episode.
     assert "a message, a moment, an event and an episode in turn" in told
     agent.call("keep_moment", what="They walked home", note="A good end")
-    told_of(database, "She took a walk to the shop.", mentions=("Abel's",))
+    told_of(database, "She took a walk to the shop.", mentions=("Abel's",),
+            things={"Abel's": "the baker at the harbour"})
     joined(database, told_of(database, "She walked home."),
            told_of(database, "She took a cab home."),
            text="She took a cab home.")
@@ -320,12 +330,52 @@ def test_what_the_search_says_of_itself_is_true(host, agent, database):
         "She took a cab home.", False, True)
     assert "mentions is null for a message and a moment. Of an event and an " \
         "episode it has the names of what they speak of beside people, such " \
-        "as a place, an animal, a thing or a book. An episode is found by " \
-        "these names as by its text, which may call the thing something " \
-        "else." in told
-    assert [row["mentions"] for row in rows] == [None, None, [], ["Abel's"]]
-    [row] = agent.call("search_text", words="abel").held["rows"]
-    assert row["id"] == "episode:1" and "Abel" not in row["text"]
+        "as a place, an animal, a thing or a book, each with what it is, as " \
+        "far as that is known. An episode is found by these names as by its " \
+        "text, which may call the thing something else, and by what it was " \
+        "the first to say that one is." in told
+    assert [row["mentions"] for row in rows] == [
+        None, None, [], named(("Abel's", "the baker at the harbour"))]
+    for word in ("abel", "baker"):
+        [row] = agent.call("search_text", words=word).held["rows"]
+        assert row["id"] == "episode:1" and "Abel" not in row["text"]
+
+
+def test_what_a_thing_is_stands_beside_its_name_in_every_row(agent, memory,
+                                                             database):
+    """Of an episode, of an event and of a match, as it was said last, and
+    null while nothing says it. The tools say so."""
+    record(memory, "1", "2", "3", "4")
+    told_of(database, "Ines saw the Petrel.", mentions=("the Petrel", "Rex"))
+    told_of(database, "Ines saw a boat.", messages=(2,),
+            mentions=("the Petrel",), things={"the Petrel": "a tug"})
+    told_of(database, "Ines saw her again.", messages=(3,),
+            mentions=("The Petrel",))
+    joined(database, "episode:2", "episode:3", text="Ines saw it twice.")
+
+    def rows():
+        event = agent.call("read_event", id="event:1").held
+        return [
+            *agent.call("search_text", words="saw", kinds=[
+                "episode", "event"]).held["rows"],
+            *agent.call("list_what_happened").held["rows"],
+            *agent.call("list_episodes", joined=True).held["rows"],
+            event["event"], *event["episodes"]["rows"],
+            agent.call("read_episode", id="episode:1").held["episode"]]
+
+    for what in ("a tug", "a ferry"):
+        given = [{each["name"].casefold(): each["what"]
+                  for each in row["mentions"]} for row in rows()]
+        assert len(given) > 10 and {"the petrel": what, "rex": None} in given
+        assert all({"rex": None, **each} == {"the petrel": what, "rex": None}
+                   for each in given)
+        told_of(database, "A ferry, then.", messages=(4,),
+                mentions=("the Petrel",), things={"the Petrel": "a ferry"})
+    told = {tool["name"]: tool["description"] for tool in _listed(agent)}
+    for name in ("list_what_happened", "list_episodes"):
+        assert "each with what it is, as is known now, or null" in told[name]
+    for name in ("read_event", "read_episode"):
+        assert "is given as is known now" in told[name]
 
 
 def test_each_result_holds_to_its_schema_and_is_told_twice(
@@ -361,7 +411,7 @@ def test_each_result_holds_to_its_schema_and_is_told_twice(
     service_log.add("settings_changed", settings=["model"])
     answers["read_log"] = host.call("read_log", after=0, limit=1)
     told_of(database, "A harbour.", mentions=("caf\xe9 \"quoted\"",),
-            told_from="2026")
+            things={"caf\xe9 \"quoted\"": "a \"caf\xe9\""}, told_from="2026")
     joined(database, told_of(database, mentions=("caf\xe9",)),
            told_of(database), told_from="2026")
     answers |= {
