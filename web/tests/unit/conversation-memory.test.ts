@@ -6,7 +6,7 @@
 // day changes; the failed line and the line after a retry, word for
 // word; and "Update now", which asks first and then updates the memory
 // through the route New session calls, and as it ends leaves the caret to
-// whoever is writing in the box.
+// whoever is writing in the box, or gives it back where it was left there.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -270,6 +270,11 @@ describe('"Update now", in the App', () => {
         await nextTick()
         field.setSelectionRange(caret, caret)
       },
+      // As a browser has it once a press elsewhere has moved the selection.
+      leave: (field: HTMLTextAreaElement) => {
+        field.blur()
+        field.setSelectionRange(0, 0)
+      },
       ends: async () => {
         made.world.messages = { session: null, messages: [] }
         made.world.memory = { latest: 'pending', updated_at: AT_FOUR, day_start_hour: 4, next_update_at: '2026-12-14T04:00:00+08:00' }
@@ -293,11 +298,19 @@ describe('"Update now", in the App', () => {
     expect(await ends()).toEqual([null, 0, 8, 8])
   })
 
-  it('as it ends gives the caret to the field that is written in next, where it is in none', async () => {
-    const { fields, type, ends } = await updating('Which night?', 'Which train?')
-    await type(fields[1], 'The early one', 3)
-    fields[1].blur()
-    expect(await ends()).toEqual([null, 1, 13, 13])
+  it.each([
+    ['the message’s own field, among the words there', []],
+    ['the first of two answers', ['Which night?', 'Which train?']],
+  ])('as it ends gives the caret back where the user left it, once the user has pressed outside the box: in %s', async (_where, quoted) => {
+    const { fields, type, leave, ends } = await updating(...quoted)
+    await type(fields[0], 'We leave on Monday.', 3)
+    leave(fields[0])
+    expect(await ends()).toEqual([null, 0, 3, 3])
+  })
+
+  it('as it ends gives the caret to the field that is written in next, where the user has been in none', async () => {
+    const { ends } = await updating('Which night?', 'Which train?')
+    expect(await ends()).toEqual([null, 1, 0, 0])
   })
 
   it('closes its question when a reply begins, and is held while it is written', async () => {

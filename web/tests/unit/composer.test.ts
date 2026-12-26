@@ -309,9 +309,10 @@ describe('Send', () => {
 })
 
 describe('a press on the card', () => {
-  it('beside its fields goes to the end of the message’s own field, or, where that has given way, of the last answer; and so does whoever asks for the field', async () => {
-    const { root, composer, answers, own, type, press, caret } = await box(NIGHT, TRAIN)
+  it('beside its fields goes to the end of the message’s own field, or, where that has given way, of the last answer, wherever the caret was left there', async () => {
+    const { root, answers, own, type, press, caret } = await box(NIGHT, TRAIN)
     await type(answers()[1], 'The early one')
+    answers()[1].setSelectionRange(3, 3)
     const row = root.querySelector('[data-testid=composer-row]')!
     const seen = []
     for (const on of [row, root.querySelectorAll('[data-testid=quoted-words]')[0]]) {
@@ -319,17 +320,13 @@ describe('a press on the card', () => {
       await press(on)
       seen.push(caret())
     }
-    ;(document.activeElement as HTMLElement).blur()
-    composer().toField()
-    await settle()
-    seen.push(caret())
     held.fake!.store.quoted.quote(BOOK)
     await nextTick()
     await type(own()!, 'And this')
     ;(document.activeElement as HTMLElement).blur()
     await press(row)
     seen.push(caret())
-    expect(seen).toEqual([[1, 13, 13], [1, 13, 13], [1, 13, 13], ['composer-text', 8, 8]])
+    expect(seen).toEqual([[1, 13, 13], [1, 13, 13], ['composer-text', 8, 8]])
   })
 
   it('on a link in it is the link’s, as one on a button is the button’s', async () => {
@@ -347,6 +344,59 @@ describe('a press on the card', () => {
     const { root, press, answers, caret, send } = await box(NIGHT, TRAIN)
     await press(root.querySelector('[data-testid=quoted-suggestion]')!)
     expect([answers()[0].value, caret(), send().disabled, root.querySelector('[data-testid=quoted-suggestion]')]).toEqual(['Tuesday at 20:00', [0, 16, 16], false, null])
+  })
+})
+
+describe('the caret, where the App leads the user back to the box', () => {
+  // The caret left at a place, and the focus lost, as by a press elsewhere, which
+  // moves the selection, or with no word of it to the field.
+  function leave(field: HTMLTextAreaElement, at: number, isTold = true) {
+    field.focus()
+    field.setSelectionRange(at, at)
+    const quiet = (event: Event) => event.stopImmediatePropagation()
+    if (!isTold) field.addEventListener('blur', quiet, { capture: true, once: true })
+    field.blur()
+    if (isTold) field.setSelectionRange(0, 0)
+  }
+
+  it('stands where it was left, in the field that was left or in the answer that is asked for, though the field was not told that it lost it', async () => {
+    const { composer, answers, type, caret } = await box(NIGHT, TRAIN)
+    await type(answers()[0], 'Tuesday, if it is dry')
+    await type(answers()[1], 'The early one')
+    const seen = []
+    for (const [at, isTold] of [[7, true], [4, false]] as const) {
+      leave(answers()[1], 3)
+      leave(answers()[0], at, isTold)
+      composer().toField()
+      await settle()
+      seen.push(caret())
+      composer().toAnswer(TRAIN)
+      await settle()
+      seen.push(caret())
+    }
+    expect(seen).toEqual([[0, 7, 7], [1, 3, 3], [0, 4, 4], [1, 3, 3]])
+  })
+
+  it('stands behind the words of a message that came back, and of an answer that did, wherever it was left there before', async () => {
+    const { composer, own, answers, type, caret } = await box()
+    const { store } = held.fake!
+    await type(own()!, 'And the trains.')
+    leave(own()!, 3)
+    store.tray.giveBack('The itinerary.', [])
+    await settle()
+    composer().toField()
+    await settle()
+    const words = 'The itinerary.\nAnd the trains.'
+    const seen = [[own()!.value, caret()]]
+    store.quoted.quote(NIGHT)
+    await nextTick()
+    leave(answers()[0], 0)
+    store.quoted.giveBack([{ ...NIGHT, answer: 'Tuesday' }])
+    await settle()
+    composer().toAnswer(NIGHT)
+    await settle()
+    seen.push([answers()[0].value, caret()])
+    expect(seen).toEqual([[words, ['composer-text', words.length, words.length]], ['Tuesday', [0, 7, 7]]])
   })
 })
 

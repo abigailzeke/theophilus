@@ -4,12 +4,14 @@
 // most 35% of the App's height, and scrolls past that. Its class goes to its
 // place in the box, and whatever else its caller gives it to the field itself,
 // its name and its placeholder among them, which has one line, cut with an
-// ellipsis. toEnd() gives it the focus with the caret at its end.
+// ellipsis. toPlace() gives it the focus with the caret where the user left it,
+// or, where its caller has put other words there since, at their end; and
+// toEnd() with the caret at its end.
 //
 // The field is sized by layout, not by script. A hidden copy of its text
 // shares its grid cell and sets the cell's height, and the field fills the
 // cell, so the field never collapses between keys.
-import { ref, type HTMLAttributes } from 'vue'
+import { ref, watch, type HTMLAttributes } from 'vue'
 
 defineOptions({ inheritAttrs: false })
 const props = defineProps<{ class?: HTMLAttributes['class'] }>()
@@ -37,7 +39,9 @@ function take(event: Event) {
 // it when the field regains it. A press elsewhere moves the page's
 // selection, so a field refocused by script would otherwise have its caret
 // at the start. A press in the field still places the caret where pressed,
-// since the browser places it after the focus arrives.
+// since the browser places it after the focus arrives. A field that lost the
+// focus without a word of it, as one that is no longer drawn may, has its own
+// caret still.
 let place: { start: number; end: number; direction: 'forward' | 'backward' | 'none' } | null = null
 function keepPlace() {
   const element = field.value
@@ -45,15 +49,24 @@ function keepPlace() {
 }
 function givePlace() {
   if (place) field.value?.setSelectionRange(place.start, place.end, place.direction)
+  place = null
 }
+// Words that the user did not type: the caller's own, with the caret to come
+// after them.
+watch(
+  text,
+  (words) => {
+    if (words !== field.value?.value) place = { start: words.length, end: words.length, direction: 'none' }
+  },
+  { immediate: true },
+)
 
+const toPlace = () => field.value?.focus({ preventScroll: true })
 function toEnd() {
-  const element = field.value
-  if (!element) return
-  element.focus({ preventScroll: true })
-  element.setSelectionRange(element.value.length, element.value.length)
+  toPlace()
+  field.value?.setSelectionRange(text.value.length, text.value.length)
 }
-defineExpose({ toEnd })
+defineExpose({ toPlace, toEnd })
 </script>
 
 <template>

@@ -20,10 +20,11 @@
 // cannot be opened is no link: its mark and its name stand there.
 //
 // The control that takes it out says so by `remove`, and whether by a key. The
-// box gives the focus by toEnd(), to the end of its answer, toRemove() and
-// toFile(). Where what is quoted scrolls, it is all in view while anything in it
-// has the focus, as it grows too, or, where there is not the room, that is, with
-// as much of the end of its words above it as there is room for (keepInView()).
+// box gives the focus by toPlace(), to its answer with the caret where that was
+// left, toEnd(), to its answer's end, toRemove() and toFile(). Where what is
+// quoted scrolls, it is all in view while anything in it has the focus, as it
+// grows too, or, where there is not the room, that is, with as much of the end
+// of its words above it as there is room for (keepInView()).
 import { FileTextIcon, XIcon } from '@lucide/vue'
 import { unrefElement, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
@@ -81,6 +82,7 @@ function keepInView() {
 }
 useResizeObserver(root, keepInView)
 defineExpose({
+  toPlace: () => field.value?.toPlace(),
   toEnd,
   toRemove: () => unrefElement(remove)?.focus(),
   toFile: () => link.value?.focus({ preventScroll: true }),

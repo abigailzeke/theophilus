@@ -67,7 +67,8 @@
 //    which takes out that one alone, with one on Send 200 ms after a cross, which
 //    sends what is left.
 // 16. An update of the memory that ends while the user writes under the first of
-//    two questions: the rest of what is written goes there too.
+//    two questions, and once the user has pressed outside the box in the middle of
+//    a sentence: the rest of what is written goes where the caret was.
 //
 // Each new state is measured by audit(): the contrast of every word against
 // what is behind it, 4.5 to 1 at the least, every control 44 by 44 points at
@@ -1369,28 +1370,42 @@ async function doubleTaps(server, mode) {
   })
 }
 
-// 16. The memory updated while the user writes.
+// 16. The memory updated while the user writes, and once the user has left.
 async function whileUpdating(server, mode) {
-  await journey([server, mode, asking, withAsked()], async (app) => {
+  // An update held while the user does something in the box, and what is typed
+  // once it has ended.
+  const updating = (meanwhile, then, what, meant) => journey([server, mode, asking, withAsked()], async (app) => {
     const { page } = app
-    for (const question of [NIGHT, MAP]) await app.quote('queue', question)
     let end = null
     const hold = (request) => (new URL(request.url()).pathname === '/api/new-session' ? (end = () => request.continue()) : request.continue())
+    await meanwhile.before?.(app)
     await page.setRequestInterception(true)
     page.on('request', hold)
     await app.press('#update-now')
     await app.press('#update-go')
     for (const until = Date.now() + 5000; !end && Date.now() < until; ) await sleep(20)
-    await app.press('[data-testid=quoted]:nth-child(1) textarea')
-    await page.keyboard.type('Friday, ')
+    await meanwhile.during(app)
     await end()
     await page.waitForFunction(() => !document.querySelector('#update-now'))
     await sleep(SETTLED)
-    await page.keyboard.type('after nine')
+    await page.keyboard.type(then)
     page.off('request', hold)
     await page.setRequestInterception(false)
-    await app.holds('the memory\'s update ends while the first of two is being answered, and the rest of the answer goes there too', await app.box(), { quoted: [[NIGHT, 'Friday, after nine'], [MAP, '']], own: null, sends: true, caret: [0, 18] })
+    await app.holds(what, await app.box(), meant)
   })
+  await updating({
+    before: async (app) => { for (const question of [NIGHT, MAP]) await app.quote('queue', question) },
+    during: async (app) => { await app.press('[data-testid=quoted]:nth-child(1) textarea'); await app.page.keyboard.type('Friday, ') },
+  }, 'after nine', 'the memory\'s update ends while the first of two is being answered, and the rest of the answer goes there too', { quoted: [[NIGHT, 'Friday, after nine'], [MAP, '']], own: null, sends: true, caret: [0, 18] })
+  await updating({
+    during: async (app) => {
+      await app.press('#composer-text')
+      await app.page.keyboard.type('We leave on Monday.')
+      for (let back = 0; back < 'leave on Monday.'.length; back += 1) await app.page.keyboard.press('ArrowLeft')
+      await app.press(CONVERSATION)
+      await app.holds('a press on the conversation takes the caret out of the box', typeof (await app.box()).caret, 'string')
+    },
+  }, 'all ', 'the update ends once the user has pressed outside the box in the middle of a sentence, and what is typed next goes where the caret stood', { quoted: [], own: 'We all leave on Monday.', sends: true, caret: ['own', 7] })
 }
 
 const ANNOUNCES = 'the stub keeps no stream of notices, by which an App hears of a change'

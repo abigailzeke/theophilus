@@ -22,14 +22,17 @@
 // goes once the caret is in another. The field that is written in next, by
 // toField(), is the message's own, or, where that has given way, the last thing
 // quoted's; and toAnswer() gives the caret to the answer of one thing. Whoever
-// leads the user back to the box asks for toField() too, and a field that has
-// the caret then keeps it, where it is. One that is taken out leaves what the
-// user wrote under it in the message's own field, after what stands there, and
-// is said (`takenOut`), since what stood over the box and over it comes down
-// under the finger, with the row, which stays where it was. A file that one is
-// about opens in the App's viewer
-// or reader (`view`, and `read`, with whose file it is, for the way back to it
-// by toFile()).
+// leads the user back to the box asks for toField() too: a field that has the
+// caret then keeps it, and else the one that the user left has it again. The
+// caret stands where the user left it in a field, and at the field's end only
+// after words that were put there for the user, or by a press on the card.
+//
+// A thing that is taken out leaves what the user wrote under it in the message's
+// own field, after what stands there, and is said (`takenOut`), since what stood
+// over the box and over it comes down under the finger, with the row, which
+// stays where it was. A file that one is about opens in the App's viewer or
+// reader (`view`, and `read`, with whose file it is, for the way back to it by
+// toFile()).
 //
 // The row is whole on the screen whatever stands over it: the card is at most
 // as tall as the App's foot, and all else in it, the tray among it, scrolls as
@@ -48,7 +51,7 @@
 // control that attaches files.
 import { ArrowUpIcon, PlusIcon } from '@lucide/vue'
 import { unrefElement, useResizeObserver } from '@vueuse/core'
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 import { store } from '../app'
@@ -115,15 +118,15 @@ watch(
   { immediate: true },
 )
 
-// The fields: the message's own, whether the caret is there, or was there
-// last; and each thing that is quoted, as it is drawn, by its key.
+// The fields: the message's own; each thing that is quoted, as it is drawn, by
+// its key; and the one that the caret is in, or was in last.
 const OWN = 'composer-text'
 const own = useTemplateRef<InstanceType<typeof GrowField>>('own')
-const isAtOwn = ref(false)
+const last = shallowRef<HTMLTextAreaElement | null>(null)
 function arrived({ target }: FocusEvent) {
-  if (target instanceof HTMLTextAreaElement) isAtOwn.value = target.id === OWN
+  if (target instanceof HTMLTextAreaElement) last.value = target
 }
-const hasOwn = computed(() => isAtOwn.value || text.value.trim() !== '' || !quoted.state.things.length || quoted.state.things.some(({ asks }) => asks === null))
+const hasOwn = computed(() => last.value?.id === OWN || text.value.trim() !== '' || !quoted.state.things.length || quoted.state.things.some(({ asks }) => asks === null))
 const keyOf = ({ panel, number }: QuotedId) => `${panel} ${number}`
 const drawn = new Map<string, InstanceType<typeof QuotedItem>>()
 function kept(thing: QuotedId, item: InstanceType<typeof QuotedItem> | null) {
@@ -145,14 +148,17 @@ useResizeObserver(() => [above.value, scroller.value, own.value?.$el], keepInVie
 const row = useTemplateRef<HTMLElement>('row')
 
 // Each once what is drawn has caught up with what is held.
-const toField = () =>
+const lead = (give: () => void) =>
   void nextTick(() => {
-    ;(own.value ?? itemOf(quoted.state.things.at(-1)))?.toEnd()
+    give()
     keepInView()
   })
+const next = () => own.value ?? itemOf(quoted.state.things.at(-1))
+const toField = () => lead(() => next()?.toPlace())
+const toFieldEnd = () => lead(() => next()?.toEnd())
 function toAnswer(of: QuotedId) {
   const thing = quoted.state.things.find((each) => isSameThing(each, of))
-  if (thing?.asks) void nextTick(() => itemOf(thing)?.toEnd())
+  if (thing?.asks) lead(() => itemOf(thing)?.toPlace())
   else toField()
 }
 const toFile = (of: QuotedId) => void nextTick(() => itemOf(of)?.toFile())
@@ -167,11 +173,11 @@ function remove(thing: Quoted, byKey: boolean) {
   emit('takenOut', row.value!)
   if (words) {
     text.value = text.value.trim() ? `${text.value.trimEnd()}\n${words}` : words
-    return toField()
+    return toFieldEnd()
   }
   if (!byKey) return
-  const next = quoted.state.things[at] ?? quoted.state.things[at - 1]
-  if (next) void nextTick(() => itemOf(next)?.toRemove())
+  const beside = quoted.state.things[at] ?? quoted.state.things[at - 1]
+  if (beside) void nextTick(() => itemOf(beside)?.toRemove())
   else toField()
 }
 
@@ -182,15 +188,17 @@ function remove(thing: Quoted, byKey: boolean) {
 function fill(words: string) {
   const held = text.value.trim()
   text.value = !held || (W.suggest.answers as readonly string[]).includes(held) ? words : `${text.value.trimEnd()} ${words}`
-  toField()
+  toFieldEnd()
 }
 // Whether the caret is in one of the box's fields, where whoever leads the user
 // back to the box leaves it.
 const isWriting = () => document.activeElement instanceof HTMLTextAreaElement && card.value?.contains(document.activeElement) === true
-function lead() {
-  if (!isWriting()) toField()
+function toFieldLeft() {
+  if (isWriting()) return
+  if (last.value?.isConnected) lead(() => last.value?.focus({ preventScroll: true }))
+  else toField()
 }
-defineExpose({ fill, toField: lead, toAnswer, toFile })
+defineExpose({ fill, toField: toFieldLeft, toAnswer, toFile })
 
 // The card acts as one field: a press on it outside its fields, its
 // controls and the tray puts the caret at the end of the field that is written
@@ -214,7 +222,7 @@ function pressCard(event: MouseEvent) {
 function tapCard(event: MouseEvent) {
   const began = pressedOwn
   pressedOwn = false
-  if (!began && !isOf(event.target)) toField()
+  if (!began && !isOf(event.target)) toFieldEnd()
 }
 
 // A field that goes with the message had the caret, which then goes to the one
