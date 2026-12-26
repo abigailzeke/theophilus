@@ -1,6 +1,7 @@
 """What each part that knows of the modules may know of the others, read from
 the source as test_dashboard_boundaries.py reads the dashboard's: the list
-knows the rule of names alone."""
+knows the rule of names alone, the port of a module nothing, and its adapter
+the ports, the list and the SDK."""
 
 import pytest
 
@@ -8,10 +9,15 @@ from test_boundaries import KNOWN, imports, is_standard
 
 LIST = "theophilus.module_list"
 NAMES = "theophilus.claude_code_tools"
+PORT = "theophilus.ports.module_server"
+KEYS = "theophilus.ports.secret_store"
+ADAPTER = "theophilus.adapters.outbound.mcp_modules"
 
 # Each part, with every module and package it may import.
 MAY_KNOW = {
     LIST: {NAMES},
+    PORT: set(),
+    ADAPTER: {LIST, PORT, KEYS, "mcp", "mcp_types", "httpx2"},
 }
 
 

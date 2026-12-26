@@ -9,6 +9,11 @@
   mindpalace  imported by the Memory port's
               adapter and the composition
               root alone
+  mcp         the MCP SDK, with what it
+              brings, imported by the Module
+              server port's adapter alone
+  hudson      a service beside Theophilus,
+              imported by no module
   adapters    imported by the composition
               root alone: no other module
               imports anything under
@@ -45,9 +50,12 @@ PORTS = f"{ROOT}.ports"
 ADAPTER_PACKAGE = f"{ROOT}.adapters"
 ADAPTERS = (f"{ADAPTER_PACKAGE}.inbound", f"{ADAPTER_PACKAGE}.outbound")
 MEMORY_ADAPTER = f"{ROOT}.adapters.outbound.mind_palace"
+MODULES_ADAPTER = f"{ROOT}.adapters.outbound.mcp_modules"
 COMPOSITION_ROOT = f"{ROOT}.composition"
 ENTRY_POINT = f"{ROOT}.__main__"
 MIND_PALACE = "mindpalace"
+HUDSON = "hudson"
+SDK = {"mcp", "mcp_types", "httpx2", "anyio"}
 
 IMPORTING_CALLS = {"import_module", "__import__"}
 
@@ -158,6 +166,10 @@ def broken(name, source):
         if module.split(".")[0] == MIND_PALACE and \
                 name not in (MEMORY_ADAPTER, COMPOSITION_ROOT):
             found.append(f"{name} imports {MIND_PALACE}")
+        if module.split(".")[0] in SDK and name != MODULES_ADAPTER:
+            found.append(f"{name} imports {module}")
+        if module.split(".")[0] == HUDSON:
+            found.append(f"{name} imports {HUDSON}")
         if is_use_case(name) and not (is_standard(module) or
                                       is_port(module)):
             found.append(f"{name}, a use case, imports {module}")
@@ -180,7 +192,7 @@ def test_the_parts_the_rules_name_are_found():
             f"{PORTS}.memory", f"{PORTS}.provider", f"{PORTS}.secret_store",
             ADAPTER_PACKAGE, ROOT,
             f"{ADAPTERS[0]}.api_server", f"{ADAPTERS[0]}.worker",
-            f"{ADAPTERS[1]}.claude_code", MEMORY_ADAPTER,
+            f"{ADAPTERS[1]}.claude_code", MEMORY_ADAPTER, MODULES_ADAPTER,
             COMPOSITION_ROOT} <= set(KNOWN)
 
 
@@ -210,6 +222,12 @@ def test_each_module_imports(name):
     (f"{ROOT}.tool_server", f"import {MIND_PALACE}.interface"),
     (f"{PORTS}.memory", f"from {MIND_PALACE}.interface import Row"),
     (f"{ADAPTERS[1]}.claude_code", f"import {MIND_PALACE}"),
+    (f"{ROOT}.tool_server", "import mcp"),
+    (f"{ADAPTERS[1]}.claude_code", "from mcp_types import Tool"),
+    (COMPOSITION_ROOT, "from mcp.client import streamable_http"),
+    (f"{ROOT}.guardrails", "import httpx2"),
+    (COMPOSITION_ROOT, f"from {HUDSON}.names import PRODUCT"),
+    (MODULES_ADAPTER, f"import {HUDSON}.keys"),
     (f"{ADAPTERS[0]}.api_server",
      f"from {ADAPTERS[0]}.worker import Worker"),
     (f"{ADAPTERS[0]}.scheduler", "from . import worker"),
@@ -283,7 +301,9 @@ def test_a_module_but_the_entry_point_importing_the_root_is_found(name,
      f"from {PORTS}.provider import Reply\nimport subprocess"),
     (f"{ADAPTERS[0]}.api_server",
      f"from {USE_CASES}.chat_turn import chat_turn\nimport flask"),
-    (f"{ROOT}.tool_server", f"from {PORTS}.memory import Memory\nimport mcp"),
+    (MODULES_ADAPTER,
+     f"import mcp\nfrom mcp_types import Tool\n"
+     f"from {PORTS}.module_server import Reached"),
     (f"{USE_CASES}.naming",
      f"from collections.abc import Callable\n"
      f"from {PORTS}.memory import Memory, Parties"),
