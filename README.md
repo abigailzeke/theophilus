@@ -84,12 +84,12 @@ The address it prints, `http://0.0.0.0:8642`, is the one the server listens on i
 
 ### Configuration
 
-Set a variable in the shell before `up`, or as a line such as `THEOPHILUS_PORT=8650` in `deploy/docker/.env`, which Git ignores.
+Set a variable in the shell before `up`, or as a line such as `TZ=Europe/London` in `deploy/docker/.env`, which Git ignores.
 
 | Variable | Default | Description |
 |---|---|---|
 | `THEOPHILUS_PORT` | `8642` | The port the App is served on. |
-| `TZ` | `Etc/UTC` | The time zone of the memory's days, for example `Europe/London`. |
+| `TZ` | `Etc/UTC` | The user's own time zone, for example `Europe/London`, by which the memory counts days and the agent writes the time of a plan. |
 | `THEOPHILUS_HOSTS` | none | Additional addresses the server accepts, separated by commas. Each must be exactly what the browser shows after `https://`: the host with its port, or the host alone on port 443, which the browser does not show. Required for access from another device. |
 
 If another program is using port 8642, Theophilus's container fails to start with `address already in use`. Set `THEOPHILUS_PORT` and run step 2 again.

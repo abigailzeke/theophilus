@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from zoneinfo import available_timezones
 
 import pytest
 
@@ -195,6 +196,19 @@ def test_hudson_is_a_container_of_the_same_build_with_a_command_of_its_own():
     assert block("environment", HUDSON) == [
         "HUDSON_DIR: /var/lib/hudson", "HUDSON_ADDRESS: 0.0.0.0",
         "HUDSON_HOSTS: hudson:8644", 'TZ: "${TZ:-Etc/UTC}"']
+
+
+def test_each_container_takes_the_time_zone_that_the_readme_has_the_user_set():
+    """The one of .env, by the readme's own sample of a line in it: the agent
+    is told the offset of Theophilus's clock, and writes a plan's time by
+    it."""
+    [(name, zone)] = re.findall(
+        r"a line such as `(\w+)=(\S+)` in `deploy/docker/\.env`", README)
+    assert zone in available_timezones()
+    for under in (SERVICE, HUDSON):
+        assert f'{name}: "${{{name}:-Etc/UTC}}"' in block(
+            "environment", under)
+    assert f"| `{name}` | `Etc/UTC` | The user's own time zone" in README
 
 
 def test_hudson_may_do_no_more_than_it_needs():
