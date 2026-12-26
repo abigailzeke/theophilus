@@ -568,6 +568,8 @@ MODULE_SERVER = Table(ModuleServer, "module_server", (ModuleUnavailable,), {
         "debug",
         lambda call: {"count": len(call.result.operations)} if _ok(call)
         else _server_named({"name": getattr(call.error, "module", None)})),
+    # The adapter's own, beside the port's.
+    "close": Member("debug"),
 })
 
 
@@ -1275,6 +1277,22 @@ class Recorder:
         def passed(*args: Any, **kwargs: Any) -> Any:
             return function(*args, **kwargs)
         return _mark(passed)
+
+    # The modules.
+
+    def module_left_out(self, id: Any, reason: str) -> None:
+        """Record that a module of the install's list is left out, as
+        theophilus · module_left_out, a warning, by its ID, where it has one,
+        and why that is refused as a server's name."""
+        self.record("theophilus", "module_left_out", "warning",
+                    fields={**_server_named({"name": id}),
+                            "reason": _word(reason)})
+
+    def modules_unused(self, reason: str) -> None:
+        """Record that the install's list gives no module, as theophilus ·
+        modules_unused, a warning, with why in a word."""
+        self.record("theophilus", "modules_unused", "warning",
+                    fields={"reason": _word(reason)})
 
     # The dashboard.
 

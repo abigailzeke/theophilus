@@ -3,13 +3,25 @@ the source as test_dashboard_boundaries.py reads the dashboard's: the list
 knows the rule of names alone, the port of a module nothing, its adapter the
 ports, the list and the SDK, and what the modules are the port, the list, the
 tools' names and the words that begin a line of Theophilus's. Those words
-stand in one place."""
+stand in one place. And no code of Theophilus or of the App names a module, a
+tool of one or an operation, with those of Hudson, the module that ships, read
+from its own code."""
 
 import ast
+import re
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from hudson.composition import _tools
+from hudson.core.definitions import shipped
+from hudson.names import CODE as CODE_NAME
+from hudson.names import PRODUCT
+
 from test_boundaries import KNOWN, imports, is_standard
+
+REPO = Path(__file__).resolve().parents[2]
 
 ADDED = "theophilus.added"
 LIST = "theophilus.module_list"
@@ -50,3 +62,38 @@ def test_the_words_that_begin_an_added_line_stand_in_one_place():
                and "\n" not in text]
     assert [name for name in sorted(KNOWN)
             if any(words in text for text in texts(name))] == [ADDED]
+
+
+# The code of Theophilus, and that of the App, by the folders that hold it.
+CODE = {"theophilus": ("src/theophilus", ".py"),
+        "the App": ("web/src", ".ts", ".vue", ".css")}
+
+
+def hudsons():
+    """The names of the module that ships, of its tools and of its operations,
+    as its own code has them."""
+    names = [PRODUCT, CODE_NAME]
+    for tool in _tools(SimpleNamespace(part=lambda name: names.append(name))):
+        names += [operation.name for operation in tool.operations()]
+    for definition in shipped():
+        names += [definition.id, definition.title]
+    return {name.casefold() for name in names}
+
+
+def test_the_names_are_read_from_hudsons_own_code():
+    assert {"hudson", "scratch-pad", "read_scratch_pad", "planner",
+            "read_collection"} <= hudsons()
+
+
+@pytest.mark.parametrize("code", CODE)
+def test_no_code_names_a_module_a_tool_or_an_operation(code):
+    """Nor a tool by its name's words, however they are joined."""
+    folder, *kinds = CODE[code]
+    files = [path for path in sorted((REPO / folder).rglob("*"))
+             if path.suffix in kinds and "app_files" not in path.parts]
+    assert len(files) > 50
+    names = [re.compile(re.sub(r"[-_ ]", "[-_ ]?", name))
+             for name in sorted(hudsons())]
+    assert {(str(path.relative_to(REPO)), name.pattern) for path in files
+            for name in names if name.search(
+                path.read_text(encoding="utf-8").casefold())} == set()

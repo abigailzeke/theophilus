@@ -2,7 +2,8 @@
 
 A look at a module is one connection: server/discover, by which the two agree
 on the protocol's revision, and tools/list, page by page, each with the
-agent's key as it is at that look. It has WITHIN seconds, whatever takes them.
+agent's key as it is at that look. It has the seconds that it is given,
+whatever takes them.
 The key goes to the module's address and to no proxy of the environment's.
 
 The SDK's client is asynchronous. It runs on one event loop, in a thread of
@@ -38,9 +39,6 @@ from theophilus.ports.module_server import (
 )
 from theophilus.ports.secret_store import ClientKey, ClientKeyUnavailable
 
-# Seconds a look has.
-WITHIN = 1.0
-
 # Seconds that close waits for the thread to end.
 CLOSE_WAIT = 2.0
 
@@ -52,7 +50,7 @@ class McpModule:
     it, and within is how many seconds a look has."""
 
     def __init__(self, module: Module, key: Callable[[], ClientKey],
-                 within: float = WITHIN) -> None:
+                 within: float) -> None:
         self._module = module
         self._key = key
         self._within = within

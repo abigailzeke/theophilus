@@ -4,8 +4,9 @@ It makes an outbound adapter behind each port: Mind Palace behind the
 Memory port, an SQLite file of the host's own behind the Conversation
 port, Claude Code twice behind the Provider port, the key files behind the
 Secret store port, the SQLite log behind the Log port, the Workspace
-behind the Files port, the usage's file behind the Usage store port, and
-the notice board behind the Notices port. It binds each use case to its
+behind the Files port, the usage's file behind the Usage store port, the
+notice board behind the Notices port, and the MCP SDK's client behind the
+Module server port, once for each module. It binds each use case to its
 ports and gives it to the API server, the Tool server, the Scheduler or
 the Worker, which call it. The App's folder is APP_FILES when it holds an
 index.html, and None otherwise, so that a checkout that has not built the
@@ -24,8 +25,8 @@ entry with the message being answered. The API server gets Guardrails with
 each answer tied to its request's message; anything else the App does
 through it belongs to no message. The root records the start, a run that a
 server before it left, a start refused (by its class), each key of the
-Settings file that this version does not know, by its name alone, and the
-stop.
+Settings file that this version does not know, by its name alone, a list of
+modules that gives none, a module of it that is left out, and the stop.
 
 What the parts share:
 
@@ -105,6 +106,16 @@ What the parts share:
   THEOPHILUS_OFFER_SERVERS_FROM offers to copy. The Chat turn's provider
   reads whether the connectors are on as each message's run starts: the
   user's choice or, until there is one, THEOPHILUS_CONNECTORS.
+- The modules: the services installed with Theophilus, each with an MCP
+  server of its own, as the install lists them in the file that
+  THEOPHILUS_MODULES names, which is read once, here. A run's servers hold
+  each module's key, and with no THEOPHILUS_RUN_DIR they would be an argument,
+  which every account can read, so there is then no module. Modules looks for
+  all of them as each message's run starts, for the Chat turn's provider, each
+  through its adapter behind a proxy, and what it found last is what
+  Guardrails decides their operations by, and what the tool registry has of
+  one that was missed. Their IDs are kept from the user's own servers, by the
+  provider, by Connections and by the registry's sources, from this one list.
 - A message's files: kept in the Workspace through the Files port, which
   the API server stores and serves them through, and recorded in the
   memory. The Chat turn has each file a message is about to carry kept,
@@ -121,8 +132,8 @@ What the parts share:
 - The dashboard: the panels' definitions, the tool registry, the server's
   own data and the user's choices, joined by Dashboard, which the API
   server reads. The registry's sources are the Tool server's table without
-  the permission tool, which is not the agent's; the user's connections;
-  the servers seen; and the Chat turn's built-in tools. The Tool server's
+  the permission tool, which is not the agent's; the modules; the user's
+  connections; the servers seen; and the Chat turn's built-in tools. The Tool server's
   table comes before the servers seen, so that the agent's tools of it are
   the table's, whatever a run lists. The own data is read through proxies
   of the dashboard's own, so the log has what it reads under "dashboard",
@@ -158,8 +169,9 @@ What the parts share:
   dashboard its panels and the agent the title of each quoted.
 - Whose a tool call is: the Chat turn's provider reports each call of a
   message's run by its ID, with the subagent that made it, if one did.
-  Callers is told first, and then the log; and the present tool and the
-  queue's tools ask it by the ID the call came to the Tool server with.
+  Callers is told first, and then the log; and the present tool, the queue's
+  tools and Guardrails, for a change in a module, ask it by the ID the call
+  came to the Tool server with.
 - The Workspace's outputs/: Guardrails is given the Workspace, and allows
   a Write or an Edit under its outputs/ unasked. Nothing here makes the
   folder: the agent's first Write there does, as Claude Code's Write makes
@@ -197,6 +209,10 @@ The environment:
                                  servers and session context files (see
                                  claude_code.RUN_FILES); with none, they
                                  are passed as arguments
+  THEOPHILUS_MODULES             the install's list of the modules, the
+                                 services installed with Theophilus
+                                 (module_list.py); none. It needs
+                                 THEOPHILUS_RUN_DIR
 
 A required variable that is missing or empty, or a variable that cannot
 be read, refuses the start with a message that names it. A missing
@@ -261,7 +277,8 @@ the first words, is ended by the cause SERVER_STOPPED, every run in flight is
 stopped, and each such message's end is waited for, and then the turn; the
 Tool server stops; the Scheduler is stopped, and what is left of a
 start that went on without the memory is given up; Levelling and the Worker
-are stopped, the Worker's call with it; the memory and the conversation
+are stopped, the Worker's call with it; what looks for the modules is ended;
+the memory and the conversation
 record are closed; "theophilus · stopped" is recorded; and the log is closed
 last, so that a start refused in Theophilus's own making is recorded too.
 
@@ -314,6 +331,7 @@ from theophilus.adapters.inbound.worker import Worker
 from theophilus.adapters.outbound.child_process import ChildProcessRunner
 from theophilus.adapters.outbound.claude_code import (
     FROM_ACCOUNT,
+    FROM_MODULE,
     FROM_SERVER_LIST,
     FROM_TOOL_SERVER,
     TOOLS,
@@ -332,6 +350,7 @@ from theophilus.adapters.outbound.key_file import (
     create_conversation_key,
     create_memory_key,
 )
+from theophilus.adapters.outbound.mcp_modules import McpModule
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.adapters.outbound.sqlite_conversation import (
     FILE_NAME as CONVERSATION_FILE,
@@ -363,6 +382,8 @@ from theophilus.dashboard_file import DashboardFile
 from theophilus.file_board import FileBoard
 from theophilus.guardrails import Guardrails
 from theophilus.http_guard import LOOPBACK
+from theophilus.module_list import Module, ModulesRefused, modules_in
+from theophilus.modules import Modules
 from theophilus.notices import NoticeBoard
 from theophilus.outputs import Outputs
 from theophilus.ports.conversation import ConversationUnavailable
@@ -424,6 +445,7 @@ HOSTS = "THEOPHILUS_HOSTS"
 LOG_DIR = "THEOPHILUS_LOG_DIR"
 OFFER_SERVERS_FROM = "THEOPHILUS_OFFER_SERVERS_FROM"
 RUN_DIR = "THEOPHILUS_RUN_DIR"
+MODULES = "THEOPHILUS_MODULES"
 
 # The required variables, each with what it names.
 NEEDED = {
@@ -453,6 +475,13 @@ RUNS_LOCK = "runs.lock"
 # The Conversation key's file, beside the Memory key's, unless the
 # deployment names another.
 CONVERSATION_KEY = "conversation.key"
+
+# The file of the agent's key to a module, among the keys of its clients; the
+# seconds a look at one has, which a message waits for where one does not
+# answer; and why there is none where a run's servers would be an argument.
+AGENT_KEY = "agent.key"
+LOOK_WITHIN = 1.0
+NO_RUN_DIR = "no_run_dir"
 
 # Seconds between two tries at a memory that could not be used at the
 # start.
@@ -529,6 +558,7 @@ class Configuration:
     run_dir: Path | None = None
     conversation_dir: Path | None = None
     conversation_key_file: Path | None = None
+    modules: Path | None = None
 
     @property
     def conversation_directory(self) -> Path:
@@ -584,6 +614,7 @@ def configuration(environ: Mapping[str, str]) -> Configuration:
     run_dir = environ.get(RUN_DIR) or None
     conversation = environ.get(CONVERSATION_DIR) or None
     conversation_key = environ.get(CONVERSATION_KEY_FILE) or None
+    modules = environ.get(MODULES) or None
     return Configuration(
         settings_dir=places[SETTINGS_DIR], memory_dir=places[MEMORY_DIR],
         memory_key_file=places[MEMORY_KEY_FILE],
@@ -598,7 +629,8 @@ def configuration(environ: Mapping[str, str]) -> Configuration:
         conversation_dir=None if conversation is None
         else Path(os.path.abspath(conversation)),
         conversation_key_file=None if conversation_key is None
-        else Path(os.path.abspath(conversation_key)))
+        else Path(os.path.abspath(conversation_key)),
+        modules=None if modules is None else Path(os.path.abspath(modules)))
 
 
 def _hosts(given: str) -> tuple[str, ...]:
@@ -711,13 +743,29 @@ class Theophilus:
         # announces to it, and the API server serves it to every open App.
         self.notices = NoticeBoard()
 
+        # The modules, read once, as the install left them before this
+        # start; and the keys' files, behind a proxy for what opens the
+        # memory and the record, and one for what looks for the modules.
+        installed = self._installed()
+        kept = KeyFileSecretStore(
+            configuration.memory_key_file, configuration.conversation_key,
+            {module.id: Path(module.clients, AGENT_KEY)
+             for module in installed})
+        keys = recorder.proxy(kept, "memory", "secret_store")
+        # A look is on threads of its own, during a message's turn.
+        client_keys = recorder.proxy(kept, "provider", "secret_store",
+                                     stamp="current")
+        del kept
+        servers = {module: recorder.proxy(McpModule(
+            module, partial(client_keys.read_client_key, module.id),
+            LOOK_WITHIN), "provider", "module_server", stamp="current")
+            for module in installed}
+        self.modules = Modules(servers)
+        self._looked_by = tuple(servers.values())
+        reserved = tuple(module.id for module in installed)
+
         # The conversation record, and the memory with that record kept
-        # level with it, each behind a proxy for each caller; and the two
-        # keys behind one for what opens the files.
-        keys = recorder.proxy(
-            KeyFileSecretStore(configuration.memory_key_file,
-                               configuration.conversation_key),
-            "memory", "secret_store")
+        # level with it, each behind a proxy for each caller.
         record = SqliteConversation(
             configuration.conversation_directory, keys,
             set_aside=lambda: recorder.record(
@@ -805,10 +853,15 @@ class Theophilus:
         # Tool server and watched by the stream of the reply it goes with.
         self.board = FileBoard()
 
+        # Whose each tool call of the latest message's run is, which the
+        # present tool, the queue's tools and Guardrails ask.
+        self.callers = Callers()
         self.guardrails = Guardrails(
             settings_of["guardrails"], own_tools=tool_prefix(TOOL_SERVER),
             unasked=tuple(tool_prefix(TOOL_SERVER) + name
                           for name in UNASKED),
+            operation=self.modules.operation,
+            agents_own=self.callers.agents_own,
             workspace=configuration.workspace,
             turn_limit=MESSAGE_LIMITS.ceiling, clock=seconds, now=clock,
             log=recorder.stamped())
@@ -851,11 +904,8 @@ class Theophilus:
             self.guardrails.run_tools(tools)
             self.servers_seen.tools(tools)
 
-        # Whose each tool call of the run is, which the present tool and the
-        # queue's tools ask: told of each before the log is.
-        self.callers = Callers()
-
         def activity(done: Activity) -> None:
+            # Whose a call is, is told before the log is told of it.
             if done.kind == "run_started":
                 self.callers.run_started()
             elif done.kind == "tool_called":
@@ -865,6 +915,7 @@ class Theophilus:
         chat_provider = ClaudeCodeProvider(
             self.runs,
             mcp_servers=lambda: settings_of["provider"].read().mcp_servers,
+            modules=self.modules.look, reserved=reserved,
             connectors=connectors,
             on_tools=run_tools,
             on_servers=self.servers_seen.ran,
@@ -1001,9 +1052,9 @@ class Theophilus:
         self.connections = Connections(
             settings_of["api_server"],
             found=None if offer is None else ClaudeCodeServers(offer).read,
-            deployment=configuration.connectors)
+            deployment=configuration.connectors, reserved=reserved)
         self.dashboard = self._dashboard(settings_of["dashboard"],
-                                         definitions)
+                                         definitions, installed)
         self._theophilus_names = _names_of(settings_of["theophilus"])
         self.worker = Worker(
             recorder.memory_task(partial(
@@ -1051,6 +1102,21 @@ class Theophilus:
         # What the memory raised, when the start went on without it, until it
         # is said to be back.
         self.memory_down: Exception | None = None
+
+    def _installed(self) -> tuple[Module, ...]:
+        """Read the modules, as the install lists them. The log says why where
+        a list that is named gives none, and of each that is left out."""
+        configuration, recorder = self.configuration, self.recorder
+        if configuration.modules is None:
+            return ()
+        if configuration.run_dir is None:
+            recorder.modules_unused(NO_RUN_DIR)
+            return ()
+        try:
+            return modules_in(configuration.modules, recorder.module_left_out)
+        except ModulesRefused as refused:
+            recorder.modules_unused(refused.reason)
+            return ()
 
     def start(self) -> None:
         """Start Theophilus, in the order the module docstring gives.
@@ -1261,7 +1327,8 @@ class Theophilus:
         server stops, then the Scheduler, and then what is left of a start
         that went on without the memory: after the Scheduler, in whose start
         it may wait for the turn, and before Levelling and the Worker, which
-        it may be about to start. These stop next, the Worker's call with it.
+        it may be about to start. These stop next, the Worker's call with it,
+        and what looks for the modules, which no run is left to need.
         The memory and the conversation record are closed, and the memory's
         lock file released. Then theophilus · stopped is recorded, and a log
         Theophilus opened itself is closed."""
@@ -1286,6 +1353,8 @@ class Theophilus:
             self._memory_thread.join(STOP_WAIT)
         self.levelling.stop(STOP_WAIT)
         worker_stopped = self.worker.stop(STOP_WAIT)
+        for server in self._looked_by:
+            server.close()
         self.memory.close()
         self.record.close()
         if self._lock_file is not None:
@@ -1314,17 +1383,19 @@ class Theophilus:
                              fields={"signal": name})
 
     def _dashboard(self, settings: Any,
-                   definitions: panel_definitions.Definitions) -> Dashboard:
+                   definitions: panel_definitions.Definitions,
+                   installed: Sequence[Module]) -> Dashboard:
         """Wire the dashboard: the panels' definitions, the registry over
         its sources, the server's own data, and the user's choices, in a file
         beside the Settings file, behind a recording proxy.
 
         settings is a User settings, read for whether the account's
-        connectors are on."""
+        connectors are on; and installed holds the modules."""
         memory = self._memory_of["dashboard"]
         shown = self._conversation_of["dashboard"]
         recorder = self.recorder
         kinds = {FROM_TOOL_SERVER: tool_registry.OWN,
+                 FROM_MODULE: tool_registry.MODULE,
                  FROM_SERVER_LIST: tool_registry.CONNECTION,
                  FROM_ACCOUNT: tool_registry.ACCOUNT}
 
@@ -1343,8 +1414,12 @@ class Theophilus:
             lambda: tool_sources.own(
                 name for name in self.tools.table
                 if name != PERMISSION_TOOL),
+            lambda: tool_sources.modules(
+                ((module.id, module.title) for module in installed),
+                self.modules.last().missed),
             lambda: tool_sources.connections(
-                server["name"] for server in self.connections.servers()),
+                (server["name"] for server in self.connections.servers()),
+                [module.id for module in installed]),
             servers_seen,
             lambda: tool_sources.built_in(TOOLS)))
         reads = SimpleNamespace(

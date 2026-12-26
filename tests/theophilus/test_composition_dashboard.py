@@ -177,19 +177,19 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
 
 def test_a_definitions_tool_has_an_id_that_the_registry_reads(
         tmp_path, started, monkeypatch):
-    # The definitions that ship, each but the first showing a tool of its
-    # own, of one kind each, that nothing names.
+    # The definitions that ship, each showing a tool of its own, of one kind
+    # each, that nothing names.
     file = tmp_path / "definitions.json"
     data = json.loads((resources.files("theophilus") /
                        panel_definitions.DEFINITIONS).read_text())
     monkeypatch.setattr(panel_definitions, "DEFINITIONS", str(file))
-    for definition, kind in zip(data["panels"][1:], KINDS, strict=True):
+    for definition, kind in zip(data["panels"], KINDS, strict=True):
         definition["tool"] = tool_id(kind, "nowhere")
     file.write_text(json.dumps(data))
     theophilus, _ = begun(tmp_path / "one", started)
     given = [*panels(theophilus).values()][:5]
     assert [(panel["kind"], panel["state"]) for panel in given] == [
-        (None, None), *((kind, "not seen") for kind in KINDS)]
+        (kind, "not seen") for kind in KINDS]
     # By an ID of no kind there is, none is made.
     data["panels"][1]["tool"] = "nowhere"
     file.write_text(json.dumps(data))
