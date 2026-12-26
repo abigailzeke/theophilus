@@ -117,7 +117,7 @@ export async function overColour(page, scroller, colour, read, kept = null) {
 export async function drawnAt(page, points) {
   const found = []
   for (const { x, y } of points) {
-    const picture = await page.screenshot({ clip: { x, y, width: 1, height: 1 }, encoding: 'base64' })
+    const picture = await pictureAt(page, { x, y, width: 1, height: 1 })
     found.push((await page.evaluate(rowsOf, picture))[0].map(Math.round))
   }
   return found
@@ -151,7 +151,7 @@ export async function edgeDrawn(page, selector) {
   const sides = [{ x, y: top - 4, width: 1, height: 9 }, { x, y: bottom - 5, width: 1, height: 9 }, { x: left - 4, y, width: 9, height: 1 }, { x: right - 5, y, width: 9, height: 1 }]
   const read = []
   for (const clip of sides) {
-    const picture = await page.screenshot({ clip, encoding: 'base64' })
+    const picture = await pictureAt(page, clip)
     read.push(await page.evaluate(async (picture, across) => {
       const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
       const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
@@ -185,7 +185,7 @@ export async function lineSeen(page, selector) {
   })
   const seen = []
   for (const y of [top - 4, bottom - 5]) {
-    const rows = await page.evaluate(rowsOf, await page.screenshot({ clip: { x, y, width: 1, height: 9 }, encoding: 'base64' }))
+    const rows = await page.evaluate(rowsOf, await pictureAt(page, { x, y, width: 1, height: 9 }))
     const [first, last] = [rows[0], rows.at(-1)]
     seen.push(Math.max(...rows.slice(1, -1).map((row) => Math.min(ratioOf(row, first), ratioOf(row, last)))))
   }
@@ -229,7 +229,7 @@ export async function ringSeen(page) {
 // difference in lightness, of 255, between two points of a row 2 apart, as
 // far as a letter's stroke is from the room beside it.
 export async function sharpest(page, clip) {
-  const picture = await page.screenshot({ clip, encoding: 'base64' })
+  const picture = await pictureAt(page, clip)
   return page.evaluate(async (picture, width) => {
     const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
     const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
