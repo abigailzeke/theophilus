@@ -336,6 +336,19 @@ def test_one_that_is_stopped_as_another_takes_its_turn_is_ended_at_once_too(
     assert len(turn.left) == 1 and len(world.provider.submissions) == 1
 
 
+def test_one_whose_turn_is_free_again_by_then_is_recorded_and_ended_once(
+        writing):
+    """Whoever took its turn has let it go, so that it is recorded before its
+    request is over, and its stream says nothing after its end."""
+    world, gate, sent = writing
+    turn = world.server.turn
+    world.server.turn = Taken(turn, lambda: world.server.stops.set("stopped"))
+    world.server.turn.leave = turn.leave
+    gate.open()
+    assert sent() == STOPPED("stopped")
+    assert said_by(world)[:2] == ["first_words", "m-1"]
+
+
 class Taken:
     """The turn, which somebody else takes as soon as it is let go of, and
     taken is called then. left holds what is left for them to do."""
