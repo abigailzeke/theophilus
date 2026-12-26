@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Outcome, StreamHandlers } from '../../src/lib/api'
+import { createApi, type Outcome, type StreamHandlers } from '../../src/lib/api'
 import { buildEntries, entryTime } from '../../src/lib/conversation'
+import type { Quoted } from '../../src/lib/quoted'
 import { failureFor } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
 import { fake, settle } from './fake'
@@ -220,6 +221,75 @@ describe('what a message does on each failure', () => {
     await settle()
     expect(calls.unsaved).toBe(1)
     expect(store.state.context).toEqual({ tokens: 100, window: 1000 })
+  })
+})
+
+describe('a message that quotes something', () => {
+  const thing = (number: number, words: string): Quoted => ({ panel: 'one', number, revision: number + 1, words, file: null, asks: { suggestion: null }, answer: '', accepted: null })
+  const [NIGHT, TRAIN] = [thing(1, 'Which night?'), thing(2, 'Which train?')]
+
+  it('has quotes in its body beside the text, and one that quotes nothing has no such member', async () => {
+    const bodies: unknown[] = []
+    const api = createApi(async (_input, init) => {
+      bodies.push(JSON.parse(init!.body as string))
+      return new Response('', { headers: { 'Content-Type': 'text/event-stream' } })
+    })
+    const quotes = [{ panel: 'one', number: 1, revision: 2 }, { panel: 'two', number: 1 }]
+    await api.send('m1', 'Hello', [], {})
+    await api.send('m1', 'Hello', [], {}, undefined, [])
+    await api.send('m1', '> Which night?\nTuesday', [], {}, undefined, quotes)
+    await api.send('m1', '> Which night?\nTuesday', ['f1'], {}, undefined, quotes)
+    expect(bodies).toEqual([
+      { id: 'm1', text: 'Hello' },
+      { id: 'm1', text: 'Hello' },
+      { id: 'm1', text: '> Which night?\nTuesday', quotes },
+      { id: 'm1', text: '> Which night?\nTuesday', files: ['f1'], quotes },
+    ])
+  })
+
+  it('is sent for an answer alone, with the user’s words after it, and leaves what is not answered in the box', async () => {
+    const { store, sent } = fake()
+    store.quoted.quote(NIGHT)
+    expect(store.send('')).toBe(false)
+    store.quoted.answer(NIGHT, 'Tuesday')
+    store.quoted.quote(TRAIN)
+    expect(store.send('')).toBe(true)
+    await settle()
+    expect(store.quoted.state.things).toEqual([TRAIN])
+    store.quoted.answer(TRAIN, 'The early one')
+    store.send('And thank you.')
+    await settle()
+    expect(sent).toEqual([
+      { id: 'id1', text: '> Which night?\nTuesday', files: [], quotes: [{ panel: 'one', number: 1, revision: 2 }] },
+      { id: 'id2', text: '> Which train?\nThe early one\n\nAnd thank you.', files: [], quotes: [{ panel: 'one', number: 2, revision: 3 }] },
+    ])
+    expect(store.quoted.state.things).toEqual([])
+    // On its way it keeps what it quotes, and the user's own words apart.
+    expect(store.state.pending.map(({ text, quoted }) => [text, quoted?.words, quoted?.things.map(({ words, answer }) => [words, answer])])).toEqual([
+      ['> Which night?\nTuesday', '', [['Which night?', 'Tuesday']]],
+      ['> Which train?\nThe early one\n\nAnd thank you.', 'And thank you.', [['Which train?', 'The early one']]],
+    ])
+  })
+
+  it('that failed brings the same quotes, at the revisions they had, as it is sent again and as it is sent as new', async () => {
+    const { store, sent, world } = fake()
+    world.steps.push(() => ({ kind: 'unreachable' }), () => ({ kind: 'error', error: 'id_taken', message: '' }))
+    store.quoted.quote(NIGHT)
+    store.quoted.answer(NIGHT, 'Tuesday')
+    store.send('')
+    await settle()
+    // The question has changed, and stands in the box again, meanwhile.
+    store.quoted.quote({ ...NIGHT, revision: 9, words: 'Which evening?' })
+    store.quoted.answer(NIGHT, 'Friday')
+    store.sendAgain(store.state.pending[0])
+    await settle()
+    expect(store.state.pending[0].failure?.action).toBe('send_as_new')
+    await store.sendAsNew(store.state.pending[0])
+    await settle()
+    const [first, ...again] = sent
+    expect([first.quotes, again.map(({ text, quotes }) => ({ text, quotes }))]).toEqual([[{ panel: 'one', number: 1, revision: 2 }], [first, first].map(({ text, quotes }) => ({ text, quotes }))])
+    expect(again.map(({ id }) => id)).toEqual(['id1', 'id2'])
+    expect(store.quoted.state.things.map(({ words, answer }) => [words, answer])).toEqual([['Which evening?', 'Friday']])
   })
 })
 
