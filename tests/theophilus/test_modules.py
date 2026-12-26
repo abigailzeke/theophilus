@@ -41,8 +41,13 @@ def a_server(*operations, **members):
     return Server(Module(**entry_of(**members)), *operations)
 
 
-def modules_of(*servers):
-    return Modules({each.module: each for each in servers})
+def modules_of(*servers, left_out=None):
+    """The modules of these, of which left_out, a list, is told of operations
+    that are left out. With none, no operation may be."""
+    def told(*left):
+        assert left_out is not None, left
+        left_out.append(left)
+    return Modules({each.module: each for each in servers}, told)
 
 
 def test_a_look_has_each_module_that_was_reached_and_each_that_was_missed():
@@ -57,7 +62,7 @@ def test_a_look_has_each_module_that_was_reached_and_each_that_was_missed():
 
 def test_before_any_look_and_with_no_module_there_is_nothing():
     server = a_server(Operation("reads"))
-    assert modules_of(server).last() == Look() == Modules({}).look()
+    assert modules_of(server).last() == Look() == modules_of().look()
     assert modules_of(server).operation(
         f"mcp__{server.module.id}__reads") is None
     assert (Look().reached, Look().missed, Look().told) == ({}, {}, "")
@@ -144,6 +149,52 @@ def test_an_operation_is_found_by_its_full_name_alone(id, in_a_tool):
     server.now = NO_ANSWER
     modules.look()
     assert modules.operation(f"mcp__{in_a_tool}__read_it") is None
+
+
+@pytest.mark.parametrize("name, in_a_run", [
+    ("read.tides", "read_tides"), ("note tide/v1", "note_tide_v1"),
+    ("läs-väder", "l_s-v_der"), ("a..b", "a__b"), ("Read-it_2", "Read-it_2")])
+def test_an_operation_is_found_by_its_name_as_a_run_has_it(name, in_a_run):
+    """Each character changed as Claude Code changes it, and found by no name
+    beside that one, its own with them among those."""
+    operation = Operation(name, reads=True)
+    server = a_server(operation, Operation("other"), id="lamp.oil")
+    modules = modules_of(server)
+    assert modules.look().reached == {"lamp.oil": server.now}
+    assert modules.operation(f"mcp__lamp_oil__{in_a_run}") == operation
+    if name != in_a_run:
+        assert modules.operation(f"mcp__lamp_oil__{name}") is None
+
+
+@pytest.mark.parametrize("one, other, in_a_run", [
+    ("read.tides", "read_tides", "read_tides"),
+    ("läs", "lös", "l_s"), ("same", "same", "same")])
+def test_two_operations_that_a_run_calls_by_one_name_are_both_left_out(
+        one, other, in_a_run):
+    """Whatever each declares, and the others stand: told once at a look, and
+    looked for again at the next."""
+    stands = Operation("stands", closed=True)
+    server = a_server(Operation(one, reads=True), stands, Operation(other))
+    told = []
+    modules = modules_of(server, a_server(Operation(one)), left_out=told)
+    full = f"mcp__{server.module.id}__{in_a_run}"
+    assert modules.look().reached[server.module.id].operations == (stands,)
+    assert modules.operation(full) is None
+    assert told == [(server.module.id, full, "named_twice")]
+    server.now = Reached(server.module.address, server.now.key,
+                         (Operation(one, reads=True), stands))
+    modules.look()
+    assert modules.operation(full) == Operation(one, reads=True)
+    assert len(told) == 1
+
+
+def test_one_name_in_two_modules_is_two_operations():
+    one, other = (a_server(Operation("read.it", reads=reads))
+                  for reads in (True, False))
+    modules = modules_of(one, other)
+    modules.look()
+    assert [modules.operation(f"mcp__{each.module.id}__read_it").reads
+            for each in (one, other)] == [True, False]
 
 
 def test_no_key_is_in_what_a_look_shows_of_itself():

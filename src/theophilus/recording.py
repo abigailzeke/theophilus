@@ -1288,6 +1288,16 @@ class Recorder:
                     fields={**_server_named({"name": id}),
                             "reason": _word(reason)})
 
+    def operations_left_out(self, id: str, tool: str, reason: str) -> None:
+        """Record that operations of a module are left out of what a look
+        found, as provider · module_operations_left_out, a warning, by the
+        module's ID, the one full name that they have in a run, and why."""
+        self.record("provider", "module_operations_left_out", "warning",
+                    stamp="context",
+                    fields={**_server_named({"name": id}),
+                            "tool": _bounded(tool, NAME_LENGTH),
+                            "reason": _word(reason)})
+
     def modules_unused(self, reason: str) -> None:
         """Record that the install's list gives no module, as theophilus ·
         modules_unused, a warning, with why in a word."""

@@ -58,7 +58,8 @@ CONNECTOR_PREFIX = "claude.ai"
 
 # Claude Code names a tool of an MCP server mcp__<server>__<tool>, with
 # every character of the server's name outside A-Z, a-z, 0-9, "_" and "-"
-# made "_" (code.claude.com/docs/en/mcp).
+# made "_" (code.claude.com/docs/en/mcp), and of the tool's own name too, as
+# a run of Claude Code 2.1.357 had it.
 MCP_PREFIX = "mcp__"
 SEPARATOR = "__"
 NOT_IN_A_TOOL = re.compile(r"[^A-Za-z0-9_-]")
@@ -77,10 +78,11 @@ NAMED_LIKE_A_MODULE = "named_like_a_module"
 NAMED_WITH_TWO_UNDERSCORES = "named_with_two_underscores"
 
 
-def tool_name_of(server: str) -> str:
-    """Returns a server's name as Claude Code writes it in its tools'
-    names: every character outside A-Z, a-z, 0-9, "_" and "-" made "_"."""
-    return NOT_IN_A_TOOL.sub("_", server)
+def tool_name_of(name: str) -> str:
+    """Returns the name of a server, or that of a tool of one, as Claude Code
+    writes it in the tool's full name: every character outside A-Z, a-z, 0-9,
+    "_" and "-" made "_"."""
+    return NOT_IN_A_TOOL.sub("_", name)
 
 
 def tool_prefix(server: str) -> str:

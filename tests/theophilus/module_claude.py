@@ -6,7 +6,10 @@ It calls the tools that the test has written for the next message in
 FOLDER/calls.json, one after the other, as Claude Code does: each by its line
 in the stream, then by a request to the permission tool with the call's ID,
 and then, where that allows it, by the call itself, over MCP, to the server
-that the run was given, with the same ID. A call is {"server", "tool",
+that the run was given, with the same ID. The name of a call is mcp__, the
+server's name, __ and the tool's, with each character of the two outside
+A-Z, a-z, 0-9, "_" and "-" made "_", as Claude Code 2.1.357 names it, and the
+server is asked by the tool's own name. A call is {"server", "tool",
 "given"}, with "subagent" where a subagent makes it, and "unseen" where the
 stream never gives it, as where the agent's shell makes it. The reply is what
 each call was answered, a line each, or READY for none. What each process was
@@ -17,6 +20,7 @@ Code has it: one whose --resume names none ends at once. No model is called."""
 
 import asyncio
 import json
+import re
 import sys
 import urllib.request
 import uuid
@@ -32,6 +36,11 @@ READY = "Nothing was asked of any tool."
 
 def recorded(name):
     return json.loads((RECORDINGS / f"{name}.json").read_text("utf-8"))
+
+
+def full_name(server, tool):
+    return "__".join(["mcp", *(re.sub(r"[^A-Za-z0-9_-]", "_", name)
+                               for name in (server, tool))])
 
 
 def value(args, flag):
@@ -107,14 +116,14 @@ def main(folder, args):
                         recorded("message-resumed")["stdout"]]
     offered = {name: tools_of(server) for name, server in servers.items()}
     say({**init, "tools": ["Read", *(
-        f"mcp__{name}__{tool}" for name, tools in offered.items()
+        full_name(name, tool) for name, tools in offered.items()
         for tool in tools or ())],
         "mcp_servers": [{"name": name, "source": "dynamic",
                          "status": "failed" if tools is None else "connected"}
                         for name, tools in offered.items()]})
     calls = folder / "calls.json"
     for call in json.loads(calls.read_text()) if calls.exists() else []:
-        name = f"mcp__{call['server']}__{call['tool']}"
+        name = full_name(call["server"], call["tool"])
         ident = f"toolu_{uuid.uuid4().hex}"
         whose = {"parent_tool_use_id": None} if "subagent" not in call else {
             "parent_tool_use_id": "toolu_started",

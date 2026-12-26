@@ -760,7 +760,7 @@ class Theophilus:
             module, partial(client_keys.read_client_key, module.id),
             LOOK_WITHIN), "provider", "module_server", stamp="current")
             for module in installed}
-        self.modules = Modules(servers)
+        self.modules = Modules(servers, recorder.operations_left_out)
         self._looked_by = tuple(servers.values())
         reserved = tuple(module.id for module in installed)
 

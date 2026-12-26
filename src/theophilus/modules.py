@@ -9,16 +9,19 @@ it lacks before it answers: by its title, and by what the module says that it
 keeps, where it says so, since the user asks for a thing by its own name.
 
 An operation is known by its full name, as a run calls it, among those that
-the latest look found, and by what its module declares of it. No module and no
-operation is named here."""
+the latest look found, and by what its module declares of it. Of two of one
+module that a run calls by one name nobody can say which is called, so both
+are left out as the module is reached, and left_out is told of that name. No
+module and no operation is named here."""
 
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from theophilus.added import ADDED
-from theophilus.claude_code_tools import tool_prefix
-from theophilus.module_list import Module
+from theophilus.claude_code_tools import tool_name_of, tool_prefix
+from theophilus.module_list import NAMED_TWICE, Module
 from theophilus.ports.module_server import (
     KEY_MISSING,
     KEY_REFUSED,
@@ -57,10 +60,14 @@ class Look:
 
 class Modules:
     """The modules, each with its server. Their order is that in which the
-    agent is told of them."""
+    agent is told of them. left_out is told, at each look, of operations that
+    are left out: by their module's ID, the one full name that they have in a
+    run, and why, in module_list's word."""
 
-    def __init__(self, servers: Mapping[Module, ModuleServer]) -> None:
+    def __init__(self, servers: Mapping[Module, ModuleServer],
+                 left_out: Callable[[str, str, str], None]) -> None:
         self._servers = dict(servers)
+        self._left_out = left_out
         self._last = Look()
 
     def look(self) -> Look:
@@ -73,7 +80,8 @@ class Modules:
             missed = {module: reason for module, reason in found.items()
                       if isinstance(reason, str)}
             self._last = Look(
-                {module.id: reached for module, reached in found.items()
+                {module.id: self._told_apart(module.id, reached)
+                 for module, reached in found.items()
                  if module not in missed},
                 {module.id: reason for module, reason in missed.items()},
                 "\n".join(_told(module, reason)
@@ -89,7 +97,24 @@ class Modules:
         latest look found it, or None for any other tool."""
         return next((operation for id, reached in self._last.reached.items()
                      for operation in reached.operations
-                     if tool_prefix(id) + operation.name == tool), None)
+                     if _full_name(id, operation) == tool), None)
+
+    def _told_apart(self, id: str, reached: Reached) -> Reached:
+        """A module as it was reached, without the operations that share a
+        full name with another of its own."""
+        named = Counter(_full_name(id, operation)
+                        for operation in reached.operations)
+        for name, count in named.items():
+            if count > 1:
+                self._left_out(id, name, NAMED_TWICE)
+        return replace(reached, operations=tuple(
+            operation for operation in reached.operations
+            if named[_full_name(id, operation)] == 1))
+
+
+def _full_name(id: str, operation: Operation) -> str:
+    """The name by which a run calls an operation of the module id."""
+    return tool_prefix(id) + tool_name_of(operation.name)
 
 
 def _told(module: Module, reason: str) -> str:

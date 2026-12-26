@@ -23,7 +23,7 @@ from theophilus.composition import Theophilus
 from theophilus.guardrails import Waiting
 from theophilus.modules import Look
 from theophilus.ports.memory import Parties
-from theophilus.user_settings import UserSettings
+from theophilus.user_settings import Grant, UserSettings
 
 STAND_IN = Path(__file__).with_name("module_claude.py")
 MISSED = "are missing from this reply"
@@ -238,6 +238,54 @@ def test_what_is_not_the_agents_own_change_is_refused(house, lamp):
     assert "could not be told" in unseen
     assert read == lamp.said
     assert [name for name, _, _ in lamp.calls] == [lamp.named.reads]
+
+
+def test_an_operation_whose_name_a_run_changes_is_decided_as_what_it_is(
+        house, lamp):
+    """A read is put to nobody, and a subagent's change is refused, though
+    the user has saved a grant of a tool of that name."""
+    lamp.named.reads, lamp.named.closed = "read.tides", "läs/väder"
+    house.write(lamp.entry)
+    theophilus = house.start()
+    theophilus.settings.add_grants(
+        [Grant(f"mcp__{lamp.id}__l_s_v_der")])
+    read, change, others = house.send(
+        call_of(lamp, "reads"), call_of(lamp, "closed"),
+        call_of(lamp, "closed", subagent="a71c")).split("\n")
+    assert (read, change) == (lamp.said, lamp.said)
+    assert "a subagent made this call" in others
+    assert [name for name, _, _ in lamp.calls] == ["read.tides", "läs/väder"]
+    assert eventually(lambda: [
+        (fields["by"], fields["answer"], fields["tool"])
+        for _, _, fields in house.logged("decided")]) == [
+        ("module", "allow", f"mcp__{lamp.id}__read_tides"),
+        ("module", "allow", f"mcp__{lamp.id}__l_s_v_der"),
+        ("module_refused", "deny", f"mcp__{lamp.id}__l_s_v_der")]
+    assert house.logged("module_operations_left_out", "waiting") == []
+
+
+def test_two_operations_that_a_run_cannot_tell_apart_are_said_in_the_log(
+        house, lamp):
+    """And the call of one is put to the user, as a tool that no module
+    declares."""
+    lamp.named.reads, lamp.named.open = "read.tides", "read_tides"
+    house.write(lamp.entry)
+    theophilus = house.start()
+
+    def answer(event):
+        if isinstance(event, Waiting):
+            threading.Thread(target=theophilus.guardrails.answer,
+                             args=(event.id, "allow")).start()
+    theophilus.guardrails.watch(answer)
+    assert house.send(call_of(lamp, "reads"), call_of(lamp, "closed")) == \
+        f"{lamp.said}\n{lamp.said}"
+    name = f"mcp__{lamp.id}__read_tides"
+    assert [fields["tool"] for _, _, fields in eventually(
+        lambda: house.logged("waiting"))] == [name]
+    # Once for the message, whose one look its two processes had.
+    assert house.logged("module_operations_left_out") == [
+        ("module_operations_left_out", "warning", {
+            "server": lamp.id, "tool": name, "reason": "named_twice"})]
 
 
 def test_a_change_beyond_the_module_is_put_to_the_user(house, lamp):
