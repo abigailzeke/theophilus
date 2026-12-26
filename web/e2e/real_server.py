@@ -181,6 +181,7 @@ from theophilus.ports.notices import MEMORY, QUEUE, SERVERS
 from theophilus.ports.provider import ROLES, Reply, Unavailable, Usage
 from theophilus.recording import Recorder
 from theophilus.tool_server import CALL_ID, PRESENT_TOOL, ToolServer
+from theophilus.turn import Turn
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import first_words
 from theophilus.use_cases.forgetting import KEPT_FOR, forgetting
@@ -575,7 +576,7 @@ def main():
     callers = Callers()
     provider = Provider(guardrails, workspace, callers)
     names = lambda: settings.read().names
-    turn = threading.Lock()
+    turn = Turn()
     wrapping = threading.Event()
     log = FakeLog()
     # What a reply leaves in the log, by which its numbers are read back after
