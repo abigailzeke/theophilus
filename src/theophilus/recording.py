@@ -154,8 +154,9 @@ FIRST_WORDS_PART = "first_words"
 RECALL_LOOKS = 20
 
 # Immediate decisions logged as warnings: Guardrails' own refusals.
-REFUSING = frozenset({"not_callable", "stopped", "unreadable", "no_turn",
-                      "too_many", "timed_out", "run_ending"})
+REFUSING = frozenset({"not_callable", "module_refused", "stopped",
+                      "unreadable", "no_turn", "too_many", "timed_out",
+                      "run_ending"})
 
 # What a subagent's call is kept under when its ID is not a word an entry
 # may hold: without it, the call would read as the agent's own.
