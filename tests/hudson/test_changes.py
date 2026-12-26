@@ -3,7 +3,6 @@ at its own panel's address, for as long as the host listens, and how a stream
 of them ends."""
 
 import asyncio
-import json
 import threading
 from contextlib import contextmanager, suppress
 from functools import partial
@@ -15,13 +14,12 @@ from hudson.core.collecting import Collections
 from hudson.core.collection import Collection
 from hudson.core.once import Once
 from support import (
-    AGENT_KEY,
     Agent,
     Host,
     Listening,
+    as_sent,
     made_up,
     message,
-    sent_and_left,
     until,
 )
 from test_arriving import SHORT, connected, ended
@@ -182,9 +180,10 @@ def test_a_write_whose_caller_has_gone_is_told_as_it_is_kept(
         return held[-1]
     port = serve(over(store, defined, [made], changes, part)).port
     with Listening(Host(port), made.id, day=DAY) as host:
-        sent_and_left(port, message("tools/call", {
-            "name": SAVE, "arguments": new(made)}), AGENT_KEY, after=0.05)
-        assert held[0].made.wait(20)
+        with connected(port) as caller:
+            caller.sendall(b"".join(as_sent(port, message("tools/call", {
+                "name": SAVE, "arguments": new(made)}))))
+            assert held[0].made.wait(20)
         # It has gone, and the service has seen so: it answers another.
         Agent(port).operations()
         assert host.heard == []
