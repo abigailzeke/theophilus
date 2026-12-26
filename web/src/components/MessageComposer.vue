@@ -27,11 +27,13 @@
 // or reader (`view`, and `read`, with whose file it is, for the way back to it
 // by toFile()).
 //
-// What is quoted scrolls by itself where it would leave no room for the App's
-// top and a line of the conversation, or, over a phone's keyboard, where it
-// would take more than half of what is seen; and it gives up its room before
-// the rest of the card does, so that the row is always in reach. Whatever of it
-// has the focus stays in view as that room changes.
+// The row is whole on the screen whatever stands over it: the card is at most
+// as tall as the App's foot, and all else in it, the tray among it, scrolls as
+// one where there is not the room. In that, what is quoted scrolls by itself
+// where it would leave no room for the App's top and a line of the
+// conversation, or, over a phone's keyboard, where it would take more than half
+// of what is seen. The field that has the caret stays in view as the room
+// changes and as it grows, an answer with the end of its question above it.
 //
 // Files come by the one file input, which takes several of any type, by a
 // paste of files into any of the fields and by a drop on the box, as by a drop
@@ -126,8 +128,22 @@ function kept(thing: QuotedId, item: InstanceType<typeof QuotedItem> | null) {
 }
 const itemOf = (thing: QuotedId | undefined) => thing && drawn.get(keyOf(thing))
 
+// What scrolls in the card, which is all of it but the row, and in that what is
+// quoted. The message's own field is the last thing there.
+const above = useTemplateRef<HTMLElement>('above')
+const scroller = useTemplateRef<HTMLElement>('scroller')
+function keepInView() {
+  drawn.forEach((item) => item.keepInView())
+  if (above.value && document.activeElement?.id === OWN) above.value.scrollTop = above.value.scrollHeight
+}
+useResizeObserver(() => [above.value, scroller.value, own.value?.$el], keepInView)
+
 // Each once what is drawn has caught up with what is held.
-const toField = () => void nextTick(() => (own.value ?? itemOf(quoted.state.things.at(-1)))?.toEnd())
+const toField = () =>
+  void nextTick(() => {
+    ;(own.value ?? itemOf(quoted.state.things.at(-1)))?.toEnd()
+    keepInView()
+  })
 function toAnswer(of: QuotedId) {
   const thing = quoted.state.things.find((each) => isSameThing(each, of))
   if (thing?.asks) void nextTick(() => itemOf(thing)?.toEnd())
@@ -151,9 +167,6 @@ function remove(thing: Quoted, byKey: boolean) {
   if (next) void nextTick(() => itemOf(next)?.toRemove())
   else toField()
 }
-
-const scroller = useTemplateRef<HTMLElement>('scroller')
-useResizeObserver(scroller, () => drawn.forEach((item) => item.keepInView()))
 
 // Puts a suggested answer in the message's own field, with the caret at its
 // end, and sends nothing. It replaces the field's text when that is empty or
@@ -212,40 +225,47 @@ function onKey(event: KeyboardEvent) {
 </script>
 
 <template>
-  <form data-testid="composer" class="w-full pt-1 pb-2 font-sans md:pointer-fine:pb-5" @submit.prevent="submit" @dragover="dragging" @drop="dropped">
-    <!-- At its tallest it leaves the App's top, and a line of what is under it. -->
+  <form data-testid="composer" class="flex min-h-0 w-full flex-col pt-1 pb-2 font-sans md:pointer-fine:pb-5" @submit.prevent="submit" @dragover="dragging" @drop="dropped">
+    <!-- With something quoted it leaves a line of the conversation under the
+         App's top, unless that would take the room of the row, a line of an
+         answer and the end of its question, for which 30 is enough. -->
     <div
       ref="card"
       data-testid="composer-card"
-      class="mx-auto flex max-h-[calc(var(--app-height,100dvh)-var(--top-height,0px)-env(safe-area-inset-bottom)-var(--spacing)*16)] w-full max-w-column cursor-text flex-col rounded-composer border border-input bg-card text-card-foreground shadow-composer transition-colors duration-base ease-standard has-[textarea:focus]:border-muted-foreground motion-reduce:transition-none"
+      class="mx-auto flex min-h-0 w-full max-w-column cursor-text flex-col rounded-composer border border-input bg-card text-card-foreground shadow-composer transition-colors duration-base ease-standard has-[textarea:focus]:border-muted-foreground motion-reduce:transition-none"
+      :class="quoted.state.things.length > 0 && 'max-h-[max(var(--spacing)*30,var(--app-height,100dvh)-var(--top-height,0px)-env(safe-area-inset-bottom)-var(--spacing)*16)]'"
       @mousedown="pressCard"
       @click="tapCard"
       @focusin="arrived"
       @keydown="onKey"
       @paste="pasted"
     >
-      <FileTray ref="trayed" @emptied="unrefElement(attach)?.focus()" />
-      <FieldError v-if="quoted.state.sentences.length" data-testid="quoted-sentences" class="px-3 pt-2 pb-1 wrap-anywhere" :errors="quoted.state.sentences" />
-      <div v-if="quoted.state.things.length" ref="scroller" data-testid="composer-quoted" class="max-h-[max(var(--app-height,100dvh)*0.5,var(--app-height,100dvh)-17rem)] overflow-y-auto overscroll-contain first:rounded-t-composer">
-        <QuotedItem
-          v-for="thing in quoted.state.things"
-          :key="keyOf(thing)"
-          :ref="(item) => kept(thing, item as InstanceType<typeof QuotedItem> | null)"
-          :item="thing"
-          :agent="agent"
-          @answer="(words) => quoted.answer(thing, words)"
-          @accept="quoted.accept(thing)"
-          @remove="(byKey) => remove(thing, byKey)"
-          @view="(file) => emit('view', file)"
-          @read="(file) => emit('read', file, thing)"
-          @unopened="(is) => quoted.say(is ? W.files.notOpened(thing.file!.name) : null)"
-        />
+      <!-- What is kept from the eye in either scroller is placed in that one, and
+           not past its end. -->
+      <div ref="above" data-testid="composer-above" class="relative min-h-0 overflow-y-auto overscroll-contain rounded-t-composer">
+        <FileTray ref="trayed" @emptied="unrefElement(attach)?.focus()" />
+        <FieldError v-if="quoted.state.sentences.length" data-testid="quoted-sentences" class="px-3 pt-2 pb-1 wrap-anywhere" :errors="quoted.state.sentences" />
+        <div v-if="quoted.state.things.length" ref="scroller" data-testid="composer-quoted" class="relative max-h-[max(var(--app-height,100dvh)*0.5,var(--app-height,100dvh)-17rem)] overflow-y-auto">
+          <QuotedItem
+            v-for="thing in quoted.state.things"
+            :key="keyOf(thing)"
+            :ref="(item) => kept(thing, item as InstanceType<typeof QuotedItem> | null)"
+            :item="thing"
+            :agent="agent"
+            @answer="(words) => quoted.answer(thing, words)"
+            @accept="quoted.accept(thing)"
+            @remove="(byKey) => remove(thing, byKey)"
+            @view="(file) => emit('view', file)"
+            @read="(file) => emit('read', file, thing)"
+            @unopened="(is) => quoted.say(is ? W.files.notOpened(thing.file!.name) : null)"
+          />
+        </div>
+        <template v-if="hasOwn">
+          <label class="sr-only" :for="OWN">{{ W.composer.label }}</label>
+          <GrowField :id="OWN" ref="own" v-model="text" data-testid="composer-text" :placeholder="W.composer.placeholder(agent)" />
+        </template>
       </div>
-      <template v-if="hasOwn">
-        <label class="sr-only" :for="OWN">{{ W.composer.label }}</label>
-        <GrowField :id="OWN" ref="own" v-model="text" data-testid="composer-text" :placeholder="W.composer.placeholder(agent)" />
-      </template>
-      <div data-testid="composer-row" class="flex items-center gap-1 px-1 pb-1">
+      <div data-testid="composer-row" class="flex shrink-0 items-center gap-1 px-1 pb-1">
         <input ref="chooser" data-testid="composer-files" class="sr-only" type="file" multiple tabindex="-1" aria-hidden="true" @change="chosen" />
         <Button ref="attach" data-testid="composer-attach" variant="outline" size="round" type="button" :title="W.composer.attach" @click="choose">
           <PlusIcon />

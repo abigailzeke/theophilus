@@ -47,7 +47,9 @@
 //    eleventh; a long question, cut and whole; a panel of a random name, whose
 //    question has the number of another's; one asked while a reply is written;
 //    and one, three and ten quoted at the widths of phones, over a keyboard and
-//    without it, and in text twice as large.
+//    without it, and in text twice as large, by themselves, and under a file and
+//    over five lines of the user's own, with the caret in an answer and in those,
+//    where the box with nothing quoted is seen to stand whole too.
 // 12. The file of a quoted question, a picture and a text, opened from the box
 //    and closed again; a PDF, in a new tab or by the share sheet, and one that
 //    cannot be read to be shared; one that is gone; and a message that the
@@ -1004,9 +1006,9 @@ async function whileReplying(server, mode) {
 // One, three and ten quoted at the widths of phones, over a keyboard and
 // without it, and in text twice as large: what is out of reach or past a side.
 const KEYBOARD = 300
+const TEN = Array.from({ length: 10 }, (_, at) => ({ kind: at % 3 === 1 ? 'review' : 'answer', question: at % 3 === 2 ? `${at + 1}. ${LONG}` : `${at + 1}. Which night suits dinner?`, recommendation: at % 3 === 2 ? 'From the new one, where nothing has to be paid before the day' : 'Tuesday at 20:00', file: at % 3 === 1 ? 'oltrarno-map.png' : null }))
 async function inTheBox(server, mode) {
-  const asked = Array.from({ length: 10 }, (_, at) => ({ kind: at % 3 === 1 ? 'review' : 'answer', question: at % 3 === 2 ? `${at + 1}. ${LONG}` : `${at + 1}. Which night suits dinner?`, recommendation: at % 3 === 2 ? 'From the new one, where nothing has to be paid before the day' : 'Tuesday at 20:00', file: at % 3 === 1 ? 'oltrarno-map.png' : null }))
-  await journey([server, mode, { ...asking, ...long() }, withAsked(asked)], async (app) => {
+  await journey([server, mode, { ...asking, ...long() }, withAsked(TEN)], async (app) => {
     const { page } = app
     const measured = () => page.evaluate(() => {
       const boxOf = (selector) => document.querySelector(selector)?.getBoundingClientRect()
@@ -1047,6 +1049,96 @@ async function inTheBox(server, mode) {
       await page.setViewport(mode.viewport)
       await sleep(SETTLED)
     }
+  })
+  await underAFile(server, mode)
+}
+
+// The same under a file and over five lines of the user's own, as a keyboard
+// rises, on the smallest phones and in text twice as large too: the row is whole
+// whatever is there; the field that has the caret is in view, an answer under the
+// last line of its question; and all the rest can be scrolled to. With nothing
+// quoted, all of it stands there at once, wherever it did before anything could
+// be quoted. Each phone is its width, its height without the keyboard and over
+// it, and how large its text is.
+const SMALL = [[320, 568, 268], [320, 568, 315], [375, 667, 407], [390, 844, 544], [390, 844, 544, 2], [320, 568, 315, 2], [390, 844, 844]]
+async function underAFile(server, mode) {
+  await journey([server, mode, { ...asking, ...long() }, withAsked(TEN)], async (app) => {
+    const { page } = app
+    await (await page.$('[data-testid=composer-files]')).uploadFile(path.join(scratch, 'notes.md'))
+    await page.waitForSelector('[data-testid=tray-item][data-state=arrived]')
+    await page.focus('#composer-text')
+    await page.keyboard.type('One\nTwo\nThree\nFour\nFive')
+    const measured = (isWhole) => page.evaluate((isWhole) => {
+      const boxOf = (what) => (typeof what === 'string' ? document.querySelector(what) : what).getBoundingClientRect()
+      const [top, card, row, send, above] = ['top', 'composer-card', 'composer-row', 'composer-send', 'composer-above'].map((name) => boxOf(`[data-testid=${name}]`))
+      const at = document.activeElement
+      const field = boxOf(at)
+      const question = at.closest('[data-testid=quoted]')?.querySelector('[data-testid=quoted-words] bdi')
+      const line = (element) => parseFloat(getComputedStyle(element).lineHeight)
+      const inView = (from, to) => Math.min(to, above.bottom) - Math.max(from, above.top)
+      const scroller = document.querySelector('[data-testid=composer-above]')
+      const stood = scroller.scrollTop
+      const ends = [[0, () => boxOf('[data-testid=file-tray]').top >= above.top - 0.5], [scroller.scrollHeight, () => boxOf('#composer-text').bottom <= above.bottom + 0.5]].map(([to, isThere]) => ((scroller.scrollTop = to), isThere()))
+      scroller.scrollTop = stood
+      return [
+        ...(ends.includes(false) ? [`scrolled to its beginning and its end, the file and the user's lines are in view: ${ends}`] : []),
+        ...(row.bottom > Math.min(window.innerHeight, card.bottom) + 0.5 || send.top < above.bottom - 0.5 || card.top < top.bottom ? [`the row from ${row.top} to ${row.bottom} of ${window.innerHeight}, in a card from ${card.top} to ${card.bottom}`] : []),
+        ...(inView(field.top, field.bottom) < Math.min(field.height, line(at)) ? [`the field with the caret from ${field.top} to ${field.bottom}, in view from ${above.top} to ${above.bottom}`] : []),
+        ...(question && inView(boxOf(question).bottom - line(question), boxOf(question).bottom) < line(question) - 0.5 ? [`the last line of its question ends at ${boxOf(question).bottom}, in view from ${above.top} to ${above.bottom}`] : []),
+        ...(isWhole && scroller.scrollHeight > scroller.clientHeight ? [`${scroller.scrollHeight - scroller.clientHeight} of it out of view`] : []),
+        ...window.e2e.pastTheSide(document.querySelectorAll('[data-testid=composer] *')),
+      ]
+    }, isWhole)
+    let count = 0
+    for (const quoted of [0, 1, 3, 10]) {
+      for (; count < quoted; count += 1) await app.quote('queue', `${count + 1}. `, true)
+      for (const [where, field] of [['an answer', '[data-testid=quoted]:last-child textarea'], ['the message\'s own field', '#composer-text']].slice(quoted ? 0 : 1)) {
+        for (const [width, tall, height, text = 1] of SMALL) {
+          await page.evaluate((size) => (document.activeElement.blur(), (document.documentElement.style.fontSize = size)), text === 1 ? '' : `${text * 100}%`)
+          await page.setViewport({ ...mode.viewport, width, height: tall })
+          await sleep(SETTLED)
+          await page.focus(field)
+          await page.setViewport({ ...mode.viewport, width, height })
+          await sleep(SETTLED)
+          const isWhole = !quoted && height > (text === 1 ? 268 : 315)
+          await app.holds(`${quoted} quoted under a file and over five lines, the caret in ${where}, at ${width} by ${height}${text === 1 ? '' : `, in text of ${text * 100}%`}: the row whole, the field with the caret in view${where === 'an answer' ? ' under the last line of its question' : ''}, ${isWhole ? 'and all the rest with it' : 'and all the rest to be scrolled to'}`, await measured(isWhole), [])
+          await page.screenshot({ path: path.join(SHOTS, server.pictures, `dashboard, ${quoted} quoted beside a file and five lines, the caret in ${where.replace('\'s', '')}, at ${width} by ${height}${text === 1 ? '' : ' in larger text'}, ${mode.theme}.png`) })
+        }
+        await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+      }
+      await page.setViewport(mode.viewport)
+      await sleep(SETTLED)
+    }
+    // On the smallest of them, from the user's own lines up, answer by answer,
+    // and down again by a press on the card; and each field, of one line, as it
+    // takes a new one, before anything is written there.
+    const [width, , height] = SMALL[0]
+    await page.focus('#composer-text')
+    await page.setViewport({ ...mode.viewport, width, height })
+    await sleep(SETTLED)
+    const found = []
+    for (let at = count; at > 0; at -= 1) {
+      await page.focus(`[data-testid=quoted]:nth-child(${at}) textarea`)
+      await sleep(100)
+      found.push(...await measured(false))
+    }
+    await page.$eval('[data-testid=composer-row]', (row) => row.click())
+    await sleep(100)
+    found.push(...await measured(false))
+    await app.holds('the caret taken from the lines up through ten answers, and by a press on the card to the lines again: each in view, an answer under the last line of its question', found, [])
+    const isWithin = () => page.evaluate(() => document.activeElement.getBoundingClientRect().bottom <= document.querySelector('[data-testid=composer-above]').getBoundingClientRect().bottom + 0.5)
+    const seen = []
+    for (const field of ['[data-testid=quoted]:last-child textarea', '#composer-text']) {
+      await page.focus(field)
+      await page.$eval(field, (each) => each.select())
+      await page.keyboard.type('One')
+      for (let line = 0; line < 2; line += 1) {
+        await page.keyboard.press('Enter')
+        await sleep(100)
+        seen.push(await isWithin())
+      }
+    }
+    await app.holds('an answer and the user\'s own lines are in view to their end as they grow by a line', seen, [true, true, true, true])
   })
 }
 

@@ -564,9 +564,11 @@ onBeforeUnmount(() => {
       </div>
       <DashboardView v-if="view === 'dashboard'" :class="UNDER_TOP" :agent="agent" :top="`#${VIEWS_ROW}`" @back="back" @reply="toAnswer" />
 
+      <!-- At its tallest it has all the room under the top, and a pixel more, for
+           the part of one that a share of the height may leave. -->
       <footer
         data-testid="foot"
-        class="flex flex-none flex-col pr-[max(--spacing(3),env(safe-area-inset-right))] pl-[max(--spacing(3),env(safe-area-inset-left))]"
+        class="flex max-h-[calc(var(--app-height,100dvh)-var(--top-height,0px)+1px)] flex-none flex-col pr-[max(--spacing(3),env(safe-area-inset-right))] pl-[max(--spacing(3),env(safe-area-inset-left))]"
       >
         <div v-if="askingShown" data-testid="foot-question" :class="['pt-1', OVER_INDICATOR]">
           <UpdateQuestion ref="question" :agent="agent" @cancel="cancelUpdate" @go="confirmUpdate" />

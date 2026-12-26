@@ -22,7 +22,8 @@
 // The control that takes it out says so by `remove`, and whether by a key. The
 // box gives the focus by toEnd(), to the end of its answer, toRemove() and
 // toFile(). Where what is quoted scrolls, it is all in view while anything in it
-// has the focus, or, where there is not the room, that is (keepInView()).
+// has the focus, as it grows too, or, where there is not the room, that is, with
+// as much of the end of its words above it as there is room for (keepInView()).
 import { FileTextIcon, XIcon } from '@lucide/vue'
 import { unrefElement, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
@@ -76,8 +77,9 @@ const link = useTemplateRef<HTMLElement>('link')
 const remove = useTemplateRef<InstanceType<typeof Button>>('remove')
 function keepInView() {
   const { activeElement: at } = document
-  if (root.value?.contains(at)) for (const each of [root.value, at]) each?.scrollIntoView?.({ block: 'nearest' })
+  if (root.value?.contains(at)) for (const each of [root.value, said.value, at]) each?.scrollIntoView?.({ block: 'nearest' })
 }
+useResizeObserver(root, keepInView)
 defineExpose({
   toEnd,
   toRemove: () => unrefElement(remove)?.focus(),
