@@ -20,6 +20,7 @@ is not, so each line of that begins with "> "."""
 
 from collections.abc import Callable, Iterator
 
+from theophilus.added import ADDED
 from theophilus.claude_code_tools import AGENT
 from theophilus.ports.conversation import Unreplied
 from theophilus.ports.provider import (
@@ -29,7 +30,6 @@ from theophilus.ports.provider import (
     USER_STOPPED,
     Ending,
 )
-from theophilus.quotes import ADDED
 
 # How a reply was ended, by its cause: of the agent's last reply, and of any
 # before it.

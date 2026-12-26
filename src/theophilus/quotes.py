@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from theophilus.added import ADDED
 from theophilus.panel_blocks import is_number
 
 # The most things a message quotes.
@@ -51,10 +52,6 @@ WHAT_THEY_ARE = (
     "revision, the thing's own as the user was shown it, a whole number from "
     "1, which a thing that can be answered needs and any other may leave "
     "out; and no other member.")
-
-# What begins whatever the agent is told beside a message: who wrote the
-# lines, since they stand under the user's words.
-ADDED = "Added by Theophilus, not written by the user."
 
 # What the agent is told of the things a message quotes: a line for each
 # thing, by its panel's title and its number, and that it had changed where it

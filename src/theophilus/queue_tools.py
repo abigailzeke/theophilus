@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from theophilus.added import ADDED
 from theophilus.outputs import Outputs
 from theophilus.plain_text import LINE_LENGTH, is_line
 from theophilus.ports.files import OUTPUTS, Files
@@ -192,14 +193,13 @@ IN_SHORT = ("item", "kind", "question", "answered")
 # the same, and that they are the agent's to settle; and a line for each
 # item, with its question as a JSON string, so that it reads as quoted, and
 # for one that waits, what it waits for, by its kind.
-OPENING = ("Added by Theophilus, not written by the user. These are "
-           "questions you asked, which wait for the user's answer. Do "
-           "nothing about them until the user answers:")
+OPENING = (f"{ADDED} These are questions you asked, which wait for the "
+           "user's answer. Do nothing about them until the user answers:")
 OPENING_LINE = "Item {id}, {waits}: {question}"
-OPENING_ANSWERED = ("Added by Theophilus, not written by the user. These are "
-                    "questions you asked, which the user has answered in the "
-                    "conversation, and which you have not settled. Do what "
-                    "is still to be done about each, and settle it:")
+OPENING_ANSWERED = (f"{ADDED} These are questions you asked, which the user "
+                    "has answered in the conversation, and which you have not "
+                    "settled. Do what is still to be done about each, and "
+                    "settle it:")
 OPENING_ANSWERED_LINE = "Item {id}: {question}"
 WAITS = {ANSWER: "for the user to answer", REVIEW: "for the user to review",
          COMMENT: "for the user to comment on"}
