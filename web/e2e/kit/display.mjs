@@ -110,7 +110,7 @@ const ITEMS = [
 ]
 
 export default async function display(kit) {
-  const { page, check, state, press, tabTo, settle, shoot, section } = kit
+  const { page, check, state, press, tabTo, settle, shoot, section, mode } = kit
   const theme = await page.evaluate(themeValues)
 
   for (const each of ['card-default', 'card-groups', 'card-sections']) {

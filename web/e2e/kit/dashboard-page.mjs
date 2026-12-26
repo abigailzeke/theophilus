@@ -587,8 +587,9 @@ export default async function dashboardPage(kit) {
   const last = await look(40)
   await tap(part(40, 'dashboard-edit'))
   const ended = await look(40)
-  const { y, height } = ended.tiles.at(-1)
-  check('no tile moves as Edit begins or as it ends, but where that leaves the page at its last tile', same(reading, editing) && same(scrolled, done) && last.top > ended.end && ended.top === ended.end && least(ended.seen.to - y - height, 32), JSON.stringify([reading.top, editing.top, scrolled.top, done.top, last.top, ended.top, ended.end, y + height, ended.seen]))
+  // The wall's end is its lowest tile's, which on a wide one is not the last.
+  const wallEnd = Math.max(...ended.tiles.map(({ y, height }) => y + height))
+  check('no tile moves as Edit begins or as it ends, but where that leaves the page at its lowest tile', same(reading, editing) && same(scrolled, done) && last.top > ended.end && ended.top === ended.end && least(ended.seen.to - wallEnd, 32), JSON.stringify([reading.top, editing.top, scrolled.top, done.top, last.top, ended.top, ended.end, wallEnd, ended.seen]))
   const title = () => page.$eval(part(40, 'dashboard-title'), (name) => [getComputedStyle(name).opacity, name.checkVisibility(), name.textContent])
   const under = await title()
   await bring(40)
