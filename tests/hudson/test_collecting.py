@@ -87,6 +87,15 @@ def test_what_stays_and_what_a_read_gives_is_told(agent):
             "that is not here had nothing.")
 
 
+def test_what_a_status_that_is_open_is_is_told(agent):
+    """By what it is, and not by where the item is seen, since its panel has
+    its own day alone."""
+    day = agent.operations()[READ_ALL].output_schema["properties"][
+        "collections"]["items"]["properties"]["day"]
+    assert day["properties"]["open"]["description"] == (
+        "The statuses in which an item is still open once its day is over.")
+
+
 def test_an_item_that_is_moved_by_its_start_alone_leaves_its_end(agent, two):
     """And so is of both days, as the save's description has it."""
     made, _ = two

@@ -187,7 +187,7 @@ def _reading(there: str, which: Mapping[str, Any]) -> Operation:
                            "open": {"type": "array",
                                     "items": {"type": "string"},
                                     "description": "The statuses in which an "
-                                                   "item stays in view once "
+                                                   "item is still open once "
                                                    "its day is over."}}),
                         "description": "Only where its items have a day."})},
             items={"type": "array", "items": _ITEM,
