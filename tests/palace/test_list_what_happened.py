@@ -324,6 +324,27 @@ def test_the_largest_rows_are_each_given_once_within_a_result(memory,
             f"entity:{people[-1]}" and len(row["entities"]) == given
 
 
+def test_a_row_is_on_a_page_however_nearly_it_fills_one(memory, database):
+    """Beside the cursor of the page: of texts of every length one just fits,
+    and the next has one name less beside it."""
+    record(memory, "a")
+    names = [f"{place:02}" + '"' * 198 for place in range(36)]
+    people = [person(database, name) for name in names]
+    lengths = range(20, 1_000, 40)
+    for length in lengths:
+        joined(database, *(told(
+            database, about=people[place:place + 6],
+            mentions=names[place:place + 6],
+            things=dict.fromkeys(names[place:place + 6], '"' * 100))
+            for place in range(0, 36, 6)), text='"' * length)
+    pages = pages_of(memory.list_what_happened)
+    assert _ids(*pages) == [f"event:{number}"
+                            for number in range(len(lengths), 0, -1)]
+    assert {size_of(page) <= 32_000 for page in pages} == {True}
+    assert len({len(row["mentions"]) for page in pages
+                for row in page["rows"]}) > 1
+
+
 def test_an_event_of_nine_hundred_episodes_is_one_row_of_its_newest(
         memory, database):
     """It fits a page, says how many there are, and the list gets beyond
