@@ -1561,10 +1561,11 @@ export const W = {
       queue_unread: 'The work queue cannot be read.',
       settings_unreadable: 'The settings file cannot be read.',
     } as Record<string, string>,
-    // Why a panel shown or hidden was not kept, and why the panels' order
-    // was not, which a panel it names that has gone refuses whole.
+    // Why a panel shown or hidden was not kept, but where it has gone, and why
+    // the panels' order was not, which a panel it names that has gone refuses
+    // whole.
     notSaved: 'Could not save the change.',
-    notSavedFor: { ...NOT_SAVED, unknown_panel: 'This panel is no longer available.' } as Record<string, string>,
+    notSavedFor: NOT_SAVED,
     notArrangedFor: { ...NOT_SAVED, unknown_panel: 'The panels have changed. Try again.' } as Record<string, string>,
     // What closes an opened panel; and where a panel's tool comes from, by
     // its kind.

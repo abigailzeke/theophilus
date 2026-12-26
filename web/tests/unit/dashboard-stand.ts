@@ -47,7 +47,7 @@ export const board = (...sizes: PanelSize[]): HeldPanel[] => sizes.map((size) =>
 export const away = (panels: readonly HeldPanel[]): HeldPanel[] => panels.map((panel) => ({ ...panel, shown: false }))
 // A change of a panel that was not kept, for a reason that has no words here;
 // or with more said of it.
-export const lost = ({ id }: HeldPanel, more: Partial<NotKept> = {}): NotKept => ({ of: 'panel', id, failure: 'xfailure', ...more })
+export const lost = ({ id, title }: HeldPanel, more: Partial<NotKept> = {}): NotKept => ({ of: 'panel', id, title, failure: 'xfailure', ...more })
 
 type OfThePage = InstanceType<typeof DashboardPage>['$props']
 type PageProps = { -readonly [Name in keyof OfThePage]: OfThePage[Name] }
