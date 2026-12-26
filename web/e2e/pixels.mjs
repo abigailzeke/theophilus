@@ -58,6 +58,20 @@ export const inksBack = (page, selector) => page.$eval(selector, (root) => {
   for (const element of elements) element.style.removeProperty('transition')
 })
 
+// A picture of `clip`, a place in the page, in base64: within the window
+// wherever the place is whole in it. For one that goes past the window Chrome
+// lays the page out again, in a window of another size, and takes it as that
+// stands: the pointer is on nothing until it has told the page where it is once
+// more, and on a machine that is slow a part may not be drawn yet, so that what
+// is behind it is read in its place.
+export async function pictureAt(page, clip) {
+  const isInWindow = await page.evaluate(({ x, y, width, height }) => {
+    const past = Math.max(scrollX - x, scrollY - y, x + width - scrollX - innerWidth, y + height - scrollY - innerHeight)
+    return past < 0.01
+  }, clip)
+  return page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: !isInWindow })
+}
+
 // The least contrast each of `inks`, off the page, would have on what is
 // now drawn in its box: each with its `ratio`.
 export async function leastUnder(page, inks) {
@@ -69,7 +83,7 @@ export async function leastUnder(page, inks) {
     width: Math.ceil(Math.max(...inks.map((each) => each.x + each.width))) - x,
     height: Math.ceil(Math.max(...inks.map((each) => each.y + each.height))) - y,
   }
-  const picture = await page.screenshot({ clip, encoding: 'base64' })
+  const picture = await pictureAt(page, clip)
   const ratios = await page.evaluate(leastIn, picture, clip, inks)
   return inks.map((each, index) => ({ ...each, ratio: ratios[index] }))
 }

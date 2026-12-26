@@ -1,15 +1,17 @@
-// The shared measures of e2e/drive.mjs held to what they say, on small
-// pages of their own: `unseen` calls drawn what is drawn and unseen what is
-// not, `controls` measures every control a press can land on, and `listen`
-// hears a policy violation. Headless Chrome with a profile of its own; no
-// App and no server. Each check is named, and one that fails says what it
-// found. Run: node e2e/drive-measures.mjs.
+// The shared measures of e2e/drive.mjs and e2e/pixels.mjs held to what they
+// say, on small pages of their own: `unseen` calls drawn what is drawn and
+// unseen what is not, `controls` measures every control a press can land on,
+// `listen` hears a policy violation, and `leastUnder` reads what is whole in
+// the window with the window as it stands. Headless Chrome with a profile of
+// its own; no App and no server. Each check is named, and one that fails says
+// what it found. Run: node e2e/drive-measures.mjs.
 
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import puppeteer from 'puppeteer-core'
 import { heard, listen, measure } from './drive.mjs'
+import { inksOff, leastUnder } from './pixels.mjs'
 
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
@@ -45,6 +47,8 @@ const STYLE = `
   .hidden { visibility: hidden; }
   .shown { visibility: visible; }
   .item { display: block; width: 120px; height: 20px; }
+  .on-black { background: #000; color: #fff; }
+  .on-grey { background: #767676; color: #fff; margin-top: 200vh; }
 `
 
 try {
@@ -70,6 +74,23 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 200))
   record('listen: a style attribute the policy refuses is heard', heard.some((line) => line.includes('Content Security Policy refused')), heard.join(' | '))
   await page.close()
+
+  // White words on black in the window, and on a grey far past its foot.
+  const words = await open('<div id="near" class="on-black"><p>Near</p></div><div id="far" class="on-grey"><p>Far</p></div>')
+  await words.evaluate(() => {
+    window.sized = 0
+    addEventListener('resize', () => (window.sized += 1))
+  })
+  const least = async (selector) => {
+    const [word] = await leastUnder(words, await inksOff(words, selector))
+    const sized = await words.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.sized)))))
+    return { ratio: word.ratio.toFixed(2), sized }
+  }
+  const near = await least('#near')
+  record('leastUnder: words whole in the window are read in it as it stands, and it is given no other size for them', near.ratio === '21.00' && near.sized === 0, JSON.stringify(near))
+  const far = await least('#far')
+  record('leastUnder: words past the window are read all the same', far.ratio === '4.54', JSON.stringify(far))
+  await words.close()
 } catch (error) {
   console.error(error)
   results.push({ name: 'the run itself', ok: false, detail: String(error) })
