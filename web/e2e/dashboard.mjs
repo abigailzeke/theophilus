@@ -49,7 +49,8 @@
 //    and one, three and ten quoted at the widths of phones, over a keyboard and
 //    without it, and in text twice as large, by themselves, and under a file and
 //    over five lines of the user's own, with the caret in an answer and in those,
-//    where the box with nothing quoted is seen to stand whole too.
+//    where the box with nothing quoted is seen to stand whole too; and an answer
+//    of one line, four and eight, as it grows in the lowest windows.
 // 12. The file of a quoted question, a picture and a text, opened from the box
 //    and closed again; a PDF, in a new tab or by the share sheet, and one that
 //    cannot be read to be shared; one that is gone; and a message that the
@@ -1066,6 +1067,11 @@ async function inTheBox(server, mode) {
 // be quoted. Each phone is its width, its height without the keyboard and over
 // it, and how large its text is.
 const SMALL = [[320, 568, 268], [320, 568, 315], [375, 667, 407], [390, 844, 544], [390, 844, 544, 2], [320, 568, 315, 2], [390, 844, 844]]
+// The lowest windows, each its width, its height, how large its text is, and how
+// much of the question's last line may be out of view over its answer: none; a
+// quarter, which is blank over its letters; or all of it, where the row and a line
+// of the answer leave it no room.
+const LOW = [[390, 300, 1, 0], [320, 268, 1, 0], [320, 315, 2, 0], [844, 190, 1, 0.25], [812, 175, 1, 1]]
 async function underAFile(server, mode) {
   await journey([server, mode, { ...asking, ...long() }, withAsked(TEN)], async (app) => {
     const { page } = app
@@ -1073,7 +1079,7 @@ async function underAFile(server, mode) {
     await page.waitForSelector('[data-testid=tray-item][data-state=arrived]')
     await page.focus('#composer-text')
     await page.keyboard.type('One\nTwo\nThree\nFour\nFive')
-    const measured = (isWhole) => page.evaluate((isWhole) => {
+    const measured = (isWhole, out = 0) => page.evaluate((isWhole, out) => {
       const boxOf = (what) => (typeof what === 'string' ? document.querySelector(what) : what).getBoundingClientRect()
       const [top, card, row, send, above] = ['top', 'composer-card', 'composer-row', 'composer-send', 'composer-above'].map((name) => boxOf(`[data-testid=${name}]`))
       const at = document.activeElement
@@ -1089,11 +1095,44 @@ async function underAFile(server, mode) {
         ...(ends.includes(false) ? [`scrolled to its beginning and its end, the file and the user's lines are in view: ${ends}`] : []),
         ...(row.bottom > Math.min(window.innerHeight, card.bottom) + 0.5 || send.top < above.bottom - 0.5 || card.top < top.bottom ? [`the row from ${row.top} to ${row.bottom} of ${window.innerHeight}, in a card from ${card.top} to ${card.bottom}`] : []),
         ...(inView(field.top, field.bottom) < Math.min(field.height, line(at)) ? [`the field with the caret from ${field.top} to ${field.bottom}, in view from ${above.top} to ${above.bottom}`] : []),
-        ...(question && inView(boxOf(question).bottom - line(question), boxOf(question).bottom) < line(question) - 0.5 ? [`the last line of its question ends at ${boxOf(question).bottom}, in view from ${above.top} to ${above.bottom}`] : []),
+        ...(question && out < 1 && inView(boxOf(question).bottom - line(question), boxOf(question).bottom) < line(question) * (1 - out) - 0.5 ? [`the last line of its question ends at ${boxOf(question).bottom}, in view from ${above.top} to ${above.bottom}`] : []),
         ...(isWhole && scroller.scrollHeight > scroller.clientHeight ? [`${scroller.scrollHeight - scroller.clientHeight} of it out of view`] : []),
         ...window.e2e.pastTheSide(document.querySelectorAll('[data-testid=composer] *')),
       ]
-    }, isWhole)
+    }, isWhole, out)
+    // Where the line with the caret stands, as far as it is in view: the browser
+    // leaves a little of the line's leading below, for which a quarter is allowed.
+    const caretsLine = () => page.evaluate(() => {
+      const at = document.activeElement
+      const [field, above] = [at, document.querySelector('[data-testid=composer-above]')].map((each) => each.getBoundingClientRect())
+      const [line, padding] = ['lineHeight', 'paddingTop'].map((name) => parseFloat(getComputedStyle(at)[name]))
+      const top = field.top + padding + (at.value.slice(0, at.selectionStart).split('\n').length - 1) * line - at.scrollTop
+      const seen = Math.min(top + line, field.bottom, above.bottom) - Math.max(top, field.top, above.top)
+      return seen < line * 0.75 ? [`the line with the caret from ${top}, ${seen} of it in view`] : []
+    })
+    // Each answer, one about a file and one not, as it grows in the lowest windows.
+    const asItGrows = async () => {
+      for (const [width, height, text, out] of LOW) {
+        await page.evaluate((size) => (document.activeElement.blur(), (document.documentElement.style.fontSize = size)), text === 1 ? '' : `${text * 100}%`)
+        await page.setViewport({ ...mode.viewport, width, height })
+        await sleep(SETTLED)
+        for (const at of [2, 3]) {
+          const field = `[data-testid=quoted]:nth-child(${at}) textarea`
+          const found = []
+          await page.focus(field)
+          for (let lines = 1; lines <= 8; lines += 1) {
+            await page.keyboard.type(lines === 1 ? 'One' : '\nOne more')
+            await sleep(60)
+            if ([1, 4, 8].includes(lines)) found.push(...[...await measured(false, out), ...await caretsLine()].map((problem) => `${lines} lines: ${problem}`))
+          }
+          await app.holds(`an answer of one line, four and eight, to question ${at}, at ${width} by ${height}${text === 1 ? '' : `, in text of ${text * 100}%`}: the row whole, the line with the caret in view${out === 1 ? '' : ' and the last line of the question over it'}`, found, [])
+          if (at === 2) await page.screenshot({ path: path.join(SHOTS, server.pictures, `dashboard, an answer of eight lines at ${width} by ${height}${text === 1 ? '' : ' in larger text'}, ${mode.theme}.png`) })
+          await page.$eval(field, (each) => each.select())
+          await page.keyboard.press('Backspace')
+        }
+      }
+      await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+    }
     let count = 0
     for (const quoted of [0, 1, 3, 10]) {
       for (; count < quoted; count += 1) await app.quote('queue', `${count + 1}. `, true)
@@ -1111,6 +1150,7 @@ async function underAFile(server, mode) {
         }
         await page.evaluate(() => (document.documentElement.style.fontSize = ''))
       }
+      if (quoted === 3) await asItGrows()
       await page.setViewport(mode.viewport)
       await sleep(SETTLED)
     }
@@ -1201,6 +1241,16 @@ async function itsFile(server, mode) {
     await app.press(file(5))
     await app.comes('one that cannot be read to be shared says so where the tray\'s sentences stand', says, 'Could not open other.pdf.')
     await app.looks('a file that could not be read to be shared')
+    // The name of a file that is gone stands between the question and its answer.
+    await page.focus('[data-testid=quoted]:nth-child(4) textarea')
+    await page.setViewport({ ...mode.viewport, width: LOW[0][0], height: LOW[0][1] })
+    await sleep(SETTLED)
+    await page.keyboard.type('\nand\nthe new\nones')
+    await sleep(SETTLED)
+    await app.holds('in a low window an answer of four lines, with the name of a file that is gone over it, leaves the last line of its question in view', await page.evaluate(() => {
+      const [above, field, question] = [document.querySelector('[data-testid=composer-above]'), document.activeElement, document.activeElement.closest('[data-testid=quoted]').querySelector('[data-testid=quoted-words] bdi')].map((each) => each.getBoundingClientRect())
+      return [question.bottom - 20 >= above.top - 0.5, field.bottom <= above.bottom + 0.5]
+    }), [true, true])
   })
 }
 async function cameBack(server, mode) {

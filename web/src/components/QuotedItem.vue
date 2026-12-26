@@ -24,7 +24,10 @@
 // left, toEnd(), to its answer's end, toRemove() and toFile(). Where what is
 // quoted scrolls, it is all in view while anything in it has the focus, as it
 // grows too, or, where there is not the room, that is, with as much of the end
-// of its words above it as there is room for (keepInView()).
+// of its words above it as there is room for (keepInView()). So that this is
+// their last line at the least, the answer is never taller than leaves the room
+// for it, in what the box says is seen at once (--quoted-room), but where a line
+// of the answer leaves none.
 import { FileTextIcon, XIcon } from '@lucide/vue'
 import { unrefElement, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
@@ -89,6 +92,12 @@ defineExpose({
   keepInView,
 })
 
+// The answer's field, at its tallest: what is seen at once, less the last line of
+// the question and what is between the two, which is a file's name too where the
+// file is gone; and one line at the least.
+const ANSWER = 'min-w-32 flex-1 [--field-most:max(--spacing(10),var(--quoted-room,100dvh)-var(--over))]'
+const OVER = { words: '[--over:--spacing(7)]', name: '[--over:--spacing(13)]' }
+
 // A small picture, or a document's mark on the card's own sunken fill; and
 // what is suggested, a pill of one line or of two, and with the corners of
 // that where it has more.
@@ -140,7 +149,7 @@ const SUGGESTED =
       </Button>
     </div>
     <div v-if="item.asks" :class="['flex flex-wrap items-center', file ? '-mt-1.5' : '-mt-2.5']">
-      <GrowField ref="field" v-model="answer" data-testid="quoted-answer" class="min-w-32 flex-1" :aria-label="item.words" :placeholder="W.dashboard.yourAnswer" />
+      <GrowField ref="field" v-model="answer" data-testid="quoted-answer" :class="[ANSWER, item.file && !file ? OVER.name : OVER.words]" :aria-label="item.words" :placeholder="W.dashboard.yourAnswer" />
       <Button
         v-if="!item.answer && item.asks.suggestion"
         data-testid="quoted-suggestion"

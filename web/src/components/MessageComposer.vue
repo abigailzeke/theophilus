@@ -198,6 +198,15 @@ function toFieldLeft() {
 }
 defineExpose({ fill, toField: toFieldLeft, toAnswer, toFile })
 
+// The most that the card has with something quoted. It leaves a line of the
+// conversation under the App's top, unless that would take the room of the row, a
+// line of an answer and the end of its question, for which 30 is enough; and it
+// is never more than the foot has. Less the row and the card's edge, it is how
+// much of what is quoted is seen at once, which each thing quoted goes by
+// (--quoted-room).
+const CARD =
+  '[--card-most:min(var(--app-height,100dvh)-var(--top-height,0px)-max(0px,env(safe-area-inset-bottom)-var(--app-covered,0px))-var(--spacing)*3+1px,max(var(--spacing)*30,var(--app-height,100dvh)-var(--top-height,0px)-env(safe-area-inset-bottom)-var(--spacing)*16))] max-h-(--card-most) [--quoted-room:calc(var(--card-most)-var(--spacing-target)-var(--spacing)-2px)]'
+
 // The card acts as one field: a press on it outside its fields, its
 // controls and the tray puts the caret at the end of the field that is written
 // in next. A press that begins in a field or on a control, a link among them,
@@ -245,14 +254,11 @@ function onKey(event: KeyboardEvent) {
 
 <template>
   <form data-testid="composer" class="flex min-h-0 w-full flex-col pt-1 pb-2 font-sans md:pointer-fine:pb-5" @submit.prevent="submit" @dragover="dragging" @drop="dropped">
-    <!-- With something quoted it leaves a line of the conversation under the
-         App's top, unless that would take the room of the row, a line of an
-         answer and the end of its question, for which 30 is enough. -->
     <div
       ref="card"
       data-testid="composer-card"
       class="mx-auto flex min-h-0 w-full max-w-column cursor-text flex-col rounded-composer border border-input bg-card text-card-foreground shadow-composer transition-colors duration-base ease-standard has-[textarea:focus]:border-muted-foreground motion-reduce:transition-none"
-      :class="quoted.state.things.length > 0 && 'max-h-[max(var(--spacing)*30,var(--app-height,100dvh)-var(--top-height,0px)-env(safe-area-inset-bottom)-var(--spacing)*16)]'"
+      :class="quoted.state.things.length > 0 && CARD"
       @mousedown="pressCard"
       @click="tapCard"
       @focusin="arrived"
