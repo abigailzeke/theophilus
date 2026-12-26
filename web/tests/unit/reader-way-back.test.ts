@@ -271,6 +271,23 @@ describe('the reader in the App, opened from the file of a question quoted in th
     expect([seen, after]).toEqual([[there, back, there, back], true])
   })
 
+  it('is not opened for a PDF, whose link is its own on a device that shares none, nor for one that is gone, which has no link', async () => {
+    const { root, mounted } = await app()
+    for (const each of [thing(1, { path: 'day-2.pdf', name: 'day-2.pdf', mediaType: 'application/pdf' }), thing(2, { mediaType: null, bytes: null })]) held.fake!.store.quoted.quote(each)
+    await flush()
+    const [link] = files(root)
+    let stopped: boolean | null = null
+    link.addEventListener('click', (event) => {
+      stopped = event.defaultPrevented
+      event.preventDefault()
+    })
+    link.click()
+    await flush()
+    const seen = [shown(root), stopped, link.getAttribute('href'), files(root).length, root.querySelector('[data-testid=quoted-file-named]')?.textContent?.trim()]
+    mounted.unmount()
+    expect(seen).toEqual([{ reader: false, conversation: true }, false, '/api/outputs/day-2.pdf?version=38', 1, 'day-2.md'])
+  })
+
   it('is not opened for a picture, which the viewer shows over the conversation at the address it is drawn from', async () => {
     const showModal = vi.fn()
     Object.assign(HTMLDialogElement.prototype, { showModal })

@@ -49,8 +49,10 @@
 //    and one, three and ten quoted at the widths of phones, over a keyboard and
 //    without it, and in text twice as large.
 // 12. The file of a quoted question, a picture and a text, opened from the box
-//    and closed again, and one that is gone; and a message that the server
-//    refuses for a file it no longer has, whose quotes come back as quotes.
+//    and closed again; a PDF, in a new tab or by the share sheet, and one that
+//    cannot be read to be shared; one that is gone; and a message that the
+//    server refuses for a file it no longer has, whose quotes come back as
+//    quotes.
 // 13. A question that the agent rewrites while it stands in the box: what is
 //    sent, and how the page then marks it.
 // 14. On the real server alone, with a second page of the App open: a question
@@ -148,6 +150,7 @@ const NOW = Date.now()
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 await writeFile(path.join(scratch, 'words'), 'Made for the purpose.\n')
 await writeFile(path.join(scratch, 'notes.md'), '# Notes\n')
+await writeFile(path.join(scratch, 'pdf'), '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 72 72]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n')
 await writeFile(path.join(scratch, 'picture'), DOT)
 const FILES = [['oltrarno-map.png', 1, 'picture'], ['florence-itinerary.md', 2, 'words'], ['Florence/trip-budget.csv', 27, 'words'], ['packing-list.md', 28, 'words'], ['ideas.txt', 50, 'words'], ['old-ideas.txt', 60, 'words']]
 const made = () => FILES.map(([where, hours, bytes]) => ({ path: where, at: path.join(scratch, bytes), changed: NOW - hours * HOUR }))
@@ -1049,30 +1052,58 @@ async function inTheBox(server, mode) {
 
 // 12. The file of a quoted question.
 async function itsFile(server, mode) {
-  await journey([server, mode, asking, withAsked([ASKED[1], ASKED[2], { ...ASKED[1], question: 'And the old ideas?', file: 'ideas.txt' }])], async (app) => {
+  const TICKETS = 'Are these the right tickets?'
+  const outputs = [...made(), { path: 'tickets.pdf', at: path.join(scratch, 'pdf'), changed: NOW - 70 * HOUR }]
+  await journey([server, mode, { ...asking, outputs }, withAsked([ASKED[1], ASKED[2], { ...ASKED[1], question: TICKETS, file: 'tickets.pdf' }, { ...ASKED[1], question: 'And the old ideas?', file: 'ideas.txt' }])], async (app) => {
     const { page, served } = app
+    // A share sheet, which headless Chrome has not, where a phone has one.
+    await page.evaluate((isPhone) => {
+      window.__shared = []
+      if (!isPhone) return
+      Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ files }) => void window.__shared.push(...files.map(({ name, type, size }) => [name, type, size > 0])) })
+    }, mode.size === 'phone')
     await served.outputGone('ideas.txt')
-    for (const question of [MAP, LIST, 'And the old ideas?']) await app.quote('queue', question)
+    for (const question of [MAP, LIST, TICKETS, 'And the old ideas?']) await app.quote('queue', question, true)
     await page.keyboard.type('Keep them')
     const file = (at) => `[data-testid=quoted]:nth-child(${at}) [data-testid=quoted-file]`
-    const stands = async (at) => [await page.evaluate((link) => document.activeElement === document.querySelector(link), file(at)), (await app.box()).quoted[2], await page.$eval(CONVERSATION, (view) => view.checkVisibility())]
-    const back = [true, ['And the old ideas?', 'Keep them'], true]
-    await app.holds('each file is a link named by it, a picture as it is drawn, and one that is gone is none: its mark and its name stand there', await page.$$eval('[data-testid=quoted]', (all) => all.map((each) => [each.querySelector('[data-testid=quoted-file]')?.getAttribute('aria-label').replace(/[\u2068\u2069]/g, '') ?? null, Boolean(each.querySelector('[data-testid=quoted-file] img')), each.querySelector('[data-testid=quoted-file-named]')?.textContent.trim() ?? null])), [['Open oltrarno-map.png', true, null], ['Open packing-list.md', false, null], [null, false, 'ideas.txt']])
-    await app.looks('three quoted, two about a file and one whose file is gone')
+    const last = ['And the old ideas?', 'Keep them']
+    const stands = async (at) => [await page.evaluate((link) => document.activeElement === document.querySelector(link), file(at)), (await app.box()).quoted[3], await page.$eval(CONVERSATION, (view) => view.checkVisibility())]
+    await app.holds('each file is a link named by it, a picture as it is drawn, and one that is gone is none: its mark and its name stand there', await page.$$eval('[data-testid=quoted]', (all) => all.map((each) => [each.querySelector('[data-testid=quoted-file]')?.getAttribute('aria-label').replace(/[\u2068\u2069]/g, '') ?? null, Boolean(each.querySelector('[data-testid=quoted-file] img')), each.querySelector('[data-testid=quoted-file-named]')?.textContent.trim() ?? null])), [['Open oltrarno-map.png', true, null], ['Open packing-list.md', false, null], ['Open tickets.pdf', false, null], [null, false, 'ideas.txt']])
+    await app.looks('four quoted, three about a file and one whose file is gone')
     await app.press(file(1))
     await page.waitForSelector('[data-testid=picture-viewer][open]')
     await app.holds('a picture opens in the viewer, at the address that it is drawn from', await page.evaluate((link) => document.querySelector('[data-testid=viewer-picture]').getAttribute('src') === document.querySelector(`${link} img`).getAttribute('src'), file(1)), true)
     await page.keyboard.press('Escape')
     await page.waitForFunction(() => !document.querySelector('[data-testid=picture-viewer][open]'))
-    await app.comes('closed, the focus is on that file in the box, and the answers are as they were', () => stands(1), back)
+    await app.comes('closed, the focus is on that file in the box, and the answers are as they were', () => stands(1), [true, last, true])
     for (const [how, leave] of [['the way back', () => app.press('#back-to-conversation')], ['Escape', () => page.keyboard.press('Escape')]]) {
       await app.press(file(2))
       await page.waitForSelector('[data-testid=reader-view]')
       await page.waitForFunction(() => document.querySelector('[data-testid=reader-view]').textContent.includes('Made for the purpose.'))
       if (how === 'Escape') await app.looks('the file of a quoted question in the reader')
       await leave()
-      await app.comes(`a text opens in the reader, and ${how} leads to the box, with the focus on that file and the answers as they were`, () => stands(2), back)
+      await app.comes(`a text opens in the reader, and ${how} leads to the box, with the focus on that file and the answers as they were`, () => stands(2), [true, last, true])
     }
+    const says = () => app.says('[data-testid=quoted-sentences]')
+    if (mode.size === 'desktop') {
+      const tab = page.browserContext().waitForTarget((target) => target.url().includes('/api/outputs/tickets.pdf?version='), { timeout: 5000 })
+      await app.press(file(3))
+      await (await (await tab).page())?.close()
+      return app.holds('any other opens in a new tab, where the device shares none', [(await app.box()).quoted[3], await says()], [last, null])
+    }
+    await app.press(file(3))
+    await app.comes('any other goes to the share sheet, where the device has one', () => page.evaluate(() => window.__shared), [['tickets.pdf', 'application/pdf', true]])
+    // Its bytes gone meanwhile: a file is read once for as many presses, and so
+    // another is read between.
+    await served.outputsWritten([{ ...outputs.at(-1), path: 'other.pdf' }])
+    await served.queue({ asked: [{ ...ASKED[1], question: 'Or these?', file: 'other.pdf' }] })
+    await app.quote('queue', 'Or these?', true)
+    await served.outputGone('other.pdf')
+    refuse(410, '/api/outputs/other.pdf')
+    await app.press(file(5))
+    await app.comes('one that cannot be read to be shared says so where the tray\'s sentences stand', says, 'Could not open other.pdf.')
+    await app.looks('a file that could not be read to be shared')
   })
 }
 async function cameBack(server, mode) {
