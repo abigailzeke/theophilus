@@ -78,6 +78,7 @@ function conversation(content: number) {
   })
   element.getBoundingClientRect = () => ({ top: 0, bottom: gone ? 0 : height + top }) as DOMRect
   Object.defineProperty(column, 'clientHeight', { get: () => (gone ? 0 : Math.round(tall)) })
+  column.getBoundingClientRect = () => ({ top: gone ? 0 : top - place }) as DOMRect
   const heard: Array<{ follows: boolean; arrived: boolean }> = []
   const scope = effectScope()
   const following = scope.run(() => useFollowing(ref(element), ref(column), (follows, arrived) => heard.push({ follows, arrived })))!
@@ -539,21 +540,50 @@ describe('what has arrived below a view that has left its end', () => {
   })
 
   it('is not what the view was taken along to before the user left the end, nor older messages added above', () => {
-    const { scrolled, changed, resized, moveBy, scroll, grow, arrived, scope } = conversation(1700)
-    grow(120)
-    changed()
+    const view = conversation(1700)
+    const { above } = messagesOf(view, 8)
+    view.grow(120)
+    view.changed()
+    view.scroll(-300)
+    view.scrolled()
+    view.resized()
+    const left = view.arrived()
+    above(2500)
+    view.moveBy(2500)
+    view.resized()
+    const added = view.arrived()
+    view.grow(24)
+    view.resized()
+    view.scope.stop()
+    expect({ left, added, below: view.arrived() }).toEqual({ left: false, added: false, below: true })
+  })
+
+  it('is what the App finds there as it moves the view, before anything has said that the content has another size', () => {
+    const { moveBy, scroll, scrolled, grow, arrived, scope } = conversation(5000)
     scroll(-300)
     scrolled()
-    resized()
-    const left = arrived()
-    grow(2500)
-    moveBy(2500)
-    resized()
-    const above = arrived()
+    moveBy(-40)
+    const none = arrived()
     grow(24)
-    resized()
+    moveBy(-40)
     scope.stop()
-    expect({ left, above, below: arrived() }).toEqual({ left: false, above: false, below: true })
+    expect({ none, below: arrived() }).toEqual({ none: false, below: true })
+  })
+
+  it('is no App\'s top that is less high, as its banner goes, nor a message above the last that is less or more high than it was', () => {
+    const view = conversation(5000)
+    const { above } = messagesOf(view, 25)
+    view.under(131)
+    view.scroll(-300)
+    view.scrolled()
+    const seen = []
+    for (const change of [() => view.under(61), () => above(48), () => above(-48), () => view.grow(24)]) {
+      change()
+      view.resized()
+      seen.push(view.arrived())
+    }
+    view.scope.stop()
+    expect(seen).toEqual([false, false, false, true])
   })
 
   it('is no room made at the foot of the content, which holds nothing', () => {
@@ -649,16 +679,17 @@ describe('a view the App moves', () => {
   })
 })
 
-// Messages down a conversation, each 200 high and carrying data-place as the
-// view's do, and laid out nowhere while the view is hidden. above() adds older
-// messages over them, `by` high, and leaves the view where it stands.
+// Messages down a conversation, each 200 high and named by data-place as the
+// view's are, and laid out nowhere while the view is hidden. above() adds what
+// is `by` high over them, as older messages, and leaves the view where it
+// stands.
 function messagesOf(view: View, count: number) {
   let over = 0
   const messages = Array.from({ length: count }, (_, at) => {
     const message = view.column.appendChild(document.createElement('p'))
-    message.dataset.place = ''
+    message.dataset.place = `message ${at}`
     message.getBoundingClientRect = () => {
-      const [top, height] = view.element.clientHeight ? [over + at * 200 - view.element.scrollTop, 200] : [0, 0]
+      const [top, height] = view.element.clientHeight ? [view.column.getBoundingClientRect().top + over + at * 200, 200] : [0, 0]
       return { top, bottom: top + height } as DOMRect
     }
     return message
@@ -830,7 +861,7 @@ describe('what the user reads, as the messages above it are drawn anew', () => {
       view.column.replaceChildren(...drawn, ...next)
       ;[...drawn, ...next].forEach((message, at) => {
         message.getBoundingClientRect = () => {
-          const top = view.element.clientHeight ? at * high - view.element.scrollTop : 0
+          const top = view.element.clientHeight ? view.column.getBoundingClientRect().top + at * high : 0
           return { top, bottom: top + (view.element.clientHeight ? high : 0) } as DOMRect
         }
       })
@@ -893,6 +924,36 @@ describe('what the user reads, as the messages above it are drawn anew', () => {
     expect(stands(view)).toEqual({ top: 21 * 150 - 100, follows: false })
   })
 
+  // As a phone finds it that wakes in the morning: the day's first messages are
+  // there with the old ones drawn anew, by one read. Those below what is read
+  // may lose more of their height than what has come has.
+  it.each([
+    { what: 'a message and its reply', next: 2, high: 188, arrived: true },
+    { what: 'a message, less high than what those before it have lost', next: 1, high: 140, arrived: true },
+    { what: 'nothing', next: 0, high: 188, arrived: false },
+  ].flatMap((each) => [false, true].map((isHidden) => ({ ...each, isHidden, how: isHidden ? 'hidden' : 'shown' }))))('says whether something has come below them with it, $what, where the view is $how', async ({ next, high, arrived, isHidden }) => {
+    const view = scrolledUp(NAMES, 300)
+    if (isHidden) {
+      view.hide(true)
+      view.resized()
+    }
+    await view.addAbove(async (adding) => {
+      adding()
+      view.redraw(high, {
+        next: Array.from({ length: next }, (_, at) => {
+          const message = document.createElement('p')
+          message.dataset.place = `${at % 2 ? 'agent' : 'user'} 2026-12-24T07:0${at}:00Z`
+          return message
+        }),
+      })
+    })
+    view.hide(false)
+    view.resized()
+    view.rest()
+    view.scope.stop()
+    expect({ ...stands(view), arrived: view.arrived() }).toEqual({ top: 21 * high - 100, follows: false, arrived })
+  })
+
   it('is the one that fills the view where none begins in it', async () => {
     const view = conversation(5000)
     const [long, next] = Array.from({ length: 2 }, (_, at) => {
@@ -933,7 +994,8 @@ describe('what the user reads, as the messages above it are drawn anew', () => {
       await view.addAbove(async (adding) => {
         adding()
         view.messages[10]!.dataset.place = name
-        view.messages[10]!.getBoundingClientRect = () => ({ top: 1900 - view.element.scrollTop, bottom: 2100 - view.element.scrollTop }) as DOMRect
+        const top = () => view.column.getBoundingClientRect().top + 1900
+        view.messages[10]!.getBoundingClientRect = () => ({ top: top(), bottom: top() + 200 }) as DOMRect
       })
       view.scope.stop()
       tops.push(view.top())

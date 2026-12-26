@@ -32,6 +32,13 @@
 // keeps where it is drawn again by another element, as an earlier session's is;
 // a note has none, and is known by its element alone.
 //
+// What has arrived below such a user is counted in one place, whatever has the
+// sizes read (measure()): by how much higher the content is from the start of
+// the last message there was, wherever that is drawn by then. So nothing that
+// befalls what is above it is taken for an arrival, nor hides one that comes
+// with it, as where a session has ended and the next one's messages are there
+// by the same answer.
+//
 // A view that is hidden, as behind another of the App's, stands nowhere and
 // has no end. One that does not follow is not read while it is, so that it is
 // shown again as it was left: what was added above it meanwhile is made up for
@@ -60,11 +67,21 @@ function roomOf(box: HTMLElement): number {
   return box.clientHeight - over - under
 }
 
-// The messages and the notes in the scroller, in order.
-const placesIn = (scroller: HTMLElement) => [...scroller.querySelectorAll<HTMLElement>('[data-place]')]
+// The messages and the notes in a box, the scroller or its content, in order.
+const placesIn = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>('[data-place]')]
 
-// How far into what the scroller holds a part of it stands.
-const depthOf = (part: Element, scroller: HTMLElement) => part.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+// How far into what a box holds a part of it stands.
+const depthOf = (part: Element, box: HTMLElement) => part.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+
+// A message or note that was on the page: by its element, its name, and how
+// far it stood into what a box holds.
+interface Known {
+  message: HTMLElement
+  name: string
+  depth: number
+}
+const knownIn = (box: HTMLElement, message: HTMLElement | undefined): Known | null =>
+  message ? { message, name: message.dataset.place!, depth: depthOf(message, box) } : null
 
 // For a scroller and the `content` in it. `following` says whether the view
 // follows, to be read alone. `told` hears it whenever that or the end may
@@ -81,16 +98,17 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   // The end the view is read against: as it was when the view last followed
   // it, or last stood still.
   let end = 0
-  // The view's width and its room, and its content's, as they were last read.
+  // The view's width and its room, and its content's, as they were last read,
+  // and the last message that was there then.
   let sizes = { width: 0, room: 0, content: 0 }
+  let last: Known | null = null
   // Where a view that does not follow stood on the last frame, and the next
   // frame it is looked at on.
   let stood = 0
   let looking = 0
   // The message or note that was read in a view that does not follow as it
-  // last stood still, and how far into the content it stood; and whether the
-  // view has been hidden since.
-  let reading: { message: HTMLElement; name: string; depth: number } | null = null
+  // last stood still; and whether the view has been hidden since.
+  let reading: Known | null = null
   let away = false
 
   function tell() {
@@ -120,28 +138,26 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
       const begins = each.getBoundingClientRect().top
       return begins >= edge && begins < bottom
     }) ?? inView[0]
-    reading = message ? { message, name: message.dataset.place!, depth: depthOf(message, element) } : null
+    reading = knownIn(element, message)
   }
-  // What was read, where it is drawn now: by its name, since its element may
-  // have gone, or be another message's by now; and by that where it has no name,
-  // or has another since, as a message just sent once it is recorded. Null for
-  // what has left the page.
-  function readIn(element: HTMLElement): HTMLElement | null {
-    if (!reading) return null
-    const { message, name } = reading
+  // Where one is drawn now: by its name, since its element may have gone, or be
+  // another message's by now; and by that where it has no name, or has another
+  // since, as a message just sent once it is recorded. Null for what has left
+  // the page.
+  function drawnNow({ message, name }: Known, box: HTMLElement): HTMLElement | null {
     const isOf = (each: HTMLElement) => each.dataset.place === name
-    const named = name === '' || (message.isConnected && isOf(message)) ? undefined : placesIn(element).find(isOf)
+    const named = name === '' || (message.isConnected && isOf(message)) ? undefined : placesIn(box).find(isOf)
     return named ?? (message.isConnected ? message : null)
   }
-  // How much further into the content what is read stands than it did, and
-  // where it stands from now on; or null where it has left the page, of which
-  // nothing is known.
-  function sunk(element: HTMLElement): number | null {
-    const message = readIn(element)
-    if (!reading || !message) return null
-    const was = reading.depth
-    reading = { ...reading, message, depth: depthOf(message, element) }
-    return reading.depth - was
+  // How much further into what the box holds one stands than it did, and where
+  // it stands from now on; or null where it has left the page, of which nothing
+  // is known.
+  function sunk(known: Known | null, box: HTMLElement): number | null {
+    const message = known && drawnNow(known, box)
+    if (!message) return null
+    const was = known.depth
+    Object.assign(known, { message, depth: depthOf(message, box) })
+    return known.depth - was
   }
   // Leaves a view that is shown again where it was, over what was added above
   // it while it was hidden, which moved its end too and is not what has
@@ -149,22 +165,28 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   // put it there, and not the user.
   function shownAgain(element: HTMLElement) {
     away = false
-    const by = sunk(element) ?? 0
+    const by = sunk(reading, element) ?? 0
     const isCutShort = element.scrollTop < stood && element.scrollTop >= endOf(element) - ROUNDING
     element.scrollTop = (isCutShort ? stood : element.scrollTop) + by
     stood += by
     end += by
-    sizes.content += Math.ceil(by)
   }
   // Reads the sizes, and says whether the view has another one since they
-  // were last read, whether it has opened over the same content, and whether
-  // that has grown. At another width the content is wrapped anew, and what
-  // became of either says nothing of the other.
+  // were last read, and whether it has opened over the same content; and counts
+  // what has arrived below meanwhile. At another width the content is wrapped
+  // anew, and what became of either says nothing of the other.
   function measure(element: HTMLElement) {
     const was = sizes
-    sizes = { width: element.clientWidth, room: roomOf(element), content: content.value ? roomOf(content.value) : 0 }
+    const held = content.value!
+    sizes = { width: element.clientWidth, room: roomOf(element), content: roomOf(held) }
     const wrapped = sizes.width !== was.width
-    return { resized: wrapped || sizes.room !== was.room, opened: !wrapped && sizes.room > was.room, grown: !wrapped && sizes.content > was.content }
+    const by = sunk(last, held)
+    arrived ||= !wrapped && sizes.content > was.content + Math.ceil(by ?? 0)
+    // One with a name, since a reply that is still arriving has none; and looked
+    // for again only where another may be the last, since this is read at every
+    // scroll, and a conversation is long.
+    if (by === null || sizes.content !== was.content) last = knownIn(held, placesIn(held).findLast((each) => each.dataset.place))
+    return { resized: wrapped || sizes.room !== was.room, opened: !wrapped && sizes.room > was.room }
   }
   // Reads the view where it stands. Only a scroll of the user's takes them
   // back to the end: a travel of the App's passes where the end had been, and
@@ -181,7 +203,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     }
     const { scrollTop } = element
     const now = endOf(element)
-    const { resized, opened, grown } = measure(element)
+    const { resized, opened } = measure(element)
     // At the end as it is, and at that or as it was.
     const atEnd = scrollTop >= now - ROUNDING
     const back = atEnd || scrollTop >= end - ROUNDING
@@ -191,7 +213,6 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
       if (!atEnd) element.scrollTop = element.scrollHeight
       end = now
     }
-    arrived ||= grown
     tell()
   }
   const scrolled = () => read(true)
@@ -236,7 +257,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     await nextTick()
     const element = scroller.value
     if (was === null || !element || hidden(element)) return
-    const by = sunk(element)
+    const by = sunk(reading, element)
     if (by !== null) moveBy(was + by - element.scrollTop)
   }
   useResizeObserver([scroller, content], () => read(false))

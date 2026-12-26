@@ -28,7 +28,10 @@
 // arrives meanwhile. Update now takes the device that pressed it to the very
 // top, as in 0.2.6; and on any other, where every message is then drawn again as
 // an earlier one's, more tightly, the message that the user is reading stands
-// where it stood, however many there are above it. A
+// where it stood, however many there are above it. The way back is offered there
+// too, near the end, once the next session has a message, though it comes by the
+// same answer as the end of the last one, as to a phone that wakes in the
+// morning, and though the old ones below lose more of their height than it has. A
 // press travels, through more than one place, to
 // the end, while a reply goes on arriving, and the conversation follows it
 // again; the button goes, and the focus is left on the latest message's own
@@ -1065,6 +1068,50 @@ try {
       record(`${size}: Update now for a user who has scrolled up, the walk`, false, error.message.split('\n')[0])
     } finally {
       await close()
+    }
+  }
+
+  // 14. A session that has ended, and what the next one holds by then, in one
+  // answer, as a phone finds it that wakes in the morning: read within a screen
+  // of the end, so that nothing but what has come below offers the way there. A
+  // message alone is less high than what those below the reader have lost, and
+  // with none nothing has come.
+  const MORNING = [
+    { id: 'n1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() },
+    { id: 'n2', sender: 'agent', text: 'Good morning, Ines.', time: new Date().toISOString() },
+  ]
+  for (const [size, viewport] of [['phone', PHONE], ['desktop', DESKTOP]]) {
+    for (const { what, next, below, behind } of [
+      { what: 'a message and its reply', next: 2, below: 150 },
+      { what: 'a message and its reply, behind another view', next: 2, below: 150, behind: true },
+      { what: 'a message alone', next: 1, below: 400 },
+      { what: 'nothing', next: 0, below: 400 },
+    ]) {
+      const { page, stub, close } = await open({ viewport, theme: 'light', count: 40 })
+      try {
+        await scrollTo(page, below)
+        const before = { ...(await readBy(page)), shown: await shown(page) }
+        const height = () => page.$eval(SCROLLER, (scroller) => scroller.scrollHeight)
+        const was = await height()
+        const show = (display) => page.$eval(SCROLLER, (scroller, display) => (scroller.style.display = display), display)
+        if (behind) await show('none')
+        stub.state.earlier = stub.state.messages.map((message) => ({ ...message, session: SESSION })).reverse()
+        stub.state.session = '7e2d'.repeat(8)
+        stub.state.messages = MORNING.slice(0, next)
+        await readAgain(page)
+        await messages(page, 40 + next)
+        await sleep(SETTLED)
+        if (behind) await show('')
+        await sleep(SETTLED)
+        const after = { ...(await readBy(page, before.words)), shown: await shown(page), grown: (await height()) - was, end: await view(page) }
+        console.log(`  ${size}: a session ended, and ${what}: the conversation's height changes by ${round(after.grown)}, and it ends ${round(after.end.below)} below`)
+        record(`${size}: a session that ends, and in the next ${what}, by one answer, leaves the message that is read where it stood and ${next ? 'offers' : 'does not offer'} the way to the latest`,
+          !before.shown && after.shown === next > 0 && after.end.below < after.end.height && Math.abs(after.top - before.top) <= 1 && (next !== 1 || after.grown < 0), JSON.stringify({ before, after }))
+      } catch (error) {
+        record(`${size}: a session that ends, and in the next ${what}, the walk`, false, error.message.split('\n')[0])
+      } finally {
+        await close()
+      }
     }
   }
 
