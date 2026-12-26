@@ -833,7 +833,7 @@ async function answering(server, mode) {
     await app.comes('what is suggested is one press away, with the caret at its end', app.box, { quoted: [[NIGHT, suggested]], own: null, sends: true, caret: [0, suggested.length] })
     await app.looks('one answered by the suggestion')
     await page.keyboard.type(', if it is dry')
-    await served.presenting({ words: 'Booked for two.' })
+    await served.presenting({ words: 'It is arranged.' })
     await app.send()
     const answer = `${suggested}, if it is dry`
     await app.holds('changed and sent, its text and its quotes are the server\'s', await asSent(served), [`> ${NIGHT}\n${answer}`, [quoteOf(1)]])
@@ -864,9 +864,9 @@ async function several(server, mode) {
   await journey([server, mode, asking, withAsked()], async (app) => {
     const { page, served } = app
     await app.quote('queue', NIGHT)
-    await page.keyboard.type('Tuesday, half')
+    await page.keyboard.type('Tuesday, after')
     await app.quote('queue', MAP)
-    await app.holds('a second question, taken from the page while the first is half answered, is quoted after it, and the first is as it was', await app.box(), { quoted: [[NIGHT, 'Tuesday, half'], [MAP, '']], own: null, sends: true, caret: [1, 0] })
+    await app.holds('a second question, taken from the page while the first is half answered, is quoted after it, and the first is as it was', await app.box(), { quoted: [[NIGHT, 'Tuesday, after'], [MAP, '']], own: null, sends: true, caret: [1, 0] })
     await app.looks('two quoted, one still to answer')
     await app.dashboard()
     await app.comes('on the dashboard both are marked as in the message', () => app.stand(tileOf('queue')), [[NIGHT, 'quoted', WORDS.quoted], [MAP, 'quoted', WORDS.quoted], [LIST, 'asked', null]])
@@ -874,14 +874,14 @@ async function several(server, mode) {
     await app.press(await app.asked(NIGHT, tileOf('queue')))
     await page.waitForFunction((dashboard) => !document.querySelector(dashboard), {}, DASHBOARD)
     await sleep(TAKES)
-    await app.holds('a second press on one goes back to its answer, and changes nothing', await app.box(), { quoted: [[NIGHT, 'Tuesday, half'], [MAP, '']], own: null, sends: true, caret: [0, 13] })
-    await page.keyboard.type(' past eight')
+    await app.holds('a second press on one goes back to its answer, and changes nothing', await app.box(), { quoted: [[NIGHT, 'Tuesday, after'], [MAP, '']], own: null, sends: true, caret: [0, 14] })
+    await page.keyboard.type(' the rain')
     await app.press('[data-testid=quoted]:nth-child(2) textarea')
-    await page.keyboard.type('Yes, but with larger street names')
+    await page.keyboard.type('Yes, on the thicker paper')
     await app.looks('two answered')
     await served.presenting({ words: 'Both are done.' })
     await app.send()
-    await app.holds('two are sent as one message, each question over its answer', await asSent(served), [`> ${NIGHT}\nTuesday, half past eight\n\n> ${MAP}\nYes, but with larger street names`, [quoteOf(1), quoteOf(2)]])
+    await app.holds('two are sent as one message, each question over its answer', await asSent(served), [`> ${NIGHT}\nTuesday, after the rain\n\n> ${MAP}\nYes, on the thicker paper`, [quoteOf(1), quoteOf(2)]])
     await app.looks('two sent, each over its answer')
 
     await served.queue({ settled: [1, 2], asked: [ASKED[0], { kind: 'answer', question: 'Which train?' }] })
@@ -911,9 +911,9 @@ async function takenOut(server, mode) {
     await app.quote('queue', NIGHT)
     await app.holds('words already typed stay the message\'s own, and the field with them', await app.box(), { quoted: [[NIGHT, '']], own: 'And the trains?', sends: true, caret: [0, 0] })
     await app.looks('one quoted beside words of the message\'s own')
-    await page.keyboard.type('Wednesday, if we eat early')
+    await page.keyboard.type('Friday, once the shop is shut')
     await app.press(cross(1))
-    const both = 'And the trains?\nWednesday, if we eat early'
+    const both = 'And the trains?\nFriday, once the shop is shut'
     await app.comes('the cross takes a question out, and leaves what the user wrote under it in the message\'s own field, after what stands there, with the caret behind it', app.box, { quoted: [], own: both, sends: true, caret: ['own', both.length] })
     await app.looks('one taken out again, own words stay')
     await page.$eval('#composer-text', (field) => field.select())
@@ -936,7 +936,7 @@ async function takenOut(server, mode) {
     } else await app.holds('one that two lines hold is no control', (await words())[0], 'span')
   })
 }
-const LONG = 'The guide can start the walking tour at nine or at two on Thursday, and the last bus back leaves before the later one ends, so which of the two shall I book for us?'
+const LONG = 'The boat can leave from the old harbour or from the new one, and only the second of them sells its tickets on the day itself, so from which of the two do you want to start?'
 
 // Panels that no server has, of random names, each of whose questions has a
 // number of the queue's.
@@ -1005,7 +1005,7 @@ async function whileReplying(server, mode) {
 // without it, and in text twice as large: what is out of reach or past a side.
 const KEYBOARD = 300
 async function inTheBox(server, mode) {
-  const asked = Array.from({ length: 10 }, (_, at) => ({ kind: at % 3 === 1 ? 'review' : 'answer', question: at % 3 === 2 ? `${at + 1}. ${LONG}` : `${at + 1}. Which night suits dinner?`, recommendation: at % 3 === 2 ? 'The morning, at nine, so that you are back before the last bus' : 'Tuesday at 20:00', file: at % 3 === 1 ? 'oltrarno-map.png' : null }))
+  const asked = Array.from({ length: 10 }, (_, at) => ({ kind: at % 3 === 1 ? 'review' : 'answer', question: at % 3 === 2 ? `${at + 1}. ${LONG}` : `${at + 1}. Which night suits dinner?`, recommendation: at % 3 === 2 ? 'From the new one, where nothing has to be paid before the day' : 'Tuesday at 20:00', file: at % 3 === 1 ? 'oltrarno-map.png' : null }))
   await journey([server, mode, { ...asking, ...long() }, withAsked(asked)], async (app) => {
     const { page } = app
     const measured = () => page.evaluate(() => {
@@ -1173,7 +1173,7 @@ async function onTwoPages(server, mode) {
       await other.page.evaluate((button) => button.focus(), await other.asked(NIGHT, DIALOG))
       await app.quote('queue', NIGHT)
       await app.press('[data-testid=quoted-suggestion]')
-      const reply = await served.presenting({ words: 'Booked.', held: true, thinking: true })
+      const reply = await served.presenting({ words: 'It is arranged.', held: true, thinking: true })
       if (mode.viewport.hasTouch) await app.press('[data-testid=composer-send]')
       else await page.keyboard.press('Enter')
       const waiting = [[MAP, 'asked', null], [LIST, 'asked', null], [NIGHT, 'answered', WORDS.answered]]
@@ -1183,7 +1183,7 @@ async function onTwoPages(server, mode) {
       for (const on of [app, other]) await on.comes('the number on the button is one less, with no reload, while the reply is still to come', async () => [await on.button(), await on.page.evaluate(() => window.__same)], [[WORDS.open(2), '2'], true])
       await reply.speak()
       await reply.land()
-      await page.waitForFunction((said) => [...document.querySelectorAll(said)].at(-1).textContent.includes('Booked.'), {}, SAID)
+      await page.waitForFunction((said) => [...document.querySelectorAll(said)].at(-1).textContent.includes('It is arranged.'), {}, SAID)
       await app.comes('and stays so once the reply is there', app.button, [WORDS.open(2), '2'])
 
       await served.unreachable()

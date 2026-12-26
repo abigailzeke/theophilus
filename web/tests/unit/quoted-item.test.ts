@@ -23,7 +23,7 @@ const NIGHT: Quoted = { panel: 'one', number: 1, revision: 1, words: 'Which nigh
 const PLAN = { name: 'day-2.md', path: 'trips/day-2.md', mediaType: 'text/markdown', bytes: 812, changed: null, picture: null }
 const CHANGED = '2026-12-23T01:12:44.123456788+00:00'
 const MAP = { name: 'map.png', path: 'map.png', mediaType: 'image/png', bytes: 2048, changed: CHANGED, picture: `/api/outputs/map.png?version=${encodeURIComponent(CHANGED)}` }
-const LONG = 'The guide can start the walking tour at nine or at two, and the last bus back leaves before the later one ends, so which of the two shall I book for us? '.repeat(3).trim()
+const LONG = 'The boat can leave from the old harbour or from the new one, and only the second sells its tickets on the day itself, so from which of the two do you want to start? '.repeat(3).trim()
 
 const plain = (text: string | null | undefined) => text?.replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ').trim() ?? null
 let unmount = () => {}
