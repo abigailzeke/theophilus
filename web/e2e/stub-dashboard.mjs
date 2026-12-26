@@ -10,6 +10,10 @@
 // ID. One that is hidden holds nothing, and neither does one that could not be
 // filled: for a memory that is down, a conversation that cannot be opened, or
 // state.panelFailures, which gives a word for it, by its ID.
+//
+// Beside those, state.asking holds panels that no server has, each {id, title,
+// items}, which ask as the work queue's does: each is drawn by that one's
+// definition, under its own ID and title, and its items are as that one's.
 
 import { readFileSync } from 'node:fs'
 
@@ -123,6 +127,8 @@ export async function dashboardOf(state, found) {
     return { id, title, mark, lead, size, rows, tool: tool?.id ?? null, kind: tool?.kind ?? null, state: tool?.state ?? null, shown, failure: null, ...failure, count: count || null, as_of, blocks }
   }
   const panels = []
+  const queue = DEFINED.find(({ id }) => id === 'queue')
+  for (const { id, title, items } of state.asking) panels.push(await panel({ ...queue, id, title }, null, () => OWN.queue({ queue: items }, found)))
   for (const definition of DEFINED) panels.push(await panel(definition, null, () => OWN[definition.id](state, found)))
   for (const tool of toolsOf(state)) panels.push(await panel({ ...GENERIC, id: tool.id, title: tool.title }, tool, async () => ({ blocks: tool.count === null ? [] : text(tool.count === 1 ? '1 tool' : `${tool.count} tools`) })))
   return { panels }

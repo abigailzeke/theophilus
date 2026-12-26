@@ -230,7 +230,7 @@ describe('the control that takes it out', () => {
 })
 
 describe('the focus', () => {
-  it('is given to the end of its answer, to its file and to its cross by whoever holds it, and brings all of it into view', async () => {
+  it('is given to the end of its answer, to its file and to its cross by whoever holds it, and brings all of it into view, and then what has the focus, which there may be more room for', async () => {
     const into = vi.fn()
     Object.assign(Element.prototype, { scrollIntoView: into })
     const { part, it } = await drawn({ answer: 'Tuesday', file: PLAN })
@@ -240,9 +240,11 @@ describe('the focus', () => {
       seen.push((document.activeElement as HTMLElement).dataset.testid)
     }
     expect([seen, part<HTMLTextAreaElement>('answer')!.selectionStart]).toEqual([['quoted-answer', 'quoted-file', 'quoted-remove'], 7])
-    expect([into.mock.contexts.every((each) => each === part('')), into.mock.calls.length]).toEqual([true, 3])
+    const brought = () => into.mock.contexts.map((each) => (each as HTMLElement).dataset.testid)
+    const all = ['quoted', 'quoted-answer', 'quoted', 'quoted-file', 'quoted', 'quoted-remove']
+    expect(brought()).toEqual(all)
     ;(document.activeElement as HTMLElement).blur()
     it().keepInView()
-    expect(into.mock.calls.length).toBe(3)
+    expect(brought()).toEqual(all)
   })
 })

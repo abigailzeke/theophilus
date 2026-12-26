@@ -21,8 +21,8 @@
 //
 // The control that takes it out says so by `remove`, and whether by a key. The
 // box gives the focus by toEnd(), to the end of its answer, toRemove() and
-// toFile(). Where what is quoted scrolls, whatever of it has the focus has all
-// of it in view, as far as there is room (keepInView()).
+// toFile(). Where what is quoted scrolls, it is all in view while anything in it
+// has the focus, or, where there is not the room, that is (keepInView()).
 import { FileTextIcon, XIcon } from '@lucide/vue'
 import { unrefElement, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
@@ -75,7 +75,8 @@ const root = useTemplateRef<HTMLElement>('root')
 const link = useTemplateRef<HTMLElement>('link')
 const remove = useTemplateRef<InstanceType<typeof Button>>('remove')
 function keepInView() {
-  if (root.value?.contains(document.activeElement)) root.value.scrollIntoView?.({ block: 'nearest' })
+  const { activeElement: at } = document
+  if (root.value?.contains(at)) for (const each of [root.value, at]) each?.scrollIntoView?.({ block: 'nearest' })
 }
 defineExpose({
   toEnd,
@@ -84,8 +85,12 @@ defineExpose({
   keepInView,
 })
 
-// A small picture, or a document's mark on the card's own sunken fill.
+// A small picture, or a document's mark on the card's own sunken fill; and
+// what is suggested, a pill of one line or of two, and with the corners of
+// that where it has more.
 const FACE = 'size-9 rounded-sm bg-sunken text-foreground'
+const SUGGESTED =
+  'mr-1 mb-1 ml-auto h-auto max-w-[calc(100%-var(--spacing)*3)] shrink rounded-panel border-4 border-transparent bg-primary-subtle py-1 pr-3.5 pl-1 text-left text-sm whitespace-normal text-primary-text hover:bg-niche-bottom hover:text-primary-text dark:inset-ring dark:inset-ring-primary-edge'
 </script>
 
 <template>
@@ -137,7 +142,7 @@ const FACE = 'size-9 rounded-sm bg-sunken text-foreground'
         data-testid="quoted-suggestion"
         variant="ghost"
         type="button"
-        class="mr-2 mb-1 ml-auto h-auto max-w-[calc(100%-var(--spacing)*4)] shrink gap-2 bg-primary-subtle py-1.5 pr-4 pl-2 text-left text-sm whitespace-normal text-primary-text hover:bg-niche-bottom hover:text-primary-text dark:inset-ring dark:inset-ring-primary-edge"
+        :class="SUGGESTED"
         @click="accept"
       >
         <AgentPortrait :name="agent" size="request" /><span class="min-w-0 wrap-anywhere"><span class="sr-only">{{ W.dashboard.suggests(agent) }}</span> <bdi>{{ item.asks.suggestion }}</bdi></span>

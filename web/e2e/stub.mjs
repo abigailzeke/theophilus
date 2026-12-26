@@ -70,8 +70,17 @@
 // file, time, answered}, its file by its path under outputs/;
 // state.panelsShown whether a panel is shown, by its ID, where that is not as
 // it ships; and state.panelFailures a word for why a panel could not be
-// filled, by its ID. What each read of it does may be scripted by the test, as
-// a read of the files under outputs/ is, or refused by a word of the test's.
+// filled, by its ID; and state.asking more panels that ask, which no server
+// has. What each read of it does may be scripted by the test, as a read of the
+// files under outputs/ is, or refused by a word of the test's.
+//
+// What a message quotes: POST /api/messages takes quotes by the server's own
+// rule (src/theophilus/quotes.py), and hears them once the message is recorded:
+// a question quoted at the revision it has is answered, one of a thing that
+// has changed, is gone or is of a panel that asks nothing is passed over, and
+// one that was answered by a message which ended with no reply waits again.
+// state.quoted is what was read of the last message that quoted anything, each
+// {panel, number, revision}. Nothing of it is announced.
 //
 // A file a test serves itself: fixtures.files maps a path, its query
 // aside, to the file's type and where it is on disk, {type, path}, and a
@@ -91,8 +100,9 @@
 //   upload at a time, as a turn is: a script may hold it, refuse it or
 //   fail it; with none, its bytes decide. Every upload that reached the
 //   stub is kept in `uploads`.
-// - POST /api/messages takes {id, text} or {id, text, files}, files a list
-//   of one to ten distinct IDs, and refuses any other body as malformed.
+// - POST /api/messages takes {id, text}, with files, a list of one to ten
+//   distinct IDs, and quotes where it has any, and refuses any other body as
+//   malformed.
 //   Then, in the order the baseline settles: wrapping_up while a wrap-up
 //   holds the turn (state.wrappingUp), or where the turn's script refuses
 //   so, and busy, as today; and only then, as the turn records her
@@ -223,6 +233,8 @@ const FILE_MOST = 20 * 1024 * 1024
 const PICTURE_MOST = 8 * 1024 * 1024
 const SIDE_MOST = 4096
 const FILES_MOST = 10
+// The most things a message quotes.
+const QUOTES_MOST = 10
 
 // Each refusal of a file: its status, and what the server says of it.
 const FILE_REFUSED = {
@@ -477,6 +489,10 @@ export function createStub({ root, fixtures }) {
     // The open items of the work queue; the panels that are shown or hidden
     // other than as they ship; and those that cannot be filled.
     queue: [],
+    // More panels that ask, each {id, title, items}, its items as the queue's;
+    // and what was read of the last message that quoted anything, or null.
+    asking: [],
+    quoted: null,
     panelsShown: {},
     panelFailures: {},
   }
@@ -634,6 +650,7 @@ export function createStub({ root, fixtures }) {
           return false
         }
         turn.recorded(record('user', words, body.id, (body.files ?? []).map((id) => held.get(id).object)))
+        hear(body)
         return true
       },
       // Says that a message of the turn is recorded: whose, and its time.
@@ -724,12 +741,42 @@ export function createStub({ root, fixtures }) {
     return turn
   }
 
-  // Whether a message's body is of its shape: {id, text}, each a string, or
-  // {id, text, files}, files a list of one to ten distinct strings.
+  // The items of each panel that asks, by the panel's ID.
+  const asking = () => new Map([['queue', state.queue], ...state.asking.map(({ id, items }) => [id, items])])
+  // Whether quotes, a message's member for them, is of its form: one to ten
+  // things, no two of one panel and number, each with its revision where its
+  // panel's things have one.
+  function quotesShaped(quotes) {
+    const isNumber = (value) => Number.isInteger(value) && value >= 1
+    const isQuote = (quote) =>
+      quote !== null && typeof quote === 'object' && !Array.isArray(quote) && Object.keys(quote).every((key) => ['panel', 'number', 'revision'].includes(key)) &&
+      typeof quote.panel === 'string' && isNumber(quote.number) && (Object.hasOwn(quote, 'revision') ? isNumber(quote.revision) : !asking().has(quote.panel))
+    return Array.isArray(quotes) && quotes.length >= 1 && quotes.length <= QUOTES_MOST && quotes.every(isQuote) && new Set(quotes.map(({ panel, number }) => JSON.stringify([panel, number]))).size === quotes.length
+  }
+  // Hears what a message quotes, once it is recorded.
+  function hear({ id, quotes = [] }) {
+    waitAgain()
+    if (quotes.length) state.quoted = structuredClone(quotes)
+    for (const { panel, number, revision } of quotes) {
+      const item = asking().get(panel)?.find((each) => each.number === number)
+      if (item && item.revision === revision && !item.answered) Object.assign(item, { answered: true, answeredBy: id })
+    }
+  }
+  // Has each item wait again whose answer's message has no reply.
+  function waitAgain() {
+    for (const item of [...asking().values()].flat()) {
+      const at = item.answeredBy === undefined ? -1 : state.messages.findIndex(({ id }) => id === item.answeredBy)
+      if (at >= 0 && state.messages[at + 1]?.sender !== 'agent') Object.assign(item, { answered: false, answeredBy: undefined })
+    }
+  }
+
+  // Whether a message's body is of its shape: {id, text}, each a string, and
+  // with them, where it has any, files, a list of one to ten distinct strings,
+  // and quotes.
   function shaped(body) {
     if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.id !== 'string' || typeof body.text !== 'string') return false
-    const keys = Object.keys(body)
-    if (!keys.every((key) => ['id', 'text', 'files'].includes(key)) || keys.length !== (Object.hasOwn(body, 'files') ? 3 : 2)) return false
+    if (!Object.keys(body).every((key) => ['id', 'text', 'files', 'quotes'].includes(key))) return false
+    if (Object.hasOwn(body, 'quotes') && !quotesShaped(body.quotes)) return false
     if (!Object.hasOwn(body, 'files')) return true
     const { files } = body
     return Array.isArray(files) && files.length >= 1 && files.length <= FILES_MOST && files.every((id) => typeof id === 'string') && new Set(files).size === files.length
@@ -755,6 +802,7 @@ export function createStub({ root, fixtures }) {
       await script(turn, stub)
     } finally {
       if (state.turn === turn) state.turn = null
+      waitAgain()
       turn.end()
     }
   }

@@ -62,10 +62,14 @@
 //   read, or null; and the servers it named, each {name, status, source,
 //   from, tools}, which the dashboard shows the tools of;
 // - memoryLost(lost), the memory unavailable, or back;
-// - queue({ asked, answered, settled }), items of the work queue that the
-//   agent asks, each {kind, question, recommendation, why, file}, its file by
-//   its path under outputs/; those the user has answered and the agent has
-//   settled, by their numbers; it resolves to the numbers of the open ones;
+// - queue({ asked, rewritten, answered, settled }), items of the work queue
+//   that the agent asks, each {kind, question, recommendation, why, file}, its
+//   file by its path under outputs/; those it puts in place of what an open one
+//   asks, each such an item with that one's `number`; and those the user has
+//   answered and the agent has settled, by their numbers; it resolves to the
+//   numbers of the open ones;
+// - quoted(), what the server read of the quotes of the last message that had
+//   any, each {panel, number, revision}, or null before one has;
 // - connected(name) and disconnected(name), a server of that name put in the
 //   user's own list, as another device's Settings puts it there, or taken out;
 // - shows(id, shown), a panel shown or hidden, as another device's dashboard
@@ -376,15 +380,21 @@ export const stubServer = {
       memoryLost: async (lost) => {
         stub.state.memoryDown = lost
       },
-      queue: async ({ asked = [], answered = [], settled = [] }) => {
+      queue: async ({ asked = [], rewritten = [], answered = [], settled = [] }) => {
         const { state } = stub
-        for (const { kind, question, recommendation = null, why = null, file = null } of asked) {
+        const itemOf = ({ kind, question, recommendation = null, why = null, file = null }) => ({ asks: kind, question, suggestion: recommendation, why, file, answered: false })
+        for (const each of asked) {
           lastAsked += 1
-          state.queue = [...state.queue, { number: lastAsked, revision: 1, asks: kind, question, suggestion: recommendation, why, file, time: new Date().toISOString(), answered: false }]
+          state.queue = [...state.queue, { number: lastAsked, revision: 1, ...itemOf(each), time: new Date().toISOString() }]
         }
+        state.queue = state.queue.map((item) => {
+          const anew = rewritten.find(({ number }) => number === item.number)
+          return anew ? { number: item.number, revision: item.revision + 1, ...itemOf(anew), time: item.time } : item
+        })
         state.queue = state.queue.filter(({ number }) => !settled.includes(number)).map((item) => (answered.includes(item.number) ? { ...item, answered: true } : item))
         return state.queue.map(({ number }) => number)
       },
+      quoted: async () => stub.state.quoted,
       connected: async (name) => {
         stub.state.connections.servers = [...stub.state.connections.servers, { name, command: '/opt/made-up/server', args: [], env: [] }]
       },
@@ -476,6 +486,7 @@ export const realServer = {
       ran: (given) => server.command({ ran: given }),
       memoryLost: (lost) => server.command({ memory_lost: lost }),
       queue: async (given) => (await server.command({ queue: given })).open,
+      quoted: async () => (await server.command({ quoted: {} })).quoted,
       connected: (name) => done('POST')(url, '/api/connections', { name, command: '/opt/made-up/server', args: [], env: {} }),
       disconnected: (name) => done('DELETE')(url, `/api/connections/${encodeURIComponent(name)}`),
       shows: (id, shown) => done('PUT')(url, `/api/dashboard/${encodeURIComponent(id)}`, { shown }),

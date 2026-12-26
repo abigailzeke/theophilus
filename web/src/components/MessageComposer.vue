@@ -225,8 +225,8 @@ function onKey(event: KeyboardEvent) {
       @paste="pasted"
     >
       <FileTray ref="trayed" @emptied="unrefElement(attach)?.focus()" />
-      <FieldError v-if="quoted.state.sentences.length" data-testid="quoted-sentences" class="px-3 pt-2 wrap-anywhere" :errors="quoted.state.sentences" />
-      <div v-if="quoted.state.things.length" ref="scroller" data-testid="composer-quoted" class="max-h-[max(var(--app-height,100dvh)*0.5,var(--app-height,100dvh)-17rem)] overflow-y-auto overscroll-contain">
+      <FieldError v-if="quoted.state.sentences.length" data-testid="quoted-sentences" class="px-3 pt-2 pb-1 wrap-anywhere" :errors="quoted.state.sentences" />
+      <div v-if="quoted.state.things.length" ref="scroller" data-testid="composer-quoted" class="max-h-[max(var(--app-height,100dvh)*0.5,var(--app-height,100dvh)-17rem)] overflow-y-auto overscroll-contain first:rounded-t-composer">
         <QuotedItem
           v-for="thing in quoted.state.things"
           :key="keyOf(thing)"
