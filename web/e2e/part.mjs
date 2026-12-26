@@ -18,8 +18,8 @@ import { KIT_PAGES } from './kit-pages.mjs'
 // other counts as one: a wrong number costs time, and no drive.
 const MINUTES = {
   'kit-panel-dialog': 30,
+  dashboard: 26.4,
   'kit-dashboard-page': 25,
-  dashboard: 26,
   'under-the-top': 10,
   'kit-wall': 8,
   'kit-panel-tile': 6.5,
