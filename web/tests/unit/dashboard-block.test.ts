@@ -86,6 +86,15 @@ describe('a block of an opened panel', () => {
     expect(marks[0]!.innerHTML).not.toBe(marks[1]!.innerHTML)
   })
 
+  it('has the room of a mark at the start of a row with none where another that is shown has one, and nowhere else', async () => {
+    const items = [{ title: 'One' }, { title: 'Two' }, { title: 'Three', tone: 'good' }]
+    const before = async (given: Record<string, unknown>[], most?: number) => {
+      await drawn({ blocks: [{ kind: 'list', items: given }] }, 'Lark', { most })
+      return [...made!.root.querySelectorAll('li [data-slot=item-content]')].map((words) => words.previousElementSibling !== null)
+    }
+    expect([await before(items), await before(items.slice(0, 2)), await before(items, 2)]).toEqual([[true, true, true], [false, false], [false, false]])
+  })
+
   it('is shown in part where it is told how many rows: the first of them, and one more that says what is left and that it was pressed', async () => {
     const items = Array.from({ length: 5 }, (_, at) => ({ title: `Thing ${at + 1}` }))
     let pressed = 0
