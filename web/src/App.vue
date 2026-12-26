@@ -42,9 +42,11 @@
 //   with the caret in its answer in the message box. The conversation stays on
 //   the page meanwhile, not drawn, and so is where the user left it. What
 //   passes beneath the top there gives way into the light the view stands in.
-//   As the dashboard comes, and as the conversation comes back from it, the
-//   frame takes no press in its first moments (ui/first-moments), so that the
-//   second tap of a double tap presses nothing of what came under the finger.
+//   As the dashboard comes, as the conversation comes back from it, and as a
+//   question is taken out of the message box, by which what stood above it
+//   comes down, the frame takes no press in its first moments
+//   (ui/first-moments), so that the second tap of a double tap presses nothing
+//   of what came under the finger.
 // - Files dropped anywhere outside the conversation and the box are
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
@@ -189,8 +191,9 @@ function readFromBox(file: AttachedFile, of: QuotedId) {
   view.value = 'reader'
 }
 
-// The dashboard and the conversation take each other's place, and in the first
-// moments of either the frame takes no press.
+// The dashboard and the conversation take each other's place, and what stood
+// above a thing taken out of the message box takes that one's: in the first
+// moments of each the frame takes no press.
 const { begin: beginFirstMoments, guard: firstMoments } = useFirstMoments()
 function openDashboard() {
   view.value = 'dashboard'
@@ -588,6 +591,7 @@ onBeforeUnmount(() => {
           :agent="agent"
           :waiting="dashboard.state.waiting"
           @open-dashboard="openDashboard"
+          @taken-out="beginFirstMoments"
           @view="(file) => (viewing = file)"
           @read="readFromBox"
         >

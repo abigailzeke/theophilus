@@ -24,8 +24,9 @@
 // quoted's; and toAnswer() gives the caret to the answer of one thing. Whoever
 // leads the user back to the box asks for toField() too, and a field that has
 // the caret then keeps it, where it is. One that is taken out leaves what the
-// user wrote under it in the message's own field, after what stands there. A
-// file that one is about opens in the App's viewer
+// user wrote under it in the message's own field, after what stands there, and
+// is said (`takenOut`), since what stood over the box and over it comes down
+// under the finger. A file that one is about opens in the App's viewer
 // or reader (`view`, and `read`, with whose file it is, for the way back to it
 // by toFile()).
 //
@@ -59,7 +60,7 @@ import GrowField from './GrowField.vue'
 import QuotedItem from './QuotedItem.vue'
 
 withDefaults(defineProps<{ agent?: string; waiting?: number }>(), { agent: '', waiting: 0 })
-const emit = defineEmits<{ openDashboard: []; view: [file: AttachedFile]; read: [file: AttachedFile, of: QuotedId] }>()
+const emit = defineEmits<{ openDashboard: []; takenOut: []; view: [file: AttachedFile]; read: [file: AttachedFile, of: QuotedId] }>()
 
 const text = ref('')
 const card = ref<HTMLElement | null>(null)
@@ -160,6 +161,7 @@ const toFile = (of: QuotedId) => void nextTick(() => itemOf(of)?.toFile())
 function remove(thing: Quoted, byKey: boolean) {
   const at = quoted.state.things.indexOf(thing)
   const words = quoted.remove(thing)
+  emit('takenOut')
   if (words) {
     text.value = text.value.trim() ? `${text.value.trimEnd()}\n${words}` : words
     return toField()

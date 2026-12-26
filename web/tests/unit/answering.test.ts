@@ -4,7 +4,8 @@
 // answer, a panel that was open closed by it; a second one, while the first is
 // half answered; one that is in the message already; an eleventh; and one while a
 // reply is being written. Then the first moments of the dashboard and of the
-// conversation it leads back to, in which the second tap of a double tap presses
+// conversation it leads back to, and those of whatever comes down as a question
+// is taken out of the box, in which the second tap of a double tap presses
 // nothing. e2e/dashboard.mjs does each by touch, in a browser.
 
 import { createApp, nextTick, type App } from 'vue'
@@ -178,6 +179,17 @@ describe('the first moments of a view', () => {
     const { press, views } = await app()
     await press('#open-dashboard')
     expect([await press(CIRCLE, null), views()]).toEqual([true, BACK])
+  })
+
+  it('of what comes down as a question is taken out of the box take none either, in the box or over it, and any later one, and hold no key back', async () => {
+    const { press, root, box } = await app()
+    for (const number of [1, 2, 3, 4]) held.fake!.store.quoted.quote(thing(number))
+    await flush()
+    const last = () => [...root.querySelectorAll('[data-testid=quoted-remove]')].at(-1)!
+    const left = () => box().length
+    const seen = [[await press(last()), left()], [await press(last(), 120), left()], [await press('#open-agent', 200), left()], [await press(last(), 79), left()], [await press(last(), 1), left()]]
+    expect(seen).toEqual([[true, 3], [false, 3], [false, 3], [false, 3], [true, 2]])
+    expect([await press(last(), null), left()]).toEqual([true, 1])
   })
 
   it('are of no other view', async () => {

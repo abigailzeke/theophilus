@@ -63,7 +63,8 @@
 //    the question to the title; and it waits again on both once the message that
 //    answered it has failed.
 // 15. A double tap on the dashboard's button, on the circle and on a question:
-//    the view comes, and nothing in it is pressed.
+//    the view comes, and nothing in it is pressed; and one on a question's cross,
+//    which takes out that one alone.
 // 16. An update of the memory that ends while the user writes under the first of
 //    two questions: the rest of what is written goes there too.
 //
@@ -909,14 +910,15 @@ async function several(server, mode) {
 async function takenOut(server, mode) {
   await journey([server, mode, asking, withAsked([ASKED[0], { ...ASKED[1], question: LONG }])], async (app) => {
     const { page } = app
-    const cross = (at) => `[data-testid=quoted]:nth-child(${at}) [data-testid=quoted-remove]`
+    // The first question's cross, and until the App takes a press again.
+    const takeOut = async () => (await app.press('[data-testid=quoted-remove]'), await sleep(TAKES))
     await page.click('#composer-text')
     await page.keyboard.type('And the trains?')
     await app.quote('queue', NIGHT)
     await app.holds('words already typed stay the message\'s own, and the field with them', await app.box(), { quoted: [[NIGHT, '']], own: 'And the trains?', sends: true, caret: [0, 0] })
     await app.looks('one quoted beside words of the message\'s own')
     await page.keyboard.type('Friday, once the shop is shut')
-    await app.press(cross(1))
+    await takeOut()
     const both = 'And the trains?\nFriday, once the shop is shut'
     await app.comes('the cross takes a question out, and leaves what the user wrote under it in the message\'s own field, after what stands there, with the caret behind it', app.box, { quoted: [], own: both, sends: true, caret: ['own', both.length] })
     await app.looks('one taken out again, own words stay')
@@ -924,7 +926,7 @@ async function takenOut(server, mode) {
     await page.keyboard.press('Backspace')
     await app.quote('queue', NIGHT)
     await app.press('[data-testid=quoted-suggestion]')
-    await app.press(cross(1))
+    await takeOut()
     await app.comes('a suggestion that nobody changed goes with its question', async () => ({ ...await app.box(), caret: null }), { quoted: [], own: '', sends: false, caret: null })
 
     await app.quote('queue', LONG)
@@ -1350,6 +1352,11 @@ async function doubleTaps(server, mode) {
       return `${tileOf('queue')} [data-slot=block-question] button`
     }, toDashboard)
     await app.holds('a double tap on a question brings its answer once, and presses nothing there', [on !== null, await views(), (await app.box()).quoted], [true, inConversation, [[NIGHT, '']]])
+    const crossed = await inTime('[data-testid=quoted]:last-child [data-testid=quoted-remove]', async () => {
+      for (const question of [NIGHT, MAP]) if (!(await app.box()).quoted.some(([words]) => words === question)) await app.quote('queue', question)
+      while (await page.$('[data-testid=quoted-suggestion]')) await app.press('[data-testid=quoted-suggestion]'), await sleep(SETTLED)
+    })
+    await app.holds('a double tap on the last question\'s cross takes out that one alone, though the cross of the one above it comes under the finger', [crossed, (await app.box()).quoted], ['quoted-remove', [[NIGHT, 'Tuesday at 20:00']]])
   })
 }
 
