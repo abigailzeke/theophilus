@@ -82,7 +82,7 @@ const OWN = {
     }
   },
   usage: async ({ usage }) => {
-    if (usage === null) return { blocks: text('No reading yet.') }
+    if (usage === null || new Date(usage.resets_at) <= new Date()) return { blocks: text('No reading yet.') }
     return { blocks: [{ kind: 'meter', label: usage.window === WEEK ? 'Week' : 'Current period', share: usage.used, resets_at: usage.resets_at }], as_of: usage.read_at ?? null }
   },
   files: async ({ outputs }, found) => {

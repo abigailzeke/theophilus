@@ -107,6 +107,32 @@ export async function openSections(page, ...keys) {
   }
 }
 
+// What the tile of the panel of that ID says first, read where the user reads
+// it: on the dashboard, which the message box's button opens and its own way
+// back leaves for the conversation, with the pointer and the focus where they
+// were. It waits until the tile says `words`, or, given none, anything, and
+// then has `look`, where given, read more of it there.
+export async function tileSays(page, id, words = null, timeout = 10000, look = null) {
+  const had = await page.evaluateHandle(() => document.activeElement)
+  const said = ([where, meant]) => {
+    const first = document.querySelector(where)?.innerText.trim().split('\n')[0].trim()
+    return first && (meant === null || first === meant) ? first : null
+  }
+  const tile = `[data-testid=dashboard-view] [data-panel="${id}"] [data-testid=tile-lead]`
+  await page.$eval('#open-dashboard', (button) => button.click())
+  let found
+  try {
+    found = await (await page.waitForFunction(said, { timeout }, [tile, words])).jsonValue()
+  } catch {
+    throw new Error(`within ${timeout} ms the tile of "${id}" said not "${words}" but ${JSON.stringify(await page.evaluate(said, [tile, null]))}`)
+  }
+  await look?.()
+  await page.$eval('[data-testid=dashboard-back]', (button) => button.click())
+  await page.waitForFunction(() => document.activeElement?.id === 'open-dashboard')
+  await had.evaluate((element) => (element === document.body ? document.activeElement.blur() : element.focus({ preventScroll: true })))
+  return found
+}
+
 // The closing check's name, the same in every drive.
 export const QUIET = 'no page wrote to the console or broke its content security policy, and every refusal declared was logged'
 

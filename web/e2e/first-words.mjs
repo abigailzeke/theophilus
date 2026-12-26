@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { QUIET, heard, listen, measure, quiet, tileSays } from './drive.mjs'
 import { answersLook, faceLook, focusByKeyboard, marksLook, noteLook, repliesLook, replyRingLook, tilesLook } from './messages-look.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
@@ -193,7 +193,7 @@ async function run(variant) {
     const parts = drawn.filter((text) => text.includes('I keep our') && !text.includes('How would you like me to be?'))
     assert.deepEqual(parts, [], 'a paragraph is drawn only once it is whole')
     await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'))
-    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '6%')
+    await tileSays(page, 'context', '6%')
     assert.equal(stub.state.firstWordsStarts, 1)
     assert.deepEqual(
       stub.state.messages.map((message) => [message.sender, message.id]),

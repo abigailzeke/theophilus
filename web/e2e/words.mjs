@@ -1,9 +1,8 @@
 // The end-to-end test of the App's words: the built App, served
 // by the stub, driven in headless Chrome at a phone's size, 390 by 844
 // points at a scale of 2, and at a laptop's, 1280 by 800, in light and in
-// dark. It checks the gear named Settings; the context's ring in the box
-// to type in, empty and at 1% and 60%, in view at all times and at 320
-// points wide; the three dots in the agent's place, and what is said of them,
+// dark. It checks the gear named Settings; the context's tile on
+// the dashboard, with no reading and at 1% and 60%, whole at 320 points wide; the three dots in the agent's place, and what is said of them,
 // moving and still when less motion is asked for, at the first start too;
 // Settings under its title, below the top, in its four sections; the shell
 // setting's warning and the line under it; a permission request; the
@@ -27,7 +26,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, openSections, quiet, tileSays } from './drive.mjs'
 import { TOO_LONG, TURNED, TYPED, codeLinesLook, herWidthLook, hostsLook, typedLook } from './messages-look.mjs'
 import { fileObject } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
@@ -159,29 +158,24 @@ async function run({ name, viewport, theme }) {
     if (shot) await page.screenshot({ path: path.join(SHOTS, `${shot}-${name}-${theme}.png`) })
   }
 
-  // The context's ring in the box to type in: its label, how much of it is
-  // filled, whether it is a meter, what it says, whether all of it is
-  // inside the window, and whether it stands under the text.
-  const contextInBox = () =>
-    page.evaluate(() => {
-      const box = document.querySelector('[data-testid=composer] [data-testid=context-ring]')
-      const rect = box?.getBoundingClientRect()
-      const text = document.querySelector('#composer-text')?.getBoundingClientRect()
-      const says = box?.querySelector('[data-testid=meter-ring-says]')
-      const meter = box?.querySelector('[role=meter]')
-      const filled = box?.querySelector('circle[stroke-dasharray]')
-      return {
-        label: box?.querySelector('[data-testid=meter-ring-label]')?.textContent,
-        percent: filled ? filled.getAttribute('stroke-dasharray').split(' ')[0] : '0',
-        meter: meter?.getAttribute('aria-valuetext') ?? null,
-        named: meter ? document.getElementById(meter.getAttribute('aria-labelledby'))?.textContent : null,
-        says: says?.textContent,
-        saysHidden: says ? window.e2e.unseen(says) : undefined,
-        track: Boolean(box?.querySelector('svg circle')),
-        inView: Boolean(rect && rect.width > 0 && rect.top >= 0 && rect.left >= 0 && rect.bottom <= window.innerHeight && rect.right <= window.innerWidth),
-        underText: Boolean(rect && text && rect.top >= text.bottom - 1),
-      }
+  // The context's tile, once it says `words` first: how much of its share is
+  // drawn filled, in percent, or null with none; what a screen reader hears of
+  // it; and whether all of it is inside the window.
+  async function contextOnTile(words) {
+    let read
+    await tileSays(page, 'context', words, 10000, async () => {
+      read = await page.$eval('[data-testid=dashboard-view] [data-panel=context]', (tile) => {
+        const rect = tile.getBoundingClientRect()
+        const share = tile.querySelector('[data-slot=progress]')
+        return {
+          filled: share && Number(share.querySelector('[data-slot=progress-indicator]')?.getAttribute('stroke-dasharray').split(' ')[0] ?? 0),
+          heard: tile.querySelector('[data-testid=tile-title]').getAttribute('aria-label').replace(/[\u2068\u2069]/g, ''),
+          whole: rect.width > 0 && rect.left >= 0 && rect.right <= window.innerWidth,
+        }
+      })
     })
+    return read
+  }
 
   try {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
@@ -242,18 +236,8 @@ async function run({ name, viewport, theme }) {
       assert.deepEqual(rounds[words], { role: 'button', name: words, title: words, icon: true, target: [44, 44], face: [36, 36], round: true, off: [0, 0] }, `${words}, round and named`)
     }
 
-    // With no numbers: the label and an empty ring, and no sentence shown.
-    assert.deepEqual(await contextInBox(), {
-      label: 'Context',
-      percent: '0',
-      meter: null,
-      named: null,
-      says: 'No data yet',
-      saysHidden: true,
-      track: true,
-      inView: true,
-      underText: true,
-    })
+    // With no numbers, the context's tile says so, and has no share.
+    assert.deepEqual(await contextOnTile('No reading yet.'), { filled: null, heard: 'Context: No reading yet.', whole: true })
     await screen('01-conversation-no-numbers', 'the conversation, with no numbers')
 
     // A reply on its way: the three dots in the agent's place, moving, each
@@ -312,45 +296,22 @@ async function run({ name, viewport, theme }) {
     await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'))
 
     // 2,000 of 200,000 tokens is 1%.
-    await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '1')
-    assert.deepEqual(await contextInBox(), {
-      label: 'Context',
-      percent: '1',
-      meter: '1%',
-      named: 'Context',
-      says: '1%',
-      saysHidden: false,
-      track: true,
-      inView: true,
-      underText: true,
-    })
+    assert.deepEqual(await contextOnTile('1%'), { filled: 1, heard: 'Context: This session: 1%. As of just now.', whole: true })
     await screen('03-conversation-1-percent', 'the conversation at 1%')
 
-    // 120,000 of 200,000 tokens is 60%, still in view with the
-    // conversation scrolled to its start.
+    // 120,000 of 200,000 tokens is 60%.
     stub.script(async (turn) => {
       turn.record()
       turn.reply('Booked for 8:30 on Sunday.', 120000, 200000)
     })
     await send(page, 'Book it for Sunday.')
-    await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '60')
-    await page.$eval('[data-testid=conversation-view]', (box) => {
-      box.scrollTop = 0
-    })
-    const sixty = await contextInBox()
-    assert.deepEqual([sixty.percent, sixty.meter, sixty.says, sixty.inView, sixty.underText], ['60', '60%', '60%', true, true])
-    assert.equal(await page.$eval('[data-testid=context-ring] circle[stroke-dasharray]', (fill) => fill.getAttribute('stroke-dasharray')), '60 100')
-    await page.$eval('[data-testid=conversation-view]', (box) => {
-      box.scrollTop = box.scrollHeight
-    })
+    assert.deepEqual(await contextOnTile('60%'), { filled: 60, heard: 'Context: This session: 60%. As of just now.', whole: true })
     await screen('04-conversation-60-percent', 'the conversation at 60%')
 
-    // At 320 points wide, the context usage stays in view, inside the
-    // window.
+    // At 320 points wide, the context's tile is whole, inside the window.
     if (name === 'phone') {
       await page.setViewport({ ...viewport, width: 320 })
-      const narrow = await contextInBox()
-      assert.deepEqual([narrow.label, narrow.says, narrow.inView], ['Context', '60%', true], 'at 320 points wide')
+      assert.equal((await contextOnTile('60%')).whole, true, 'at 320 points wide')
       await screen(null, 'the conversation at 320 points wide')
       await page.setViewport(viewport)
     }

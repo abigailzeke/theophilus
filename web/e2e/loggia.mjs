@@ -10,8 +10,8 @@
 // control that cannot be pressed among them, and the size of every
 // control, and fails below 4.5 to 1 or 44 by 44 points; it fails if the
 // page is wider than its window, and on any message in the browser's
-// console. On the way it checks what is new: the context's ring in the box
-// to type in, a tap that shows a message's time and View log, Update now's
+// console. On the way it checks what is new: the context's tile on the
+// dashboard, a tap that shows a message's time and View log, Update now's
 // question, and the day's labels. It writes a picture of each screen, named by the screen
 // and the theme, and an overview sheet for each theme, to E2E_SHOTS, or
 // to e2e/shots.
@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, openSections, quiet, tileSays } from './drive.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
@@ -167,21 +167,14 @@ async function run(theme) {
     // top's controls are the agent, one button that opens its dialog, the
     // folder, which opens the Files view, and the gear.
     assert.deepEqual(await page.$$eval('[data-testid=top] button', (buttons) => buttons.map((button) => button.id)), ['open-agent', 'open-files', 'open-settings'])
-    // Before any reply the context's ring, in the box to type in, has no
-    // numbers: nothing of it filled, and no measure that could say a
-    // percentage, only the sentence.
-    assert.equal(await page.$('[data-testid=context-ring] circle[stroke-dasharray]'), null, 'nothing of the ring is filled without numbers')
-    assert.equal(await page.$('[data-testid=context-ring] [role=meter]'), null)
-    assert.equal(await page.$eval('[data-testid=context-ring] [data-testid=meter-ring-says]', (says) => says.textContent), 'No data yet')
+    // Before any reply the context has no numbers, and its tile says so alone.
+    await tileSays(page, 'context', 'No reading yet.')
     await screen('02-first-words-writing', 'the first words being written')
     release()
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'How would you like me to be?')
     await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'))
-    // The value of the context's ring, in the box to type in: 2,000 of
-    // 200,000 tokens is 1%.
-    await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '1')
-    assert.equal(await page.$eval('[data-testid=context-ring] [role=meter]', (meter) => meter.getAttribute('aria-valuetext')), '1%')
-    assert.equal(await page.$eval('[data-testid=context-ring] circle[stroke-dasharray]', (fill) => fill.getAttribute('stroke-dasharray')), '1 100')
+    // The value of the context's tile: 2,000 of 200,000 tokens is 1%.
+    await tileSays(page, 'context', '1%')
     await waitText(page, '[data-testid=day]', 'Today')
     await screen('03-first-words', 'the first words written')
 
@@ -229,7 +222,7 @@ async function run(theme) {
     assert.deepEqual(days, ['Yesterday 23:46', 'Today 00:03'], 'a day’s label where the day changes, with its first message’s time')
     const stamps = await page.$$eval('[data-testid=stamp]', (each) => each.map((stamp) => stamp.textContent.trim()))
     assert.deepEqual(stamps, ['23:46', '23:47', '23:47', '00:03', '00:03'], 'a time under every message, those of the same minute too')
-    await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '17')
+    await tileSays(page, 'context', '17%')
 
     stub.script(async (turn) => {
       turn.record()
@@ -266,7 +259,7 @@ async function run(theme) {
     await answerWith(page, '[data-testid=answer-allow]')
     await waitText(page, '[data-testid=note-line]', 'You allowed it once: running a shell command.')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Today the 9:10 from Santa Maria Novella is €9.90')
-    await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '18')
+    await tileSays(page, 'context', '18%')
 
     // A tap on a message shows its time and "What happened".
     assert.equal(await page.$('[data-testid=message-menu]'), null)

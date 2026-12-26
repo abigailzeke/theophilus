@@ -9,16 +9,14 @@
 // two glasses of the kit's, the round portrait, the name and the memory's
 // line in the one and the controls in the other, on a device
 // that has loaded no earlier message, and from half of the context, with
-// Update now filled with amber, with the model and the context in the box to
-// type in; the memory's line at its widest in each state, at the widths of
+// Update now filled with amber, with the model in the box to type in; the memory's line at its widest in each state, at the widths of
 // four phones, each half that is drawn whole, and its first half alone,
 // never cut, where there is no room for both, and cut with an ellipsis, no
 // word of it lost, in letters wider than the theme's; the two glasses' outer edges,
 // a band's under them and the way back's from another view, in line with his
 // messages' and hers, at every width of a phone's; "Update
 // now", hidden until there is something to update, held while a reply is
-// being written, asking first, with the model and the context in view
-// under its question, and then updating the memory; the lines
+// being written, asking first, with the model in view under its question, and then updating the memory; the lines
 // where the memory was updated, by whom, with their times under them, the
 // failed one and the one after a retry; an update the server refuses, its
 // sentence on a row of its own under the top's; and the banner, of a server
@@ -43,7 +41,7 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
-import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, heard, listen, measure, openSections, quiet, refuse, tileSays } from './drive.mjs'
 import { glassLook } from './kit/glass.mjs'
 import { inSanFrancisco } from './unasked.mjs'
 
@@ -225,12 +223,10 @@ async function walk(theme, viewport, name) {
     await round(tab, '[data-testid=opening] [data-testid=agent-portrait]', 96)
     await round(tab, '[data-testid=top] [data-testid=agent-portrait]', 36)
     // The top, before any update and before any message of the user's: the
-    // memory's line, and no Update now; the model and the context are in
-    // the box to type in.
+    // memory's line, and no Update now; the model is in the box to type in.
     const before = await top(tab)
     assert.equal(before.name, 'Rowan')
     assert.equal(before.model, 'Opus')
-    assert.equal(before.context, 'Context')
     assert.equal(before.last, 'Not updated yet')
     assert.equal(before.next, 'first in 3h')
     assert.deepEqual([before.heard, before.described], ['Agent profile: Rowan', 'Memory not updated yet · first update in 3 hours'], 'the agent\'s button is named for what it opens and by the agent alone, and described by the memory\'s line, short for the eye and long for a screen reader')
@@ -267,7 +263,7 @@ async function walk(theme, viewport, name) {
     await waitText(tab, '[data-testid=agent-message] [data-testid=message-text]', 'I’ll show you a plan before I start anything.')
     await tab.waitForFunction(() => !document.querySelector('[data-testid=suggested-answers]'))
     await tab.waitForSelector('#update-now')
-    await waitText(tab, '[data-testid=context-ring] [data-testid=meter-ring-says]', '18%')
+    await tileSays(tab, 'context', '18%')
     assert.equal(await tab.$('[data-testid=conversation-top][data-state=half]'), null)
     await oneRow(tab)
     await looks(tab, 'rest')
@@ -297,15 +293,16 @@ async function walk(theme, viewport, name) {
 
     // From half of the context: Update now filled with amber, and the line
     // that says an update is due, with no last one to say when it was.
-    await waitText(tab, '[data-testid=context-ring] [data-testid=meter-ring-says]', '60%')
+    await tileSays(tab, 'context', '60%')
     await tab.waitForSelector('[data-testid=conversation-top][data-state=half]')
     const half = await top(tab)
     assert.deepEqual([half.last, half.next, half.heard, half.described], [HALF, null, 'Agent profile: Rowan', HALF])
     await sleep(300)
     const amber = await tab.evaluate(amberMeasure)
-    assert.ok(amber.bar >= 3, `the amber ring against its track is ${amber.bar.toFixed(2)} to 1`)
     assert.ok(amber.update >= 4.5, `Update now's icon on its amber is ${amber.update.toFixed(2)} to 1`)
-    assert.equal(amber.themed, true, `the ring is in the theme's amber and Update now filled with it: ${JSON.stringify(amber)}`)
+    assert.equal(amber.themed, true, `Update now is filled with the theme's amber: ${JSON.stringify(amber)}`)
+    const bar = await amberBar(tab)
+    assert.ok(bar.themed && bar.ratio >= 3, `the context's bar in Settings is in the theme's amber, at ${bar.ratio.toFixed(2)} to 1 against its track`)
     await looks(tab, 'amber')
     await screen('04-half-full', 'the context half full')
     // Pressed, by the pointer and then by the keyboard, it keeps its amber
@@ -331,26 +328,24 @@ async function walk(theme, viewport, name) {
       focus: 'update-cancel',
       box: 'none',
     })
-    // The model and the context stay in view under the question, which
-    // stands in place of the box they are shown in.
+    // The model stays in view under the question, which stands in place of
+    // the box it is shown in.
     const under = await tab.evaluate(() => {
       const row = document.querySelector('[data-testid=foot-facts]')
       const box = row?.getBoundingClientRect()
       const question = document.querySelector('#update-question').getBoundingClientRect()
       return {
         model: row?.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent ?? null,
-        says: row?.querySelector('[data-testid=context-ring] [data-testid=meter-ring-says]')?.textContent ?? null,
-        amber: row?.querySelector('[data-testid=context-ring][data-warn]') != null,
         under: Boolean(box && box.top >= question.bottom - 1),
         inView: Boolean(box && box.top >= 0 && box.bottom <= innerHeight),
       }
     })
-    assert.deepEqual(under, { model: 'Opus', says: '60%', amber: true, under: true, inView: true }, 'the model and the context under the question')
+    assert.deepEqual(under, { model: 'Opus', under: true, inView: true }, 'the model under the question')
     await looks(tab, 'question')
     await screen('05-question', 'the question Update now asks')
     await tab.keyboard.press('Escape')
     await tab.waitForFunction(() => !document.querySelector('#update-question'))
-    assert.equal(await tab.$('[data-testid=foot-facts]'), null, 'the model and the context go back into the box with the question gone')
+    assert.equal(await tab.$('[data-testid=foot-facts]'), null, 'the model goes back into the box with the question gone')
     assert.equal(await tab.evaluate(() => document.activeElement?.id), 'update-now')
     assert.equal(stub.log.filter((entry) => entry.path === '/api/new-session').length, 0, 'Cancel starts nothing')
 
@@ -544,7 +539,8 @@ async function narrow(theme) {
       return {
         cut: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
         model: model.textContent.trim(),
-        modelWhole: model.scrollWidth <= model.clientWidth,
+        modelCut: model.scrollWidth > model.clientWidth && getComputedStyle(model).textOverflow === 'ellipsis',
+        rowLine: new Set([...document.querySelectorAll('[data-testid=composer-row] button')].map((control) => Math.round(control.getBoundingClientRect().bottom))).size,
         topTop: Math.round(top.top),
         topBottom: Math.round(top.bottom),
         conversationTop: Math.round(conversation.top),
@@ -554,7 +550,7 @@ async function narrow(theme) {
     })
     assert.equal(measured.cut, true, 'a long name is cut with an ellipsis')
     assert.equal(measured.model, LONG_MODEL)
-    assert.equal(measured.modelWhole, true, 'a model of twenty characters stands whole')
+    assert.deepEqual([measured.modelCut, measured.rowLine], [true, 1], 'a model of twenty characters is cut with an ellipsis, in one line with the controls beside it')
     assert.ok(measured.conversationTop <= measured.topTop + 1, `the conversation begins at ${measured.conversationTop}, below the top's upper edge at ${measured.topTop}, where it reaches up beneath the top`)
     assert.ok(measured.firstTop >= measured.topBottom, 'the top covers no message')
     assert.equal(measured.topHeight, 61, 'the top is as tall here as at every width')
@@ -562,7 +558,7 @@ async function narrow(theme) {
     assert.deepEqual([said.last, said.next], ['Update due', null], 'the line\'s first half alone, without the memory\'s name, for which it has no room')
     assert.deepEqual([said.heard, said.described], [`Agent profile: ${LONG_AGENT}`, `${HALF} · last updated 6 hours ago`], 'a screen reader hears both halves still, the memory named')
     await tab.screenshot({ path: path.join(SHOTS, `top-10-narrow-${theme}.png`) })
-    return `320 points, ${theme}: a name of thirty characters cut, a model of twenty whole, the half-full line's first half alone, the top ${measured.topHeight} points high and covering no message; lowest contrast ${found.lowest.toFixed(2)}`
+    return `320 points, ${theme}: a name of thirty characters and a model of twenty cut, the half-full line's first half alone, the top ${measured.topHeight} points high and covering no message; lowest contrast ${found.lowest.toFixed(2)}`
   } finally {
     await close()
     await stub.stop()
@@ -906,7 +902,6 @@ async function top(tab) {
     return {
       name: text('[data-testid=who-name]'),
       model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent ?? null,
-      context: text('[data-testid=context-ring] [data-testid=meter-ring-label]'),
       last: text('[data-testid=memory-last]'),
       next: fell ? null : text('[data-testid=memory-next]'),
       update: document.querySelector('#update-now')?.textContent.trim() ?? null,
@@ -1004,9 +999,27 @@ function plaque(tab) {
   return tab.$eval('[data-testid=session-end]', (end) => ({ says: end.querySelector('[data-testid=session-says]')?.textContent.trim(), stamp: end.querySelector('[data-testid=stamp]')?.textContent.trim() ?? null }))
 }
 
-// The amber of half the context: the context's ring in the box against
-// its track, Update now's icon against the amber its face is filled with,
-// and whether both ambers are the theme's.
+// The context's bar in Settings, opened for it and left again: its fill against
+// its track, and whether that is the theme's amber.
+async function amberBar(tab) {
+  await tab.click('#open-settings')
+  await openSections(tab, 'session')
+  const measured = await tab.$eval('[data-testid=context-bar]', (bar) => {
+    const lum = (colour) => {
+      const [r, g, b] = colour.match(/[\d.]+/g).slice(0, 3).map((part) => Number(part) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const [track, fill] = [...bar.querySelectorAll('rect')].map((each) => getComputedStyle(each).fill)
+    const [high, low] = [lum(fill), lum(track)].sort((one, other) => other - one)
+    return { ratio: (high + 0.05) / (low + 0.05), themed: fill === window.e2e.colour('warning') }
+  })
+  await tab.click('#back-to-conversation')
+  await tab.waitForSelector('#update-now')
+  return measured
+}
+
+// The amber of half the context: Update now's icon against the amber its face
+// is filled with, and whether that is the theme's.
 function amberMeasure() {
   const parse = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map(Number)
   const lum = ([r, g, b]) => {
@@ -1020,12 +1033,10 @@ function amberMeasure() {
     const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x)
     return (high + 0.05) / (low + 0.05)
   }
-  const fill = getComputedStyle(document.querySelector('[data-testid=context-ring] circle[stroke-dasharray]')).stroke
-  const track = getComputedStyle(document.querySelector('[data-testid=context-ring] circle:not([stroke-dasharray])')).stroke
   const update = getComputedStyle(document.querySelector('#update-now'))
   const face = getComputedStyle(document.querySelector('#update-now'), '::before')
-  const themed = fill === window.e2e.colour('warning') && face.backgroundColor === window.e2e.colour('warning-fill')
-  return { bar: ratio(parse(fill), parse(track)), update: ratio(parse(update.color), parse(face.backgroundColor)), themed, fill, icon: update.color, face: face.backgroundColor }
+  const themed = face.backgroundColor === window.e2e.colour('warning-fill')
+  return { update: ratio(parse(update.color), parse(face.backgroundColor)), themed, icon: update.color, face: face.backgroundColor }
 }
 
 // Update now from half the context while it is pressed: by the pointer, and
