@@ -25,10 +25,10 @@
 //   back and, where the reading says (lib/reader.ts), the share control
 //   (ReaderShare). The way back, and Escape, return to the conversation
 //   where it stood, with the focus on the card, and the reader lets go of
-//   the file. From the file of a question quoted in the message box they
-//   return to that file there. Nothing here holds a reading's bytes or text: the top asks
-//   only where the control stands, and the control reads the bytes at the
-//   press.
+//   the file. Opened from the file of a question quoted in the message box,
+//   it leads back to that file there. Nothing here holds a reading's bytes or
+//   text: the top asks only where the control stands, and the control reads
+//   the bytes at the press.
 // - The Files view's list is held here (lib/outputs.ts), read as the view
 //   opens and again at each notice that the files may have changed, through
 //   the API's reads alone. A file of it opens as a card's does, in the viewer

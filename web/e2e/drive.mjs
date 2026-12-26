@@ -93,6 +93,11 @@ export function openRefusals(page, what, under) {
 // end of a tall thing waits to be seen. A selector, to be joined to one.
 export const FREE = ':not([disabled], [aria-disabled=true])'
 
+// Past the first moments in which what has only just come takes no press, as a
+// dialog of the kit's, the dashboard, and the conversation as it comes back from
+// that, in milliseconds.
+export const TAKES = 500
+
 // Opens each section of Settings named by its key, agent, session, you or
 // log, all of which stand closed as Settings opens, and waits until it has
 // opened to its whole height. One that is open is left open.
@@ -112,8 +117,9 @@ export async function openSections(page, ...keys) {
 // back leaves for the conversation, with the pointer and the focus where they
 // were. The button is pressed once the App has drawn what it opened with, since
 // before that the browser has yet to look for what takes the focus by itself,
-// and says in the console that something has it. It waits until the tile says `words`, or, given none, anything, and
-// then has `look`, where given, read more of it there.
+// and says in the console that something has it. It waits until the tile says
+// `words`, or, given none, anything, and then has `look`, where given, read more
+// of it there; and, back in the conversation, until that takes a press.
 export async function tileSays(page, id, words = null, timeout = 10000, look = null) {
   const had = await page.evaluateHandle(() => document.activeElement)
   const said = ([where, meant]) => {
@@ -133,6 +139,7 @@ export async function tileSays(page, id, words = null, timeout = 10000, look = n
   await page.$eval('[data-testid=dashboard-back]', (button) => button.click())
   await page.waitForFunction(() => document.activeElement?.id === 'open-dashboard')
   await had.evaluate((element) => (element === document.body ? document.activeElement.blur() : element.focus({ preventScroll: true })))
+  await new Promise((resolve) => setTimeout(resolve, TAKES))
   return found
 }
 

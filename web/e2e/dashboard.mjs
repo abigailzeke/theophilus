@@ -81,7 +81,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { launchChrome } from './chrome.mjs'
-import { FREE, QUIET, listen, measure, openRefusals, quiet, refuse } from './drive.mjs'
+import { FREE, QUIET, TAKES, listen, measure, openRefusals, quiet, refuse } from './drive.mjs'
 import { NAMES, SERVERS, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
 import { atStart, furthestFromEven, groundDrawn, heldOver, tabBack, underTheTop } from './top-look.mjs'
@@ -102,11 +102,8 @@ const BACK = '[data-testid=dashboard-back]'
 const TITLE = '[data-testid=dashboard-title]'
 const DIALOG = '[data-testid=panel-dialog]'
 const tileOf = (id) => `${DASHBOARD} [data-panel="${id}"]`
-// Past the kit's transitions, the longest of which is the theme's base; and past
-// the first moments in which a dialog of the kit's, and either of the two views,
-// takes no press.
+// Past the kit's transitions, the longest of which is the theme's base.
 const SETTLED = 350
-const OPENED = 500
 // Three turns of the App's clock (lib/clock.ts).
 const TURNS = 90000
 
@@ -320,12 +317,12 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
       await press(BUTTON)
       await page.waitForSelector(DASHBOARD)
       await page.waitForFunction((title) => document.activeElement === document.querySelector(title), {}, TITLE)
-      await sleep(OPENED)
+      await sleep(TAKES)
     },
     back: async () => {
       await press(BACK)
       await page.waitForFunction((button) => document.activeElement?.matches(button), {}, BUTTON)
-      await sleep(OPENED)
+      await sleep(TAKES)
     },
     // From the conversation to a question of a panel, pressed on its tile, or,
     // `opened`, in that panel, and back with it in the box.
@@ -335,7 +332,7 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
       if (opened) await app.opened(id)
       await press(await app.asked(words, opened ? DIALOG : tileOf(id)))
       await page.waitForFunction((dashboard) => !document.querySelector(dashboard), {}, DASHBOARD)
-      await sleep(OPENED)
+      await sleep(TAKES)
     },
     // A question on the dashboard, by its words; and how each of a panel stands
     // there, by its words and what is said of it.
@@ -369,7 +366,7 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
     opened: async (id) => {
       await press(`${tileOf(id)} [data-testid=tile-title]`)
       await page.waitForSelector(DIALOG)
-      await sleep(OPENED)
+      await sleep(TAKES)
     },
     closed: async () => {
       await press(`${DIALOG} [data-testid=panel-close]`)
@@ -413,7 +410,7 @@ async function wayThere(server, mode) {
       const there = await page.evaluate((conversation) => [document.querySelector(conversation).getClientRects().length, document.querySelector('[data-testid=foot]').getBoundingClientRect().height], CONVERSATION)
       await app.holds('opened by its button, with the focus on its title, the conversation not drawn and the foot with no room', [await app.focused(), ...there], ['dashboard-title', 0, 0])
       await leave()
-      await sleep(OPENED)
+      await sleep(TAKES)
       await app.comes(`left by ${how} for the conversation, where it stood, with the focus on the button`, async () => [await app.focused(), ...await stood()], ['open-dashboard', ...before])
     }
 
@@ -743,7 +740,7 @@ async function askedAgain(server, mode) {
     const answeredThere = await served.asking()
     await page.waitForSelector(`[data-testid=answer-allow]${FREE}`, { timeout: 8000 })
     await app.looks('a permission request over an opened panel')
-    await sleep(OPENED)
+    await sleep(TAKES)
     await app.press('[data-testid=answer-allow]')
     await answeredThere()
     await page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'))
@@ -775,6 +772,7 @@ async function forty(server) {
       await app.press(BUTTON)
       times.push(await (await page.waitForFunction(() => window.__took)).jsonValue())
       if (round === 0) await app.comes('40 panels and more are on the page', async () => (await app.tiles()).length >= 40, true)
+      await sleep(TAKES)
       await app.back()
     }
     console.log(`at 40 panels, on ${server.name}, from the press to the first number on the page: ${times.map(Math.round).join(', ')} ms, the median ${Math.round(times.toSorted((a, b) => a - b)[2])} ms`)
@@ -850,7 +848,7 @@ async function answering(server, mode) {
     await app.looks('the question once it is answered, in its panel')
     await app.press(await app.asked(LIST, DIALOG))
     await page.waitForFunction((dialog) => !document.querySelector(dialog), {}, DIALOG)
-    await sleep(OPENED)
+    await sleep(TAKES)
     await app.comes('a question pressed in its panel closes it, and is quoted alike; one with nothing suggested has its field alone', async () => [await app.box(), Boolean(await page.$('[data-testid=quoted-suggestion]'))], [{ quoted: [[LIST, '']], own: null, sends: false, caret: [0, 0] }, false])
     await page.keyboard.type('A raincoat.')
     await app.looks('one answered in the user\'s own words')
@@ -872,7 +870,7 @@ async function several(server, mode) {
     await app.looks('two questions in the message, on their tile')
     await app.press(await app.asked(NIGHT, tileOf('queue')))
     await page.waitForFunction((dashboard) => !document.querySelector(dashboard), {}, DASHBOARD)
-    await sleep(OPENED)
+    await sleep(TAKES)
     await app.holds('a second press on one goes back to its answer, and changes nothing', await app.box(), { quoted: [[NIGHT, 'Tuesday, half'], [MAP, '']], own: null, sends: true, caret: [0, 13] })
     await page.keyboard.type(' past eight')
     await app.press('[data-testid=quoted]:nth-child(2) textarea')
@@ -976,20 +974,27 @@ async function ofAnyPanel(server, mode) {
   })
 }
 
+// A reply of three bubbles, each as long as one may wait for.
+const BUBBLES = ['One moment', 'Then the second', 'And last the third'].map((first) => `${first}, ${'with enough said in it to be waited for, '.repeat(5)}and no more.`)
 async function whileReplying(server, mode) {
-  await journey([server, mode, asking, withAsked()], async (app) => {
+  await journey([server, mode, { ...asking, paced: true }, withAsked()], async (app) => {
     const { page, served } = app
-    const reply = await served.presenting({ words: 'One moment, and then the rest.', held: true })
+    const sends = async () => (mode.viewport.hasTouch ? app.press('[data-testid=composer-send]') : (await page.focus('[data-testid=composer] textarea'), page.keyboard.press('Enter')))
+    // What the conversation says last, a bubble at a time, by how each begins.
+    const drawn = () => page.$$eval(SAID, (all) => all.at(-1).closest('main').innerText.match(/One moment|Then the second|And last the third|Which night suits dinner\?/g))
+    const reply = await served.presenting({ words: BUBBLES.join('\n\n'), held: true })
     await page.click('#composer-text')
     await page.keyboard.type('Is it done?')
-    if (mode.viewport.hasTouch) await app.press('[data-testid=composer-send]')
-    else await page.keyboard.press('Enter')
-    await page.waitForFunction((said) => [...document.querySelectorAll(said)].at(-1).textContent.includes('One moment'), {}, SAID)
+    await sends()
+    await app.comes('a reply begins, its first bubble alone', drawn, ['One moment'])
     await app.quote('queue', NIGHT)
     await app.press('[data-testid=quoted-suggestion]')
     await app.comes('while a reply is written a question is quoted and answered, and only sending waits', async () => ({ ...await app.box(), caret: null }), { quoted: [[NIGHT, 'Tuesday at 20:00']], own: null, sends: false, caret: null })
     await reply.land()
     await app.comes('once the reply is whole it can be sent', async () => (await app.box()).sends, true)
+    const held = await drawn()
+    await sends()
+    await app.comes('though its last bubbles are held still, which are then drawn before it', async () => [held.length < 3, await drawn()], [true, ['One moment', 'Then the second', 'And last the third', NIGHT]])
   })
 }
 
@@ -1186,7 +1191,7 @@ async function doubleTaps(server, mode) {
       await page.touchscreen.tap(x, y)
       await sleep(gap)
       await page.touchscreen.tap(x, y)
-      await sleep(OPENED)
+      await sleep(TAKES)
       return page.evaluate(() => {
         window.__hearing.abort()
         window.__hearing = undefined
@@ -1207,7 +1212,7 @@ async function doubleTaps(server, mode) {
     }
     const [onDashboard, inConversation] = [{ conversation: false, dashboard: true, panel: false, agent: false }, { conversation: true, dashboard: false, panel: false, agent: false }]
     const toConversation = async () => {
-      while (await page.$(`${DIALOG}, [data-testid=agent-dialog][open]`)) await page.keyboard.press('Escape'), await sleep(OPENED)
+      while (await page.$(`${DIALOG}, [data-testid=agent-dialog][open]`)) await page.keyboard.press('Escape'), await sleep(TAKES)
       if (await page.$(DASHBOARD)) await app.back()
     }
     const toDashboard = async () => (await toConversation(), await app.dashboard())
