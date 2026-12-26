@@ -20,9 +20,11 @@ from hudson.core.once import Once  # noqa: E402
 from hudson.core.scratch_pad import ScratchPad  # noqa: E402
 from hudson.inbound.http import Endpoint  # noqa: E402
 from hudson.inbound.operations import agent_server  # noqa: E402
+from hudson.inbound.panels import host_server  # noqa: E402
 from hudson.outbound.sqlite import SqliteStore, begin  # noqa: E402
 from support import (  # noqa: E402
     AGENT_KEY,
+    HOST_KEY,
     PATIENCE,
     STORE_KEY,
     Clock,
@@ -66,14 +68,15 @@ def log():
 
 @pytest.fixture
 def serve(log):
-    """Serves tools to the agent's key, each time on a port of its own, and
-    stops them all once the test has ended."""
+    """Serves tools to the agent's key and to the host's, each time on a port
+    of its own, and stops them all once the test has ended."""
     started = []
 
     def start(*tools, hosts=(), deadline=PATIENCE, unusable=lambda: None):
-        server = agent_server(tools, "0.0.0", log, unusable)
-        endpoint = Endpoint({AGENT_KEY: server}, "127.0.0.1", 0, deadline,
-                            hosts)
+        endpoint = Endpoint({
+            AGENT_KEY: agent_server(tools, "0.0.0", log, unusable),
+            HOST_KEY: host_server(tools, "0.0.0", log)},
+            "127.0.0.1", 0, deadline, hosts)
         endpoint.start()
         started.append(endpoint)
         return endpoint

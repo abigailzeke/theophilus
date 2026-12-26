@@ -2,7 +2,8 @@
 
   hudson.db       what every tool keeps
   keys/           hudson.key, the store's
-  clients/        agent.key, which the agent's client reads
+  clients/        agent.key, which the agent's client reads, and host.key,
+                  which the host's reads
   lock            the file that serve locks for as long as it runs
 
 It is readable by its owner alone. serve makes it when it is absent, in a
@@ -30,6 +31,7 @@ class Folder:
         self.store = self.path / "hudson.db"
         self.store_key = self.path / "keys" / "hudson.key"
         self.agent_key = self.path / "clients" / "agent.key"
+        self.host_key = self.path / "clients" / "host.key"
         self.lock_file = self.path / "lock"
 
     def make(self) -> None:

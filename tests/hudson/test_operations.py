@@ -53,6 +53,9 @@ class MadeUp:
         self.called.append((operation, given, call))
         return self.does(given) or {self.gives: given[self.takes]}
 
+    def panels(self):
+        return ()
+
 
 @pytest.fixture(params=["auto", "legacy"])
 def era(request):

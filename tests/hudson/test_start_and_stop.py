@@ -22,6 +22,7 @@ from support import (
     EDIT,
     PATIENCE,
     READ,
+    Host,
     drawn,
     headers,
     message,
@@ -115,6 +116,106 @@ def test_an_agents_key_that_is_refused(service):
     why = not_started(done)
     assert done.returncode == 1 and str(key) in why and "secret" not in why
     assert key.read_text() == "a secret word"
+
+
+# The host's key.
+
+A_DAY = "2026-12-26"
+
+
+def test_a_start_makes_a_key_for_each_client(service):
+    service.start()
+    assert service.key != service.host_key
+    for path in (service.folder / "clients").iterdir():
+        assert path.stat().st_mode & 0o777 == 0o600
+    assert {path.name for path in (service.folder / "clients").iterdir()} == {
+        "agent.key", "host.key"}
+    keys = service.key, service.host_key
+    [panel] = service.host.panels()
+    assert service.host.read(panel, A_DAY) == []
+    service.end()
+    assert (service.start().key, service.host_key) == keys
+    assert not service.lines("host_key_refused")
+
+
+def opens(service, key):
+    """What a request with a key is answered, by its status."""
+    asked = message("server/discover")
+    return send(service.port, headers(service.port, asked, key),
+                json.dumps(asked).encode())[0]
+
+
+def looped(path):
+    path.unlink()
+    path.symlink_to(path)
+
+
+@pytest.mark.parametrize("wrong, says", [
+    (lambda key: key.write_text("a secret word"), "does not hold a key"),
+    (lambda key: key.write_text(""), "does not hold a key"),
+    (lambda key: key.chmod(0o644), "accounts other than its owner"),
+    (lambda key: key.chmod(0o200), "cannot be read"),
+    (lambda key: (key.unlink(), key.mkdir(0o700)), "is not a regular file"),
+    (looped, "ymbolic link"),
+    (lambda key: key.write_text(key.with_name("agent.key").read_text()),
+     "the agent's own")])
+def test_a_hosts_key_that_is_refused_leaves_the_agent_its_operations(
+        service, wrong, says):
+    """And the host 401, until it is put right and the service started
+    again. The log says which file it is, and nothing that it holds."""
+    service.start().agent.call(EDIT, {"add": "x"})
+    was, path = service.host_key, service.folder / "clients" / "host.key"
+    service.end()
+    wrong(path)
+    held = path.read_text() if path.is_file() and says != "cannot be read" \
+        else None
+    agent = service.start().agent
+    [refused] = service.lines("host_key_refused")
+    assert set(refused) == {"why"} and says in refused["why"]
+    assert refused["why"].startswith(f"{path}: ")
+    assert "secret" not in refused["why"]
+    assert not any(key in refused["why"] for key in (was, service.key))
+    assert agent.call(READ)["text"] == "x"
+    assert opens(service, was) == 401
+    # The agent's own key opens what is the agent's, and no panel.
+    with pytest.raises(Exception, match="Method not found"):
+        Host(service.port, service.key).panels()
+    assert service.end() == 0
+    # It is left as it is.
+    assert held is None or path.read_text() == held
+    path.rmdir() if path.is_dir() else path.unlink()
+    path.write_text(was)
+    path.chmod(0o600)
+    assert service.start().host.panels()
+    assert not service.lines("host_key_refused")
+
+
+def test_a_hosts_key_that_is_gone_is_made_anew_and_may_be_put_back(service):
+    """At the next start, as it is there then."""
+    service.start()
+    path = service.folder / "clients" / "host.key"
+    was = service.host_key
+    path.rename(path.with_name("away"))
+    assert opens(service, was) == 200
+    service.end()
+    service.start()
+    assert (opens(service, was), opens(service, service.host_key)) == (
+        401, 200)
+    service.end()
+    path.with_name("away").rename(path)
+    service.start()
+    assert service.host_key == was and opens(service, was) == 200
+    assert not service.lines("host_key_refused")
+
+
+def test_an_agents_key_that_is_refused_makes_no_host_a_key(service):
+    """Since nothing is served then."""
+    (service.folder / "clients").mkdir(0o700, parents=True)
+    service.folder.chmod(0o700)
+    key = service.folder / "clients" / "agent.key"
+    key.write_text("no key")
+    assert str(key) in not_started(service.run("serve"))
+    assert not key.with_name("host.key").exists()
 
 
 @pytest.mark.parametrize("command", [
@@ -420,6 +521,24 @@ def test_a_stop_ends_the_wait_for_a_store_that_is_held(service, holder):
     assert service.end() == 0
     assert [line["kind"] for line in service.lines()] == [
         "started", "store_unavailable", "stopped"]
+
+
+def test_a_store_that_cannot_be_used_is_told_to_the_host_until_it_can_be(
+        service):
+    service.start()
+    service.end()
+    key = service.folder / "keys" / "hudson.key"
+    key.rename(key.with_name("away"))
+    host = service.start(opened="store_unavailable").host
+    [panel] = host.panels()
+    with pytest.raises(Exception) as told:
+        host.read(panel, A_DAY)
+    assert str(told.value) == "Its key file is missing. Put it back."
+    assert told.value.data == {"io.github.abigailzeke/store": "key_missing"}
+    key.with_name("away").rename(key)
+    assert host.read(panel, A_DAY) == []
+    assert service.lines("panel") == [{
+        "id": panel, "ended": "unavailable", "why": "key_missing"}]
 
 
 def test_a_key_that_is_put_back_is_used_at_the_next_call(service):

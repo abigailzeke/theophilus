@@ -3,6 +3,7 @@ collections/, python -m hudson in a process of its own, and the SDK's client.
 Its words and what is kept of it are drawn at random, and no code changes."""
 
 import asyncio
+import base64
 import json
 import random
 import signal
@@ -98,6 +99,49 @@ def test_two_more_collections_are_two_more_files(its_service, ships, how,
         assert agent.call(READ_ALL, {**of, "number": 1}) == before[made.id]
         assert agent.call(SAVE, {**of, "fields": {made.name: "x"}})[
             "number"] == 3
+
+
+@pytest.mark.parametrize("seed", seeds(2))
+def test_a_collection_that_is_shown_is_read_by_the_host_on_its_day(
+        its_service, ships, seed):
+    """Two files more, and no code. The agent saves to it, and the host has
+    its panel, whose icon is the file's, and what is on its day alone, as it
+    is then and after a restart."""
+    chance = random.Random(seed)
+    made = made_up(chance, shown=True)
+    ships(made)
+    host, agent = its_service.start().host, its_service.agent
+    listed = host.panels()[made.id]
+    assert listed.title == made.data["title"]
+    assert base64.b64decode(listed.icons[0].src.partition(",")[2]) == \
+        made.icon
+    of, status = {"collection": made.id}, made.shown[0]
+    done = {"done": True} if status in made.done else {}
+    names = [f"{a_word()} {drawn_line(seed + place, 40)}"
+             for place in range(3)]
+    for name, start in zip(names, (f"{THE_DAY}T09:30+08:00", THE_DAY,
+                                   "2026-12-27")):
+        agent.call(SAVE, {**of, "status": status, "fields": {
+            made.name: name, made.start: start, made.prose: MARK}})
+
+    def things(*days):
+        return [host.read(made.id, day) for day in days]
+    first, second = names[0].strip(), names[1].strip()
+    assert things(THE_DAY, "2026-12-25") == [[{
+        "kind": "schedule", "day": THE_DAY, "total": 2, "groups": [
+            {"items": [{"number": 1, "title": first.replace("\t", " "),
+                        "time": f"{THE_DAY}T09:30+08:00", **done}]},
+            {"title": made.data["shown"]["as"]["untimed"], "items": [
+                {"number": 2, "title": second.replace("\t", " "),
+                 "time": THE_DAY, **done}]}]}], []]
+    agent.call(SAVE, {**of, "number": 1, "fields": {
+        made.start: "2026-12-27T09:30+08:00"}})
+    agent.call(REMOVE, {**of, "number": 2})
+    after = things(THE_DAY, "2026-12-27")
+    assert after[0] == [] and after[1][0]["total"] == 2
+    assert its_service.end() == 0
+    host = its_service.start().host
+    assert things(THE_DAY, "2026-12-27") == after
 
 
 @pytest.mark.parametrize("wrong, told", [

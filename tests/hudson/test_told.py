@@ -30,7 +30,7 @@ from support import (
     until,
 )
 from test_operations import MadeUp
-from test_store import WRONG
+from test_store import WRONG, moved
 
 MARK = "xanthippe"
 
@@ -90,6 +90,42 @@ def test_nothing_of_the_page_an_argument_or_a_key_is_told(service):
         {"done", "refused"}
     refused = [each["place"] for each in service.lines("library")]
     assert any("transport_security" in place for place in refused)
+
+
+def test_nothing_of_a_panel_of_its_day_or_of_the_hosts_key_is_told(service):
+    """Read, refused or not there, and while the store cannot be used. The
+    day is long past, so that no line of the log is of it."""
+    day, plan = "2003-07-19", "planner"
+    host, key = service.start().host, service.host_key
+    service.agent.call("save_to_collection", {"collection": plan, "fields": {
+        "title": f"see {MARK}", "when": day, "note": MARK}})
+    [block] = host.read(plan, day)
+    assert MARK in json.dumps(block)
+    address = f"hudson://panels/{plan}"
+
+    def refuses(uri):
+        with pytest.raises(Exception) as told:
+            host.ask(lambda client: client.read_resource(uri))
+        assert MARK not in str(told.value) and day not in str(told.value)
+    for uri in (f"{address}?day={MARK}", f"{address}?day={day}T09:00Z",
+                address, f"hudson://panels/{MARK}?day={day}",
+                f"https://{MARK}/{day}"):
+        refuses(uri)
+    with moved(service.store):
+        # A write finds that the file has gone, which an open one is read past.
+        with pytest.raises(Exception, match="its file is missing"):
+            service.agent.call(EDIT, {"add": "x"})
+        refuses(f"{address}?day={day}")
+    assert host.read(plan, day) == [block]
+    assert service.end() == 0
+    written = b"".join(service.written)
+    for word in MARK, day, key:
+        assert word.encode() not in written
+    assert [each["ended"] for each in service.lines("panel")] == [
+        *["refused"] * 3, "unavailable"]
+    assert [path.name for path in service.folder.rglob("*")
+            if path.is_file() and key.encode() in path.read_bytes()] == [
+        "host.key"]
 
 
 # Runs a command with SQLCipher's own log on standard error, where it is on

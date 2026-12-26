@@ -29,14 +29,16 @@ A command exits with 2 when it is given wrong and with 1 when it fails, and
 says why on standard error: serve as a line of its log, and any other in
 plain words.
 
-serve makes the folder, takes its lock, makes the agent's key when it is
-absent, and begins to answer. Only then does it open the store, so that a
-store that takes long to open, or does not, still leaves an endpoint that
-says so. A file that another process holds is tried again until it opens, and
-any other that did not open is tried at the next call. serve ends at once
+serve makes the folder, takes its lock, makes the agent's key and the host's
+when they are absent, and begins to answer. Only then does it open the store,
+so that a store that takes long to open, or does not, still leaves an endpoint
+that says so. A file that another process holds is tried again until it opens,
+and any other that did not open is tried at the next call. serve ends at once
 when another service holds the folder, when the folder is open to others,
 when the agent's key or a definition of a collection is refused, or when the
-port cannot be had.
+port cannot be had. Where the host's key is refused, or is the agent's own,
+the log says so and nothing is served to the host, and the agent has its
+operations all the same.
 
 check is told what the last use of the store came to, at once. Where that is a
 reason why it cannot be used, the service opens the store again beside the
@@ -76,6 +78,7 @@ from hudson.folder import Folder, FolderRefused
 from hudson.inbound.check import NoAnswer, found
 from hudson.inbound.http import Endpoint
 from hudson.inbound.operations import agent_server
+from hudson.inbound.panels import host_server
 from hudson.log import Log
 from hudson.names import CODE, PRODUCT, release
 from hudson.outbound.sqlite import (
@@ -202,9 +205,13 @@ def serve(settings: _Settings) -> None:
         log = Log()
         log.take_the_libraries()
         opening = _Opening(store, log)
-        server = agent_server(tools, release(), log, opening.unusable)
-        endpoint = Endpoint({agent_key: server}, settings.address,
-                            settings.port, DEADLINE, settings.hosts)
+        servers = {agent_key: agent_server(tools, release(), log,
+                                           opening.unusable)}
+        host_key = _host_key(folder, agent_key, log)
+        if host_key is not None:
+            servers[host_key] = host_server(tools, release(), log)
+        endpoint = Endpoint(servers, settings.address, settings.port,
+                            DEADLINE, settings.hosts)
         try:
             endpoint.start()
         except OSError as error:
@@ -221,6 +228,21 @@ def serve(settings: _Settings) -> None:
         log.add("stopped")
     finally:
         os.close(lock)
+
+
+def _host_key(folder: Folder, agent_key: str, log: Log) -> str | None:
+    """The host's key, made when it is absent, or None where it is refused or
+    is the agent's own, by which nobody could tell the two apart. The log is
+    told of that, and nothing else stops for it."""
+    try:
+        with _failing():
+            key = keys.made_key(folder.host_key)
+        if key == agent_key:
+            raise _Ended(f"{folder.host_key}: the key is the agent's own.")
+        return key
+    except _Ended as refused:
+        log.add("host_key_refused", why=str(refused))
+        return None
 
 
 def _tools(store: SqliteStore) -> list[Tool]:

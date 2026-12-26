@@ -24,6 +24,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 
 AGENT_KEY = "b2" * 32
+HOST_KEY = "d4" * 32
 STORE_KEY = "c3" * 32
 
 CALL = "claudecode/toolUseId"
@@ -119,6 +120,28 @@ class Agent:
         return result.structured_content
 
 
+class Host(Agent):
+    """The host's client, which asks as the agent's does, by its own key."""
+
+    def __init__(self, port, key=HOST_KEY, mode="auto"):
+        super().__init__(port, key, mode)
+
+    def panels(self):
+        """The panels there are, by their IDs, each as it is listed."""
+        return {each.name: each for each in
+                self.ask(lambda client: client.list_resources()).resources}
+
+    def read(self, panel, day=None):
+        """The blocks of a panel, of a day where one is given."""
+        uri = f"hudson://panels/{panel}{f'?day={day}' if day else ''}"
+        [content] = self.ask(lambda client: client.read_resource(uri)
+                             ).contents
+        assert (content.uri, content.mime_type) == (uri, "application/json")
+        held = json.loads(content.text)
+        assert set(held) == {"blocks"}
+        return held["blocks"]
+
+
 class Service:
     """The service on a folder, started as a user starts it."""
 
@@ -191,6 +214,10 @@ class Service:
         return (self.folder / "clients" / "agent.key").read_text()
 
     @property
+    def host_key(self):
+        return (self.folder / "clients" / "host.key").read_text()
+
+    @property
     def store_key(self):
         return (self.folder / "keys" / "hudson.key").read_text()
 
@@ -201,6 +228,10 @@ class Service:
     @property
     def agent(self):
         return Agent(self.port, self.key)
+
+    @property
+    def host(self):
+        return Host(self.port, self.host_key)
 
 
 # SQLCipher 4's file: pages of one size, each with its own initialisation
@@ -237,7 +268,7 @@ def message(method, params=None, id=1):
 
 def headers(port, message, key=AGENT_KEY):
     """The headers that a request of the newest era is sent with."""
-    name = message["params"].get("name")
+    name = message["params"].get("name") or message["params"].get("uri")
     return [("Host", f"127.0.0.1:{port}"),
             ("Authorization", f"Bearer {key}"),
             ("Content-Type", "application/json"),

@@ -1,4 +1,4 @@
-"""The key files: the store's own key, and the agent's.
+"""The key files: the store's own key, and one for each client.
 
 A key is 32 random bytes, written as 64 hexadecimal digits in a file of its
 own that only its owner reads. A file is refused when it is not a regular
