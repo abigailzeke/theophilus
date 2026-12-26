@@ -186,6 +186,12 @@ export type Result<T> = { ok: true; data: T; notice?: number } | Refusal | Unrea
 
 export type Answer = 'allow' | 'always' | 'deny'
 
+// The answer to a stop, by the message's ID.
+export interface Stopped {
+  id: string
+  stopping: boolean
+}
+
 // A thing of the dashboard's that a message quotes: its panel's ID, its number
 // there, and the revision of it that the user was shown, left out for one that
 // has none.
@@ -257,6 +263,10 @@ export interface Api {
   // Sends a message, with the IDs of the files it carries, none or one to
   // ten, and what it quotes, as many, and reads its reply.
   send(id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal, quotes?: readonly Quote[]): Promise<Outcome>
+  // Asks for the reply to a message to be stopped. `stopping` is whether the
+  // server is answering the message, and so stops it; how the reply ended is
+  // told as every reply's end is.
+  stop(id: string): Promise<Result<Stopped>>
   // Uploads a file's bytes under its name, telling `progress` how many of
   // them have gone, and resolves to the server's object for it.
   upload(file: Blob, name: string, progress: (sent: number, total: number) => void, signal?: AbortSignal): Promise<Result<AttachedFile>>
@@ -357,6 +367,7 @@ export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => 
     messages: () => call('GET', '/api/messages'),
     earlier: (before) => call('GET', pathOf`/api/messages?before=${before}`),
     send: (messageId, text, files, handlers, signal, quotes) => send(fetcher, messageId, text, files, handlers, signal, quotes),
+    stop: (messageId) => call('POST', pathOf`/api/messages/${messageId}/stop`, {}),
     upload: (file, name, progress, signal) => upload(request, file, name, progress, signal),
     firstWords: (handlers, signal) => firstWords(fetcher, handlers, signal),
     newSession: () => call('POST', '/api/new-session', {}),

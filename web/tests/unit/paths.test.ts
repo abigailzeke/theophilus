@@ -26,6 +26,7 @@ describe('a value in a path', () => {
     await log.readMessage(value)
     await api.outputs(value)
     await api.deleteOutput(value)
+    await api.stop(value)
     const encoded = encodeURIComponent(value)
     expect(asked).toEqual([
       `/api/messages?before=${encoded}`,
@@ -36,6 +37,7 @@ describe('a value in a path', () => {
       `/api/log/messages/${encoded}`,
       `/api/outputs?before=${encoded}`,
       `/api/outputs/${encoded}`,
+      `/api/messages/${encoded}/stop`,
     ])
   })
 
@@ -51,6 +53,7 @@ describe('a value in a path', () => {
       await api.removeConnection(half),
       await log.readMessage(half),
       await api.deleteOutput(half),
+      await api.stop(half),
     ]) {
       expect(result).toEqual(refused)
     }

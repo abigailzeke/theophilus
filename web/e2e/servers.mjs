@@ -46,7 +46,12 @@
 //   and `thinking`, it says nothing at all until it is let speak. It
 //   resolves to presented(), the file objects of the files presented, once
 //   every one is, as the reply's stream carries them, speak(), the reply
-//   let speak, and land(), the reply let land;
+//   let speak, and land(), the reply let land. A stop ends it wherever it is
+//   held, with what it has said and presented by then;
+// - firstWordsHeld(), the agent's first words, begun once the App reads a
+//   conversation of no message, saying nothing until the release it resolves
+//   to is called. A message sent meanwhile waits for them on the real server,
+//   and is refused as busy by the stub;
 // - uploads(made), how many uploads of a file the server received, every
 //   POST /api/files, refused or not, once it has counted the `made` that the
 //   page was heard to make (exchanges().posted()), and reads(id), how many
@@ -117,6 +122,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // The names a server's conversation is begun with, confirmed.
 export const NAMES = { agent: 'Rowan', user: 'Ines' }
+
+// The agent's first words, as the real server's stand-in says them.
+export const FIRST_WORDS = 'Good evening. I keep what you tell me, so each day we begin where we left off.'
 
 // Where a journey is: its server, and the size and the theme of its mode.
 export const whereOf = (server, mode) => `${server.name}, ${mode.size}, ${mode.theme}`
@@ -349,7 +357,11 @@ export const stubServer = {
         let presented = null
         stub.script(async (turn) => {
           if (!turn.record()) return
-          await speaking
+          let isStopped = false
+          void turn.stopped.then(() => (isStopped = true))
+          const heldBy = (gate) => gate && Promise.race([gate, turn.stopped])
+          await heldBy(speaking)
+          if (isStopped) return turn.reply('', null, null, 'stopped')
           if (words) turn.piece(words)
           const objects = []
           for (const where of given) {
@@ -357,7 +369,8 @@ export const stubServer = {
             objects.push(await turn.present(where))
           }
           presented = objects
-          await landing
+          await heldBy(landing)
+          if (isStopped) return turn.reply(words, null, null, 'stopped')
           turn.reply(words, 1200, 200000)
         })
         return {
@@ -365,6 +378,15 @@ export const stubServer = {
           speak: async () => speak(),
           land: async () => land(),
         }
+      },
+      firstWordsHeld: async () => {
+        let release
+        const gate = new Promise((resolve) => (release = resolve))
+        stub.firstWords(async (words) => {
+          await gate
+          words.reply(FIRST_WORDS, 120000, 1000000)
+        })
+        return async () => release()
       },
       // Every POST /api/files it was sent, refused by its length or not, from
       // its log, which is written before any route is taken.
@@ -483,6 +505,10 @@ export const realServer = {
           speak: () => server.command({ speak: {} }),
           land: () => server.command({ land: {} }),
         }
+      },
+      firstWordsHeld: async () => {
+        await server.command({ first_words: true })
+        return () => server.command({ first_words: false })
       },
       // From its own log of requests, whose entry is written just after the
       // answer: asked again until it has counted the uploads the page made.

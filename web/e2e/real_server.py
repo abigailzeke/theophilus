@@ -39,9 +39,15 @@ writes each file under OUTPUTS, as Claude Code's Write leaves one, and
 presents it with present_file, called on the Tool server as Claude Code
 calls a tool there, so that each file reaches the reply's stream and its
 record as the agent's own does: the stand-in publishes nothing itself.
+Told by the submission's stop to end, while it says its words or while its
+reply is held, it says no more, and its reply is what it has said; and one
+that was told so before it began says nothing, as the adapter starts no
+process then. How a reply was ended is kept beside the fake memory, which has
+no place for it (Endings), and given with the message, as the conversation's
+record gives it.
 First words has its own provider, which returns FIRST_WORDS at
-once, so the agent's first message is written as soon as the names are
-confirmed and announced on the board. A wrap-up's
+once, unless a drive holds them, so the agent's first message is written as
+soon as the names are confirmed and announced on the board. A wrap-up's
 first task fails until the user presses "Retry", so that a session that
 could not be saved can be seen. That failure is the harness's, not the
 server's.
@@ -90,6 +96,9 @@ answered by one line of JSON:
                 {"speak": true}.
   land          Lets a reply held after its files be written. Answers
                 {"land": true}.
+  first_words   true: the agent's first words, once they are begun, say
+                nothing until false, so that a message sent meanwhile waits
+                for them. Answers {"first_words": <the same>}.
   paced         true or false: the pause between a reply's messages turned
                 on or off, as Settings does. The server begins with it off,
                 unlike a new install, so that no drive waits for a message
@@ -144,12 +153,14 @@ Run it with PYTHONPATH set to the repository's src and tests/theophilus.
 import http.client
 import json
 import os
+import re
 import shutil
 import sys
 import threading
 import time
 import uuid
 from collections import Counter
+from dataclasses import fields
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -192,6 +203,7 @@ from theophilus.file_types import EXTENSIONS
 from theophilus.guardrails import Guardrails
 from theophilus.notices import NoticeBoard
 from theophilus.outputs import Outputs
+from theophilus.ports.conversation import RecordedMessage
 from theophilus.ports.files import OUTPUTS, UPLOADS, is_id
 from theophilus.ports.memory import (
     Attachment,
@@ -202,6 +214,7 @@ from theophilus.ports.memory import (
 from theophilus.ports.notices import MEMORY, QUEUE, SERVERS
 from theophilus.ports.provider import (
     ROLES,
+    Ending,
     Reply,
     Subagent,
     Unavailable,
@@ -276,9 +289,67 @@ class CountedFiles(WorkspaceFiles):
         return super().open(path)
 
 
+class Endings:
+    """How the run of each message was ended, beside a memory that is told
+    nothing of it: on the reply that was kept of the run, or, where nothing
+    was, on the user's message until that has a reply, as the conversation's
+    record gives them."""
+
+    def __init__(self, memory):
+        self._memory = memory
+        # The causes, by the number of the reply or of the user's message.
+        self._causes = {}
+        # The number of the user's message whose turn it is.
+        self._asked = None
+
+    def recorded(self, message):
+        """Told each message of a turn as it is recorded: the user's, and
+        then its reply."""
+        if message.sender == "user":
+            self._asked = message.number
+        else:
+            self._causes.pop(self._asked, None)
+
+    def record_ended(self, id, ending, reply):
+        """Records a reply that was ended, or that nothing was kept of it,
+        as the Chat turn does by the record's own."""
+        recorded = None if reply is None else \
+            self._memory.record_message(reply)
+        self._causes[self._asked if recorded is None else
+                     recorded.message.number] = ending.cause
+        return recorded
+
+    def read_messages(self, *args, **kwargs):
+        """The memory's messages, each with how it was ended."""
+        return tuple(
+            RecordedMessage(**{each.name: getattr(message, each.name)
+                               for each in fields(message)},
+                            ended=self._causes.get(message.number))
+            for message in self._memory.read_messages(*args, **kwargs))
+
+
 # How long a reply held after its files waits to be let land, in seconds,
 # as long as a request put to the user waits here.
 LANDING = 600
+
+
+class FirstWordsProvider(FakeProvider):
+    """Claude Code's stand-in for the agent's first words, which say nothing
+    while they are held."""
+
+    def __init__(self):
+        super().__init__([FIRST_WORDS])
+        self.speaking = threading.Event()
+        self.speaking.set()
+
+    def hold(self, held):
+        (self.speaking.clear if held else self.speaking.set)()
+        return {"first_words": held}
+
+    def submit(self, submission, on_text=None):
+        if not self.speaking.wait(LANDING):
+            raise RuntimeError("the first words held were never let speak")
+        return super().submit(submission, on_text)
 
 
 class Provider:
@@ -287,7 +358,8 @@ class Provider:
     in workspace, through the Tool server at tools, its URL, by calls that
     callers is told are the agent's own, and found again by turn_files,
     which gives the file objects of the files the turn in flight has
-    presented."""
+    presented. The submission's stop ends its reply where it says its words
+    and where it is held."""
 
     def __init__(self, guardrails, workspace, callers):
         self.guardrails = guardrails
@@ -313,13 +385,16 @@ class Provider:
         return {"presenting": len(given["files"])}
 
     def submit(self, submission, on_text=None):
+        stop = submission.stop
+        if stop.cause is not None:
+            return Reply("", ended=Ending(stop.cause, started=False))
         if self.unreachable.is_set():
             self.unreachable.clear()
             raise Unavailable("Claude Code could not be started.",
                               reason="not_started")
         presenting, self.presenting = self.presenting, None
         if presenting is not None:
-            return self._presents(presenting, on_text)
+            return self._presents(presenting, on_text, stop)
         text = submission.text
         said = []
         for word, request in REQUESTS.items():
@@ -336,18 +411,20 @@ class Provider:
             "## A plan\n\nA reply in **Markdown**, streamed a word at a time "
             "as the provider's text deltas come, with a link to "
             "https://example.com/plan and a few more words to end it.")
-        self._said(reply, on_text)
-        return self._replied(reply)
+        return self._replied(reply, self._said(reply, on_text, stop), stop)
 
-    def _presents(self, given, on_text):
+    def _presents(self, given, on_text, stop):
         """Says the words, then writes each file under OUTPUTS, as Claude
         Code's Write leaves one, and presents it with the Tool server's
         present tool, as Claude Code calls it."""
+        # A stop lets a reply that is held go on, to its end.
+        stop.then(self.speaking.set)
+        stop.then(self.landing.set)
         if given["thinking"] and not self.speaking.wait(LANDING):
             raise RuntimeError("the reply thinking was never let speak")
-        self._said(given["words"], on_text)
+        said = self._said(given["words"], on_text, stop)
         (self.workspace / OUTPUTS).mkdir(exist_ok=True)
-        for source in given["files"]:
+        for source in given["files"] if stop.cause is None else ():
             path = f"{OUTPUTS}/{Path(source).name}"
             shutil.copyfile(source, self.workspace / path)
             result = self._called(PRESENT_TOOL, {"path": path})
@@ -357,7 +434,7 @@ class Provider:
         self.presented = self.turn_files()
         if given["held"] and not self.landing.wait(LANDING):
             raise RuntimeError("the reply held after its files never landed")
-        return self._replied(given["words"])
+        return self._replied(given["words"], said, stop)
 
     def _called(self, tool, arguments):
         """Calls a tool of the Tool server, as Claude Code calls one over
@@ -380,15 +457,24 @@ class Provider:
             connection.close()
 
     @staticmethod
-    def _said(words, on_text):
+    def _said(words, on_text, stop):
         """Streams words to on_text a word at a time, as the provider's
-        text deltas come: none for no words."""
-        for piece in words.split(" ") if words else ():
+        text deltas come: none for no words, and none once stop is set.
+        Returns what it has said."""
+        said = ""
+        for piece in re.findall(r"[^ ]* |[^ ]+$", words):
+            if stop.cause is not None:
+                break
             if on_text is not None:
-                on_text(piece + " ")
-            time.sleep(0.02)
+                on_text(piece)
+            said += piece
+            stop.wait(0.02)
+        return said
 
-    def _replied(self, words):
+    def _replied(self, words, said, stop):
+        """The reply of words, whole, or, once stop is set, what was said."""
+        if stop.cause is not None:
+            return Reply(said, ended=Ending(stop.cause))
         self.replies += 1
         return Reply(words, context_tokens=182000 + 1000 * self.replies,
                      context_window=1000000)
@@ -675,16 +761,25 @@ def main():
     # the reply it goes with, which watches it until the Chat turn closes
     # the turn's files.
     board = FileBoard()
+    endings = Endings(memory)
+    first = FirstWordsProvider()
 
     @recorder.chat
     def chat(*args, **kwargs):
+        tell = kwargs.pop("recorded")
+
+        def told(message):
+            endings.recorded(message)
+            tell(message)
+
         with guardrails.turn():
             return chat_turn(*args, memory=recorded.memory,
                              provider=recorded.provider, names=names,
                              new_session=lambda: str(uuid.uuid4()),
                              clock=lambda: datetime.now().astimezone(),
                              written=board.close, hear=quotes.hear,
-                             unanswered=quotes.unanswered, **kwargs)
+                             unanswered=quotes.unanswered, recorded=told,
+                             record_ended=endings.record_ended, **kwargs)
 
     def fail_or_finish():
         # The Worker's stand-in: a wrap-up's task fails, its attempts used
@@ -784,6 +879,7 @@ def main():
         "presented": lambda given: {"files": provider.presented},
         "speak": speak,
         "land": land,
+        "first_words": first.hold,
         "paced": paced,
         "outputs": lambda given: outputs(given, workspace),
         "output_gone": lambda given: output_gone(given, workspace),
@@ -802,7 +898,7 @@ def main():
             naming=name,
             names=names, default_agent_name="Theo",
             open_session=memory.open_session,
-            read_messages=memory.read_messages,
+            read_messages=endings.read_messages,
             app_files=APP_FILES, address="127.0.0.1", port=port,
             files=files, outputs=made,
             record_attachment=memory.record_attachment,
@@ -832,7 +928,7 @@ def main():
                 next_day_start=next_day_start,
                 first_words=partial(
                     first_words, memory=memory,
-                    provider=FakeProvider([FIRST_WORDS]), names=names,
+                    provider=first, names=names,
                     new_session=lambda: str(uuid.uuid4()),
                     clock=lambda: datetime.now().astimezone(),
                     notices=notices),
@@ -860,8 +956,9 @@ def main():
     for line in sys.stdin:
         (command, given), = json.loads(line).items()
         print(json.dumps(commands[command](given)), flush=True)
-    # A reply still held speaks and lands, so that its turn ends with the
-    # server.
+    # A reply or first words still held speak and land, so that their turn
+    # ends with the server.
+    first.hold(False)
     provider.speaking.set()
     provider.landing.set()
     server.stop()
