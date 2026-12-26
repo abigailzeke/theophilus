@@ -1767,7 +1767,8 @@ class _Handler(BaseHTTPRequestHandler):
         time on every device. A message refused, or sent before and
         answered, has no "recorded", and neither has a reply with no words
         and no files, which is not recorded, nor a message stopped while it
-        waits, which is recorded after its stream. In between:
+        waits, which is recorded after its stream unless its recording is
+        refused. In between:
 
           permission          a permission request starts to wait; the
                               request as GET /api/permissions lists it
@@ -1981,12 +1982,13 @@ class _Handler(BaseHTTPRequestHandler):
         is then a "reply" that "ended" as "stopped", and by the notice
         "reply_ended"; and the turn is held until then. A reply that was
         whole by the time it was stopped is whole. A message that waits is
-        ended at once, and is not answered. It is recorded, with how it was
-        ended, as the first words end and before any other message has the
-        turn: from then on GET /api/messages gives it, and the notices are
-        announced. The first words themselves are nobody's to stop: no
-        message asked for them. A body of another shape, or an ID that no
-        message can have, is 400 "bad_request"."""
+        ended at once, and is not answered. Unless its recording is refused,
+        which its stream has ended too soon to say and the log alone says, it
+        is recorded, with how it was ended, as the first words end and before
+        any other message has the turn: from then on GET /api/messages gives
+        it, and the notices are announced. The first words themselves are
+        nobody's to stop: no message asked for them. A body of another shape,
+        or an ID that no message can have, is 400 "bad_request"."""
         body = self._body()
         if body is None:
             return
