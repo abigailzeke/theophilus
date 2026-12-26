@@ -439,6 +439,10 @@ const trayHolds = (page) =>
     held: document.querySelector('[data-testid=composer-send]').disabled,
   }))
 
+// What stands on the page while a message is on its way: that it is being
+// sent, until the server has recorded it, and then its reply, being written.
+const ON_ITS_WAY = '[data-testid=message-status], [data-testid=agent-message] [aria-busy=true]'
+
 // Types words in the box, and sends them with what the tray holds.
 async function send(app, words) {
   if (words) {
@@ -446,7 +450,7 @@ async function send(app, words) {
     await app.page.keyboard.type(words)
   }
   await app.press('[data-testid=composer-send]')
-  await app.page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]') && !document.querySelector('[data-testid=message-status]'), { timeout: 15000 })
+  await app.page.waitForFunction((standing) => !document.querySelector(standing), { timeout: 15000 }, ON_ITS_WAY)
   await sleep(SETTLED)
 }
 
@@ -465,7 +469,7 @@ async function sentAgain(app, selector) {
   for (const started = Date.now(); app.heard.sent().length === before; await sleep(25)) {
     if (Date.now() - started >= 15000) throw new NotSentAgain('the App did not send the message again within 15000 ms')
   }
-  await app.page.waitForFunction(() => !document.querySelector('[data-testid=message-failure]') && !document.querySelector('[data-testid=agent-message] [aria-busy=true]'), { timeout: 15000 })
+  await app.page.waitForFunction((standing) => !document.querySelector(standing), { timeout: 15000 }, `[data-testid=message-failure], ${ON_ITS_WAY}`)
 }
 
 // Runs in the page: the look of the box's control, from computed style
@@ -1342,6 +1346,9 @@ async function expired(server, mode, samples) {
   }
 }
 
+// Whether a request of the page's sends a message.
+const sendsMessage = (request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/messages'
+
 // 4b. A message sent again, and sent as new.
 async function resends(server, mode, samples) {
   const where = whereOf(server, mode)
@@ -1357,13 +1364,27 @@ async function resends(server, mode, samples) {
     await page.keyboard.type('The hill and the plan.')
     await app.press('[data-testid=composer-send]')
     await page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), {}, WORDS.sendAgain)
+    // Its request reaches the server a while after it is made, so that the
+    // App says that it is being sent for longer than sentAgain() takes to
+    // look, however fast the machine.
+    const late = async (request) => {
+      if (sendsMessage(request)) await sleep(SETTLED)
+      await request.continue().catch(() => {})
+    }
+    await page.setRequestInterception(true)
+    page.on('request', late)
     await sentAgain(app, '[data-testid=message-failure] button')
+    page.off('request', late)
+    await page.setRequestInterception(false)
     const resent = heard.sent().slice(-2)
-    const kept = (await app.served.read()).messages.filter((message) => message.id === resent[0].id)
+    // Newest first: his answer, and hers right before it.
+    const { messages } = await app.served.read()
+    const kept = messages.filter((message) => message.id === resent[0].id)
+    const answered = messages[0].sender === 'agent' && messages[1].id === resent[0].id
     record(`${where}: "${WORDS.sendAgain}" sends the message again with the same ID, words and files, in their order, and the server keeps it once, with its files, and answers it`,
       resent[0].id === resent[1].id && JSON.stringify(resent[0]) === JSON.stringify(resent[1]) && resent[0].files.length === 2 &&
-        kept.length === 1 && JSON.stringify(kept[0].files.map((file) => file.id)) === JSON.stringify(resent[0].files) && !(await page.$('[data-testid=message-failure]')),
-      JSON.stringify({ resent, kept }))
+        kept.length === 1 && JSON.stringify(kept[0].files.map((file) => file.id)) === JSON.stringify(resent[0].files) && answered && !(await page.$('[data-testid=message-failure]')),
+      JSON.stringify({ resent, kept, answered }))
 
     // Sent as new, its ID taken first by another device, with other words:
     // a new ID, and its files uploaded again.
@@ -1377,7 +1398,7 @@ async function resends(server, mode, samples) {
     failing.catch(() => {})
     const another = async (request) => {
       try {
-        if (taken === null && request.method() === 'POST' && new URL(request.url()).pathname === '/api/messages') {
+        if (taken === null && sendsMessage(request)) {
           taken = JSON.parse(request.postData()).id
           await (await fetch(`${app.served.url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: taken, text: 'Sent from another device.' }) })).text()
         }
