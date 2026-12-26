@@ -4,6 +4,7 @@ that answers, and by which word it says why one was missed. Where a module is
 to be missed since it does not answer, the test gives the time it has; where
 it is to be reached, it has as long as a slow machine may need."""
 
+import gc
 import http.server
 import json
 import socket
@@ -52,11 +53,12 @@ def adapter():
 
 def missed(server):
     """Why a module was missed. What was raised holds nothing but the word,
-    and nothing of what it was raised from is shown."""
+    and nothing of what it came from is shown."""
     with pytest.raises(ModuleUnavailable) as error:
         server.reached()
     assert str(error.value) == error.value.reason
-    assert error.value.__cause__ is None and error.value.__suppress_context__
+    assert error.value.__cause__ is None
+    assert error.value.__context__ is None or error.value.__suppress_context__
     return error.value.module, error.value.reason
 
 
@@ -115,8 +117,15 @@ def silent():
                      f"{listening.getsockname()[1]}/mcp", "/nowhere")
 
 
-def test_a_module_that_says_nothing_is_missed_by_its_time(silent, adapter):
-    assert missed(adapter(silent, within=SHORT)) == ("silent", NO_ANSWER)
+def test_a_module_that_says_nothing_is_missed_by_its_time(
+        silent, adapter, caplog):
+    """And what is left of the look ends with nothing said of it."""
+    server = adapter(silent, within=SHORT)
+    for _ in range(5):
+        assert missed(server) == ("silent", NO_ANSWER)
+    server.close()
+    gc.collect()
+    assert caplog.records == []
 
 
 def test_an_address_whose_name_is_not_found_in_time_is_missed_by_it(

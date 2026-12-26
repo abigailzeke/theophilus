@@ -62,21 +62,24 @@ class McpModule:
         except ClientKeyUnavailable as error:
             raise self._missed(KEY_MISSING if error.reason == KEY_MISSING
                                else KEY_REFUSED) from None
-        looking = self._loop.begun(self._operations(key))
+        looking = self._loop.begun(self._look(key))
         try:
-            operations = looking.result(self._within)
+            found = looking.result(self._within)
         except TimeoutError:
             looking.cancel()
             raise self._missed(NO_ANSWER) from None
-        return Reached(self._module.address, key, operations)
+        if isinstance(found, str):
+            raise self._missed(found)
+        return Reached(self._module.address, key, found)
 
     def close(self) -> None:
         """End the event loop, with whatever is left on it."""
         self._loop.end(CLOSE_WAIT)
 
-    async def _operations(self, key: str) -> tuple[Operation, ...]:
-        """Ask the module for its operations. Raises ModuleUnavailable for
-        whatever it met in their place."""
+    async def _look(self, key: str) -> tuple[Operation, ...] | str:
+        """Ask the module for its operations, and return them, or the port's
+        word for whatever was met in their place. It raises nothing, since
+        nobody is left to hear it of a look whose time is up."""
         refused = False
 
         async def answered(response: httpx2.Response) -> None:
@@ -86,7 +89,7 @@ class McpModule:
             async with httpx2.AsyncClient(
                     headers={"Authorization": f"Bearer {key}"},
                     event_hooks={"response": [answered]},
-                    timeout=self._within, trust_env=False) as http, \
+                    timeout=None, trust_env=False) as http, \
                     Client(streamable_http_client(
                         self._module.address, http_client=http)) as client:
                 found: list[Operation] = []
@@ -97,10 +100,8 @@ class McpModule:
                     found += map(_operation, page.tools)
                 return tuple(found)
         except Exception as error:
-            raise self._missed(
-                KEY_REFUSED if refused else
-                NO_ANSWER if _of_the_connection(error) else
-                NOT_UNDERSTOOD) from None
+            return KEY_REFUSED if refused else NO_ANSWER \
+                if _of_the_connection(error) else NOT_UNDERSTOOD
 
     def _missed(self, reason: str) -> ModuleUnavailable:
         return ModuleUnavailable(self._module.id, reason)
