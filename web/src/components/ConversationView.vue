@@ -34,7 +34,7 @@
 // into tiles by ReplyText, with its time once; the App's own words in its
 // outlined notes, centred and sealed.
 import { CircleAlertIcon } from '@lucide/vue'
-import { useDocumentVisibility, useTimeoutFn } from '@vueuse/core'
+import { until, useDocumentVisibility, useTimeoutFn } from '@vueuse/core'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
@@ -468,13 +468,21 @@ watch(last, async () => {
   await nextTick()
   changed()
 })
-// As a session ends, on another device or as a day starts, its messages are
-// drawn again as an earlier one's, more tightly, above whoever has scrolled up
-// to read one of them. This runs before they are.
+// As a session ends, here, on another device or as a day starts, its messages
+// are drawn again as an earlier one's, more tightly, above whoever has scrolled
+// up to read one of them. This runs before they are. On the device that ended
+// it every message leaves the page first, until the server has given the newest
+// of them again. Where what the user read is not among those that are there
+// then, nothing is left to stay with, and they are shown the latest.
 watch(
   () => state.session,
-  () => {
-    if (!following.value) void addAbove(async (adding) => adding())
+  async () => {
+    if (following.value) return
+    const left = await addAbove(async (adding) => {
+      adding()
+      await until(() => state.renewing && state.earlier === null).toBe(false)
+    })
+    if (left) toEnd()
   },
 )
 // A conversation that could not be read opens at its latest message once it

@@ -24,13 +24,20 @@
 // anew, is not one they went back to.
 //
 // What the user reads stays where it stands as older messages are added above
-// it, or those above it are drawn anew. It is known by the first message or
-// note that begins in view, below the App's top, or, where none does, by the
-// one that fills it; each carries data-place, and a day's heading none, since
-// that moves when what is added holds more of its day: by how far into the
-// content it stood, and stands. A message's data-place is its name, which it
-// keeps where it is drawn again by another element, as an earlier session's is;
-// a note has none, and is known by its element alone.
+// it, or those above it are drawn anew. It is known by the first message that
+// begins in view, below the App's top, or, where none does, by the one that
+// fills it: by how far into the content it stood, and stands. A message carries
+// data-place, its name, which it keeps where it is drawn again by another
+// element, as an earlier session's is. A note's data-place is empty, since it
+// may go as its session ends: it is known by its element alone, and only where
+// there is no message. A day's heading carries none, since it moves when what
+// is added holds more of its day.
+//
+// Where the messages leave the page before they are drawn anew, a browser that
+// lays the empty page out meanwhile has the view at its top, which is its end
+// too, and one that does not leaves it where it was. So a view that does not
+// follow is not read until they are back, and is put back by what was read,
+// whichever it was.
 //
 // What has arrived below such a user is counted in one place, whatever has the
 // sizes read (measure()): by how much higher the content is from the start of
@@ -106,10 +113,13 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   // frame it is looked at on.
   let stood = 0
   let looking = 0
-  // The message or note that was read in a view that does not follow as it
-  // last stood still; and whether the view has been hidden since.
+  // What was read in a view that does not follow as it last stood still; and
+  // whether the view has been hidden since.
   let reading: Known | null = null
   let away = false
+  // Whether what such a view shows is being drawn anew: from just before it is
+  // until it is there, or until the App has moved the view elsewhere.
+  let redrawing = false
 
   function tell() {
     arrived &&= !following.value
@@ -133,12 +143,13 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   function mark(element: HTMLElement) {
     const { top, bottom } = element.getBoundingClientRect()
     const edge = top + paddingOf(element).over
-    const inView = placesIn(element).filter((each) => each.getBoundingClientRect().bottom > edge)
-    const message = inView.find((each) => {
+    const below = placesIn(element).filter((each) => each.getBoundingClientRect().bottom > edge)
+    const messages = below.filter((each) => each.dataset.place)
+    const known = messages.length ? messages : below
+    reading = knownIn(element, known.find((each) => {
       const begins = each.getBoundingClientRect().top
       return begins >= edge && begins < bottom
-    }) ?? inView[0]
-    reading = knownIn(element, message)
+    }) ?? known[0])
   }
   // Where one is drawn now: by its name, since its element may have gone, or be
   // another message's by now; and by that where it has no name, or has another
@@ -199,6 +210,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
         away = true
         return
       }
+      if (redrawing) return
       if (away) shownAgain(element)
     }
     const { scrollTop } = element
@@ -228,6 +240,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     const element = scroller.value
     if (!element) return
     away = false
+    redrawing = false
     measure(element)
     end = endOf(element)
     following.value = element.scrollTop >= end - ROUNDING
@@ -244,21 +257,27 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   // `add` puts older messages in, or has those above drawn anew, and calls what
   // it is given just before it does, which is when a view that is shown is read:
   // not as they were asked for, so that a message sent meanwhile stays in view.
-  // Where what was read has left the page, the view is left where it is.
-  async function addAbove(add: (adding: () => void) => Promise<void>) {
-    // Where the view stood as it was read, since a browser moves one whose
-    // content is less high than before up to its end by itself.
-    let was: number | null = null
+  // It ends once they are there. Says whether what was read has left the page:
+  // the view is then left where it is.
+  async function addAbove(add: (adding: () => void) => Promise<void>): Promise<boolean> {
+    // What was read, and where the view stood then, since a browser moves one
+    // whose content is less high than before up to its end by itself.
+    let was = null as { read: Known | null; top: number } | null
     await add(() => {
-      if (!scroller.value) return
-      was = scroller.value.scrollTop
-      if (!hidden(scroller.value)) mark(scroller.value)
+      const element = scroller.value
+      if (!element || hidden(element) || redrawing) return
+      mark(element)
+      was = { read: reading, top: element.scrollTop }
+      redrawing = true
     })
     await nextTick()
+    if (!was || !redrawing) return false
+    redrawing = false
     const element = scroller.value
-    if (was === null || !element || hidden(element)) return
-    const by = sunk(reading, element)
-    if (by !== null) moveBy(was + by - element.scrollTop)
+    if (!element || hidden(element)) return false
+    const by = sunk(was.read, element)
+    if (by !== null) moveBy(was.top + by - element.scrollTop)
+    return by === null
   }
   useResizeObserver([scroller, content], () => read(false))
   onScopeDispose(() => cancelAnimationFrame(looking))

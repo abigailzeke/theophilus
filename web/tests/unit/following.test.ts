@@ -987,10 +987,10 @@ describe('what the user reads, as the messages above it are drawn anew', () => {
     expect(view.top()).toBe(10 * 188 - 150)
   })
 
-  it('is known by its element alone where it has no name, or gets another as its time is known', async () => {
+  it('is known by its element alone where nothing there has a name, or it gets another as its time is known', async () => {
     const tops = []
     for (const name of ['', 'user 2026-12-23T09:19:03Z']) {
-      const view = scrolledUp(NAMES.map((each, at) => (at === 10 && name === '' ? '' : each)))
+      const view = scrolledUp(NAMES.map((each) => name && each))
       await view.addAbove(async (adding) => {
         adding()
         view.messages[10]!.dataset.place = name
@@ -1003,20 +1003,67 @@ describe('what the user reads, as the messages above it are drawn anew', () => {
     expect(tops).toEqual([1750, 1750])
   })
 
-  it('leaves the view where it is, and not following, where it has left the page', async () => {
-    const view = scrolledUp()
-    await view.addAbove(async (adding) => {
+  // A note has no name, and one of an open session's goes as that ends.
+  it('is the message under a note that begins above it in view, also where the note goes', async () => {
+    const view = scrolledUp(NAMES.map((each, at) => (at === 10 ? '' : each)))
+    const left = await view.addAbove(async (adding) => {
       adding()
       view.redraw(188, { left: [10] })
     })
-    const one = stands(view)
-    // As on the device that ended it, whose messages all go for a moment.
-    await view.addAbove(async (adding) => {
+    view.scope.stop()
+    // The twelfth stood 350 below the view's upper edge, and is the eleventh.
+    expect({ left, ...stands(view) }).toEqual({ left: false, top: 10 * 188 - 350, follows: false })
+  })
+
+  it('leaves the view where it is, and not following, where it has left the page, and says so', async () => {
+    const view = scrolledUp()
+    const one = await view.addAbove(async (adding) => {
+      adding()
+      view.redraw(188, { left: [10] })
+    })
+    const stood = stands(view)
+    const all = await view.addAbove(async (adding) => {
       adding()
       view.redraw(188, { left: NAMES.map((_, at) => at) })
     })
     view.scope.stop()
-    expect([one, stands(view)]).toEqual([{ top: 1850, follows: false }, { top: 0, follows: false }])
+    expect([{ left: one, ...stood }, { left: all, ...stands(view) }]).toEqual([{ left: true, top: 1850, follows: false }, { left: true, top: 0, follows: false }])
+  })
+
+  // As on the device that ended the session: every message leaves the page, and
+  // is back frames later. The view opens meanwhile, as the question over the box
+  // goes, and all that is left of the content is in it.
+  describe('and leave the page before they are', () => {
+    const gone = async (meanwhile: (view: ReturnType<typeof scrolledUp>) => void) => {
+      const view = scrolledUp()
+      view.fit(500)
+      view.resized()
+      view.rest()
+      const left = await view.addAbove(async (adding) => {
+        adding()
+        view.redraw(188, { left: NAMES.map((_, at) => at) })
+        view.fit(600)
+        view.scrolled()
+        view.resized()
+        view.rest()
+        meanwhile(view)
+        view.grow(5000)
+        view.redraw(188)
+      })
+      const first = view.top()
+      view.resized()
+      view.rest()
+      view.scope.stop()
+      return { left, first, ...stands(view), below: view.below(), arrived: view.arrived() }
+    }
+
+    it('stays where it stood once they are back, and nothing has arrived', async () => {
+      expect(await gone(() => {})).toEqual({ left: false, first: 10 * 188 - 150, top: 10 * 188 - 150, follows: false, below: 25 * 188 - 600 - (10 * 188 - 150), arrived: false })
+    })
+
+    it('is left where the App has moved the view meanwhile, as to its end for a message that is sent', async () => {
+      expect(await gone((view) => view.toEnd())).toMatchObject({ left: false, follows: true, below: 0 })
+    })
   })
 })
 
