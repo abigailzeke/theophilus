@@ -9,8 +9,8 @@
 // 1. The way in by the button in the message box, and back by the circle and by
 //    Escape, each with its focus, and the conversation, scrolled up, where it
 //    stood; the rules of under-the-top.mjs over the view, whose light is the
-//    ground of the top there; and nothing on it to press but the tiles, Retry
-//    and the way back.
+//    ground of the top there; and nothing on it to press but the tiles, a
+//    question, Retry and the way back.
 // 2. The server's own panels, each by what it holds, with nothing yet and with
 //    something, and a tool's; a press on every tile opens its own panel, and
 //    closing it gives the focus back to that tile.
@@ -35,7 +35,8 @@
 // 8. The time from the press on the button to the first number on the page, at
 //    40 panels, on the real server: said, and not held.
 // 9. The stub's dashboard held to the real server's, over the same
-//    conversation, files, queue, run and subagents, but for the times.
+//    conversation, files, queue, run and subagents, but for the times; and what
+//    each refuses of what a message quotes, body by body.
 // 10. The subagents, in each way they can stand together: none, one at work,
 //    several at work beside some of each other kind, several of which one failed,
 //    one that was stopped, all of them finished, and more than are listed. Each
@@ -52,6 +53,39 @@
 // 12. On the real server alone: one that ends 300 ms before the connection is
 //    lost, so that its end is not read by then, and is shown to have ended once
 //    the connection is back, three seconds later, though nothing changed since.
+// 13. A question answered: pressed on its tile and in its panel, quoted in the
+//    message box with the caret in its answer; what is suggested taken, changed
+//    and sent, and one answered in the user's own words; two in one message, and
+//    then two with a third left empty, which stays; each message's text and
+//    quotes as the server has them; and how the question stands once it is sent.
+// 14. The box with what is quoted in it: the cross, over an answer of the user's
+//    and over what was suggested; a second press on a question that is there; an
+//    eleventh; a long question, cut and whole; a panel of a random name, whose
+//    question has the number of another's; one asked while a reply is written;
+//    and one, three and ten quoted at the widths of phones, over a keyboard and
+//    without it, and in text twice as large, by themselves, and under a file and
+//    over five lines of the user's own, with the caret in an answer and in those,
+//    where the box with nothing quoted is seen to stand whole too; and an answer
+//    of one line, four and eight, as it grows in the lowest windows.
+// 15. The file of a quoted question, a picture and a text, opened from the box
+//    and closed again; a PDF, in a new tab or by the share sheet, and one that
+//    cannot be read to be shared; one that is gone; and a message that the
+//    server refuses for a file it no longer has, whose quotes come back as
+//    quotes.
+// 16. A question that the agent rewrites while it stands in the box: what is
+//    sent, and how the page then marks it.
+// 17. On the real server alone, with a second page of the App open: a question
+//    answered on one is answered on the other, and the number on its button
+//    falls, with no reload, and in a panel that is open there the focus goes from
+//    the question to the title; and it waits again on both once the message that
+//    answered it has failed.
+// 18. A double tap on the dashboard's button, on the circle and on a question:
+//    the view comes, and nothing in it is pressed; and one on a question's cross,
+//    which takes out that one alone, with one on Send 200 ms after a cross, which
+//    sends what is left.
+// 19. An update of the memory that ends while the user writes under the first of
+//    two questions, and once the user has pressed outside the box in the middle of
+//    a sentence: the rest of what is written goes where the caret was.
 //
 // Each new state is measured by audit(): the contrast of every word against
 // what is behind it, 4.5 to 1 at the least, every control 44 by 44 points at
@@ -73,7 +107,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { launchChrome } from './chrome.mjs'
-import { FREE, QUIET, listen, measure, openRefusals, quiet, refuse } from './drive.mjs'
+import { FREE, QUIET, TAKES, listen, measure, openRefusals, quiet, refuse } from './drive.mjs'
 import { inksBack, inksOff, leastUnder } from './pixels.mjs'
 import { NAMES, SERVERS, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
@@ -88,16 +122,15 @@ const MODES = [
   { size: 'desktop', viewport: DESKTOP, theme: 'dark' },
 ]
 const CONVERSATION = 'main[data-testid=conversation-view]'
+const SAID = `${CONVERSATION} [data-testid=message-text]`
 const DASHBOARD = 'main[data-testid=dashboard-view]'
 const BUTTON = '#open-dashboard'
 const BACK = '[data-testid=dashboard-back]'
 const TITLE = '[data-testid=dashboard-title]'
 const DIALOG = '[data-testid=panel-dialog]'
 const tileOf = (id) => `${DASHBOARD} [data-panel="${id}"]`
-// Past the kit's transitions, the longest of which is the theme's base; and past
-// the time in which a dialog of the kit's takes no press.
+// Past the kit's transitions, the longest of which is the theme's base.
 const SETTLED = 350
-const OPENED = 500
 // Three turns of the App's clock (lib/clock.ts).
 const TURNS = 90000
 
@@ -117,6 +150,10 @@ const WORDS = {
   gone: (title) => `${title} is no longer on the dashboard.`,
   refresh: (title) => `Refresh ${title}`,
   memoryDown: 'The memory is unavailable.',
+  quoted: 'In your message',
+  answered: `Answered · Waiting for ${NAMES.agent}`,
+  suggests: (words) => `${NAMES.agent} suggests: ${words}`,
+  tooMany: 'A message can quote at most 10 items.',
 }
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-dashboard-e2e-'))
@@ -137,6 +174,8 @@ const HOUR = 3600000
 const NOW = Date.now()
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 await writeFile(path.join(scratch, 'words'), 'Made for the purpose.\n')
+await writeFile(path.join(scratch, 'notes.md'), '# Notes\n')
+await writeFile(path.join(scratch, 'pdf'), '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 72 72]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n')
 await writeFile(path.join(scratch, 'picture'), DOT)
 const FILES = [['oltrarno-map.png', 1, 'picture'], ['florence-itinerary.md', 2, 'words'], ['Florence/trip-budget.csv', 27, 'words'], ['packing-list.md', 28, 'words'], ['ideas.txt', 50, 'words'], ['old-ideas.txt', 60, 'words']]
 const made = () => FILES.map(([where, hours, bytes]) => ({ path: where, at: path.join(scratch, bytes), changed: NOW - hours * HOUR }))
@@ -191,7 +230,8 @@ const partsIn = (...states) => states.map((state, at) => {
   return { title, step, state, started_at: new Date(NOW - (40 - at) * MINUTE).toISOString(), ended_at: state === 'working' ? null : new Date(NOW - (2 + at) * MINUTE).toISOString() }
 })
 
-const answered = async (url, id, text) => (await fetch(`${url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, text }) })).text()
+const sent = (url, body) => fetch(`${url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+const answered = async (url, id, text, quotes) => (await sent(url, { id, text, ...(quotes && { quotes }) })).text()
 
 // The stub's answers held to the real server's: just started; once a run has
 // reported and a reply is there; as the queue's items are asked, answered and
@@ -297,8 +337,8 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
 
   // A press as the mode presses: a tap, or a click and the pointer away; on what
   // the selector finds, brought into the middle of the view where it is out of it.
-  const press = async (selector) => {
-    const element = await page.waitForSelector(selector)
+  const press = async (what) => {
+    const element = typeof what === 'string' ? await page.waitForSelector(what) : what
     await element.evaluate((each) => {
       const box = each.getBoundingClientRect()
       if (!each.closest('[data-testid=top]') && (box.top < window.e2e.topEdge() || box.bottom > window.innerHeight)) each.scrollIntoView({ block: 'center' })
@@ -318,7 +358,7 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
     return holds(what, found, meant)
   }
   const focused = () => page.evaluate(() => { const { id, dataset } = document.activeElement; const panel = document.activeElement.closest('[data-panel]')?.dataset.panel; return panel ?? (id || dataset.testid || document.activeElement.localName) })
-  return {
+  const app = {
     page, where, press, says, holds, comes, focused,
     reads: () => reads,
     button: () => page.$eval(BUTTON, (button) => [button.getAttribute('aria-label'), button.querySelector('[data-slot=count-badge]')?.textContent.trim() ?? null]),
@@ -329,21 +369,61 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
       record(`${where}: ${what}: every word at 4.5 to 1, every control 44 by 44, nothing past the side`, problems.length === 0, problems.join(' | '))
       await page.screenshot({ path: path.join(SHOTS, server.pictures, `dashboard, ${what}, ${size}, ${theme}.png`) })
     },
+    // Either view, once it takes a press.
     dashboard: async () => {
       await press(BUTTON)
       await page.waitForSelector(DASHBOARD)
       await page.waitForFunction((title) => document.activeElement === document.querySelector(title), {}, TITLE)
+      await sleep(TAKES)
     },
     back: async () => {
       await press(BACK)
       await page.waitForFunction((button) => document.activeElement?.matches(button), {}, BUTTON)
+      await sleep(TAKES)
     },
-    // The panel of a tile opened by a press on it, once it takes a press; and
-    // closed by its control.
+    // From the conversation to a question of a panel, pressed on its tile, or,
+    // `opened`, in that panel, and back with it in the box.
+    quote: async (id, words, opened = false) => {
+      await app.dashboard()
+      await page.waitForSelector(tileOf(id))
+      if (opened) await app.opened(id)
+      await press(await app.asked(words, opened ? DIALOG : tileOf(id)))
+      await page.waitForFunction((dashboard) => !document.querySelector(dashboard), {}, DASHBOARD)
+      await sleep(TAKES)
+    },
+    // A question on the dashboard, by its words; and how each of a panel stands
+    // there, by its words and what is said of it.
+    asked: (words, within) => page.evaluateHandle((where, said) => [...document.querySelectorAll(`${where} [data-slot=block-question] button`)].find((each) => each.getAttribute('aria-label').includes(said)), within, words),
+    stand: (within) => page.$$eval(`${within} [data-slot=block-question]`, (rows) => rows.map((row) => [row.querySelector('bdi').textContent, row.dataset.state, row.querySelector('[data-slot=block-stands]')?.textContent.replace(/[\u2068\u2069]/g, '').trim() ?? null])),
+    // What is in the box: each thing quoted, with its answer; the message's own
+    // field, or null where it has given way; whether Send can be pressed; and
+    // where the caret is, in the message's own field or in an answer, by its
+    // place, and how far.
+    box: () => page.evaluate(() => {
+      const answers = [...document.querySelectorAll('[data-testid=quoted-answer]')]
+      const at = document.activeElement
+      return {
+        quoted: [...document.querySelectorAll('[data-testid=quoted]')].map((each) => [each.getAttribute('aria-label'), each.querySelector('textarea')?.value ?? null]),
+        own: document.querySelector('#composer-text')?.value ?? null,
+        sends: !document.querySelector('[data-testid=composer-send]').disabled,
+        caret: at instanceof HTMLTextAreaElement ? [at.id ? 'own' : answers.indexOf(at), at.selectionStart] : at.dataset.testid ?? at.localName,
+      }
+    }),
+    // The message in the box sent, and answered.
+    send: async () => {
+      const before = await page.$$eval(SAID, (all) => all.length)
+      if (viewport.hasTouch) await press('[data-testid=composer-send]')
+      else await page.keyboard.press('Enter')
+      await page.waitForFunction((said, count) => document.querySelectorAll(said).length >= count, {}, SAID, before + 2)
+      await page.waitForFunction(() => !document.querySelector('[data-slot=typing-dots]'))
+      await sleep(SETTLED)
+    },
+    // The panel of a tile opened by a press on its title, since a question of
+    // it takes its own, once the panel takes a press; and closed by its control.
     opened: async (id) => {
-      await press(tileOf(id))
+      await press(`${tileOf(id)} [data-testid=tile-title]`)
       await page.waitForSelector(DIALOG)
-      await sleep(OPENED)
+      await sleep(TAKES)
     },
     closed: async () => {
       await press(`${DIALOG} [data-testid=panel-close]`)
@@ -354,6 +434,7 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
     first: (id) => page.$eval(`${tileOf(id)} :is([data-testid=tile-lead], [data-testid=tile-rows])`, (lead) => lead.innerText.trim().split('\n')[0].trim()).catch(() => null),
     age: (id) => page.$eval(`${tileOf(id)} [data-testid=tile-age]`, (age) => age.textContent.trim()).catch(() => null),
   }
+  return app
 }
 // One journey's App, its server ended whatever comes of it.
 const journey = async (given, walk) => {
@@ -386,6 +467,7 @@ async function wayThere(server, mode) {
       const there = await page.evaluate((conversation) => [document.querySelector(conversation).getClientRects().length, document.querySelector('[data-testid=foot]').getBoundingClientRect().height], CONVERSATION)
       await app.holds('opened by its button, with the focus on its title, the conversation not drawn and the foot with no room', [await app.focused(), ...there], ['dashboard-title', 0, 0])
       await leave()
+      await sleep(TAKES)
       await app.comes(`left by ${how} for the conversation, where it stood, with the focus on the button`, async () => [await app.focused(), ...await stood()], ['open-dashboard', ...before])
     }
 
@@ -393,8 +475,8 @@ async function wayThere(server, mode) {
     await page.waitForSelector(tileOf('queue'))
     await sleep(SETTLED)
     await app.looks('as it first opens')
-    const controls = await page.evaluate(() => [...document.querySelectorAll('[data-testid=app] :is(button, a, input, textarea, [tabindex="0"])')].filter((each) => each.checkVisibility()).map((each) => each.dataset.testid))
-    await app.holds('nothing on it can be pressed but a tile and the way back', [...new Set(controls)], ['dashboard-back', 'tile-title'])
+    const controls = await page.evaluate(() => [...document.querySelectorAll('[data-testid=app] :is(button, a, input, textarea, [tabindex="0"])')].filter((each) => each.checkVisibility()).map((each) => each.dataset.testid ?? (each.matches('[data-slot=block-question] button') ? null : each.outerHTML)))
+    await app.holds('nothing on it can be pressed but a tile, a question of one and the way back', [...new Set(controls)], ['dashboard-back', 'tile-title', null])
     const start = await page.evaluate(atStart, DASHBOARD)
     record(`${where}: the view reaches up beneath the top, and its first content stands below it`, start.reach === 0 && start.gap >= -0.5, JSON.stringify(start))
     if (mode.size === 'phone') {
@@ -414,10 +496,11 @@ async function wayThere(server, mode) {
       const inks = [...await heldOver(page, DASHBOARD, 'black'), ...await heldOver(page, DASHBOARD, 'white')].filter(({ ratio, held }) => !(ratio >= held))
       await app.holds('what the top still says once the view is scrolled holds its contrast over a view all black and all white', inks, [])
     }
-    const count = (await app.tiles()).length
+    // Each tile, and each question that is on one.
+    const count = await page.$$eval(`${DASHBOARD} button`, (all) => all.length)
     await page.$eval(DASHBOARD, (view) => (view.scrollTop = view.scrollHeight))
     const walked = await tabBack(page, DASHBOARD, `${tileOf((await app.tiles()).at(-1))} button`)
-    record(`${where}: Tab backwards from the last tile leaves every one of ${count} wholly below the top, with no view moved by the App, and goes on to the way back`, walked.stops === count - 1 && walked.hidden.length === 0 && walked.moved === 0 && walked.left === 'dashboard-back', JSON.stringify(walked))
+    record(`${where}: Tab backwards from the last tile leaves every one of ${count} tiles and questions wholly below the top, with no view moved by the App, and goes on to the way back`, walked.stops === count - 1 && walked.hidden.length === 0 && walked.moved === 0 && walked.left === 'dashboard-back', JSON.stringify(walked))
   })
 }
 
@@ -714,7 +797,7 @@ async function askedAgain(server, mode) {
     const answeredThere = await served.asking()
     await page.waitForSelector(`[data-testid=answer-allow]${FREE}`, { timeout: 8000 })
     await app.looks('a permission request over an opened panel')
-    await sleep(OPENED)
+    await sleep(TAKES)
     await app.press('[data-testid=answer-allow]')
     await answeredThere()
     await page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'))
@@ -746,10 +829,41 @@ async function forty(server) {
       await app.press(BUTTON)
       times.push(await (await page.waitForFunction(() => window.__took)).jsonValue())
       if (round === 0) await app.comes('40 panels and more are on the page', async () => (await app.tiles()).length >= 40, true)
+      await sleep(TAKES)
       await app.back()
     }
     console.log(`at 40 panels, on ${server.name}, from the press to the first number on the page: ${times.map(Math.round).join(', ')} ms, the median ${Math.round(times.toSorted((a, b) => a - b)[2])} ms`)
   })
+}
+
+// 9b. The bodies of messages that quote, each told as the server tells it:
+// refused for its form before the message is recorded, or taken.
+async function quotesOfAnyForm(server) {
+  const served = await server.begin()
+  try {
+    const [number] = await served.queue({ asked: [ASKED[0]] })
+    const quote = { panel: 'queue', number, revision: 1 }
+    const forms = {
+      'no list': [quote.panel, 400], 'none at all': [[], 400], 'null': [null, 400], 'eleven': [Array.from({ length: 11 }, (_, at) => ({ ...quote, number: at + 1 })), 400],
+      'one thing twice': [[quote, quote], 400], 'one thing at two revisions': [[quote, { ...quote, revision: 2 }], 400], 'no object': [['queue'], 400],
+      'no panel': [[{ number, revision: 1 }], 400], 'a panel that is no string': [[{ ...quote, panel: 7 }], 400], 'no number': [[{ panel: 'queue', revision: 1 }], 400], 'a number of 0': [[{ ...quote, number: 0 }], 400], 'a number that is a string': [[{ ...quote, number: '1' }], 400],
+      'no revision of a question': [[{ panel: 'queue', number }], 400], 'a revision of 1.5': [[{ ...quote, revision: 1.5 }], 400], 'a revision of null': [[{ ...quote, revision: null }], 400], 'another member': [[{ ...quote, words: 'Which night?' }], 400],
+      'of a panel that asks nothing': [[{ panel: 'memory', number: 1 }], 200], 'of no panel there is': [[{ panel: 'xnone', number: 1, revision: 3 }], 200], 'of a question that is gone': [[{ ...quote, number: 99 }], 200], 'of one that has changed': [[{ ...quote, revision: 7 }], 200], 'as it is': [[quote], 200],
+    }
+    const found = {}
+    for (const [form, [quotes]] of Object.entries(forms)) {
+      const answer = await sent(served.url, { id: `form ${form}`, text: 'Which night?', quotes })
+      const said = await answer.text()
+      found[form] = answer.ok ? [200, /^event: reply$/m.test(said)] : [answer.status, JSON.parse(said).error]
+    }
+    const meant = Object.fromEntries(Object.entries(forms).map(([form, [, status]]) => [form, status === 200 ? [200, true] : [400, 'bad_request']]))
+    record(`${server.name}: quotes that are not of the form are refused with their message, and no other quote costs it, form by form`, JSON.stringify(found) === JSON.stringify(meant), JSON.stringify(Object.entries(found).filter(([form, each]) => JSON.stringify(each) !== JSON.stringify(meant[form]))))
+    const { messages } = await served.read()
+    const refused = messages.filter(({ id }) => forms[id?.replace(/^form /, '')]?.[1] === 400)
+    record(`${server.name}: no message that was refused was recorded, and what was read of the last is what was sent`, refused.length === 0 && JSON.stringify(await served.quoted()) === JSON.stringify([quote]), JSON.stringify([refused, await served.quoted()]))
+  } finally {
+    await served.end()
+  }
 }
 
 // 10. The subagents, in each way they can stand together.
@@ -960,9 +1074,648 @@ async function lostMeanwhile(server) {
   })
 }
 
+// What the server has of the last message of the user's: its text, and what it
+// read of its quotes.
+const asSent = async (served) => [(await served.read()).messages.find(({ sender }) => sender === 'user').text, await served.quoted()]
+const quoteOf = (number, revision = 1, panel = 'queue') => ({ panel, number, revision })
+const [NIGHT, MAP, LIST] = ASKED.map(({ question }) => question)
+const asking = { ...said(), outputs: made(), updates: true }
+const withAsked = (asked = ASKED) => async (served) => void (await served.queue({ asked }))
+
+// 13. A question answered, in each way.
+async function answering(server, mode) {
+  await journey([server, mode, asking, withAsked()], async (app) => {
+    const { page, served } = app
+    await app.comes('three wait', app.button, [WORDS.open(3), '3'])
+    await app.quote('queue', NIGHT)
+    await app.holds('a question pressed on its tile brings the conversation back, quoted, with the caret in its answer and the message\'s own field given way, and nothing to send yet', await app.box(), { quoted: [[NIGHT, '']], own: null, sends: false, caret: [0, 0] })
+    await app.looks('one quoted, the agent\'s answer offered')
+    await app.press('[data-testid=quoted-suggestion]')
+    const suggested = ASKED[0].recommendation
+    await app.comes('what is suggested is one press away, with the caret at its end', app.box, { quoted: [[NIGHT, suggested]], own: null, sends: true, caret: [0, suggested.length] })
+    await app.looks('one answered by the suggestion')
+    await page.keyboard.type(', if it is dry')
+    await served.presenting({ words: 'It is arranged.' })
+    await app.send()
+    const answer = `${suggested}, if it is dry`
+    await app.holds('changed and sent, its text and its quotes are the server\'s', await asSent(served), [`> ${NIGHT}\n${answer}`, [quoteOf(1)]])
+    await app.holds('sent, the box is empty, with the message\'s own field back', { ...await app.box(), caret: null }, { quoted: [], own: '', sends: false, caret: null })
+    await app.holds('the bubble draws the question as a quotation, over the answer', await page.evaluate((said) => { const all = [...document.querySelectorAll(`${said} [data-testid=user-text]`)].at(-1); return [all.querySelector('blockquote').textContent.trim(), all.lastElementChild.textContent.trim()] }, SAID), [NIGHT, answer])
+    await app.looks('one sent, over its answer')
+    if (!server.scripted) await app.comes('the number on the button is one less, with no reload', app.button, [WORDS.open(2), '2'])
+
+    await app.dashboard()
+    const stands = [[MAP, 'asked', null], [LIST, 'asked', null], [NIGHT, 'answered', WORDS.answered]]
+    await app.comes('on its tile the question is answered, after those that wait, and cannot be pressed', () => app.stand(tileOf('queue')), stands)
+    await app.looks('the question once it is answered, on its tile')
+    await app.opened('queue')
+    await app.holds('and so in its panel', [await app.stand(DIALOG), await page.$$eval(`${DIALOG} [data-slot=block-question] button`, (all) => all.length)], [stands, 2])
+    await app.looks('the question once it is answered, in its panel')
+    await app.press(await app.asked(LIST, DIALOG))
+    await page.waitForFunction((dialog) => !document.querySelector(dialog), {}, DIALOG)
+    await sleep(TAKES)
+    await app.comes('a question pressed in its panel closes it, and is quoted alike; one with nothing suggested has its field alone', async () => [await app.box(), Boolean(await page.$('[data-testid=quoted-suggestion]'))], [{ quoted: [[LIST, '']], own: null, sends: false, caret: [0, 0] }, false])
+    await page.keyboard.type('A raincoat.')
+    await app.looks('one answered in the user\'s own words')
+    await app.send()
+    await app.holds('answered in the user\'s own words, it is sent as they are', await asSent(served), [`> ${LIST}\nA raincoat.`, [quoteOf(3)]])
+  })
+}
+
+async function several(server, mode) {
+  await journey([server, mode, asking, withAsked()], async (app) => {
+    const { page, served } = app
+    await app.quote('queue', NIGHT)
+    await page.keyboard.type('Tuesday, after')
+    await app.quote('queue', MAP)
+    await app.holds('a second question, taken from the page while the first is half answered, is quoted after it, and the first is as it was', await app.box(), { quoted: [[NIGHT, 'Tuesday, after'], [MAP, '']], own: null, sends: true, caret: [1, 0] })
+    await app.looks('two quoted, one still to answer')
+    await app.dashboard()
+    await app.comes('on the dashboard both are marked as in the message', () => app.stand(tileOf('queue')), [[NIGHT, 'quoted', WORDS.quoted], [MAP, 'quoted', WORDS.quoted], [LIST, 'asked', null]])
+    await app.looks('two questions in the message, on their tile')
+    await app.press(await app.asked(NIGHT, tileOf('queue')))
+    await page.waitForFunction((dashboard) => !document.querySelector(dashboard), {}, DASHBOARD)
+    await sleep(TAKES)
+    await app.holds('a second press on one goes back to its answer, and changes nothing', await app.box(), { quoted: [[NIGHT, 'Tuesday, after'], [MAP, '']], own: null, sends: true, caret: [0, 14] })
+    await page.keyboard.type(' the rain')
+    await app.press('[data-testid=quoted]:nth-child(2) textarea')
+    await page.keyboard.type('Yes, on the thicker paper')
+    await app.looks('two answered')
+    await served.presenting({ words: 'Both are done.' })
+    await app.send()
+    await app.holds('two are sent as one message, each question over its answer', await asSent(served), [`> ${NIGHT}\nTuesday, after the rain\n\n> ${MAP}\nYes, on the thicker paper`, [quoteOf(1), quoteOf(2)]])
+    await app.looks('two sent, each over its answer')
+
+    await served.queue({ settled: [1, 2], asked: [ASKED[0], { kind: 'answer', question: 'Which train?' }] })
+    if (mode.size === 'desktop') await page.mouse.move(0, 0)
+    for (const question of [NIGHT, LIST, 'Which train?']) await app.quote('queue', question)
+    await page.keyboard.type('The early one')
+    await app.press('[data-testid=quoted]:nth-child(1) [data-testid=quoted-suggestion]')
+    // Words of the user's own besides, of a message that is about one more thing.
+    await app.press('[data-testid=quoted]:nth-child(2) [data-testid=quoted-words]')
+    await served.presenting({ words: 'Noted.' })
+    await app.send()
+    await app.holds('with a third left empty, that one is in neither the text nor the quotes, and stays in the box with the caret in it', [await asSent(served), await app.box()], [
+      [`> ${NIGHT}\nTuesday at 20:00\n\n> Which train?\nThe early one`, [quoteOf(4), quoteOf(5)]],
+      { quoted: [[LIST, '']], own: null, sends: false, caret: mode.size === 'desktop' ? [0, 0] : (await app.box()).caret },
+    ])
+    await app.looks('one left empty stays')
+  })
+}
+
+// 14. The box, with what is quoted in it.
+async function takenOut(server, mode) {
+  await journey([server, mode, asking, withAsked([ASKED[0], { ...ASKED[1], question: LONG }])], async (app) => {
+    const { page } = app
+    const cross = (at) => `[data-testid=quoted]:nth-child(${at}) [data-testid=quoted-remove]`
+    await page.click('#composer-text')
+    await page.keyboard.type('And the trains?')
+    await app.quote('queue', NIGHT)
+    await app.holds('words already typed stay the message\'s own, and the field with them', await app.box(), { quoted: [[NIGHT, '']], own: 'And the trains?', sends: true, caret: [0, 0] })
+    await app.looks('one quoted beside words of the message\'s own')
+    await page.keyboard.type('Friday, once the shop is shut')
+    await app.press(cross(1))
+    const both = 'And the trains?\nFriday, once the shop is shut'
+    await app.comes('the cross takes a question out, and leaves what the user wrote under it in the message\'s own field, after what stands there, with the caret behind it', app.box, { quoted: [], own: both, sends: true, caret: ['own', both.length] })
+    await app.looks('one taken out again, own words stay')
+    await page.$eval('#composer-text', (field) => field.select())
+    await page.keyboard.press('Backspace')
+    await app.quote('queue', NIGHT)
+    await app.press('[data-testid=quoted-suggestion]')
+    await app.press(cross(1))
+    await app.comes('a suggestion that nobody changed goes with its question', async () => ({ ...await app.box(), caret: null }), { quoted: [], own: '', sends: false, caret: null })
+
+    await app.quote('queue', LONG)
+    const words = () => page.$eval('[data-testid=quoted-words]', (each) => [each.localName, each.getAttribute('aria-expanded'), Math.round(each.querySelector('bdi').getBoundingClientRect().height / parseFloat(getComputedStyle(each).lineHeight))])
+    await app.comes('a long question is cut at two lines', async () => (await words())[2], 2)
+    await app.looks('a long question')
+    // On a desktop two lines are all it takes.
+    if (mode.size === 'phone') {
+      await app.press('[data-testid=quoted-words]')
+      const [, isWhole, lines] = await words()
+      await app.holds('a press shows it whole', [isWhole, lines > 2], ['true', true])
+      await app.looks('a long question, whole')
+    } else await app.holds('one that two lines hold is no control', (await words())[0], 'span')
+  })
+}
+const LONG = 'The boat can leave from the old harbour or from the new one, and only the second of them sells its tickets on the day itself, so from which of the two do you want to start?'
+
+// Panels that no server has, of random names, each of whose questions has a
+// number of the queue's.
+const strangeOf = (count) => {
+  const name = `x${randomUUID().slice(0, 8)}`
+  return { id: `${name}:${name} ${name}`, title: `The ${name}`, items: Array.from({ length: count }, (_, at) => ({ number: at + 1, revision: 7 + at, asks: 'answer', question: `${name}, number ${at + 1}?`, suggestion: at % 2 ? null : 'As you think best', why: null, file: null, time: new Date(NOW).toISOString(), answered: false })) }
+}
+async function ofAnyPanel(server, mode) {
+  const strange = strangeOf(3)
+  await journey([server, mode, asking, async (served) => {
+    served.stub.state.asking = [strange]
+    await served.queue({ asked: ASKED })
+  }], async (app) => {
+    const { page, served } = app
+    const [{ question }] = strange.items
+    await app.quote('queue', NIGHT)
+    await app.quote(strange.id, question)
+    await app.dashboard()
+    await app.comes('a question of a panel of a random name is marked there, and none of its number elsewhere is but the one that is quoted', async () => [(await app.stand(tileOf(strange.id))).map(([, state]) => state), (await app.stand(tileOf('queue'))).map(([, state]) => state)], [['quoted', 'asked', 'asked'], ['quoted', 'asked', 'asked']])
+    await app.back()
+    await app.press('[data-testid=quoted]:nth-child(2) textarea')
+    await page.keyboard.type('The second')
+    await app.send()
+    await app.holds('answered alone, it is sent by its panel, its number and its revision, and the other of its number stays', [await asSent(served), (await app.box()).quoted], [[`> ${question}\nThe second`, [quoteOf(1, 7, strange.id)]], [[NIGHT, '']]])
+    await app.dashboard()
+    await app.comes('and it alone is answered', async () => [(await app.stand(tileOf(strange.id))).map(([, state]) => state), (await app.stand(tileOf('queue'))).map(([, state]) => state)], [['asked', 'asked', 'answered'], ['quoted', 'asked', 'asked']])
+    await app.back()
+
+    // The eleventh.
+    served.stub.state.asking = [strangeOf(10)]
+    const [{ id, items }] = served.stub.state.asking
+    for (const { question: each } of items.slice(0, 9)) await app.quote(id, each, true)
+    await app.holds('ten are quoted', (await app.box()).quoted.length, 10)
+    await app.quote(id, items[9].question, true)
+    const { quoted, caret } = await app.box()
+    await app.holds('an eleventh is not, and leads to the box all the same, where a sentence says why, with the caret in the field that is written in next', [quoted.length, caret, await app.says('[data-testid=quoted-sentences]')], [10, [9, 0], WORDS.tooMany])
+    await app.looks('an eleventh, and why it is not there')
+  })
+}
+
+// A reply of three bubbles, each as long as one may wait for.
+const BUBBLES = ['One moment', 'Then the second', 'And last the third'].map((first) => `${first}, ${'with enough said in it to be waited for, '.repeat(5)}and no more.`)
+async function whileReplying(server, mode) {
+  await journey([server, mode, { ...asking, paced: true }, withAsked()], async (app) => {
+    const { page, served } = app
+    const sends = async () => (mode.viewport.hasTouch ? app.press('[data-testid=composer-send]') : (await page.focus('[data-testid=composer] textarea'), page.keyboard.press('Enter')))
+    // What the conversation says last, a bubble at a time, by how each begins.
+    const drawn = () => page.$$eval(SAID, (all) => all.at(-1).closest('main').innerText.match(/One moment|Then the second|And last the third|Which night suits dinner\?/g))
+    const reply = await served.presenting({ words: BUBBLES.join('\n\n'), held: true })
+    await page.click('#composer-text')
+    await page.keyboard.type('Is it done?')
+    await sends()
+    await app.comes('a reply begins, its first bubble alone', drawn, ['One moment'])
+    await app.quote('queue', NIGHT)
+    await app.press('[data-testid=quoted-suggestion]')
+    await app.comes('while a reply is written a question is quoted and answered, and only sending waits', async () => ({ ...await app.box(), caret: null }), { quoted: [[NIGHT, 'Tuesday at 20:00']], own: null, sends: false, caret: null })
+    await reply.land()
+    await app.comes('once the reply is whole it can be sent', async () => (await app.box()).sends, true)
+    const held = await drawn()
+    await sends()
+    await app.comes('though its last bubbles are held still, which are then drawn before it', async () => [held.length < 3, await drawn()], [true, ['One moment', 'Then the second', 'And last the third', NIGHT]])
+  })
+}
+
+// One, three and ten quoted at the widths of phones, over a keyboard and
+// without it, and in text twice as large: what is out of reach or past a side.
+const KEYBOARD = 300
+const TEN = Array.from({ length: 10 }, (_, at) => ({ kind: at % 3 === 1 ? 'review' : 'answer', question: at % 3 === 2 ? `${at + 1}. ${LONG}` : `${at + 1}. Which night suits dinner?`, recommendation: at % 3 === 2 ? 'From the new one, where nothing has to be paid before the day' : 'Tuesday at 20:00', file: at % 3 === 1 ? 'oltrarno-map.png' : null }))
+async function inTheBox(server, mode) {
+  await journey([server, mode, { ...asking, ...long() }, withAsked(TEN)], async (app) => {
+    const { page } = app
+    const measured = () => page.evaluate(() => {
+      const boxOf = (selector) => document.querySelector(selector)?.getBoundingClientRect()
+      const [top, card, row, region, view] = ['[data-testid=top]', '[data-testid=composer-card]', '[data-testid=composer-row]', '[data-testid=composer-quoted]', 'main[data-testid=conversation-view]'].map(boxOf)
+      const height = window.innerHeight
+      const at = document.activeElement.getBoundingClientRect()
+      const isKeyboard = height < 520
+      return [
+        ...(row.bottom > height + 0.5 || row.top < top.bottom ? [`the row from ${row.top} to ${row.bottom} of ${height}`] : []),
+        ...(row.bottom > card.bottom + 0.5 ? [`the row ends ${row.bottom - card.bottom} past the card`] : []),
+        ...(card.top - Math.max(top.bottom, view.top) < 24 ? [`${card.top - Math.max(top.bottom, view.top)} of the conversation in sight`] : []),
+        ...(isKeyboard && region.height > height / 2 + 0.5 ? [`what is quoted ${region.height} high of ${height}`] : []),
+        ...(at.top < region.top - 0.5 || at.bottom > region.bottom + 0.5 ? [`the field with the caret from ${at.top} to ${at.bottom}, in what is quoted from ${region.top} to ${region.bottom}`] : []),
+        ...window.e2e.audit().problems,
+      ]
+    })
+    let count = 0
+    for (const quoted of [1, 3, 10]) {
+      for (; count < quoted; count += 1) await app.quote('queue', `${count + 1}. `, true)
+      for (const [width, tall] of [[320, 568], [360, 740], [390, 844], [430, 932]]) {
+        for (const keyboard of [false, true]) {
+          await page.setViewport({ ...mode.viewport, width, height: tall - (keyboard ? KEYBOARD : 0) })
+          await sleep(SETTLED)
+          await app.holds(`${quoted} quoted, at ${width}${keyboard ? ', over a keyboard' : ''}: the row in reach and the top and a line of the conversation in sight, the field with the caret whole, ${keyboard ? 'what is quoted at most half of what is seen, ' : ''}every word and control as it is held to and nothing past the side`, await measured(), [])
+          if ([320, 390].includes(width)) await page.screenshot({ path: path.join(SHOTS, server.pictures, `dashboard, ${quoted} quoted${keyboard ? ' over a keyboard' : ''}, at ${width}, ${mode.theme}.png`) })
+        }
+      }
+      await page.setViewport(mode.viewport)
+      await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
+      for (const width of [320, 390]) {
+        await page.setViewport({ ...mode.viewport, width })
+        await sleep(SETTLED)
+        const past = await page.evaluate(() => { const row = document.querySelector('[data-testid=composer-row]').getBoundingClientRect(); return [...window.e2e.pastTheSide(document.querySelectorAll('[data-testid=composer] *')), ...(row.bottom > window.innerHeight + 0.5 ? [`the row ends at ${row.bottom}`] : [])] })
+        await app.holds(`${quoted} quoted, at ${width}, in text of 200%: nothing of the box past the side, and its row in reach`, past, [])
+        if (width === 390) await page.screenshot({ path: path.join(SHOTS, server.pictures, `dashboard, ${quoted} quoted in text of 200 per cent, ${mode.theme}.png`) })
+      }
+      await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+      await page.setViewport(mode.viewport)
+      await sleep(SETTLED)
+    }
+  })
+  await underAFile(server, mode)
+}
+
+// The same under a file and over five lines of the user's own, as a keyboard
+// rises, on the smallest phones and in text twice as large too: the row is whole
+// whatever is there; the field that has the caret is in view, an answer under the
+// last line of its question; and all the rest can be scrolled to. With nothing
+// quoted, all of it stands there at once, wherever it did before anything could
+// be quoted. Each phone is its width, its height without the keyboard and over
+// it, and how large its text is.
+const SMALL = [[320, 568, 268], [320, 568, 315], [375, 667, 407], [390, 844, 544], [390, 844, 544, 2], [320, 568, 315, 2], [390, 844, 844]]
+// The lowest windows, each its width, its height, how large its text is, and how
+// much of the question's last line may be out of view over its answer: none; a
+// quarter, which is blank over its letters; or all of it, where the row and a line
+// of the answer leave it no room.
+const LOW = [[390, 300, 1, 0], [320, 268, 1, 0], [320, 315, 2, 0], [844, 190, 1, 0.25], [812, 175, 1, 1]]
+async function underAFile(server, mode) {
+  await journey([server, mode, { ...asking, ...long() }, withAsked(TEN)], async (app) => {
+    const { page } = app
+    await (await page.$('[data-testid=composer-files]')).uploadFile(path.join(scratch, 'notes.md'))
+    await page.waitForSelector('[data-testid=tray-item][data-state=arrived]')
+    await page.focus('#composer-text')
+    await page.keyboard.type('One\nTwo\nThree\nFour\nFive')
+    const measured = (isWhole, out = 0) => page.evaluate((isWhole, out) => {
+      const boxOf = (what) => (typeof what === 'string' ? document.querySelector(what) : what).getBoundingClientRect()
+      const [top, card, row, send, above] = ['top', 'composer-card', 'composer-row', 'composer-send', 'composer-above'].map((name) => boxOf(`[data-testid=${name}]`))
+      const at = document.activeElement
+      const field = boxOf(at)
+      const question = at.closest('[data-testid=quoted]')?.querySelector('[data-testid=quoted-words] bdi')
+      const line = (element) => parseFloat(getComputedStyle(element).lineHeight)
+      const inView = (from, to) => Math.min(to, above.bottom) - Math.max(from, above.top)
+      const scroller = document.querySelector('[data-testid=composer-above]')
+      const stood = scroller.scrollTop
+      const ends = [[0, () => boxOf('[data-testid=file-tray]').top >= above.top - 0.5], [scroller.scrollHeight, () => boxOf('#composer-text').bottom <= above.bottom + 0.5]].map(([to, isThere]) => ((scroller.scrollTop = to), isThere()))
+      scroller.scrollTop = stood
+      return [
+        ...(ends.includes(false) ? [`scrolled to its beginning and its end, the file and the user's lines are in view: ${ends}`] : []),
+        ...(row.bottom > Math.min(window.innerHeight, card.bottom) + 0.5 || send.top < above.bottom - 0.5 || card.top < top.bottom ? [`the row from ${row.top} to ${row.bottom} of ${window.innerHeight}, in a card from ${card.top} to ${card.bottom}`] : []),
+        ...(inView(field.top, field.bottom) < Math.min(field.height, line(at)) ? [`the field with the caret from ${field.top} to ${field.bottom}, in view from ${above.top} to ${above.bottom}`] : []),
+        ...(question && out < 1 && inView(boxOf(question).bottom - line(question), boxOf(question).bottom) < line(question) * (1 - out) - 0.5 ? [`the last line of its question ends at ${boxOf(question).bottom}, in view from ${above.top} to ${above.bottom}`] : []),
+        ...(isWhole && scroller.scrollHeight > scroller.clientHeight ? [`${scroller.scrollHeight - scroller.clientHeight} of it out of view`] : []),
+        ...window.e2e.pastTheSide(document.querySelectorAll('[data-testid=composer] *')),
+      ]
+    }, isWhole, out)
+    // Where the line with the caret stands, as far as it is in view: the browser
+    // leaves a little of the line's leading below, for which a quarter is allowed.
+    const caretsLine = () => page.evaluate(() => {
+      const at = document.activeElement
+      const [field, above] = [at, document.querySelector('[data-testid=composer-above]')].map((each) => each.getBoundingClientRect())
+      const [line, padding] = ['lineHeight', 'paddingTop'].map((name) => parseFloat(getComputedStyle(at)[name]))
+      const top = field.top + padding + (at.value.slice(0, at.selectionStart).split('\n').length - 1) * line - at.scrollTop
+      const seen = Math.min(top + line, field.bottom, above.bottom) - Math.max(top, field.top, above.top)
+      return seen < line * 0.75 ? [`the line with the caret from ${top}, ${seen} of it in view`] : []
+    })
+    // Each answer, one about a file and one not, as it grows in the lowest windows.
+    const asItGrows = async () => {
+      for (const [width, height, text, out] of LOW) {
+        await page.evaluate((size) => (document.activeElement.blur(), (document.documentElement.style.fontSize = size)), text === 1 ? '' : `${text * 100}%`)
+        await page.setViewport({ ...mode.viewport, width, height })
+        await sleep(SETTLED)
+        for (const at of [2, 3]) {
+          const field = `[data-testid=quoted]:nth-child(${at}) textarea`
+          const found = []
+          await page.focus(field)
+          for (let lines = 1; lines <= 8; lines += 1) {
+            await page.keyboard.type(lines === 1 ? 'One' : '\nOne more')
+            await sleep(60)
+            if ([1, 4, 8].includes(lines)) found.push(...[...await measured(false, out), ...await caretsLine()].map((problem) => `${lines} lines: ${problem}`))
+          }
+          await app.holds(`an answer of one line, four and eight, to question ${at}, at ${width} by ${height}${text === 1 ? '' : `, in text of ${text * 100}%`}: the row whole, the line with the caret in view${out === 1 ? '' : ' and the last line of the question over it'}`, found, [])
+          if (at === 2) await page.screenshot({ path: path.join(SHOTS, server.pictures, `dashboard, an answer of eight lines at ${width} by ${height}${text === 1 ? '' : ' in larger text'}, ${mode.theme}.png`) })
+          await page.$eval(field, (each) => each.select())
+          await page.keyboard.press('Backspace')
+        }
+      }
+      await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+    }
+    let count = 0
+    for (const quoted of [0, 1, 3, 10]) {
+      for (; count < quoted; count += 1) await app.quote('queue', `${count + 1}. `, true)
+      for (const [where, field] of [['an answer', '[data-testid=quoted]:last-child textarea'], ['the message\'s own field', '#composer-text']].slice(quoted ? 0 : 1)) {
+        for (const [width, tall, height, text = 1] of SMALL) {
+          await page.evaluate((size) => (document.activeElement.blur(), (document.documentElement.style.fontSize = size)), text === 1 ? '' : `${text * 100}%`)
+          await page.setViewport({ ...mode.viewport, width, height: tall })
+          await sleep(SETTLED)
+          await page.focus(field)
+          await page.setViewport({ ...mode.viewport, width, height })
+          await sleep(SETTLED)
+          const isWhole = !quoted && height > (text === 1 ? 268 : 315)
+          await app.holds(`${quoted} quoted under a file and over five lines, the caret in ${where}, at ${width} by ${height}${text === 1 ? '' : `, in text of ${text * 100}%`}: the row whole, the field with the caret in view${where === 'an answer' ? ' under the last line of its question' : ''}, ${isWhole ? 'and all the rest with it' : 'and all the rest to be scrolled to'}`, await measured(isWhole), [])
+          await page.screenshot({ path: path.join(SHOTS, server.pictures, `dashboard, ${quoted} quoted beside a file and five lines, the caret in ${where.replace('\'s', '')}, at ${width} by ${height}${text === 1 ? '' : ' in larger text'}, ${mode.theme}.png`) })
+        }
+        await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+      }
+      if (quoted === 3) await asItGrows()
+      await page.setViewport(mode.viewport)
+      await sleep(SETTLED)
+    }
+    // On the smallest of them, from the user's own lines up, answer by answer,
+    // and down again by a press on the card; and each field, of one line, as it
+    // takes a new one, before anything is written there.
+    const [width, , height] = SMALL[0]
+    await page.focus('#composer-text')
+    await page.setViewport({ ...mode.viewport, width, height })
+    await sleep(SETTLED)
+    const found = []
+    for (let at = count; at > 0; at -= 1) {
+      await page.focus(`[data-testid=quoted]:nth-child(${at}) textarea`)
+      await sleep(100)
+      found.push(...await measured(false))
+    }
+    await page.$eval('[data-testid=composer-row]', (row) => row.click())
+    await sleep(100)
+    found.push(...await measured(false))
+    await app.holds('the caret taken from the lines up through ten answers, and by a press on the card to the lines again: each in view, an answer under the last line of its question', found, [])
+    const isWithin = () => page.evaluate(() => document.activeElement.getBoundingClientRect().bottom <= document.querySelector('[data-testid=composer-above]').getBoundingClientRect().bottom + 0.5)
+    const seen = []
+    for (const field of ['[data-testid=quoted]:last-child textarea', '#composer-text']) {
+      await page.focus(field)
+      await page.$eval(field, (each) => each.select())
+      await page.keyboard.type('One')
+      for (let line = 0; line < 2; line += 1) {
+        await page.keyboard.press('Enter')
+        await sleep(100)
+        seen.push(await isWithin())
+      }
+    }
+    await app.holds('an answer and the user\'s own lines are in view to their end as they grow by a line', seen, [true, true, true, true])
+  })
+}
+
+// 15. The file of a quoted question.
+async function itsFile(server, mode) {
+  const TICKETS = 'Are these the right tickets?'
+  const outputs = [...made(), { path: 'tickets.pdf', at: path.join(scratch, 'pdf'), changed: NOW - 70 * HOUR }]
+  await journey([server, mode, { ...asking, outputs }, withAsked([ASKED[1], ASKED[2], { ...ASKED[1], question: TICKETS, file: 'tickets.pdf' }, { ...ASKED[1], question: 'And the old ideas?', file: 'ideas.txt' }])], async (app) => {
+    const { page, served } = app
+    // A share sheet, which headless Chrome has not, where a phone has one.
+    await page.evaluate((isPhone) => {
+      window.__shared = []
+      if (!isPhone) return
+      Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ files }) => void window.__shared.push(...files.map(({ name, type, size }) => [name, type, size > 0])) })
+    }, mode.size === 'phone')
+    await served.outputGone('ideas.txt')
+    for (const question of [MAP, LIST, TICKETS, 'And the old ideas?']) await app.quote('queue', question, true)
+    await page.keyboard.type('Keep them')
+    const file = (at) => `[data-testid=quoted]:nth-child(${at}) [data-testid=quoted-file]`
+    const last = ['And the old ideas?', 'Keep them']
+    const stands = async (at) => [await page.evaluate((link) => document.activeElement === document.querySelector(link), file(at)), (await app.box()).quoted[3], await page.$eval(CONVERSATION, (view) => view.checkVisibility())]
+    await app.holds('each file is a link named by it, a picture as it is drawn, and one that is gone is none: its mark and its name stand there', await page.$$eval('[data-testid=quoted]', (all) => all.map((each) => [each.querySelector('[data-testid=quoted-file]')?.getAttribute('aria-label').replace(/[\u2068\u2069]/g, '') ?? null, Boolean(each.querySelector('[data-testid=quoted-file] img')), each.querySelector('[data-testid=quoted-file-named]')?.textContent.trim() ?? null])), [['Open oltrarno-map.png', true, null], ['Open packing-list.md', false, null], ['Open tickets.pdf', false, null], [null, false, 'ideas.txt']])
+    await app.looks('four quoted, three about a file and one whose file is gone')
+    await app.press(file(1))
+    await page.waitForSelector('[data-testid=picture-viewer][open]')
+    await app.holds('a picture opens in the viewer, at the address that it is drawn from', await page.evaluate((link) => document.querySelector('[data-testid=viewer-picture]').getAttribute('src') === document.querySelector(`${link} img`).getAttribute('src'), file(1)), true)
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('[data-testid=picture-viewer][open]'))
+    await app.comes('closed, the focus is on that file in the box, and the answers are as they were', () => stands(1), [true, last, true])
+    for (const [how, leave] of [['the way back', () => app.press('#back-to-conversation')], ['Escape', () => page.keyboard.press('Escape')]]) {
+      await app.press(file(2))
+      await page.waitForSelector('[data-testid=reader-view]')
+      await page.waitForFunction(() => document.querySelector('[data-testid=reader-view]').textContent.includes('Made for the purpose.'))
+      if (how === 'Escape') await app.looks('the file of a quoted question in the reader')
+      await leave()
+      await app.comes(`a text opens in the reader, and ${how} leads to the box, with the focus on that file and the answers as they were`, () => stands(2), [true, last, true])
+    }
+    const says = () => app.says('[data-testid=quoted-sentences]')
+    if (mode.size === 'desktop') {
+      const tab = page.browserContext().waitForTarget((target) => target.url().includes('/api/outputs/tickets.pdf?version='), { timeout: 5000 })
+      await app.press(file(3))
+      await (await (await tab).page())?.close()
+      return app.holds('any other opens in a new tab, where the device shares none', [(await app.box()).quoted[3], await says()], [last, null])
+    }
+    await app.press(file(3))
+    await app.comes('any other goes to the share sheet, where the device has one', () => page.evaluate(() => window.__shared), [['tickets.pdf', 'application/pdf', true]])
+    // Its bytes gone meanwhile: a file is read once for as many presses, and so
+    // another is read between.
+    await served.outputsWritten([{ ...outputs.at(-1), path: 'other.pdf' }])
+    await served.queue({ asked: [{ ...ASKED[1], question: 'Or these?', file: 'other.pdf' }] })
+    await app.quote('queue', 'Or these?', true)
+    await served.outputGone('other.pdf')
+    refuse(410, '/api/outputs/other.pdf')
+    await app.press(file(5))
+    await app.comes('one that cannot be read to be shared says so where the tray\'s sentences stand', says, 'Could not open other.pdf.')
+    await app.looks('a file that could not be read to be shared')
+    // The name of a file that is gone stands between the question and its answer.
+    await page.focus('[data-testid=quoted]:nth-child(4) textarea')
+    await page.setViewport({ ...mode.viewport, width: LOW[0][0], height: LOW[0][1] })
+    await sleep(SETTLED)
+    await page.keyboard.type('\nand\nthe new\nones')
+    await sleep(SETTLED)
+    await app.holds('in a low window an answer of four lines, with the name of a file that is gone over it, leaves the last line of its question in view', await page.evaluate(() => {
+      const [above, field, question] = [document.querySelector('[data-testid=composer-above]'), document.activeElement, document.activeElement.closest('[data-testid=quoted]').querySelector('[data-testid=quoted-words] bdi')].map((each) => each.getBoundingClientRect())
+      return [question.bottom - 20 >= above.top - 0.5, field.bottom <= above.bottom + 0.5]
+    }), [true, true])
+  })
+}
+async function cameBack(server, mode) {
+  await journey([server, mode, asking, withAsked()], async (app) => {
+    const { page, served } = app
+    const input = await page.$('[data-testid=composer-files]')
+    await input.uploadFile(path.join(scratch, 'notes.md'))
+    await page.waitForSelector('[data-testid=tray-item][data-state=arrived]')
+    await app.quote('queue', NIGHT)
+    await app.press('[data-testid=quoted-suggestion]')
+    await app.quote('queue', LIST)
+    await app.press('[data-testid=quoted]:nth-child(1) [data-testid=quoted-words]')
+    // The server forgets a file that no message has named within a day.
+    await served.later()
+    refuse(400, '/api/messages')
+    await app.press('[data-testid=composer-send]')
+    await page.waitForFunction(() => document.querySelector('[data-testid=tray-sentences]')?.textContent.includes('had expired'))
+    await page.waitForSelector('[data-testid=tray-item][data-state=arrived]')
+    await app.comes('a message that the server refuses for a file it no longer has brings its quotes back as quotes, with their answers, before the one that had stayed, and no raw text', async () => ({ ...await app.box(), caret: null }), { quoted: [[NIGHT, 'Tuesday at 20:00'], [LIST, '']], own: null, sends: true, caret: null })
+    await app.looks('a message that came back, its quotes with it')
+    const before = await page.$$eval(SAID, (all) => all.length)
+    await app.press('[data-testid=composer-send]')
+    await page.waitForFunction((said, count) => document.querySelectorAll(said).length >= count, {}, SAID, before + 2)
+    await app.holds('sent again, it is the message it was', await asSent(served), [`> ${NIGHT}\nTuesday at 20:00`, [quoteOf(1)]])
+  })
+}
+
+// 16. A question rewritten while it stands in the box.
+async function rewritten(server, mode) {
+  await journey([server, mode, asking, withAsked()], async (app) => {
+    const { page, served } = app
+    const anew = 'Which evening suits dinner, now that the market is shut?'
+    await app.quote('queue', NIGHT)
+    await page.keyboard.type('Friday')
+    await served.queue({ rewritten: [{ number: 1, kind: 'answer', question: anew, recommendation: 'Thursday' }] })
+    await app.dashboard()
+    await app.comes('rewritten by the agent while it stands in the box, a question is another on the dashboard, and is not marked', () => app.stand(tileOf('queue')), [[anew, 'asked', null], [MAP, 'asked', null], [LIST, 'asked', null]])
+    await app.back()
+    await app.holds('and the words in the box are those that the user was shown', (await app.box()).quoted, [[NIGHT, 'Friday']])
+    await page.focus('[data-testid=quoted-answer]')
+    await app.send()
+    await app.holds('sent, it goes with the words and the revision that the user was shown', await asSent(served), [`> ${NIGHT}\nFriday`, [quoteOf(1, 1)]])
+    await app.dashboard()
+    await app.comes('and the question goes on waiting', () => app.stand(tileOf('queue')), [[anew, 'asked', null], [MAP, 'asked', null], [LIST, 'asked', null]])
+    await app.back()
+    // Quoted again after it has changed, it takes the old one's place.
+    await app.quote('queue', anew)
+    await page.keyboard.type('Thursday, then')
+    await served.queue({ rewritten: [{ number: 1, kind: 'answer', question: `${NIGHT} Again.`, recommendation: 'Thursday' }] })
+    await app.quote('queue', `${NIGHT} Again.`)
+    await app.holds('a press on one that has changed since it was quoted puts the new one in its place, and keeps the answer', await app.box(), { quoted: [[`${NIGHT} Again.`, 'Thursday, then']], own: null, sends: true, caret: [0, 14] })
+    await app.send()
+    await app.holds('and it goes with the new one\'s revision', await asSent(served), [`> ${NIGHT} Again.\nThursday, then`, [quoteOf(1, 3)]])
+  })
+}
+
+// 17. Two pages of the App, on the real server.
+async function onTwoPages(server, mode) {
+  await journey([server, mode, asking, withAsked()], async (app) => {
+    const { page, served } = app
+    const context = await chrome.browser.createBrowserContext()
+    const other = await openedIn(context, served, server, mode)
+    try {
+      for (const on of [app, other]) await on.page.evaluate(() => (window.__same = true))
+      await other.dashboard()
+      await other.opened('queue')
+      await other.page.evaluate((button) => button.focus(), await other.asked(NIGHT, DIALOG))
+      await app.quote('queue', NIGHT)
+      await app.press('[data-testid=quoted-suggestion]')
+      const reply = await served.presenting({ words: 'It is arranged.', held: true, thinking: true })
+      if (mode.viewport.hasTouch) await app.press('[data-testid=composer-send]')
+      else await page.keyboard.press('Enter')
+      const waiting = [[MAP, 'asked', null], [LIST, 'asked', null], [NIGHT, 'answered', WORDS.answered]]
+      await other.comes('answered on one page, the question is answered on the other as soon as the message is heard, in the panel that is open there, whose title has the focus that the question had', async () => [await other.stand(DIALOG), await other.page.evaluate((dialog) => document.activeElement === document.querySelector(`${dialog} h2`), DIALOG)], [waiting, true])
+      await other.closed()
+      await other.back()
+      for (const on of [app, other]) await on.comes('the number on the button is one less, with no reload, while the reply is still to come', async () => [await on.button(), await on.page.evaluate(() => window.__same)], [[WORDS.open(2), '2'], true])
+      await reply.speak()
+      await reply.land()
+      await page.waitForFunction((said) => [...document.querySelectorAll(said)].at(-1).textContent.includes('It is arranged.'), {}, SAID)
+      await app.comes('and stays so once the reply is there', app.button, [WORDS.open(2), '2'])
+
+      await served.unreachable()
+      await app.quote('queue', LIST)
+      await page.keyboard.type('A raincoat')
+      if (mode.viewport.hasTouch) await app.press('[data-testid=composer-send]')
+      else await page.keyboard.press('Enter')
+      await page.waitForFunction(() => [...document.querySelectorAll('button')].some((each) => each.textContent.trim() === 'Resend'))
+      for (const on of [app, other]) await on.comes('a message that gets no reply leaves its question waiting again, on both pages', on.button, [WORDS.open(2), '2'])
+      await other.dashboard()
+      await other.comes('as it stands on its tile', () => other.stand(tileOf('queue')), [[MAP, 'asked', null], [LIST, 'asked', null], [NIGHT, 'answered', WORDS.answered]])
+      await other.back()
+      await page.evaluate(() => [...document.querySelectorAll('button')].find((each) => each.textContent.trim() === 'Resend').click())
+      for (const on of [app, other]) await on.comes('sent again, it brings its quote again, and the question is answered on both', on.button, [WORDS.open(1), '1'])
+      await app.holds('the message is the one it was', await asSent(served), [`> ${LIST}\nA raincoat`, [quoteOf(3)]])
+    } finally {
+      await context.close()
+    }
+  })
+}
+
+// 18. The second tap of a double tap.
+async function doubleTaps(server, mode) {
+  await journey([server, mode, { ...asking, ...long() }, async (served, given) => (await filledFurther(served, given), await withAsked()(served))], async (app) => {
+    const { page } = app
+    // Two taps at a place, or the second at another, so many ms apart; and what
+    // the second fell on, or null where the machine was late with it, so that it
+    // began past 400 ms.
+    const twice = async (selector, gap = 60, second = selector) => {
+      const [x, y] = await page.$eval(selector, (each) => {
+        if (!each.closest('[data-testid=top], [data-testid=foot]')) each.scrollIntoView({ block: 'center' })
+        window.__presses = []
+        for (const type of ['pointerdown', 'click']) window.addEventListener(type, ({ target, timeStamp }) => window.__presses.push({ type, at: timeStamp, on: [target.closest('button, a, textarea') ?? target].map(({ id, dataset, localName }) => id || dataset.testid || localName)[0] }), { capture: true, signal: (window.__hearing ??= new AbortController()).signal })
+        const box = each.getBoundingClientRect()
+        return [box.left + box.width / 2, box.top + box.height / 2]
+      })
+      const to = second === selector ? [x, y] : await page.$eval(second, (each) => { const box = each.getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2] })
+      await page.touchscreen.tap(x, y)
+      await sleep(gap)
+      await page.touchscreen.tap(...to)
+      await sleep(TAKES)
+      return page.evaluate(() => {
+        window.__hearing.abort()
+        window.__hearing = undefined
+        const first = window.__presses.find(({ type }) => type === 'click')
+        const second = window.__presses.filter(({ type }) => type === 'pointerdown').at(-1)
+        return second.at - first.at < 350 ? second.on : null
+      })
+    }
+    const views = () => page.evaluate((conversation, dashboard, dialog) => ({ conversation: document.querySelector(conversation).checkVisibility(), dashboard: Boolean(document.querySelector(dashboard)), panel: Boolean(document.querySelector(dialog)), agent: Boolean(document.querySelector('[data-testid=agent-dialog][open]')) }), CONVERSATION, DASHBOARD, DIALOG)
+    // Tried again where the machine was late with the second tap.
+    const inTime = async (selector, before, ...more) => {
+      for (let tries = 0; tries < 5; tries += 1) {
+        await before()
+        const on = await twice(typeof selector === 'function' ? await selector() : selector, ...more)
+        if (on !== null) return on
+      }
+      return null
+    }
+    const [onDashboard, inConversation] = [{ conversation: false, dashboard: true, panel: false, agent: false }, { conversation: true, dashboard: false, panel: false, agent: false }]
+    const toConversation = async () => {
+      while (await page.$(`${DIALOG}, [data-testid=agent-dialog][open]`)) await page.keyboard.press('Escape'), await sleep(TAKES)
+      if (await page.$(DASHBOARD)) await app.back()
+    }
+    const toDashboard = async () => (await toConversation(), await app.dashboard())
+    const onTile = await inTime(BUTTON, toConversation)
+    await app.holds('a double tap on the dashboard\'s button, with a tile under the thumb, brings the dashboard and opens no panel', [Boolean(onTile), await views()], [true, onDashboard])
+    console.log(`${app.where}: the second tap on the button fell on ${onTile}`)
+    await app.holds('a double tap on the circle, where the agent stands, brings the conversation and does not open the agent\'s dialog', [await inTime(BACK, toDashboard), await views()], ['open-agent', inConversation])
+    const on = await inTime(async () => {
+      await page.$eval(tileOf('queue'), (tile) => tile.scrollIntoView({ block: 'center' }))
+      return `${tileOf('queue')} [data-slot=block-question] button`
+    }, toDashboard)
+    await app.holds('a double tap on a question brings its answer once, and presses nothing there', [on !== null, await views(), (await app.box()).quoted], [true, inConversation, [[NIGHT, '']]])
+    const LAST = '[data-testid=quoted]:last-child [data-testid=quoted-remove]'
+    const bothAnswered = async () => {
+      // Once one is sent, the agent asks it anew.
+      if (!(await app.box()).quoted.length) await app.served.queue({ asked: [ASKED[0]] })
+      for (const question of [NIGHT, MAP]) if (!(await app.box()).quoted.some(([words]) => words === question)) await app.quote('queue', question)
+      while (await page.$('[data-testid=quoted-suggestion]')) await app.press('[data-testid=quoted-suggestion]'), await sleep(SETTLED)
+    }
+    const crossed = await inTime(LAST, bothAnswered)
+    await app.holds('a double tap on the last question\'s cross takes out that one alone, though the cross of the one above it comes under the finger', [crossed, (await app.box()).quoted], ['quoted-remove', [[NIGHT, 'Tuesday at 20:00']]])
+    await app.served.presenting({ words: 'It is arranged.' })
+    const sends = await inTime(LAST, bothAnswered, 200, '[data-testid=composer-send]')
+    await app.comes('Send pressed 200 ms after a cross, in the row, which stays where it was, sends the message with what is left', async () => [sends, (await app.box()).quoted, (await asSent(app.served))[0]], ['composer-send', [], `> ${NIGHT}\nTuesday at 20:00`])
+  })
+}
+
+// 19. The memory updated while the user writes, and once the user has left.
+async function whileUpdating(server, mode) {
+  // An update held while the user does something in the box, and what is typed
+  // once it has ended.
+  const updating = (meanwhile, then, what, meant) => journey([server, mode, asking, withAsked()], async (app) => {
+    const { page } = app
+    let end = null
+    const hold = (request) => (new URL(request.url()).pathname === '/api/new-session' ? (end = () => request.continue()) : request.continue())
+    await meanwhile.before?.(app)
+    await page.setRequestInterception(true)
+    page.on('request', hold)
+    await app.press('#update-now')
+    await app.press('#update-go')
+    for (const until = Date.now() + 5000; !end && Date.now() < until; ) await sleep(20)
+    await meanwhile.during(app)
+    await end()
+    await page.waitForFunction(() => !document.querySelector('#update-now'))
+    await sleep(SETTLED)
+    await page.keyboard.type(then)
+    page.off('request', hold)
+    await page.setRequestInterception(false)
+    await app.holds(what, await app.box(), meant)
+  })
+  await updating({
+    before: async (app) => { for (const question of [NIGHT, MAP]) await app.quote('queue', question) },
+    during: async (app) => { await app.press('[data-testid=quoted]:nth-child(1) textarea'); await app.page.keyboard.type('Friday, ') },
+  }, 'after nine', 'the memory\'s update ends while the first of two is being answered, and the rest of the answer goes there too', { quoted: [[NIGHT, 'Friday, after nine'], [MAP, '']], own: null, sends: true, caret: [0, 18] })
+  await updating({
+    during: async (app) => {
+      await app.press('#composer-text')
+      await app.page.keyboard.type('We leave on Monday.')
+      for (let back = 0; back < 'leave on Monday.'.length; back += 1) await app.page.keyboard.press('ArrowLeft')
+      await app.press(CONVERSATION)
+      await app.holds('a press on the conversation takes the caret out of the box', typeof (await app.box()).caret, 'string')
+    },
+  }, 'all ', 'the update ends once the user has pressed outside the box in the middle of a sentence, and what is typed next goes where the caret stood', { quoted: [], own: 'We all leave on Monday.', sends: true, caret: ['own', 7] })
+}
+
 const ANNOUNCES = 'the stub keeps no stream of notices, by which an App hears of a change'
 const JOURNEYS = [
   { run: alike, once: true },
+  { run: quotesOfAnyForm, once: true },
   { run: wayThere },
   { run: withNothing },
   { run: withSomething },
@@ -977,6 +1730,18 @@ const JOURNEYS = [
   { run: workMeanwhile, realAlone: ANNOUNCES },
   { run: readsCounted, once: true, realAlone: ANNOUNCES },
   { run: lostMeanwhile, once: true, realAlone: ANNOUNCES },
+  { run: answering },
+  { run: several },
+  { run: takenOut },
+  { run: ofAnyPanel, stubAlone: 'no server has another panel that asks' },
+  { run: whileReplying },
+  { run: inTheBox, sizes: ['phone'], stubAlone: 'what is measured is the App\'s own layout' },
+  { run: itsFile },
+  { run: cameBack },
+  { run: rewritten },
+  { run: onTwoPages, realAlone: ANNOUNCES },
+  { run: doubleTaps, sizes: ['phone'] },
+  { run: whileUpdating, sizes: ['desktop'] },
   { run: unread, once: true, realAlone: ANNOUNCES },
   { run: forty, once: true, realAlone: 'what is timed is the server\'s own answer' },
 ]

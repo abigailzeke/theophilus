@@ -17,7 +17,9 @@ joined as the composition joins them, over the same memory, Workspace and User
 settings, a work queue and a usage in files beside the settings, the
 subagents as the server holds them, in its process alone, and the context's
 numbers as the API server holds them; what a run of Claude Code tells the
-server is what a drive gives. Each file presented is published to
+server is what a drive gives. What a message quotes is heard by the server's
+own table, made as the composition makes it, over that queue and that memory.
+Each file presented is published to
 the real file board, which the reply's stream watches until the Chat turn
 closes the turn's files once the reply is written, as the composition
 wires them. Every other part is a stand-in from
@@ -111,19 +113,25 @@ answered by one line of JSON:
                 record tells the dashboard of one that is unavailable; false:
                 it can again. Announced as a change of the memory. Answers
                 {"memory_lost": <the same>}.
-  queue         Given {"asked", "answered", "settled"}, each a list: items
-                the agent asks, each {"kind", "question", "recommendation",
-                "why", "file"}, its file by its path under OUTPUTS; the
-                numbers of those the user has answered, each on the revision
-                it has; and of those the agent has settled. Announced once,
-                as a change of the queue. Answers {"open": <the numbers of
-                the open items>}.
+  queue         Given {"asked", "rewritten", "answered", "settled"}, each a
+                list: items the agent asks, each {"kind", "question",
+                "recommendation", "why", "file"}, its file by its path under
+                OUTPUTS; those it puts in place of what an open item asks,
+                each such an item with that one's "number"; the numbers of
+                those the user has answered, each on the revision it has;
+                and of those the agent has settled. Announced once, as a
+                change of the queue. Answers {"open": <the numbers of the
+                open items>}.
   subagents     Given the subagents of the latest reply that started any, the
                 whole list at each change, as the provider hands it over, in
                 the order they started, each {"title", "step", "state",
                 "started_at", "ended_at"}, its step and when it ended null
                 where there is none. Announced as the server announces it.
                 Answers {"subagents": <how many>}.
+  quoted        Answers {"quoted": <what the server read of the quotes of
+                the last message that had any, each {"panel", "number",
+                "revision"}, or null before one has>, "told": <what the agent
+                was told of them>}.
   restart       The API server is stopped and another begun at its address,
                 over the same memory, log and files: what the server held in
                 its process alone, the servers of the latest run and the
@@ -150,7 +158,13 @@ from urllib.parse import urlsplit
 
 from api_server_support import parts
 from fakes import FakeLog, FakeMemory, FakeProvider
-from theophilus import own_data, panel_definitions, tool_registry, tool_sources
+from theophilus import (
+    own_data,
+    panel_definitions,
+    queue_tools,
+    tool_registry,
+    tool_sources,
+)
 from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.adapters.inbound.scheduler import next_start
 from theophilus.adapters.outbound.claude_code import (
@@ -169,6 +183,7 @@ from theophilus.conversation import (
     memory_update,
     next_update_at,
     updates_by_messages,
+    with_reply,
 )
 from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import DashboardFile
@@ -192,6 +207,7 @@ from theophilus.ports.provider import (
     Unavailable,
     Usage,
 )
+from theophilus.quotes import Quotes, Row
 from theophilus.recording import Recorder
 from theophilus.subagents import LatestSubagents
 from theophilus.tool_server import CALL_ID, PRESENT_TOOL, ToolServer
@@ -553,15 +569,22 @@ def dashboard_over(memory, *, run, queue, subagents, outputs, folder, tools,
                 lambda definition, tool: own_data.tool_given(tool)}))
 
 
+def asked_of(given):
+    """What an item of the work queue asks, as a drive gives it."""
+    file = given.get("file")
+    return Asked(given["kind"], given["question"],
+                 given.get("recommendation"), given.get("why"),
+                 None if file is None else f"{OUTPUTS}/{file}")
+
+
 def queue_changed(given, queue, announce):
-    """Has the agent ask, the user answer and the agent settle items of the
-    work queue, and gives the numbers of those then open."""
+    """Has the agent ask and rewrite, the user answer and the agent settle
+    items of the work queue, and gives the numbers of those then open."""
     now = datetime.now().astimezone()
     for each in given.get("asked", ()):
-        file = each.get("file")
-        queue.add(Asked(each["kind"], each["question"],
-                        each.get("recommendation"), each.get("why"),
-                        None if file is None else f"{OUTPUTS}/{file}"), now)
+        queue.add(asked_of(each), now)
+    for each in given.get("rewritten", ()):
+        queue.change(each["number"], asked_of(each))
     revisions = {item.id: item.revision for item in queue.unsettled()}
     if given.get("answered"):
         queue.answer({number: revisions[number]
@@ -583,6 +606,40 @@ def handed_over(given, subagents):
                  each["state"], at(each["started_at"]), at(each["ended_at"]))
         for number, each in enumerate(given)])
     return {"subagents": len(given)}
+
+
+class HeardQuotes:
+    """What messages quote, read and heard by the server's own table, as the
+    composition makes it (composition.py, quotes), over the queue and the
+    memory given; and what was read of the last message that quoted anything,
+    and told the agent of it."""
+
+    def __init__(self, queue, memory, announce):
+        notices = SimpleNamespace(announce=announce)
+        panels = panel_definitions.shipped(tool_registry.kind_and_name).panels
+        self._quotes = Quotes({
+            own_data.QUEUE: Row(
+                partial(queue_tools.heard, queue.answer, notices),
+                revised=True,
+                unanswered=partial(
+                    queue_tools.unanswered, queue.wait_again,
+                    partial(with_reply, memory), notices))},
+            titles={panel.id: panel.title for panel in panels})
+        self.unanswered = self._quotes.unanswered
+        self.last = {"quoted": None, "told": None}
+
+    def read(self, given):
+        quotes = self._quotes.read(given)
+        if quotes:
+            self.last = {"quoted": [vars(quote) for quote in quotes],
+                         "told": None}
+        return quotes
+
+    def hear(self, quotes, message, at):
+        told = self._quotes.hear(quotes, message, at)
+        if quotes:
+            self.last["told"] = told
+        return told
 
 
 def main():
@@ -626,7 +683,8 @@ def main():
                              provider=recorded.provider, names=names,
                              new_session=lambda: str(uuid.uuid4()),
                              clock=lambda: datetime.now().astimezone(),
-                             written=board.close, **kwargs)
+                             written=board.close, hear=quotes.hear,
+                             unanswered=quotes.unanswered, **kwargs)
 
     def fail_or_finish():
         # The Worker's stand-in: a wrap-up's task fails, its attempts used
@@ -670,6 +728,7 @@ def main():
     run = LastRun(folder / "settings", announce)
     queue = WorkQueue(folder / "settings")
     subagents = LatestSubagents(notices)
+    quotes = HeardQuotes(queue, memory, announce)
     connections = Connections(settings)
     # One for the dashboard and for the API server, over a Files port of its
     # own, so that a file whose type is found is no read of an attachment's.
@@ -732,6 +791,7 @@ def main():
         "memory_lost": run.lose_memory,
         "queue": lambda given: queue_changed(given, queue, announce),
         "subagents": lambda given: handed_over(given, subagents),
+        "quoted": lambda given: quotes.last,
         "restart": lambda given: restart(),
     }
 
@@ -749,6 +809,7 @@ def main():
             attachment=memory.attachment,
             clock=lambda: datetime.now().astimezone(),
             board=board,
+            read_quotes=quotes.read,
             **parts(
                 # The connections over the same User settings, none
                 # offered from Claude Code.

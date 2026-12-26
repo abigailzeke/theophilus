@@ -1,7 +1,7 @@
 // A fake API server for the store's tests: each call answers from what the
 // test set, and is counted.
 
-import type { Answer, Api, EarlierPage, Messages, Names, NoticesOutcome, Outcome, PermissionRequest, Result, SessionState, StreamHandlers, UnsavedSession, Answered, WordsOutcome } from '../../src/lib/api'
+import type { Answer, Api, EarlierPage, Messages, Names, NoticesOutcome, Outcome, PermissionRequest, Quote, Result, SessionState, StreamHandlers, UnsavedSession, Answered, WordsOutcome } from '../../src/lib/api'
 import type { AttachedFile } from '../../src/lib/files'
 import { createStore } from '../../src/lib/store'
 import { attached } from './attached'
@@ -50,7 +50,8 @@ const CONNECTIONS = { servers: [], connectors: { on: true, chosen: null, deploym
 const NO_RUN = { servers: [], seen_at: null, connectors: null }
 
 export function fake() {
-  const sent: Array<{ id: string; text: string; files: string[] }> = []
+  // Each message sent, with what it quotes where it quotes anything.
+  const sent: Array<{ id: string; text: string; files: string[]; quotes?: Quote[] }> = []
   // Each upload, by its name, in order.
   const uploaded: string[] = []
   let uploads = 0
@@ -144,8 +145,8 @@ export function fake() {
       if (world.messagesGate) await world.messagesGate
       return { ok: true, data }
     },
-    send: async (id, text, files, handlers) => {
-      sent.push({ id, text, files: [...files] })
+    send: async (id, text, files, handlers, _signal, quotes = []) => {
+      sent.push({ id, text, files: [...files], ...(quotes.length ? { quotes: [...quotes] } : {}) })
       const step = world.steps.shift()
       if (step) return step(id, text, handlers)
       handlers.started?.()

@@ -4,8 +4,8 @@
 // it that falls, and does nothing by itself, by which it would move the focus,
 // select a word or follow a link; so is one that began before; and what counts
 // is when it began, however late it ends or the page comes to it. A press from
-// 400 ms on is taken, and so is any before the first moments begin, and any
-// key. The kit's dialog is held to the same in kit-dialog.test.ts, and in a
+// 400 ms on is taken, and so is any before the first moments begin, any in the
+// part that has stayed where it was, and any key. The kit's dialog is held to the same in kit-dialog.test.ts, and in a
 // browser by e2e/kit/dialog.mjs.
 
 import { defineComponent, h, onMounted, ref, watch } from 'vue'
@@ -48,16 +48,16 @@ const [REFUSED, TAKEN] = [[true, true], [false, false]]
 async function view() {
   const heard: string[] = []
   const hears = (what: string) => Object.fromEntries(['Pointerdown', 'Mousedown', 'Click'].map((type) => [`on${type}`, () => heard.push(`${what} ${type.toLowerCase()}`)]))
-  let begin = () => {}
+  let [begin, beginRound]: [() => void, (part: Element) => void] = [() => {}, () => {}]
   const View = defineComponent(() => {
     const first = useFirstMoments()
-    begin = first.begin
+    ;({ begin, beginRound } = first)
     onMounted(begin)
-    return () => h('section', { ...first.guard, ...hears('view') }, h('a', { href: '#there', ...hears('link') }, 'A link'))
+    return () => h('section', { ...first.guard, ...hears('view') }, [h('a', { href: '#there', ...hears('link') }, 'A link'), h('p', h('button', 'A control'))])
   })
   made = await mount(() => h(View))
   const all = ['link pointerdown', 'view pointerdown', 'link mousedown', 'view mousedown', 'link click', 'view click']
-  return { link: made.root.querySelector('a')!, heard, all, begin }
+  return { link: made.root.querySelector('a')!, control: made.root.querySelector('button')!, heard, all, begin, beginRound }
 }
 
 describe('the kit’s guard of the first moments', () => {
@@ -117,6 +117,14 @@ describe('the kit’s guard of the first moments', () => {
     await settle()
     vi.advanceTimersByTime(1000)
     expect([send(control, 'click'), done]).toEqual([true, ['ask', 'delete']])
+  })
+
+  it('takes every press in the part that has stayed where it was, and none in it once all of it comes anew', async () => {
+    const { link, control, begin, beginRound } = await view()
+    beginRound(control.parentElement!)
+    const round = [press(control), press(link)]
+    begin()
+    expect([round, press(control)]).toEqual([[TAKEN, REFUSED], REFUSED])
   })
 
   it('holds back no key, after a press that it did not take too', async () => {

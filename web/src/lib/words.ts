@@ -1595,15 +1595,21 @@ export const W = {
     // asks for, as a screen reader hears it where a mark is drawn; whose the
     // answer suggested under one is; and whose a reason with no answer is.
     // Then how one is heard as the control that answers it; that it stands
-    // in the message being written; that the user has answered it, which the
-    // agent has yet to read; and how many are answered, after how many more
-    // there are or by itself.
+    // in the message being written; there, what its empty field says, the
+    // control that takes it out, the one that opens the file it is about, and
+    // that there is no room for another; that the user has answered it, which
+    // the agent has yet to read; and how many are answered, after how many
+    // more there are or by itself.
     forYou: (count: number) => `${figure(count)} for you`,
     asks: { answer: 'To answer:', review: 'To review:', comment: 'To comment:' },
     suggests: (agent: string) => (agent ? `${isolated(agent)} suggests:` : 'The agent suggests:'),
     says: (agent: string) => (agent ? `${isolated(agent)} says:` : 'The agent says:'),
     reply: (question: string) => `Reply: ${isolated(question)}`,
     quoted: 'In your message',
+    yourAnswer: 'Your answer',
+    unquote: (words: string) => `Remove ${isolated(words)}`,
+    openFile: (name: string) => `Open ${isolated(name)}`,
+    tooManyQuoted: (most: number) => `A message can quote at most ${figure(most)} items.`,
     answered: 'Answered',
     waitingFor: (agent: string) => (agent ? `Waiting for ${isolated(agent)}` : 'Waiting for the agent'),
     answeredCount: (count: number) => `${figure(count)} answered`,

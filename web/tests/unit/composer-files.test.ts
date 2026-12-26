@@ -95,7 +95,7 @@ describe('a paste into the box', () => {
   it('of files gives them to the tray and writes nothing in the box; of text alone is the box’s own', async () => {
     const { root, box, unmount } = await composer()
     const paste = (files: File[]) => {
-      const event = new Event('paste', { cancelable: true }) as ClipboardEvent
+      const event = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
       Object.defineProperty(event, 'clipboardData', { value: { files } })
       box.dispatchEvent(event)
       return event.defaultPrevented
@@ -182,6 +182,50 @@ describe('a message given back', () => {
     const after = box.value
     unmount()
     expect([words, after]).toEqual(['The itinerary.\nAnd the trains.', 'The itinerary.\nAnd the trains.'])
+  })
+})
+
+describe('a message given back that quotes something', () => {
+  const thing = (number: number, words: string) => ({ panel: 'one', number, revision: 1, words, file: null, asks: { suggestion: null }, answer: '', accepted: null })
+  const quotes = (root: Element) => [...root.querySelectorAll('[data-testid=quoted]')].map((each) => [each.getAttribute('aria-label'), each.querySelector('textarea')?.value])
+
+  it('has its quotes in the box as quotes again, over what has been quoted since, and the user’s own words alone in the message’s own field, before any typed since', async () => {
+    const { root, type, made, unmount } = await composer()
+    const { quoted } = made.store
+    made.world.steps.push(() => ({ kind: 'refused', status: 400, error: 'unknown_file', message: '' }))
+    quoted.quote(thing(1, 'Which night?'))
+    quoted.answer(thing(1, ''), 'Tuesday')
+    await type('The itinerary.')
+    made.store.tray.add([pdf()])
+    await flush()
+    send(root).click()
+    quoted.quote(thing(2, 'Which train?'))
+    await nextTick()
+    const own = () => root.querySelector<HTMLTextAreaElement>('#composer-text')
+    const between = [quotes(root), own()?.value ?? null]
+    await flush()
+    const back = [quotes(root), own()?.value ?? null, root.querySelectorAll('[data-testid=tray-item]').length]
+    for (const each of [1, 2]) quoted.remove(thing(each, ''))
+    unmount()
+    expect({ between, back }).toEqual({
+      between: [[['Which train?', '']], null],
+      back: [[['Which night?', 'Tuesday'], ['Which train?', '']], 'The itinerary.', 1],
+    })
+  })
+
+  it('that was an answer alone brings no words back, and its question has one field', async () => {
+    const { root, made, unmount } = await composer()
+    const { quoted } = made.store
+    made.world.steps.push(() => ({ kind: 'refused', status: 400, error: 'unknown_file', message: '' }))
+    quoted.quote(thing(1, 'Which night?'))
+    quoted.answer(thing(1, ''), 'Tuesday')
+    await flush()
+    send(root).click()
+    await flush()
+    const back = [quotes(root), root.querySelector('#composer-text')]
+    quoted.remove(thing(1, ''))
+    unmount()
+    expect(back).toEqual([[['Which night?', 'Tuesday']], null])
   })
 })
 

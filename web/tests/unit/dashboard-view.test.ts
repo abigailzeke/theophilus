@@ -3,11 +3,14 @@
 // it, and the way back that says; that it has the dashboard read as it opens,
 // and once more as a share's window starts again; each of the states given
 // through to its page, and Retry held until the answer; and that nothing on it
-// can be pressed but a tile, Retry and the way back. How it stands in the App
-// is held by frame-under-the-top.test.ts, and how it looks, by
+// can be pressed but a tile, a question, Retry and the way back. How it stands
+// in the App is held by frame-under-the-top.test.ts, what the App does with a
+// question that was pressed, by answering.test.ts, and how it looks, by
 // e2e/dashboard.mjs. Then a panel opened from its tile, whose modal dialog is a
 // stand-in's (modal-dialogs.ts): what is read while it is open; asked for
 // again; where the focus is once it has closed; and one that goes meanwhile.
+// And a question, pressed on its tile and in its panel: what is quoted, and
+// what is marked.
 
 import { h, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -27,7 +30,9 @@ const { default: DashboardView } = await import('../../src/components/DashboardV
 
 type Given = Record<string, unknown>
 const panel = (id: string, more: Given = {}) => ({ id, title: `The ${id}`, shown: true, tool: null, state: null, size: 'small', blocks: [{ kind: 'text', text: `What ${id} holds.` }, { kind: 'text', text: 'And more.' }], failure: null, ...more })
-const QUESTIONS = { size: 'wide', rows: 1, count: 2, blocks: [{ kind: 'questions', items: [{ number: 1, question: 'Which night?' }, { number: 2, question: 'Which train?' }] }] }
+const question = (number: number, words: string, more: Given = {}) => ({ number, revision: 1, asks: 'answer', question: words, ...more })
+const asking = (...items: Given[]) => ({ size: 'wide', rows: 3, count: items.length, blocks: [{ kind: 'questions', items }] })
+const QUESTIONS = { ...asking(question(1, 'Which night?'), question(2, 'Which train?')), rows: 1 }
 const UNREACHABLE: Result<unknown> = { ok: false, kind: 'unreachable' }
 const refused = (error: string): Result<unknown> => ({ ok: false, kind: 'refused', status: 500, error, message: '' })
 
@@ -53,7 +58,7 @@ let made: Awaited<ReturnType<typeof mount>> | null = null
 async function opened() {
   const said: string[] = []
   const isShown = ref(true)
-  made = await mount(() => [h('div', { id: 'views-row' }), ...(isShown.value ? [h(DashboardView, { agent: 'Rowan', top: '#views-row', onBack: () => said.push('back') })] : [])])
+  made = await mount(() => [h('div', { id: 'views-row' }), ...(isShown.value ? [h(DashboardView, { agent: 'Rowan', top: '#views-row', onBack: () => said.push('back'), onReply: ({ panel, number }: { panel: string; number: number }) => said.push(`reply to ${number} of ${panel}`) })] : [])])
   await settle()
   const { root } = made
   const part = (name: string) => root.querySelector<HTMLElement>(`[data-testid=${name}]`)
@@ -78,12 +83,16 @@ let dialogs: ReturnType<typeof modalDialogs>
 beforeEach(() => {
   dialogs = modalDialogs()
   Object.assign(Element.prototype, { scrollIntoView: vi.fn(), getAnimations: () => [], animate: vi.fn() })
+  // An attribute with a property of its own, as every browser has it, by which
+  // one that is false is not there.
+  if (!('inert' in HTMLElement.prototype)) Object.defineProperty(HTMLElement.prototype, 'inert', { get(this: Element) { return this.hasAttribute('inert') }, set(this: Element, is: boolean) { this.toggleAttribute('inert', is) } })
 })
 afterEach(async () => {
   vi.useRealTimers()
   made?.unmount()
   made = null
   held.fake!.store.state.phase = 'opening'
+  for (const thing of [...held.fake!.store.quoted.state.things]) held.fake!.store.quoted.remove(thing)
   await settle()
   dialogs.end()
 })
@@ -208,12 +217,12 @@ describe('what its page is given', () => {
     expect([seen, view.tiles()]).toEqual([[[true, null], [true, 'true'], [true, null], [true, 'true'], [null, null]], ['one', 'two']])
   })
 
-  it('offers nothing to press but a tile, Retry and the way back: neither arranging, nor a reply, nor a control that would do nothing', async () => {
+  it('offers nothing to press but a tile, a question, Retry and the way back: neither arranging, nor a control that would do nothing', async () => {
     await ready(panel('one', { failure: 'failed', blocks: [] }), panel('two', { failure: 'failed', blocks: [] }), panel('asked', QUESTIONS), panel('away', { shown: false, blocks: [] }))
     const view = await opened()
     const controls = [...view.root.querySelectorAll<HTMLElement>('button, a, input, select, textarea')]
-    expect(controls.map((control) => control.dataset.testid ?? control.dataset.slot).toSorted()).toEqual(['block-more', 'button', 'dashboard-back', 'tile-title', 'tile-title', 'tile-title'])
-    expect([view.part('dashboard-edit'), view.root.querySelector('[data-slot=block-reply]')]).toEqual([null, null])
+    expect(controls.map((control) => control.dataset.testid ?? control.dataset.slot ?? control.getAttribute('aria-label')?.replace(/[\u2068\u2069]/g, '')).toSorted()).toEqual(['Reply: Which night?', 'block-more', 'button', 'dashboard-back', 'tile-title', 'tile-title', 'tile-title'])
+    expect(view.part('dashboard-edit')).toBeNull()
   })
 })
 
@@ -257,15 +266,16 @@ describe('a panel opened', () => {
     expect([...seen, view.part('panel-dialog')]).toEqual([true, null, true, null, true, null, true, 1, true, null])
   })
 
-  it('offers no reply, and nothing to press but what closes it, and what asks for it again where it could not be read', async () => {
+  it('offers a reply to each question of it, and nothing else to press but what closes it, and what asks for it again where it could not be read', async () => {
     await ready(...panels())
     const view = await opened()
     await view.press(tile(view, 'three'))
-    const controls = () => [...view.part('panel-dialog')!.querySelectorAll('button, a')].map((control) => (control as HTMLElement).dataset.testid)
+    const controls = () => [...view.part('panel-dialog')!.querySelectorAll('button, a')].map((control) => (control as HTMLElement).dataset.testid ?? control.getAttribute('aria-label')?.replace(/[\u2068\u2069]/g, ''))
     const seen = [controls()]
     await again(panel('three', { ...QUESTIONS, blocks: [], failure: 'queue_unread' }))
     seen.push(controls())
-    expect(seen).toEqual([['panel-close'], ['panel-refresh', 'panel-close']])
+    const questions = ['Reply: Which night?', 'Reply: Which train?']
+    expect(seen).toEqual([[...questions, 'panel-close'], ['panel-refresh', ...questions, 'panel-close']])
   })
 
   it('is asked for again by its ID, held until the answer, with nothing said of the page', async () => {
@@ -332,5 +342,104 @@ describe('a panel opened', () => {
     const before = focus()
     await again()
     expect([before, view.part('panel-dialog')!.querySelector('h2') === document.activeElement]).toEqual(['panel-refresh', true])
+  })
+})
+
+// From where a question is pressed: its tile, or its panel opened.
+describe.each([['on its tile', false], ['in its panel', true]])('a question %s', (_where, inPanel) => {
+  const { store } = held.fake!
+  type View = Awaited<ReturnType<typeof opened>>
+  const at = (view: View, id: string) => (inPanel ? view.part('panel-dialog') : [...view.root.querySelectorAll<HTMLElement>('[data-testid=dashboard-tile]')].find((each) => each.dataset.panel === id))!
+  const rows = (view: View, id: string) => [...at(view, id).querySelectorAll<HTMLElement>('[data-slot=block-question]')]
+  const row = (view: View, id: string, words: string) => rows(view, id).find((each) => each.textContent!.includes(words))!
+  const states = (view: View, id: string) => rows(view, id).map((each) => [each.querySelector('bdi')!.textContent, each.dataset.state, each.querySelector('[data-slot=block-stands]')?.textContent?.trim() ?? null])
+  const show = async (view: View, id: string) => {
+    if (inPanel) await view.press([...view.root.querySelectorAll<HTMLElement>('[data-testid=dashboard-tile]')].find((each) => each.dataset.panel === id)!.querySelector('button'))
+    await pastTheMountingMillisecond()
+  }
+  const again = async (...panels: Given[]) => {
+    held.fake!.world.dashboard = { panels }
+    store.state.dashboardNoticed += 1
+    await settle()
+  }
+
+  it('that is pressed is quoted as its panel shows it, said by its panel and its number, and marked', async () => {
+    await ready(panel('one', asking(question(1, 'Another?'))), panel('two', asking(question(1, 'Which night?', { revision: 4, suggestion: 'Tuesday' }), question(2, 'Which train?'))))
+    const view = await opened()
+    await show(view, 'two')
+    await view.press(row(view, 'two', 'Which night?').querySelector('button'))
+    expect(view.said).toEqual(['reply to 1 of two'])
+    expect(store.quoted.state.things).toEqual([{ panel: 'two', number: 1, revision: 4, words: 'Which night?', file: null, asks: { suggestion: 'Tuesday' }, answer: '', accepted: null }])
+    expect(states(view, 'two')).toEqual([['Which night?', 'quoted', 'In your message'], ['Which train?', 'asked', null]])
+  })
+
+  it('is marked by its panel, and not where another panel has its number', async () => {
+    await ready(panel('one', asking(question(1, 'Another?'))), panel('two', asking(question(1, 'Which night?'))))
+    store.quoted.quote({ panel: 'one', number: 1, revision: 1, words: 'Another?', file: null, asks: { suggestion: null }, answer: '', accepted: null })
+    const view = await opened()
+    await show(view, 'two')
+    expect(states(view, 'two')).toEqual([['Which night?', 'asked', null]])
+  })
+
+  it('that is marked quotes nothing anew at a press, and says so all the same', async () => {
+    await ready(panel('two', asking(question(1, 'Which night?', { suggestion: 'Tuesday' }))))
+    const view = await opened()
+    await show(view, 'two')
+    await view.press(row(view, 'two', 'Which night?').querySelector('button'))
+    store.quoted.answer({ panel: 'two', number: 1 }, 'Friday')
+    await view.press(row(view, 'two', 'Which night?').querySelector('button'))
+    expect([view.said, store.quoted.state.things.map(({ answer }) => answer)]).toEqual([['reply to 1 of two', 'reply to 1 of two'], ['Friday']])
+  })
+
+  it('that has changed since it was quoted is marked no more, and a press puts the new one in its place, with the answer kept', async () => {
+    await ready(panel('two', asking(question(1, 'Which night?'), question(2, 'Which train?'))))
+    const view = await opened()
+    await show(view, 'two')
+    for (const words of ['Which night?', 'Which train?']) await view.press(row(view, 'two', words).querySelector('button'))
+    store.quoted.answer({ panel: 'two', number: 1 }, 'Friday')
+    await again(panel('two', asking(question(1, 'Which evening?', { revision: 2 }), question(2, 'Which train?'))))
+    const before = states(view, 'two')
+    // What stands in the message never changes by itself.
+    const held = store.quoted.state.things.map(({ words, revision, answer }) => [words, revision, answer])
+    await view.press(row(view, 'two', 'Which evening?').querySelector('button'))
+    expect([before, held]).toEqual([[['Which evening?', 'asked', null], ['Which train?', 'quoted', 'In your message']], [['Which night?', 1, 'Friday'], ['Which train?', 1, '']]])
+    expect(store.quoted.state.things.map(({ words, revision, answer }) => [words, revision, answer])).toEqual([['Which evening?', 2, 'Friday'], ['Which train?', 1, '']])
+    expect(states(view, 'two').map(([, state]) => state)).toEqual(['quoted', 'quoted'])
+  })
+
+  it('past the tenth is not quoted, and says so all the same', async () => {
+    await ready(panel('two', asking(question(1, 'Which night?'))))
+    for (let number = 1; number <= 10; number += 1) store.quoted.quote({ panel: 'one', number, revision: 1, words: `Question ${number}?`, file: null, asks: { suggestion: null }, answer: '', accepted: null })
+    const view = await opened()
+    await show(view, 'two')
+    await view.press(row(view, 'two', 'Which night?').querySelector('button'))
+    expect([view.said, store.quoted.state.things.length, store.quoted.state.sentences, states(view, 'two')]).toEqual([['reply to 1 of two'], 10, ['A message can quote at most 10 items.'], [['Which night?', 'asked', null]]])
+  })
+
+  it('that is answered has no control; one that had the focus as it was answered gives it to its panel’s title, or to its tile', async () => {
+    await ready(panel('two', asking(question(1, 'Which night?'), question(2, 'Which train?'))))
+    const view = await opened()
+    await show(view, 'two')
+    row(view, 'two', 'Which night?').querySelector('button')!.focus()
+    await again(panel('two', asking(question(1, 'Which night?', { answered: true }), question(2, 'Which train?'))))
+    const focused = document.activeElement
+    expect([row(view, 'two', 'Which night?').querySelector('button'), focused === at(view, 'two').querySelector(inPanel ? 'h2' : 'button'), focused?.localName]).toEqual([null, true, inPanel ? 'h2' : 'button'])
+    // One that has the focus still keeps it.
+    row(view, 'two', 'Which train?').querySelector('button')!.focus()
+    await again(panel('two', asking(question(1, 'Which night?', { answered: true }), question(2, 'Which train, then?', { revision: 2 }))))
+    expect(document.activeElement).toBe(row(view, 'two', 'Which train, then?').querySelector('button'))
+  })
+})
+
+describe('a question of a panel that goes while it is open', () => {
+  it('is quoted as the panel was last shown', async () => {
+    await ready(panel('two', asking(question(1, 'Which night?', { revision: 3 }))))
+    const view = await opened()
+    await view.press(view.root.querySelector('[data-testid=tile-title]'))
+    held.fake!.world.dashboard = { panels: [] }
+    held.fake!.store.state.dashboardNoticed += 1
+    await settle()
+    await view.press(view.part('panel-dialog')!.querySelector('[data-slot=block-question] button'))
+    expect([view.said, held.fake!.store.quoted.state.things.map(({ words, revision }) => [words, revision])]).toEqual([['reply to 1 of two'], [['Which night?', 3]]])
   })
 })

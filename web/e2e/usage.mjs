@@ -30,10 +30,12 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
-import { FREE, QUIET, listen, measure, openSections, quiet } from './drive.mjs'
+import { FREE, QUIET, TAKES, listen, measure, openSections, quiet } from './drive.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 import { frames } from './top-look.mjs'
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -81,7 +83,7 @@ function tileDrawn() {
 // The tile once it is drawn as `meant`, or as it is when that does not come in
 // `within` ms.
 async function tileOnce(page, meant, within) {
-  for (const until = Date.now() + within; ; await new Promise((resolve) => setTimeout(resolve, 50))) {
+  for (const until = Date.now() + within; ; await sleep(50)) {
     const drawn = await page.evaluate(tileDrawn)
     if (drawn === meant || Date.now() > until) return drawn
   }
@@ -151,8 +153,11 @@ async function opened(mode, state, reached) {
       const problems = [found === meant.tile ? null : `it is ${found}`, ...audit.problems].filter(Boolean)
       record(`${mode.size}, ${mode.theme}: ${what}: ${meant.tile}`, problems.length === 0, problems.join(' | '))
       await (await page.$('[data-testid=dashboard-view] [data-panel=usage]')).screenshot({ path: path.join(SHOTS, `${what}, ${mode.size}, ${mode.theme}.png`) })
+      // Neither view takes a press as it has only just come.
+      await sleep(TAKES)
       await page.click('[data-testid=dashboard-back]')
       await page.waitForFunction(() => document.activeElement?.id === 'open-dashboard')
+      await sleep(TAKES)
 
       await page.click('#open-settings')
       await openSections(page, 'session')

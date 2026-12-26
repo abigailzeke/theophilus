@@ -121,6 +121,36 @@ describe('a message with files', () => {
   }
 })
 
+describe('a message given back that quotes something', () => {
+  it('brings back what it quoted, each with its answer, as quotes, and the user’s own words alone as words; a question quoted again meanwhile is there once', async () => {
+    const thing = (number: number, words: string) => ({ panel: 'one', number, revision: 1, words, file: null, asks: { suggestion: null }, answer: '', accepted: null })
+    const [night, train, seats] = [thing(1, 'Which night?'), thing(2, 'Which train?'), thing(3, 'Which seats?')]
+    const { store, sent, world } = fake()
+    let refuse: () => void = () => {}
+    world.steps.push(() => new Promise((resolve) => (refuse = () => resolve({ kind: 'refused', status: 400, error: 'unknown_file', message: '' }))))
+    store.tray.add([file('itinerary.pdf', 'application/pdf')])
+    await settle()
+    for (const [each, answer] of [[night, 'Tuesday'], [train, 'The early one']] as const) {
+      store.quoted.quote(each)
+      store.quoted.answer(each, answer)
+    }
+    store.send('The itinerary.')
+    await settle()
+    // Written while the message was on its way.
+    store.quoted.quote(seats)
+    store.quoted.quote(train)
+    store.quoted.answer(train, 'By the window')
+    refuse()
+    await settle()
+    expect([store.state.pending, store.tray.takeBack(), store.tray.state.items.map(({ name }) => name)]).toEqual([[], 'The itinerary.', ['itinerary.pdf']])
+    expect(store.quoted.state.things.map(({ words, answer }) => [words, answer])).toEqual([['Which night?', 'Tuesday'], ['Which train?', 'The early one\nBy the window'], ['Which seats?', '']])
+    // Sent again, it is the message it was, with what was added to it.
+    store.send('The itinerary.')
+    await settle()
+    expect(sent[1]).toEqual({ id: 'id2', text: '> Which night?\nTuesday\n\n> Which train?\nThe early one\nBy the window\n\nThe itinerary.', files: ['file2'], quotes: [1, 2].map((number) => ({ panel: 'one', number, revision: 1 })) })
+  })
+})
+
 describe('the files of a message read', () => {
   it('are shaped for the open session, in either direction, and a message with none carries none', async () => {
     const made = fake()

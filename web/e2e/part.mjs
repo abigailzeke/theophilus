@@ -19,8 +19,8 @@ import { KIT_PAGES } from './kit-pages.mjs'
 const MINUTES = {
   'kit-panel-dialog': 30,
   'kit-dashboard-page': 25,
+  dashboard: 26,
   'under-the-top': 10,
-  dashboard: 11,
   'kit-wall': 8,
   'kit-panel-tile': 6.5,
   files: 4.5,

@@ -79,7 +79,7 @@ describe('an answer', () => {
           blocks: [
             { kind: 'text', text: 'A line.' },
             { kind: 'list', items: [{ title: 'plan.md', time: TIME }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: '2026-12-24', until: '2026-12-25', tone: 'wrong' }] },
-            { kind: 'questions', items: [{ number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', file_name: 'map.png', picture: 'trips/map.png', changed: CHANGED, time: TIME }, { number: 14, asks: 'comment', question: 'What is missing?', file_name: 'a list whose path no block takes.md', time: TIME, answered: true }] },
+            { kind: 'questions', items: [{ number: 2, revision: 3, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', file_name: 'map.png', media_type: 'image/png', bytes: 2048, picture: 'trips/map.png', changed: CHANGED, time: TIME }, { number: 14, asks: 'comment', question: 'What is missing?', file_name: 'a list whose path no block takes.md', time: TIME, answered: true }] },
             { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', time: TIME }] },
             { kind: 'meter', label: 'Week', share: 0.37, resets_at: TIME },
             { kind: 'meter', label: 'Context', share: 0.09 },
@@ -98,8 +98,8 @@ describe('an answer', () => {
         {
           kind: 'questions',
           items: [
-            { number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', fileName: 'map.png', picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(CHANGED)}`, time, answered: false },
-            { number: 14, asks: 'comment', question: 'What is missing?', suggestion: null, why: null, file: null, fileName: 'a list whose path no block takes.md', picture: null, time, answered: true },
+            { number: 2, revision: 3, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', fileName: 'map.png', mediaType: 'image/png', bytes: 2048, changed: CHANGED, picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(CHANGED)}`, time, answered: false },
+            { number: 14, revision: null, asks: 'comment', question: 'What is missing?', suggestion: null, why: null, file: null, fileName: 'a list whose path no block takes.md', mediaType: null, bytes: null, changed: null, picture: null, time, answered: true },
           ],
         },
         { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', value: time }] },
@@ -192,10 +192,26 @@ describe('an answer', () => {
     expect(block).toEqual({
       kind: 'questions',
       items: [
-        { number: 1, asks: 'answer', question: 'Is it ready?', suggestion: null, why: null, file: null, fileName: null, picture: null, time: null, answered: false },
-        { number: 2, asks: 'answer', question: 'And this?', suggestion: null, why: null, file: 'trips/map.png', fileName: null, picture: '/api/outputs/trips%2Fmap.png', time: null, answered: false },
+        { number: 1, revision: null, asks: 'answer', question: 'Is it ready?', suggestion: null, why: null, file: null, fileName: null, mediaType: null, bytes: null, changed: null, picture: null, time: null, answered: false },
+        { number: 2, revision: null, asks: 'answer', question: 'And this?', suggestion: null, why: null, file: 'trips/map.png', fileName: null, mediaType: null, bytes: null, changed: null, picture: '/api/outputs/trips%2Fmap.png', time: null, answered: false },
       ],
     })
+  })
+
+  // Each by the server's name for it, by the App's, and by what is of its form
+  // and what is of none.
+  it.each([
+    ['revision', 'revision', [1, 7, 9007199254740991], [0, -1, 1.5, '1', true, NaN, 1e300, [1], {}]],
+    ['media_type', 'mediaType', ['text/markdown', 'image/png', 'application/vnd.oasis.opendocument.text', 'text/x-c++'], ['', 'markdown', 'text/', '/plain', 'Text/plain', 'text/plain; charset=utf-8', 'text/plain\n', 'javascript:alert(1)', 7, true, ['text/plain']]],
+    ['bytes', 'bytes', [0, 1, 20 * 1024 * 1024], [-1, 1.5, '12', true, NaN, Infinity, 1e300, [12]]],
+    ['changed', 'changed', ['2026-12-23T01:12:44.123456789+00:00', '2026-12-23T01:12Z', '2026-12-23'], ['', 'soon', '2026-13-23', '2026-12-23T01:12:44', '2026-02-30T01:12Z', 7, true, [TIME]]],
+  ] as const)('has of a question its %s where it is there and of its form, and null where it is left out or is of another', (sent, held, good, bad) => {
+    const of = (given: object) => {
+      const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'questions', items: [{ number: 1, question: 'Is it ready?', ...given }] }] })] })![0].blocks
+      return block.kind === 'questions' && block.items[0][held]
+    }
+    expect(good.map((each) => of({ [sent]: each }))).toEqual(good)
+    expect([of({}), of({ [sent]: null }), ...bad.map((each) => of({ [sent]: each }))]).toEqual([null, null, ...bad.map(() => null)])
   })
 
   it('has of a question’s picture another address once its file is changed, within one second too, and never by when it was asked', () => {
@@ -206,7 +222,7 @@ describe('an answer', () => {
     const [one, again] = ['2026-12-23T01:12:44.123456788+00:00', '2026-12-23T01:12:44.123456789+00:00'].map((changed) => address({ changed }))
     expect([one, again]).toEqual(['788', '789'].map((last) => `/api/outputs/map.png?version=2026-12-23T01%3A12%3A44.123456${last}%2B00%3A00`))
     expect(address({ changed: '2026-12-23T01:12:44.123456788+00:00', time: '2026-12-24' })).toBe(one)
-    expect(address({})).toBe('/api/outputs/map.png')
+    expect([address({}), address({ changed: 'soon' })]).toEqual(['/api/outputs/map.png', '/api/outputs/map.png'])
   })
 
   it('is no dashboard without a list of panels', () => {

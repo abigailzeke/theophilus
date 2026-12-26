@@ -5,7 +5,9 @@
 //
 // `begin` is called as it comes, and again each time that it comes or changes
 // anew: the moments are counted from there. Until it is called every press is
-// taken, as by a control that has not changed yet. `guard` is bound to it by
+// taken, as by a control that has not changed yet. `beginRound` is called in its
+// place where one part of it stays where it was, and nothing there has come
+// under the finger: every press in that part is taken. `guard` is bound to it by
 // v-bind, and keeps a press from it and from all that it holds: neither the
 // press's beginning nor its click comes to what it fell on, and neither does
 // anything by itself, so that it moves no focus, selects no word and follows
@@ -35,12 +37,17 @@ export function useFirstMoments() {
   // busy page may come to it later. One that began elsewhere, before this was
   // there, is known by its click alone, and is as old as that.
   let pressedAt: number | null = null
-  const isEarly = (event: MouseEvent) => (pressedAt ?? event.timeStamp) - begun < LAST_MS
+  // The part that has stayed where it was, or null for none.
+  let stayed: Element | null = null
+  const isEarly = (event: MouseEvent) => (pressedAt ?? event.timeStamp) - begun < LAST_MS && !stayed?.contains(event.target as Node)
 
+  function beginRound(part: Element | null) {
+    stayed = part
+    begun = performance.now()
+  }
   return {
-    begin() {
-      begun = performance.now()
-    },
+    begin: () => beginRound(null),
+    beginRound,
     guard: {
       onPointerdownCapture(event: PointerEvent) {
         pressedAt = event.timeStamp

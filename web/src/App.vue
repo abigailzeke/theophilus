@@ -25,9 +25,10 @@
 //   back and, where the reading says (lib/reader.ts), the share control
 //   (ReaderShare). The way back, and Escape, return to the conversation
 //   where it stood, with the focus on the card, and the reader lets go of
-//   the file. Nothing here holds a reading's bytes or text: the top asks
-//   only where the control stands, and the control reads the bytes at the
-//   press.
+//   the file. Opened from the file of a question quoted in the message box,
+//   it leads back to that file there. Nothing here holds a reading's bytes or
+//   text: the top asks only where the control stands, and the control reads
+//   the bytes at the press.
 // - The Files view's list is held here (lib/outputs.ts), read as the view
 //   opens and again at each notice that the files may have changed, through
 //   the API's reads alone. A file of it opens as a card's does, in the viewer
@@ -37,9 +38,16 @@
 //   the focus on the folder control, the list let go.
 // - The dashboard has a place in the top for a row of its own, and what that
 //   holds is the view's to know. It leads to the conversation, with the focus
-//   on the control that opened it. The conversation stays on the page
-//   meanwhile, not drawn, and so is where the user left it. What passes
-//   beneath the top there gives way into the light the view stands in.
+//   on the control that opened it, or, from a question that was pressed there,
+//   with the caret in its answer in the message box. The conversation stays on
+//   the page meanwhile, not drawn, and so is where the user left it. What
+//   passes beneath the top there gives way into the light the view stands in.
+//   As the dashboard comes, as the conversation comes back from it, and as a
+//   question is taken out of the message box, by which what stood above it
+//   comes down, the frame takes no press in its first moments
+//   (ui/first-moments), so that the second tap of a double tap presses nothing
+//   of what came under the finger. What stays where it was then, which the box
+//   says, takes every press.
 // - Files dropped anywhere outside the conversation and the box are
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
@@ -68,6 +76,7 @@ import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { useFirstMoments } from '@/components/ui/first-moments'
 import { Glass } from '@/components/ui/glass'
 import { ScrollEdge } from '@/components/ui/scroll-edge'
 import { api, store } from './app'
@@ -76,6 +85,7 @@ import type { Answer } from './lib/api'
 import type { CardStanding, OpenedFrom } from './lib/conversation'
 import type { AttachedFile } from './lib/files'
 import type { About } from './lib/log'
+import type { QuotedId } from './lib/quoted'
 import { W } from './lib/words'
 import { updateHeld } from './lib/top'
 import { createFrameReader, takesText } from './lib/viewport'
@@ -140,11 +150,12 @@ function openSettings() {
 const backFromLog = ref(false)
 
 // The reader, and where the card it was opened from stood, or the row of
-// the Files view.
+// the Files view, or the question in the message box whose file it is.
 const reader = createReader()
 let cardStood: CardStanding | null = null
 let rowStood: RowStanding | null = null
-const readerFrom = ref<'conversation' | 'files'>('conversation')
+let quotedOpen: QuotedId | null = null
+const readerFrom = ref<'conversation' | 'files' | 'box'>('conversation')
 function openReader(file: AttachedFile, card: HTMLElement) {
   cardStood = conversation.value?.standingOf(card) ?? null
   readerFrom.value = 'conversation'
@@ -174,8 +185,29 @@ function readFromFiles(file: AttachedFile, stood: RowStanding) {
   reader.open(file)
   view.value = 'reader'
 }
+function readFromBox(file: AttachedFile, of: QuotedId) {
+  quotedOpen = of
+  readerFrom.value = 'box'
+  reader.open(file)
+  view.value = 'reader'
+}
+
+// The dashboard and the conversation take each other's place, and what stood
+// above a thing taken out of the message box takes that one's: in the first
+// moments of each the frame takes no press, but, of the last, on the box's row,
+// which stays where it was.
+const { begin: beginFirstMoments, beginRound: beginFirstMomentsRound, guard: firstMoments } = useFirstMoments()
 function openDashboard() {
   view.value = 'dashboard'
+  beginFirstMoments()
+}
+function leaveDashboard() {
+  view.value = 'conversation'
+  beginFirstMoments()
+}
+function toAnswer(question: QuotedId) {
+  leaveDashboard()
+  composer.value?.toAnswer(question)
 }
 // Whether the share control stands in the top: a question of the reading's
 // state alone.
@@ -193,8 +225,16 @@ function back() {
     })
     return
   }
-  if (view.value === 'dashboard') {
+  if (view.value === 'reader' && readerFrom.value === 'box') {
+    const of = quotedOpen
+    quotedOpen = null
+    reader.close()
     view.value = 'conversation'
+    if (of) composer.value?.toFile(of)
+    return
+  }
+  if (view.value === 'dashboard') {
+    leaveDashboard()
     focusOn('open-dashboard')
     return
   }
@@ -268,8 +308,8 @@ function confirmNames() {
 // something does, as when a reply begins. Confirming calls
 // store.newSession() (POST /api/new-session). The focus returns to "Update
 // now". Once the memory is updated and that control is gone, it moves to
-// MessageComposer, except on a touch device, where no keyboard should open
-// unasked.
+// MessageComposer, unless the user writes there already, and except on a touch
+// device, where no keyboard should open unasked.
 const asking = ref(false)
 const askingShown = computed(() => asking.value && view.value === 'conversation' && !updateHeld(state))
 const composer = ref<InstanceType<typeof MessageComposer> | null>(null)
@@ -292,7 +332,7 @@ async function confirmUpdate() {
   if (state.newSessionSentence !== null) return
   await nextTick()
   const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false
-  if (!document.getElementById('update-now') && !touch) document.getElementById('composer-text')?.focus({ preventScroll: true })
+  if (!document.getElementById('update-now') && !touch) composer.value?.toField()
 }
 watch(
   () => asking.value && !askingShown.value,
@@ -446,7 +486,7 @@ onBeforeUnmount(() => {
 <template>
   <!-- The frame: fixed to what is seen of the window, so the page itself
        never scrolls and each view scrolls in its own part. -->
-  <div ref="shell" data-testid="app" class="fixed inset-x-0 top-[var(--app-top,0px)] flex h-[var(--app-height,100dvh)] flex-col overflow-clip">
+  <div ref="shell" data-testid="app" class="fixed inset-x-0 top-[var(--app-top,0px)] flex h-[var(--app-height,100dvh)] flex-col overflow-clip" v-bind="firstMoments">
     <main v-if="state.phase === 'opening'" data-testid="phase" class="flex flex-1 flex-col items-center justify-center p-6">
       <p role="status" class="text-sm text-muted-foreground">{{ W.opening }}</p>
     </main>
@@ -527,11 +567,13 @@ onBeforeUnmount(() => {
       <div v-else data-testid="settings-page" class="relative min-h-0 flex-1 overflow-y-auto" :class="UNDER_TOP">
         <SettingsPanel :back-from-log="backFromLog" :names="state.names" :noticed="state.settingsNoticed" :context="state.context" @open-log="openLog(null)" />
       </div>
-      <DashboardView v-if="view === 'dashboard'" :class="UNDER_TOP" :agent="agent" :top="`#${VIEWS_ROW}`" @back="back" />
+      <DashboardView v-if="view === 'dashboard'" :class="UNDER_TOP" :agent="agent" :top="`#${VIEWS_ROW}`" @back="back" @reply="toAnswer" />
 
+      <!-- At its tallest it has all the room under the top, and a pixel more, for
+           the part of one that a share of the height may leave. -->
       <footer
         data-testid="foot"
-        class="flex flex-none flex-col pr-[max(--spacing(3),env(safe-area-inset-right))] pl-[max(--spacing(3),env(safe-area-inset-left))]"
+        class="flex max-h-[calc(var(--app-height,100dvh)-var(--top-height,0px)+1px)] flex-none flex-col pr-[max(--spacing(3),env(safe-area-inset-right))] pl-[max(--spacing(3),env(safe-area-inset-left))]"
       >
         <div v-if="askingShown" data-testid="foot-question" :class="['pt-1', OVER_INDICATOR]">
           <UpdateQuestion ref="question" :agent="agent" @cancel="cancelUpdate" @go="confirmUpdate" />
@@ -543,7 +585,18 @@ onBeforeUnmount(() => {
         </div>
         <!-- One MessageComposer, kept mounted in every view so typed text
              survives; it is shown only in the conversation. -->
-        <MessageComposer ref="composer" v-slot="{ card }" v-show="view === 'conversation' && !askingShown" :class="OVER_INDICATOR" :agent="agent" :waiting="dashboard.state.waiting" @open-dashboard="openDashboard">
+        <MessageComposer
+          ref="composer"
+          v-slot="{ card }"
+          v-show="view === 'conversation' && !askingShown"
+          :class="OVER_INDICATOR"
+          :agent="agent"
+          :waiting="dashboard.state.waiting"
+          @open-dashboard="openDashboard"
+          @taken-out="beginFirstMomentsRound"
+          @view="(file) => (viewing = file)"
+          @read="readFromBox"
+        >
           <ConversationFacts :reference="card" />
         </MessageComposer>
       </footer>
