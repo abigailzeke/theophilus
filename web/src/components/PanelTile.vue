@@ -52,7 +52,7 @@
 // each is heard as before. Which of these a panel is, is its glance's to say.
 import { ChevronRightIcon } from '@lucide/vue'
 import { computed, useTemplateRef } from 'vue'
-import { Badge } from '@/components/ui/badge'
+import { CountBadge } from '@/components/ui/badge'
 import { Room } from '@/components/ui/room'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { HeldPanel, PanelSize } from '../lib/dashboard'
@@ -139,7 +139,7 @@ const hasOneLine = computed(() => age.value !== null || isOneOfMany.value || giv
                 <bdi :class="['wrap-anywhere', hasOneLine ? 'line-clamp-1' : 'line-clamp-2']">{{ glance.title }}</bdi>
               </button>
             </h2>
-            <Badge v-if="glance.count !== null && !isFirstRead" data-testid="tile-count" class="-my-0.5 min-w-5 bg-primary px-1.5 text-primary-foreground tabular-nums dark:bg-primary-text dark:text-background" aria-hidden="true">{{ glance.count }}</Badge>
+            <CountBadge v-if="glance.count !== null && !isFirstRead" data-testid="tile-count" :count="glance.count" class="-my-0.5" />
           </div>
           <TileAge v-if="age" :age="age" :failed="isFailed" :refreshing="panel.refreshing" />
         </div>

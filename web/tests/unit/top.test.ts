@@ -245,7 +245,7 @@ async function facts(set: (made: NonNullable<typeof held.fake>) => void = () => 
 const text = (root: Element, where: string) => root.querySelector(where)?.textContent?.replace(/\s+/g, ' ').trim() ?? null
 
 describe('the top, drawn', () => {
-  it('holds the portrait, the name, the memory’s line and Update now, and leaves the model and the context to the box', async () => {
+  it('holds the portrait, the name, the memory’s line and Update now, and leaves the model to the box and the context to Settings and the dashboard', async () => {
     const { root, app } = await top()
     const update = root.querySelector('#update-now')
     const seen = {
@@ -261,7 +261,7 @@ describe('the top, drawn', () => {
       agent: ['agent-portrait', 'who-name', 'memory-line'].map((part) => root.querySelector(`[data-testid=${part}]`)?.closest('button')?.id),
       capsules: [...root.querySelectorAll('[data-slot=glass]')].map((glass) => [...glass.querySelectorAll('button')].map((button) => button.id)),
       model: root.querySelector('[data-testid=model-menu-trigger]'),
-      context: root.querySelector('[data-testid=context-ring]'),
+      meters: root.querySelectorAll('[role=meter]').length,
     }
     app.unmount()
     expect(seen).toEqual({
@@ -275,7 +275,7 @@ describe('the top, drawn', () => {
       agent: ['open-agent', 'open-agent', 'open-agent'],
       capsules: [['open-agent'], ['update-now', 'open-files', 'open-settings']],
       model: null,
-      context: null,
+      meters: 0,
     })
   })
 
@@ -379,63 +379,15 @@ describe('the top, drawn', () => {
   })
 })
 
-// A week's usage, as the store keeps it, a day from its reset.
-const WEEK = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() }
-
-describe('the model and the context, in the row of the box to type in', () => {
-  it('holds the model, as the button of its menu, and the context and the week’s usage, each with its label and percentage, the week’s meter named in full', async () => {
+describe('the model, in the row of the box to type in', () => {
+  it('stands there alone, as the button of its menu, with neither the context nor the week’s usage, which Settings and the dashboard say', async () => {
     const { root, app } = await facts((made) => {
-      Object.assign(made.store.state, { reportsUsage: true, usage: WEEK })
+      Object.assign(made.store.state, { reportsUsage: true, usage: { window: 604800, used: 0.24, resetsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() } })
     })
     const model = root.querySelector('[data-testid=model-menu-trigger]')
-    const seen = {
-      model: text(root, '[data-testid=model-menu-trigger]'),
-      opens: model?.getAttribute('aria-haspopup'),
-      context: text(root, '[data-testid=context-ring] [data-testid=meter-ring-label]'),
-      percent: text(root, '[data-testid=context-ring] [data-testid=meter-ring-says]'),
-      usage: text(root, '[data-testid=usage-ring] [data-testid=meter-ring-label]'),
-      used: text(root, '[data-testid=usage-ring] [data-testid=meter-ring-says]'),
-      meters: [...root.querySelectorAll('[role=meter]')].map((meter) => [meter.getAttribute('aria-label') ?? document.getElementById(meter.getAttribute('aria-labelledby') ?? '')?.textContent, meter.getAttribute('aria-valuetext')]),
-    }
+    const seen = { says: text(root, '[data-testid=conversation-facts]'), opens: model?.getAttribute('aria-haspopup'), meters: root.querySelectorAll('[role=meter], svg circle').length }
     app.unmount()
-    expect(seen).toEqual({
-      model: 'Model: Opus',
-      opens: 'menu',
-      context: 'Context',
-      percent: '18%',
-      usage: 'Week',
-      used: '24%',
-      meters: [
-        ['Context', '18%'],
-        ['Weekly usage', '24%'],
-      ],
-    })
-  })
-
-  it.each([
-    ['before a run has reported it', null],
-    ['once its reset has passed', { ...WEEK, resetsAt: new Date(Date.now() - 1000).toISOString() }],
-  ])('holds the ring of the week’s usage %s too, empty and no meter, saying that there is no reading yet', async (_when, usage) => {
-    const { root, app } = await facts((made) => {
-      Object.assign(made.store.state, { reportsUsage: true, usage })
-    })
-    const ring = root.querySelector('[data-testid=usage-ring]')
-    const seen = {
-      parts: [...(ring?.querySelectorAll('[data-testid^=meter-ring-]') ?? [])].map((part) => part.textContent),
-      arc: ring?.querySelector('circle[stroke-dasharray]'),
-      meters: [...root.querySelectorAll('[role=meter]')].map((meter) => meter.getAttribute('aria-valuetext')),
-    }
-    app.unmount()
-    expect(seen).toEqual({ parts: ['Week', 'Weekly usage', 'No reading yet'], arc: null, meters: ['18%'] })
-  })
-
-  it('holds no ring of the week’s usage where the provider does not report it', async () => {
-    const { root, app } = await facts((made) => {
-      Object.assign(made.store.state, { reportsUsage: false, usage: null })
-    })
-    const seen = [root.querySelector('[data-testid=usage-ring]'), root.querySelectorAll('[role=meter]').length]
-    app.unmount()
-    expect(seen).toEqual([null, 1])
+    expect(seen).toEqual({ says: 'Model: Opus', opens: 'menu', meters: 0 })
   })
 
   it('holds an alert among the facts that a save of the model failed, and none once the next save is made', async () => {
@@ -619,21 +571,6 @@ describe('the model and the context, in the row of the box to type in', () => {
     const seen = { failed, sentence: text(root, '[data-testid=model-sentence]'), model: text(root, '[data-testid=model-menu-trigger]') }
     app.unmount()
     expect(seen).toEqual({ failed: 'Could not change the model.', sentence: null, model: 'Model: Sonnet' })
-  })
-
-  it('turns the context’s ring amber from half the context', async () => {
-    const below = await facts((made) => {
-      made.store.state.context = { tokens: 49400, window: 100000 }
-    })
-    const was = below.root.querySelector('[data-testid=context-ring][data-warn]')
-    below.app.unmount()
-    const { root, app } = await facts((made) => {
-      made.store.state.context = { tokens: 50000, window: 100000 }
-    })
-    const now = [root.querySelector('[data-testid=context-ring][data-warn]') !== null, text(root, '[data-testid=context-ring] [data-testid=meter-ring-says]')]
-    app.unmount()
-    expect(was).toBeNull()
-    expect(now).toEqual([true, '50%'])
   })
 
   it('lists the models in its menu, the chosen one checked and Fable with its line, and saves the one chosen as Settings does', async () => {

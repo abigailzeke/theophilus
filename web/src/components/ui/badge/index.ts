@@ -2,6 +2,7 @@ import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
 
 export { default as Badge } from './Badge.vue'
+export { default as CountBadge } from './CountBadge.vue'
 
 // A's badge is a state in a word: green for a state that is well, amber
 // for one that wants something, red for one that failed, and grey for one

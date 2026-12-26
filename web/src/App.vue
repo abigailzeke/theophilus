@@ -8,12 +8,13 @@
 // - The conversation's top is ConversationTop: the agent, the memory line
 //   with "Update now", a folder that opens the Files view, and a gear that
 //   opens Settings, which also holds the context usage and the log.
-// - The model and the context are shown in the MessageComposer row, by
-//   ConversationFacts.
+// - The model is shown in the MessageComposer row, by ConversationFacts, and
+//   beside it the control that opens the dashboard, with how many things wait
+//   for the user there, by the App's one dashboard (src/dashboard.ts).
 // - The log goes back to where it was opened from: Settings or the
 //   conversation.
 // - While it is asked, the "Update now" confirmation (UpdateQuestion)
-//   replaces MessageComposer, with the model and the context under it.
+//   replaces MessageComposer, with the model under it.
 // - The waiting permission request is shown by PermissionDialog, over
 //   whatever view is shown; no view knows of it.
 // - A picture of the conversation opens full screen in PictureViewer,
@@ -35,9 +36,10 @@
 //   the file's row; and from the view itself, to the conversation, with
 //   the focus on the folder control, the list let go.
 // - The dashboard has a place in the top for a row of its own, and what that
-//   holds is the view's to know. It leads to the conversation, which stays on
-//   the page meanwhile, not drawn, and so is where the user left it. What
-//   passes beneath the top there gives way into the light the view stands in.
+//   holds is the view's to know. It leads to the conversation, with the focus
+//   on the control that opened it. The conversation stays on the page
+//   meanwhile, not drawn, and so is where the user left it. What passes
+//   beneath the top there gives way into the light the view stands in.
 // - Files dropped anywhere outside the conversation and the box are
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
@@ -69,6 +71,7 @@ import { Button } from '@/components/ui/button'
 import { Glass } from '@/components/ui/glass'
 import { ScrollEdge } from '@/components/ui/scroll-edge'
 import { api, store } from './app'
+import { dashboard } from './dashboard'
 import type { Answer } from './lib/api'
 import type { CardStanding, OpenedFrom } from './lib/conversation'
 import type { AttachedFile } from './lib/files'
@@ -171,6 +174,9 @@ function readFromFiles(file: AttachedFile, stood: RowStanding) {
   reader.open(file)
   view.value = 'reader'
 }
+function openDashboard() {
+  view.value = 'dashboard'
+}
 // Whether the share control stands in the top: a question of the reading's
 // state alone.
 const topShares = computed(() => reader.state.file !== null && shareStands(reader.reading.value, reader.state.sharing) === 'top')
@@ -189,6 +195,7 @@ function back() {
   }
   if (view.value === 'dashboard') {
     view.value = 'conversation'
+    focusOn('open-dashboard')
     return
   }
   if (view.value === 'files') {
@@ -528,15 +535,15 @@ onBeforeUnmount(() => {
       >
         <div v-if="askingShown" data-testid="foot-question" :class="['pt-1', OVER_INDICATOR]">
           <UpdateQuestion ref="question" :agent="agent" @cancel="cancelUpdate" @go="confirmUpdate" />
-          <!-- The model and the context stay in view under UpdateQuestion,
-               which replaces MessageComposer, where they are usually shown. -->
+          <!-- The model stays in view under UpdateQuestion, which replaces
+               MessageComposer, where it is usually shown. -->
           <div data-testid="foot-facts" class="mx-auto mt-1 flex w-full max-w-column px-1 pb-2 md:pointer-fine:pb-5">
             <ConversationFacts :reference="questionCard" />
           </div>
         </div>
         <!-- One MessageComposer, kept mounted in every view so typed text
              survives; it is shown only in the conversation. -->
-        <MessageComposer ref="composer" v-slot="{ card }" v-show="view === 'conversation' && !askingShown" :class="OVER_INDICATOR" :agent="agent">
+        <MessageComposer ref="composer" v-slot="{ card }" v-show="view === 'conversation' && !askingShown" :class="OVER_INDICATOR" :agent="agent" :waiting="dashboard.state.waiting" @open-dashboard="openDashboard">
           <ConversationFacts :reference="card" />
         </MessageComposer>
       </footer>

@@ -2,8 +2,10 @@
 // MessageComposer: the message box, as one card. The textarea spans the
 // card's width and grows with its text. Above it, the tray holds the files
 // chosen for the message (FileTray). Under it, a row holds the control
-// that chooses files, a round button with a plus, then the default slot's
-// content (ConversationFacts, from App.vue), which is given the card, then
+// that chooses files, a round button with a plus; the one that opens the
+// dashboard (DashboardButton), which says how many things wait there, by
+// `waiting`, and whose press is said by `openDashboard`; the default slot's
+// content (ConversationFacts, from App.vue), which is given the card; then
 // Send: a round button with an arrow, named by its text. Send is held
 // until every file has arrived, and while there is neither text nor a
 // file. On a device with a keyboard and a pointer, Enter sends and
@@ -28,9 +30,11 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { store } from '../app'
 import { W } from '../lib/words'
+import DashboardButton from './DashboardButton.vue'
 import FileTray from './FileTray.vue'
 
-const props = withDefaults(defineProps<{ agent?: string }>(), { agent: '' })
+const props = withDefaults(defineProps<{ agent?: string; waiting?: number }>(), { agent: '', waiting: 0 })
+const emit = defineEmits<{ openDashboard: [] }>()
 
 // What decides where the text breaks into lines and how tall it is, the
 // same on the box and on its copy: a text field's words, and the box at
@@ -209,6 +213,7 @@ function onKey(event: KeyboardEvent) {
           <PlusIcon />
           <span class="sr-only">{{ W.composer.attach }}</span>
         </Button>
+        <DashboardButton id="open-dashboard" :waiting="waiting" @click="emit('openDashboard')" />
         <slot :card="card" />
         <Button type="submit" size="round" data-testid="composer-send" class="ml-auto" :title="W.composer.send" :disabled="!canSend">
           <ArrowUpIcon />

@@ -2,10 +2,11 @@
 // height, which the frame holds in --top-height, on itself, from what a
 // ResizeObserver reports of the top's border box. jsdom lays nothing out,
 // so this holds the classes each scroller is given, in the conversation,
-// Settings, the log, the reader and the Files view, the height the
-// frame keeps, and which part of each view keeps the room of a phone's home
-// indicator; the drives e2e/under-the-top.mjs, e2e/reader.mjs and
-// e2e/files-view.mjs hold what a browser draws of them.
+// Settings, the log, the reader, the Files view and the dashboard, the height
+// the frame keeps, and which part of each view keeps the room of a phone's home
+// indicator; and the way to the dashboard and back, by each way there is. The
+// drives e2e/under-the-top.mjs, e2e/reader.mjs, e2e/files-view.mjs and
+// e2e/dashboard.mjs hold what a browser draws of them.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -103,7 +104,7 @@ function wearers(root: Element) {
 }
 
 describe('the frame', () => {
-  it('passes the scroller of the conversation, of Settings, of the log, of the reader and of the Files view under the top, and no other part of the App', async () => {
+  it('passes the scroller of the conversation, of Settings, of the log, of the reader, of the Files view and of the dashboard under the top, and no other part of the App', async () => {
     const { root, mounted } = await app()
     const conversation = wearers(root)
     ;(root.querySelector('#open-settings') as HTMLButtonElement).click()
@@ -125,13 +126,20 @@ describe('the frame', () => {
     ;(root.querySelector('#open-files') as HTMLButtonElement).click()
     await flush()
     const files = { ...wearers(root), drawn: root.querySelector('[data-testid=file-row-name]')?.textContent ?? null }
+    ;(root.querySelector('#back-to-conversation') as HTMLButtonElement).click()
+    await flush()
+    ;(root.querySelector('#open-dashboard') as HTMLButtonElement).click()
+    await flush()
+    const dashboard = wearers(root)
     mounted.unmount()
-    expect({ conversation, settings, log, reader, files }).toEqual({
+    expect({ conversation, settings, log, reader, files, dashboard }).toEqual({
       conversation: { who: ['conversation-view'], whole: true },
       settings: { who: ['settings-page'], whole: true },
       log: { who: ['log-screen'], whole: true },
       reader: { who: ['reader-view'], whole: true, drawn: 'The week' },
       files: { who: ['files-view'], whole: true, drawn: 'plan.md' },
+      // Beneath it the conversation is on the page still, and not drawn.
+      dashboard: { who: ['conversation-view', 'dashboard-view'], whole: true },
     })
   })
 
@@ -165,8 +173,11 @@ describe('the frame', () => {
       ;(root.querySelector('#back-to-conversation') as HTMLButtonElement).click()
       await flush()
     }
+    ;(root.querySelector('#open-dashboard') as HTMLButtonElement).click()
+    await flush()
+    seen.push(keeps('dashboard'), keeps('foot'), getComputedStyle(part('composer')!).display)
     mounted.unmount()
-    expect(seen).toEqual([[], [LESS_COVERED], [LESS_COVERED], 'none', ...Array.from({ length: 4 }, () => [[AT_ITS_END], [], 'none']).flat()])
+    expect(seen).toEqual([[], [LESS_COVERED], [LESS_COVERED], 'none', ...Array.from({ length: 5 }, () => [[AT_ITS_END], [], 'none']).flat()])
   })
 
   it('holds the top’s height as its border box is reported, in --top-height on the frame, as it changes', async () => {
@@ -179,5 +190,74 @@ describe('the frame', () => {
     const second = kept()
     mounted.unmount()
     expect({ before, first, second }).toEqual({ before: '', first: '69.5px', second: '61px' })
+  })
+
+  it('has the dashboard’s row in the top, in place of the way back of the other views, and the ground there in the view’s own light alone', async () => {
+    const { root, mounted } = await app()
+    const top = () => {
+      const header = root.querySelector('[data-testid=top]')!
+      return [...header.querySelectorAll<HTMLElement>('[data-testid=conversation-top], [data-testid=top-row], [data-testid=dashboard-top]')].map(({ dataset }) => dataset.testid).concat(header.querySelector('[data-testid=top-ground]')!.className.includes('--color-lit') ? ['lit'] : [])
+    }
+    const seen = [top()]
+    for (const press of ['#open-dashboard', '[data-testid=dashboard-back]', '#open-settings', '#back-to-conversation']) {
+      root.querySelector<HTMLElement>(press)!.click()
+      await flush()
+      seen.push(top())
+    }
+    mounted.unmount()
+    expect(seen).toEqual([['conversation-top'], ['dashboard-top', 'lit'], ['conversation-top'], ['top-row'], ['conversation-top']])
+  })
+
+  it.each([
+    ['the way back', (root: Element) => root.querySelector<HTMLElement>('[data-testid=dashboard-back]')!.click()],
+    ['Escape', () => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))],
+  ])('opens the dashboard with the focus on its title, and leaves it by %s for the conversation, the same one as before, with the focus on what opened it', async (_how, leave) => {
+    const { root, mounted } = await app()
+    const conversation = root.querySelector<HTMLElement>('[data-testid=conversation-view]')!
+    const focus = () => (document.activeElement as HTMLElement).dataset.testid
+    const seen: unknown[] = []
+    for (let time = 0; time < 2; time += 1) {
+      root.querySelector<HTMLElement>('#open-dashboard')!.click()
+      await flush()
+      seen.push([Boolean(root.querySelector('[data-testid=dashboard-view]')), conversation.style.display, focus()])
+      leave(root)
+      await flush()
+      seen.push([Boolean(root.querySelector('[data-testid=dashboard-view]')), conversation.style.display, focus()])
+    }
+    const isSame = root.querySelector('[data-testid=conversation-view]') === conversation
+    mounted.unmount()
+    expect([seen, isSame]).toEqual([[[true, 'none', 'dashboard-title'], [false, '', 'open-dashboard'], [true, 'none', 'dashboard-title'], [false, '', 'open-dashboard']], true])
+  })
+
+  it('keeps the dashboard open at an Escape that a dialog over it takes, or that a part of it took first', async () => {
+    const { root, mounted } = await app()
+    root.querySelector<HTMLElement>('#open-dashboard')!.click()
+    await flush()
+    const dialog = root.querySelector('[data-testid=app]')!.appendChild(document.createElement('dialog'))
+    const escape = () => new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    dialog.dispatchEvent(escape())
+    const taken = escape()
+    taken.preventDefault()
+    document.body.addEventListener('keydown', (event) => event.preventDefault(), { once: true, capture: true })
+    root.querySelector('[data-testid=dashboard-view]')!.dispatchEvent(taken)
+    await flush()
+    const isOpen = Boolean(root.querySelector('[data-testid=dashboard-view]'))
+    mounted.unmount()
+    expect(isOpen).toBe(true)
+  })
+
+  it('has the number of what waits on the control that opens the dashboard, in every view the control stands in, by the one dashboard', async () => {
+    const { root, mounted } = await app()
+    const { world, store } = held.fake!
+    const name = () => root.querySelector('#open-dashboard')!.getAttribute('aria-label')
+    const seen = [name()]
+    for (const count of [3, 128, null]) {
+      world.dashboard = { panels: [{ id: 'xone', title: 'Trains', shown: true, blocks: [], count }] }
+      store.state.dashboardNoticed += 1
+      await flush()
+      seen.push(name())
+    }
+    mounted.unmount()
+    expect(seen).toEqual(['Dashboard', 'Dashboard, 3 for you', 'Dashboard, 128 for you', 'Dashboard'])
   })
 })

@@ -1532,6 +1532,8 @@ export const W = {
   // server's word for it or the App's own.
   dashboard: {
     title: 'Dashboard',
+    // The name of the control that opens it, while things wait there.
+    open: (waiting: number) => `Dashboard, ${figure(waiting)} for you`,
     // Of a panel that the dashboard no longer has, or no longer shows.
     gone: (title: string) => `${isolated(title)} is no longer on the dashboard.`,
     // The way back to the conversation: its name, and its words.
@@ -2146,18 +2148,13 @@ export const W = {
     },
   },
 
-  // The model, context and usage labels in ConversationFacts, inside
-  // MessageComposer. Also the memory line under the agent's name in
-  // ConversationTop: when the memory was last updated, when it next is,
-  // and the "Update now" control.
+  // The model's label in ConversationFacts, inside MessageComposer. Also the
+  // memory line under the agent's name in ConversationTop: when the memory was
+  // last updated, when it next is, and the "Update now" control.
   top: {
     model: 'Model',
-    context: 'Context',
-    usage: 'Week',
-    // The week's ring as a screen reader names it: "Week" is drawn.
-    usageName: 'Weekly usage',
-    // Heard in place of its share, and of the share of the week's bar in
-    // Settings, while there is no reading to show.
+    // Heard in place of the share of the week's bar in Settings, while there
+    // is no reading to show.
     usageNone: 'No reading yet',
     // The line under the agent's name, in two halves, each as it is drawn
     // and as a screen reader hears it: "Updated 6h ago · next in 3h".
