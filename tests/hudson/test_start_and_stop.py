@@ -117,6 +117,8 @@ def test_an_agents_key_that_is_refused(service):
     why = not_started(done)
     assert done.returncode == 1 and str(key) in why and "secret" not in why
     assert key.read_text() == "a secret word"
+    key.unlink()
+    assert service.start().agent.call(READ)["revision"] == 0
 
 
 # The host's key.
@@ -191,21 +193,28 @@ def test_a_hosts_key_that_is_refused_leaves_the_agent_its_operations(
     assert not service.lines("host_key_refused")
 
 
-def test_a_hosts_key_that_is_gone_is_made_anew_and_may_be_put_back(service):
-    """At the next start, as it is there then."""
+@pytest.mark.parametrize("client", ["agent", "host"])
+def test_a_clients_key_that_is_gone_is_made_anew_and_may_be_put_back(
+        service, client):
+    """Each at a start, by the file as it is there then, and the other
+    client's stays as it was."""
     service.start()
-    path = service.folder / "clients" / "host.key"
-    was = service.host_key
+    path, other = (service.folder / "clients" / f"{name}.key" for name in (
+        client, {"agent": "host", "host": "agent"}[client]))
+    was, others = path.read_text(), other.read_text()
     path.rename(path.with_name("away"))
     assert opens(service, was) == 200
     service.end()
     service.start()
-    assert (opens(service, was), opens(service, service.host_key)) == (
-        401, 200)
+    new = path.read_text()
+    assert [opens(service, key) for key in (was, new, others)] == [
+        401, 200, 200]
     service.end()
     path.with_name("away").rename(path)
     service.start()
-    assert service.host_key == was and opens(service, was) == 200
+    assert [opens(service, key) for key in (was, new, others)] == [
+        200, 401, 200]
+    assert (path.read_text(), other.read_text()) == (was, others)
     assert not service.lines("host_key_refused")
 
 
