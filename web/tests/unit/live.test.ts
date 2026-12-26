@@ -307,6 +307,20 @@ describe('a notice of the subagents, which may wait a second', () => {
     expect([one.streams.length, readOver(one, 1000, () => {})]).toEqual([3, [GATHER]])
   })
 
+  it('whose second is over while a stream is asked for and not open yet waits until it is', async () => {
+    const one = await opened()
+    one.announce('subagents')
+    one.advance(300)
+    one.stream().end()
+    await settle()
+    // Asked for at once, as the App wakes.
+    await one.store.wake()
+    await settle()
+    const asked = [one.streams.length, readOver(one, 2000, () => {})]
+    one.open()
+    expect([...asked, readOver(one, 1000, () => {})]).toEqual([2, [], [GATHER]])
+  })
+
   it('that waits as the server starts again, with lower numbers, hides none that comes after', async () => {
     const one = await opened()
     one.server.number = 1000
