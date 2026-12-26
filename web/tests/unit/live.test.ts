@@ -169,13 +169,9 @@ function readOver(one: Awaited<ReturnType<typeof opened>>, milliseconds: number,
   return times
 }
 
-// A notice of the subagents where the connection is lost 300 ms after it,
-// `meanwhile` called as it is: how many times the dashboard is read over the
-// three seconds that it is lost for, and when over the second after a stream is
-// open again, nothing having changed since.
-async function readAsLost(one: Awaited<ReturnType<typeof opened>>, meanwhile = () => {}): Promise<{ lost: number; again: number[] }> {
-  one.announce('subagents')
-  one.advance(300)
+// The connection lost, `meanwhile` called as it is, until a stream is open again
+// after three seconds: how many times the dashboard is read over those.
+async function lose(one: Awaited<ReturnType<typeof opened>>, meanwhile = () => {}): Promise<number> {
   const before = one.store.state.dashboardNoticed
   one.stream().end()
   meanwhile()
@@ -184,7 +180,16 @@ async function readAsLost(one: Awaited<ReturnType<typeof opened>>, meanwhile = (
   await settle()
   const lost = one.store.state.dashboardNoticed - before
   one.open()
-  return { lost, again: readOver(one, 1000, () => {}) }
+  return lost
+}
+
+// A notice of the subagents where the connection is lost 300 ms after it: how
+// many times the dashboard is read while it is lost, and when over the second
+// after a stream is open again, nothing having changed since.
+async function readAsLost(one: Awaited<ReturnType<typeof opened>>, meanwhile = () => {}): Promise<{ lost: number; again: number[] }> {
+  one.announce('subagents')
+  one.advance(300)
+  return { lost: await lose(one, meanwhile), again: readOver(one, 1000, () => {}) }
 }
 
 // This device's own reply, held until the function that this gives is called.
@@ -290,6 +295,16 @@ describe('a notice of the subagents, which may wait a second', () => {
       end()
     }
     expect(await readAsLost(one, meanwhile)).toEqual({ lost: 1, again: [GATHER] })
+  })
+
+  it('that waits is read though the connection is lost again before that, just as a stream has opened', async () => {
+    const one = await opened()
+    one.announce('subagents')
+    one.advance(300)
+    await lose(one)
+    one.advance(20)
+    await lose(one)
+    expect([one.streams.length, readOver(one, 1000, () => {})]).toEqual([3, [GATHER]])
   })
 
   it('that waits as the server starts again, with lower numbers, hides none that comes after', async () => {

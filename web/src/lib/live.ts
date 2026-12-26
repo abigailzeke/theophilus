@@ -141,8 +141,9 @@ export function createLive(deps: LiveDeps) {
   let gathering: (() => void) | null = null
   // The reads that a kind in MAY_WAIT has asked for and that wait, each with
   // the highest number it is needed for and what ends its timer. `needs` has
-  // none of these numbers until the wait is over, so that nothing else that
-  // is read or that fails meanwhile makes the read any sooner.
+  // none of these numbers until the wait is over or a stream opens, so that
+  // nothing else that is read or that fails meanwhile makes the read any
+  // sooner.
   const waiting = new Map<Read, { number: number; cancel: () => void }>()
   // Consecutive failures per read, and the reads waiting out a delay
   // before a retry.
@@ -279,10 +280,10 @@ export function createLive(deps: LiveDeps) {
       heard = -Infinity
     }
     // What waits is read now, whatever read was made of it while no stream was
-    // open, and by itself, since the opening may have to wait.
+    // open, and by itself, since the opening may have to wait. That read ends
+    // the wait, and not the opening, since the stream may be lost before it.
     for (const [read, { number: waited }] of waiting) {
       holds[read] = -Infinity
-      endWait(read)
       need(read, waited)
     }
     // Treated as a notice, so it waits while this device holds a stream.
