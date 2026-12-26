@@ -303,8 +303,8 @@ function confirmNames() {
 // something does, as when a reply begins. Confirming calls
 // store.newSession() (POST /api/new-session). The focus returns to "Update
 // now". Once the memory is updated and that control is gone, it moves to
-// MessageComposer, except on a touch device, where no keyboard should open
-// unasked.
+// MessageComposer, unless the user writes there already, and except on a touch
+// device, where no keyboard should open unasked.
 const asking = ref(false)
 const askingShown = computed(() => asking.value && view.value === 'conversation' && !updateHeld(state))
 const composer = ref<InstanceType<typeof MessageComposer> | null>(null)

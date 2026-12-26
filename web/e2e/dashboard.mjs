@@ -64,6 +64,8 @@
 //    answered it has failed.
 // 15. A double tap on the dashboard's button, on the circle and on a question:
 //    the view comes, and nothing in it is pressed.
+// 16. An update of the memory that ends while the user writes under the first of
+//    two questions: the rest of what is written goes there too.
 //
 // Each new state is measured by audit(): the contrast of every word against
 // what is behind it, 4.5 to 1 at the least, every control 44 by 44 points at
@@ -1351,6 +1353,30 @@ async function doubleTaps(server, mode) {
   })
 }
 
+// 16. The memory updated while the user writes.
+async function whileUpdating(server, mode) {
+  await journey([server, mode, asking, withAsked()], async (app) => {
+    const { page } = app
+    for (const question of [NIGHT, MAP]) await app.quote('queue', question)
+    let end = null
+    const hold = (request) => (new URL(request.url()).pathname === '/api/new-session' ? (end = () => request.continue()) : request.continue())
+    await page.setRequestInterception(true)
+    page.on('request', hold)
+    await app.press('#update-now')
+    await app.press('#update-go')
+    for (const until = Date.now() + 5000; !end && Date.now() < until; ) await sleep(20)
+    await app.press('[data-testid=quoted]:nth-child(1) textarea')
+    await page.keyboard.type('Friday, ')
+    await end()
+    await page.waitForFunction(() => !document.querySelector('#update-now'))
+    await sleep(SETTLED)
+    await page.keyboard.type('after nine')
+    page.off('request', hold)
+    await page.setRequestInterception(false)
+    await app.holds('the memory\'s update ends while the first of two is being answered, and the rest of the answer goes there too', await app.box(), { quoted: [[NIGHT, 'Friday, after nine'], [MAP, '']], own: null, sends: true, caret: [0, 18] })
+  })
+}
+
 const ANNOUNCES = 'the stub keeps no stream of notices, by which an App hears of a change'
 const JOURNEYS = [
   { run: alike, once: true },
@@ -1376,6 +1402,7 @@ const JOURNEYS = [
   { run: rewritten },
   { run: onTwoPages, realAlone: ANNOUNCES },
   { run: doubleTaps, sizes: ['phone'] },
+  { run: whileUpdating, sizes: ['desktop'] },
   { run: unread, once: true, realAlone: ANNOUNCES },
   { run: forty, once: true, realAlone: 'what is timed is the server\'s own answer' },
 ]

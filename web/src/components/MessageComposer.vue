@@ -21,9 +21,11 @@
 // never from under the caret: a user who empties it writes on in it, and it
 // goes once the caret is in another. The field that is written in next, by
 // toField(), is the message's own, or, where that has given way, the last thing
-// quoted's; and toAnswer() gives the caret to the answer of one thing. One that
-// is taken out leaves what the user wrote under it in the message's own field,
-// after what stands there. A file that one is about opens in the App's viewer
+// quoted's; and toAnswer() gives the caret to the answer of one thing. Whoever
+// leads the user back to the box asks for toField() too, and a field that has
+// the caret then keeps it, where it is. One that is taken out leaves what the
+// user wrote under it in the message's own field, after what stands there. A
+// file that one is about opens in the App's viewer
 // or reader (`view`, and `read`, with whose file it is, for the way back to it
 // by toFile()).
 //
@@ -177,7 +179,13 @@ function fill(words: string) {
   text.value = !held || (W.suggest.answers as readonly string[]).includes(held) ? words : `${text.value.trimEnd()} ${words}`
   toField()
 }
-defineExpose({ fill, toField, toAnswer, toFile })
+// Whether the caret is in one of the box's fields, where whoever leads the user
+// back to the box leaves it.
+const isWriting = () => document.activeElement instanceof HTMLTextAreaElement && card.value?.contains(document.activeElement) === true
+function lead() {
+  if (!isWriting()) toField()
+}
+defineExpose({ fill, toField: lead, toAnswer, toFile })
 
 // The card acts as one field: a press on it outside its fields, its
 // controls and the tray puts the caret at the end of the field that is written
@@ -208,7 +216,7 @@ function tapCard(event: MouseEvent) {
 // that is written in next.
 function submit() {
   if (!canSend.value) return
-  const wasWriting = document.activeElement instanceof HTMLTextAreaElement && card.value?.contains(document.activeElement)
+  const wasWriting = isWriting()
   if (!store.send(text.value)) return
   text.value = ''
   void nextTick(() => {
