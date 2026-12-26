@@ -142,7 +142,7 @@ async function confirm(output: Output) {
   <main ref="scroller" data-testid="files-view" class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain" :aria-labelledby="TITLE_ID">
     <section
       data-testid="files"
-      class="mx-auto w-full max-w-column min-w-0 pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-8 pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:pt-10 md:pointer-fine:pb-16"
+      class="mx-auto w-full max-w-column min-w-0 pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-[calc(env(safe-area-inset-bottom)+--spacing(8))] pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:pt-10 md:pointer-fine:pb-16"
     >
       <h1 :id="TITLE_ID" ref="title" data-testid="files-title" class="font-heading text-2xl font-semibold md:pointer-fine:text-3xl" tabindex="-1">{{ W.outputs.title }}</h1>
       <div data-testid="files-outcome" role="status">

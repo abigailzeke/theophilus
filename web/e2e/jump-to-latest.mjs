@@ -865,7 +865,7 @@ try {
         ...(await view(page)),
         everShown: await everShown(page),
         row: await page.$eval('#open-agent', (agent) => agent.getBoundingClientRect().top),
-        foot: await page.$eval('[data-testid=foot]', (foot) => parseFloat(getComputedStyle(foot).paddingBottom)),
+        foot: await page.$eval('[data-testid=foot]', (foot) => foot.getBoundingClientRect().bottom - foot.querySelector('[data-testid=composer]').getBoundingClientRect().bottom),
       })
       const opened = await read()
       await windowOf(page, {})

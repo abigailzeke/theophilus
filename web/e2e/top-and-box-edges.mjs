@@ -391,7 +391,7 @@ try {
       await sleep(300)
       const foot = (covered) => page.evaluate((px) => {
         if (px !== null) document.documentElement.style.setProperty('--app-covered', `${px}px`)
-        return parseFloat(getComputedStyle(document.querySelector('[data-testid=foot]')).paddingBottom)
+        return document.querySelector('[data-testid=foot]').getBoundingClientRect().bottom - document.querySelector('[data-testid=composer]').getBoundingClientRect().bottom
       }, covered)
       const seen = {
         given,

@@ -2,8 +2,9 @@
 // height, which the frame holds in --top-height, on itself, from what a
 // ResizeObserver reports of the top's border box. jsdom lays nothing out,
 // so this holds the classes each scroller is given, in the conversation,
-// Settings, the log, the reader and the Files view, and the height the
-// frame keeps; the drives e2e/under-the-top.mjs, e2e/reader.mjs and
+// Settings, the log, the reader and the Files view, the height the
+// frame keeps, and which part of each view keeps the room of a phone's home
+// indicator; the drives e2e/under-the-top.mjs, e2e/reader.mjs and
 // e2e/files-view.mjs hold what a browser draws of them.
 
 import { createApp, nextTick } from 'vue'
@@ -132,6 +133,40 @@ describe('the frame', () => {
       reader: { who: ['reader-view'], whole: true, drawn: 'The week' },
       files: { who: ['files-view'], whole: true, drawn: 'plan.md' },
     })
+  })
+
+  // The foot is the screen's own end in every view but the conversation, where
+  // the box stands in it.
+  it('leaves the room of a phone’s home indicator to what stands lowest in each view: the box, or the question in its place, less what a keyboard covers; and what each other view scrolls', async () => {
+    const { root, mounted } = await app()
+    const part = (name: string) => root.querySelector<HTMLElement>(`[data-testid=${name}]`)
+    const keeps = (name: string) => [...(part(name)?.classList ?? [])].filter((each) => each.includes('safe-area-inset-bottom'))
+    const LESS_COVERED = 'mb-[max(0px,calc(env(safe-area-inset-bottom)-var(--app-covered,0px)))]'
+    const AT_ITS_END = 'pb-[calc(env(safe-area-inset-bottom)+--spacing(8))]'
+    const seen: unknown[] = [keeps('foot'), keeps('composer')]
+    ;(root.querySelector('#update-now') as HTMLButtonElement).click()
+    await flush()
+    seen.push(keeps('foot-question'), getComputedStyle(part('composer')!).display)
+    ;(root.querySelector('#update-question button') as HTMLButtonElement).click()
+    await flush()
+    for (const [open, name] of [['#open-settings', 'settings-panel'], ['#open-log', 'log']]) {
+      ;(root.querySelector(open) as HTMLButtonElement).click()
+      await flush()
+      seen.push(keeps(name), keeps('foot'), getComputedStyle(part('composer')!).display)
+    }
+    for (let time = 0; time < 2; time += 1) {
+      ;(root.querySelector('#back-to-conversation') as HTMLButtonElement).click()
+      await flush()
+    }
+    for (const [open, name] of [['[data-testid=file-document]', 'reader'], ['#open-files', 'files']]) {
+      ;(root.querySelector(open) as HTMLButtonElement).click()
+      await flush()
+      seen.push(keeps(name), keeps('foot'), getComputedStyle(part('composer')!).display)
+      ;(root.querySelector('#back-to-conversation') as HTMLButtonElement).click()
+      await flush()
+    }
+    mounted.unmount()
+    expect(seen).toEqual([[], [LESS_COVERED], [LESS_COVERED], 'none', ...Array.from({ length: 4 }, () => [[AT_ITS_END], [], 'none']).flat()])
   })
 
   it('holds the top’s height as its border box is reported, in --top-height on the frame, as it changes', async () => {
