@@ -76,7 +76,7 @@ from theophilus.agent_photo import JPEG, PNG, WEBP, PhotoRefused
 from theophilus.connections import ConnectionRefused, Connections
 from theophilus.conversation import (
     CURSOR_SKIP,
-    READ_LIMIT,
+    Newest,
     UnknownCursor,
     earlier_page,
     ended_shown,
@@ -842,8 +842,9 @@ class ApiServer:
         """Announces a change of the server's own making."""
         self.notices.announce(kind)
 
-    def read_open_session(self) -> OpenSession:
-        """Read the open session: its ID, its messages, newest first, and
+    def read_open_session(self, newest: Newest) -> OpenSession:
+        """Return the open session, of newest, the newest messages as the
+        request that asks reads them: its ID, its messages, newest first, and
         the context numbers of its last reply, with that reply's time.
 
         GET /api/messages and the dashboard's own data both read the
@@ -854,14 +855,13 @@ class ApiServer:
         message that the numbers are held with, among those read here, and
         so has the time that the App shows it with. Raises what the
         conversation's reads raise."""
-        session = self.open_session()
+        session = newest.session
         # The newest in a row. Other sessions lie between them and any more
         # of its messages where an older memory was put back, or, while the
         # memory is what is read, the clock was set: those are among the
         # earlier messages with the rest.
         messages = [] if session is None else list(itertools.takewhile(
-            lambda message: message.session == session,
-            self.read_messages(READ_LIMIT)))
+            lambda message: message.session == session, newest.messages))
         answered, tokens, window = self.last_context.of(
             {message.conversation_id for message in messages},
             None if session is None else
@@ -1587,7 +1587,8 @@ class _Handler(BaseHTTPRequestHandler):
         if cursors:
             return self._earlier_page(api, cursors)
         behind = api.behind()
-        session, messages, (tokens, window), _ = api.read_open_session()
+        session, messages, (tokens, window), _ = api.read_open_session(
+            Newest(api))
         self._json(200, {
             "session": session,
             "messages": [_shown(message) for message in messages],
@@ -2970,7 +2971,7 @@ def _memory(api: ApiServer) -> dict[str, Any]:
     session, read newest first, a thousand at a time. At most UPDATES_READ
     are examined for the latest done. An open App reads this again on the
     "session" and "memory" notices."""
-    return memory_update(api)
+    return memory_update(api, Newest(api))
 
 
 def _usage(api: ApiServer) -> dict[str, Any]:

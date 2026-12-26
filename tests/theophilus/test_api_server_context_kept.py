@@ -32,6 +32,7 @@ from test_api_server import events
 from theophilus import recording
 from theophilus.adapters.inbound.api_server import ApiServer, _LastContext
 from theophilus.adapters.outbound.sqlite_log import SqliteLog
+from theophilus.conversation import Newest
 from theophilus.ports.log import Entry, LogUnavailable
 from theophilus.ports.memory import Message, Parties
 from theophilus.ports.provider import (
@@ -225,20 +226,23 @@ def test_the_time_of_the_numbers_is_of_the_reply_recorded_next_by_number(
     right, skew = shared.clock, [timedelta(hours=1)]
     shared.clock = lambda: right() + skew[0]
     before = start(shared, log, [FIRST, SECOND])
-    assert before.server.read_open_session().replied_at is None
+
+    def replied_at(world):
+        return world.server.read_open_session(
+            Newest(world.server)).replied_at
+    assert replied_at(before) is None
     before.send("Book the train to Florence.", "m-1")
     skew[0] = timedelta(0)
     first = shared.memory.messages[-1].time
-    assert before.server.read_open_session().replied_at == first
+    assert replied_at(before) == first
     before.send("And the hotel.", "m-2")
     second = shared.memory.messages[-1].time
     assert second < first
-    assert before.server.read_open_session().replied_at == second
+    assert replied_at(before) == second
     before.server.stop()
     log = restarted(log, path)
     try:
-        assert start(shared, log).server.read_open_session().replied_at == \
-            second
+        assert replied_at(start(shared, log)) == second
     finally:
         log.close(10)
 

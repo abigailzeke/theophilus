@@ -5,13 +5,16 @@ It builds a page of earlier messages, where each session on it stands in
 the memory, and how the memory's latest update stands; and an attachment as
 the App reads a file, file_shown. Each read is given
 an object with those reads, and returns plain data in the
-shape the App reads. The API server's handlers document the wire
+shape the App reads. Whatever of one request needs the newest messages is
+handed one Newest, so that they are read once for it. The API server's
+handlers document the wire
 shapes. The conversation's own record alone keeps how a reply was ended,
 which ended_shown gives. And this module says, for the server itself, which
 messages have a reply, with_reply, and which that is among messages already
 read, reply_to."""
 
 import contextlib
+import functools
 from collections.abc import Callable, Collection, Iterable, Iterator
 from datetime import datetime
 from typing import Any, Protocol
@@ -59,6 +62,27 @@ class Reads(Protocol):
     failed_consolidations: Callable[[], tuple[FailedConsolidation, ...]]
     day_start_hour: Callable[[], int]
     next_day_start: Callable[[int], datetime]
+
+
+class Newest:
+    """The newest messages, as one request reads them: each of the two below
+    is read when it is first asked for, and once. It is made for a request
+    and goes with it, so that nothing of it is there for the next.
+
+    session is the open session's ID, or None, and messages the READ_LIMIT
+    newest of every session, newest first. Each raises what its read
+    raises, and is then read again by whoever asks next."""
+
+    def __init__(self, reads: Reads) -> None:
+        self._reads = reads
+
+    @functools.cached_property
+    def session(self) -> str | None:
+        return self._reads.open_session()
+
+    @functools.cached_property
+    def messages(self) -> tuple[Message, ...]:
+        return self._reads.read_messages(READ_LIMIT)
 
 
 def unsaved(failed: FailedConsolidation) -> dict[str, str]:
@@ -194,8 +218,10 @@ def _when(begun: Any) -> str | None:
     return begun.isoformat(timespec="seconds")
 
 
-def memory_update(reads: Reads) -> dict[str, Any]:
-    """Return how the memory's latest update stands (see GET /api/memory).
+def memory_update(reads: Reads, newest: Newest) -> dict[str, Any]:
+    """Return how the memory's latest update stands (see GET /api/memory),
+    where newest are the newest messages; older ones are read only where
+    those do not tell.
 
     It holds the latest update's state; when the memory was last updated,
     which is when the latest session whose consolidation is done was
@@ -203,7 +229,7 @@ def memory_update(reads: Reads) -> dict[str, Any]:
     the open session is wrapped up automatically."""
     latest = None
     updated_at = None
-    for at, message in enumerate(_wrapped(reads)):
+    for at, message in enumerate(_wrapped(reads, newest)):
         standing = _sessions(reads, (message,))[message.session]
         if at == 0:
             latest = standing["consolidation"]
@@ -242,7 +268,7 @@ def with_reply(reads: Reads, ids: Collection[str]) -> frozenset[str]:
     takes the whole conversation to know."""
     numbers: dict[str, int] = {}
     replies: dict[int, bool] = {}
-    for message in _newest_first(reads):
+    for message in _newest_first(reads, reads.read_messages(READ_LIMIT)):
         if len(numbers) == len(ids) and \
                 all(number + 1 in replies for number in numbers.values()):
             break
@@ -273,24 +299,24 @@ def _is_reply(message: Message) -> bool:
     return message.sender == "agent" and message.job is None
 
 
-def _wrapped(reads: Reads) -> Iterator[Message]:
+def _wrapped(reads: Reads, newest: Newest) -> Iterator[Message]:
     """Yield the newest message of each wrapped-up session, newest first:
     of each session but the open one."""
-    seen = {reads.open_session()}
-    for message in _newest_first(reads):
+    seen = {newest.session}
+    for message in _newest_first(reads, newest.messages):
         if message.session not in seen:
             seen.add(message.session)
             yield message
 
 
-def _newest_first(reads: Reads) -> Iterator[Message]:
+def _newest_first(reads: Reads,
+                  read: tuple[Message, ...]) -> Iterator[Message]:
     """Yield the messages of every session, newest first, as they are asked
-    for.
+    for: those of read, the READ_LIMIT newest, and then the older ones.
 
-    They are read READ_LIMIT at a time, each read older than the previous
+    These are read READ_LIMIT at a time, each read older than the previous
     read's oldest message that holds a conversation ID, so those after that
     one, which hold none, are yielded again."""
-    read = reads.read_messages(READ_LIMIT)
     while True:
         yield from read
         if len(read) < READ_LIMIT:

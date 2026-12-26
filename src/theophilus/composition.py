@@ -348,6 +348,7 @@ from theophilus.callers import Callers
 from theophilus.claude_code_tools import TOOL_SERVER, tool_prefix
 from theophilus.connections import Connections, connectors_on
 from theophilus.conversation import (
+    Newest,
     memory_update,
     next_update_at,
     with_reply,
@@ -358,7 +359,7 @@ from theophilus.conversation_record import (
     Levelling,
     ShownConversation,
 )
-from theophilus.dashboard import Dashboard, fill
+from theophilus.dashboard import Dashboard, Fill, fill
 from theophilus.dashboard_file import DashboardFile
 from theophilus.file_board import FileBoard
 from theophilus.guardrails import Guardrails
@@ -1317,7 +1318,9 @@ class Theophilus:
                    definitions: panel_definitions.Definitions) -> Dashboard:
         """Wire the dashboard: the panels' definitions, the registry over
         its sources, the server's own data, and the user's choices, in a file
-        beside the Settings file, behind a recording proxy.
+        beside the Settings file, behind a recording proxy. The two panels
+        that tell of the conversation, the memory's and the context's, are
+        handed one Newest for each reading of the dashboard.
 
         settings is a User settings, read for whether the account's
         connectors are on."""
@@ -1357,24 +1360,29 @@ class Theophilus:
             day_start_hour=memory.day_start_hour,
             next_day_start=self._next_day_start)
 
-        def context() -> tuple[int | None, int | None, datetime | None]:
+        def context(newest: Newest) -> tuple[int | None, int | None,
+                                             datetime | None]:
             # Held by the API server, which is made at start.
-            session = self.api.read_open_session()
+            session = self.api.read_open_session(newest)
             return *session.context, session.replied_at
 
-        data = own_data.OwnData(
-            queue=self._queue_of["dashboard"].unsettled,
-            update=partial(memory_update, reads),
-            context=context,
-            next_update=partial(next_update_at, reads),
-            usage=self.usage_shown,
-            newest=self.outputs.newest, file_at=self.outputs.at,
-            found=self.outputs.found)
-        sources = {
-            panel_definitions.OWN:
-                lambda definition, tool: data.read(definition.id),
-            panel_definitions.TOOL:
-                lambda definition, tool: own_data.tool_given(tool)}
+        def filling() -> Fill:
+            newest = Newest(reads)
+            data = own_data.OwnData(
+                queue=self._queue_of["dashboard"].unsettled,
+                update=partial(memory_update, reads, newest),
+                context=partial(context, newest),
+                next_update=partial(next_update_at, reads),
+                usage=self.usage_shown,
+                newest=self.outputs.newest, file_at=self.outputs.at,
+                found=self.outputs.found)
+            sources = {
+                panel_definitions.OWN:
+                    lambda definition, tool: data.read(definition.id),
+                panel_definitions.TOOL:
+                    lambda definition, tool: own_data.tool_given(tool)}
+            return recorder.filling(partial(fill, sources))
+
         return Dashboard(
             definitions,
             registry=registry.read,
@@ -1383,7 +1391,7 @@ class Theophilus:
                 DashboardFile(self.configuration.settings_dir,
                               recorder.order_ignored), "api_server",
                 "dashboard"),
-            fill=recorder.filling(partial(fill, sources)))
+            filling=filling)
 
     def _next_day_start(self, hour: int) -> datetime:
         """The next start of a day after now, for the hour a day starts, as

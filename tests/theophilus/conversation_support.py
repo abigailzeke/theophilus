@@ -24,6 +24,7 @@ from theophilus.adapters.outbound.sqlite_conversation import (
     SqliteConversation,
 )
 from theophilus.conversation import (
+    Newest,
     earlier_page,
     file_shown,
     first_page,
@@ -231,8 +232,8 @@ def read_by_the_app(shown, memory):
     files = [held and file_shown(held) for held in (
         shown.attachment(f"{number:016x}") for number in range(1, 13))]
     return json.dumps([session, [repr(shape(message)) for message
-                                 in messages], pages, memory_update(given),
-                       files], indent=1)
+                                 in messages], pages,
+                       memory_update(given, Newest(given)), files], indent=1)
 
 
 def shape(message):

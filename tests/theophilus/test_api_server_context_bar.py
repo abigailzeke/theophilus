@@ -13,6 +13,7 @@ import threading
 from fakes import FakeMemory
 from test_api_server import World
 from theophilus.adapters.inbound.api_server import _LastContext
+from theophilus.conversation import Newest
 from theophilus.ports.memory import Message
 from theophilus.ports.provider import Reply, Unavailable
 
@@ -77,7 +78,7 @@ def test_a_reply_that_was_not_recorded_has_no_time_whatever_comes_after():
     world = World([Reply(" ", 512, 200000), SECOND])
 
     def read():
-        return world.server.read_open_session()
+        return world.server.read_open_session(Newest(world.server))
 
     def test():
         world.send("Say nothing.", "m-1")

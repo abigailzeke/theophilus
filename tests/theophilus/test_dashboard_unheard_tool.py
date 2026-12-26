@@ -114,8 +114,8 @@ def test_a_tool_nobody_has_heard_of_is_read_off_the_wire_whole(tmp_path,
         kind_and_name)
     world = World([], dashboard=Dashboard(
         definitions, registry=lambda: [entry], unseen=lambda id: None,
-        choices=DashboardFile(tmp_path), fill=partial(fill,
-                                                      {"own": source})))
+        choices=DashboardFile(tmp_path),
+        filling=lambda: partial(fill, {"own": source})))
     try:
         status, _, body = world.request("GET", "/api/dashboard")
     finally:
@@ -134,7 +134,7 @@ def test_one_with_no_definition_has_the_generic_panel_and_can_be_first(
     world = World([], dashboard=Dashboard(
         shipped(kind_and_name), registry=lambda: [entry],
         unseen=lambda id: None,
-        choices=DashboardFile(tmp_path), fill=partial(fill, {
+        choices=DashboardFile(tmp_path), filling=lambda: partial(fill, {
             "own": lambda definition, tool: Given([]),
             "tool": lambda definition, tool: Given([{"kind": "text",
                                                      "text": line}])})))
