@@ -159,7 +159,7 @@ The steps are in [README.md](README.md).
 
 ## Tests and evaluation
 
-The Python sets run with `src` on `PYTHONPATH`, or the package installed with its `dev` extra, over the packages of the three lists, which are installed first, in one command: `pip install --require-hashes --only-binary :all: -r deploy/requirements.txt -r deploy/build-requirements.txt -r deploy/test-requirements.txt`. The `dev` extra then has all that it asks for, and alone it brings whatever is newest that day.
+The Python sets run with `src` on `PYTHONPATH`, or the package installed with its `dev` extra, over the packages of the three lists, which are installed first, in one command: `pip install --require-hashes --only-binary :all:` with `-r` before each of `deploy/requirements.txt`, `deploy/build-requirements.txt` and `deploy/test-requirements.txt`. The `dev` extra then has all that it asks for, and alone it brings whatever is newest that day. An environment that has the tests' packages already is brought level with an install by the first list alone: `pip install --require-hashes --only-binary :all: -r deploy/requirements.txt`.
 
 - `pytest tests/theophilus`: the orchestrator, with fakes and recordings of Claude Code, and modules made up of the MCP SDK's own server, each on a port that the system gives it; Hudson itself is started in one of them. `*_container.py` tests run only when `THEOPHILUS_PROOF_CONTAINER` names a running container.
 - `pytest tests/mindpalace`: the memory, each test on a database of its own.
