@@ -5,7 +5,7 @@ checked by its own command, and removed with Theophilus, with what it keeps
 only on the user's yes. A service made up by a test, in the table and nowhere
 else, goes the same way. Each test runs against a home folder of its own, with
 a Recorder for its System (mac_support.py), in which a stand-in answers for a
-service's check. The last two run Hudson itself, with its own check."""
+service's own commands. The last two run Hudson itself, with its own."""
 
 import http.client
 import json
@@ -35,6 +35,7 @@ from mac_support import (
     running,
     snapshot,
 )
+from theophilus.module_list import modules_in
 
 HUDSON = SERVICES[0]
 
@@ -81,7 +82,7 @@ def edit_installed(home: Path, label: str = HUDSON.label, **given) -> None:
 def steps(rec: Recorder) -> list[str]:
     """What the install stopped, made, started and checked, in order."""
     return [kind for kind in rec.kinds() if kind in MAKES or kind.startswith(
-        ("launchctl boot", "hudson "))]
+        ("launchctl boot", "hudson check"))]
 
 
 class SlowToStop(Recorder):
@@ -142,7 +143,48 @@ def test_theophilus_is_told_of_hudson_by_modules_json(home, repo, recorder):
     assert json.loads(listed.read_text()) == {"version": 1, "modules": [{
         "id": "hudson", "title": "Hudson",
         "address": "http://127.0.0.1:8644/mcp",
-        "clients": str(listed.parent / "Hudson" / "clients")}]}
+        "clients": str(listed.parent / "Hudson" / "clients"),
+        "keeps": "What hudson keeps."}]}
+
+
+def test_what_hudson_keeps_is_asked_of_the_program_that_is_installed(
+        home, repo, recorder):
+    """With the variables of its launch agent, once the program is made, and
+    for no longer than a check may take."""
+    rec = recorder()
+    assert install(rec, repo) == 0
+    [asked] = [command for command in rec.commands
+               if command.kind == "hudson keeps"]
+    assert asked.argv == [str(Paths(home).python), "-I", "-m", "hudson",
+                          "keeps"]
+    assert asked.env == variables(home)
+    assert asked.timeout == deployment.CHECK_WAIT and not asked.probe
+    kinds = rec.kinds()
+    assert max(at for at, kind in enumerate(kinds)
+               if kind == "pip install") < kinds.index("hudson keeps")
+
+
+@pytest.mark.parametrize("said", [None, "", "  "],
+                         ids=["it fails", "nothing", "a blank"])
+def test_a_service_that_does_not_say_what_it_keeps_is_listed_without_it(
+        home, repo, recorder, said):
+    rec = recorder(keeps={"hudson": said})
+    assert install(rec, repo) == 0, rec.warned
+    [listed] = modules(home)
+    assert set(listed) == {"id", "title", "address", "clients"}
+
+
+def test_theophilus_reads_the_list_with_what_hudsons_own_code_says(
+        home, repo, recorder, capsys):
+    """The sentence that this release's Hudson says is one that this release's
+    Theophilus takes."""
+    assert composition.main(["keeps"], {composition.DIR: str(home)}) == 0
+    says = capsys.readouterr().out.strip()
+    assert install(recorder(keeps={"hudson": says}), repo) == 0
+    left_out = []
+    [module] = modules_in(Paths(home).modules,
+                          lambda *left: left_out.append(left))
+    assert (module.title, module.keeps, left_out) == ("Hudson", says, [])
 
 
 def test_the_table_says_of_hudson_what_its_own_code_does():
@@ -438,7 +480,8 @@ def test_the_dry_runs_name_every_step_of_hudsons_and_change_nothing(
             "write ~/Library/LaunchAgents/local.theophilus.hudson.plist",
             "write ~/Library/Application Support/Theophilus/modules.json",
             "$ /bin/launchctl bootstrap gui/777 ~/Library/LaunchAgents/"
-            "local.theophilus.hudson.plist", "-I -m hudson check"):
+            "local.theophilus.hudson.plist", "-I -m hudson keeps",
+            "-I -m hudson check"):
         assert shown in said, shown
     said = "\n".join(removal.said)
     for shown in (
@@ -478,11 +521,13 @@ def test_a_second_service_in_the_table_goes_the_whole_way(
     assert agent["EnvironmentVariables"][f"{second.variables}_DIR"] == \
         str(paths.support / second.folder)
     assert agent["StandardErrorPath"] == str(paths.printed / second.log)
-    assert [(each["id"], each["title"], each["address"])
+    assert [(each["id"], each["title"], each["address"], each["keeps"])
             for each in modules(home)] == [
-        ("hudson", "Hudson", "http://127.0.0.1:8644/mcp"),
+        ("hudson", "Hudson", "http://127.0.0.1:8644/mcp",
+         "What hudson keeps."),
         (second.package, second.title,
-         f"http://127.0.0.1:{second.port}/mcp")]
+         f"http://127.0.0.1:{second.port}/mcp",
+         f"What {second.package} keeps.")]
     assert first.kinds()[-2:] == ["hudson check", f"{second.package} check"]
 
     places = put_data(home)
@@ -535,6 +580,7 @@ def test_hudson_itself_runs_by_its_launch_agent_where_the_list_says(
         key = (Path(hudson["clients"]) / "agent.key").read_text().strip()
         url = urlsplit(hudson["address"])
         assert url.port == port
+        assert hudson["keeps"].startswith("Hudson keeps the user's ")
         statuses = []
         for headers in ({}, {"Authorization": f"Bearer {key}"}):
             asked = http.client.HTTPConnection(url.hostname, url.port,

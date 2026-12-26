@@ -130,7 +130,7 @@ class Recorder(deployment.System):
                  wheel: Path | None = None, real_wheel: bool = False,
                  shell_extra: tuple = (), locales: tuple = LOCALES,
                  other_folders: tuple = (), machine: str = "arm64",
-                 checks: dict | None = None):
+                 checks: dict | None = None, keeps: dict | None = None):
         super().__init__(home=home, environ=dict(os.environ))
         self.commands: list[Command] = []
         self.said: list[str] = []
@@ -160,6 +160,9 @@ class Recorder(deployment.System):
         # for each try, the last of them for every try after it.
         self.checks = {package: list(said)
                        for package, said in (checks or {}).items()}
+        # What each service says that it keeps, by its package, None for one
+        # that does not say. One that is not here says a sentence made up.
+        self.kept = dict(keeps or {})
         # A clock of its own, which goes forward only when the install
         # sleeps, so that a wait that never ends ends at once.
         self.clock = 0.0
@@ -267,6 +270,9 @@ class Recorder(deployment.System):
         if what in [f"{service.package} check"
                     for service in deployment.SERVICES]:
             return self.check(argv[3], env)
+        if what in [f"{service.package} keeps"
+                    for service in deployment.SERVICES]:
+            return self.keeps(argv[3], env)
         if what == "pip wheel":
             return self.pip_wheel(argv, env, cwd)
         if what in ("pip install", "pip install to build"):
@@ -295,6 +301,11 @@ class Recorder(deployment.System):
         code, line = said.pop(0) if len(said) > 1 else said[0]
         return self.really([sys.executable, "-I", "-c", CHECK, line,
                             str(code)], env, None)
+
+    def keeps(self, package, env):
+        said = self.kept.get(package, f"What {package} keeps.")
+        return deployment.Done(1, "", "it does not say") if said is None \
+            else deployment.Done(0, f"{said}\n")
 
     def offline(self, env):
         return {**(env if env is not None else self.environ),
@@ -360,7 +371,7 @@ class Recorder(deployment.System):
 
 class Launching(Recorder):
     """A Recorder that starts one service for real, as launchd would by its
-    launch agent, and runs its real check. What it started is ended by
+    launch agent, and runs its own commands. What it started is ended by
     stop."""
 
     def __init__(self, home, service, **given):
@@ -393,6 +404,10 @@ class Launching(Recorder):
     def check(self, package, env):
         return self.really([str(deployment.Paths(self.home).python), "-I",
                             "-m", package, "check"], env, None)
+
+    def keeps(self, package, env):
+        return self.really([str(deployment.Paths(self.home).python), "-I",
+                            "-m", package, "keeps"], env, None)
 
     def sleep(self, seconds):
         super().sleep(seconds)

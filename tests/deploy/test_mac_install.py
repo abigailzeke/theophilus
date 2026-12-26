@@ -57,6 +57,7 @@ FIRST_INSTALL = [
     "pip install",
     "pip install",
     "launchctl bootstrap local.theophilus.hudson.plist",
+    "hudson keeps",
     "launchctl bootstrap local.theophilus.plist",
     "launchctl bootstrap local.theophilus.awake.plist",
     "plutil local.theophilus.consents.plist",

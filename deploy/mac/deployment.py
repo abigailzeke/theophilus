@@ -50,7 +50,7 @@ done, and each step that is already done said so and not done twice:
      it puts back the program it replaces and starts again what it stopped;
   9. puts the launch agents in place and starts them, each service's before
      Theophilus's, and writes modules.json, which tells Theophilus of the
-     services;
+     services, each with what its own package says that it keeps;
  10. at the first install or when asked for, asks macOS for the consents
      the user chose, by a one-off launch agent that runs the program's own
      Python, so that macOS holds the same program responsible as for
@@ -1142,14 +1142,18 @@ def service_agent(paths: Paths, service: Service, lang: str,
 
 
 def modules_text(paths: Paths,
-                 services: Mapping[Service, Mapping[str, str]]) -> str:
+                 services: Mapping[Service, Mapping[str, str]],
+                 keeps: Mapping[Service, str]) -> str:
     """What tells Theophilus of the services, each at the address and the
-    port that its launch agent's variables, in services, name."""
+    port that its launch agent's variables, in services, name, and with its
+    sentence of what it keeps for the user, which keeps has of each that said
+    one."""
     return json.dumps({"version": 1, "modules": [
         {"id": service.package, "title": service.title,
          "address": url_of(variables.get(service.address_variable),
                            port_of(service, variables)) + ENDPOINT,
-         "clients": str(paths.kept_by(service) / CLIENTS)}
+         "clients": str(paths.kept_by(service) / CLIENTS),
+         **({"keeps": keeps[service]} if service in keeps else {})}
         for service, variables in services.items()]}, indent=2) + "\n"
 
 
@@ -1921,7 +1925,8 @@ class Install(Mac):
                   if answers.awake else '') +
                  ' can run in the background.')
         self.system.write(self.paths.modules,
-                          modules_text(self.paths, self.services))
+                          modules_text(self.paths, self.services,
+                                       self.said_to_keep()))
         own_agents = [label for label in LABELS if label in agents]
         for label in own_agents:
             self.system.write(self.paths.plist(label), agents[label])
@@ -1930,6 +1935,17 @@ class Install(Mac):
             self.system.remove(awake)
         for label in own_agents:
             self.start_agent(label)
+
+    def said_to_keep(self) -> dict[Service, str]:
+        """What each service says that it keeps for the user, a sentence of
+        its own package's. One that says none is not among them: whether it
+        runs at all is for its check to say."""
+        said = {service: self.system.run(
+            [str(self.paths.python), "-I", "-m", service.package, "keeps"],
+            env=variables, timeout=CHECK_WAIT)
+            for service, variables in self.services.items()}
+        return {service: done.out.strip() for service, done in said.items()
+                if done.code == 0 and done.out.strip()}
 
     # 10. The consents.
 

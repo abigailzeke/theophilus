@@ -2,18 +2,22 @@
 Theophilus's and Hudson's. Theophilus's port alone is published, on the
 loopback address and at the number the server listens on, the volumes keep
 their names and mount points, the containers run as theo, and every image and
-Claude Code are pinned. Nothing is built, and of what the build runs its last
-read alone is run here."""
+Claude Code are pinned. Nothing is built, and of what the build runs two
+commands alone are run here: the one that puts what Hudson keeps into the list
+of the services, and the last read of that list."""
 
 import json
+import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from deployment import CLIENTS, ENDPOINT, SERVICES
 from hudson import composition
+from theophilus.module_list import modules_in
 
 DOCKER = Path(__file__).resolve().parents[2] / "deploy" / "docker"
 COMPOSE = (DOCKER / "compose.yaml").read_text()
@@ -112,6 +116,50 @@ def test_theophilus_calls_hudson_at_the_one_port_that_it_listens_on():
     [to] = re.findall(r"^COPY .*deploy/docker/modules\.json (\S+)$",
                       DOCKERFILE, re.M)
     assert f"THEOPHILUS_MODULES={to} " in DOCKERFILE
+
+
+def the_sentence_put_in(place):
+    """Run the image's own command that puts into the list at place what each
+    service says that it keeps, with the Python and the code of this test in
+    the place of the image's."""
+    [(given, code)] = re.findall(
+        r"^RUN HUDSON_DIR=\S+ \\\n +/opt/theophilus/bin/python -I - (\S+) "
+        r"<<'KEEPS'\n(.*?)^KEEPS$", DOCKERFILE, re.M | re.S)
+    assert f"THEOPHILUS_MODULES={given} " in DOCKERFILE
+    # -I keeps PYTHONPATH from being read, and the image has no need of it.
+    assert code.count('"-I", ') == 1
+    return subprocess.run(
+        [sys.executable, "-", str(place)], text=True, capture_output=True,
+        input=code.replace('"-I", ', ""),
+        env={**os.environ, "HUDSON_DIR": "/nowhere",
+             "PYTHONPATH": str(DOCKER.parents[1] / "src")})
+
+
+def test_the_build_puts_into_the_list_what_hudson_says_that_it_keeps(
+        tmp_path, capsys):
+    """And neither the list nor the Dockerfile has the words."""
+    assert composition.main(["keeps"], {composition.DIR: "/nowhere"}) == 0
+    says = capsys.readouterr().out.strip()
+    assert "keeps" not in MODULES["modules"][0]
+    place = tmp_path / "modules.json"
+    place.write_text((DOCKER / "modules.json").read_text())
+    place.chmod(0o644)
+    done = the_sentence_put_in(place)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+    assert json.loads(place.read_text()) == {"version": 1, "modules": [
+        {**MODULES["modules"][0], "keeps": says}]}
+    assert place.stat().st_mode & 0o777 == 0o644
+    [module] = modules_in(place, lambda *left: pytest.fail(str(left)))
+    assert module.keeps == says
+
+
+def test_the_build_stops_where_a_service_does_not_say_what_it_keeps(
+        tmp_path):
+    place = tmp_path / "modules.json"
+    before = json.dumps({"version": 1, "modules": [{"id": "nobody_s"}]})
+    place.write_text(before)
+    assert the_sentence_put_in(place).returncode != 0
+    assert place.read_text() == before
 
 
 def test_the_build_stops_where_theo_cannot_read_the_list(tmp_path):

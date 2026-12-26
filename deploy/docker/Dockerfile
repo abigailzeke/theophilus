@@ -180,10 +180,24 @@ ordered = sqlcipher3.connect(':memory:').execute( \
 assert ordered == '[3,2,1]', ordered"
 
 # What tells Theophilus of Hudson, by the name and the port that compose.yaml
-# gives its container. Its folder is made first, since COPY would give it the
-# file's mode, by which theo could not enter it.
+# gives its container, and then with the sentence of what it keeps, which each
+# service's own package says, and without which the build fails here. The
+# list's folder is made first, since COPY would give it the file's mode, by
+# which theo could not enter it.
 RUN install -d -m 0755 /etc/theophilus
 COPY --chmod=0644 deploy/docker/modules.json /etc/theophilus/modules.json
+RUN HUDSON_DIR=/var/lib/hudson \
+    /opt/theophilus/bin/python -I - /etc/theophilus/modules.json <<'KEEPS'
+import json, pathlib, subprocess, sys
+
+place = pathlib.Path(sys.argv[1])
+listed = json.loads(place.read_text("utf-8"))
+for module in listed["modules"]:
+    module["keeps"] = subprocess.run(
+        [sys.executable, "-I", "-m", module["id"], "keeps"], check=True,
+        stdout=subprocess.PIPE, text=True).stdout.strip()
+place.write_text(json.dumps(listed, indent=2) + "\n", "utf-8")
+KEEPS
 
 # The account and the folders its volumes are mounted on. A new named
 # volume takes its owner and mode from the folder it is first mounted on.
