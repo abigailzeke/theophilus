@@ -1532,6 +1532,8 @@ export const W = {
   // server's word for it or the App's own.
   dashboard: {
     title: 'Dashboard',
+    // Of a panel that the dashboard no longer has, or no longer shows.
+    gone: (title: string) => `${isolated(title)} is no longer on the dashboard.`,
     // The way back to the conversation: its name, and its words.
     back: 'Back to the conversation',
     backShort: 'Conversation',

@@ -49,12 +49,13 @@ const SAYS = {
   'tool-not-seen': ['Not checked yet', '', 'plain'],
   'tool-silent': ['Needs sign-in', '', 'wanting-old'],
   'tool-of-no-kind': ['Connected', '', 'plain'],
+  'gone-tool': ['Connected', 'Account connector · 7 tools', 'old'],
   'tool-over-blocks': ['Needs sign-in', 'Connection', 'wanting'],
   'tool-with-status': ['On time', 'Checked today at 07:50', 'plain'],
 }
 // Of the rest, those that say it large, in words as long as the server lets
 // any be.
-const LONG_SAYS = /^long-(status|wanting|well|line|brief)$/
+const LONG_SAYS = /^(long-(status|wanting|well|line|brief)|gone-long)$/
 // The room between it and a phone's sides and foot, or a wider window's edge,
 // in points; and an iPhone's own insets, upright and on its side.
 const PHONE = 8
@@ -167,6 +168,22 @@ export default async function panelDialog(kit) {
   check(`every control of it is 44 by 44 at the least, and nothing of it runs past the side${isPhone ? ', at 320, 360, 390 and 430 wide' : ''}`, narrow.length === 0, narrow.join(' | '))
   const [shortest, longest] = [Math.min(...Object.values(heights)), Math.max(...Object.values(heights))]
   check('one that holds little is low, and the longest leaves the page in sight above it', shortest < 180 && longest <= mode.viewport.height - 2 * (isPhone ? PHONE : WINDOW), JSON.stringify({ shortest, longest }))
+
+  // One that has gone: why at its head, by its own title, and no control there,
+  // for which its title keeps no room.
+  const gone = []
+  for (const [name, title] of [['gone-tool', 'Google Drive'], ['gone-agenda', 'Google Calendar']]) {
+    await open(name)
+    const now = await page.$eval(DIALOG, (dialog) => ({
+      why: dialog.querySelector('[data-testid=panel-why] span').textContent.replace(/[\u2068\u2069]/g, ''),
+      controls: [...dialog.querySelectorAll('button')].map((control) => control.dataset.testid).join(),
+      room: dialog.querySelector('[data-testid=panel-head]').getBoundingClientRect().right - dialog.querySelector('h2').getBoundingClientRect().right,
+    }))
+    await shut()
+    // From a tablet's width what closes the panel stands beside its title.
+    if (now.why !== `${title} is no longer on the dashboard.` || now.controls !== 'panel-close' || Math.abs(now.room - (isPhone ? 16 : 68)) > 0.5) gone.push(`${name}: ${JSON.stringify(now)}`)
+  }
+  check('one that has gone says so by its own title, with nothing to ask for it again and no room kept for that', gone.length === 0, gone.join(' | '))
 
   // The three ways to close it, and the cross by a key.
   const outside = isPhone ? [195, 12] : [100, 400]

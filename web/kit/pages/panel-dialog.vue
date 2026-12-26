@@ -5,7 +5,8 @@
 // and each at its longest; ten questions, where a reply is taken and where
 // none is; a panel read for the first time, in each of its shapes, one that
 // could not be loaded, and one that could not be read again; a tool in each of
-// its states; and one that holds nothing. Its panels are made up, in
+// its states; one that has gone, as its view gives it then; and one that holds
+// nothing. Its panels are made up, in
 // kit/panels.ts, but for those that a tile has no use for, which are here.
 //
 // The page says on what holds it what the dialog said, in order. The control
@@ -15,13 +16,14 @@
 import { computed, reactive, ref } from 'vue'
 import PanelDialog from '@/components/PanelDialog.vue'
 import { Button } from '@/components/ui/button'
-import type { HeldPanel } from '@/lib/dashboard'
+import { goneFrom, type HeldPanel } from '@/lib/dashboard'
 import { AGENT, CAUSES, KINDS, LONGS, NOW, STATES, TOOLS, held, tenAsked } from '../panels'
 
 interface Opened {
   panel: HeldPanel
   takesReplies?: boolean
   quoted?: number[]
+  retries?: boolean
 }
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
 const each = (panels: Record<string, HeldPanel>, more: Omit<Opened, 'panel'> = {}, of = '') => Object.fromEntries(Object.entries(panels).map(([name, panel]) => [`${of}${kebab(name)}`, { panel, ...more }]))
@@ -52,6 +54,7 @@ const PANELS: Record<string, Opened> = {
   // how it stands itself.
   'tool-over-blocks': { panel: held({ ...trains, state: 'needs sign-in', failure: 'failed', blocks: [WELL, FARES] }, earlier) },
   'tool-with-status': { panel: held({ ...trains, state: 'connected', blocks: [WELL, FARES] }) },
+  ...each({ tool: goneFrom({ ...connected, kind: 'account' }), agenda: goneFrom({ ...time, ...earlier }), long: goneFrom({ ...LONGS.longLine, ...earlier }) }, { retries: false }, 'gone-'),
   ...each({ empty, nothing }),
   // Those whose tile has one row alone are others of these, once opened.
   ...each(Object.fromEntries(Object.entries(LONGS).filter(([, { rows }]) => rows !== 1)), { takesReplies: true }),
@@ -92,6 +95,6 @@ function answered({ detail }: CustomEvent<'failed' | 'filled'>) {
     <div class="flex flex-wrap items-start gap-2">
       <div v-for="(_, name) in PANELS" :key="name" :data-testid="`kit-panel-dialog-${name}`"><Button variant="outline" aria-haspopup="dialog" @click="open(name)">{{ name.replaceAll('-', ' ') }}</Button></div>
     </div>
-    <PanelDialog v-if="shown" :panel="shown.panel" :now="NOW" :agent="AGENT" :takes-replies="shown.takesReplies" :quoted="shown.quoted" @close="closed" @retry="retried" @reply="(number) => said.push(`reply-${number}`)" />
+    <PanelDialog v-if="shown" :panel="shown.panel" :now="NOW" :agent="AGENT" :takes-replies="shown.takesReplies" :quoted="shown.quoted" :retries="shown.retries" @close="closed" @retry="retried" @reply="(number) => said.push(`reply-${number}`)" />
   </div>
 </template>

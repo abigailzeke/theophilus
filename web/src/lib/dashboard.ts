@@ -335,9 +335,19 @@ const STATES: Record<string, { tone: Tone; text: string }> = {
 // that says only that the tool's state is not known.
 const NOT_READY: ReadonlySet<string> = new Set(['needs sign-in', 'failed', 'pending', 'disabled'])
 
+// The server's word for a panel that it does not have.
+const UNKNOWN = 'unknown_panel'
+
+// A panel that has gone, from the dashboard or from what is shown of it, for a
+// view that shows it still: what it held as it was last shown, as one that
+// could not be read again, the state of its tool among it; and whether a panel
+// is one.
+export const goneFrom = (panel: HeldPanel): HeldPanel => ({ ...panel, ...missedBy(UNKNOWN), refreshing: false, saving: false })
+export const hasGone = ({ failure }: ReadPanel): boolean => failure === UNKNOWN
+
 // Whether how a panel's tool stands is why the panel could not be filled,
 // which its state then says by itself. It never is why the whole dashboard
-// could not be read.
+// could not be read, nor why the panel has gone.
 export const failsByState = ({ tool, state, failure, unanswered }: ReadPanel): boolean => failure !== null && !unanswered && tool !== null && state !== null && NOT_READY.has(state)
 
 // Questions as they are shown: those that wait for the user, and then those
@@ -377,8 +387,6 @@ export function drawnBlocks(panel: Panel): Block[] {
 // that is no dashboard. Every other is the server's word.
 const UNREACHABLE = 'unreachable'
 const FAILED = 'failed'
-// The server's word for a panel that it does not have.
-const UNKNOWN = 'unknown_panel'
 
 // The answer of each route: its panels, or the kind of its failure.
 function answerOf(result: Result<unknown>): { panels: Panel[] } | { kind: string } {

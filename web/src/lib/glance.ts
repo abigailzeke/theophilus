@@ -47,7 +47,7 @@
 // and how old that is.
 
 import { shareReading } from './context'
-import { failsByState, inTurn, moreAfter, onlyLine, stateFirst, type Block, type ListLead, type ReadPanel, type Tone } from './dashboard'
+import { failsByState, hasGone, inTurn, moreAfter, onlyLine, stateFirst, type Block, type ListLead, type ReadPanel, type Tone } from './dashboard'
 import { momentParts, momentWords, type Moment, type MomentParts } from './moments'
 import type { Kind, Mark } from './panel-mark'
 import { relativeTime } from './relative'
@@ -136,12 +136,14 @@ export interface Glance {
 const unread = ({ at }: ReadPanel): string => (at ? W.dashboard.notRefreshed : W.dashboard.notLoaded)
 
 // Why the last read of a panel failed, in words, or null where it did not, or
-// where how its tool stands is why: of a conversation that cannot be read,
-// those the conversation itself is shown with; and that it could not be read
+// where how its tool stands is why: of one that has gone, that it has; of a
+// conversation that cannot be read, those the conversation itself is shown
+// with; and that it could not be read
 // is all there is to say of a cause with no words here.
 function failureOf(panel: ReadPanel): string | null {
   const { failure, reason } = panel
   if (failure === null || failsByState(panel)) return null
+  if (hasGone(panel)) return W.dashboard.gone(panel.title)
   if (failure === 'conversation_unavailable') return conversationShut(reason ?? '')
   return sentenceFor(failure, W.dashboard.notFilledFor, unread(panel))
 }
