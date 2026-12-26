@@ -35,6 +35,10 @@ class Refused(Exception):
 
 
 class Tool(Protocol):
+    def keeps(self) -> tuple[str, ...]:
+        """What it keeps for the user, each thing by what the user calls
+        it."""
+
     def operations(self) -> tuple[Operation, ...]: ...
 
     def call(self, operation: str, given: Mapping[str, Any],

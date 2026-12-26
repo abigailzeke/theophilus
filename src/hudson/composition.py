@@ -6,6 +6,10 @@ commands.
                            and can use its store, and exits with 0 when it
                            does both, with 1 when it does not answer, and
                            with 3 when it answers and cannot use its store
+  python -m hudson keeps   says on standard output, in one sentence, what
+                           the service keeps for the user, by what its tools
+                           define, for whoever tells an agent of it. The
+                           service need not run, and its folder is not read
   python -m hudson backup <folder>
                            writes a copy of the store into a folder, under a
                            name with the time, or with - to standard output
@@ -149,6 +153,8 @@ def main(argv: Sequence[str] | None = None,
     commands.add_parser("serve", help="run the service")
     commands.add_parser("check", help="exit 0 when the service answers and "
                                       "can use its store")
+    commands.add_parser("keeps", help="say what the service keeps for the "
+                                      "user")
     commands.add_parser("backup", help="write a copy of the store"
                         ).add_argument("to", help="a folder, or -")
     commands.add_parser("restore", help="put a copy in the store's place"
@@ -160,6 +166,8 @@ def main(argv: Sequence[str] | None = None,
             serve(settings)
         elif given.command == "check":
             check(settings)
+        elif given.command == "keeps":
+            keeps(settings)
         elif given.command == "backup":
             backup(settings.folder, given.to)
         else:
@@ -237,6 +245,17 @@ def check(settings: _Settings) -> None:
         raise _Ended(f"{PRODUCT} answers, and cannot use its store: {why}.",
                      NO_STORE)
     _say(f"{PRODUCT} answers.")
+
+
+def keeps(settings: _Settings) -> None:
+    """Say what the service keeps for the user, over a store that is never
+    opened."""
+    folder = settings.folder
+    with _failing():
+        tools = _tools(SqliteStore(folder.store, _StoreKey(folder), _now))
+    *others, last = (each for tool in tools for each in tool.keeps())
+    named = f"{', '.join(others)} and {last}" if others else last
+    print(f"{PRODUCT} keeps the user's {named}.")
 
 
 def backup(folder: Folder, to: str) -> None:

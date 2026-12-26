@@ -45,6 +45,9 @@ class Collections:
         self._does = {_READ: self._read, _SAVE: self._save,
                       _REMOVE: self._remove}
 
+    def keeps(self) -> tuple[str, ...]:
+        return tuple(each.definition.title for each in self._of.values())
+
     def operations(self) -> tuple[Operation, ...]:
         there = "\n".join(f"- {each.definition.id}: {each.definition.holds}"
                           for each in self._of.values())

@@ -14,6 +14,9 @@ from hudson.core.text import seen
 from hudson.core.tool import NOTHING_CHANGED, Operation, Refused
 from hudson.ports.store import Writing
 
+# What the user calls it.
+_TITLE = "Scratch pad"
+
 MOST = 20_000
 
 # The page is the one record of its part.
@@ -106,6 +109,9 @@ class ScratchPad:
     def __init__(self, once: Once) -> None:
         self._once = once
         self._does = {_READ.name: self._read, _EDIT.name: self._edit}
+
+    def keeps(self) -> tuple[str, ...]:
+        return (_TITLE,)
 
     def operations(self) -> tuple[Operation, ...]:
         return _READ, _EDIT
