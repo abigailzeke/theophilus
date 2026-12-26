@@ -58,6 +58,7 @@ class MadeUp:
     def __init__(self, folder):
         self.id, self.title, self.said = drawn(), f"The {drawn()}", drawn("s")
         self.named = SimpleNamespace(**{kind: drawn("o") for kind in KINDS})
+        self.keeps = f"The {drawn()} keeps the user's {drawn()}."
         self.calls = []
         # Each request that had the key, by its method.
         self.asked = []
@@ -77,12 +78,13 @@ class MadeUp:
 
     @property
     def module(self):
-        return Module(self.id, self.title, self.address, str(self.clients))
+        return Module(self.id, self.title, self.address, str(self.clients),
+                      self.keeps)
 
     @property
     def entry(self):
         return {"id": self.id, "title": self.title, "address": self.address,
-                "clients": str(self.clients)}
+                "clients": str(self.clients), "keeps": self.keeps}
 
     def new_key(self):
         """Give its client another key, and take that one alone from now."""

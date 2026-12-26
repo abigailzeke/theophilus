@@ -95,6 +95,25 @@ def test_the_agent_is_told_of_one_that_was_missed_in_one_line(reason):
     assert server.module.id not in told and server.module.address not in told
 
 
+def test_the_agent_is_told_what_a_missed_module_keeps_in_the_modules_words():
+    """And what it is to say of it, by its title, beside a second one that
+    says nothing of what it keeps."""
+    server, other = a_server(keeps=f"It keeps {{the}} {drawn()}."), a_server()
+    server.now = other.now = NO_ANSWER
+    one, another = modules_of(server, other).look().told.split("\n")
+    title, keeps = server.module.title, server.module.keeps
+    assert one == (
+        f"{ADDED} The tools of {title} are missing from this reply, because "
+        f"it did not answer. {keeps} If the user asks for any of that, or "
+        f"speaks of something that belongs there, say that {title} cannot be "
+        "reached now. Do not look for it anywhere else, and do not say that "
+        "anything is noted or saved.")
+    assert another == (
+        f"{ADDED} The tools of {other.module.title} are missing from this "
+        "reply, because it did not answer. If the user asks for something "
+        "that needs them, say so.")
+
+
 def test_each_reason_is_told_in_words_of_its_own():
     server, told = a_server(), set()
     for server.now in REASONS:

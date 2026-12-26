@@ -5,11 +5,13 @@ and never written here.
 
 The file is one JSON object, with its version, VERSION, and its modules, each
 an object with an ID, a title, the address of its MCP endpoint and the folder
-that holds its clients' keys. Any other member, which a later release may add,
-is read past. A fault that leaves nothing to rest on refuses the whole file,
-as ModulesRefused, by a word: it is missing, it cannot be read as this, it is
-of a newer version, or it names one ID twice, two that no tool's name tells
-apart among them.
+that holds its clients' keys; and, where the module says one, a sentence of
+what it keeps for the user. The agent reads the title and that sentence, so
+each is a line, by plain_text's rule. Any other member, which a later release
+may add, is read past. A fault that leaves nothing to rest on refuses the
+whole file, as ModulesRefused, by a word: it is missing, it cannot be read as
+this, it is of a newer version, or it names one ID twice, two that no tool's
+name tells apart among them.
 
 A module's ID is its server's name in a run, so it is held to the rule that
 every such name is, claude_code_tools.name_problem. One that is refused leaves
@@ -24,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from theophilus.claude_code_tools import name_problem, one_server
+from theophilus.plain_text import is_line
 
 # The version of the file's shape that this module reads.
 VERSION = 1
@@ -47,11 +50,13 @@ class ModulesRefused(Exception):
 class Module:
     """A service installed with Theophilus. id is its name in a run, title
     what it is called where a user or the agent reads of it, address its MCP
-    endpoint, and clients the folder that holds its clients' keys."""
+    endpoint, clients the folder that holds its clients' keys, and keeps a
+    sentence of what it keeps for the user, or the empty text for none."""
     id: str
     title: str
     address: str
     clients: str
+    keeps: str = ""
 
 
 def modules_in(path: Path,
@@ -89,9 +94,18 @@ def _listed(path: Path) -> list[Module]:
     if not isinstance(entries, list) or \
             not all(isinstance(entry, dict) for entry in entries):
         raise ModulesRefused(CANNOT_READ)
-    return [Module(entry.get("id"), *(
-        _text(entry, member) for member in ("title", "address", "clients")))
+    return [Module(
+        entry.get("id"), _line(entry, "title"), _text(entry, "address"),
+        _text(entry, "clients"),
+        _line(entry, "keeps") if "keeps" in entry else "")
         for entry in entries]
+
+
+def _line(entry: dict[str, Any], member: str) -> str:
+    held = entry.get(member)
+    if not is_line(held):
+        raise ModulesRefused(CANNOT_READ)
+    return held
 
 
 def _text(entry: dict[str, Any], member: str) -> str:

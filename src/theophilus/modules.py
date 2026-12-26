@@ -5,7 +5,8 @@ A look asks all of them side by side, each through its own server, the Module
 server port. One that cannot be reached is missed, with the port's word for
 why: it is left out of the run whole, and the next run looks again. The agent
 is told of each in a line of its own beside the message, so that it knows what
-it lacks before it answers.
+it lacks before it answers: by its title, and by what the module says that it
+keeps, where it says so, since the user asks for a thing by its own name.
 
 An operation is known by its full name, as a run calls it, among those that
 the latest look found, and by what its module declares of it. No module and no
@@ -29,10 +30,15 @@ from theophilus.ports.module_server import (
     Reached,
 )
 
-# What the agent is told of a module that was missed, by its title and why.
+# What the agent is told of a module that was missed, by its title and why;
+# and then what it is to do, of one that says what it keeps, and of any other.
 MISSED = (f"{ADDED} The tools of {{title}} are missing from this reply, "
-          "because {why}. If the user asks for something that needs them, say "
-          "so.")
+          "because {why}.")
+OF_WHAT_IT_KEEPS = ("{keeps} If the user asks for any of that, or speaks of "
+                    "something that belongs there, say that {title} cannot "
+                    "be reached now. Do not look for it anywhere else, and "
+                    "do not say that anything is noted or saved.")
+OF_ITS_TOOLS = "If the user asks for something that needs them, say so."
 WHY = {NO_ANSWER: "it did not answer",
        KEY_MISSING: "its key is missing",
        KEY_REFUSED: "its key was refused",
@@ -70,7 +76,7 @@ class Modules:
                 {module.id: reached for module, reached in found.items()
                  if module not in missed},
                 {module.id: reason for module, reason in missed.items()},
-                "\n".join(MISSED.format(title=module.title, why=WHY[reason])
+                "\n".join(_told(module, reason)
                           for module, reason in missed.items()))
         return self._last
 
@@ -84,6 +90,13 @@ class Modules:
         return next((operation for id, reached in self._last.reached.items()
                      for operation in reached.operations
                      if tool_prefix(id) + operation.name == tool), None)
+
+
+def _told(module: Module, reason: str) -> str:
+    """What the agent is told of a module that was missed, in one line."""
+    then = OF_WHAT_IT_KEEPS if module.keeps else OF_ITS_TOOLS
+    return f"{MISSED} {then}".format(title=module.title, why=WHY[reason],
+                                     keeps=module.keeps)
 
 
 def _reached(server: ModuleServer) -> Reached | str:

@@ -188,8 +188,11 @@ def test_the_agent_is_told_once_in_each_process_of_a_module_that_was_missed(
     assert house.send() == READY
     # The first process found no conversation, and the second began one.
     assert len(house.runs) == 2
-    line = (f"{ADDED} The tools of {lamp.title} {MISSED}, {told}. If the user "
-            "asks for something that needs them, say so.")
+    line = (f"{ADDED} The tools of {lamp.title} {MISSED}, {told}. "
+            f"{lamp.keeps} If the user asks for any of that, or speaks of "
+            f"something that belongs there, say that {lamp.title} cannot be "
+            "reached now. Do not look for it anywhere else, and do not say "
+            "that anything is noted or saved.")
     for run in house.runs:
         assert run["text"] == f"Good morning.\n\n{line}"
         assert set(run["servers"]) == {"theophilus"}
@@ -358,11 +361,13 @@ def test_a_server_that_a_run_named_is_said_to_be_a_module(house, lamp):
     (None, "missing"), ("{", "cannot_read"),
     ('{"version": 1, "modules": [{"id": "lamp"}]}', "cannot_read"),
     ('{"version": 2, "modules": []}', "newer_version"),
-    ("twice", "named_twice")])
+    ("twice", "named_twice"), ("half a pair", "cannot_read")])
 def test_a_list_that_gives_no_module_is_said_and_theophilus_goes_on(
         house, lamp, held, reason):
     if held == "twice":
         house.write(lamp.entry, {**entry_of(), "id": lamp.id.upper()})
+    elif held == "half a pair":
+        house.write({**lamp.entry, "keeps": "\ud83d"})
     elif held is not None:
         house.list.write_text(held)
     house.start()

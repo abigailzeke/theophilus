@@ -1,11 +1,11 @@
 """What each part that knows of the modules may know of the others, read from
 the source as test_dashboard_boundaries.py reads the dashboard's: the list
-knows the rule of names alone, the port of a module nothing, its adapter the
-ports, the list and the SDK, and what the modules are the port, the list, the
-tools' names and the words that begin a line of Theophilus's. Those words
-stand in one place. And no code of Theophilus or of the App names a module, a
-tool of one or an operation, with those of Hudson, the module that ships, read
-from its own code."""
+knows the rule of names and that of a line, the port of a module nothing, its
+adapter the ports, the list and the SDK, and what the modules are the port,
+the list, the tools' names and the words that begin a line of Theophilus's.
+Those words stand in one place. And no code of Theophilus or of the App names
+a module, a tool of one or an operation, with those of Hudson, the module that
+ships, read from its own code."""
 
 import ast
 import re
@@ -29,11 +29,12 @@ MODULES = "theophilus.modules"
 NAMES = "theophilus.claude_code_tools"
 PORT = "theophilus.ports.module_server"
 KEYS = "theophilus.ports.secret_store"
+PLAIN_TEXT = "theophilus.plain_text"
 ADAPTER = "theophilus.adapters.outbound.mcp_modules"
 
 # Each part, with every module and package it may import.
 MAY_KNOW = {
-    LIST: {NAMES},
+    LIST: {NAMES, PLAIN_TEXT},
     PORT: set(),
     ADAPTER: {LIST, PORT, KEYS, "mcp", "mcp_types", "httpx2"},
     ADDED: set(),

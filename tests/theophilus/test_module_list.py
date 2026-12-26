@@ -1,7 +1,8 @@
 """modules.json, which an install writes and Theophilus reads once: the
 services installed with it, each with its ID, its title, its address and the
-folder of its clients' keys. A file with a fault that leaves nothing to rest
-on gives no module at all, by one word for why; and a module whose ID the rule
+folder of its clients' keys, and with a sentence of what it keeps where it has
+one. A file with a fault that leaves nothing to rest on gives no module at
+all, by one word for why; and a module whose ID the rule
 of names refuses is left out by itself, which is told by its ID and that
 rule's own word, with the others left standing. Every ID, title and address
 here is drawn at random."""
@@ -12,6 +13,7 @@ import pytest
 
 from module_support import drawn, entry_of
 from theophilus.module_list import Module, ModulesRefused, modules_in
+from theophilus.plain_text import LINE_LENGTH
 
 
 @pytest.fixture
@@ -34,6 +36,14 @@ def test_each_module_is_read_whole_in_the_order_of_the_list(path):
     assert modules_in(listed(path, *entries), nobody_is_left_out) == tuple(
         Module(each["id"], each["title"], each["address"], each["clients"])
         for each in entries)
+
+
+def test_a_module_may_say_what_it_keeps_in_a_sentence(path):
+    said = f"The {drawn()} keeps the user's {drawn()}."
+    longest = "x" * LINE_LENGTH
+    assert [each.keeps for each in modules_in(listed(
+        path, entry_of(keeps=said), entry_of(), entry_of(keeps=longest)),
+        nobody_is_left_out)] == [said, "", longest]
 
 
 def test_a_list_of_none_has_none(path):
@@ -83,6 +93,21 @@ def test_a_module_that_lacks_what_it_is_reached_by_cannot_be_read(
     lacking = entry_of()
     del lacking[member]
     assert refused(listed(path, lacking)) == "cannot_read"
+
+
+@pytest.mark.parametrize("member", ["title", "keeps"])
+@pytest.mark.parametrize("held", [
+    None, "", "  ", 1, ["x"], "one\ntwo", "one\u2028two", "one\n", "\ud83d x",
+    "x \udc80", "x" * (LINE_LENGTH + 1)],
+    ids=["null", "empty", "blank", "a number", "a list", "two lines",
+         "two by a separator", "a line's end", "the first half of a pair",
+         "the second half", "one too long"])
+def test_what_the_agent_reads_of_a_module_is_a_line_or_cannot_be_read(
+        path, member, held):
+    """Half of a surrogate pair among it, which JSON can write and UTF-8
+    cannot: it would end the message that the agent is told of it with."""
+    assert refused(listed(path, entry_of(), {
+        **entry_of(), member: held})) == "cannot_read"
 
 
 def test_a_file_that_the_system_does_not_let_be_read_cannot_be_read(path):
