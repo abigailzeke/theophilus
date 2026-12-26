@@ -686,6 +686,23 @@ def test_of_what_two_episodes_of_an_answer_say_of_a_thing_the_later_stands(
     assert first.what == second.what == {"Rex": "a dog", "Max": "a cat"}
 
 
+def test_what_a_run_is_told_of_a_thing_again_and_again_is_kept_once(runs):
+    """In the messages of one segment and in those of the next, and by the
+    next run."""
+    def says(asked):
+        return answered(*(told_in(number, f"Rex, {number}.", mentions=["Rex"],
+                                  things=[{"name": "Rex", "what": "a dog"}])
+                          for number in asked.numbers))
+
+    run = runs(Model(otherwise=says), segment=3).start()
+    run.say(*["a"] * 5)
+    run.run()
+    run.say("a")
+    run.run()
+    assert [len(each.numbers) for each in run.model.asked] == [3, 2, 1]
+    assert [len(each.things) for each in run.episodes()] == [1, 0, 0, 0, 0, 0]
+
+
 @pytest.mark.parametrize("told_from, kept", [
     ("2026-12-07", None), ("2026-12", None), ("2026", None),
     ("2026-12-07T18:15", None), ("2026-12-07T18:14", "2026-12-07T18:14"),

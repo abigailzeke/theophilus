@@ -141,16 +141,20 @@ def set_aside(unit: Unit, run: Run) -> int:
                 each.first > run.begins_after})
 
 
-def all_read(unit: Unit, run: int, after: int, before: int) -> bool:
-    """Whether nothing more can come of any message between these two, since
-    each has been read, by a run that has completed, by this one or by a
-    failed one that it finishes. One that these read in parts is not known to
-    be read to its end."""
-    if any(after < each.message < before for each in unit.left_aside()):
+def all_read(unit: Unit, since: int, before: int) -> bool:
+    """Whether nothing more can come of any message from the one of the number
+    since on and before the other, since each has been read: by a run that has
+    completed, by the one that works or a failed one that it finishes, or by
+    the step that this is at. One that is read in parts may have a part to
+    come, as long as no run that read it has completed."""
+    if any(since <= each.message < before for each in unit.left_aside()):
         return False
+    run = unit.last_run()
+    if run.at is not None:
+        before = min(before, run.at.message)
     # A completed run left no other of those that it took in.
-    left = {*range(max(after, unit.consolidated() or 0) + 1, before)}
-    for each in unit.covered(run, FUNCTION) if left else ():
+    left = {*range(max(since, (unit.consolidated() or 0) + 1), before)}
+    for each in unit.covered(run.number, FUNCTION) if left else ():
         if each.read and each.part is None:
             left.difference_update(range(each.first, each.last + 1))
     return not left

@@ -13,6 +13,7 @@ from palace.core.times import days_told_of
 from palace.outbound.sqlite import driver
 from palace.ports.db import (
     Aside,
+    At,
     DayStart,
     NewStep,
     Place,
@@ -770,6 +771,7 @@ def test_words_that_only_repeat_what_stands_are_not_kept_again(
     for message, what in ((1, first), (2, again), (3, "a tug"), (4, again)):
         told(database, messages=(message,), mentions=("the Petrel",),
              things={"the Petrel": what})
+        _covered(database, (message, message, None))
     assert _gave(database) == [{"the Petrel": first}, {},
                                {"the Petrel": "a tug"},
                                {"the Petrel": again}]
@@ -798,12 +800,14 @@ def _covered(database, *steps, run=1):
                                           "claude_code", None, False))
 
 
-READ = [((1, 1, None), (2, 4, None), (5, 5, None)), ((2, 3, None),
-                                                     (4, 4, None))]
-UNREAD = [((2, 2, None), (4, 4, None)), ((2, 3, None),), (),
-          ((2, 2, None), (3, 3, None, "aside"), (4, 4, None)),
-          # Of one that is read in parts another may be to come.
-          ((2, 2, None), (3, 3, 1), (3, 3, 2), (4, 4, None))]
+READ = [((1, 4, None), (5, 5, None)), ((1, 1, None), (2, 3, None),
+                                       (4, 4, None))]
+UNREAD = [((1, 2, None), (4, 4, None)), ((1, 3, None),), (),
+          ((1, 2, None), (3, 3, None, "aside"), (4, 4, None)),
+          # Of one that is read in parts another may be to come, and of the
+          # one that gave the words too.
+          ((1, 2, None), (3, 3, 1), (3, 3, 2), (4, 4, None)),
+          ((1, 1, 2), (2, 4, None))]
 
 
 @pytest.mark.parametrize("steps, kept", [*((each, False) for each in READ),
@@ -823,7 +827,26 @@ def test_what_is_said_again_is_kept_where_one_between_is_still_to_be_read(
     assert _what(database, "Gannet") == ("a canoe" if kept else "a raft",)
 
 
-@pytest.mark.parametrize("aside, kept", [(3, True), (1, False), (5, False),
+def test_what_a_step_reads_is_read_with_it(memory, database):
+    """Though it is not stored yet as its episodes are written: a thing of
+    which two of its messages say the same is said once. One that the run has
+    passed over, as where it takes up another step first, is still to come."""
+    record(memory, *map(str, range(1, 9)))
+    told(database, messages=(2,), mentions=("Gannet",),
+         things={"Gannet": "a canoe"})
+    _covered(database, (1, 2, None))
+    with database.writing() as unit:
+        unit.begin_step(1, At("extract", 3), 1, "0.5.0", 1)
+    told(database, messages=(5,), mentions=("Gannet",),
+         things={"Gannet": "a canoe"})
+    with database.writing() as unit:
+        unit.begin_step(1, At("extract", 7), 1, "0.5.0", 1)
+    told(database, messages=(8,), mentions=("Gannet",),
+         things={"Gannet": "a canoe"})
+    assert [*map(len, _gave(database))] == [1, 0, 1]
+
+
+@pytest.mark.parametrize("aside, kept", [(3, True), (1, True), (5, False),
                                          (6, False)])
 def test_what_completed_runs_took_in_is_read_but_for_what_they_set_aside(
         memory, database, aside, kept):

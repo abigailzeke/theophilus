@@ -59,7 +59,7 @@ def written(unit: Unit, episode: NewEpisode,
     return unit.add_episode(
         replace(episode, things={
             name: what for name, what in episode.things.items()
-            if not _is_said(unit, episode.run, name, what, first.number)}),
+            if not _is_said(unit, name, what, first.number)}),
         day, days_told_of(episode.told_from, episode.told_to, day,
                           start.hour))
 
@@ -76,14 +76,14 @@ def _with_each_name_once(episode: NewEpisode) -> NewEpisode:
                 for name, what in episode.things.items()})
 
 
-def _is_said(unit: Unit, run: int, name: str, what: str, first: int) -> bool:
+def _is_said(unit: Unit, name: str, what: str, first: int) -> bool:
     """Whether an episode that begins at this message says of a thing what
-    stands for it there already. Where a message between the two is still to be
-    read, that one may yet say otherwise, and would pass what is said again
-    here if this were not kept."""
+    stands for it there already. Where something before it is still to be read
+    since that was said, this may yet say otherwise, and would pass what is
+    said again here if that were not kept."""
     said = unit.said_to_be(name, first)
     return said is not None and alike(said.what) == alike(what) and \
-        all_read(unit, run, said.by.message, first)
+        all_read(unit, said.by.message, first)
 
 
 def place_of(episode: Episode) -> Place:

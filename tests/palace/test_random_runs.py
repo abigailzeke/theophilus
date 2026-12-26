@@ -237,7 +237,9 @@ class Chain:
                    for message, state in left), left
 
 
-@pytest.mark.parametrize("seed", range(20, 50))
+# The last is one in which a part of a long message was read late, after a
+# message that said again what another part had said.
+@pytest.mark.parametrize("seed", [*range(20, 50), 1010])
 def test_nothing_is_stored_twice_and_nothing_is_passed_over(
         runs, monkeypatch, seed):
     """With batches of six, and two joins at the most in a call of
