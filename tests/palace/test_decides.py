@@ -25,6 +25,7 @@ from palace.ports.provider import (
     RequestInvalid,
 )
 from runs import (
+    NOTHING,
     Model,
     Units,
     answered,
@@ -95,6 +96,24 @@ def test_a_thing_told_twice_on_a_day_is_one_event(runs):
     assert [each.event for each in run.episodes()] == [1, None, 1]
     first, second = run.model.decided
     assert first.episodes == [1, 2, 3] and second.joins == {1: [1, 3]}
+
+
+def test_each_function_is_given_what_the_parties_are_called(runs):
+    """And of one that has said nothing yet, which of the two it is."""
+    for agent in ("the agent", "Leo"):
+        run = runs(mind()).start()
+        if agent == "Leo":
+            run.model.answers.append(NOTHING)
+            run.say("It rained", sender="agent", name=agent)
+            run.run()
+        run.say("Ines sold the boat", "Somebody bought the boat")
+        run.run()
+        asked = [run.model.asked[-1], *run.model.decided[-2:]]
+        assert [each.function for each in asked] == [
+            "extract", "decide", "decide_event"]
+        for each in asked:
+            assert f"The user is Ines. The agent is {agent}." in each.prompt
+        run.stop()
 
 
 def test_a_thing_told_on_an_earlier_day_is_found_and_joined(runs):
