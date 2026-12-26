@@ -38,13 +38,18 @@ class Turn:
         self.release()
 
     def release(self) -> None:
-        """Do what is left, and let the turn go."""
-        with self._leaving:
-            if not self._left:
-                self._held.release()
-                return
-            step = self._left.popleft()
-        try:
-            step()
-        finally:
-            self.release()
+        """Do what is left, however much it is, and let the turn go. What a
+        step raised all the same is raised only then."""
+        raised: BaseException | None = None
+        while True:
+            with self._leaving:
+                if not self._left:
+                    self._held.release()
+                    break
+                step = self._left.popleft()
+            try:
+                step()
+            except BaseException as error:
+                raised = error
+        if raised is not None:
+            raise raised

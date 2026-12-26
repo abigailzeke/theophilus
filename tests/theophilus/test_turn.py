@@ -3,6 +3,7 @@ holds it is done in it, in order, before anybody else has it; at once where
 nobody holds it; and never by nobody, whoever comes and goes meanwhile."""
 
 import threading
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
@@ -79,6 +80,15 @@ def test_a_step_that_raises_holds_neither_the_turn_nor_the_others(turn):
     with pytest.raises(RuntimeError):
         turn.release()
     assert done == ["the other"] and not is_held(turn)
+
+
+def test_the_turn_is_let_go_of_however_much_is_left_in_it(turn):
+    done = []
+    turn.acquire()
+    for number in range(5000):
+        turn.leave(partial(done.append, number))
+    turn.release()
+    assert done == list(range(5000)) and not is_held(turn)
 
 
 def test_nothing_is_left_for_nobody(turn):
