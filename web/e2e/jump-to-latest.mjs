@@ -26,8 +26,9 @@
 // whatever was left of it; and a user who has scrolled up is left where they
 // stand by a view that is hidden and shown again, also where an older page
 // arrives meanwhile. Update now takes the device that pressed it to the very
-// top, as in 0.2.6, and moves the view of no other device, over what is then
-// drawn in it: the newest thirty of its messages, as earlier ones. A
+// top, as in 0.2.6; and on any other, where every message is then drawn again as
+// an earlier one's, more tightly, the message that the user is reading stands
+// where it stood, however many there are above it. A
 // press travels, through more than one place, to
 // the end, while a reply goes on arriving, and the conversation follows it
 // again; the button goes, and the focus is left on the latest message's own
@@ -56,6 +57,8 @@ const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Conte
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
+// The open session's ID, as the server gives one.
+const SESSION = '5a1c'.repeat(8)
 const MODES = [
   { size: 'phone', viewport: PHONE, theme: 'light' },
   { size: 'phone', viewport: PHONE, theme: 'dark' },
@@ -112,6 +115,7 @@ function conversation(count, typed) {
 async function open({ viewport, theme, reduced = false, count = 60, paced = false, areas = null, typed = null }) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  stub.state.session = SESSION
   stub.state.messages = conversation(count, typed)
   stub.state.paced.on = paced
   const url = await stub.start()
@@ -177,6 +181,16 @@ const view = (page) =>
     height: scroller.clientHeight - (window.e2e.topEdge() - scroller.getBoundingClientRect().top),
     top: scroller.scrollTop,
   }))
+// The first message that begins in view, or the one that says `words`: what it
+// says, how many are above it, where it stands in the window, and where the view
+// is scrolled to.
+const readBy = (page, words = null) =>
+  page.$eval(SCROLLER, (scroller, words) => {
+    const says = (message) => message.querySelector('[data-testid=message-text]').textContent
+    const messages = [...scroller.querySelectorAll('[data-testid$=-message]')]
+    const at = messages.findIndex((message) => (words === null ? message.getBoundingClientRect().top >= window.e2e.topEdge() : says(message) === words))
+    return { words: says(messages[at]), above: at, top: messages[at].getBoundingClientRect().top, scrolled: scroller.scrollTop }
+  }, words)
 // Scrolls the conversation to `below` from its end, as the user would,
 // and lets the button come or go.
 async function scrollTo(page, below) {
@@ -1004,15 +1018,16 @@ try {
   // 13. Update now, whose messages leave the page for as long as the App
   // takes to read them again, now as earlier ones: that is no conversation
   // that could not be read, and it takes no user who has scrolled up to the
-  // end. The device that pressed is at the very top then; another, whose
-  // messages are drawn as earlier ones at once, stands where it stood.
-  for (const [size, viewport] of [['phone', PHONE], ['desktop', DESKTOP]]) {
-    const { page, stub, close } = await open({ viewport, theme: 'light', count: 40 })
+  // end. The device that pressed is at the very top then; and on another, whose
+  // messages are drawn as earlier ones at once, all of them, the one that is
+  // read stands where it stood, by its words.
+  for (const [size, viewport, count] of [['phone', PHONE, 40], ['phone, a long conversation', PHONE, 120], ['desktop', DESKTOP, 40]]) {
+    const { page, stub, close } = await open({ viewport, theme: 'light', count })
     try {
-      const said = stub.state.messages.map((message) => ({ ...message, session: 'today' })).reverse()
+      const said = stub.state.messages.map((message) => ({ ...message, session: SESSION })).reverse()
       stub.state.afterNewSession = () => {
         stub.state.earlier = said
-        stub.state.earlierSessions.today = { consolidation: 'pending', wrapped_up_at: null }
+        stub.state.earlierSessions[SESSION] = { consolidation: 'pending', wrapped_up_at: null }
       }
       await page.setRequestInterception(true)
       page.on('request', async (request) => {
@@ -1024,11 +1039,10 @@ try {
       await measure(other)
       await other.emulate({ viewport, userAgent: await browser.userAgent() })
       await other.goto(page.url(), { waitUntil: 'networkidle0' })
-      await messages(other, 40)
+      await messages(other, count)
       await sleep(SETTLED)
-      await other.$eval(SCROLLER, (scroller) => (scroller.scrollTop = 1500))
-      await sleep(SETTLED)
-      const stood = await view(other)
+      await scrollTo(other, 900)
+      const stood = await readBy(other)
       await page.bringToFront()
       await scrollTo(page, 1500)
       await page.click('#update-now')
@@ -1043,8 +1057,10 @@ try {
       await readAgain(other)
       await other.waitForSelector('[data-testid=earlier] [data-testid=message-text]')
       await sleep(SETTLED)
-      const left = await view(other)
-      record(`${size}: Update now takes the device that pressed it to the very top, and leaves the view of another where it stood`, updated.top === 0 && stood.top === 1500 && left.top === stood.top, JSON.stringify({ updated, stood, left }))
+      const left = await readBy(other, stood.words)
+      const [above, isEarlier] = await other.$eval(SCROLLER, (scroller) => [scroller.querySelectorAll('[data-testid$=-message]').length, !scroller.querySelector('[data-testid=message-more]')])
+      console.log(`  ${size}: of the jump of a message with ${stood.above} above it, ${Math.abs(left.top - stood.top).toFixed(1)} points are left, where the view moved by ${(stood.scrolled - left.scrolled).toFixed(1)}`)
+      record(`${size}: Update now takes the device that pressed it to the very top, and leaves the message that is read on another where it stood, among all of them as earlier ones`, updated.top === 0 && above === count && isEarlier && stood.scrolled - left.scrolled > 12 && Math.abs(left.top - stood.top) <= 1, JSON.stringify({ updated, stood, left, above, isEarlier }))
     } catch (error) {
       record(`${size}: Update now for a user who has scrolled up, the walk`, false, error.message.split('\n')[0])
     } finally {

@@ -1,6 +1,6 @@
 // Whether the conversation follows its end, and that what the user reads stays
-// where it stands as older messages are added above it (lib/following.ts),
-// over a scroller whose sizes the test sets, padded by what lies under the
+// where it stands as older messages are added above it, or those above it are
+// drawn anew by other elements (lib/following.ts), over a scroller whose sizes the test sets, padded by what lies under the
 // App's top, and whose place is clamped as a browser clamps it, on frames held
 // by fake timers, with a ResizeObserver that calls back when the test says
 // that a size changed.
@@ -76,6 +76,7 @@ function conversation(content: number) {
     },
     scrollTop: { get: () => (gone ? 0 : place), set: (value: number) => (place = gone ? place : clamped(value)) },
   })
+  element.getBoundingClientRect = () => ({ top: 0, bottom: gone ? 0 : height + top }) as DOMRect
   Object.defineProperty(column, 'clientHeight', { get: () => (gone ? 0 : Math.round(tall)) })
   const heard: Array<{ follows: boolean; arrived: boolean }> = []
   const scope = effectScope()
@@ -800,6 +801,160 @@ describe('what the user reads, as older messages are added above it', () => {
       return { below: view.below(), follows: view.follows() }
     }))
     expect(below).toEqual([{ below: 0, follows: true }, { below: 0, follows: true }])
+  })
+})
+
+// What an ended session does: each message is drawn again by an element of its
+// own, under the name it had, and less high; and one that is written since, in
+// the new session, may take the element of an old one.
+describe('what the user reads, as the messages above it are drawn anew', () => {
+  const NAMES = Array.from({ length: 25 }, (_, at) => `${at % 2 ? 'agent' : 'user'} 2026-12-23T09:${String(at + 10)}:00Z`)
+  // A view of 25 messages, each named and 200 high, scrolled up so that the
+  // eleventh is the first that begins in view, 150 below its upper edge; or by
+  // so much from its end.
+  const scrolledUp = (names: readonly string[] = NAMES, by = 2550) => {
+    const view = conversation(5000)
+    const { messages } = messagesOf(view, 25)
+    messages.forEach((message, at) => (message.dataset.place = names[at]))
+    view.scroll(-by)
+    view.scrolled()
+    view.rest()
+    // Drawn again `high` each, all but those left out, with `next` after them.
+    const redraw = (high: number, { left = [], next = [] }: { left?: readonly number[]; next?: readonly HTMLElement[] } = {}) => {
+      const drawn = names.flatMap((name, at) => {
+        if (left.includes(at)) return []
+        const message = document.createElement('p')
+        message.dataset.place = name
+        return [message]
+      })
+      view.column.replaceChildren(...drawn, ...next)
+      ;[...drawn, ...next].forEach((message, at) => {
+        message.getBoundingClientRect = () => {
+          const top = view.element.clientHeight ? at * high - view.element.scrollTop : 0
+          return { top, bottom: top + (view.element.clientHeight ? high : 0) } as DOMRect
+        }
+      })
+      view.grow((drawn.length + next.length) * high - 5000)
+    }
+    return { ...view, messages, redraw }
+  }
+  const stands = (view: Pick<View, 'top' | 'follows'>) => ({ top: view.top(), follows: view.follows() })
+
+  it('stays where it stands, by its name, though its element has gone, and is known by its new one from then on', async () => {
+    const view = scrolledUp()
+    const seen = []
+    for (const high of [188, 176]) {
+      await view.addAbove(async (adding) => {
+        adding()
+        view.redraw(high)
+      })
+      view.resized()
+      view.rest()
+      seen.push(stands(view))
+    }
+    view.scope.stop()
+    expect(seen).toEqual([{ top: 10 * 188 - 150, follows: false }, { top: 10 * 176 - 150, follows: false }])
+  })
+
+  it('stays so where the view is hidden meanwhile, once it is shown again', async () => {
+    const view = scrolledUp()
+    view.hide(true)
+    view.resized()
+    await view.addAbove(async (adding) => {
+      adding()
+      view.redraw(188)
+    })
+    view.hide(false)
+    view.resized()
+    view.rest()
+    view.scope.stop()
+    expect(stands(view)).toEqual({ top: 10 * 188 - 150, follows: false })
+  })
+
+  // The browser takes a view whose content has become less high than where it
+  // stood up to its end.
+  it.each([['shown', false], ['hidden meanwhile', true]])('stays so near the end of a long one, %s, where the browser has the view end above where it stood', async (_how, isHidden) => {
+    const view = scrolledUp(NAMES, 300)
+    if (isHidden) {
+      view.hide(true)
+      view.resized()
+    }
+    await view.addAbove(async (adding) => {
+      adding()
+      view.redraw(150)
+    })
+    if (isHidden) {
+      view.hide(false)
+      view.resized()
+    }
+    view.rest()
+    view.scope.stop()
+    // The twenty-second stood 100 below the view's upper edge.
+    expect(stands(view)).toEqual({ top: 21 * 150 - 100, follows: false })
+  })
+
+  it('is the one that fills the view where none begins in it', async () => {
+    const view = conversation(5000)
+    const [long, next] = Array.from({ length: 2 }, (_, at) => {
+      const message = view.column.appendChild(document.createElement('p'))
+      message.dataset.place = NAMES[at]
+      return message
+    })
+    let over = 400
+    long!.getBoundingClientRect = () => ({ top: over - view.element.scrollTop, bottom: over + 4000 - view.element.scrollTop }) as DOMRect
+    next!.getBoundingClientRect = () => ({ top: over + 4004 - view.element.scrollTop, bottom: over + 4400 - view.element.scrollTop }) as DOMRect
+    view.scroll(-2550)
+    view.scrolled()
+    view.rest()
+    await view.addAbove(async (adding) => {
+      adding()
+      over -= 120
+    })
+    view.scope.stop()
+    expect(view.top()).toBe(1850 - 120)
+  })
+
+  it('is not taken for the message that has its element by then', async () => {
+    const view = scrolledUp()
+    const [taken] = view.messages.slice(10)
+    await view.addAbove(async (adding) => {
+      adding()
+      taken!.dataset.place = 'user 2026-12-23T21:00:00Z'
+      view.redraw(188, { next: [taken!] })
+    })
+    view.scope.stop()
+    expect(view.top()).toBe(10 * 188 - 150)
+  })
+
+  it('is known by its element alone where it has no name, or gets another as its time is known', async () => {
+    const tops = []
+    for (const name of ['', 'user 2026-12-23T09:19:03Z']) {
+      const view = scrolledUp(NAMES.map((each, at) => (at === 10 && name === '' ? '' : each)))
+      await view.addAbove(async (adding) => {
+        adding()
+        view.messages[10]!.dataset.place = name
+        view.messages[10]!.getBoundingClientRect = () => ({ top: 1900 - view.element.scrollTop, bottom: 2100 - view.element.scrollTop }) as DOMRect
+      })
+      view.scope.stop()
+      tops.push(view.top())
+    }
+    expect(tops).toEqual([1750, 1750])
+  })
+
+  it('leaves the view where it is, and not following, where it has left the page', async () => {
+    const view = scrolledUp()
+    await view.addAbove(async (adding) => {
+      adding()
+      view.redraw(188, { left: [10] })
+    })
+    const one = stands(view)
+    // As on the device that ended it, whose messages all go for a moment.
+    await view.addAbove(async (adding) => {
+      adding()
+      view.redraw(188, { left: NAMES.map((_, at) => at) })
+    })
+    view.scope.stop()
+    expect([one, stands(view)]).toEqual([{ top: 1850, follows: false }, { top: 0, follows: false }])
   })
 })
 
