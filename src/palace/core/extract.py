@@ -134,13 +134,16 @@ class Extract(Function):
 
     def _write(self, unit: Unit, running: Running, segment: Segment,
                messages: Sequence[Message], answer: Any) -> None:
-        """Write the people that are new, and then the episodes."""
+        """Write the people that are new, and then the episodes, in the order
+        of their first messages and not as the answer lists them: what one of
+        them says that a thing is, is held against what was said before it."""
         making = made_now(unit, self._clock, FUNCTION, None)
         ids = {alike(each["name"]): unit.add_entity(None, _profile(each),
                                                     making)
                for each in answer["new_entities"]}
         times = {each.number: each.time for each in messages}
-        for each in answer["episodes"]:
+        for each in sorted(answer["episodes"],
+                           key=lambda each: min(each["messages"])):
             written(unit, _episode(each, running.run.number, ids, times,
                                    running.run.day_start.hour),
                     lambda: running.run.day_start)

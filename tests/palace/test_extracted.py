@@ -645,7 +645,8 @@ def test_an_answer_is_stored_as_it_is_with_its_people(runs, database):
     run.say("One", "Two")
     given = run.ask()
     run.ended(given)
-    first, second = run.episodes()
+    # The one of the earlier message is written before the other.
+    second, first = run.episodes()
     assert (first.kind, first.lasting, first.said_by, first.text) == (
         "happened", True, "user", answer["episodes"][0]["text"])
     assert first.entities == {1: False, 2: True}
@@ -684,6 +685,23 @@ def test_of_what_two_episodes_of_an_answer_say_of_a_thing_the_later_stands(
     assert (first.things, second.things) == (
         {"Rex": "a pup", "Max": "a cat"}, {"Rex": "a dog"})
     assert first.what == second.what == {"Rex": "a dog", "Max": "a cat"}
+
+
+def test_the_last_word_on_a_thing_stands_wherever_an_answer_lists_it(runs):
+    """The episodes are written in the order of their first messages, so that
+    what the last says again is not taken for a repetition of the first."""
+    run = runs(Model(answered(*(told_in(
+        messages, f"Of {messages}.", mentions=["Bramble"],
+        things=[{"name": "Bramble", "what": what}]) for messages, what in (
+            ([1], "a caravan"), ([3], "a caravan"), ([3, 2], "a boat")))))
+               ).start()
+    run.say(*"abc")
+    assert run.run()["state"] == "completed"
+    assert [(each.text, each.things, each.what) for each in run.episodes()
+            ] == [(text, {"Bramble": what}, {"Bramble": "a caravan"})
+                  for text, what in (("Of [1].", "a caravan"),
+                                     ("Of [3, 2].", "a boat"),
+                                     ("Of [3].", "a caravan"))]
 
 
 def test_what_a_run_is_told_of_a_thing_again_and_again_is_kept_once(runs):
