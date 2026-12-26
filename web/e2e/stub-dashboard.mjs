@@ -1,0 +1,129 @@
+// The dashboard as the stub gives it (stub.mjs), joined from the stub's own
+// state as the server joins it from its own (theophilus/dashboard.py,
+// own_data.py and tool_sources.py), by the definitions that ship with it: the
+// server's own panels, and then one for each tool there is, by the generic
+// definition: the Tool server's, the user's servers, the account's connectors
+// that the latest run named, and Claude Code's own. dashboard.mjs holds it to
+// the real server's answer.
+//
+// A panel is shown by its definition, or as state.panelsShown has it, by its
+// ID. One that is hidden holds nothing, and neither does one that could not be
+// filled: for a memory that is down, a conversation that cannot be opened, or
+// state.panelFailures, which gives a word for it, by its ID.
+
+import { readFileSync } from 'node:fs'
+
+const { panels: DEFINED, tool: GENERIC } = JSON.parse(readFileSync(new URL('../../src/theophilus/panel_definitions.json', import.meta.url), 'utf8'))
+
+// Claude Code's own tools, as the server has a run given them, with the titles
+// of those whose names are no words; and what the Tool server offers.
+const BUILT_IN = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'WebSearch', 'WebFetch', 'ToolSearch']
+const TITLES = { WebSearch: 'Web search', WebFetch: 'Web fetch', ToolSearch: 'Tool search' }
+const OWN_TOOLS = 2
+const STATES = { 'connected': 'connected', 'needs-auth': 'needs sign-in', 'failed': 'failed', 'pending': 'pending', 'disabled': 'disabled' }
+
+// Every tool there is, in the server's order: its ID, its title, its state and
+// how many tools it offers, or null where that is not known.
+function toolsOf({ connections, mcpServers }) {
+  const seen = (from, name) => mcpServers.servers.find((server) => server.from === from && server.name === name)
+  const offered = (server) => (!server || server.tools === null || (!server.tools.length && server.status !== 'connected') ? null : server.tools.length)
+  const stateOf = (server) => STATES[server?.status] ?? 'not seen'
+  const tool = (kind, name, title, state, count) => ({ id: `${kind}:${name}`, kind, title, state, count })
+  return [
+    tool('own', 'theophilus', 'Theophilus', stateOf(seen('tool_server', 'theophilus')), OWN_TOOLS),
+    ...connections.servers.map(({ name }) => tool('connection', name, name, stateOf(seen('server_list', name)), offered(seen('server_list', name)))),
+    ...mcpServers.servers.filter(({ from }) => from === 'account').map((server) => tool('account', server.name, server.name.replace(/^claude\.ai /, ''), stateOf(server), offered(server))),
+    ...BUILT_IN.map((name) => tool('built-in', name, TITLES[name] ?? name, 'connected', 1)),
+  ]
+}
+
+// How the memory's latest update stands, by the state GET /api/memory gives.
+const STANDINGS = { null: ['waiting', 'Not updated yet'], pending: ['waiting', 'Updating'], done: ['good', 'Updated'], failed: ['wrong', 'Update failed'] }
+const WEEK = 7 * 24 * 60 * 60
+const FILES_SHOWN = 5
+// The largest picture a panel names: its bytes, and its pixels a side.
+const PICTURE_BYTES = 1024 * 1024
+const PICTURE_SIDE = 2048
+
+const text = (words) => [{ kind: 'text', text: words }]
+// An object without those of its members that say nothing, as the server leaves
+// them out.
+const said = (members) => Object.fromEntries(Object.entries(members).filter(([, value]) => value !== null && value !== undefined))
+const nameOf = (where) => where.split('/').at(-1)
+
+// What each of the server's own panels holds: its blocks; how many things in it
+// wait for the user; and the time that they are of. `found` gives a file under
+// outputs/ as the server lists it, or null.
+const OWN = {
+  queue: async ({ queue }, found) => {
+    if (!queue.length) return { blocks: text('Nothing waiting.') }
+    const items = []
+    for (const { number, revision, asks, question, suggestion, why, file = null, time, answered } of queue) {
+      const about = file === null ? {} : { file, file_name: nameOf(file), ...await openedOf(file, found) }
+      items.push(said({ number, revision, asks, question, suggestion, why, ...about, changed: about.picture ? about.changed : null, time, answered: answered || null }))
+    }
+    return { blocks: [{ kind: 'questions', items }], count: queue.filter(({ answered }) => !answered).length }
+  },
+  memory: async ({ memory }) => {
+    const [tone, words] = STANDINGS[memory.latest]
+    const next = memory.next_update_at === null ? {} : { note: 'Next update', time: memory.next_update_at }
+    return { blocks: [{ kind: 'status', tone, text: words, ...next }, ...(memory.updated_at === null ? [] : [{ kind: 'pairs', pairs: [{ name: 'Last update', time: memory.updated_at }] }])] }
+  },
+  context: async ({ context: { tokens, window }, messages, memory, memoryDown }) => {
+    if (tokens === null || window === null) return { blocks: text('No reading yet.') }
+    const upcoming = memoryDown ? [{ name: 'Next memory update', value: 'The memory is unavailable' }] : memory.next_update_at === null ? [] : [{ name: 'Next memory update', time: memory.next_update_at }]
+    return {
+      blocks: [
+        { kind: 'meter', label: 'This session', share: Math.min(tokens / window, 1) },
+        { kind: 'pairs', pairs: [{ name: 'Used', value: `${tokens.toLocaleString('en-GB')} of ${window.toLocaleString('en-GB')} tokens` }, ...upcoming] },
+        ...text('Updating memory resets the context.'),
+      ],
+      as_of: messages.findLast(({ sender }) => sender === 'agent')?.time ?? null,
+    }
+  },
+  usage: async ({ usage }) => {
+    if (usage === null) return { blocks: text('No reading yet.') }
+    return { blocks: [{ kind: 'meter', label: usage.window === WEEK ? 'Week' : 'Current period', share: usage.used, resets_at: usage.resets_at }], as_of: usage.read_at ?? null }
+  },
+  files: async ({ outputs }, found) => {
+    const newest = outputs.toSorted((one, other) => other.changed - one.changed).slice(0, FILES_SHOWN)
+    if (!newest.length) return { blocks: text('No files yet.') }
+    const items = []
+    for (const { path } of newest) {
+      const { changed: _, ...opened } = await openedOf(path, found)
+      items.push(said({ title: nameOf(path), time: (await found(path))?.shown.changed, ...opened }))
+    }
+    return { blocks: [{ kind: 'list', items }] }
+  },
+}
+
+// What a press on a file opens, and its picture, where it is one that a panel
+// shows, with when that was last changed.
+async function openedOf(file, found) {
+  const { shown, refused, exactly } = (await found(file)) ?? {}
+  if (!shown || refused) return { file }
+  const { media_type, bytes, width, height } = shown
+  const isShown = width !== null && bytes <= PICTURE_BYTES && Math.max(width, height) <= PICTURE_SIDE
+  return { file, media_type, bytes, ...(isShown && { picture: file, changed: exactly }) }
+}
+
+// Why a panel could not be filled, or null.
+function failureOf(id, { memoryDown, conversationShut, panelFailures }) {
+  if (panelFailures[id]) return { failure: panelFailures[id] }
+  if (conversationShut !== null && (id === 'memory' || id === 'context')) return { failure: 'conversation_unavailable', reason: conversationShut }
+  return memoryDown && id === 'memory' ? { failure: 'memory_unavailable' } : null
+}
+
+// What GET /api/dashboard answers, by the stub's state.
+export async function dashboardOf(state, found) {
+  const panel = async ({ id, title, mark, lead = null, size, rows = null, shown: byDefault }, tool, holds) => {
+    const shown = state.panelsShown[id] ?? byDefault
+    const failure = shown ? failureOf(id, state) : null
+    const { blocks, count = 0, as_of = null } = shown && !failure ? await holds() : { blocks: [] }
+    return { id, title, mark, lead, size, rows, tool: tool?.id ?? null, kind: tool?.kind ?? null, state: tool?.state ?? null, shown, failure: null, ...failure, count: count || null, as_of, blocks }
+  }
+  const panels = []
+  for (const definition of DEFINED) panels.push(await panel(definition, null, () => OWN[definition.id](state, found)))
+  for (const tool of toolsOf(state)) panels.push(await panel({ ...GENERIC, id: tool.id, title: tool.title }, tool, async () => ({ blocks: tool.count === null ? [] : text(tool.count === 1 ? '1 tool' : `${tool.count} tools`) })))
+  return { panels }
+}

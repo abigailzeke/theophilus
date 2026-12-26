@@ -60,7 +60,18 @@
 // the provider reports one, true by default, as with Claude Code, and left
 // out of the answer while undefined, as by a server from before it said so;
 // and state.usage, which a test sets as the server gives it, {window, used,
-// resets_at}; none by default, as before any run.
+// resets_at}; none by default, as before any run; with `read_at`, when a run
+// reported it, where the dashboard is to say how old it is, which the route
+// itself never gives.
+//
+// The dashboard: GET /api/dashboard answers every panel, joined from the
+// stub's own state (stub-dashboard.mjs). state.queue holds the open items of
+// the work queue, each {number, revision, asks, question, suggestion, why,
+// file, time, answered}, its file by its path under outputs/;
+// state.panelsShown whether a panel is shown, by its ID, where that is not as
+// it ships; and state.panelFailures a word for why a panel could not be
+// filled, by its ID. What each read of it does may be scripted by the test, as
+// a read of the files under outputs/ is, or refused by a word of the test's.
 //
 // A file a test serves itself: fixtures.files maps a path, its query
 // aside, to the file's type and where it is on disk, {type, path}, and a
@@ -156,6 +167,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { serverTime } from './log-entries.mjs'
+import { dashboardOf } from './stub-dashboard.mjs'
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -201,6 +213,7 @@ const ROUTES = [
   [/^\/api\/files\/([^/]*)$/, ['GET'], ANSWERED],
   [/^\/api\/outputs$/, ['GET'], ANSWERED],
   [/^\/api\/outputs\/([^/]*)$/, ['GET', 'DELETE'], ANSWERED],
+  [/^\/api\/dashboard$/, ['GET']],
   [/^\/api\/paced-bubbles$/, ['PUT']],
 ]
 
@@ -461,6 +474,11 @@ export function createStub({ root, fixtures }) {
     usage: null,
     // The files under outputs/, each {path, at, changed}.
     outputs: [],
+    // The open items of the work queue; the panels that are shown or hidden
+    // other than as they ship; and those that cannot be filled.
+    queue: [],
+    panelsShown: {},
+    panelFailures: {},
   }
   // The files the stub serves, by path: the test's, and each upload's.
   const served = new Map(Object.entries(fixtures.files ?? {}))
@@ -477,6 +495,8 @@ export function createStub({ root, fixtures }) {
   const readScripts = new Map()
   const listScripts = []
   const deleteScripts = []
+  // The scripts of the next reads of the dashboard.
+  const dashboardScripts = []
   // The folder the uploads are kept in, made at the first.
   let folder = null
   const turns = []
@@ -930,7 +950,7 @@ export function createStub({ root, fixtures }) {
       cursor: cursorOf({ path: where, changed }),
       refused: found.refused ?? null,
     }
-    return { shown, refused: found.refused ?? null, file: found.refused ? null : { type: found.type, path: at, direction: 'presented', name } }
+    return { shown, refused: found.refused ?? null, exactly: shown.changed.replace('+', `.${String((changed % 1000) * 1000000).padStart(9, '0')}+`), file: found.refused ? null : { type: found.type, path: at, direction: 'presented', name } }
   }
   // GET /api/outputs, a page at a time, or what the read's script does.
   async function outputsAnswer(res, search) {
@@ -1010,6 +1030,22 @@ export function createStub({ root, fixtures }) {
       wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
       answer: () => outputDeleted(res, raw),
       fail: () => refuse(res, 500, 'not_removed', 'The file could not be removed.'),
+      drop: () => req.socket.destroy(),
+    }, stub)
+  }
+
+  // GET /api/dashboard, or what the read's script does.
+  async function dashboardRead(req, res) {
+    const found = async (where) => {
+      const output = state.outputs.find((each) => each.path === where)
+      return output ? shownOutput(output) : null
+    }
+    const answer = async () => json(res, 200, await dashboardOf(state, found))
+    const script = dashboardScripts.shift()
+    if (!script) return answer()
+    await script({
+      answer,
+      refuse: (status, kind) => refuse(res, status, kind, 'Refused by the test.'),
       drop: () => req.socket.destroy(),
     }, stub)
   }
@@ -1277,7 +1313,7 @@ export function createStub({ root, fixtures }) {
       case `GET ${ROUTES[14][0].source}`:
         return json(res, 200, state.mcpServers)
       case `GET ${ROUTES[15][0].source}`:
-        return json(res, 200, { reports_usage: state.reportsUsage, usage: state.usage })
+        return json(res, 200, { reports_usage: state.reportsUsage, usage: state.usage && { ...state.usage, read_at: undefined } })
       case `POST ${ROUTES[16][0].source}`:
         return uploadFile(req, res)
       case `GET ${ROUTES[17][0].source}`:
@@ -1288,6 +1324,8 @@ export function createStub({ root, fixtures }) {
         return outputBytes(req, res, raw)
       case `DELETE ${ROUTES[19][0].source}`:
         return outputDelete(req, res, raw)
+      case `GET ${ROUTES[20][0].source}`:
+        return dashboardRead(req, res)
       case `POST ${ROUTES[9][0].source}`: {
         if (!body || Object.keys(body).length !== 0) return refuse(res, 400, 'bad_request', 'The body is an empty JSON object, {}.')
         const index = state.unsaved.findIndex((session) => session.id === id)
@@ -1399,6 +1437,10 @@ export function createStub({ root, fixtures }) {
     },
     deleteOutput(script) {
       deleteScripts.push(script)
+    },
+    // The next read of the dashboard's script.
+    readDashboard(script) {
+      dashboardScripts.push(script)
     },
     // The next read of the file of this ID's script.
     read(id, script) {

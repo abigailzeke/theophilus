@@ -11,7 +11,12 @@ folder it is given, and recorded in the fake memory, so that the file
 routes are the server's. The real Tool server serves the present tool
 over the same memory, and over the same Workspace by a Files port of its
 own, as the composition gives each caller its own, so that the reads
-counted are the API server's alone. Each file presented is published to
+counted are the API server's alone. The dashboard is the server's own: its
+definitions, the tool registry, the server's own data and the user's choices,
+joined as the composition joins them, over the same memory, Workspace and User
+settings, a work queue and a usage in files beside the settings, and the
+context's numbers as the API server holds them; what a run of Claude Code
+tells the server is what a drive gives. Each file presented is published to
 the real file board, which the reply's stream watches until the Chat turn
 closes the turn's files once the reply is written, as the composition
 wires them. Every other part is a stand-in from
@@ -96,6 +101,27 @@ answered by one line of JSON:
                 anybody to read it. Answers {"outputs": <how many>}.
   output_gone   Given a path under OUTPUTS, removes the file there, as the
                 agent or the user may. Answers {"gone": <whether it was>}.
+  ran           Given {"usage", "servers"}, what a run of Claude Code tells
+                the server: the account's usage, as GET /api/usage gives it,
+                with "read_at", when it was read, or null; and the servers it
+                named, each {"name", "status", "source", "from", "tools"}.
+                Announced as a run's servers are. Answers {"ran": true}.
+  memory_lost   true: the memory cannot be read, as the conversation's
+                record tells the dashboard of one that is unavailable; false:
+                it can again. Announced as a change of the memory. Answers
+                {"memory_lost": <the same>}.
+  queue         Given {"asked", "answered", "settled"}, each a list: items
+                the agent asks, each {"kind", "question", "recommendation",
+                "why", "file"}, its file by its path under OUTPUTS; the
+                numbers of those the user has answered, each on the revision
+                it has; and of those the agent has settled. Announced once,
+                as a change of the queue. Answers {"open": <the numbers of
+                the open items>}.
+  restart       The API server is stopped and another begun at its address,
+                over the same memory, log and files: what the server held in
+                its process alone, the servers of the latest run among it, is
+                gone, and the memory is there as a memory in a file would be.
+                Answers {"restart": true}.
 
 Run it with PYTHONPATH set to the repository's src and tests/theophilus.
 """
@@ -112,23 +138,42 @@ from collections import Counter
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from api_server_support import parts
 from fakes import FakeLog, FakeMemory, FakeProvider
+from theophilus import own_data, panel_definitions, tool_registry, tool_sources
 from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.adapters.inbound.scheduler import next_start
-from theophilus.adapters.outbound.claude_code import CHOICES
+from theophilus.adapters.outbound.claude_code import (
+    CHOICES,
+    FROM_ACCOUNT,
+    FROM_SERVER_LIST,
+    FROM_TOOL_SERVER,
+    TOOLS,
+)
+from theophilus.adapters.outbound.usage_file import UsageFile
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.callers import Callers
-from theophilus.conversation import file_shown
+from theophilus.conversation import file_shown, memory_update, next_update_at
+from theophilus.dashboard import Dashboard, fill
+from theophilus.dashboard_file import DashboardFile
 from theophilus.file_board import FileBoard
 from theophilus.file_types import EXTENSIONS
 from theophilus.guardrails import Guardrails
 from theophilus.notices import NoticeBoard
+from theophilus.outputs import Outputs
 from theophilus.ports.files import OUTPUTS, UPLOADS, is_id
-from theophilus.ports.memory import Attachment, Message, Parties
-from theophilus.ports.provider import ROLES, Reply, Unavailable
+from theophilus.ports.memory import (
+    Attachment,
+    MemoryUnavailable,
+    Message,
+    Parties,
+)
+from theophilus.ports.notices import MEMORY, QUEUE, SERVERS
+from theophilus.ports.provider import ROLES, Reply, Unavailable, Usage
+from theophilus.recording import Recorder
 from theophilus.tool_server import CALL_ID, PRESENT_TOOL, ToolServer
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import first_words
@@ -137,6 +182,7 @@ from theophilus.use_cases.naming import naming
 from theophilus.use_cases.wrap_up import wrap_up
 from theophilus.connections import Connections
 from theophilus.user_settings import UserSettings
+from theophilus.work_queue import Asked, WorkQueue
 
 
 def next_day_start(hour):
@@ -394,6 +440,111 @@ def output_gone(given, workspace):
     return {"gone": gone}
 
 
+class LastRun:
+    """What the latest run of Claude Code told the server, as a drive gives
+    it: the servers it named, none until then and after a restart, and the
+    account's usage, kept in a file; and whether the memory is lost.
+    announce tells every open App of a change."""
+
+    def __init__(self, folder, announce):
+        self._usage = UsageFile(folder)
+        self._announce = announce
+        self.usage = self._usage.read
+        self.seen = None
+        self.memory_lost = False
+
+    def ran(self, given):
+        usage = given["usage"]
+        if usage is not None:
+            at = [datetime.fromisoformat(usage[name].replace("Z", "+00:00"))
+                  for name in ("resets_at", "read_at")]
+            self._usage.save(Usage(usage["window"], usage["used"], *at))
+        self.seen = (datetime.now().astimezone(), tuple(given["servers"]),
+                     True)
+        self._announce(SERVERS)
+        return {"ran": True}
+
+    def lose_memory(self, lost):
+        self.memory_lost = lost
+        self._announce(MEMORY)
+        return {"memory_lost": lost}
+
+
+def dashboard_over(memory, *, run, queue, outputs, folder, tools,
+                   connections, session):
+    """The server's own dashboard, joined as the composition joins it
+    (composition.py, _dashboard). session returns the open session, as the API
+    server reads it."""
+    kinds = {FROM_TOOL_SERVER: tool_registry.OWN,
+             FROM_SERVER_LIST: tool_registry.CONNECTION,
+             FROM_ACCOUNT: tool_registry.ACCOUNT}
+    registry = tool_registry.ToolRegistry((
+        # This Tool server is given no permission tool.
+        lambda: tool_sources.own(tools.table),
+        lambda: tool_sources.connections(
+            server["name"] for server in connections.servers()),
+        lambda: () if run.seen is None else
+        tool_sources.last_run(run.seen[1], kinds),
+        lambda: tool_sources.built_in(TOOLS)))
+
+    def there(read):
+        """read, as a memory that is lost refuses it."""
+        def reading(*args, **kwargs):
+            if run.memory_lost:
+                raise MemoryUnavailable("lost by the drive")
+            return read(*args, **kwargs)
+        return reading
+
+    # The messages and the sessions are the conversation's own record's,
+    # which a lost memory leaves; the rest is the memory's to say.
+    reads = SimpleNamespace(
+        open_session=memory.open_session, read_messages=memory.read_messages,
+        consolidation_state=memory.consolidation_state,
+        consolidation_begun=memory.consolidation_begun,
+        consolidation_requested_by=memory.consolidation_requested_by,
+        failed_consolidations=there(memory.failed_consolidations),
+        day_start_hour=there(memory.day_start_hour),
+        next_day_start=next_day_start)
+
+    def context():
+        held = session()
+        return *held.context, held.replied_at
+
+    data = own_data.OwnData(
+        queue=queue.unsettled, update=partial(memory_update, reads),
+        context=context, next_update=partial(next_update_at, reads),
+        usage=run.usage, newest=outputs.newest, file_at=outputs.at,
+        found=outputs.found)
+    return Dashboard(
+        panel_definitions.shipped(tool_registry.kind_and_name),
+        registry=registry.read,
+        unseen=tool_sources.unseen, choices=DashboardFile(folder),
+        fill=partial(fill, {
+            panel_definitions.OWN:
+                lambda definition, tool: data.read(definition.id),
+            panel_definitions.TOOL:
+                lambda definition, tool: own_data.tool_given(tool)}))
+
+
+def queue_changed(given, queue, announce):
+    """Has the agent ask, the user answer and the agent settle items of the
+    work queue, and gives the numbers of those then open."""
+    now = datetime.now().astimezone()
+    for each in given.get("asked", ()):
+        file = each.get("file")
+        queue.add(Asked(each["kind"], each["question"],
+                        each.get("recommendation"), each.get("why"),
+                        None if file is None else f"{OUTPUTS}/{file}"), now)
+    revisions = {item.id: item.revision for item in queue.unsettled()}
+    if given.get("answered"):
+        queue.answer({number: revisions[number]
+                      for number in given["answered"]}, "answered", now)
+    for number in given.get("settled", ()):
+        queue.settle(number, "Done.", now)
+    announce(QUEUE)
+    return {"open": [item.id for item in queue.unsettled()]}
+
+
 def main():
     folder = Path(sys.argv[1])
     (folder / "settings").mkdir(mode=0o700, exist_ok=True)
@@ -415,6 +566,12 @@ def main():
     turn = threading.Lock()
     wrapping = threading.Event()
     log = FakeLog()
+    # What a reply leaves in the log, by which its numbers are read back after
+    # a restart, as the composition root has it recorded.
+    recorder = Recorder(log)
+    recorded = SimpleNamespace(
+        memory=recorder.proxy(memory, "chat_turn", "memory"),
+        provider=recorder.proxy(provider, "chat_turn", "provider"))
     retried = threading.Event()
     notices = NoticeBoard()
     # Each file presented, published by the Tool server to the stream of
@@ -422,10 +579,12 @@ def main():
     # the turn's files.
     board = FileBoard()
 
+    @recorder.chat
     def chat(*args, **kwargs):
         with guardrails.turn():
-            return chat_turn(*args, memory=memory, provider=provider,
-                             names=names, new_session=lambda: str(uuid.uuid4()),
+            return chat_turn(*args, memory=recorded.memory,
+                             provider=recorded.provider, names=names,
+                             new_session=lambda: str(uuid.uuid4()),
                              clock=lambda: datetime.now().astimezone(),
                              written=board.close, **kwargs)
 
@@ -465,6 +624,15 @@ def main():
     provider.tools = tools.url
     provider.turn_files = lambda: [
         file_shown(each) for each in memory.turn_attachments(server.answering)]
+
+    # The notice board is the server's own, and ends with it.
+    announce = lambda kind: notices.announce(kind)
+    run = LastRun(folder / "settings", announce)
+    queue = WorkQueue(folder / "settings")
+    connections = Connections(settings)
+    # One for the dashboard and for the API server, over a Files port of its
+    # own, so that a file whose type is found is no read of an attachment's.
+    made = Outputs(WorkspaceFiles(workspace))
 
     def wrapped(holds):
         # A wrap-up takes the turn and says so, or lets both go.
@@ -519,44 +687,69 @@ def main():
         "paced": paced,
         "outputs": lambda given: outputs(given, workspace),
         "output_gone": lambda given: output_gone(given, workspace),
+        "ran": run.ran,
+        "memory_lost": run.lose_memory,
+        "queue": lambda given: queue_changed(given, queue, announce),
+        "restart": lambda given: restart(),
     }
-    server = ApiServer(
-        chat=chat,
-        naming=name,
-        names=names, default_agent_name="Theo",
-        open_session=memory.open_session, read_messages=memory.read_messages,
-        app_files=APP_FILES, address="127.0.0.1", port=0,
-        files=files,
-        record_attachment=memory.record_attachment,
-        attachment=memory.attachment,
-        clock=lambda: datetime.now().astimezone(),
-        board=board,
-        **parts(
-            # The connections over the same User settings, none
-            # offered from Claude Code, and no run of a message yet.
-            connections=Connections(settings),
-            mcp_servers=lambda: None,
-            usage=lambda: None,
-            new_session=new_session, permissions=guardrails, turn=turn,
-            wrapping_up=wrapping.is_set, log=log,
-            failed_consolidations=memory.failed_consolidations,
-            retry_consolidation=retry,
-            consolidation_state=memory.consolidation_state,
-            consolidation_begun=memory.consolidation_begun,
-            consolidation_requested_by=memory.consolidation_requested_by,
-            day_start_hour=memory.day_start_hour,
-            next_day_start=next_day_start,
-            first_words=partial(
-                first_words, memory=memory,
-                provider=FakeProvider([FIRST_WORDS]), names=names,
-                new_session=lambda: str(uuid.uuid4()),
-                clock=lambda: datetime.now().astimezone(), notices=notices),
-            model_choices={role: lambda: CHOICES for role in ROLES},
-            paced_bubbles=lambda: settings.read().paces_bubbles,
-            pace_bubbles=settings.set_paced_bubbles,
-            chosen_models=lambda: settings.read().models,
-            choose_model=settings.set_model,
-            notices=notices))
+
+    def begun(port=0):
+        """An API server on the port given, or on one the system picks."""
+        return ApiServer(
+            chat=chat,
+            naming=name,
+            names=names, default_agent_name="Theo",
+            open_session=memory.open_session,
+            read_messages=memory.read_messages,
+            app_files=APP_FILES, address="127.0.0.1", port=port,
+            files=files, outputs=made,
+            record_attachment=memory.record_attachment,
+            attachment=memory.attachment,
+            clock=lambda: datetime.now().astimezone(),
+            board=board,
+            **parts(
+                # The connections over the same User settings, none
+                # offered from Claude Code.
+                connections=connections,
+                dashboard=dashboard_over(
+                    memory, run=run, queue=queue, outputs=made,
+                    folder=folder / "settings", tools=tools,
+                    connections=connections,
+                    session=lambda: server.read_open_session()),
+                mcp_servers=lambda: run.seen,
+                usage=run.usage, last_reply=recorder.last_reply,
+                new_session=new_session, permissions=guardrails, turn=turn,
+                wrapping_up=wrapping.is_set, log=log,
+                failed_consolidations=memory.failed_consolidations,
+                retry_consolidation=retry,
+                consolidation_state=memory.consolidation_state,
+                consolidation_begun=memory.consolidation_begun,
+                consolidation_requested_by=memory.consolidation_requested_by,
+                day_start_hour=memory.day_start_hour,
+                next_day_start=next_day_start,
+                first_words=partial(
+                    first_words, memory=memory,
+                    provider=FakeProvider([FIRST_WORDS]), names=names,
+                    new_session=lambda: str(uuid.uuid4()),
+                    clock=lambda: datetime.now().astimezone(),
+                    notices=notices),
+                model_choices={role: lambda: CHOICES for role in ROLES},
+                paced_bubbles=lambda: settings.read().paces_bubbles,
+                pace_bubbles=settings.set_paced_bubbles,
+                chosen_models=lambda: settings.read().models,
+                choose_model=settings.set_model,
+                notices=notices))
+
+    def restart():
+        nonlocal server, notices
+        port = server.address[1]
+        server.stop()
+        run.seen, notices = None, NoticeBoard()
+        server = begun(port)
+        server.start()
+        return {"restart": True}
+
+    server = begun()
     tools.start()
     server.start()
     print(json.dumps({"address": list(server.address)}), flush=True)
