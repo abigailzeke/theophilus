@@ -288,7 +288,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     let isFirst = false
     await add(() => {
       const element = scroller.value
-      if (!element || redrawing || (following.value && hidden(element))) return
+      if (!element || redrawing) return
       if (!away && !hidden(element)) mark(element)
       shifted = !hidden(element)
       redrawing = isFirst = true
