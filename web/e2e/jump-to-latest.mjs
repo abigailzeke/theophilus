@@ -25,11 +25,14 @@
 // its end too once it can be again, wherever the user had scrolled it and
 // whatever was left of it; and a user who has scrolled up is left where they
 // stand by a view that is hidden and shown again, also where an older page
-// arrives meanwhile. Update now takes the device that pressed it to the very
-// top, as in 0.2.6; and on any other, where every message is then drawn again as
+// arrives meanwhile. After Update now, where every message is drawn again as
 // an earlier one's, more tightly, the message that the user is reading stands
-// where it stood, however many there are above it. The way back is offered there
-// too, near the end, once the next session has a message, though it comes by the
+// where it stood, on the device that pressed it and on any other, however many
+// there are above it. On the device that pressed, whose messages leave the page
+// until they are read again, that is so however soon they are back; a user at the
+// end is still at it, and one whose message is none of the newest thirty, which
+// are all that is back, is shown the latest. The way back is offered to one who
+// reads near the end too, once the next session has a message, though it comes by the
 // same answer as the end of the last one, as to a phone that wakes in the
 // morning, and though the old ones below lose more of their height than it has. A
 // press travels, through more than one place, to
@@ -1021,9 +1024,9 @@ try {
   // 13. Update now, whose messages leave the page for as long as the App
   // takes to read them again, now as earlier ones: that is no conversation
   // that could not be read, and it takes no user who has scrolled up to the
-  // end. The device that pressed is at the very top then; and on another, whose
-  // messages are drawn as earlier ones at once, all of them, the one that is
-  // read stands where it stood, by its words.
+  // end. The message that is read stands where it stood, by its words, on the
+  // device that pressed, where the newest thirty are back; and on another, whose
+  // messages are drawn as earlier ones at once, all of them.
   for (const [size, viewport, count] of [['phone', PHONE, 40], ['phone, a long conversation', PHONE, 120], ['desktop', DESKTOP, 40]]) {
     const { page, stub, close } = await open({ viewport, theme: 'light', count })
     try {
@@ -1048,6 +1051,7 @@ try {
       const stood = await readBy(other)
       await page.bringToFront()
       await scrollTo(page, 1500)
+      const read = await readBy(page)
       await page.click('#update-now')
       await page.waitForSelector('#update-go')
       await page.click('#update-go')
@@ -1055,6 +1059,7 @@ try {
       await page.waitForSelector('[data-testid=earlier] [data-testid=message-text]')
       await sleep(SETTLED)
       const updated = { ...(await view(page)), shown: await shown(page) }
+      const kept = await readBy(page, read.words)
       record(`${size}: Update now takes no user who had scrolled up to the end, and offers them the way there`, updated.below > updated.height && updated.shown, JSON.stringify(updated))
       await other.bringToFront()
       await readAgain(other)
@@ -1063,11 +1068,52 @@ try {
       const left = await readBy(other, stood.words)
       const [above, isEarlier] = await other.$eval(SCROLLER, (scroller) => [scroller.querySelectorAll('[data-testid$=-message]').length, !scroller.querySelector('[data-testid=message-more]')])
       console.log(`  ${size}: of the jump of a message with ${stood.above} above it, ${Math.abs(left.top - stood.top).toFixed(1)} points are left, where the view moved by ${(stood.scrolled - left.scrolled).toFixed(1)}`)
-      record(`${size}: Update now takes the device that pressed it to the very top, and leaves the message that is read on another where it stood, among all of them as earlier ones`, updated.top === 0 && above === count && isEarlier && stood.scrolled - left.scrolled > 12 && Math.abs(left.top - stood.top) <= 1, JSON.stringify({ updated, stood, left, above, isEarlier }))
+      record(`${size}: Update now leaves the message that is read where it stood on the device that pressed it, and on another, among all of them as earlier ones`,
+        Math.abs(kept.top - read.top) <= 1 && above === count && isEarlier && stood.scrolled - left.scrolled > 12 && Math.abs(left.top - stood.top) <= 1, JSON.stringify({ read, kept, stood, left, above, isEarlier }))
     } catch (error) {
       record(`${size}: Update now for a user who has scrolled up, the walk`, false, error.message.split('\n')[0])
     } finally {
       await close()
+    }
+  }
+
+  // And there however soon its messages are back, before the page is next laid
+  // out or after: a user at the end is still at it, one who reads one of the
+  // newest thirty is left with it, and one who reads another, which is not back,
+  // is shown the latest.
+  for (const held of [0, 200]) {
+    for (const { who, below, stays } of [
+      { who: 'at the end', below: 0, stays: false },
+      { who: 'who reads one of the newest thirty', below: 1500, stays: true },
+      { who: 'who reads one before them', below: 6000, stays: false },
+    ]) {
+      const { page, stub, close } = await open({ viewport: PHONE, theme: 'light', count: 120 })
+      try {
+        const said = stub.state.messages.map((message) => ({ ...message, session: SESSION })).reverse()
+        stub.state.afterNewSession = () => (stub.state.earlier = said)
+        if (held) {
+          await page.setRequestInterception(true)
+          page.on('request', async (request) => {
+            if (new URL(request.url()).pathname === '/api/messages') await sleep(held)
+            await request.continue()
+          })
+        }
+        await scrollTo(page, below)
+        const read = await readBy(page)
+        await page.click('#update-now')
+        await page.waitForSelector('#update-go')
+        await page.click('#update-go')
+        await messages(page, 30)
+        await sleep(SETTLED)
+        const after = { ...(await view(page)), shown: await shown(page) }
+        const kept = stays ? await readBy(page, read.words) : null
+        record(`phone: Update now, its messages back ${held ? `${held} ms later` : 'at once'}, ${stays ? 'leaves the message where it stood and offers the way to the latest to' : 'shows the latest to'} a user ${who}`,
+          stays ? Math.abs(kept.top - read.top) <= 1 && after.shown : after.below < 1 && !after.shown, JSON.stringify({ read, kept, after }))
+      } catch (error) {
+        record(`phone: Update now, its messages back ${held ? `${held} ms later` : 'at once'}, for a user ${who}, the walk`, false, error.message.split('\n')[0])
+      } finally {
+        await close()
+      }
     }
   }
 
