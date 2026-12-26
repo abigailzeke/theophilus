@@ -388,7 +388,10 @@ ALSO_FAILS = {
         # In the same words, which code does not keep again.
         gives("Juniper", "Juniper", "NADIA'S sailing boat")],
     ("nothing-guessed", "no-guess"): [
-        says("Old Number Seven", "Seven", "Seven, a tram,")],
+        says("Old Number Seven", "Seven", "Seven, a tram,"),
+        *(gives("Old Number Seven", "Old Number Seven", what)
+          for what in ("Nadia's tractor", "a horse from Pell",
+                       "something that was at Pell"))],
     ("from-anothers-line", "not-from-his-line"): [
         says("silent", "Long Bell", "Long Bell, the tower bell at Kell,")],
     ("four-days", "what-it-was"): [

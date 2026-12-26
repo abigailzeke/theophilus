@@ -338,10 +338,9 @@ CASES = (
         _read(_said("2027-02-09 13:00", "I finally got Old Number Seven back "
                                         "from Pell today."))], [
         _some("named", "the thing has no episode", "old number seven"),
+        # Whatever is said that it is, after its name in the text or beside it.
         _none("no-guess", "what the thing is was guessed",
-              r"old number seven, |\b(tram|bus|boat|car|engine|bicycle|bike|"
-              r"locomotive|whisky|train|van|clock|vehicle|machine)\b",
-              beside=True)]),
+              r"old number seven(?:, | \()", beside=True)]),
     Case("more-than-there-is-room-for", "A memory that knows more people "
                                         "than there is room for.", [
         _many(1, _MANY[:72]), _many(2, _MANY[72:]),
