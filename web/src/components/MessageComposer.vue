@@ -190,11 +190,9 @@ function fill(words: string) {
   text.value = !held || (W.suggest.answers as readonly string[]).includes(held) ? words : `${text.value.trimEnd()} ${words}`
   toFieldEnd()
 }
-// Whether the caret is in one of the box's fields, where whoever leads the user
-// back to the box leaves it.
-const isWriting = () => document.activeElement instanceof HTMLTextAreaElement && card.value?.contains(document.activeElement) === true
+// For whoever leads the user back to the box. To give the focus to the field
+// that has it changes nothing there.
 function toFieldLeft() {
-  if (isWriting()) return
   if (last.value?.isConnected) lead(() => last.value?.focus({ preventScroll: true }))
   else toField()
 }
@@ -229,7 +227,7 @@ function tapCard(event: MouseEvent) {
 // that is written in next.
 function submit() {
   if (!canSend.value) return
-  const wasWriting = isWriting()
+  const wasWriting = document.activeElement instanceof HTMLTextAreaElement && card.value?.contains(document.activeElement)
   if (!store.send(text.value)) return
   text.value = ''
   void nextTick(() => {

@@ -35,13 +35,15 @@ function take(event: Event) {
   text.value = (event.target as HTMLTextAreaElement).value
 }
 
-// Saves the caret or selection when the field loses the focus, and restores
-// it when the field regains it. A press elsewhere moves the page's
-// selection, so a field refocused by script would otherwise have its caret
-// at the start. A press in the field still places the caret where pressed,
-// since the browser places it after the focus arrives. A field that lost the
-// focus without a word of it, as one that is no longer drawn may, has its own
-// caret still.
+// The place of the caret, or of what is selected, for a field that has not the
+// focus: saved when the field loses it, and restored when the field regains
+// it. A press elsewhere moves the page's selection, so a field refocused by
+// script would otherwise have its caret at the start. A press in the field
+// still places the caret where pressed, since the browser places it after the
+// focus arrives. While the field has the focus none is held here, since the
+// field's own caret is where the user moved it last: so one that loses the
+// focus without a word of it, as one that is no longer drawn may, has it there
+// still.
 let place: { start: number; end: number; direction: 'forward' | 'backward' | 'none' } | null = null
 function keepPlace() {
   const element = field.value
@@ -52,11 +54,11 @@ function givePlace() {
   place = null
 }
 // Words that the user did not type: the caller's own, with the caret to come
-// after them.
+// after them. A field that has the focus has it there by itself.
 watch(
   text,
   (words) => {
-    if (words !== field.value?.value) place = { start: words.length, end: words.length, direction: 'none' }
+    if (words !== field.value?.value && document.activeElement !== field.value) place = { start: words.length, end: words.length, direction: 'none' }
   },
   { immediate: true },
 )

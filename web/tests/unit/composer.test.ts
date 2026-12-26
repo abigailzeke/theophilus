@@ -377,6 +377,23 @@ describe('the caret, where the App leads the user back to the box', () => {
     expect(seen).toEqual([[0, 7, 7], [1, 3, 3], [0, 4, 4], [1, 3, 3]])
   })
 
+  it('stands where the user moved it last after a suggestion too, taken while the field had the focus, though the field was not told that it lost it', async () => {
+    const { root, composer, answers, type, caret } = await box(NIGHT, TRAIN)
+    const [answer] = answers()
+    answer.focus()
+    // A press that moves no focus, as a finger's on a button may.
+    root.querySelector<HTMLElement>('[data-testid=quoted-suggestion]')!.click()
+    await settle()
+    const seen = [caret()]
+    answer.setSelectionRange(3, 3)
+    await type(answer, `TueXY${answer.value.slice(3)}`)
+    leave(answer, 5, false)
+    composer().toAnswer(NIGHT)
+    await settle()
+    seen.push(caret())
+    expect([answer.value, seen]).toEqual(['TueXYsday at 20:00', [[0, 16, 16], [0, 5, 5]]])
+  })
+
   it('stands behind the words of a message that came back, and of an answer that did, wherever it was left there before', async () => {
     const { composer, own, answers, type, caret } = await box()
     const { store } = held.fake!
