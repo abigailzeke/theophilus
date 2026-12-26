@@ -1870,6 +1870,8 @@ export const W = {
     modelsConversationSays: 'The agent’s replies.',
     modelsMemory: 'Memory updates',
     modelsMemorySays: 'The model that updates memory. A more capable model writes more accurate memories.',
+    modelsSubagents: 'Subagents',
+    modelsSubagentsSays: 'Agents that the agent starts for parts of its work.',
     modelsDefault: 'Default',
     modelsDefaultIs: (model: string) => `Default (${model})`,
     modelsLastUsed: (model: string) => `Last used: ${model}`,

@@ -356,7 +356,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       }
     })
     assert.deepEqual(holds, {
-      agent: [true, agent, 'Models', ['Conversation', 'Memory updates']],
+      agent: [true, agent, 'Models', ['Conversation', 'Memory updates', 'Subagents']],
       session: ['Context usage', '18%', true],
       you: ['Ines', 'Appearance', 'Permissions', 3, 'Allow all shell commands'],
       log: 'View log',
@@ -365,7 +365,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     // Models' lines, word for word.
     assert.deepEqual(
       await page.$$eval('[data-testid=model-row]', (rows) => rows.map((row) => row.querySelector('[data-testid=settings-says]')?.textContent)),
-      ['The agent’s replies.', 'The model that updates memory. A more capable model writes more accurate memories.'],
+      ['The agent’s replies.', 'The model that updates memory. A more capable model writes more accurate memories.', 'Agents that the agent starts for parts of its work.'],
     )
     assert.equal(await page.$eval('[data-testid=models-takes-effect]', (line) => line.textContent), 'Takes effect from the next reply or memory update.')
     // No New session and no question before it; and of the account's

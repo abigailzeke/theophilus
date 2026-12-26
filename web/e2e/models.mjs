@@ -2,11 +2,14 @@
 // built App, served by the stub with the models' two routes, driven in
 // headless Chrome at a phone's size, 390 by 844 points at a scale of 2,
 // and at a laptop's, 1280 by 800, in light and in dark. In Settings it
-// checks the group's two rows, the conversation and the memory, with
-// Default, with Default and what it means on this deployment, with a
-// choice and the model each last ran on; a change saved at once, saying
-// so; the line under a row on Fable; a save that fails; and the group read
-// again each time Settings is shown. Each model's field is held to A's
+// checks the group's three rows, the conversation, the memory and the
+// subagents, with Default, with Default and what it means on this
+// deployment, with a choice and the model each last ran on; a change saved
+// at once, saying so; the line under a row on Fable; a save that fails; and
+// the group read again each time Settings is shown. The subagents' row is
+// chosen, saved, refused, and read again after another device's change, and
+// the menu under the message box stays the conversation's alone. Each
+// model's field is held to A's
 // look against the theme: at rest, focused by the keyboard, saved, and in
 // error. In the conversation it checks a message refused for
 // its model, and the same message sent again; and in the Log, the new
@@ -176,7 +179,7 @@ async function run({ name, viewport, theme }) {
     // for the model's name at its top.
     assert.equal(reads(), 1, 'the conversation reads the models once, for its top')
 
-    // With Default: the two rows, each with its line, and the line under
+    // With Default: the three rows, each with its line, and the line under
     // the group.
     await openSettings()
     assert.equal(reads(), 2, 'Settings reads the models as it is shown')
@@ -185,6 +188,7 @@ async function run({ name, viewport, theme }) {
       rows: [
         { label: 'Conversation', says: 'The agent’s replies.', options: OPTIONS, selected: 'Default', last: null, fable: null, state: null },
         { label: 'Memory updates', says: 'The model that updates memory. A more capable model writes more accurate memories.', options: OPTIONS, selected: 'Default', last: null, fable: null, state: null },
+        { label: 'Subagents', says: 'Agents that the agent starts for parts of its work.', options: OPTIONS, selected: 'Default', last: null, fable: null, state: null },
       ],
       under: 'Takes effect from the next reply or memory update.',
       soon: false,
@@ -205,7 +209,7 @@ async function run({ name, viewport, theme }) {
     // means on this deployment: read again as Settings is shown again.
     stub.state.models.chosen = { conversation: 'opus' }
     stub.state.models.defaults = { memory: 'haiku' }
-    stub.state.models.used = { conversation: 'claude-opus-5-5', memory: 'claude-haiku-5-5' }
+    stub.state.models.used = { conversation: 'claude-opus-5-5', memory: 'claude-haiku-5-5', subagents: 'claude-sonnet-5-5' }
     await back()
     await openSettings()
     assert.equal(reads(), 3, 'Settings reads the models each time it is shown')
@@ -215,6 +219,7 @@ async function run({ name, viewport, theme }) {
       [
         { first: 'Default', selected: 'Opus', last: 'Last used: claude-opus-5-5', fable: null },
         { first: 'Default (haiku)', selected: 'Default (haiku)', last: 'Last used: claude-haiku-5-5', fable: null },
+        { first: 'Default', selected: 'Default', last: 'Last used: claude-sonnet-5-5', fable: null },
       ],
     )
     await screen('02-models-choice-last-used', 'the Models group with a choice and the models last used', 'section[data-testid=models-group]')
@@ -246,6 +251,7 @@ async function run({ name, viewport, theme }) {
     assert.deepEqual(fable.rows.map(({ selected, fable: line }) => [selected, line]), [
       ['Fable', FABLE],
       ['Default (haiku)', FABLE],
+      ['Default', null],
     ])
     await screen('03-models-fable', 'the Models group on Fable', 'section[data-testid=models-group]')
     await screen(null, 'Settings with the Models group')
@@ -276,8 +282,32 @@ async function run({ name, viewport, theme }) {
     assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'rest'), [], 'the field in error: its select plain')
     assert.ok(await page.$eval(row, (field) => field.querySelector('[data-slot=field-error]').getBoundingClientRect().top >= field.querySelector('select').getBoundingClientRect().bottom), 'the field in error: its sentence under the select')
     await screen('03b-models-not-saved', 'the Models group, a model not saved', 'section[data-testid=models-group]')
+
+    // The subagents' row, refused as the other was; then chosen and saved,
+    // with the line on Fable; and, chosen on another device meanwhile, read
+    // again as the App and then Settings are shown again.
+    const ofSubagents = '[data-testid=model-row]:has(#model-subagents)'
+    refuse(500, '/api/models')
+    await page.select('#model-subagents', 'opus')
+    await page.waitForSelector(`${ofSubagents} [role=alert]`)
+    assert.deepEqual(
+      await page.$eval(ofSubagents, (row) => [row.querySelector('[role=alert]').textContent.trim(), row.querySelector('select').value]),
+      ['Could not save the model.', ''],
+      'the subagents’ model not saved, said under its own select',
+    )
     page.off('request', refuseSave)
     await page.setRequestInterception(false)
+    await page.select('#model-subagents', 'fable')
+    await waitText(page, `${ofSubagents} [data-testid=model-state]`, 'Saved.')
+    assert.deepEqual(stub.log.filter((entry) => entry.method === 'PUT' && entry.path === '/api/models').at(-1).body, { role: 'subagents', model: 'fable' })
+    assert.equal((await group()).rows[2].fable, FABLE, 'the subagents on Fable')
+    await screen('03c-models-subagents', 'the Models group, the subagents’ model saved', 'section[data-testid=models-group]')
+    stub.state.models.chosen.subagents = 'haiku'
+    await page.reload({ waitUntil: 'networkidle0' })
+    await page.waitForSelector('#composer-text')
+    assert.equal(await page.$eval('[data-testid=model-menu-trigger] bdi', (name) => name.textContent.trim()), 'Fable', 'the message box shows the conversation’s model')
+    await openSettings()
+    assert.equal((await group()).rows[2].selected, 'Haiku', 'another device’s choice of the subagents’ model')
 
     // A message refused for its model, and the same message sent again.
     await back()
