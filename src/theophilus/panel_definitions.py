@@ -88,7 +88,7 @@ SOURCES = (OWN, TOOL, PROVIDER)
 
 # What a panel is about, for the App's icon of it.
 MARKS = ("queue", "memory", "context", "usage", "files", "calendar", "mail",
-         "tool")
+         "subagents", "tool")
 
 # How large a panel's tile is.
 SIZES = ("small", "wide", "tall")

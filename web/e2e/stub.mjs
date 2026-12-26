@@ -68,10 +68,13 @@
 // stub's own state (stub-dashboard.mjs). state.queue holds the open items of
 // the work queue, each {number, revision, asks, question, suggestion, why,
 // file, time, answered}, its file by its path under outputs/;
-// state.panelsShown whether a panel is shown, by its ID, where that is not as
-// it ships; and state.panelFailures a word for why a panel could not be
-// filled, by its ID. What each read of it does may be scripted by the test, as
-// a read of the files under outputs/ is, or refused by a word of the test's.
+// state.subagents the subagents of the latest reply that started any, in the
+// order they started, each {title, step, state, started_at, ended_at}, its
+// step and when it ended null where there is none; state.panelsShown whether
+// a panel is shown, by its ID, where that is not as it ships; and
+// state.panelFailures a word for why a panel could not be filled, by its ID.
+// What each read of it does may be scripted by the test, as a read of the
+// files under outputs/ is, or refused by a word of the test's.
 //
 // A file a test serves itself: fixtures.files maps a path, its query
 // aside, to the file's type and where it is on disk, {type, path}, and a
@@ -474,9 +477,11 @@ export function createStub({ root, fixtures }) {
     usage: null,
     // The files under outputs/, each {path, at, changed}.
     outputs: [],
-    // The open items of the work queue; the panels that are shown or hidden
-    // other than as they ship; and those that cannot be filled.
+    // The open items of the work queue; the subagents of the latest reply
+    // that started any; the panels that are shown or hidden other than as they
+    // ship; and those that cannot be filled.
     queue: [],
+    subagents: [],
     panelsShown: {},
     panelFailures: {},
   }

@@ -8,9 +8,10 @@
 import type { ModelChoice, ModelRole } from './api'
 import { W } from './words'
 
-// The roles Settings shows, in order. The API also has a subagents role,
-// which is not shown, since no run in version 1 starts a subagent.
-export const SHOWN_ROLES = ['conversation', 'memory'] as const
+// The roles Settings shows, in the server's order: the conversation, the
+// memory's updates, and the subagents, which the agent starts for parts of
+// its work. The composer's menu shows the first alone.
+export const SHOWN_ROLES = ['conversation', 'memory', 'subagents'] as const
 
 const object = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null

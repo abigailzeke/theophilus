@@ -14,9 +14,10 @@ own, as the composition gives each caller its own, so that the reads
 counted are the API server's alone. The dashboard is the server's own: its
 definitions, the tool registry, the server's own data and the user's choices,
 joined as the composition joins them, over the same memory, Workspace and User
-settings, a work queue and a usage in files beside the settings, and the
-context's numbers as the API server holds them; what a run of Claude Code
-tells the server is what a drive gives. Each file presented is published to
+settings, a work queue and a usage in files beside the settings, the
+subagents as the server holds them, in its process alone, and the context's
+numbers as the API server holds them; what a run of Claude Code tells the
+server is what a drive gives. Each file presented is published to
 the real file board, which the reply's stream watches until the Chat turn
 closes the turn's files once the reply is written, as the composition
 wires them. Every other part is a stand-in from
@@ -117,11 +118,17 @@ answered by one line of JSON:
                 it has; and of those the agent has settled. Announced once,
                 as a change of the queue. Answers {"open": <the numbers of
                 the open items>}.
+  subagents     Given the subagents of the latest reply that started any, the
+                whole list at each change, as the provider hands it over, in
+                the order they started, each {"title", "step", "state",
+                "started_at", "ended_at"}, its step and when it ended null
+                where there is none. Announced as the server announces it.
+                Answers {"subagents": <how many>}.
   restart       The API server is stopped and another begun at its address,
                 over the same memory, log and files: what the server held in
-                its process alone, the servers of the latest run among it, is
-                gone, and the memory is there as a memory in a file would be.
-                Answers {"restart": true}.
+                its process alone, the servers of the latest run and the
+                subagents among it, is gone, and the memory is there as a
+                memory in a file would be. Answers {"restart": true}.
 
 Run it with PYTHONPATH set to the repository's src and tests/theophilus.
 """
@@ -178,8 +185,15 @@ from theophilus.ports.memory import (
     Parties,
 )
 from theophilus.ports.notices import MEMORY, QUEUE, SERVERS
-from theophilus.ports.provider import ROLES, Reply, Unavailable, Usage
+from theophilus.ports.provider import (
+    ROLES,
+    Reply,
+    Subagent,
+    Unavailable,
+    Usage,
+)
 from theophilus.recording import Recorder
+from theophilus.subagents import LatestSubagents
 from theophilus.tool_server import CALL_ID, PRESENT_TOOL, ToolServer
 from theophilus.turn import Turn
 from theophilus.use_cases.chat_turn import chat_turn
@@ -480,7 +494,7 @@ class LastRun:
         return {"memory_lost": lost}
 
 
-def dashboard_over(memory, *, run, queue, outputs, folder, tools,
+def dashboard_over(memory, *, run, queue, subagents, outputs, folder, tools,
                    connections, session):
     """The server's own dashboard, joined as the composition joins it
     (composition.py, _dashboard). session returns the open session, as the API
@@ -526,8 +540,8 @@ def dashboard_over(memory, *, run, queue, outputs, folder, tools,
     data = own_data.OwnData(
         queue=queue.unsettled, update=partial(memory_update, reads),
         context=context, next_update=partial(next_update_at, reads),
-        usage=run.usage, newest=outputs.newest, file_at=outputs.at,
-        found=outputs.found)
+        usage=run.usage, subagents=subagents.read, newest=outputs.newest,
+        file_at=outputs.at, found=outputs.found)
     return Dashboard(
         panel_definitions.shipped(tool_registry.kind_and_name),
         registry=registry.read,
@@ -556,6 +570,19 @@ def queue_changed(given, queue, announce):
         queue.settle(number, "Done.", now)
     announce(QUEUE)
     return {"open": [item.id for item in queue.unsettled()]}
+
+
+def handed_over(given, subagents):
+    """Hands the subagents given over to be held, as the provider does."""
+    def at(time):
+        return None if time is None else \
+            datetime.fromisoformat(time.replace("Z", "+00:00"))
+
+    subagents.hold("the drive's", [
+        Subagent(f"agent-{number}", each["title"], each["step"],
+                 each["state"], at(each["started_at"]), at(each["ended_at"]))
+        for number, each in enumerate(given)])
+    return {"subagents": len(given)}
 
 
 def main():
@@ -642,6 +669,7 @@ def main():
     announce = lambda kind: notices.announce(kind)
     run = LastRun(folder / "settings", announce)
     queue = WorkQueue(folder / "settings")
+    subagents = LatestSubagents(notices)
     connections = Connections(settings)
     # One for the dashboard and for the API server, over a Files port of its
     # own, so that a file whose type is found is no read of an attachment's.
@@ -703,6 +731,7 @@ def main():
         "ran": run.ran,
         "memory_lost": run.lose_memory,
         "queue": lambda given: queue_changed(given, queue, announce),
+        "subagents": lambda given: handed_over(given, subagents),
         "restart": lambda given: restart(),
     }
 
@@ -725,8 +754,8 @@ def main():
                 # offered from Claude Code.
                 connections=connections,
                 dashboard=dashboard_over(
-                    memory, run=run, queue=queue, outputs=made,
-                    folder=folder / "settings", tools=tools,
+                    memory, run=run, queue=queue, subagents=subagents,
+                    outputs=made, folder=folder / "settings", tools=tools,
                     connections=connections,
                     session=lambda: server.read_open_session()),
                 mcp_servers=lambda: run.seen,
@@ -754,10 +783,11 @@ def main():
                 notices=notices))
 
     def restart():
-        nonlocal server, notices
+        nonlocal server, notices, subagents
         port = server.address[1]
         server.stop()
         run.seen, notices = None, NoticeBoard()
+        subagents = LatestSubagents(notices)
         server = begun(port)
         server.start()
         return {"restart": True}

@@ -33,7 +33,8 @@ LIST = {"kind": "list", "items": [
     {"title": "Ferry to Naxos", "note": "Pier 7", "detail": "Seat 12",
      "time": AT, "until": "2026-12-23T13:00:00+08:00",
      "file": "trips/naxos/pier 7.jpg", "media_type": "image/jpeg",
-     "bytes": 48213, "picture": "trips/naxos/pier 7.jpg"},
+     "bytes": 48213, "picture": "trips/naxos/pier 7.jpg",
+     "tone": "waiting"},
     {"title": "Museum day", "time": "2026-12-24"}]}
 QUESTIONS = {"kind": "questions", "items": [
     {"number": 2, "revision": 1, "asks": "review",
@@ -65,7 +66,7 @@ def test_there_are_six_kinds_of_block():
     assert ALL == {
         "text": {"text"},
         "list": {"title", "note", "detail", "time", "until", "file",
-                 "media_type", "bytes", "picture"},
+                 "media_type", "bytes", "picture", "tone"},
         "questions": {"number", "revision", "asks", "question", "suggestion",
                       "why", "file", "file_name", "media_type", "bytes",
                       "picture", "changed", "time", "answered"},
@@ -110,11 +111,20 @@ def test_a_block_of_another_shape_is_dropped_and_the_others_kept(block):
     {"title": "Ferry", "picture": "https://example.com/pier.png"},
     {"title": "Ferry", "file": "https://example.com/pier.png"},
     {"title": "Ferry", "media_type": "a picture"},
-    {"title": "Ferry", "bytes": -1}])
+    {"title": "Ferry", "bytes": -1}, {"title": "Ferry", "tone": "stopped"},
+    {"title": "Ferry", "tone": ["good"]}])
 def test_an_item_that_does_not_fit_is_dropped_whole_and_the_others_kept(
         item):
     kept = {"title": "Museum day"}
     assert fitted([items(item, kept)], ALL) == Fitted((items(kept),), 1)
+
+
+@pytest.mark.parametrize("tone", [*TONES, None])
+def test_an_item_says_how_it_stands_by_a_tone_or_has_none(tone):
+    ferry = {"title": "Ferry", "detail": "On its way"}
+    kept = ferry if tone is None else {**ferry, "tone": tone}
+    assert fitted([items({**ferry, "tone": tone})], ALL) == \
+        Fitted((items(kept),), 0)
 
 
 @pytest.mark.parametrize("changed", [

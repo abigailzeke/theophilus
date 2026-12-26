@@ -1,5 +1,6 @@
-"""The subagents of the latest message's run that started any, held for the
-App: LatestSubagents.
+"""The subagents of the latest message's run that started any, held for
+whoever shows them, which is the dashboard's panel of them
+(theophilus.own_data) and GET /api/subagents: LatestSubagents.
 
 The provider hands over the whole list each time anything of it changes.
 What is held is the last one handed over, in the process alone, with the

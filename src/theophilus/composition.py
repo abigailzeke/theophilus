@@ -1373,7 +1373,7 @@ class Theophilus:
             update=partial(memory_update, reads),
             context=context,
             next_update=partial(next_update_at, reads),
-            usage=self.usage_shown,
+            usage=self.usage_shown, subagents=self.subagents.read,
             newest=self.outputs.newest, file_at=self.outputs.at,
             found=self.outputs.found)
         sources = {

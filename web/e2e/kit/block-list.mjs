@@ -1,7 +1,8 @@
 // The kit's block of a list, kit/pages/block-list.vue, driven by e2e/kit.mjs
 // in each of its modes: its rows' room, their hairlines and their words, by
 // block-look.mjs; the order of a row's lines, 2 apart; the place of a
-// picture, with it and without; the mark of how an item stands; a list in
+// picture, with it and without; the mark of how an item stands, and its room
+// in a row with none; a list in
 // short, in rows of one height; a list shown in part, and what a press on the row under it says; and the list as
 // Chrome's accessibility tree has it.
 import { fileURLToPath } from 'node:url'
@@ -22,7 +23,7 @@ export default async function blockList(kit) {
   const pictures = await page.$eval(state('block-list-pictures'), picturesLook)
   check('block-list-pictures: a picture 40 square at its row\'s start, cut to fill it, its corners small, its words 12 after it; its place the same, the muted ground alone, where it cannot be loaded; and none in a row without one', pictures.length === 0, pictures.join(' | '))
   const tones = await page.$eval(state('block-list-tones'), tonesLook)
-  check('block-list-tones: how an item stands as a mark of 16 at its row\'s start, level with its title, in its tone, each of its own shape, its words 12 after it; and none in a row without one', tones.length === 0, tones.join(' | '))
+  check('block-list-tones: how an item stands as a mark of 16 at its row\'s start, level with its title, in its tone, each of its own shape, its words 12 after it; and none in a row without one, whose words start where the others do', tones.length === 0, tones.join(' | '))
   const inShort = state('block-list-short')
   const short = [...await page.$eval(inShort, blocksLook, true), ...await page.$eval(inShort, wordsLook, true), ...await page.$eval(inShort, shortLook, { first: '[data-slot=item-title] bdi', under: '[data-slot=item-text], [data-slot=item-description]' })]
   check('block-list-short: rows of one height, whatever each holds, each title in as many whole lines as its row has room for over one line of its note, or else of its facts, in grey', short.length === 0, short.join(' | '))
@@ -93,7 +94,8 @@ function picturesLook(root) {
 }
 
 // Runs in the page, on the list whose first four items each stand in one of
-// the four tones, and whose fifth has no state.
+// the four tones, and whose fifth has no state: the marks, and where each row's
+// words begin.
 function tonesLook(root) {
   const { colour } = window.e2e
   const problems = []
@@ -106,5 +108,7 @@ function tonesLook(root) {
     if (Math.abs(mark.width - 16) > 0.5 || Math.abs(mark.left - row.left) > 0.5 || Math.abs(mark.top + 8 - title.top - 10) > 1.5 || Math.abs(words.left - mark.right - 12) > 0.5) problems.push(`row ${at + 1}'s mark ${mark.width} wide from ${mark.left - row.left}, ${mark.top - title.top} from its title's top, its words ${words.left - mark.right} after`)
     if (getComputedStyle(marks[at]).color !== colour(ink)) problems.push(`row ${at + 1}'s mark in ${getComputedStyle(marks[at]).color}`)
   }
+  const starts = rows.map((row) => row.querySelector('[data-slot=item-content]').getBoundingClientRect().left)
+  if (Math.max(...starts) - Math.min(...starts) > 0.5) problems.push(`its rows' words from ${starts.join(', ')}`)
   return problems
 }

@@ -3149,10 +3149,11 @@ def _subagents(api: ApiServer) -> dict[str, Any]:
                   the agent itself did
 
     The title and the step are the Model's own words, to be shown as plain
-    text. An open App reads this again on the "subagents" notice, which
-    tells of each change; how long one has worked it reckons itself. Held in
-    the process only, so a restart loses them. The list of a run that has
-    ended is given until a later run starts a subagent."""
+    text. The "subagents" notice tells of each change. The App of this
+    version reads them on the dashboard's panel of them (GET
+    /api/dashboard), and not here. Held in the process only, so a restart
+    loses them. The list of a run that has ended is given until a later run
+    starts a subagent."""
     session, subagents = api.subagents()
 
     def shown(at: datetime | None) -> str | None:
@@ -3257,7 +3258,8 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
     No model is called for it, and nothing of a panel is logged but its ID.
     An open App reads it again on the "panels" notice, and on those of what
     the panels show: "queue", "settings", "servers", "session", "memory",
-    "reply_ended" and "outputs"."""
+    "reply_ended" and "outputs". For "subagents", of which there is one at
+    each step of each of them, it reads it once a second at the most."""
     return api.dashboard.read()
 
 

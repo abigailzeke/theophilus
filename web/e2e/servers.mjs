@@ -66,6 +66,11 @@
 //   agent asks, each {kind, question, recommendation, why, file}, its file by
 //   its path under outputs/; those the user has answered and the agent has
 //   settled, by their numbers; it resolves to the numbers of the open ones;
+// - subagents(given), the subagents of the latest reply that started any, the
+//   whole list at each change, as the provider hands it over, in the order they
+//   started, each {title, step, state, started_at, ended_at}, its step null
+//   before it has told one, its state "working", "done", "failed" or "stopped",
+//   and when it ended null while it works;
 // - connected(name) and disconnected(name), a server of that name put in the
 //   user's own list, as another device's Settings puts it there, or taken out;
 // - shows(id, shown), a panel shown or hidden, as another device's dashboard
@@ -385,6 +390,9 @@ export const stubServer = {
         state.queue = state.queue.filter(({ number }) => !settled.includes(number)).map((item) => (answered.includes(item.number) ? { ...item, answered: true } : item))
         return state.queue.map(({ number }) => number)
       },
+      subagents: async (given) => {
+        stub.state.subagents = structuredClone(given)
+      },
       connected: async (name) => {
         stub.state.connections.servers = [...stub.state.connections.servers, { name, command: '/opt/made-up/server', args: [], env: [] }]
       },
@@ -476,6 +484,7 @@ export const realServer = {
       ran: (given) => server.command({ ran: given }),
       memoryLost: (lost) => server.command({ memory_lost: lost }),
       queue: async (given) => (await server.command({ queue: given })).open,
+      subagents: (given) => server.command({ subagents: given }),
       connected: (name) => done('POST')(url, '/api/connections', { name, command: '/opt/made-up/server', args: [], env: {} }),
       disconnected: (name) => done('DELETE')(url, `/api/connections/${encodeURIComponent(name)}`),
       shows: (id, shown) => done('PUT')(url, `/api/dashboard/${encodeURIComponent(id)}`, { shown }),

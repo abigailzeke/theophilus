@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // ModelsGroup: the Models group in Settings' Agent section. One row for
-// the conversation and one for memory updates, each with its line and a
-// select of the models that may be chosen, labelled as the server gives
-// them. The user's choice is selected, and "Default" names this
-// deployment's default model when the server gives it. Under each select:
+// the conversation, one for memory updates and one for the subagents, each
+// with its line and a select of the models that may be chosen, labelled as
+// the server gives them. The user's choice is selected, and "Default" names
+// this deployment's default model when the server gives it, which it does
+// not for the subagents. Under each select:
 // the model the role last ran on, once it has run, and, when the row runs
 // on Fable, that Fable may be billed to usage credits.
 //
@@ -31,6 +32,7 @@ const props = defineProps<{ noticed?: number }>()
 const ROLE_WORDS: Record<string, { label: string; says: string }> = {
   conversation: { label: W.settings.modelsConversation, says: W.settings.modelsConversationSays },
   memory: { label: W.settings.modelsMemory, says: W.settings.modelsMemorySays },
+  subagents: { label: W.settings.modelsSubagents, says: W.settings.modelsSubagentsSays },
 }
 // The select value for "Default", which has no name. No model name is
 // empty, so it cannot clash.

@@ -14,7 +14,7 @@ that does not know it says none. The kinds of block:
   text       a line of text               text
   list       items                        title, and any of note, detail,
                                           time, until, file, media_type,
-                                          bytes and picture
+                                          bytes, picture and tone
   questions  what the agent asks the      number, revision, asks, question,
              user, each to be answered    time, and any of suggestion, why,
              in the conversation          file, file_name, media_type,
@@ -52,6 +52,9 @@ opens: the one the item stands for, or the one the question is about; with
 media_type, what its bytes were found to be, and bytes, its size, both left
 out where it is gone or cannot be opened, and then nothing is pressed; and
 picture is the same file, where that is a picture that is shown small.
+
+Of an item of a list, tone is how what it stands for stands, and is left out
+where nothing is to be said of that but what its words say.
 
 Of a question, number is what tells it from the others, and revision what
 tells it from itself before it was replaced, by which an answer says what it
@@ -94,7 +97,7 @@ STATUS = "status"
 # Workspace's, which the App opens or draws.
 OF_A_FILE = frozenset({"file", "media_type", "bytes", "picture"})
 
-# How something stands, as a status says it.
+# How something stands, as a status says it, and as an item of a list may.
 GOOD = "good"
 WAITING = "waiting"
 WRONG = "wrong"
@@ -239,7 +242,7 @@ KINDS: Mapping[str, Kind] = {
     LIST: Kind({"title": is_line, "note": is_line, "detail": is_line,
                 "time": is_time, "until": is_time, "file": is_path,
                 "media_type": is_media_type, "bytes": is_size,
-                "picture": is_path},
+                "picture": is_path, "tone": is_tone},
                frozenset({"title"}), several="items"),
     QUESTIONS: Kind({"number": is_number, "revision": is_number,
                      "asks": is_asks, "question": is_line,

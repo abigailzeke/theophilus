@@ -153,10 +153,10 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
         tmp_path, started):
     theophilus, runner = begun(tmp_path, started)
     given = panels(theophilus)
-    assert list(given) == ["queue", "memory", "context", "usage", "files",
-                           "own:theophilus", *BUILT_IN]
-    assert [given[id]["blocks"] for id in ("queue", "memory", "context",
-                                           "usage", "files")] == [
+    assert list(given) == ["queue", "memory", "context", "usage",
+                           "subagents", "files", "own:theophilus", *BUILT_IN]
+    assert [given[id]["blocks"] for id in (
+        "queue", "memory", "context", "usage", "subagents", "files")] == [
         [{"kind": "text", "text": "Nothing waiting."}],
         [{"kind": "status", "tone": "waiting", "text": "Not updated yet",
           "note": "Next update",
@@ -164,10 +164,11 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
                    ).isoformat(timespec="seconds")}],
         [{"kind": "text", "text": "No reading yet."}],
         [{"kind": "text", "text": "No reading yet."}],
+        [{"kind": "text", "text": "No recent subagents."}],
         [{"kind": "text", "text": "No files yet."}]]
     assert all(panel["failure"] is None for panel in given.values())
     assert [id for id, panel in given.items() if panel["shown"]] == [
-        "queue", "memory", "context", "usage", "files"]
+        "queue", "memory", "context", "usage", "subagents", "files"]
     # The Tool server is registered from its own table, and no run has
     # named it yet; the built-in tools are in every run.
     assert given["own:theophilus"]["state"] == "not seen"
@@ -177,17 +178,18 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
 
 def test_a_definitions_tool_has_an_id_that_the_registry_reads(
         tmp_path, started, monkeypatch):
-    # The definitions that ship, each but the first showing a tool of its
-    # own, of one kind each, that nothing names.
+    # The definitions that ship, the ones after the first showing a tool of
+    # their own, of one kind each, that nothing names.
     file = tmp_path / "definitions.json"
     data = json.loads((resources.files("theophilus") /
                        panel_definitions.DEFINITIONS).read_text())
     monkeypatch.setattr(panel_definitions, "DEFINITIONS", str(file))
-    for definition, kind in zip(data["panels"][1:], KINDS, strict=True):
+    for definition, kind in zip(data["panels"][1:1 + len(KINDS)], KINDS,
+                                strict=True):
         definition["tool"] = tool_id(kind, "nowhere")
     file.write_text(json.dumps(data))
     theophilus, _ = begun(tmp_path / "one", started)
-    given = [*panels(theophilus).values()][:5]
+    given = [*panels(theophilus).values()][:1 + len(KINDS)]
     assert [(panel["kind"], panel["state"]) for panel in given] == [
         (None, None), *((kind, "not seen") for kind in KINDS)]
     # By an ID of no kind there is, none is made.
@@ -206,9 +208,9 @@ def test_a_run_gives_the_tools_their_states_and_the_usage_its_share(
     output(theophilus, "plan.md")
     output(theophilus, "days.md", 5)
     given = panels(theophilus)
-    assert list(given) == ["queue", "memory", "context", "usage", "files",
-                           "own:theophilus", "connection:fares", MAIL, BOARD,
-                           *BUILT_IN]
+    assert list(given) == ["queue", "memory", "context", "usage",
+                           "subagents", "files", "own:theophilus",
+                           "connection:fares", MAIL, BOARD, *BUILT_IN]
     assert {id: (given[id]["title"], given[id]["state"]) for id in (
         "own:theophilus", "connection:fares", MAIL, BOARD)} == {
         "own:theophilus": ("Theophilus", "connected"),
@@ -313,8 +315,8 @@ def test_an_order_of_another_shape_leaves_one_entry_and_no_failed_read(
                     '"order": ["Zanzibar", "Zanzibar"]}')
     for _ in range(3):
         given = panels(theophilus)
-        assert list(given)[:5] == ["queue", "memory", "context", "usage",
-                                   "files"]
+        assert list(given)[:6] == ["queue", "memory", "context", "usage",
+                                   "subagents", "files"]
         assert given["usage"]["shown"] is False
     # Shown or hidden, a panel leaves the order as it is, and it is met
     # again.
@@ -1033,13 +1035,14 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
     def all_filled():
         found = named(theophilus, "dashboard", "panel_filled")
         return found if len({entry.fields["panel"]
-                             for entry in found}) >= 6 else None
+                             for entry in found}) >= 7 else None
     # The answer is given before its entries are written, so the wait is
-    # for all six panels, and a wait that ran out fails on what was found.
+    # for all seven panels, and a wait that ran out fails on what was found.
     filled = eventually(all_filled) or named(theophilus, "dashboard",
                                              "panel_filled")
     assert {entry.fields["panel"] for entry in filled} == {
-        "queue", "memory", "context", "usage", "files", "connection:fares"}
+        "queue", "memory", "context", "usage", "subagents", "files",
+        "connection:fares"}
     logged = json.dumps([[kept.entry.name, dict(kept.entry.fields)]
                          for kept in entries(theophilus)], default=str)
     for word in ("Zanzibar", "hidden", "0.37", str(RESETS), "Not updated",
