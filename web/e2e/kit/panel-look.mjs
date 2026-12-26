@@ -248,7 +248,7 @@ export function keptToRows(root) {
 // over one row of more.
 export function givesWay(root) {
   const problems = []
-  for (const tile of root.querySelectorAll('[data-testid=panel-tile]:not([data-brief])')) {
+  for (const tile of root.querySelectorAll('[data-testid=panel-tile]')) {
     const title = tile.querySelector('[data-testid=tile-title] bdi')
     const words = [...tile.querySelectorAll('[class*=line-clamp-room]')]
     if (!words.length) continue

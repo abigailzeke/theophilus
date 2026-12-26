@@ -25,6 +25,10 @@
 // keyboard alone does every arrangement, from Edit to Done, and the focus is
 // told after each step.
 //
+// An answer moves no tile, whatever it brings: a queue read again with fewer
+// questions, or with none, stands as it stood, and so does each tile that is read
+// for the first time as what it holds comes, at every size.
+//
 // The page is still, to the point and in every frame, where a press or a tile
 // that is carried costs the wall a row, among the tiles and at the very end of
 // the page, which has nothing empty at its foot once that is out of sight; and
@@ -72,9 +76,8 @@ const LONG = 500
 const MORE = 80
 // How much of the view the hand moves the page by, at either edge.
 const EDGE = 72
-// The tile that is carried, by its number: the one that asks. And one half as
-// high, for a wall of one column, on which the first is as high as most of the
-// window.
+// The tile that is carried, by its number: the one that asks. And a small one,
+// for a wall of one column, on which the first is as high as most of the window.
 const ID = '1'
 const SMALL = '10'
 const TITLE = '[data-testid=tile-title]'
@@ -262,6 +265,32 @@ export default async function dashboardPage(kit) {
   check('a press on a tile says that it is to be opened, and one on a question its number', pressed.said === 'open 3 | reply 1 4', pressed.said)
   const quoted = await page.$eval(control(12, ID, '[data-slot=block-question][data-state=quoted]'), (element) => element.textContent).catch(() => null)
   check('and a question that then stands in the message says so on its tile', quoted?.includes('In your message') ?? false, quoted)
+
+  // Another answer: of the questions that the first asks, fewer or none; and of a
+  // tool just shown, its line, or rows where it asks for some.
+  const strange = []
+  const answered = async (name, more) => {
+    const before = await look(name)
+    await page.$eval(root(name), (stand, more) => stand.dispatchEvent(new CustomEvent('kit-give', { detail: (stood) => (stood.panels = stood.panels.map((panel) => (panel.id === more.id ? { ...panel, ...more, blocks: more.asks === undefined ? more.blocks : panel.blocks.map((block) => ({ ...block, items: block.items.slice(0, more.asks) })) } : panel))) })), more)
+    await settle()
+    const after = await look(name)
+    if (!before.tiles.every((tile, at) => samePlace(tile, after.tiles[at])) || before.tiles.some(({ own }, at) => own !== after.tiles[at].own)) strange.push(`at ${name}, ${JSON.stringify(more)}: ${JSON.stringify(before.tiles.filter((tile, at) => !samePlace(tile, after.tiles[at])).map(({ id }) => id))} moved`)
+  }
+  for (const name of [12, 40]) {
+    await bring(name)
+    for (const more of [{ asks: 1 }, { blocks: [{ kind: 'text', text: 'Nothing waiting.' }], count: null }]) {
+      await answered(name, { id: ID, ...more })
+      if (name === 12) await shoot(root(name), `kit-dashboard-12-asked-${more.asks ?? 0}`)
+    }
+    for (const size of ['small', 'wide', 'tall']) for (const rows of [null, 3]) {
+      const tool = { id: '3', size, rows, title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'connected', failure: null, count: null, asOf: null }
+      const line = { kind: 'text', text: '4 tools' }
+      await page.$eval(root(name), (stand, tool) => stand.dispatchEvent(new CustomEvent('kit-give', { detail: (stood) => (stood.panels = stood.panels.map((panel) => (panel.id === tool.id ? { ...panel, ...tool, at: null, blocks: [] } : panel))) })), tool)
+      await settle()
+      for (const blocks of [[line], [], [{ kind: 'questions', items: [{ number: 1, asks: 'answer', question: 'Which train?', suggestion: null, why: null, file: null, fileName: null, picture: null, time: null, answered: false }] }], [line, line]]) await answered(name, { ...tool, at: 'read', blocks })
+    }
+  }
+  check('an answer moves no tile and makes none higher or lower, whatever it brings: one question in place of three, and none; and of a tool just shown a line, nothing, a row or two blocks, at every size', strange.length === 0, strange.join(' | '))
 
   // By Tab, through every tile and what each holds that can be pressed.
   for (const name of COUNTS) {
@@ -566,12 +595,13 @@ export default async function dashboardPage(kit) {
   check('the page\'s name gives way as the tiles pass beneath it, and stays for the ear', under.join() === '0,true,Dashboard' && (await title()).join() === '1,true,Dashboard', JSON.stringify([under, await title()]))
 
   // ----- The page is still.
-  // On a phone's two columns, by a tile near the end of forty: one step later
-  // gives the wall a row and one earlier takes it, and so does the tile made
+  // On a phone's two columns, by a tile near the end of forty: one step earlier
+  // gives the wall two rows and one later takes them, and so does the tile made
   // tall and small. First with what is not shown in sight, which a browser
   // would hold still; and then at the very end of a page that has nothing more
   // to show.
-  const [NEAR, HIDDEN] = ['34', '33']
+  const [NEAR, HIDDEN] = ['38', '37']
+  const [GIVES, TAKES, BY] = ['arrange-earlier', 'arrange-later', 2]
   // Watches the page as `act` is done and what follows it comes about.
   const watched = async (name, act) => {
     await page.$eval(part(name, 'view'), watchPage)
@@ -590,14 +620,14 @@ export default async function dashboardPage(kit) {
     await settle()
   }
   if (byTouch) {
-    const ROWS = [['arrange-later', 1], ['arrange-earlier', -1], ['arrange-tall', 1], ['arrange-small', -1]]
+    const ROWS = [[GIVES, BY], [TAKES, -BY], ['arrange-tall', BY], ['arrange-small', -BY]]
     for (const isAtEnd of [false, true]) {
       await edit(40)
       if (isAtEnd) await onlyShown()
       await settle()
       const { tiles, seen } = await look(40)
       if (isAtEnd) await toEnd()
-      else await page.$eval(part(40, 'view'), (view, by) => (view.scrollTop += by), tiles.find(({ id }) => id === NEAR).y - seen.from - 40)
+      else await page.$eval(part(40, 'view'), (view, by) => (view.scrollTop += by), tiles.find(({ id }) => id === NEAR).y - seen.from - 200)
       await settle()
       await tap(control(40, NEAR, PICK))
       const [moved, stood] = [[], []]
@@ -617,11 +647,11 @@ export default async function dashboardPage(kit) {
         await wait(120)
         const up = await foot()
         await toEnd()
-        check('what is then empty at its foot is there no more once the page was scrolled up from it', least(empty, row) && up < 1 && (await foot()) < 1, JSON.stringify([empty, up, await foot()]))
+        check('what is then empty at its foot is there no more once the page was scrolled up from it', least(empty, BY * row) && up < 1 && (await foot()) < 1, JSON.stringify([empty, up, await foot()]))
       }
       await tap(control(40, HIDDEN, PICK))
       const hidden = await watched(40, () => tap(part(40, 'arrange-hide')))
-      check(`and a tile that is hidden there, which costs it a row, moves the page by nothing either`, hidden.rows === -1 && isStill(hidden) && !hidden.after.order.split(',').includes(HIDDEN), movedBy(hidden))
+      check(`and a tile that is hidden there, which costs it a row, moves the page by nothing either`, hidden.rows === -BY && isStill(hidden) && !hidden.after.order.split(',').includes(HIDDEN), movedBy(hidden))
     }
 
     // Carried at the very end, until the wall has a row fewer, and then as many
@@ -630,11 +660,11 @@ export default async function dashboardPage(kit) {
     await onlyShown()
     await settle()
     await tap(control(40, NEAR, PICK), middleInView)
-    await tap(part(40, 'arrange-later'))
+    await tap(part(40, GIVES))
     await toEnd()
-    const { tiles, seen } = await look(40)
+    const { tiles, seen, height } = await look(40)
     const from = tiles.find(({ id }) => id === NEAR)
-    const heights = new Set()
+    const heights = new Set([height])
     const carriedThere = await watched(40, async () => {
       await hand.lift(from.x + 40, from.y + 30)
       for (const other of tiles.filter(({ y, height }) => y > seen.from + EDGE && y + height < seen.to - EDGE)) {
@@ -657,16 +687,16 @@ export default async function dashboardPage(kit) {
     await onlyShown()
     await settle()
     await tap(control(40, NEAR, PICK), middleInView)
-    await tap(part(40, 'arrange-later'))
+    await tap(part(40, GIVES))
     await toEnd()
-    await tap(part(40, 'arrange-earlier'))
+    await tap(part(40, TAKES))
     const upright = await empty()
     await windowOf(40, height, width)
     await toEnd()
     const turned = await empty()
     await shoot(root(40), 'kit-dashboard-40-turned', { captureBeyondViewport: false })
     await windowOf(40, width, height)
-    check('nothing is kept of the height that the page had upright as the phone is turned, so that its end is not empty', least(upright, row) && turned < 1, JSON.stringify([upright, turned]))
+    check('nothing is kept of the height that the page had upright as the phone is turned, so that its end is not empty', least(upright, BY * row) && turned < 1, JSON.stringify([upright, turned]))
   }
 
   // By a holder that gives what was asked for later, when another tile is in
@@ -791,12 +821,12 @@ export default async function dashboardPage(kit) {
   }
   // Done at the page's very end, before a step that costs the wall a row is
   // answered, or one that gave it a row and is refused, or never answered.
-  for (const [handle, fate, rows] of [['arrange-earlier', 'kept', 0], ['arrange-later', 'refused', -1], ['arrange-later', 'lost', -1]]) {
+  for (const [handle, fate, rows] of [[TAKES, 'kept', 0], [GIVES, 'refused', -BY], [GIVES, 'lost', -BY]]) {
     await edit(40)
     await onlyShown()
     await give(40, { served: true })
     await tap(control(40, NEAR, PICK), middleInView)
-    if (fate === 'kept') await tap(part(40, 'arrange-later'))
+    if (fate === 'kept') await tap(part(40, GIVES))
     await toEnd()
     const { height: high } = await look(40)
     await tap(part(40, handle))
