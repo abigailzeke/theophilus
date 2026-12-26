@@ -110,7 +110,9 @@ export async function openSections(page, ...keys) {
 // What the tile of the panel of that ID says first, read where the user reads
 // it: on the dashboard, which the message box's button opens and its own way
 // back leaves for the conversation, with the pointer and the focus where they
-// were. It waits until the tile says `words`, or, given none, anything, and
+// were. The button is pressed once the App has drawn what it opened with, since
+// before that the browser has yet to look for what takes the focus by itself,
+// and says in the console that something has it. It waits until the tile says `words`, or, given none, anything, and
 // then has `look`, where given, read more of it there.
 export async function tileSays(page, id, words = null, timeout = 10000, look = null) {
   const had = await page.evaluateHandle(() => document.activeElement)
@@ -119,6 +121,7 @@ export async function tileSays(page, id, words = null, timeout = 10000, look = n
     return first && (meant === null || first === meant) ? first : null
   }
   const tile = `[data-testid=dashboard-view] [data-panel="${id}"] [data-testid=tile-lead]`
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await page.$eval('#open-dashboard', (button) => button.click())
   let found
   try {

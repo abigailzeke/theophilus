@@ -33,6 +33,7 @@ import { launchChrome } from './chrome.mjs'
 import { FREE, QUIET, listen, measure, openSections, quiet } from './drive.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
+import { frames } from './top-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -122,7 +123,12 @@ async function opened(mode, state, reached) {
   await measure(page)
   await page.emulate({ viewport: mode.viewport, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: mode.theme }])
-  const ready = () => page.waitForSelector('#open-dashboard')
+  // Its button there, and what the App opened with drawn, before which nobody
+  // presses it.
+  const ready = async () => {
+    await page.waitForSelector('#open-dashboard')
+    await frames(page)
+  }
   await page.goto(url, { waitUntil: 'load' })
   await reached(page)
   await ready()
