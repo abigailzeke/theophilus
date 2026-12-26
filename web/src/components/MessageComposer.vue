@@ -26,7 +26,8 @@
 // the caret then keeps it, where it is. One that is taken out leaves what the
 // user wrote under it in the message's own field, after what stands there, and
 // is said (`takenOut`), since what stood over the box and over it comes down
-// under the finger. A file that one is about opens in the App's viewer
+// under the finger, with the row, which stays where it was. A file that one is
+// about opens in the App's viewer
 // or reader (`view`, and `read`, with whose file it is, for the way back to it
 // by toFile()).
 //
@@ -60,7 +61,7 @@ import GrowField from './GrowField.vue'
 import QuotedItem from './QuotedItem.vue'
 
 withDefaults(defineProps<{ agent?: string; waiting?: number }>(), { agent: '', waiting: 0 })
-const emit = defineEmits<{ openDashboard: []; takenOut: []; view: [file: AttachedFile]; read: [file: AttachedFile, of: QuotedId] }>()
+const emit = defineEmits<{ openDashboard: []; takenOut: [stayed: HTMLElement]; view: [file: AttachedFile]; read: [file: AttachedFile, of: QuotedId] }>()
 
 const text = ref('')
 const card = ref<HTMLElement | null>(null)
@@ -141,6 +142,8 @@ function keepInView() {
 }
 useResizeObserver(() => [above.value, scroller.value, own.value?.$el], keepInView)
 
+const row = useTemplateRef<HTMLElement>('row')
+
 // Each once what is drawn has caught up with what is held.
 const toField = () =>
   void nextTick(() => {
@@ -161,7 +164,7 @@ const toFile = (of: QuotedId) => void nextTick(() => itemOf(of)?.toFile())
 function remove(thing: Quoted, byKey: boolean) {
   const at = quoted.state.things.indexOf(thing)
   const words = quoted.remove(thing)
-  emit('takenOut')
+  emit('takenOut', row.value!)
   if (words) {
     text.value = text.value.trim() ? `${text.value.trimEnd()}\n${words}` : words
     return toField()
@@ -275,7 +278,7 @@ function onKey(event: KeyboardEvent) {
           <GrowField :id="OWN" ref="own" v-model="text" data-testid="composer-text" :placeholder="W.composer.placeholder(agent)" />
         </template>
       </div>
-      <div data-testid="composer-row" class="flex shrink-0 items-center gap-1 px-1 pb-1">
+      <div ref="row" data-testid="composer-row" class="flex shrink-0 items-center gap-1 px-1 pb-1">
         <input ref="chooser" data-testid="composer-files" class="sr-only" type="file" multiple tabindex="-1" aria-hidden="true" @change="chosen" />
         <Button ref="attach" data-testid="composer-attach" variant="outline" size="round" type="button" :title="W.composer.attach" @click="choose">
           <PlusIcon />

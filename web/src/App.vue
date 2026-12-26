@@ -46,7 +46,8 @@
 //   question is taken out of the message box, by which what stood above it
 //   comes down, the frame takes no press in its first moments
 //   (ui/first-moments), so that the second tap of a double tap presses nothing
-//   of what came under the finger.
+//   of what came under the finger. What stays where it was then, which the box
+//   says, takes every press.
 // - Files dropped anywhere outside the conversation and the box are
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
@@ -193,8 +194,9 @@ function readFromBox(file: AttachedFile, of: QuotedId) {
 
 // The dashboard and the conversation take each other's place, and what stood
 // above a thing taken out of the message box takes that one's: in the first
-// moments of each the frame takes no press.
-const { begin: beginFirstMoments, guard: firstMoments } = useFirstMoments()
+// moments of each the frame takes no press, but, of the last, on the box's row,
+// which stays where it was.
+const { begin: beginFirstMoments, beginRound: beginFirstMomentsRound, guard: firstMoments } = useFirstMoments()
 function openDashboard() {
   view.value = 'dashboard'
   beginFirstMoments()
@@ -591,7 +593,7 @@ onBeforeUnmount(() => {
           :agent="agent"
           :waiting="dashboard.state.waiting"
           @open-dashboard="openDashboard"
-          @taken-out="beginFirstMoments"
+          @taken-out="beginFirstMomentsRound"
           @view="(file) => (viewing = file)"
           @read="readFromBox"
         >

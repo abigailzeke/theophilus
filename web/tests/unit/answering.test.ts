@@ -192,6 +192,20 @@ describe('the first moments of a view', () => {
     expect([await press(last(), null), left()]).toEqual([true, 1])
   })
 
+  it('of what comes down leave out the box’s row, which stays where it was: Send, 200 ms after a question is taken out, sends what is left', async () => {
+    const { press, root, part, box } = await app()
+    const { store, sent } = held.fake!
+    for (const number of [1, 2]) store.quoted.quote(thing(number))
+    store.quoted.answer(thing(1), 'Tuesday')
+    await flush()
+    await press([...root.querySelectorAll('[data-testid=quoted-remove]')].at(-1)!)
+    expect([await press('[data-testid=composer-send]', 200), box(), sent.at(-1)!.text]).toEqual([true, [], '> Question 1?\nTuesday'])
+    // The row comes with the conversation, and then takes none either.
+    await press('#open-dashboard')
+    await press('[data-testid=dashboard-back]')
+    expect([await press('#open-dashboard', 200), Boolean(part('[data-testid=dashboard-view]'))]).toEqual([false, false])
+  })
+
   it('are of no other view', async () => {
     const { press, part } = await app()
     const seen = []

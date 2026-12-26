@@ -64,7 +64,8 @@
 //    answered it has failed.
 // 15. A double tap on the dashboard's button, on the circle and on a question:
 //    the view comes, and nothing in it is pressed; and one on a question's cross,
-//    which takes out that one alone.
+//    which takes out that one alone, with one on Send 200 ms after a cross, which
+//    sends what is left.
 // 16. An update of the memory that ends while the user writes under the first of
 //    two questions: the rest of what is written goes there too.
 //
@@ -910,15 +911,14 @@ async function several(server, mode) {
 async function takenOut(server, mode) {
   await journey([server, mode, asking, withAsked([ASKED[0], { ...ASKED[1], question: LONG }])], async (app) => {
     const { page } = app
-    // The first question's cross, and until the App takes a press again.
-    const takeOut = async () => (await app.press('[data-testid=quoted-remove]'), await sleep(TAKES))
+    const cross = (at) => `[data-testid=quoted]:nth-child(${at}) [data-testid=quoted-remove]`
     await page.click('#composer-text')
     await page.keyboard.type('And the trains?')
     await app.quote('queue', NIGHT)
     await app.holds('words already typed stay the message\'s own, and the field with them', await app.box(), { quoted: [[NIGHT, '']], own: 'And the trains?', sends: true, caret: [0, 0] })
     await app.looks('one quoted beside words of the message\'s own')
     await page.keyboard.type('Friday, once the shop is shut')
-    await takeOut()
+    await app.press(cross(1))
     const both = 'And the trains?\nFriday, once the shop is shut'
     await app.comes('the cross takes a question out, and leaves what the user wrote under it in the message\'s own field, after what stands there, with the caret behind it', app.box, { quoted: [], own: both, sends: true, caret: ['own', both.length] })
     await app.looks('one taken out again, own words stay')
@@ -926,7 +926,7 @@ async function takenOut(server, mode) {
     await page.keyboard.press('Backspace')
     await app.quote('queue', NIGHT)
     await app.press('[data-testid=quoted-suggestion]')
-    await takeOut()
+    await app.press(cross(1))
     await app.comes('a suggestion that nobody changed goes with its question', async () => ({ ...await app.box(), caret: null }), { quoted: [], own: '', sends: false, caret: null })
 
     await app.quote('queue', LONG)
@@ -1305,9 +1305,10 @@ async function onTwoPages(server, mode) {
 async function doubleTaps(server, mode) {
   await journey([server, mode, { ...asking, ...long() }, async (served, given) => (await filledFurther(served, given), await withAsked()(served))], async (app) => {
     const { page } = app
-    // Two taps at a place, so many ms apart; and what the second fell on, or null
-    // where the machine was late with it, so that it began past 400 ms.
-    const twice = async (selector, gap = 60) => {
+    // Two taps at a place, or the second at another, so many ms apart; and what
+    // the second fell on, or null where the machine was late with it, so that it
+    // began past 400 ms.
+    const twice = async (selector, gap = 60, second = selector) => {
       const [x, y] = await page.$eval(selector, (each) => {
         if (!each.closest('[data-testid=top], [data-testid=foot]')) each.scrollIntoView({ block: 'center' })
         window.__presses = []
@@ -1315,9 +1316,10 @@ async function doubleTaps(server, mode) {
         const box = each.getBoundingClientRect()
         return [box.left + box.width / 2, box.top + box.height / 2]
       })
+      const to = second === selector ? [x, y] : await page.$eval(second, (each) => { const box = each.getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2] })
       await page.touchscreen.tap(x, y)
       await sleep(gap)
-      await page.touchscreen.tap(x, y)
+      await page.touchscreen.tap(...to)
       await sleep(TAKES)
       return page.evaluate(() => {
         window.__hearing.abort()
@@ -1329,10 +1331,10 @@ async function doubleTaps(server, mode) {
     }
     const views = () => page.evaluate((conversation, dashboard, dialog) => ({ conversation: document.querySelector(conversation).checkVisibility(), dashboard: Boolean(document.querySelector(dashboard)), panel: Boolean(document.querySelector(dialog)), agent: Boolean(document.querySelector('[data-testid=agent-dialog][open]')) }), CONVERSATION, DASHBOARD, DIALOG)
     // Tried again where the machine was late with the second tap.
-    const inTime = async (selector, before) => {
+    const inTime = async (selector, before, ...more) => {
       for (let tries = 0; tries < 5; tries += 1) {
         await before()
-        const on = await twice(typeof selector === 'function' ? await selector() : selector)
+        const on = await twice(typeof selector === 'function' ? await selector() : selector, ...more)
         if (on !== null) return on
       }
       return null
@@ -1352,11 +1354,18 @@ async function doubleTaps(server, mode) {
       return `${tileOf('queue')} [data-slot=block-question] button`
     }, toDashboard)
     await app.holds('a double tap on a question brings its answer once, and presses nothing there', [on !== null, await views(), (await app.box()).quoted], [true, inConversation, [[NIGHT, '']]])
-    const crossed = await inTime('[data-testid=quoted]:last-child [data-testid=quoted-remove]', async () => {
+    const LAST = '[data-testid=quoted]:last-child [data-testid=quoted-remove]'
+    const bothAnswered = async () => {
+      // Once one is sent, the agent asks it anew.
+      if (!(await app.box()).quoted.length) await app.served.queue({ asked: [ASKED[0]] })
       for (const question of [NIGHT, MAP]) if (!(await app.box()).quoted.some(([words]) => words === question)) await app.quote('queue', question)
       while (await page.$('[data-testid=quoted-suggestion]')) await app.press('[data-testid=quoted-suggestion]'), await sleep(SETTLED)
-    })
+    }
+    const crossed = await inTime(LAST, bothAnswered)
     await app.holds('a double tap on the last question\'s cross takes out that one alone, though the cross of the one above it comes under the finger', [crossed, (await app.box()).quoted], ['quoted-remove', [[NIGHT, 'Tuesday at 20:00']]])
+    await app.served.presenting({ words: 'It is arranged.' })
+    const sends = await inTime(LAST, bothAnswered, 200, '[data-testid=composer-send]')
+    await app.comes('Send pressed 200 ms after a cross, in the row, which stays where it was, sends the message with what is left', async () => [sends, (await app.box()).quoted, (await asSent(app.served))[0]], ['composer-send', [], `> ${NIGHT}\nTuesday at 20:00`])
   })
 }
 
