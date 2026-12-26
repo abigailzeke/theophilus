@@ -1,14 +1,15 @@
 // The App kept live by the stream of notices (lib/live.ts, and the store's
-// use of it): what each notice reads again, and only once; what waits
-// while this device holds a stream of its own; the opening's catch up; and
-// the stream opened again, with a wait that grows.
+// use of it): what each notice reads again, and only once; which notice may
+// wait to be read, and how long; what waits while this device holds a stream
+// of its own; the opening's catch up; and the stream opened again, with a wait
+// that grows.
 
 import { describe, expect, it } from 'vitest'
 import type { Api, NoticeHandlers, NoticesOutcome } from '../../src/lib/api'
 import { buildEntries } from '../../src/lib/conversation'
 import { plain } from '../../src/lib/grants'
 import { sentenceOf } from '../../src/lib/log'
-import { AFTER_OWN, GATHER, LIVED, NOTICE_WAITS, OWN, READS_FOR, createLive, type Read } from '../../src/lib/live'
+import { AFTER_OWN, GATHER, LIVED, MAY_WAIT, NOTICE_WAITS, OWN, READS_FOR, createLive, type Read } from '../../src/lib/live'
 import { STREAM_SILENCE } from '../../src/lib/store'
 import { device } from './device'
 import { fake, request, settle } from './fake'
@@ -152,6 +153,93 @@ describe('a notice', () => {
     expect(one.store.state.phase).toBe('ready')
     expect(one.store.state.names?.user).toBe('Ana')
     expect(one.calls.messages).toBe(before + 1)
+  })
+})
+
+// When the dashboard is read again over the milliseconds given, a hundredth of
+// a second at a time, `at` called at each with the time since the first.
+function readOver(one: Awaited<ReturnType<typeof opened>>, milliseconds: number, at: (time: number) => void): number[] {
+  const times: number[] = []
+  for (let time = 0; time < milliseconds; time += 10) {
+    at(time)
+    const before = one.store.state.dashboardNoticed
+    one.advance(10)
+    if (one.store.state.dashboardNoticed > before) times.push(time + 10)
+  }
+  return times
+}
+
+describe('a notice of the subagents, which may wait a second', () => {
+  it('has the dashboard read again within its second, and once', async () => {
+    const one = await opened()
+    const before = { ...one.calls }
+    expect(readOver(one, 4000, (time) => time === 0 && one.announce('subagents'))).toEqual([1000])
+    expect([MAY_WAIT, READS_FOR.subagents, one.calls]).toEqual([{ subagents: 1000 }, ['dashboard'], before])
+  })
+
+  it('is read for no more than once a second, forty of them in ten seconds, and the last of them always', async () => {
+    const one = await opened()
+    const times = readOver(one, 13000, (time) => time < 10000 && time % 250 === 0 && one.announce('subagents'))
+    const gaps = times.slice(1).map((time, at) => time - times[at])
+    expect([times.length <= 11, Math.min(...gaps) >= 1000, times.at(-1)! > 9750]).toEqual([true, true, true])
+  })
+
+  it('is read with one that may not wait, which is read when it would be without it', async () => {
+    const one = await opened()
+    const during = readOver(one, 13000, (time) => {
+      if (time < 10000 && time % 250 === 0) one.announce('subagents')
+      if (time === 4600) one.announce('queue')
+    })
+    expect(during.filter((time) => time > 4600)[0]).toBe(4600 + GATHER)
+    // It takes with it those before it and those heard as it is gathered, and
+    // the next of them has a second of its own.
+    const heard = { 0: 'subagents', 500: 'queue', 520: 'subagents', 700: 'subagents' } as Record<number, string>
+    expect(readOver(one, 4000, (time) => heard[time] && one.announce(heard[time]))).toEqual([500 + GATHER, 1700])
+    expect(readOver(one, 4000, (time) => time < 530 && heard[time] && one.announce(heard[time]))).toEqual([500 + GATHER])
+  })
+
+  it('leaves what another notice asks for to be gathered as ever', async () => {
+    const one = await opened()
+    const before = one.calls.messages
+    const heard = { 0: 'subagents', 980: 'message', 1010: 'message' } as Record<number, string>
+    expect(readOver(one, 3000, (time) => heard[time] && one.announce(heard[time]))).toEqual([1000])
+    await settle()
+    expect(one.calls.messages).toBe(before + 1)
+  })
+
+  it('has it read while this device holds its own reply, and nothing of the conversation', async () => {
+    const one = await opened()
+    let end = () => {}
+    one.world.steps.push(async (_id, _text, handlers) => {
+      handlers.notice?.(one.server.number)
+      one.announce('message')
+      one.announce('subagents')
+      await new Promise<void>((resolve) => (end = resolve))
+      return { kind: 'reply', text: 'Each of them is back.', contextTokens: 1, contextWindow: 2 }
+    })
+    const read = one.calls.messages
+    one.store.send('Count the steps, and list the ferries.')
+    await settle()
+    const during = [readOver(one, 1000, () => {}), one.calls.messages - read]
+    end()
+    await settle()
+    expect(during).toEqual([[1000], 0])
+  })
+
+  it('that waits as the server starts again, with lower numbers, hides none that comes after', async () => {
+    const one = await opened()
+    one.server.number = 1000
+    one.announce('subagents')
+    one.server.number = 2
+    one.stream().end()
+    await settle()
+    // Opened again at once, while that notice waits still.
+    await one.store.wake()
+    await settle()
+    expect(one.streams.length).toBe(2)
+    one.open()
+    expect(readOver(one, 1000, () => {})).toEqual([GATHER])
+    expect(readOver(one, 1000, (time) => time === 0 && one.announce('queue'))).toEqual([GATHER])
   })
 })
 
