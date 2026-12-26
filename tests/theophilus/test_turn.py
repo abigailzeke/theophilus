@@ -3,6 +3,7 @@ holds it is done in it, in order, before anybody else has it; at once where
 nobody holds it; and never by nobody, whoever comes and goes meanwhile."""
 
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -81,23 +82,20 @@ def test_a_step_that_raises_holds_neither_the_turn_nor_the_others(turn):
 
 
 def test_nothing_is_left_for_nobody(turn):
-    """As the turn is let go of and something is left at the same moment."""
-    done, together = [], threading.Barrier(2)
+    """Something is left at the one moment it could be: its holder has looked,
+    has found nothing, and is about to let the turn go."""
+    done, held = [], turn._held
+    leaving = threading.Thread(target=lambda: turn.leave(
+        lambda: done.append(is_held(turn))))
 
-    def each(act):
-        def acting():
-            for _ in range(2000):
-                together.wait(10)
-                act()
-                together.wait(10)
-        return threading.Thread(target=acting)
-
-    def held():
-        if turn.acquire(blocking=False):
-            turn.release()
-    threads = [each(held), each(lambda: turn.leave(lambda: done.append(1)))]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(30)
-    assert len(done) == 2000 and not is_held(turn)
+    def let_go():
+        turn._held = held
+        leaving.start()
+        # Whoever does not wait until the turn is let go of is through by now.
+        leaving.join(1)
+        held.release()
+    turn.acquire()
+    turn._held = SimpleNamespace(release=let_go)
+    turn.release()
+    leaving.join(10)
+    assert done == [True] and not is_held(turn)
