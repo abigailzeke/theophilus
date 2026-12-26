@@ -281,6 +281,18 @@ def test_an_icon_has_8_kib_at_the_most(defined, folder_of_definitions):
         definition_of(made.data)
 
 
+@pytest.mark.parametrize("drawn", [
+    "<path d='M8 2v4'/>", "<path d='m9 16 2 2 4-4'/>",
+    "<path d='M3.5,4A2 2 0 0 1 .5-1Z' fill='red'/>",
+    "<g fill='none'><g><circle cx='12' cy='12' r='1.75'/></g></g>",
+    "<rect width='18' height='18' x='3' y='4' rx='2'/>\n  <line x2='-3.'/>",
+    "<ellipse rx='2' ry='3'/>", "<polyline points='1,2 3 4,5.5 6'/>"])
+def test_an_icon_that_the_host_takes_is_known(drawn):
+    """Its other words, as its colour, are passed over."""
+    assert is_taken(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24'
+                    f' 24">{drawn}</svg>'.encode())
+
+
 def test_the_title_of_one_that_is_not_shown_is_any_text():
     """As it was before one could be."""
     made = made_up()
@@ -288,10 +300,30 @@ def test_the_title_of_one_that_is_not_shown_is_any_text():
     assert definition_of(made.data).title == " {one}\ntwo"
 
 
-# What the host takes of an icon, which draws its shape anew.
+# What the host takes of an icon, which draws its shape anew: each shape by
+# what says its form, with what it draws nothing without, and each of those by
+# the characters that it has.
 SVG = "{http://www.w3.org/2000/svg}"
-SHAPES = {f"{SVG}{name}" for name in (
-    "path", "circle", "ellipse", "line", "polyline", "polygon", "rect", "g")}
+NUMBER = r"[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)"
+HAS = {"d": r"\s*[Mm][MmZzLlHhVvCcSsQqTtAa0-9+\-.,\s]*",
+       "points": rf"\s*{NUMBER}([\s,]+{NUMBER})*\s*"}
+SHAPES = {"path": ("d",), "polyline": ("points",), "polygon": ("points",),
+          "circle": ("r", "cx", "cy"), "ellipse": ("rx", "ry", "cx", "cy"),
+          "line": ("x1", "y1", "x2", "y2"),
+          "rect": ("width", "height", "x", "y", "rx", "ry")}
+NEEDS = {"path": 1, "polyline": 1, "polygon": 1, "circle": 1, "ellipse": 2,
+         "line": 0, "rect": 2}
+
+
+def is_shape(each):
+    """Whether an element is a shape, whole, with nothing in it."""
+    name = each.tag.removeprefix(SVG)
+    if each.tag != f"{SVG}{name}" or name not in SHAPES or len(each):
+        return False
+    says = [each.get(what) for what in SHAPES[name]]
+    return None not in says[:NEEDS[name]] and all(
+        re.fullmatch(HAS.get(what, NUMBER), said)
+        for what, said in zip(SHAPES[name], says) if said is not None)
 
 
 def is_taken(icon):
@@ -302,10 +334,12 @@ def is_taken(icon):
         root = ElementTree.fromstring(icon.decode("utf-8"))
     except (UnicodeDecodeError, ElementTree.ParseError):
         return False
-    shapes = list(root.iter())[1:]
+    every = list(root.iter())
+    shapes = [each for each in every[1:] if each.tag != f"{SVG}g"]
     return root.tag == f"{SVG}svg" and root.get("viewBox") == "0 0 24 24" \
-        and shapes != [] and {each.tag for each in shapes} <= SHAPES \
-        and not any("transform" in each.keys() for each in root.iter())
+        and shapes != [] and all(map(is_shape, shapes)) \
+        and not any("transform" in each.keys() for each in every) \
+        and not "".join(root.itertext()).strip()
 
 
 @pytest.mark.parametrize("path", ICONS, ids=lambda path: path.name)
@@ -320,6 +354,17 @@ def test_an_icon_that_ships_is_one_that_the_host_takes(path):
     ("<path", "<text>a</text><path"), ("<path", "<script/><path"),
     ("<path", "<g transform='scale(2)'/><path"),
     ("<path", "<path transform='scale(2)'"), ("<path", "é"),
+    # A number, or a form, by a character that it does not have, a shape that
+    # says none, and a text between two.
+    ("<path", "<rect width='NaN' height='2'/><path"),
+    ("<path", "<rect width='2' height='2' x='1e999'/><path"),
+    ("<path", "<path d='hello url(x)'/><path"), ("<path", "<path/><path"),
+    ("<path", "between<path"), ("</svg>", "after</svg>"),
+    ("<path", "<g>within</g><path"), ("<path", "<path d=''/><path"),
+    ("<path", "<circle cx='2' cy='2'/><path"),
+    ("<path", "<circle r='2px'/><path"), ("<path", "<rect width='2'/><path"),
+    ("<path", "<polygon points='1,2 x'/><path"),
+    ("<path", "<path d='M1 1'><path d='M1 1'/></path><path"),
     ("</svg>", f"</svg>{' ' * 8 * 1024}")])
 def test_an_icon_that_the_host_does_not_take_is_known(old, new):
     """By what the test before this one holds an icon to."""
