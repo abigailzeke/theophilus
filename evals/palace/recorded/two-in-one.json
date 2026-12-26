@@ -27,6 +27,7 @@
       "mentions": [
        "the bakery"
       ],
+      "things": [],
       "subjects": [
        1
       ],
@@ -50,6 +51,7 @@
       ],
       "new_entities": [],
       "mentions": [],
+      "things": [],
       "subjects": [
        1
       ],

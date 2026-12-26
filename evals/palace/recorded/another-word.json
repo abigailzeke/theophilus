@@ -2,18 +2,18 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 6.8,
-   "prompt_characters": 7987,
+   "seconds": 7.1,
+   "prompt_characters": 9150,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4152,
-    "written": 460
+    "read": 4575,
+    "written": 537
    },
    "answer": {
     "new_entities": [],
     "episodes": [
      {
-      "text": "Nadia painted Juniper, her sailing boat, green on the afternoon of 2027-02-09, a different colour from before.",
+      "text": "Nadia painted Juniper green on the afternoon of 2027-02-09, a different colour from before.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": true,
@@ -27,6 +27,7 @@
       "mentions": [
        "Juniper"
       ],
+      "things": [],
       "subjects": [
        1
       ],

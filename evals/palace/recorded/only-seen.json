@@ -2,12 +2,12 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 5.1,
-   "prompt_characters": 7847,
+   "seconds": 8.7,
+   "prompt_characters": 9122,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4071,
-    "written": 364
+    "read": 4548,
+    "written": 801
    },
    "answer": {
     "new_entities": [],
@@ -18,7 +18,7 @@
       "kind": "happened",
       "lasting": false,
       "said_by": "user",
-      "from": "2027-02-08",
+      "from": null,
       "to": null,
       "entities": [
        1
@@ -27,6 +27,7 @@
       "mentions": [
        "the harbour"
       ],
+      "things": [],
       "subjects": [
        1
       ],
@@ -36,12 +37,12 @@
       ]
      },
      {
-      "text": "Nadia saw that the old ferry office at the harbour has been pulled down, with nothing left of it but the steps.",
+      "text": "Nadia saw at the harbour that the old ferry office has been pulled down, with nothing left of it but the steps.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": true,
       "said_by": "user",
-      "from": "2027-02-08",
+      "from": null,
       "to": null,
       "entities": [
        1
@@ -51,12 +52,44 @@
        "the old ferry office",
        "the harbour"
       ],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "the old ferry office"
       ],
       "messages": [
        1
+      ]
+     },
+     {
+      "text": "Nadia tarred the whole hull of Juniper at home.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Juniper"
+      ],
+      "things": [
+       {
+        "name": "Juniper",
+        "what": "Nadia's boat"
+       }
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Juniper"
+      ],
+      "messages": [
+       2
       ]
      }
     ]

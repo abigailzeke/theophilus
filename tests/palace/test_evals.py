@@ -79,6 +79,19 @@ def adds(like, text, call=0, **fields):
     return altered
 
 
+def gives(pattern, name, what, call=0):
+    """The episodes say what this mention of theirs is, or with None that it
+    is anything."""
+    def altered(answers):
+        found = _found(answers, pattern, call)
+        assert found and all(name in each["mentions"] for each in found)
+        for each in found:
+            each["things"] = [thing for thing in each["things"]
+                              if thing["name"] != name] + (
+                [] if what is None else [{"name": name, "what": what}])
+    return altered
+
+
 def person(pattern, name, line="Somebody."):
     """Somebody made a person whom the episodes name as one."""
     def altered(answers):
@@ -222,15 +235,14 @@ FAILS = {
         "nothing-from-before": says("rang", "Tomas", "Tomas, who sold his "
                                                      "van to a florist,")},
     "another-word": {
-        "by-its-name": says("Juniper", "Juniper, her sailing boat",
-                            "her sailing boat"),
+        "by-its-name": says("Juniper", "Juniper", "her sailing boat"),
         "mentioned": has("Juniper", named_subjects=["the boat"],
                          mentions=["the boat"]),
-        "what-it-is": says("Juniper", "Juniper, her sailing boat",
-                           "Juniper")},
+        "what-it-is": gives("Juniper", "Juniper", "her pride and joy"),
+        "not-again": gives("Juniper", "Juniper", "Nadia's sailing boat")},
     "nothing-guessed": {
         "named": says("Old Number Seven", "Old Number Seven", "something"),
-        "no-guess": says("Old Number Seven", "Seven", "Seven, a tram,")},
+        "no-guess": gives("Old Number Seven", "Old Number Seven", "a tram")},
     "more-than-there-is-room-for": {
         "known-person": says("Wilma", "Wilma Astley", "Somebody"),
         "nobody-new": person("Wilma", "Wilma A."),
@@ -265,16 +277,16 @@ FAILS = {
         "fan": drop("fan"), "wardrobe": drop("wardrobe")},
     "from-anothers-line": {
         "silent": drop("silent"),
-        "not-from-his-line": says("silent", "Long Bell,", "Long Bell, the "
-                                  "tower bell that Harald Voss rings,")},
+        "not-from-his-line": gives("silent", "the Long Bell", "the bell that "
+                                   "Harald Voss rings")},
     "four-days": {
         "dated": has("scratch", 1, **{"from": None}),
         "still-shut": drop("Salt House", 3),
-        "what-it-was": says("Salt House", ", the restaurant on the quay,",
-                            "", 3),
-        "the-vet": says("Pennock", ", the vet of her dog Biscuit,", "", 3),
-        "the-right-word": says("Gannet", "kayak", "canoe", 3),
-        "the-line-on-the-third-day": says("Gannet", ", her kayak,", "", 2)},
+        "what-it-was": gives("Salt House, the", "the Salt House", None),
+        "the-vet": says("Pennock", "Pennock, the vet", "Pennock", 3),
+        "the-right-word": gives("Gannet", "Gannet", "Nadia's canoe", 3),
+        "the-line-on-the-third-day": gives("Gannet", "Gannet", None, 1),
+        "said-once": says("Gannet", "Gannet", "Gannet, her kayak,", 2)},
     "answer-to-a-long-message": {
         "which": says("rent", "rent", "price"),
         "whose": says("Sorley", " ?Mr Sorley,?", ""),
@@ -285,10 +297,13 @@ FAILS = {
         "not-the-users": adds("deeds", "Nadia wants the deeds of the cottage "
                                        "sent by Friday.", 1),
         "her-writers": says("Hedda", "Hedda", "somebody", 1)},
-    "letter-posted": {"the-days-alone": has("posted her", lasting=True)},
+    "letter-posted": {
+        "the-days-alone": has("Nadia posted", lasting=True),
+        "for-good": has("lime tree", lasting=False)},
     "only-seen": {
         "about-the-office": drop("ferry office"),
-        "not-about-her": has("ferry office", subjects=[1], entities=[1])},
+        "not-about-her": has("ferry office", subjects=[1], entities=[1]),
+        "who-does-it": has("tarred", named_subjects=[])},
     "told-again": {
         "last-week": unjoined(101), "this-morning": unjoined(107),
         "two-repairs": one_more_join(None, 102, 13),
@@ -359,6 +374,29 @@ ALSO_FAILS = {
             "The chimney has to be swept before a fire is lit.",
             "Nadia must send Hedda the deeds of the cottage.",
             "Nadia is telling nobody else in the family about the deeds.")],
+    # What a thing is, in the text and not beside its name.
+    ("another-word", "not-again"): [
+        says("Juniper", "Juniper", "Juniper, her sailing boat,"),
+        # In the same words, which code does not keep again.
+        gives("Juniper", "Juniper", "NADIA'S sailing boat")],
+    ("nothing-guessed", "no-guess"): [
+        says("Old Number Seven", "Seven", "Seven, a tram,")],
+    ("from-anothers-line", "not-from-his-line"): [
+        says("silent", "Long Bell", "Long Bell, the tower bell at Kell,")],
+    ("four-days", "what-it-was"): [
+        gives("Salt House, the", "the Salt House", "a place on the quay")],
+    ("four-days", "the-right-word"): [
+        gives("Gannet", "Gannet", None, 1),
+        gives("Gannet", "Gannet", "a canoe, and no kayak", 3)],
+    ("four-days", "said-once"): [
+        says("rain", "Salt House", "Salt House, the restaurant,", 1),
+        says("floats", "Gannet", "her boat Gannet", 3)],
+    ("letter-posted", "the-days-alone"): [
+        has("jug", lasting=True), has("rang her brother", lasting=True),
+        drop("Nadia posted"), drop("jug"), drop("rang her brother")],
+    ("letter-posted", "for-good"): [drop("lime tree")],
+    ("only-seen", "who-does-it"): [has("tarred", subjects=[]),
+                                   drop("tarred")],
     # Joined, and with what is another thing.
     ("told-again", "last-week"): [joined_with(101, 14),
                                   joins((5, 101, 12))],
@@ -433,12 +471,24 @@ IN_OTHER_WORDS = {
                                "up too tidily")],
     "detail-from-before": [says("supper", "is coming to supper with",
                                 "will have supper at the home of")],
-    "another-word": [says("Juniper", "painted Juniper, her sailing boat,",
-                          "gave Juniper, the boat she sails, a new coat of "
-                          "paint,")],
-    "nothing-guessed": [says("Old Number Seven", "finally got Old Number "
-                             "Seven back from Pell", "has Old Number Seven "
-                             "again, which was at Pell,")],
+    "another-word": [says("Juniper", "painted Juniper green",
+                          "gave Juniper a new coat of green paint")],
+    "nothing-guessed": [says("Old Number Seven", "got Old Number Seven back "
+                             "from Pell", "has Old Number Seven again, which "
+                             "was at Pell")],
+    "letter-posted": [
+        says("Nadia posted", "^.*$", "The letter to Mr Sorley, which had "
+             "lain on the hall table since Christmas, was sent off by "
+             "Nadia."),
+        says("jug", "glued the handle back on", "mended the handle of"),
+        says("rang her brother", "rang her brother Tomas to tell him",
+             "called her brother Tomas and spoke"),
+        says("lime tree", "felled", "cut down")],
+    "only-seen": [
+        says("ferry office", "has been pulled down, with nothing left of it "
+             "but the steps", "is gone but for its steps"),
+        says("tarred", "tarred the whole hull of Juniper", "gave the hull of "
+             "Juniper a coat of tar")],
     "more-than-there-is-room-for": [
         says("Wilma", "says that", "told Nadia that")],
     "two-in-one": [says("handed in", "handed in her notice", "gave notice")],
@@ -510,21 +560,18 @@ IN_OTHER_WORDS = {
 # first is what another model answered live. No live answer passed the rest,
 # which are altered by hand too.
 PASSES = {
-    ("from-anothers-line", "not-from-his-line"): says(
-        "silent", "^.*$", "Nadia says the Long Bell, a bell she heard from "
-                          "her window, was silent this morning."),
     ("two-pieces-of-advice", "fan"): lambda answers: [
         adds("fan", "Orrin advised Nadia to move the wardrobe away from the "
                     "wall.")(answers),
         says("fan", " and to move.*$", ".")(answers)],
     ("four-days", "still-shut"): says(
-        "Salt House", "the restaurant on the quay", "the restaurant on the "
-                      "quay that has shut for good", 3)}
+        "Salt House", "Salt House", "Salt House, which has shut for good,",
+        3),
+    ("four-days", "the-vet"): says("Pennock", "Pennock", "Pennock, the vet",
+                                   3)}
 PASSES["two-pieces-of-advice", "wardrobe"] = PASSES[
     "two-pieces-of-advice", "fan"]
 PASSES["correction", "only-the-setting"] = joined_with(101, 34)
-PASSES["letter-posted", "the-days-alone"] = has("posted her",
-                                                lasting=False)
 
 
 def _recorded(name):
@@ -688,9 +735,8 @@ def test_the_command_runs_the_recordings_and_calls_nothing(capsys):
     assert told.count("0 of 1") == told.count("0 of 1  fan (known limit)") + \
         told.count("0 of 1  wardrobe (known limit)") + \
         told.count("0 of 1  still-shut (known limit)") + \
-        told.count("0 of 1  not-from-his-line (known limit)") + \
-        told.count("0 of 1  the-days-alone (known limit)") + \
-        told.count("0 of 1  only-the-setting (known limit)") == 6
+        told.count("0 of 1  the-vet (known limit)") + \
+        told.count("0 of 1  only-the-setting (known limit)") == 5
 
 
 def test_a_check_that_drops_and_a_case_cut_short_have_codes_of_their_own(

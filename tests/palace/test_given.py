@@ -375,7 +375,7 @@ def test_nothing_stored_passes_for_the_prompt_round_it(runs, database):
 
 @pytest.mark.parametrize("function, digest", [
     ("extract",
-     "20133fd6be429ba77e20a8deea7c5c49cdba5e20334674db89d4e239566397a0"),
+     "0c191a312a1e1aada707cb3492bb86628173cb796b1f432e7b53e5c95f3125da"),
     ("decide",
      "d4a325247d7eb6d762c81f7576cb534e7076159ae9667d12ee2ec54b3a722400"),
     ("decide_event",

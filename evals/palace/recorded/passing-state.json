@@ -25,6 +25,7 @@
       ],
       "new_entities": [],
       "mentions": [],
+      "things": [],
       "subjects": [
        1
       ],
@@ -48,6 +49,7 @@
       "mentions": [
        "the bakery where Nadia works"
       ],
+      "things": [],
       "subjects": [
        1
       ],
@@ -73,6 +75,7 @@
       "mentions": [
        "the bakery where Nadia works"
       ],
+      "things": [],
       "subjects": [
        1
       ],

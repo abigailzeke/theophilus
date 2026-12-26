@@ -42,6 +42,7 @@
        "Hedda"
       ],
       "mentions": [],
+      "things": [],
       "subjects": [
        1
       ],
@@ -67,6 +68,7 @@
        "Hedda"
       ],
       "mentions": [],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Hedda"
@@ -91,6 +93,7 @@
        "Mr Quill"
       ],
       "mentions": [],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Hedda",
@@ -116,6 +119,7 @@
        "Mr Quill"
       ],
       "mentions": [],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Hedda",
@@ -141,6 +145,7 @@
        "Mr Quill"
       ],
       "mentions": [],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Hedda",
@@ -166,6 +171,7 @@
        "Mr Quill"
       ],
       "mentions": [],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Hedda",
@@ -191,6 +197,7 @@
        "Mr Quill"
       ],
       "mentions": [],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Hedda",
@@ -216,6 +223,7 @@
        "Mr Quill"
       ],
       "mentions": [],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Hedda",
@@ -241,6 +249,7 @@
        "Mr Quill"
       ],
       "mentions": [],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Hedda",
@@ -266,6 +275,7 @@
        "Mr Quill"
       ],
       "mentions": [],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Hedda",
@@ -291,6 +301,7 @@
        "Mr Quill"
       ],
       "mentions": [],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Hedda",
@@ -316,6 +327,7 @@
        "Mr Quill"
       ],
       "mentions": [],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Hedda",
@@ -354,6 +366,7 @@
       ],
       "new_entities": [],
       "mentions": [],
+      "things": [],
       "subjects": [
        2
       ],
@@ -378,6 +391,7 @@
       "mentions": [
        "the cottage"
       ],
+      "things": [],
       "subjects": [
        2,
        1
@@ -405,6 +419,7 @@
       "mentions": [
        "the cottage"
       ],
+      "things": [],
       "subjects": [
        2,
        1
@@ -430,6 +445,7 @@
       ],
       "new_entities": [],
       "mentions": [],
+      "things": [],
       "subjects": [
        2,
        1

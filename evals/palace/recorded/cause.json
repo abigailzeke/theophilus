@@ -25,6 +25,7 @@
       ],
       "new_entities": [],
       "mentions": [],
+      "things": [],
       "subjects": [
        1
       ],
@@ -48,6 +49,7 @@
       "mentions": [
        "Nadia's alarm clock"
       ],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Nadia's alarm clock"
@@ -71,6 +73,7 @@
       "mentions": [
        "Nadia's alarm clock"
       ],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "Nadia's alarm clock"
