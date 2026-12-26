@@ -1,5 +1,5 @@
 """How the messages of a run are cut into what one call of extract is given,
-and which of them could not be read.
+which of them could not be read, and what has been read by now.
 
 A segment is whole messages that follow each other, each of whose texts is
 counted alone, or one part of a message that is longer than a segment. A part
