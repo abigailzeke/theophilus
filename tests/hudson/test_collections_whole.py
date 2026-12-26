@@ -14,6 +14,7 @@ from support import (
     CALL,
     EDIT,
     READ,
+    Listening,
     Service,
     a_word,
     as_it_lies,
@@ -23,6 +24,7 @@ from support import (
     message,
     seeds,
     sent_and_left,
+    until,
 )
 
 READ_ALL = "read_collection"
@@ -142,6 +144,23 @@ def test_a_collection_that_is_shown_is_read_by_the_host_on_its_day(
     assert its_service.end() == 0
     host = its_service.start().host
     assert things(THE_DAY, "2026-12-27") == after
+
+
+def test_the_host_is_told_of_no_collection_that_it_cannot_list(its_service,
+                                                               ships):
+    """Though it asks for the address that one with no panel would have: what
+    it hears first is of the one that is shown, which changed after it."""
+    kept, shown = made_up(), made_up(shown=True)
+    ships(kept)
+    ships(shown)
+    host, agent = its_service.start().host, its_service.agent
+    assert kept.id not in host.panels() and shown.id in host.panels()
+    with Listening(host, kept.id, shown.id) as listening:
+        for made in kept, kept, shown:
+            agent.call(SAVE, {"collection": made.id,
+                              "fields": {made.name: "x"}})
+        until(lambda: listening.heard)
+        assert listening.heard == [f"hudson://panels/{shown.id}"]
 
 
 @pytest.mark.parametrize("wrong, told", [

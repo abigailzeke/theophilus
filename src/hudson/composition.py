@@ -76,7 +76,7 @@ from typing import Any, BinaryIO
 from hudson import keys
 from hudson.core.collecting import Collections
 from hudson.core.collection import Collection
-from hudson.core.definitions import DefinitionRefused, shipped
+from hudson.core.definitions import Definition, DefinitionRefused, shipped
 from hudson.core.once import Once
 from hudson.core.scratch_pad import ScratchPad
 from hudson.core.tool import Tool
@@ -260,11 +260,14 @@ def _host_key(folder: Folder, agent_key: str, log: Log) -> str | None:
 def _tools(store: SqliteStore, changed: Callable[[str], None] = lambda _: None
            ) -> list[Tool]:
     """The tools there are, each over a part of the store that no other has.
-    changed is told of each change of a collection, by its ID, which is its
-    panel's."""
+    changed is told of each change of what a panel shows, by the ID that the
+    panel has of its collection. A collection with no panel tells nobody."""
+    def once(definition: Definition) -> Once:
+        part = store.part(definition.id)
+        return Once(part) if definition.shown is None else \
+            Once(part, partial(changed, definition.id))
     return [ScratchPad(Once(store.part(_PAD))), Collections(
-        Collection(definition, Once(store.part(definition.id),
-                                    partial(changed, definition.id)))
+        Collection(definition, once(definition))
         for definition in shipped(taken=[_PAD]))]
 
 
