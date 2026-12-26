@@ -37,7 +37,7 @@
 // lays the empty page out meanwhile has the view at its top, which is its end
 // too, and one that does not leaves it where it was. So a view that does not
 // follow is not read until they are back, and is put back by what was read,
-// whichever it was.
+// whichever it was: then, where it is shown, or else once it is.
 //
 // What has arrived below such a user is counted in one place, whatever has the
 // sizes read (measure()): by how much higher the content is from the start of
@@ -113,13 +113,18 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   // frame it is looked at on.
   let stood = 0
   let looking = 0
-  // What was read in a view that does not follow as it last stood still; and
-  // whether the view has been hidden since.
+  // What was read in a view that does not follow as it last stood still, or
+  // just before it was drawn anew. This alone says what that was, and with
+  // `stood` where, for as long as the view cannot be read: while it is away,
+  // hidden since and not yet put back, and while it is redrawing.
   let reading: Known | null = null
   let away = false
   // Whether what such a view shows is being drawn anew: from just before it is
-  // until it is there, or until the App has moved the view elsewhere.
+  // until it is there, or until the App has moved the view elsewhere. And
+  // whether the view was shown for any of that since it was read, over a page
+  // with less in it, where the browser may have moved it.
   let redrawing = false
+  let shifted = false
 
   function tell() {
     arrived &&= !following.value
@@ -131,7 +136,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   function look() {
     looking = 0
     const element = scroller.value
-    if (!element || following.value || away || hidden(element)) return
+    if (!element || following.value || away || redrawing || hidden(element)) return
     if (element.scrollTop === stood) {
       end = endOf(element)
       mark(element)
@@ -141,6 +146,8 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     }
   }
   function mark(element: HTMLElement) {
+    stood = element.scrollTop
+    shifted = false
     const { top, bottom } = element.getBoundingClientRect()
     const edge = top + paddingOf(element).over
     const below = placesIn(element).filter((each) => each.getBoundingClientRect().bottom > edge)
@@ -170,17 +177,23 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     Object.assign(known, { message, depth: depthOf(message, box) })
     return known.depth - was
   }
-  // Leaves a view that is shown again where it was, over what was added above
-  // it while it was hidden, which moved its end too and is not what has
-  // arrived below. Where that end is above where the view was, the browser has
-  // put it there, and not the user.
-  function shownAgain(element: HTMLElement) {
-    away = false
+  // Puts the view, `from` where it stood over what was read, where that stands
+  // now: over what was added above it, which moved its end too and is not what
+  // has arrived below.
+  function putBack(element: HTMLElement, from: number) {
     const by = sunk(reading, element) ?? 0
-    const isCutShort = element.scrollTop < stood && element.scrollTop >= endOf(element) - ROUNDING
-    element.scrollTop = (isCutShort ? stood : element.scrollTop) + by
+    element.scrollTop = from + by
     stood += by
     end += by
+  }
+  // Leaves a view that is shown again where it was, or where the user has
+  // scrolled it to since it is shown. Where the browser may have moved it, or
+  // its end is above where it was, so that the browser has put it there, where
+  // it stands is not the user's doing.
+  function shownAgain(element: HTMLElement) {
+    const isCutShort = element.scrollTop < stood && element.scrollTop >= endOf(element) - ROUNDING
+    putBack(element, shifted || isCutShort ? stood : element.scrollTop)
+    away = false
   }
   // Reads the sizes, and says whether the view has another one since they
   // were last read, and whether it has opened over the same content; and counts
@@ -210,7 +223,10 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
         away = true
         return
       }
-      if (redrawing) return
+      if (redrawing) {
+        shifted = true
+        return
+      }
       if (away) shownAgain(element)
     }
     const { scrollTop } = element
@@ -257,27 +273,29 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   // `add` puts older messages in, or has those above drawn anew, and calls what
   // it is given just before it does, which is when a view that is shown is read:
   // not as they were asked for, so that a message sent meanwhile stays in view.
-  // It ends once they are there. Says whether what was read has left the page:
-  // the view is then left where it is.
+  // It ends once they are there, and a view that is hidden then is put back once
+  // it is shown. Says whether what was read has left the page: the view is then
+  // left where it is.
   async function addAbove(add: (adding: () => void) => Promise<void>): Promise<boolean> {
-    // What was read, and where the view stood then, since a browser moves one
-    // whose content is less high than before up to its end by itself.
-    let was = null as { read: Known | null; top: number } | null
+    // One that begins while another goes on is a part of that one, which ends it.
+    let isFirst = false
     await add(() => {
       const element = scroller.value
-      if (!element || hidden(element) || redrawing) return
-      mark(element)
-      was = { read: reading, top: element.scrollTop }
-      redrawing = true
+      if (!element || redrawing || (following.value && hidden(element))) return
+      if (!away && !hidden(element)) mark(element)
+      shifted = !hidden(element)
+      redrawing = isFirst = true
     })
     await nextTick()
-    if (!was || !redrawing) return false
-    redrawing = false
     const element = scroller.value
-    if (!element || hidden(element)) return false
-    const by = sunk(was.read, element)
-    if (by !== null) moveBy(was.top + by - element.scrollTop)
-    return by === null
+    if (!element || !isFirst || !redrawing) return false
+    redrawing = false
+    if (!reading || !drawnNow(reading, element)) return true
+    if (!hidden(element)) {
+      putBack(element, stood)
+      placed()
+    }
+    return false
   }
   useResizeObserver([scroller, content], () => read(false))
   onScopeDispose(() => cancelAnimationFrame(looking))

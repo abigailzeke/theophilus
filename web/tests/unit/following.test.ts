@@ -45,7 +45,7 @@ afterEach(() => {
 // turned, which lays the view out at its new width and, for a moment, at the
 // height it is given besides, before its own; hide() takes the view off the
 // page's layout, where a browser gives it no size and no place, or puts it
-// back where it was;
+// back where it was, or as near as what it then holds goes;
 // resized() is the browser's word that a size changed; rest() lets the view
 // stand still for two frames; and reads() is how often its height was read.
 function conversation(content: number) {
@@ -91,15 +91,16 @@ function conversation(content: number) {
     scroll: (by: number) => (place += by),
     grow: (by: number) => {
       tall += by
-      place = clamped(place)
+      if (!gone) place = clamped(place)
     },
     fit: (to: number) => {
       height = to
-      place = clamped(place)
+      if (!gone) place = clamped(place)
     },
     under,
     hide: (away: boolean) => {
       gone = away
+      if (!gone) place = clamped(place)
     },
     turn: (to: { width: number; height: number; tall: number }, first = height) => {
       width = to.width
@@ -816,6 +817,28 @@ describe('what the user reads, as older messages are added above it', () => {
     expect(view.top()).toBe(1850)
   })
 
+  it('is known again once the user has left the end, where the view followed it as they were added and was hidden', async () => {
+    const view = conversation(5000)
+    const { above } = messagesOf(view, 25)
+    view.hide(true)
+    view.resized()
+    await view.addAbove(async (adding) => {
+      adding()
+      above(2500)
+    })
+    view.hide(false)
+    view.resized()
+    view.scroll(-300)
+    view.scrolled()
+    view.rest()
+    const left = await view.addAbove(async (adding) => {
+      adding()
+      above(2500)
+    })
+    view.scope.stop()
+    expect({ left, ...stands(view), below: view.below() }).toEqual({ left: false, top: 9100, follows: false, arrived: false, below: 300 })
+  })
+
   it('goes to the end where the view follows it, hidden or not', async () => {
     const below = await Promise.all([false, true].map(async (away) => {
       const view = conversation(5000)
@@ -900,6 +923,22 @@ describe('what the user reads, as the messages above it are drawn anew', () => {
     view.rest()
     view.scope.stop()
     expect(stands(view)).toEqual({ top: 10 * 188 - 150, follows: false })
+  })
+
+  it('stays so where the view is hidden before they are, and shown again before they are drawn anew once more, and the browser has yet to say either', async () => {
+    const view = scrolledUp()
+    for (const [isHidden, high] of [[true, 188], [false, 176]] as const) {
+      view.hide(isHidden)
+      await view.addAbove(async (adding) => {
+        adding()
+        view.redraw(high)
+      })
+      if (isHidden) view.resized()
+    }
+    view.resized()
+    view.rest()
+    view.scope.stop()
+    expect(stands(view)).toEqual({ top: 10 * 176 - 150, follows: false })
   })
 
   // The browser takes a view whose content has become less high than where it
@@ -1030,15 +1069,27 @@ describe('what the user reads, as the messages above it are drawn anew', () => {
     expect([{ left: one, ...stood }, { left: all, ...stands(view) }]).toEqual([{ left: true, top: 1850, follows: false }, { left: true, top: 0, follows: false }])
   })
 
+  it('is said to have left the page where there was none', async () => {
+    const { addAbove, scroll, scrolled, rest, scope } = conversation(5000)
+    scroll(-300)
+    scrolled()
+    rest()
+    const left = await addAbove(async (adding) => adding())
+    scope.stop()
+    expect(left).toBe(true)
+  })
+
   // As on the device that ended the session: every message leaves the page, and
   // is back frames later. The view opens meanwhile, as the question over the box
   // goes, and all that is left of the content is in it.
   describe('and leave the page before they are', () => {
-    const gone = async (meanwhile: (view: ReturnType<typeof scrolledUp>) => void) => {
+    type Up = ReturnType<typeof scrolledUp>
+    const gone = async (meanwhile: (view: Up) => void | Promise<void>, { before = () => {}, after = () => {}, back = {} }: { before?: (view: Up) => void; after?: (view: Up) => void; back?: { left?: readonly number[] } } = {}) => {
       const view = scrolledUp()
       view.fit(500)
       view.resized()
       view.rest()
+      before(view)
       const left = await view.addAbove(async (adding) => {
         adding()
         view.redraw(188, { left: NAMES.map((_, at) => at) })
@@ -1046,23 +1097,67 @@ describe('what the user reads, as the messages above it are drawn anew', () => {
         view.scrolled()
         view.resized()
         view.rest()
-        meanwhile(view)
+        await meanwhile(view)
         view.grow(5000)
-        view.redraw(188)
+        view.redraw(188, back)
       })
       const first = view.top()
+      after(view)
       view.resized()
       view.rest()
       view.scope.stop()
       return { left, first, ...stands(view), below: view.below(), arrived: view.arrived() }
     }
+    const STOOD = { left: false, top: 10 * 188 - 150, follows: false, below: 25 * 188 - 600 - (10 * 188 - 150), arrived: false }
 
     it('stays where it stood once they are back, and nothing has arrived', async () => {
-      expect(await gone(() => {})).toEqual({ left: false, first: 10 * 188 - 150, top: 10 * 188 - 150, follows: false, below: 25 * 188 - 600 - (10 * 188 - 150), arrived: false })
+      expect(await gone(() => {})).toEqual({ ...STOOD, first: STOOD.top })
     })
 
     it('is left where the App has moved the view meanwhile, as to its end for a message that is sent', async () => {
       expect(await gone((view) => view.toEnd())).toMatchObject({ left: false, follows: true, below: 0 })
+    })
+
+    // Another view in front, as the browser tells of it and a frame or two on.
+    const show = (isShown: boolean) => (view: Up) => {
+      view.hide(!isShown)
+      view.resized()
+      view.rest()
+    }
+    const both = (view: Up) => [true, false].forEach((isShown) => show(isShown)(view))
+    const ORDERS = [
+      { how: 'from before they leave it until they are back', given: { before: show(false), after: show(true) }, meanwhile: () => {} },
+      { how: 'from before they leave it, and shown before they are back', given: { before: show(false) }, meanwhile: show(true) },
+      { how: 'while they are away, and until they are back', given: { after: show(true) }, meanwhile: show(false) },
+      { how: 'and shown again while they are away', given: {}, meanwhile: (view: Up) => [false, true].forEach((isShown) => show(isShown)(view)) },
+      { how: 'from before they leave it until they are back, but for a moment between', given: { before: show(false), after: show(true) }, meanwhile: both },
+    ]
+    it.each(ORDERS)('stays where it stood where the view is hidden $how', async ({ given, meanwhile }) => {
+      expect(await gone(meanwhile, given)).toMatchObject(STOOD)
+    })
+
+    it.each(ORDERS)('is said to have left the page where it is not back and the view is hidden $how', async ({ given, meanwhile }) => {
+      expect(await gone(meanwhile, { ...given, back: { left: [10] } })).toMatchObject({ left: true })
+    })
+
+    it('stays where it stood where the view is hidden before the browser has said that they are gone, and is then left to the user', async () => {
+      const view = scrolledUp()
+      await view.addAbove(async (adding) => {
+        adding()
+        view.redraw(188, { left: NAMES.map((_, at) => at) })
+        show(false)(view)
+        view.redraw(188)
+        view.grow(5000)
+      })
+      show(true)(view)
+      const first = stands(view)
+      view.hide(true)
+      view.resized()
+      view.hide(false)
+      view.scroll(-40)
+      view.scrolled()
+      view.scope.stop()
+      expect([first, stands(view)]).toEqual([1730, 1690].map((top) => ({ top, follows: false })))
     })
   })
 })
