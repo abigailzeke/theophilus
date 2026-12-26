@@ -53,7 +53,7 @@ from theophilus.ports.provider import (
     Submission,
     Usage,
 )
-from theophilus.ports.secret_store import ConversationKey, MemoryKey
+from theophilus.ports.secret_store import ClientKey, ConversationKey, MemoryKey
 
 # A refused answer or a failed call counts an attempt, and the second
 # fails the task, as the memory's task queue does.
@@ -142,6 +142,7 @@ SEARCH_TOOL = SearchTool(
 
 KEY = MemoryKey("0123456789abcdef" * 4)
 CONVERSATION_KEY = ConversationKey("fedcba9876543210" * 4)
+CLIENT_KEY = ClientKey("7e" * 32)
 
 _ID = re.compile(r"([a-z]+):([0-9]+)", re.ASCII)
 _DATE = re.compile(r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?", re.ASCII)
@@ -723,14 +724,16 @@ class FakeProvider:
 
 class FakeSecretStore:
     """The Secret store port, in memory: it gives key, and counts its
-    reads; and it gives conversation_key, or raises it when it is an
-    error."""
+    reads; it gives conversation_key, or raises it when it is an
+    error; and it gives client_key, whichever module is asked for."""
 
     def __init__(self, key: MemoryKey = KEY,
                  conversation_key: ConversationKey | Exception =
-                 CONVERSATION_KEY) -> None:
+                 CONVERSATION_KEY,
+                 client_key: ClientKey = CLIENT_KEY) -> None:
         self.key = key
         self.conversation_key = conversation_key
+        self.client_key = client_key
         self.reads = 0
 
     def read_memory_key(self) -> MemoryKey:
@@ -741,6 +744,9 @@ class FakeSecretStore:
         if isinstance(self.conversation_key, Exception):
             raise self.conversation_key
         return self.conversation_key
+
+    def read_client_key(self, id: str) -> ClientKey:
+        return self.client_key
 
 
 class FakeUsageStore:
