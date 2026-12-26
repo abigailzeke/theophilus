@@ -1098,6 +1098,8 @@ const CALLS: Record<string, Call> = {
   'conversation.forget_attachment': plainCall('Removed a file from the conversation', 'Removing a file from the conversation'),
   'conversation.unfinished': plainCall('Read the conversation’s memory updates', 'Reading the conversation’s memory updates'),
   'conversation.unreplied': plainCall('Checked how the agent’s last reply ended', 'Checking how the agent’s last reply ended'),
+  'conversation.latest_updates': plainCall('Read the latest memory updates', 'Reading the latest memory updates'),
+  'conversation.exchange': plainCall('Read a message and its reply', 'Reading a message and its reply'),
   'conversation.save_update': plainCall('Recorded a memory update in the conversation', 'Recording a memory update in the conversation'),
   'conversation.attachment': {
     done: (f) => [t('Looked up a file in the conversation'), ...foundOne(f)],
