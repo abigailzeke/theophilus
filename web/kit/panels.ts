@@ -130,7 +130,7 @@ export const working = held({ title: 'Subagents', mark: 'subagents', blocks: [{ 
 export const STATES = { loading, kept, keptWell, keptBelow, keptAgain, again, never, neverConnected, neverSeen, neverPending, empty, nothing, wanting, wrong, wantingKept, wrongKept, wantingSilent, connected, connectedKept, connectedFirst, connectedAgain, off, unlit, lost, aged, counted, countedLine, working }
 
 // A tool of each kind, and one of none this App knows.
-export const TOOLS = Object.fromEntries([['account', 'Google Drive'], ['connection', 'trains'], ['built-in', 'Web search'], ['own', 'Theophilus'], ['new', 'Later']].map(([kind, title]) => [kind, held({ title, mark: 'tool', tool: `${kind}:${title}`, kind, state: 'connected' })]))
+export const TOOLS = Object.fromEntries([['module', 'Almanac'], ['account', 'Google Drive'], ['connection', 'trains'], ['built-in', 'Web search'], ['own', 'Theophilus'], ['new', 'Later']].map(([kind, title]) => [kind, held({ title, mark: 'tool', tool: `${kind}:${title}`, kind, state: 'connected' })]))
 
 // Those that say that they could not be read, each with a cause that has words:
 // a short one, a longer one, and the longest there is; under the state of a

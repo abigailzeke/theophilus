@@ -291,6 +291,8 @@ const period = (facts: Facts): Said => {
 const DECIDED_BY: Record<string, string> = {
   own_tool: ' (one of Theophilus’s own tools)',
   not_callable: ' (a Theophilus tool that cannot be called)',
+  module: ' (a service installed with Theophilus)',
+  module_refused: ' (its caller cannot make this change)',
   outputs: ' (in the Workspace’s outputs folder)',
   grant: ' (saved permission)',
   stopped: ' (Theophilus is stopping)',
@@ -323,6 +325,7 @@ const SKIPPED_FOR: Record<string, string> = {
   no_name: ': its name is missing or invalid.',
   named_like_a_connector: ': a name that begins with “claude.ai” or “claude_ai” is reserved for the account’s connectors.',
   named_like_the_tool_server: ': the name “theophilus” is reserved for Theophilus’s own tools.',
+  named_like_a_module: ': this name belongs to a service installed with Theophilus.',
   named_with_two_underscores: ': a name with two underscores in a row can give its tools another server’s names.',
 }
 
@@ -449,6 +452,22 @@ const DASHBOARD_REFUSED: Record<string, string> = {
 }
 const dashboardRefused = (f: Facts): Said => [t(': '), why(f, DASHBOARD_REFUSED), t('.')]
 
+// Why the services installed with Theophilus are not used, and why the agent
+// goes without one of them for a reply.
+const MODULES_UNUSED: Record<string, string> = {
+  missing: 'their list is missing',
+  cannot_read: 'their list cannot be read',
+  newer_version: 'their list was saved by a newer version of Theophilus',
+  named_twice: 'their list has one name twice',
+  no_run_dir: 'no folder is set for the agent’s run files',
+}
+const MODULE_MISSED: Record<string, string> = {
+  no_answer: 'it did not respond',
+  key_missing: 'its key is missing',
+  key_refused: 'its key was refused',
+  not_understood: 'its response could not be read',
+}
+
 // Entry sentences by component, then by entry name.
 const BY_PART: Record<string, Record<string, Say>> = {
   theophilus: {
@@ -463,6 +482,15 @@ const BY_PART: Record<string, Record<string, Say>> = {
     setting_unknown: (f) => {
       const setting = f.text('setting')
       return setting !== null ? [t('Ignored an unknown setting in the settings file: '), s(setting), t('.')] : [t('Ignored an unknown setting in the settings file.')]
+    },
+    modules_unused: (f) => [t('The services installed with Theophilus are not used: '), why(f, MODULES_UNUSED), t('.')],
+    module_left_out: (f) => {
+      const server = f.text('server')
+      const reason = f.text('reason')
+      return [
+        ...(server !== null ? [t('Left out the service '), s(server), t(', installed with Theophilus')] : [t('Left out a service installed with Theophilus')]),
+        t(reason !== null && Object.hasOwn(SKIPPED_FOR, reason) ? SKIPPED_FOR[reason] : '.'),
+      ]
     },
     start_refused: (f) => [t('Theophilus did not start'), ...(f.text('error') !== null || f.outcome === null ? error(f) : [t(': '), failure(f.outcome)]), ...(f.text('errno') !== null ? [t(', '), s(f.text('errno') ?? '')] : []), t('.')],
     run_left: (f) => {
@@ -1075,6 +1103,17 @@ const CALLS: Record<string, Call> = {
   },
   'secret_store.read_memory_key': plainCall('Read the memory key', 'Reading the memory key'),
   'secret_store.read_conversation_key': plainCall('Read the conversation key', 'Reading the conversation key'),
+  'secret_store.read_client_key': plainCall('Read the key to a service installed with Theophilus', 'Reading the key to a service installed with Theophilus'),
+  // A service installed with Theophilus, as a message's run looks for it.
+  'module_server.reached': {
+    done: (f) => [t('Reached a service installed with Theophilus'), ...(f.count('count') !== null ? [t(`: ${counted(f.count('count') ?? 0, 'tool', 'tools')}`)] : [])],
+    doing: () => [t('Looking for a service installed with Theophilus')],
+    failed: (f) => {
+      const server = f.text('server')
+      return [t('The agent has no tools of '), ...(server !== null ? [t('the service '), s(server)] : [t('a service installed with Theophilus')]), t(' for this reply: '), why(f, MODULE_MISSED), t('.')]
+    },
+  },
+  'module_server.close': plainCall('Stopped looking for a service installed with Theophilus', 'Stopping the look for a service installed with Theophilus'),
   // The conversation's own record. All but the first two are logged only
   // when they fail.
   'conversation.fill': {
@@ -1567,7 +1606,7 @@ export const W = {
     // What closes an opened panel; and where a panel's tool comes from, by
     // its kind.
     close: 'Close',
-    kindOf: { 'account': 'Account connector', 'connection': 'Connection', 'built-in': 'Built-in tool', 'own': 'Theophilus' },
+    kindOf: { 'module': 'Installed service', 'account': 'Account connector', 'connection': 'Connection', 'built-in': 'Built-in tool', 'own': 'Theophilus' },
     // A panel that was read and holds nothing.
     nothing: 'Nothing to show.',
     // The name of a status, and of when a meter's share starts again; and
@@ -1639,7 +1678,7 @@ export const W = {
     hide: 'Hide',
     place: (at: number, of: number) => `${figure(at)} of ${figure(of)}`,
     notShown: 'Not shown',
-    kinds: { 'account': 'Account connectors', 'connection': 'Connections', 'built-in': 'Built-in tools', 'own': 'Theophilus', 'other': 'Other tools' },
+    kinds: { 'module': 'Installed services', 'account': 'Account connectors', 'connection': 'Connections', 'built-in': 'Built-in tools', 'own': 'Theophilus', 'other': 'Other tools' },
     show: (title: string) => `Show ${isolated(title)}`,
   },
 
@@ -1925,6 +1964,9 @@ export const W = {
     url: 'URL',
     unknownKind: 'Unknown type',
     environment: 'Environment variables: ',
+    // Under a server that no run of the agent has, since a service installed
+    // with Theophilus has its name.
+    notUsed: 'Not used: this name belongs to a service installed with Theophilus. Remove it, and add it again under another name.',
     // Removing a server, which asks for confirmation. `removeAsk` is split
     // around its name.
     remove: 'Remove',
@@ -1955,6 +1997,7 @@ export const W = {
     name_missing: 'Enter a name.',
     name_connector: 'A name that begins with “claude.ai” or “claude_ai” is reserved for your Claude account’s connectors.',
     name_tool_server: 'The name “theophilus” is reserved for Theophilus’s own tools.',
+    name_module: 'This name is reserved for a service installed with Theophilus.',
     name_form: 'Use 1 to 64 letters, digits, hyphens or underscores, with no spaces.',
     name_taken: 'Another connection has this name.',
     command_missing: 'Enter the command that starts the program.',

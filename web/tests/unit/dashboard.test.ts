@@ -130,7 +130,7 @@ describe('an answer', () => {
     const NONE = ['small', null, null, null, null]
     expect([of({}), of({ size: null, rows: null, kind: null, count: null, as_of: null }), of({ size: 'constructor', rows: 0, kind: 'constructor', count: 0, as_of: '2026-12-24' }), of({ size: 2, rows: '3', kind: 7, count: 1.5, as_of: 'soon' }), of({ rows: -1, count: -4, as_of: TIME.slice(0, -6) })]).toEqual(Array(5).fill(NONE))
     expect(['small', 'wide', 'tall'].map((size) => of({ size })[0])).toEqual(['small', 'wide', 'tall'])
-    expect(['built-in', 'own', 'connection', 'account'].map((kind) => of({ kind })[2])).toEqual(['built-in', 'own', 'connection', 'account'])
+    expect(['built-in', 'own', 'module', 'connection', 'account'].map((kind) => of({ kind })[2])).toEqual(['built-in', 'own', 'module', 'connection', 'account'])
     expect(of({ rows: 1, count: 1 })).toEqual(['small', 1, null, 1, null])
   })
 

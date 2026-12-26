@@ -65,6 +65,8 @@ const LISTED: Array<[string, string]> = [
   ['theophilus', 'conversation.bring_level'],
   ['theophilus', 'conversation.close'],
   ['theophilus', 'setting_unknown'],
+  ['theophilus', 'modules_unused'],
+  ['theophilus', 'module_left_out'],
   ['theophilus', 'start_refused'],
   ['theophilus', 'run_left'],
   ['theophilus', 'memory.set_parties'],
@@ -186,6 +188,9 @@ const LISTED: Array<[string, string]> = [
   ['agent', 'tool_returned'],
   ['memory', 'secret_store.read_memory_key'],
   ['memory', 'secret_store.read_conversation_key'],
+  ['provider', 'secret_store.read_client_key'],
+  ['provider', 'module_server.reached'],
+  ['provider', 'module_server.close'],
   ['memory', 'conversation.fill'],
   ['memory', 'conversation.add_messages'],
   ['memory', 'conversation.holds'],
@@ -383,7 +388,7 @@ describe('a sentence for every entry of the design', () => {
     const said = [
       says('guardrails', 'waiting', asked),
       says('guardrails', 'waiting', { ...asked, run_under_setting: true }),
-      ...['own_tool', 'not_callable', 'outputs', 'grant', 'stopped', 'unreadable', 'no_turn', 'too_many', 'timed_out', 'run_ending'].flatMap((by) =>
+      ...['own_tool', 'not_callable', 'module', 'module_refused', 'outputs', 'grant', 'stopped', 'unreadable', 'no_turn', 'too_many', 'timed_out', 'run_ending'].flatMap((by) =>
         ['allow', 'deny', 'odd'].map((answer) => says('guardrails', 'decided', { ...asked, by, answer })),
       ),
       ...['user', 'grant', 'odd'].map((by) => says('guardrails', 'settled', { by, answer: 'allow' })),
@@ -403,6 +408,38 @@ describe('a sentence for every entry of the design', () => {
     expect(says('guardrails', 'decided', { ...asked, by: 'run_ending', answer: 'deny' })).toBe('Denied a request to run the shell command git push (the reply was being ended).')
     // The conversation gives each reason in the same words.
     for (const reason of ['timed_out', 'turn_ended', 'connection_closed', 'stopping', 'run_ending'] as const) expect(says('guardrails', 'withdrawn', { reason })).toBe(`${W.settled.refused(W.settled[reason])}.`)
+  })
+
+  it('says a request for a tool of a service installed with Theophilus by two words of its own, one where it was allowed and one where it was not', () => {
+    const asked = { tool: 'mcp__lamp__fill', call: 'toolu_1' }
+    expect(says('guardrails', 'decided', { ...asked, by: 'module', answer: 'allow' })).toBe('Allowed a request to use the tool fill of the server lamp (a service installed with Theophilus).')
+    expect(says('guardrails', 'decided', { ...asked, by: 'module_refused', answer: 'deny' })).toBe('Denied a request to use the tool fill of the server lamp (its caller cannot make this change).')
+  })
+
+  it('says of a service installed with Theophilus that the agent goes without it, and why, by the reason itself where it is another', () => {
+    const missed = (reason: string) => says('provider', 'module_server.reached', { server: 'lamp', reason }, 'ModuleUnavailable')
+    expect(['no_answer', 'key_missing', 'key_refused', 'not_understood', 'odd'].map(missed)).toEqual([
+      'The agent has no tools of the service lamp for this reply: it did not respond.',
+      'The agent has no tools of the service lamp for this reply: its key is missing.',
+      'The agent has no tools of the service lamp for this reply: its key was refused.',
+      'The agent has no tools of the service lamp for this reply: its response could not be read.',
+      'The agent has no tools of the service lamp for this reply: odd.',
+    ])
+    expect(says('provider', 'module_server.reached', { count: 5 }, 'ok')).toBe('Reached a service installed with Theophilus: 5 tools.')
+  })
+
+  it('says why the services installed with Theophilus are not used, or one of them', () => {
+    const unused = (reason: string) => says('theophilus', 'modules_unused', { reason })
+    expect(['missing', 'cannot_read', 'newer_version', 'named_twice', 'no_run_dir', 'odd'].map(unused)).toEqual([
+      'The services installed with Theophilus are not used: their list is missing.',
+      'The services installed with Theophilus are not used: their list cannot be read.',
+      'The services installed with Theophilus are not used: their list was saved by a newer version of Theophilus.',
+      'The services installed with Theophilus are not used: their list has one name twice.',
+      'The services installed with Theophilus are not used: no folder is set for the agent’s run files.',
+      'The services installed with Theophilus are not used: odd.',
+    ])
+    expect(says('theophilus', 'module_left_out', { server: 'q__w', reason: 'named_with_two_underscores' })).toBe('Left out the service q__w, installed with Theophilus: a name with two underscores in a row can give its tools another server’s names.')
+    expect(says('theophilus', 'module_left_out', { reason: 'no_name' })).toBe('Left out a service installed with Theophilus: its name is missing or invalid.')
   })
 
   it('says a call of a subagent whose ID could not be kept as a subagent’s', () => {

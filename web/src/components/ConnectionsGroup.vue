@@ -9,7 +9,9 @@
 //   name and argument count or its URL's host, its environment variable
 //   names, and "Remove", which asks first. No argument, path or variable
 //   value is ever sent to the App, since any of them can hold a key. A
-//   server that needs a sign-in says Theophilus cannot provide one.
+//   server that needs a sign-in says Theophilus cannot provide one, and one
+//   that has the name of a service installed with Theophilus that it is not
+//   used, and what to do.
 // - "Add a connection": a name, then a local program (command, arguments,
 //   and environment variables, one NAME=value per line) or a URL. The form
 //   explains a refused field before sending, and reports the server's
@@ -319,6 +321,7 @@ watch(
             <ItemContent>
               <ConnectionSummary :server="server" :control="`connection-${index}`" />
               <ItemDescription v-if="server.env.length" data-testid="connection-names">{{ C.environment }}<template v-for="(each, at) in server.env" :key="each">{{ at ? ', ' : '' }}<Subject :text="each" /></template></ItemDescription>
+              <ItemDescription v-if="server.leftOut === 'named_like_a_module'" data-testid="connection-not-used">{{ C.notUsed }}</ItemDescription>
               <ConnectionSeen v-if="seenOwn(server)" v-model:open="opened[`own-${server.name}`]" :server="seenOwn(server)!" :control="`connection-${index}`">
                 <ItemDescription v-if="seenOwn(server)!.status === 'needs-auth'" data-testid="connection-own-sign-in">{{ C.ownSignIn }}</ItemDescription>
               </ConnectionSeen>

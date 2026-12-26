@@ -7,7 +7,7 @@
 // decoration: the panel's title says what it is about. At the small icon's
 // size and in the colour of the words beside it, unless the caller's class
 // gives others.
-import { BlocksIcon, BotIcon, CalendarIcon, FolderIcon, GaugeIcon, LayersIcon, ListChecksIcon, MailIcon, PlugIcon, ServerIcon, SquareTerminalIcon } from '@lucide/vue'
+import { BlocksIcon, BotIcon, CalendarIcon, FolderIcon, GaugeIcon, LayersIcon, ListChecksIcon, MailIcon, PackageIcon, PlugIcon, ServerIcon, SquareTerminalIcon } from '@lucide/vue'
 import type { Component, HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import type { Kind, Mark } from '../lib/panel-mark'
@@ -26,7 +26,7 @@ const ICONS: Record<Mark, Component> = {
   subagents: BotIcon,
   tool: BlocksIcon,
 }
-const OF_KIND: Record<Kind, Component> = { 'account': PlugIcon, 'connection': ServerIcon, 'built-in': SquareTerminalIcon, 'own': AppSeal }
+const OF_KIND: Record<Kind, Component> = { 'module': PackageIcon, 'account': PlugIcon, 'connection': ServerIcon, 'built-in': SquareTerminalIcon, 'own': AppSeal }
 </script>
 
 <template>

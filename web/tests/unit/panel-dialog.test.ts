@@ -102,8 +102,8 @@ describe('what leads an opened panel', () => {
     expect(await said(trains('needs sign-in', { blocks: [line('4 tools')] }))).toEqual([['Needs sign-in', `Connection · ${tools}`], []])
     expect(await said(trains('connected', { blocks: [line('4 tools')] }))).toEqual([['Connected', `Connection · ${tools}`], []])
     const kinds = []
-    for (const kind of ['account', 'connection', 'built-in', 'own', 'of a later version', null]) kinds.push((await said(trains('connected', { kind })))[0])
-    expect(kinds).toEqual([['Connected', 'Account connector'], ['Connected', 'Connection'], ['Connected', 'Built-in tool'], ['Connected', 'Theophilus'], ['Connected'], ['Connected']])
+    for (const kind of ['module', 'account', 'connection', 'built-in', 'own', 'of a later version', null]) kinds.push((await said(trains('connected', { kind })))[0])
+    expect(kinds).toEqual([['Connected', 'Installed service'], ['Connected', 'Account connector'], ['Connected', 'Connection'], ['Connected', 'Built-in tool'], ['Connected', 'Theophilus'], ['Connected'], ['Connected']])
     expect(await said(trains('disabled', { kind: 'of a later version', blocks: [line('4 tools')] }))).toEqual([['Turned off', tools], []])
     // A state of more than one line, whose lines are blocks under it.
     expect(await said(trains('failed', { blocks: [line('4 tools'), line('2 servers')] }))).toEqual([['Failed', 'Connection'], ['block-text', 'block-text']])
@@ -112,8 +112,8 @@ describe('what leads an opened panel', () => {
   it('is under the panel’s mark, by where its tool comes from where it is about nothing but that', async () => {
     const markOf = async (given: Given) => (await opened(given)).part('panel-says')!.querySelector('[data-testid=panel-mark]')!.outerHTML
     const marks = []
-    for (const kind of [null, 'account', 'connection', 'built-in', 'own']) marks.push(await markOf(trains('connected', { kind })))
-    expect([new Set(marks).size, await markOf(trains('connected', { kind: 'of a later version' })) === marks[0]]).toEqual([5, true])
+    for (const kind of [null, 'module', 'account', 'connection', 'built-in', 'own']) marks.push(await markOf(trains('connected', { kind })))
+    expect([new Set(marks).size, await markOf(trains('connected', { kind: 'of a later version' })) === marks[0]]).toEqual([6, true])
     // One that says what it is about has one mark, wherever its tool is from.
     expect(await markOf(trains('connected', { mark: 'mail', kind: 'account' }))).toBe(await markOf(trains('connected', { mark: 'mail', kind: 'connection' })))
   })
