@@ -3035,9 +3035,10 @@ def _mcp_servers(api: ApiServer) -> dict[str, Any]:
       status  as the provider gives it; with Claude Code "connected",
               "pending", "failed", "needs-auth" or "disabled"
       source  as the provider gives it, or null
-      from    "tool_server" for the Tool server, "server_list" for the
-              user's MCP server list, "account" for the account's
-              connectors, and "other" for any other
+      from    "tool_server" for the Tool server, "module" for a service
+              installed with Theophilus, "server_list" for the user's MCP
+              server list, "account" for the account's connectors, and
+              "other" for any other
       tools   the tools' names as the server names them, from the run's
               tool list, or null when the run reported none
 

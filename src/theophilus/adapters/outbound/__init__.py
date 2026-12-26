@@ -11,7 +11,9 @@ file's MCP servers.
   child_process        starts each run of Claude Code as a child process
   run_keeper           the keeper of one run, which ends it: a program that
                        child_process starts, and that nothing imports
-  key_file             the Secret store port: the two keys' files
+  key_file             the Secret store port: the keys' files
+  mcp_modules          the Module server port: the MCP SDK's client, for one
+                       module
   sqlite_log           the Log port: the log database
   workspace_files      the Files port: the Workspace
   usage_file           the Usage store port: the usage's file

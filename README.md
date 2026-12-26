@@ -16,8 +16,8 @@ Theophilus currently works with Claude Code, on the user's existing Claude subsc
 - **It hands over what it makes.** The agent writes files for the user under `outputs/` in the Workspace, its folder, and presents them in the conversation, at most ten to a reply. In the App, a picture opens full screen, Markdown and text of up to 64 KiB open in a reader, and a PDF or a longer document opens in a new tab, or in the share sheet on a phone. The App's Files view lists the files under `outputs/`, newest first, opens those of a supported type in the same way, and deletes a file permanently after confirmation.
 - **The agent has a photo.** The user adds, changes or removes it at the first start, or later by selecting the agent at the top of the conversation.
 - **The memory belongs to the user.** It is stored on the user's machine in an encrypted SQLite database. When the user corrects the agent, the memory replaces the earlier record with the correction.
-- **The user controls what the agent does.** Every action that needs permission is checked against the grants the user has saved, or shown in the App for approval. A grant can be given once or always, and revoked at any time. Reading a file in the Workspace needs no permission, by Claude Code's own rule, and neither does a Write or an Edit that names, by its absolute path, a file whose real path lies under `outputs/` in the Workspace.
-- **It works with the tools the user already has.** The agent uses Claude Code's built-in tools, any MCP server the user adds, and the connectors of the user's Claude account. It can start subagents for parts of a task, under the same permissions, and a reply waits for all of them. The agent reads web pages itself, and Claude Code's page-reading subagent is turned off.
+- **The user controls what the agent does.** Every action that needs permission is checked against the grants the user has saved, or shown in the App for approval. A grant can be given once or always, and revoked at any time. Reading a file in the Workspace needs no permission, by Claude Code's own rule, and neither does a Write or an Edit that names, by its absolute path, a file whose real path lies under `outputs/` in the Workspace. Nor does anything that the agent does in [Hudson](#hudson), which is installed with Theophilus: it reads, adds, changes and removes there without asking. It changes something there only while it answers a message, and a subagent can only read there.
+- **It works with the tools the user already has.** The agent uses Claude Code's built-in tools, Hudson's, any MCP server the user adds, and the connectors of the user's Claude account. It can start subagents for parts of a task, under the same permissions but for changes in Hudson, which are the agent's alone, and a reply waits for all of them. The agent reads web pages itself, and Claude Code's page-reading subagent is turned off.
 - **It runs on an existing Claude subscription.** Theophilus uses Claude Code as its provider, so no API key is required.
 - **It is available on desktop and phone.** The App runs in a browser, and can be opened from a phone over a private network.
 - **Its activity is visible.** A log in the App shows what the agent and its subagents did, in plain sentences, and stores no message content.
@@ -32,7 +32,7 @@ Theophilus currently works with Claude Code, on the user's existing Claude subsc
 4. The Chat turn starts Claude Code, the provider, with the context.
 5. Claude Code calls the model.
 6. When the model requests it, Claude Code searches the memory through the Tool server.
-7. When a tool requires permission, Guardrails allows it by a saved grant, asks the user in the App, or denies it.
+7. When a tool requires permission, Guardrails allows it by a rule of its own or by a saved grant, asks the user in the App, or denies it.
 8. The API server streams the reply to the App.
 9. The Chat turn records the reply.
 10. A wrap-up, run daily or at the user's request, consolidates the session into episodes, events and profiles, followed by summaries of days and weeks.
@@ -255,11 +255,11 @@ It removes the program, the launch agents, `Runs` and `modules.json`, and asks f
 - A file is opened by its path in the Workspace. Once moved or removed, or when the Workspace is changed at an update, it stays in the conversation by its name and can no longer be opened.
 - Background shell commands are turned off for the agent, and a command that reaches its timeout is stopped.
 - The log is not encrypted, and keeps the path of each file the agent reads, writes or edits with Claude Code's file tools, of each file it presents, and of each file deleted from the Files view.
-- On a Mac with an Intel processor, `cryptography`, a package that Hudson needs, stays at 48.0.1, the last version with a build for one. Three security advisories are published against that version, on certificates and on PKCS #7. Neither Theophilus nor Hudson uses either.
+- On a Mac with an Intel processor, `cryptography`, a package that Theophilus and Hudson need, stays at 48.0.1, the last version with a build for one. Three security advisories are published against that version, on certificates and on PKCS #7. Neither Theophilus nor Hudson uses either.
 
 ## Hudson
 
-Hudson is a suite of life tools for an agent. It is a service of its own, with one encrypted file, and speaks MCP. Neither the App nor Theophilus's agent uses it yet. Any MCP client on the same machine can, with its key. It keeps for the user:
+Hudson is a suite of life tools for an agent. It is a service of its own, with one encrypted file, and speaks MCP. Theophilus's agent uses it as the user talks with it, and asks no permission for that. The App does not show yet what Hudson keeps. Any other MCP client on the same machine can use it too, with its key. It keeps for the user:
 
 - **A scratch pad.** One page of plain text that an agent reads, and writes on at the user's word.
 - **Collections.** Lists of items, each with fields and a status, and at most 5,000 items to a list. An agent saves an item as the user speaks of it and says that it did, finds and changes the items, and removes one only when the user asks.
