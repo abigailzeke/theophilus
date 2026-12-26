@@ -141,7 +141,7 @@ const controlOf = (id: string) => boxes.get(id)?.querySelector('button')
 const tiles = computed(() => new Map(props.panels.filter(({ shown }) => shown).map((panel) => [panel.id, panel])))
 const hidden = computed(() => props.panels.filter(({ shown }) => !shown))
 const glances = computed(() => new Map(props.panels.map((panel) => [panel.id, glanceOf(panel, props.now)])))
-const things = computed<Thing[]>(() => [...tiles.value.values()].map(({ id, size }) => ({ id, across: acrossOf(size), down: heightOf(glances.value.get(id)!, size) })))
+const things = computed<Thing[]>(() => [...tiles.value.values()].map(({ id, size, rows }) => ({ id, across: acrossOf(size), down: heightOf(size, rows) })))
 
 const isSame = <T>(one: readonly T[], other: readonly T[]) => one.length === other.length && one.every((each, at) => each === other[at])
 // The numbers of each panel's questions that stand in the message: the same

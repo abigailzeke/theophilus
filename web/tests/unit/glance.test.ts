@@ -1,6 +1,6 @@
 // A panel at a glance (lib/glance.ts): what leads it, what follows that, its
 // rows, how many things in it wait, whether it could be read and how old it
-// is, its ground, whether it is brief or quiet, its times, and the sentence a screen reader hears of it,
+// is, its ground, whether it is quiet, its times, and the sentence a screen reader hears of it,
 // whole and without the panel's own words; each by what the panel holds and never by
 // which panel it is, which is held over panels made up as the test runs
 // (made-up-panels.ts), of tools the App has never heard of. That the code names none of the panels
@@ -11,7 +11,7 @@ import { drawnBlocks, panelsOf } from '../../src/lib/dashboard'
 import { asOfWords, glanceOf, type Glance } from '../../src/lib/glance'
 import { KINDS, MARKS } from '../../src/lib/panel-mark'
 import { bannerFor } from '../../src/lib/store'
-import { NOW, UNHEARD, cause, failed, isBrief, madeUp, rowsOf, rule, strangeWords, type Given } from './made-up-panels'
+import { NOW, UNHEARD, cause, failed, madeUp, rowsOf, rule, strangeWords, type Given } from './made-up-panels'
 
 const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hour, minute).toISOString()
 
@@ -75,9 +75,9 @@ describe('what leads a panel at a glance', () => {
   it('is the first question that waits for the user, with those that wait after it, or, where none does, how many are answered', () => {
     const asked = (...answered: boolean[]) => ({ blocks: [{ kind: 'questions', items: answered.map((is, at) => ({ number: at + 7, asks: 'answer', question: `Question ${at + 7}?`, suggestion: 'Tuesday', time: NOW.toISOString(), answered: is })) }, { kind: 'list', items: CALENDAR }] })
     const item = (title: string) => ({ kind: 'item', by: 'title', title, note: null, detail: null, time: null, picture: null })
-    expect(glance(asked(false, false, false))).toMatchObject({ lead: item('Question 7?'), after: [{ title: 'Question 8?', time: null }, { title: 'Question 9?', time: null }], ground: 'plain', brief: false, quiet: false })
+    expect(glance(asked(false, false, false))).toMatchObject({ lead: item('Question 7?'), after: [{ title: 'Question 8?', time: null }, { title: 'Question 9?', time: null }], ground: 'plain', quiet: false })
     expect(glance(asked(true, false, true, false))).toMatchObject({ lead: item('Question 8?'), after: [{ title: 'Question 10?' }] })
-    expect(glance(asked(true, true))).toMatchObject({ lead: { kind: 'line', text: '2 answered' }, after: [], brief: false, quiet: false })
+    expect(glance(asked(true, true))).toMatchObject({ lead: { kind: 'line', text: '2 answered' }, after: [], quiet: false })
   })
 
   it('is followed, where the first block is no list, by what the second holds: a list’s items, each by its detail or else its time, or pairs by their names', () => {
@@ -121,25 +121,25 @@ describe('what leads a panel at a glance', () => {
 
 describe('whether a panel could be read', () => {
   const [READ, NEVER] = [new Date(2027, 3, 15, 7, 56), null]
-  const stood = ({ failure, wasRead, old, age, brief, sentence }: Glance) => ({ failure, wasRead, old, age, brief, says: plain(sentence) })
+  const stood = ({ failure, wasRead, old, age, sentence }: Glance) => ({ failure, wasRead, old, age, says: plain(sentence) })
   const drive = (state: string, given: Given = {}) => stood(glance({ tool: 'account:drive', state, failure: 'failed', at: READ, ...given }))
 
   it('is that it could not be read again, where it was before: what it held leads, with its age, and is of then', () => {
     const memory = { failure: 'memory_unavailable', at: READ, blocks: [status()] }
-    expect(stood(glance(memory))).toEqual({ failure: 'The memory is unavailable.', wasRead: true, old: true, age: '20m ago', brief: false, says: 'Updated. The memory is unavailable. As of 20 minutes ago.' })
-    expect(stood(glance({ ...memory, failure: null }))).toEqual({ failure: null, wasRead: true, old: false, age: null, brief: false, says: 'Updated.' })
+    expect(stood(glance(memory))).toEqual({ failure: 'The memory is unavailable.', wasRead: true, old: true, age: '20m ago', says: 'Updated. The memory is unavailable. As of 20 minutes ago.' })
+    expect(stood(glance({ ...memory, failure: null }))).toEqual({ failure: null, wasRead: true, old: false, age: null, says: 'Updated.' })
   })
 
-  it('is that nothing of it could be loaded, where it never was: that is what it says, by itself or under the state of a tool that was there to be asked, and is no brief thing to say', () => {
-    expect(stood(glance({ failure: 'failed', at: NEVER }))).toEqual({ failure: 'Could not load.', wasRead: false, old: false, age: null, brief: false, says: 'Could not load.' })
+  it('is that nothing of it could be loaded, where it never was: that is what it says, by itself or under the state of a tool that was there to be asked', () => {
+    expect(stood(glance({ failure: 'failed', at: NEVER }))).toEqual({ failure: 'Could not load.', wasRead: false, old: false, age: null, says: 'Could not load.' })
     for (const [state, words] of [['connected', 'Connected'], ['not seen', 'Not checked yet'], ['constructor', 'constructor']]) {
       expect(glance({ tool: 'account:drive', state, failure: 'failed', at: NEVER }).lead).toMatchObject({ kind: 'status', text: words, note: 'Could not load.' })
-      expect(drive(state, { at: NEVER })).toEqual({ failure: 'Could not load.', wasRead: false, old: false, age: null, brief: false, says: `${words}. Could not load.` })
+      expect(drive(state, { at: NEVER })).toEqual({ failure: 'Could not load.', wasRead: false, old: false, age: null, says: `${words}. Could not load.` })
     }
   })
 
   it('is no failure where none is known, read before or not', () => {
-    for (const at of [NOW, NEVER]) expect(stood(glance({ tool: 'account:drive', state: 'connected', at }))).toEqual({ failure: null, wasRead: at !== null, old: false, age: null, brief: true, says: 'Connected.' })
+    for (const at of [NOW, NEVER]) expect(stood(glance({ tool: 'account:drive', state: 'connected', at }))).toEqual({ failure: null, wasRead: at !== null, old: false, age: null, says: 'Connected.' })
   })
 
   it('is none either where how its tool stands is why it was not filled, which the state says alone, whatever it held before', () => {
@@ -154,13 +154,13 @@ describe('whether a panel could be read', () => {
       const silent = { failure: 'unreachable', unanswered: true }
       expect(drive(state, silent)).toMatchObject({ failure: 'The server is not responding.', wasRead: true, old: true, age: null, says: `${words}. The server is not responding.` })
       expect(glance({ tool: 'account:drive', state, ...silent, at: READ }).cause).toBeNull()
-      expect(glance({ tool: 'account:drive', state, ...silent, at: NEVER })).toMatchObject({ lead: { text: words, note: 'Could not load.' }, cause: 'The server is not responding.', failure: 'The server is not responding.', old: true, brief: false })
+      expect(glance({ tool: 'account:drive', state, ...silent, at: NEVER })).toMatchObject({ lead: { text: words, note: 'Could not load.' }, cause: 'The server is not responding.', failure: 'The server is not responding.', old: true })
     }
   })
 
   it('leaves a state that came with the failure of now, with no age of its own: that is the blocks’, which they keep under it', () => {
     const [line, list] = [text('7 tools'), { kind: 'list', items: CALENDAR }]
-    expect(drive('connected', { blocks: [line] })).toEqual({ failure: 'Could not refresh.', wasRead: true, old: false, age: null, brief: true, says: 'Connected. 7 tools. Could not refresh.' })
+    expect(drive('connected', { blocks: [line] })).toEqual({ failure: 'Could not refresh.', wasRead: true, old: false, age: null, says: 'Connected. 7 tools. Could not refresh.' })
     for (const state of ['needs sign-in', 'not seen']) expect(glance({ tool: 'account:calendar', state, failure: 'failed', at: READ, blocks: [list] })).toMatchObject({ asOf: READ, age: null, old: false })
     expect(glance({ tool: 'account:calendar', state: 'needs sign-in', as_of: at(15, 6, 10), blocks: [list] })).toMatchObject({ asOf: new Date(at(15, 6, 10)), age: null, sentence: '\u2068Needs sign-in\u2069.' })
     // Where the blocks lead, it is theirs.
@@ -175,13 +175,6 @@ describe('what a glance has of a panel’s rows, of what waits in it and of its 
     const rows = (given: Given) => glance({ rows: 3, ...given }).rows
     expect([rows({ blocks: [LIST] }), rows({ blocks: [{ kind: 'questions', items: [{ number: 1, question: ASKED[0] }] }] }), rows({ tool: 'account:calendar', state: 'connected', blocks: [LIST] }), rows({ blocks: [LIST], rows: 2 }), rows({ blocks: [LIST], rows: 9 })]).toEqual([3, 1, 3, 2, 3])
     expect([rows({ blocks: [LIST], rows: null }), rows({ blocks: [status(), LIST] }), rows({ blocks: [text('No files yet.')] }), rows({}), rows({ tool: 'account:calendar', state: 'needs sign-in', blocks: [LIST] })]).toEqual([null, null, null, null, null])
-  })
-
-  it('is as many rows as are asked for while the panel is read for the first time, and none where that failed, or where how its tool stands is news already', () => {
-    const rows = (given: Given) => glance({ rows: 3, at: null, ...given }).rows
-    const tool = (state: string) => ({ tool: 'account:calendar', state })
-    expect([rows({}), rows(tool('connected')), rows({ rows: 1 })]).toEqual([3, 3, 1])
-    expect([rows({ rows: null }), rows({ failure: 'failed' }), rows({ failure: 'unreachable', unanswered: true }), rows(tool('needs sign-in')), rows(tool('pending')), rows({ ...tool('failed'), failure: 'failed' })]).toEqual([null, null, null, null, null, null])
   })
 
   it('is the number its source gives, heard first, whatever the panel holds, and never a count of what it holds', () => {
@@ -224,7 +217,7 @@ describe('what a glance has of a panel’s rows, of what waits in it and of its 
   })
 })
 
-describe('a glance’s ground, and whether it is brief or quiet', () => {
+describe('a glance’s ground, and whether it is quiet', () => {
   const tool = (state: string, ...blocks: Given[]) => glance({ tool: 'connection:trains', state, blocks }).ground
 
   it('is well for the server’s own that is good, wanting for a sign-in, wrong for a status that is, a tool’s that failed among them, and plain for the rest', () => {
@@ -243,15 +236,6 @@ describe('a glance’s ground, and whether it is brief or quiet', () => {
     expect(failed({ blocks: [status({ tone: 'wrong' })] })).toBe('wrong')
     // A tool never read has a state to show.
     for (const at of [NOW, null]) expect(['needs sign-in', 'failed', 'pending', 'disabled', 'not seen', 'connected'].map((state) => failed({ tool: 'connection:trains', state, at }))).toEqual(['wanting', 'wrong', 'plain', 'plain', 'plain', 'plain'])
-  })
-
-  it('is brief where a tool is only there, off or not known, or where the server’s own has a line alone, and nothing waits', () => {
-    const brief = (given: Given) => glance(given).brief
-    const tool = (state: string | null, ...blocks: Given[]) => ({ tool: 'connection:trains', state, blocks })
-    expect(['connected', 'pending', 'disabled', 'not seen', 'needs sign-in', 'failed'].map((state) => brief(tool(state, text('4 tools'))))).toEqual([true, true, true, true, false, false])
-    expect([brief(tool('connected')), brief({ blocks: [text('No files yet.')] }), brief({ failure: 'failed', blocks: [text('No files yet.')] })]).toEqual([true, true, true])
-    expect([brief({}), brief({ failure: 'failed', at: null }), brief({ blocks: [status()] }), brief(tool('connected', text('One'), text('Two'))), brief(tool(null, text('4 tools')))]).toEqual(Array(5).fill(false))
-    expect([brief({ count: 2, blocks: [text('Two are due.')] }), brief({ ...tool('connected', text('4 tools')), count: 2 })]).toEqual([false, false])
   })
 
   it('is quiet with no tool and a line of text alone', () => {
@@ -331,7 +315,7 @@ describe('a panel of a tool the App has never heard of', { timeout: 60_000 }, ()
       const told = JSON.stringify(given)
       expect(found.lead, told).toMatchObject(rule(given))
       expect([found.title, found.mark, found.kind], told).toEqual([given.title, MARKS.find((mark) => mark === given.mark) ?? 'tool', KINDS.find((kind) => kind === given.kind) ?? null])
-      expect([found.rows, found.count, found.brief], told).toEqual([rowsOf(given)?.rows.length ?? null, given.count ?? null, isBrief(given)])
+      expect([found.rows, found.count], told).toEqual([rowsOf(given)?.rows.length ?? null, given.count ?? null])
       expect([found.failure, found.cause, found.wasRead], told).toEqual([failed(given), cause(given), given.at !== null])
     }
   })

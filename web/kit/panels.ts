@@ -115,14 +115,14 @@ export const countedLine = held({ title: 'Bills', mark: 'tool', count: 2, blocks
 export const connectedKept = held({ ...drive, state: 'connected', failure: 'failed', blocks: [text('7 tools')] }, { at: new Date(2027, 3, 15, 7, 56) })
 export const connectedFirst = held({ ...drive, state: 'connected' }, { at: null })
 export const connectedAgain = held({ ...drive, state: 'connected', failure: 'failed' }, { at: null, refreshing: true })
-// Tiles half as high that could not be read again: a line of the server's own,
-// which is then as old as its read, and that one being asked for again; and a
-// tool, asked for again, and one whose name is longer than its line.
+// More of those with no more to say than a line, that could not be read again:
+// one of the server's own, which is then as old as its read, and that one being
+// asked for again; and a tool, asked for again, and one of a longer name.
 export const emptyKept = held({ title: 'Recent files', mark: 'files', lead: 'picture', failure: 'failed', blocks: [text('No files yet.')] }, { at: new Date(2027, 3, 15, 7, 56) })
 export const emptyAgain = { ...emptyKept, refreshing: true }
 export const connectedKeptAgain = { ...connectedKept, refreshing: true }
 export const connectedNamed = { ...connectedKept, title: 'Google Calendar for work' }
-export const HALVES = { emptyKept, emptyAgain, connectedKeptAgain, connectedNamed }
+export const LINES = { emptyKept, emptyAgain, connectedKeptAgain, connectedNamed }
 const TASKS = [['Compare hotels in Siena', 'Reading a page on opening dates', 'Working', 'waiting'], ['Check the museum’s hours', 'Searching for the hours in April', 'Working', 'waiting'], ['Find a table for two', 'The restaurant’s page did not load', 'Failed', 'wrong'], ['Price the train tickets', 'Three fares found', 'Finished', 'good']]
 const DONE = list(...TASKS.map(([title, note, detail, tone], index) => ({ title, note, detail, tone, time: at(15, 8, 12 - index) })))
 export const working = held({ title: 'Subagents', mark: 'subagents', blocks: [{ kind: 'status', tone: 'waiting', text: '2 working', note: '1 failed, 1 finished' }, DONE] })
@@ -146,12 +146,14 @@ export const CAUSES = {
   empty: held({ title: 'Work queue', mark: 'queue', failure: 'queue_unread' }, { at: new Date(2027, 3, 15, 7, 56) }),
 }
 
-// Those that ask for their first rows on a wide tile: the questions, three,
-// ten of which two are answered, as they stand, and all of them answered;
+// Those that ask for their first rows on a wide tile: the questions, none of
+// them, one, three, ten of which two are answered, as they stand, and all of them answered;
 // those of another tool, two at a time; a list, and one whose items each
 // have a state; one whose source counts more than its list holds; and one
 // that could not be read again.
 const inRows = { size: 'wide', rows: 3 }
+export const noneAsked = held({ ...asking([]), ...inRows, blocks: [text('Nothing waiting.')] })
+export const oneOfThree = held({ ...asking(ASKED.slice(0, 1)), ...inRows })
 export const threeAsked = held({ ...asking(ASKED), ...inRows })
 export const tenAsked = held({ ...asking([...ASKED, ...MORE_ASKED], [8, 11]), ...inRows })
 export const standing = held({ ...asking(ASKED, [6]), ...inRows })
@@ -170,7 +172,7 @@ export const oneAsked = held({ ...asking([...ASKED, ...MORE_ASKED]), ...inRows, 
 export const oneKept = held({ ...asking([...ASKED, ...MORE_ASKED]), ...inRows, title: NAME, rows: 1, failure: 'queue_unread' }, { at: new Date(2027, 3, 15, 7, 56) })
 export const oneFile = held({ title: NAME, mark: 'files', lead: 'picture', ...inRows, rows: 1, blocks: [list({ title: 'oltrarno-map.png', time: at(15, 8, 10), picture: PICTURE }, { title: 'florence-itinerary.md', time: at(14, 19, 48) })] })
 
-export const ROWS = { threeAsked, tenAsked, standing, allAnswered, club, agenda, errands, letters, askedKept, oneAsked, oneKept, oneFile }
+export const ROWS = { oneOfThree, threeAsked, tenAsked, standing, allAnswered, club, agenda, errands, letters, askedKept, oneAsked, oneKept, oneFile }
 
 // Ten events, and words as long as the server lets any be.
 export const many = held({ ...calendar, blocks: [list(...EVENTS, ...Array.from({ length: 7 }, (_, index) => ({ title: index % 3 ? `Walk ${index + 1}` : `Museum number ${index + 1}, with its garden and its two courts`, time: at(21 + index, 9 + index) })))] })
@@ -196,8 +198,9 @@ export const longOne = { ...longAsked, rows: 1, failure: null }
 export const longOneKept = { ...longAsked, rows: 1 }
 export const longRows = held({ title: LONG, mark: 'tool', lead: 'title', ...inRows, count: 34, failure: 'unreachable', blocks: [list(...Array.from({ length: 5 }, (_, index) => ({ title: LONG, note: index % 2 ? LONG : undefined, detail: LONG, time: at(14, 21), picture: index ? undefined : PICTURE })))] })
 export const longOneItem = { ...longRows, rows: 1 }
-// One question, with nothing under it until it is quoted.
-export const quoting = held({ ...asking([{ number: 1, asks: 'answer', question: LONG }]), title: LONG, ...inRows })
+// One question, in all of a tile that asks for one, with nothing under it until
+// it is quoted.
+export const quoting = held({ ...asking([{ number: 1, asks: 'answer', question: LONG }]), title: LONG, ...inRows, rows: 1 })
 export const longBrief = held({ title: LONG, mark: 'tool', tool: 'connection:trains', kind: 'connection', state: 'connected', blocks: [text(LONG)] })
 
 export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, longPicture, longLine, longPair, longName, longAsked, longOne, longOneKept, longRows, longOneItem, longBrief, wide, full }
@@ -207,16 +210,23 @@ export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, l
 // where the others were not.
 const sized = (size: PanelSize, panel: HeldPanel): HeldPanel => ({ ...panel, size, unanswered: false })
 const board = (panels: readonly HeldPanel[]): HeldPanel[] => panels.map((panel, at) => ({ ...panel, id: String(at + 1), shown: true }))
-// A dozen of every size, and then one in each state there is, forty in all.
+// A dozen of every size, and then one in each state there is, forty in all: two
+// near the end larger than the rest, so that a step or a size there can cost the
+// wall a row.
 export const FORTY = board([
   sized('wide', threeAsked), sized('tall', time), sized('small', aged),
   sized('small', status), sized('wide', who), sized('small', shareAlone), sized('tall', working), sized('wide', picture),
   sized('small', wanting), sized('small', TOOLS.account), sized('small', off), sized('wide', agenda),
-  ...Object.values(STATES).map((panel) => sized(panel.size, panel)),
+  ...Object.values(STATES).map((panel) => sized(panel === aged ? 'wide' : panel === countedLine ? 'tall' : panel.size, panel)),
 ])
 // Those whose words are the longest there are, and those that say that they
-// could not be read and why, in every size.
-export const LONGEST = board([...Object.values(LONGS), ...Object.values(HALVES), ...Object.values(CAUSES)].flatMap((panel) => PANEL_SIZES.map((size) => sized(size, panel))))
+// could not be read and why, in every size; the last of them size by size, the
+// wide ones at the end, over which the wall closes a hole by making one higher.
+const LONG_ONES = [...Object.values(LONGS), ...Object.values(LINES), ...Object.values(CAUSES)]
+export const LONGEST = board([
+  ...LONG_ONES.slice(0, -5).flatMap((panel) => PANEL_SIZES.map((size) => sized(size, panel))),
+  ...(['small', 'tall', 'wide'] as const).flatMap((size) => LONG_ONES.slice(-5).map((panel) => sized(size, panel))),
+])
 // What is not shown: tools of each kind, and one of none this App knows; and
 // more of one kind than are listed at once.
 const away = (kind: string, ...titles: string[]) => titles.map((title) => held({ id: `${kind}:${title}`, title, mark: 'tool', tool: `${kind}:${title}`, kind, state: 'connected', shown: false }))
