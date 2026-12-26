@@ -8,12 +8,14 @@
 //
 // The code is found and not listed: each file under src that imports the
 // dashboard, a glance or the marks, that reads the App's one dashboard
-// (src/dashboard.ts), or that draws a panel as a tile or opened, each
-// component those draw with, and each helper of lib/ that any of them runs,
-// and those it runs in turn. A file that takes no more of the one dashboard
-// than how many things wait reads no panel, and is not among them: so the
-// App itself, which has a view named as a panel is, may give the message
-// box's button its number, and take nothing else.
+// (src/dashboard.ts), from there or from a file that hands it on, that draws a
+// panel as a tile or opened, or that knows one by the ID its tile carries, as
+// a class or a query by data-panel does, each component those draw with, and
+// each helper of lib/ that any of them runs, and those it runs in turn. A file
+// that takes no more of the one dashboard than how many things wait reads no
+// panel, and is not among them: so the App itself, which has a view named as a
+// panel is, may give the message box's button its number, and take nothing
+// else.
 //
 // Two things are every view's, and are read for this code's part in them. Of
 // the App's words, lib/words.ts, that is the dashboard's own, each other that
@@ -66,6 +68,9 @@ const NUMBER = 'dashboard.state.waiting'
 // What a panel is drawn as, a tile, opened, or its blocks: what draws with
 // one of these draws a panel, whatever else it imports.
 const DRAWN_AS = ['src/components/PanelTile.vue', 'src/components/PanelDialog.vue', 'src/components/DashboardBlock.vue']
+// What a tile carries of its panel, where a string gives it or asks for its
+// value, in a selector or in a class of Tailwind's own, and not for any tile.
+const CARRIED = /data-(?:panel|\[panel)(?![\w\]-])/
 const ICONS = 'src/components/PanelMark.vue'
 // The table of icons, its rows apart.
 const ROWS = /^(const ICONS: Record<Mark, Component> = \{)([^}]*)\}/m
@@ -77,6 +82,9 @@ function codeOf(file, source) {
   const drawn = template ? compileTemplate({ source: template.content, filename: file, id: file, compilerOptions: { comments: false } }).code : ''
   return [script?.content, scriptSetup?.content, drawn].filter(Boolean).join('\n')
 }
+
+// Whether a file knows a panel by the ID its tile carries.
+const knowsATile = ({ names, literals }) => literals.some((text) => CARRIED.test(text)) || (names.includes('dataset') && [...names, ...literals].includes('panel'))
 
 // Whether an import or an export is of types alone, which run nothing.
 const isOfTypes = ({ isTypeOnly, importClause }) => {
@@ -92,7 +100,7 @@ const hasKey = (node) => ts.isPropertyAssignment(node) || ts.isShorthandProperty
 function membersOf(node) {
   const { parent } = node
   const isMember = ts.isPropertyAccessExpression(parent) && parent.name === node
-  if (ts.isImportSpecifier(parent) || (isMember && parent.expression.getText() !== '_ctx') || (hasKey(parent) && parent.name === node && !ts.isShorthandPropertyAssignment(parent))) return null
+  if (ts.isImportSpecifier(parent) || ts.isImportClause(parent) || (isMember && parent.expression.getText() !== '_ctx') || (hasKey(parent) && parent.name === node && !ts.isShorthandPropertyAssignment(parent))) return null
   const members = []
   for (let at = isMember ? parent : node; ts.isPropertyAccessExpression(at.parent) && at.parent.expression === at; at = at.parent) members.push(at.parent.name.text)
   return members
@@ -126,6 +134,7 @@ function readAnew(file, source) {
     } else if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) {
       found.names.push(node.text)
       if (hasKey(node.parent) && node.parent.name === node) found.keys.push(node.text)
+      if (ts.isImportClause(node.parent)) own.set(node.text, [node.parent.parent.moduleSpecifier.text, 'default'])
       const members = own.has(node.text) ? membersOf(node) : null
       if (members) found.taken.push([own.get(node.text)[0], [own.get(node.text)[1], ...members].join('.')])
     }
@@ -151,10 +160,18 @@ const isStyle = (file) => file.endsWith('.css')
 // is only a helper of theirs.
 function drawnFrom(files) {
   const read = new Map([...files].filter(([file]) => !isStyle(file)).map(([file, source]) => [file, readOf(file, source)]))
-  const readsAPanel = (file) => read.get(file).taken.some(([given, what]) => ledTo(files, file, given) === ONE && !`${what}.`.startsWith(`${NUMBER}.`))
+  // The one dashboard is taken from its own file, or from one that takes it and
+  // may hand it on, under whatever name; of a component only by a name, since
+  // what it is by itself is no dashboard.
+  const handing = new Set([ONE])
+  const takesAPanel = (file) => read.get(file).taken.some(([given, what]) => {
+    const from = ledTo(files, file, given)
+    return handing.has(from) && !`${what}.`.startsWith(`${NUMBER}.`) && !(from.endsWith('.vue') && /^(?:\*|default)(?:\.|$)/.test(what))
+  })
+  for (const file of handing) for (const other of read.keys()) if (takesAPanel(other)) handing.add(other)
   const leads = (file, given = 'imports') => read.get(file)[given].map((each) => ledTo(files, file, each)).filter(Boolean)
   const found = new Set(ROOTS)
-  for (const file of read.keys()) if (readsAPanel(file) || leads(file).some((to) => ROOTS.includes(to) || DRAWN_AS.includes(to))) found.add(file)
+  for (const file of read.keys()) if (handing.has(file) || knowsATile(read.get(file)) || leads(file).some((to) => ROOTS.includes(to) || DRAWN_AS.includes(to))) found.add(file)
   for (const file of found) for (const to of leads(file)) if (to.startsWith('src/components/')) found.add(to)
   const helpers = new Set(found)
   for (const file of helpers) for (const to of leads(file, 'run')) if (to.startsWith('src/lib/') && to !== WORDS) helpers.add(to)
@@ -208,7 +225,8 @@ function wordsTakenBy(drawn, files) {
   return said
 }
 
-// The names and the strings of a stylesheet, its comments apart.
+// The names and the strings of a stylesheet, its comments apart, or of a
+// selector.
 const styled = (source) => source.replace(/\/\*[\s\S]*?\*\//g, ' ').match(/"[^"\n]*"|'[^'\n]*'|[\w-]+/g).map((each) => each.replace(/^["']|["']$/g, ''))
 
 // What the code every panel is drawn from says of one panel or one tool,
@@ -222,7 +240,7 @@ function saidOfOne(given) {
   const byName = ofEveryView.flatMap(([file, said]) => said.filter((text) => isName(text) || isOfATool(text)).map((text) => `${file}: ${text}`))
   const inCode = drawn.flatMap(([file, { names, keys, literals }, isHelper]) => {
     const said = [...(isHelper ? keys : [path.basename(file).replace(/\.\w+$/, ''), ...names]), ...literals].filter((text) => FORBIDDEN.some((name) => wordsOf(text).includes(name)))
-    const ofATool = literals.filter(isOfATool)
+    const ofATool = literals.flatMap((text) => (CARRIED.test(text) ? styled(text) : [text])).filter(isOfATool)
     const outOfTheTable = file === TABLE ? [] : names.filter((name) => name === 'MARKS')
     return [...said, ...ofATool, ...outOfTheTable].map((text) => `${file}: ${text}`)
   })
@@ -280,6 +298,12 @@ describe('the code every panel is drawn from', () => {
     ['the App, which takes the panels beside the number', 'src/App.vue', script, `${script}import { dashboard as one } from './dashboard'\nconst own = one.state.panels.some(({ title }) => title === '${NAMES[1]}')\n`, NAMES[1]],
     ['a view that takes the one dashboard, by a panel’s title', 'src/components/SettingsPanel.vue', script, `${script}import { dashboard } from '../dashboard'\nconst own = dashboard.state.panels.find((panel) => panel.title === '${titleOf('usage')}')\n`, titleOf('usage')],
     ['a view that takes it whole', 'src/components/LogScreen.vue', script, `${script}import * as one from '../dashboard'\nconst own = (id: string) => id === '${NAMES[0]}' && one\n`, NAMES[0]],
+    ['a class of the App’s, by the ID a tile carries', 'src/App.vue', '<DashboardView ', `<DashboardView class="[&_[data-panel=${NAMES[0]}]]:opacity-50" `, `[&_[data-panel=${NAMES[0]}]]:opacity-50`],
+    ['a class of Tailwind’s own for what an element carries', 'src/components/SettingsPanel.vue', '<template>\n', `<template>\n  <i class="**:data-[panel=${NAMES[2]}]:opacity-50" />\n`, `**:data-[panel=${NAMES[2]}]:opacity-50`],
+    ['a query of the App’s, by the same', 'src/App.vue', script, `${script}const own = () => document.querySelector('[data-panel=${NAMES[0]}]')\n`, `[data-panel=${NAMES[0]}]`],
+    ['a query of a helper’s, by the beginning of a tool’s ID', 'src/lib/motion.ts', /$/, "\nexport const added = () => document.querySelectorAll(\"[data-panel^='connection:']\")\n", 'connection:'],
+    ['a branch on what a tile carries', 'src/components/LogScreen.vue', script, `${script}const isOwn = (tile: HTMLElement) => tile.dataset.panel === '${NAMES[0]}'\n`, NAMES[0]],
+    ['a branch on it, asked for by its name', 'src/components/LogScreen.vue', script, `${script}const isOwn = (tile: Element) => tile.getAttribute('data-panel') === '${NAMES[0]}'\n`, NAMES[0]],
     ['a rule of the theme’s, by the ID a tile carries', 'src/theme.css', /$/, `\n[data-panel=${NAMES[0]}] {\n  opacity: 0.5;\n}\n`, NAMES[0]],
     ['a rule by a title, in quotes', 'src/main.css', /$/, `\n[aria-label='${titleOf('files')}'] {\n  opacity: 0.5;\n}\n`, titleOf('files')],
     ['a rule by the beginning of a tool’s ID', 'src/theme.css', /$/, "\n[data-panel^='connection:'] {\n  opacity: 0.5;\n}\n", 'connection:'],
@@ -290,6 +314,29 @@ describe('the code every panel is drawn from', () => {
     const source = SRC.get(file).replace(there, () => line)
     expect(source).not.toBe(SRC.get(file))
     expect(saidOfOne(new Map(SRC).set(file, source))).toContain(`${file}: ${said}`)
+  })
+
+  // Each a new file that takes the one dashboard and hands it on, and how the App
+  // then takes it.
+  it.each([
+    ['as it is', "export { dashboard } from './dashboard'", "import { dashboard as one } from './handed'"],
+    ['whole', "export * from './dashboard'", "import { dashboard as one } from './handed'"],
+    ['under another name', "import { dashboard } from './dashboard'\nexport { dashboard as own }", "import { own as one } from './handed'"],
+    ['by itself', "import { dashboard } from './dashboard'\nexport default dashboard", "import one from './handed'"],
+    ['in a function', "import { dashboard } from './dashboard'\nexport const useOne = () => dashboard", "import { useOne } from './handed'\nconst one = useOne()"],
+    ['to a file that hands it on in turn', "export * from './again'", "import * as all from './handed'\nconst one = all.dashboard"],
+  ])('would be found out by the App where a file hands it the one dashboard, %s', (_, handed, taking) => {
+    const files = new Map(SRC).set('src/handed.ts', handed).set('src/again.ts', "export { dashboard } from './dashboard'")
+    expect(saidOfOne(files)).toEqual([])
+    const own = `${script}${taking}\nconst own = one.state.panels.some(({ id }) => id === '${NAMES[0]}')\n`
+    expect(saidOfOne(files.set('src/App.vue', SRC.get('src/App.vue').replace(script, () => own)))).toContain(`src/App.vue: ${NAMES[0]}`)
+  })
+
+  it('leaves alone a file that is handed no more than how many things wait, one that asks for any tile and one that has the dashboard’s view', () => {
+    const lines = ["const first = () => document.querySelector('[data-panel]')", 'const board = ref<InstanceType<typeof DashboardView> | null>(null)', "const later = () => import('./components/DashboardView.vue')"]
+    const app = SRC.get('src/App.vue').replace("from './dashboard'", "from './handed'").replace(script, () => `${script}${lines.join('\n')}\n`)
+    for (const line of ["from './handed'", ...lines]) expect(app).toContain(line)
+    expect(saidOfOne(new Map(SRC).set('src/handed.ts', "export { dashboard } from './dashboard'").set('src/App.vue', app))).toEqual([])
   })
 
   it('leaves a sentence that names a panel, another view’s table by such a name and a comment in a stylesheet alone', () => {
