@@ -22,7 +22,7 @@ An event is one happening told more than once, or a thing and its correction. An
 
 A lasting thing told before, and an episode which says that it came about otherwise than it was told, or no longer holds, are one thing too. A plan done as it was told is still two, the plan and its doing.
 
-These are two things and never a join: a happening and what followed from it, a request and its doing, a quarrel and its mending, and two happenings of one kind, such as two repairs of one car. To share a person, a place or a word is not to be one thing.
+These are two things and never a join: a happening and what followed from it, a request and its doing, what one of {{user}} and {{agent}} said and what the other said to it, such as a request and the promise of it, a question and its answer, or a statement and an opinion of it, a quarrel and its mending, and two happenings of one kind, such as two repairs of one car. Only where the other says the same thing are the two one. To share a person, a place or a word is not to be one thing.
 
 - `event`: the number of the earlier event that the episodes belong to, or null when they make a new one. For an episode of `<same_day>` that an event holds, give that event's number here, and not the episode's below.
 - `episodes`: the numbers of the episodes that join it, new ones, and earlier ones, of `<same_day>` or of `<earlier_episodes>`, that are the same thing. A new event has at least two. One is enough to join an earlier event.

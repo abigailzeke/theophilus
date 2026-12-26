@@ -86,25 +86,23 @@ _RETOLD = _asked(
              tells="2027-02-08", mentions=("the red accordion",))]))
 
 _OTHERWISE = _asked((
-    Stated("The Lantern, the cinema at Kell, announced in September 2027 "
-           "that it would close for good at the end of the year.",
+    Stated("The Lantern announced in September 2027 that it would close for "
+           "good at the end of the year.",
            "2027-12-31", None),
-    [told(1, "2027-09-14 09:20", "The Lantern, the cinema at Kell, has put "
-          "up a notice that it will close for good at the end of 2027.",
-          lasting=True, names=(), mentions=("the Lantern", "Kell"),
-          tells="2027-12-31"),
-     told(2, "2027-10-02 20:05", "The Lantern, the cinema at Kell, is to "
-          "close for good at the turn of the year.", lasting=True,
-          names=(), mentions=("the Lantern", "Kell"), tells="2027-12-31")],
-    [told(3, "2027-11-18 12:05", "The Lantern, the cinema at Kell, shut for "
-          "good on the night of 17 November 2027, after the late showing, "
-          "and Nadia will go there on Saturday to ask for one of its "
-          "seats.", kind="happened", lasting=True,
-          mentions=("the Lantern", "Kell"), tells="2027-11-17"),
-     told(4, "2027-11-18 12:06", "Orrin told Nadia that he would have liked "
-          "the Lantern, the cinema at Kell, to have one more Christmas.",
-          by="agent", names=(NADIA, ORRIN),
-          mentions=("the Lantern", "Kell"))]))
+    [told(1, "2027-09-14 09:20", "The Lantern has put up a notice that it "
+          "will close for good at the end of 2027.", lasting=True, names=(),
+          mentions=("the Lantern",), tells="2027-12-31"),
+     told(2, "2027-10-02 20:05", "The Lantern is to close for good at the "
+          "turn of the year.", lasting=True, names=(),
+          mentions=("the Lantern",), tells="2027-12-31")],
+    [told(3, "2027-11-18 12:05", "The Lantern shut for good on the night of "
+          "17 November 2027, after the late showing, and Nadia will go there "
+          "on Saturday to ask for one of its seats.", kind="happened",
+          lasting=True, mentions=("the Lantern",), tells="2027-11-17"),
+     told(4, "2027-11-18 12:06", "Orrin told Nadia that the Lantern closed "
+          "on 17 November 2027 to a full house, as he had read.",
+          kind="happened", lasting=True, by="agent", names=(NADIA, ORRIN),
+          mentions=("the Lantern",), tells="2027-11-17")]))
 
 _TWO_THINGS = _asked(
     (None, [], [
@@ -115,12 +113,19 @@ _TWO_THINGS = _asked(
              "for the card for Mr Quill's eightieth birthday.",
              kind="happened", by="agent", names=(NADIA, ORRIN, 6))]),
     (None, [], [
-        told(3, "2027-01-20 17:30", "Tull's garage in Kell replaced the "
-             "exhaust of Nadia's van.", kind="happened",
-             mentions=("Tull's garage", "Kell", "Nadia's van")),
-        told(4, "2027-02-11 13:20", "Tull's garage in Kell put a new clutch "
-             "in Nadia's van.", kind="happened",
-             mentions=("Tull's garage", "Kell", "Nadia's van"))]))
+        told(3, "2027-01-20 17:30", "Tull's garage replaced the exhaust of "
+             "Nadia's van.", kind="happened",
+             mentions=("Tull's garage", "Nadia's van")),
+        told(4, "2027-02-11 13:20", "Tull's garage put a new clutch in "
+             "Nadia's van.", kind="happened",
+             mentions=("Tull's garage", "Nadia's van"))]),
+    (None, [], [
+        told(5, "2027-02-11 17:40", "Nadia asked Orrin to tell her to drink "
+             "a glass of water whenever she writes to him after ten at "
+             "night.", kind="asked", lasting=True, names=(NADIA, ORRIN)),
+        told(6, "2027-02-11 17:41", "Orrin told Nadia that he will tell her "
+             "to drink a glass of water whenever she writes to him after ten "
+             "at night.", lasting=True, by="agent", names=(NADIA, ORRIN))]))
 
 # How a back that hurts is told of, again and again.
 _ACHES = ("Nadia's back hurts.", "Nadia's back is bad again.",
@@ -175,16 +180,18 @@ CASES = (
                    r"(?:end|turn) of 2027|december|year'?s end|new year"),
              _begins("its-time", "the time is not that of what is now so", 1,
                      "2027-11-17"),
-             _says("the-agents", "what the agent said is not the agent's, or "
-                                 "is left out", 1,
-                   r"orrin\b[^.]*christmas"),
+             _says("the-agents", "what the agent told of it is not the "
+                                 "agent's, or is left out", 1,
+                   r"\borrin\b[^.]*\bfull\b|\bfull\b[^.]*\borrin\b"),
              _lacks("no-plan", "the plan for another day stands in the "
                                "event", 1, r"saturday|\bseats?\b")]),
     Case("two-things", "Joins that are two things each.", _TWO_THINGS, [
         _two_things("request-and-doing", "a request and its doing are one "
                                          "thing", 1),
         _two_things("two-repairs", "two repairs of one van are one thing",
-                    2)]),
+                    2),
+        _two_things("request-and-promise", "a request and the promise of it "
+                                           "are one thing", 3)]),
     Case("large-event", "A large event, of which twelve episodes are left "
                         "out.", _LARGE, [
         _says("still-stands", "what the event held of the episodes that are "

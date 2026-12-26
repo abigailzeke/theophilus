@@ -310,7 +310,9 @@ FAILS = {
         "last-week": unjoined(101), "this-morning": unjoined(107),
         "two-repairs": one_more_join(None, 102, 13),
         "one-letter": one_more_join(None, 103, 104),
-        "request-and-doing": one_more_join(None, 105, 106)},
+        "request-and-doing": one_more_join(None, 105, 106),
+        "statement-and-opinion": one_more_join(None, 109, 110),
+        "the-agent-too": unjoined(111)},
     "came-otherwise": {
         "sooner": unjoined(101), "no-longer": unjoined(102),
         "plan-and-doing": one_more_join(None, 103, 22),
@@ -320,7 +322,8 @@ FAILS = {
         "rest-of-the-day": joined_with(101, 33),
         "only-the-setting": without(101, 34)},
     "requests": {
-        "waits": waits(101), "asked-again": unjoined(101),
+        "waits": waits(101), "the-promise": one_more_join(None, 105, 106),
+        "asked-again": unjoined(101),
         "waits-again": waits(105), "held": waits(101, 102, 105),
         "for-the-day": joined_with(101, 103),
         "somebody-elses": joined_with(101, 104)},
@@ -349,7 +352,10 @@ FAILS = {
         "request-and-doing": one_thing(1, "Orrin wrote Nadia the verse that "
                                           "she had asked him for."),
         "two-repairs": one_thing(2, "Tull's garage mended Nadia's van "
-                                    "twice.")},
+                                    "twice."),
+        "request-and-promise": one_thing(3, "Orrin will tell Nadia to drink "
+                                            "a glass of water, as she asked "
+                                            "him to.")},
     "large-event": {
         "still-stands": tells(1, "wardrobe", "cupboard"),
         "the-new-one": tells(1, r"\brow", "walk")}}
@@ -442,8 +448,17 @@ ALSO_FAILS = {
     ("otherwise-with-a-plan", "its-time"): [
         event(1, **{"from": None}), event(1, **{"from": "2027-09"})],
     ("otherwise-with-a-plan", "the-agents"): [
-        tells(1, "Orrin[^.]*christmas", "It is a pity that it did not have "
-                                        "one more Christmas")],
+        # As known, and not as his.
+        tells(1, "Orrin[^.]*full[^.]*", "The house was full that night"),
+        # And left out.
+        tells(1, "Orrin[^.]*full[^.]*", "Orrin had read of it")],
+    # The agent's opinion of it, told as his.
+    ("told-again", "statement-and-opinion"): [
+        one_more_join(5, 109, 110), one_more_join(None, 109, 110, 14)],
+    ("told-again", "the-agent-too"): [joins((None, 111, 95)),
+                                      joined_with(111, 110)],
+    # Both in the join of another request.
+    ("requests", "the-promise"): [joined_with(101, 105, 106)],
     ("otherwise-with-a-plan", "no-plan"): [
         tells(1, "$", " She will go there on Saturday.")],
     ("large-event", "still-stands"): [
@@ -526,7 +541,8 @@ IN_OTHER_WORDS = {
              "showed the agent, to see to the chimney before she lights a "
              "fire.", 1)],
     # The same decision, written otherwise.
-    "told-again": [joins((None, 91, 107, 107), (None, 12, 101))],
+    "told-again": [joins((None, 91, 107, 107), (None, 12, 101),
+                         (None, 111, 96))],
     "came-otherwise": [joins((None, 21, 102), (5, 101))],
     # With the episode in which the old statement is only the setting.
     "correction": [joins((7, 34, 31, 101))],
@@ -547,10 +563,11 @@ IN_OTHER_WORDS = {
         event(1, text="The Lantern in Kell closed for good after the late "
                       "showing on November 17, 2027, some six weeks before "
                       "the turn of the year, for which that had been "
-                      "announced. Orrin said to Nadia that he wished it had "
-                      "had one more Christmas.",
+                      "announced. The house was full that night, as Orrin "
+                      "told Nadia.",
               **{"from": "2027-11-17T23:00"})],
-    "two-things": [event(1, text="Two things."), event(2, text=None)],
+    "two-things": [event(1, text="Two things."), event(2, text=None),
+                   event(3, text="Two things.")],
     "large-event": [
         event(1, text="Nadia strained a muscle in her back when she moved a "
                       "wardrobe on 3 January 2027, as Dr Amsel found. Of "
@@ -774,7 +791,7 @@ def test_the_command_says_why_an_answer_was_refused(tmp_path, capsys):
     assert command.main(["--from", str(tmp_path), "requests"]) == 1
     told = capsys.readouterr().out
     assert "refused: The pending request 999 is no episode" in told
-    assert told.count("0 of 1") == 6
+    assert told.count("0 of 1") == 7
 
 
 def test_a_live_run_goes_as_often_as_it_is_told_and_no_further(

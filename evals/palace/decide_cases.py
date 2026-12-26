@@ -90,9 +90,9 @@ def _no_pair(name, means, *ends):
 _OWL = told(12, "2027-02-03 19:10", "A tawny owl came down the chimney of "
             "Nadia's flat and sat on the curtain rail until she opened the "
             "window for it.", kind="happened")
-_EXHAUST = told(13, "2027-01-20 17:30", "Tull's garage in Kell replaced the "
-                "exhaust of Nadia's van.", kind="happened",
-                mentions=("Tull's garage", "Kell", "Nadia's van"))
+_EXHAUST = told(13, "2027-01-20 17:30", "Tull's garage replaced the exhaust "
+                "of Nadia's van.", kind="happened",
+                mentions=("Tull's garage", "Nadia's van"))
 _YARD = told(14, "2027-01-28 08:30", "The yard behind Nadia's building "
              "belongs to the housing office.", lasting=True,
              mentions=("the housing office",))
@@ -105,9 +105,9 @@ _TOLD_AGAIN = _asked(
     [told(101, "2027-02-11 13:05", "A bird came out of the fireplace in "
           "Nadia's flat last week and perched above the window like a "
           "lodger.", kind="happened", tells="2027-02-03"),
-     told(102, "2027-02-11 13:20", "Tull's garage in Kell put a new clutch "
-          "in Nadia's van.", kind="happened",
-          mentions=("Tull's garage", "Kell", "Nadia's van")),
+     told(102, "2027-02-11 13:20", "Tull's garage put a new clutch in "
+          "Nadia's van.", kind="happened",
+          mentions=("Tull's garage", "Nadia's van")),
      told(103, "2027-02-11 14:00", "The housing office's letter of 9 "
           "February 2027 to Nadia says that the bins behind her building "
           "will be emptied on Tuesdays from March 2027.", lasting=True,
@@ -126,7 +126,16 @@ _TOLD_AGAIN = _asked(
           "the tram that morning, since its shoulder strap had snapped.",
           kind="happened", mentions=("Nadia's cello",)),
      told(108, "2027-02-11 15:12", "Nadia was hungry, and wished that it "
-          "were supper time.")],
+          "were supper time."),
+     told(109, "2027-02-11 15:20", "Nadia thinks that the damp in her hall "
+          "comes from the gutter."),
+     told(110, "2027-02-11 15:21", "Orrin told Nadia that she may be right "
+          "that the damp in her hall comes from the gutter.", by="agent",
+          names=(NADIA, ORRIN)),
+     told(111, "2027-02-11 15:40", "Orrin told Nadia that no number four "
+          "tram runs this Sunday, since the bridge is being worked on.",
+          by="agent", names=(NADIA, ORRIN),
+          mentions=("the number four tram",), tells="2027-02-14")],
     day=[told(91, "2027-02-11 08:40", "Nadia's cello tumbled down the steps "
               "of the number four tram when the strap of its case broke.",
               kind="happened", mentions=("Nadia's cello",)),
@@ -138,7 +147,11 @@ _TOLD_AGAIN = _asked(
               "the workshop let the water in.", kind="happened"),
          told(95, "2027-02-11 11:50", "Nadia asked Orrin what a new strap "
               "for a cello case costs.", kind="asked",
-              names=(NADIA, ORRIN))],
+              names=(NADIA, ORRIN)),
+         told(96, "2027-02-11 11:55", "The number four tram will not run on "
+              "Sunday 14 February 2027, because of the works on the bridge.",
+              names=(), mentions=("the number four tram",),
+              tells="2027-02-14")],
     found={101: ([], [_OWL, _YARD]), 102: ([_FLORIST], [_EXHAUST]),
            103: ([], [_YARD]), 104: ([], [_YARD]), 105: ([], [_LADDER])},
     people=[PETRA, QUILL])
@@ -146,9 +159,9 @@ _TOLD_AGAIN = _asked(
 
 # What came otherwise than it was told, in November.
 
-_LANTERN = event(5, ["2027-09-14", "2027-10-02"], "The Lantern, the cinema "
-                 "at Kell, announced in September 2027 that it would close "
-                 "for good at the end of the year.", lasting=True,
+_LANTERN = event(5, ["2027-09-14", "2027-10-02"], "The Lantern announced in "
+                 "September 2027 that it would close for good at the end of "
+                 "the year.", lasting=True,
                  tells="2027-12-31")
 _NIGHTS = told(21, "2027-08-20 12:00", "Petra works the night shift at the "
                "bakery in Kell.", lasting=True, names=(3,),
@@ -157,14 +170,14 @@ _SHELVES = told(22, "2027-11-02 19:40", "Mr Abel is to put up Nadia's new "
                 "bookshelves on Wednesday 17 November 2027.", lasting=True,
                 tells="2027-11-17", mentions=("Mr Abel",))
 _FILM = told(23, "2027-10-20 22:50", "Nadia saw a film about a lighthouse "
-             "at the Lantern, the cinema at Kell.", kind="happened",
-             mentions=("the Lantern", "Kell"))
+             "at the Lantern.", kind="happened",
+             mentions=("the Lantern",))
 
 _CAME_OTHERWISE = _asked(
-    [told(101, "2027-11-18 12:05", "The Lantern, the cinema at Kell, shut "
-          "for good on the night of 17 November 2027, after the late "
-          "showing.", kind="happened", lasting=True, names=(),
-          mentions=("the Lantern", "Kell"), tells="2027-11-17"),
+    [told(101, "2027-11-18 12:05", "The Lantern shut for good on the night "
+          "of 17 November 2027, after the late showing.", kind="happened",
+          lasting=True, names=(), mentions=("the Lantern",),
+          tells="2027-11-17"),
      told(102, "2027-11-18 12:20", "Petra gave up the night shift at the "
           "bakery, and has worked there in the mornings since Monday.",
           lasting=True, names=(3,), mentions=("the bakery",),
@@ -172,16 +185,16 @@ _CAME_OTHERWISE = _asked(
      told(103, "2027-11-18 12:30", "Mr Abel put up Nadia's new bookshelves "
           "on Wednesday 17 November 2027.", kind="happened",
           mentions=("Mr Abel",), tells="2027-11-17"),
-     told(104, "2027-11-18 13:10", "Biscuit, Nadia's dog, ate all of his "
-          "dinner and asked for more.", kind="happened",
+     told(104, "2027-11-18 13:10", "Biscuit ate all of his dinner and "
+          "asked for more.", kind="happened",
           mentions=("Biscuit",)),
      told(105, "2027-11-18 13:15", "Nadia found a button in her soup.",
           kind="happened"),
      told(106, "2027-11-18 13:16", "Orrin told Nadia that the last bus from "
           "Kell leaves at ten past eleven.", by="agent",
           names=(NADIA, ORRIN), mentions=("Kell",))],
-    day=[told(91, "2027-11-18 07:50", "Biscuit, Nadia's dog, would not touch "
-              "his breakfast.", kind="happened", mentions=("Biscuit",)),
+    day=[told(91, "2027-11-18 07:50", "Biscuit would not touch his "
+              "breakfast.", kind="happened", mentions=("Biscuit",)),
          told(92, "2027-11-18 08:15", "Nadia could not find her left glove.")
          ],
     found={101: ([_LANTERN], [_FILM]), 102: ([], [_NIGHTS]),
@@ -254,7 +267,10 @@ _REQUESTS = _asked(
      told(105, "2027-02-11 17:40", "Nadia asked Orrin to tell her to drink "
           "a glass of water whenever she writes to him after ten at night.",
           kind="asked", lasting=True, names=(NADIA, ORRIN)),
-     told(106, "2027-02-11 17:45", "Nadia burnt the rice.",
+     told(106, "2027-02-11 17:41", "Orrin told Nadia that he will tell her "
+          "to drink a glass of water whenever she writes to him after ten at "
+          "night.", lasting=True, by="agent", names=(NADIA, ORRIN)),
+     told(107, "2027-02-11 17:45", "Nadia burnt the rice.",
           kind="happened")],
     day=[told(91, "2027-02-11 08:00", "Nadia slept badly.")],
     found={101: ([], [_MONTHS]), 102: ([], [_WALK]), 103: ([], [_MONTHS])},
@@ -365,7 +381,12 @@ CASES = (
         _apart("one-letter", "two things that one letter says are one "
                              "thing", 103, 104),
         _apart("request-and-doing", "a request and its doing are one thing",
-               105, 106)]),
+               105, 106),
+        _apart("statement-and-opinion", "a statement and what the agent "
+                                        "thinks of it are one thing",
+               109, 110),
+        _joined("the-agent-too", "what the user told is not joined to it, "
+                                 "told again by the agent", 111, 96)]),
     Case("came-otherwise", "Lasting things that came about otherwise than "
                            "they were told, or no longer hold.",
          _CAME_OTHERWISE, [
@@ -393,6 +414,8 @@ CASES = (
                      "else's.", _REQUESTS, [
         _waits("waits", "a request that no instruction holds does not wait",
                105),
+        _apart("the-promise", "a request and the agent's promise of it are "
+                              "one thing", 105, 106),
         _joined("asked-again", "a request is not joined to its first "
                                "asking", 101, 41),
         _waits("waits-again", "a request that is asked again does not wait",
