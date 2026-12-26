@@ -972,13 +972,13 @@ export default async function dashboardPage(kit) {
     ['failed', 'dashboard-failed', 'Could not load the dashboard. The server is not responding.'],
   ]) {
     await bring(name)
-    const [alerts, isHeld, marks] = await page.$eval(root(name), (stand, handle) => [[...stand.querySelectorAll('[role=alert]')].map((each) => each.textContent), Boolean(stand.querySelector(`[data-testid=${handle}] button[aria-disabled=true] [data-slot=spinner]`)), stand.querySelectorAll('[data-testid=tile-failed]').length], handle)
+    const [alerts, heard, isHeld, marks] = await page.$eval(root(name), (stand, handle) => [[...stand.querySelectorAll('[role=alert]')].map((each) => each.textContent), stand.querySelector(`[data-testid=${handle}] [role=status]`).textContent, Boolean(stand.querySelector(`[data-testid=${handle}] button[aria-disabled=true] [data-slot=spinner]`)), stand.querySelectorAll('[data-testid=tile-failed]').length], handle)
     await tap(`${part(name, handle)} button`)
     const { said } = await look(name)
     const isAsking = name === 'asking'
-    if (alerts.join() !== words || isHeld !== isAsking || said !== (isAsking ? '' : 'retry') || marks !== (name === 'missed' ? 4 : name === 'unloaded' ? 2 : 0)) notices.push(`${name}: ${JSON.stringify([alerts, isHeld, said, marks])}`)
+    if (alerts.join() !== words || heard !== (isAsking ? 'Refreshing…' : '') || isHeld !== isAsking || said !== (isAsking ? '' : 'retry') || marks !== (name === 'missed' ? 4 : name === 'unloaded' ? 2 : 0)) notices.push(`${name}: ${JSON.stringify([alerts, heard, isHeld, said, marks])}`)
   }
-  check('each notice is one alert, over tiles that keep their marks, or that leave it all to the page where the server was not reached; its Retry says so, and is held with a spinner while the dashboard is asked for again', notices.length === 0, notices.join(' | '))
+  check('each notice is one alert, over tiles that keep their marks, or that leave it all to the page where the server was not reached; its Retry says so, and is held with a spinner, and heard, while the dashboard is asked for again', notices.length === 0, notices.join(' | '))
   await bring(3, { arranging: true, notKept: { of: 'panel', id: 'gone', title: 'Trains', failure: 'unknown_panel' } })
   const saidOfGone = (handle) => page.$eval(part(3, handle), (notice) => [notice.querySelector('[role=alert]').textContent.replace(/[\u2068\u2069]/g, ''), notice.querySelectorAll('button').length])
   // The server alone, while that is not reached.

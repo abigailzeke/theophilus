@@ -117,6 +117,18 @@ describe('the states of the page', () => {
     expect([it.said, retry().getAttribute('aria-disabled'), retry().querySelector('[data-slot=spinner]') !== null]).toEqual([[['retry']], 'true', true])
   })
 
+  it.each([['over the tiles', false], ['at the page’s foot', true]])('says that it is refreshing while its Retry is held, %s, in a status that was there before, and nothing by it before or after', async (_where, arranging) => {
+    const it = await given({ panels: [missed, missed].map((more) => unheard(more)), arranging })
+    const status = it.one('dashboard-notice')!.querySelector('[role=status]')
+    const heard = [words(status)]
+    for (const refreshing of [true, false]) {
+      it.props.refreshing = refreshing
+      await nextTick()
+      heard.push(words(status))
+    }
+    expect([heard, status!.isConnected, words(it.one('dashboard-notice')!.querySelector('[role=alert]'))]).toEqual([['', 'Refreshing…', ''], true, '2 panels could not be refreshed.'])
+  })
+
   it('says once that the server was not reached, and when the last of the panels was read, and no tile says either', async () => {
     const silent = { failure: 'unreachable', unanswered: true }
     const it = await given({ panels: [unheard({ ...silent, at: new Date(2027, 3, 14, 9) }), unheard({ ...silent, at: EARLIER }), ...away([unheard({ ...silent, at: null })])] })

@@ -95,6 +95,7 @@ const WORDS = {
   unreached: 'Could not load the dashboard. The server is not responding.',
   silent: 'The server is not responding.',
   two: '2 panels could not be refreshed.',
+  refreshing: 'Refreshing…',
   empty: 'No panels are shown.',
   gone: (title) => `${title} is no longer on the dashboard.`,
   refresh: (title) => `Refresh ${title}`,
@@ -572,7 +573,7 @@ async function states(server, mode) {
     await app.looks('two panels that could not be read')
     stub.readDashboard(async (read) => (await new Promise((resolve) => (go = resolve)), await read.answer()))
     await app.press('[data-testid=dashboard-notice] button')
-    await app.comes('Retry is held until the answer', async () => (await retry())?.[1], 'true')
+    await app.comes('Retry is held until the answer, and heard as an opened panel is', async () => [(await retry())?.[1], await app.says('[data-testid=dashboard-notice] [role=status]')], ['true', WORDS.refreshing])
     await app.looks('Retry held')
     stub.state.panelFailures = {}
     go()

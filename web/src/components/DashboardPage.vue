@@ -24,10 +24,11 @@
 // tiles that could not be read are said once, and so is a server that was not
 // reached, which every panel knows of itself, those that are not shown among
 // them: each tile then leaves that to the page. While all of it is being asked
-// for again (`refreshing`), the notice's control is held. That a change was not
-// kept is said in place of how many tiles could not be read, each of which has
-// its own mark, and together with a server that was not reached: what asks for
-// the change again asks for all of it, since the whole dashboard is its answer.
+// for again (`refreshing`), the notice's control is held, and says so. That a
+// change was not kept is said in place of how many tiles could not be read, each
+// of which has its own mark, and together with a server that was not reached:
+// what asks for the change again asks for all of it, since the whole dashboard
+// is its answer.
 // Of a panel that has gone nothing is asked for again: that it has gone is said
 // by its title, with no control, and goes as the user goes on (`noted`). While
 // the server is not reached that alone is said, with its own Retry, and what has
