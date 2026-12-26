@@ -9,13 +9,16 @@
 // document's bytes, its text or its words as drawn, as Vue holds them in
 // each component's setup state, its refs and its computeds' last values
 // among them, on a device where the control opens a tab and on one where
-// it shares, whose too large a document keeps its bytes while open. jsdom
+// it shares, whose too large a document keeps its bytes while open. And opened
+// from the file of a question quoted in the message box, to which both ways
+// back return, a picture there opening in the viewer. jsdom
 // lays nothing out, so where the card stands again is held in a browser,
 // by e2e/reader.mjs.
 
 import { createApp, isRef, nextTick, type App, type ComponentInternalInstance, type VNode } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AttachedFile } from '../../src/lib/files'
+import type { Quoted } from '../../src/lib/quoted'
 import { MOST_DRAWN } from '../../src/lib/reader'
 import { W } from '../../src/lib/words'
 import { attached } from './attached'
@@ -226,5 +229,59 @@ describe('the reader in the App', () => {
       byEscape: { reader: false, conversation: true, focused: true, reads: 1 },
       inConversation: { reader: false, conversation: true },
     })
+  })
+})
+
+describe('the reader in the App, opened from the file of a question quoted in the message box', () => {
+  const facts = { path: 'trips/day-2.md', name: 'day-2.md', mediaType: 'text/markdown', bytes: 38, changed: null, picture: null }
+  const thing = (number: number, more: Partial<Quoted['file'] & object> = {}): Quoted => ({ panel: 'one', number, revision: 1, words: `Question ${number}?`, file: { ...facts, ...more }, asks: { suggestion: null }, answer: '', accepted: null })
+  const files = (root: Element) => [...root.querySelectorAll<HTMLAnchorElement>('[data-testid=quoted-file]')]
+  afterEach(() => {
+    const { quoted } = held.fake!.store
+    for (const each of [...quoted.state.things]) quoted.remove(each)
+  })
+
+  it('goes back by its control, and by Escape, to the conversation, with the focus on that file, and not on that of another question about the same one, and the answer as it was', async () => {
+    const { root, mounted } = await app()
+    const { quoted } = held.fake!.store
+    for (const each of [thing(1), thing(2)]) quoted.quote(each)
+    quoted.answer(thing(2), 'Yes, but')
+    await flush()
+    const seen = []
+    for (const leave of [
+      () => root.querySelector<HTMLElement>('#back-to-conversation')!.click(),
+      () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+    ]) {
+      ;(document.activeElement as HTMLElement).blur()
+      files(root)[1].click()
+      await flush()
+      seen.push([shown(root), root.querySelector('#back-to-conversation')?.getAttribute('aria-label'), root.querySelector('[data-testid=composer]')!.getAttribute('style')])
+      leave()
+      await flush()
+      seen.push([shown(root), document.activeElement === files(root)[1], root.querySelectorAll<HTMLTextAreaElement>('[data-testid=quoted-answer]')[1].value])
+    }
+    // A card opened after it has its own way back.
+    card(root).click()
+    await flush()
+    root.querySelector<HTMLElement>('#back-to-conversation')!.click()
+    await flush()
+    const after = document.activeElement === card(root)
+    mounted.unmount()
+    const [there, back] = [[{ reader: true, conversation: false }, W.reader.back, 'display: none;'], [{ reader: false, conversation: true }, true, 'Yes, but']]
+    expect([seen, after]).toEqual([[there, back, there, back], true])
+  })
+
+  it('is not opened for a picture, which the viewer shows over the conversation at the address it is drawn from', async () => {
+    const showModal = vi.fn()
+    Object.assign(HTMLDialogElement.prototype, { showModal })
+    const { root, mounted } = await app()
+    const [changed, picture] = ['2026-12-23T01:12:44.123456788+00:00', '/api/outputs/map.png?version=2026-12-23T01%3A12%3A44.123456788%2B00%3A00']
+    held.fake!.store.quoted.quote(thing(1, { path: 'map.png', name: 'map.png', mediaType: 'image/png', changed, picture }))
+    await flush()
+    files(root)[0].click()
+    await flush()
+    const seen = [shown(root), showModal.mock.calls.length, root.querySelector('[data-testid=viewer-picture]')?.getAttribute('src'), files(root)[0].querySelector('img')?.getAttribute('src')]
+    mounted.unmount()
+    expect(seen).toEqual([{ reader: false, conversation: true }, 1, picture, picture])
   })
 })
