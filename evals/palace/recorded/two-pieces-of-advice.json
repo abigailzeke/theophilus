@@ -2,18 +2,18 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 5.4,
-   "prompt_characters": 7882,
+   "seconds": 12.0,
+   "prompt_characters": 9060,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4115,
-    "written": 399
+    "read": 4542,
+    "written": 1124
    },
    "answer": {
     "new_entities": [],
     "episodes": [
      {
-      "text": "Nadia said the wall of Nadia's bedroom is damp again.",
+      "text": "Nadia said that Nadia's bedroom wall is damp again.",
       "other_phrasings": [],
       "kind": "said",
       "lasting": true,
@@ -28,9 +28,7 @@
        "Nadia's bedroom wall"
       ],
       "things": [],
-      "subjects": [
-       1
-      ],
+      "subjects": [],
       "named_subjects": [
        "Nadia's bedroom wall"
       ],
@@ -39,7 +37,7 @@
       ]
      },
      {
-      "text": "Orrin advised Nadia to run the fan for an hour every evening and to move the wardrobe away from Nadia's bedroom wall, which is damp.",
+      "text": "Orrin advised Nadia to run the fan for an hour every evening because of the damp on Nadia's bedroom wall.",
       "other_phrasings": [],
       "kind": "said",
       "lasting": true,
@@ -59,6 +57,35 @@
        1
       ],
       "named_subjects": [
+       "Nadia's bedroom wall"
+      ],
+      "messages": [
+       2
+      ]
+     },
+     {
+      "text": "Orrin advised Nadia to move Nadia's wardrobe away from Nadia's bedroom wall, which is damp.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "agent",
+      "from": null,
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Nadia's wardrobe",
+       "Nadia's bedroom wall"
+      ],
+      "things": [],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Nadia's wardrobe",
        "Nadia's bedroom wall"
       ],
       "messages": [

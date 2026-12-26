@@ -40,8 +40,8 @@ def _given(messages, *episodes, people=()):
 def _held(message, text, *, new=(), mentions=(), things={}, user=False,
           kind="said", said_by="user"):
     """An episode of what the memory holds, about all that it names but the
-    user, unless it says so. things has what a mention is, which its text says
-    too, in braces, for code that has no other place for it."""
+    user, unless it says so. things has what its mentions are, by their
+    names."""
     return {"text": text, "other_phrasings": [], "kind": kind,
             "lasting": True, "said_by": said_by, "from": None, "to": None,
             "entities": [1], "new_entities": list(new),
@@ -310,8 +310,8 @@ CASES = (
     Case("another-word", "A thing that the messages call by another word "
                          "alone.", [
         _given([_said("09:00", "We put Juniper back in the water at Kell.")],
-               _held(1, "Nadia put Juniper{, her sailing boat,} back in the "
-                        "water at Kell.", mentions=["Juniper", "Kell"],
+               _held(1, "Nadia put Juniper back in the water at Kell.",
+                     mentions=["Juniper", "Kell"],
                      things={"Juniper": "Nadia's sailing boat"},
                      kind="happened")),
         _read(_said("2027-02-09 19:00", "I painted the boat this afternoon, "
@@ -346,7 +346,7 @@ CASES = (
                                         "than there is room for.", [
         _many(1, _MANY[:72]), _many(2, _MANY[72:]),
         _given([_said("2027-02-03 09:00", "Juniper is leaking.")],
-               _held(3, "Juniper{, Nadia's sailing boat,} is leaking.",
+               _held(3, "Juniper is leaking.",
                      mentions=["Juniper"],
                      things={"Juniper": "Nadia's sailing boat"})),
         _read(_said("09:30", "Wilma Astley says that Juniper leaks at the "

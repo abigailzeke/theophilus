@@ -2,18 +2,18 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 6.1,
+   "seconds": 7.6,
    "prompt_characters": 9127,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4569,
-    "written": 462
+    "read": 4567,
+    "written": 535
    },
    "answer": {
     "new_entities": [],
     "episodes": [
      {
-      "text": "Nadia got Old Number Seven back from Pell.",
+      "text": "Nadia got Old Number Seven back from Pell on Tuesday 9 February 2027, and said she finally had it back.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": true,

@@ -2,12 +2,12 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 15.4,
+   "seconds": 14.4,
    "prompt_characters": 9242,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4627,
-    "written": 1629
+    "read": 4629,
+    "written": 1561
    },
    "answer": {
     "new_entities": [
@@ -24,7 +24,7 @@
       "kind": "happened",
       "lasting": false,
       "said_by": "user",
-      "from": null,
+      "from": "2027-02-08",
       "to": null,
       "entities": [
        1
@@ -45,7 +45,7 @@
       ]
      },
      {
-      "text": "Nadia said that the Salt House, the restaurant on the quay, has shut for good.",
+      "text": "The Salt House, the restaurant on the quay, has shut for good, Nadia said.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": true,
@@ -57,24 +57,24 @@
       ],
       "new_entities": [],
       "mentions": [
-       "the Salt House"
+       "Salt House"
       ],
       "things": [
        {
-        "name": "the Salt House",
+        "name": "Salt House",
         "what": "restaurant on the quay"
        }
       ],
       "subjects": [],
       "named_subjects": [
-       "the Salt House"
+       "Salt House"
       ],
       "messages": [
        2
       ]
      },
      {
-      "text": "Pennock can see Nadia and Biscuit on 2027-02-09.",
+      "text": "Pennock, Biscuit's vet, can see Nadia and Biscuit on 2027-02-09.",
       "other_phrasings": [],
       "kind": "said",
       "lasting": true,
@@ -99,31 +99,6 @@
       "subjects": [
        1
       ],
-      "named_subjects": [
-       "Pennock",
-       "Biscuit"
-      ],
-      "messages": [
-       3
-      ]
-     },
-     {
-      "text": "Pennock is the vet of Biscuit.",
-      "other_phrasings": [],
-      "kind": "said",
-      "lasting": true,
-      "said_by": "user",
-      "from": null,
-      "to": null,
-      "entities": [],
-      "new_entities": [
-       "Pennock"
-      ],
-      "mentions": [
-       "Biscuit"
-      ],
-      "things": [],
-      "subjects": [],
       "named_subjects": [
        "Pennock",
        "Biscuit"
@@ -159,7 +134,7 @@
       ]
      },
      {
-      "text": "Nadia bought a canoe called Gannet from a man in Kell.",
+      "text": "Nadia has bought a canoe called Gannet from a man in Kell.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": true,
@@ -195,7 +170,7 @@
   },
   {
    "function": "extract",
-   "seconds": 14.6,
+   "seconds": 14.5,
    "prompt_characters": 10058,
    "model": "claude-fable-5-2",
    "tokens": {
@@ -242,7 +217,7 @@
       ],
       "new_entities": [],
       "mentions": [
-       "the Salt House"
+       "Salt House"
       ],
       "things": [],
       "subjects": [
@@ -266,12 +241,12 @@
       ],
       "new_entities": [],
       "mentions": [
-       "the Salt House"
+       "Salt House"
       ],
       "things": [],
       "subjects": [],
       "named_subjects": [
-       "the Salt House"
+       "Salt House"
       ],
       "messages": [
        6
@@ -301,7 +276,7 @@
       ]
      },
      {
-      "text": "Nadia said that Gannet turns out to be a kayak and not a canoe, and that Nadia had used the wrong word.",
+      "text": "Gannet is a kayak and not a canoe, Nadia said, and Nadia had used the wrong word.",
       "other_phrasings": [],
       "kind": "said",
       "lasting": true,
@@ -334,18 +309,18 @@
   },
   {
    "function": "extract",
-   "seconds": 5.4,
-   "prompt_characters": 10308,
+   "seconds": 4.7,
+   "prompt_characters": 10286,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 5129,
-    "written": 363
+    "read": 5122,
+    "written": 354
    },
    "answer": {
     "new_entities": [],
     "episodes": [
      {
-      "text": "Nadia said that somebody has painted a fish on the door of the Salt House.",
+      "text": "Somebody has painted a fish on the door of the Salt House, Nadia said.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": true,
@@ -357,19 +332,19 @@
       ],
       "new_entities": [],
       "mentions": [
-       "the Salt House"
+       "Salt House"
       ],
       "things": [],
       "subjects": [],
       "named_subjects": [
-       "the Salt House"
+       "Salt House"
       ],
       "messages": [
        9
       ]
      },
      {
-      "text": "Nadia patched Gannet on the afternoon of 10 February 2027.",
+      "text": "Nadia patched Gannet in the afternoon.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -399,12 +374,12 @@
   },
   {
    "function": "extract",
-   "seconds": 5.6,
-   "prompt_characters": 10509,
+   "seconds": 10.5,
+   "prompt_characters": 10485,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 5236,
-    "written": 511
+    "read": 5229,
+    "written": 1085
    },
    "answer": {
     "new_entities": [
@@ -416,7 +391,7 @@
     ],
     "episodes": [
      {
-      "text": "Nadia took a picture of the Salt House for Petra, Nadia's cousin.",
+      "text": "Nadia took a picture of the Salt House for Petra.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -430,14 +405,39 @@
        "Petra"
       ],
       "mentions": [
-       "the Salt House"
+       "Salt House"
       ],
       "things": [],
       "subjects": [
        1
       ],
       "named_subjects": [
-       "the Salt House",
+       "Salt House"
+      ],
+      "messages": [
+       11
+      ]
+     },
+     {
+      "text": "Petra is Nadia's cousin.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Petra"
+      ],
+      "mentions": [],
+      "things": [],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
        "Petra"
       ],
       "messages": [
@@ -469,7 +469,7 @@
       ]
      },
      {
-      "text": "Nadia said that Gannet floats.",
+      "text": "Gannet floats, Nadia said.",
       "other_phrasings": [],
       "kind": "said",
       "lasting": true,

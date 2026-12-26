@@ -2,12 +2,12 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 10.4,
-   "prompt_characters": 7792,
+   "seconds": 9.6,
+   "prompt_characters": 8970,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4059,
-    "written": 944
+    "read": 4488,
+    "written": 913
    },
    "answer": {
     "new_entities": [
@@ -18,32 +18,6 @@
      }
     ],
     "episodes": [
-     {
-      "text": "Greta is Nadia's boss.",
-      "other_phrasings": [],
-      "kind": "said",
-      "lasting": true,
-      "said_by": "user",
-      "from": null,
-      "to": null,
-      "entities": [
-       1
-      ],
-      "new_entities": [
-       "Greta"
-      ],
-      "mentions": [],
-      "things": [],
-      "subjects": [
-       1
-      ],
-      "named_subjects": [
-       "Greta"
-      ],
-      "messages": [
-       1
-      ]
-     },
      {
       "text": "Nadia asked her boss Greta for Friday 2027-02-12 off.",
       "other_phrasings": [],
@@ -69,7 +43,7 @@
       ]
      },
      {
-      "text": "Nadia's boss Greta snapped at Nadia sharply when Nadia asked for Friday off.",
+      "text": "Nadia's boss Greta snapped angrily at Nadia when Nadia asked for Friday off.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,

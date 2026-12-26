@@ -2,33 +2,31 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 14.1,
-   "prompt_characters": 7911,
+   "seconds": 12.1,
+   "prompt_characters": 9089,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4113,
-    "written": 1395
+    "read": 4541,
+    "written": 1174
    },
    "answer": {
     "new_entities": [
      {
       "name": "Petra",
       "other_names": [],
-      "line": "Nadia's cousin, who carried the sofa upstairs with Nadia during the flood."
+      "line": "Nadia's cousin."
      }
     ],
     "episodes": [
      {
-      "text": "A flood in the week of 2027-02-01 got into Harrow Mill, right up to the second step, as Nadia told it.",
+      "text": "A flood got into Harrow Mill, right up to the second step.",
       "other_phrasings": [],
       "kind": "happened",
-      "lasting": true,
+      "lasting": false,
       "said_by": "user",
       "from": "2027-02-01",
       "to": "2027-02-07",
-      "entities": [
-       1
-      ],
+      "entities": [],
       "new_entities": [],
       "mentions": [
        "Harrow Mill"
@@ -43,7 +41,7 @@
       ]
      },
      {
-      "text": "Biscuit, Nadia's dog, slept through all of the flood that got into Harrow Mill in the week of 2027-02-01.",
+      "text": "Nadia's dog Biscuit slept through all of the flood that got into Harrow Mill.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -58,7 +56,12 @@
        "Biscuit",
        "Harrow Mill"
       ],
-      "things": [],
+      "things": [
+       {
+        "name": "Biscuit",
+        "what": "Nadia's dog"
+       }
+      ],
       "subjects": [],
       "named_subjects": [
        "Biscuit"
@@ -68,7 +71,7 @@
       ]
      },
      {
-      "text": "Petra, Nadia's cousin, carried the sofa upstairs with Nadia during the flood that got into Harrow Mill in the week of 2027-02-01.",
+      "text": "Nadia's cousin Petra carried the sofa upstairs with Nadia during the flood that got into Harrow Mill.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,

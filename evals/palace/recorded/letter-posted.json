@@ -2,12 +2,12 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 17.0,
+   "seconds": 19.2,
    "prompt_characters": 9331,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4640,
-    "written": 1881
+    "read": 4639,
+    "written": 2028
    },
    "answer": {
     "new_entities": [
@@ -43,7 +43,7 @@
       "things": [
        {
         "name": "Nadia's letter to Mr Sorley",
-        "what": "Nadia's letter about the damp"
+        "what": "Nadia's letter to Mr Sorley about the damp"
        }
       ],
       "subjects": [
@@ -169,7 +169,7 @@
       "kind": "happened",
       "lasting": true,
       "said_by": "user",
-      "from": "2027-02-08",
+      "from": null,
       "to": null,
       "entities": [
        1

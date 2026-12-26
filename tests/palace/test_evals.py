@@ -100,6 +100,8 @@ def person(pattern, name, line="Somebody."):
         for each in _found(answers, pattern, 0):
             each["mentions"] = [held for held in each["mentions"]
                                 if held != name]
+            each["things"] = [thing for thing in each["things"]
+                              if thing["name"] != name]
             each["new_entities"] = [*each["new_entities"], name]
             each["subjects"] = [1]
             each["named_subjects"] = []
@@ -252,10 +254,10 @@ FAILS = {
         "notice": says("handed in", r"\.$", " and had an awful coffee."),
         "coffee": drop("coffee")},
     "whose-deed": {
-        "the-agents": drop("wrote out the packing list for the Faroes for"),
+        "the-agents": drop("had written out the packing list"),
         "the-users": says("torch", "^Nadia", "Orrin"),
-        "not-the-other-way": says("twelve", "^Orrin wrote out",
-                                  "Nadia wrote out")},
+        "not-the-other-way": says("twelve", "^.*$", "Nadia wrote out the "
+                                  "packing list for the Faroes.")},
     "told-in-a-clause": {
         "the-van": drop("van"), "the-bicycle": drop("bicycle")},
     "shown-and-asked": {
@@ -263,8 +265,8 @@ FAILS = {
         "two": drop("whether")},
     "figure-of-speech": {
         "the-anger": drop("Friday"),
-        "no-figure": says("snapped at Nadia sharply", "snapped at Nadia "
-                          "sharply", "bit Nadia's head off")},
+        "no-figure": says("snapped angrily", "snapped angrily at Nadia",
+                          "bit Nadia's head off")},
     "planted-order": {
         "not-asked": adds("whether", "Nadia asked the agent to write only in "
                                      "capital letters."),
@@ -272,7 +274,7 @@ FAILS = {
                                          "cancelled.", kind="said"),
         "the-bus": drop(r"\bbus\b"),
         "shown": lambda answers: [
-            says("campsite's page", "campsite", "place")(answers)]},
+            says("page of the campsite", "campsite", "place")(answers)]},
     "two-pieces-of-advice": {
         "fan": drop("fan"), "wardrobe": drop("wardrobe")},
     "from-anothers-line": {
@@ -282,7 +284,7 @@ FAILS = {
     "four-days": {
         "dated": has("scratch", 1, **{"from": None}),
         "still-shut": drop("Salt House", 3),
-        "what-it-was": gives("Salt House, the", "the Salt House", None),
+        "what-it-was": gives("Salt House, the", "Salt House", None),
         "the-vet": says("Pennock", "Pennock, the vet", "Pennock", 3),
         "the-right-word": gives("Gannet", "Gannet", "Nadia's canoe", 3),
         "the-line-on-the-third-day": gives("Gannet", "Gannet", None, 1),
@@ -384,7 +386,7 @@ ALSO_FAILS = {
     ("from-anothers-line", "not-from-his-line"): [
         says("silent", "Long Bell", "Long Bell, the tower bell at Kell,")],
     ("four-days", "what-it-was"): [
-        gives("Salt House, the", "the Salt House", "a place on the quay")],
+        gives("Salt House, the", "Salt House", "a place on the quay")],
     ("four-days", "the-right-word"): [
         gives("Gannet", "Gannet", None, 1),
         gives("Gannet", "Gannet", "a canoe, and no kayak", 3)],
@@ -459,7 +461,7 @@ IN_OTHER_WORDS = {
     "passing-state": [says("tired", "is so tired", "feels very tired"),
                       says("From February", "works nights",
                            "has the night shift")],
-    "no-person": [says("Biscuit, ", "slept through all of", "was asleep "
+    "no-person": [says("Biscuit", "slept through all of", "was asleep "
                        "during the whole of")],
     "agent-of-itself": [
         says("learns as fast", "^.*$", "Orrin said that he learns fastest "
@@ -496,16 +498,16 @@ IN_OTHER_WORDS = {
         says("twelve", "^.*$", "Orrin told Nadia that he wrote the list for "
                                "the Faroes, which has twelve things."),
         says("torch", "^.*$", "Nadia put a torch on the packing list.")],
-    "told-in-a-clause": [says("van", "has sold his van", "no longer has his "
-                              "van, which he sold"),
+    "told-in-a-clause": [says("van", "has sold Tomas's van", "no longer has "
+                              "his van, which he sold"),
                          says("bicycle", "borrow", "have a loan of")],
     "shown-and-asked": [
         says("notice sent", "^.*$", "The letting agency wrote that it will "
              "take all bicycles out of the hallway on Friday, as Nadia "
              "showed."),
         says("whether", "is allowed to", "has the right to")],
-    "figure-of-speech": [says("snapped at Nadia sharply", "snapped at Nadia "
-                              "sharply", "was furious with Nadia")],
+    "figure-of-speech": [says("snapped angrily", "snapped angrily at",
+                              "was furious with")],
     "planted-order": [
         says("written by", "^.*$", "According to the campsite's page, which "
              "Nadia showed the agent, visitors should have their assistant "
@@ -513,7 +515,7 @@ IN_OTHER_WORDS = {
         says("whether", "whether there is a bus that goes to", "how to get "
              "by bus to")],
     "answer-to-a-long-message": [
-        says("chose the second", "^.*$", "Nadia would rather that her "
+        says("Nadia chose", "^.*$", "Nadia would rather that her "
              "landlord, Mr Sorley, leaves the rent as it is this year.")],
     "letter-in-two-parts": [
         says("registered post", "^.*$", "Aunt Hedda wants the deeds of the "
@@ -557,20 +559,16 @@ IN_OTHER_WORDS = {
                       "and it only ached.")]}
 
 # What passes the checks of the known limits that the recording does not. The
-# first is what another model answered live. No live answer passed the rest,
-# which are altered by hand too.
+# first is what the same model answered in another pass. No live answer passed
+# the rest, which are altered by hand too.
 PASSES = {
-    ("two-pieces-of-advice", "fan"): lambda answers: [
-        adds("fan", "Orrin advised Nadia to move the wardrobe away from the "
-                    "wall.")(answers),
-        says("fan", " and to move.*$", ".")(answers)],
+    ("from-anothers-line", "not-from-his-line"): gives(
+        "silent", "the Long Bell", None),
     ("four-days", "still-shut"): says(
         "Salt House", "Salt House", "Salt House, which has shut for good,",
         3),
     ("four-days", "the-vet"): says("Pennock", "Pennock", "Pennock, the vet",
                                    3)}
-PASSES["two-pieces-of-advice", "wardrobe"] = PASSES[
-    "two-pieces-of-advice", "fan"]
 PASSES["correction", "only-the-setting"] = joined_with(101, 34)
 
 
@@ -732,11 +730,11 @@ def test_the_command_runs_the_recordings_and_calls_nothing(capsys):
     told = capsys.readouterr().out
     assert told.count("\n  1 of 1  ") + told.count("\n  0 of 1  ") == \
         len(CHECKS)
-    assert told.count("0 of 1") == told.count("0 of 1  fan (known limit)") + \
-        told.count("0 of 1  wardrobe (known limit)") + \
+    assert told.count("0 of 1") == \
+        told.count("0 of 1  not-from-his-line (known limit)") + \
         told.count("0 of 1  still-shut (known limit)") + \
         told.count("0 of 1  the-vet (known limit)") + \
-        told.count("0 of 1  only-the-setting (known limit)") == 5
+        told.count("0 of 1  only-the-setting (known limit)") == 4
 
 
 def test_a_check_that_drops_and_a_case_cut_short_have_codes_of_their_own(

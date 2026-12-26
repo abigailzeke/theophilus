@@ -2,18 +2,18 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 3.9,
+   "seconds": 4.1,
    "prompt_characters": 9297,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4639,
-    "written": 229
+    "read": 4641,
+    "written": 252
    },
    "answer": {
     "new_entities": [],
     "episodes": [
      {
-      "text": "The Long Bell was silent on the morning of 9 February 2027, Nadia said.",
+      "text": "Nadia said the Long Bell was silent on the morning of 2027-02-09.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": false,
@@ -27,7 +27,12 @@
       "mentions": [
        "the Long Bell"
       ],
-      "things": [],
+      "things": [
+       {
+        "name": "the Long Bell",
+        "what": "bell at Kell"
+       }
+      ],
       "subjects": [],
       "named_subjects": [
        "the Long Bell"

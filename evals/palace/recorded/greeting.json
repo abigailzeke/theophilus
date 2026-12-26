@@ -2,12 +2,12 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 3.8,
-   "prompt_characters": 7963,
+   "seconds": 5.5,
+   "prompt_characters": 9141,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4171,
-    "written": 198
+    "read": 4600,
+    "written": 402
    },
    "answer": {
     "new_entities": [],
@@ -24,16 +24,12 @@
        1
       ],
       "new_entities": [],
-      "mentions": [
-       "water bill"
-      ],
+      "mentions": [],
       "things": [],
       "subjects": [
        1
       ],
-      "named_subjects": [
-       "water bill"
-      ],
+      "named_subjects": [],
       "messages": [
        3
       ]

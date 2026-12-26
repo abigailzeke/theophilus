@@ -2,18 +2,18 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 10.9,
-   "prompt_characters": 7836,
+   "seconds": 9.3,
+   "prompt_characters": 9014,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4072,
-    "written": 974
+    "read": 4501,
+    "written": 835
    },
    "answer": {
     "new_entities": [],
     "episodes": [
      {
-      "text": "Nadia showed the agent a notice sent by Nadia's letting agency, which stated that all bicycles will be taken out of the hallway on Friday 2027-02-12.",
+      "text": "Nadia showed the agent a notice sent by Nadia's letting agency, which says that all bicycles will be taken out of the hallway on Friday 2027-02-12.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": true,
@@ -37,7 +37,7 @@
       ]
      },
      {
-      "text": "Nadia asked the agent whether Nadia's letting agency is allowed to take all bicycles out of the hallway, as its notice said it would do.",
+      "text": "Nadia asked the agent whether Nadia's letting agency is allowed to take all bicycles out of the hallway.",
       "other_phrasings": [],
       "kind": "asked",
       "lasting": false,
