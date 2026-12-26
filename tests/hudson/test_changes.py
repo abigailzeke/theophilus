@@ -8,11 +8,13 @@ from contextlib import contextmanager, suppress
 from functools import partial
 
 import pytest
+from mcp.server.subscriptions import InMemorySubscriptionBus
 from mcp.shared.exceptions import MCPError
 
 from hudson.core.collecting import Collections
 from hudson.core.collection import Collection
 from hudson.core.once import Once
+from hudson.inbound import changes as inbound_changes
 from support import (
     Agent,
     Host,
@@ -213,6 +215,39 @@ def test_a_stream_on_which_nothing_comes_outlasts_the_deadline_of_a_request(
         assert host.heard == [address(made)] and host.ended is None
     finally:
         host.__exit__()
+
+
+@pytest.fixture
+def ran(monkeypatch):
+    """The threads that a bus was used in: by whoever listens, and by whoever
+    publishes."""
+    ran = {"listens": [], "publishes": []}
+
+    class Noted(InMemorySubscriptionBus):
+        def subscribe(self, listener):
+            ran["listens"].append(threading.get_ident())
+            return super().subscribe(listener)
+
+        async def publish(self, event):
+            ran["publishes"].append(threading.get_ident())
+            await super().publish(event)
+    monkeypatch.setattr(inbound_changes, "InMemorySubscriptionBus", Noted)
+    return ran
+
+
+def test_a_change_is_published_on_the_loop_of_the_endpoint(ran, serve, tool,
+                                                           two):
+    """Whatever thread wrote it, this one or one of the endpoint's workers,
+    since nothing of a stream may be touched from another."""
+    port, (made, _) = serve(tool).port, two
+    with Listening(Host(port), made.id) as host:
+        tool.call(SAVE, new(made), None)
+        until(lambda: len(host.heard) == 1)
+        Agent(port).call(SAVE, new(made))
+        until(lambda: len(host.heard) == 2)
+    [loops] = ran["listens"]
+    assert ran["publishes"] == [loops] * 2
+    assert loops != threading.get_ident()
 
 
 # The end.
