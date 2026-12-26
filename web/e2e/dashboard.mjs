@@ -156,7 +156,8 @@ const answered = async (url, id, text) => (await fetch(`${url}/api/messages`, { 
 
 // The stub's answers held to the real server's: just started; once a run has
 // reported and a reply is there; as the queue's items are asked, answered and
-// settled; as panels are shown and hidden; and as the memory is lost and back.
+// settled; once the window of the usage that a run reported has passed; as
+// panels are shown and hidden; and as the memory is lost and back.
 const ANSWERS = []
 const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/
 async function alike(server) {
@@ -173,6 +174,8 @@ async function alike(server) {
     if (server.scripted) served.stub.state.context = { tokens: 183000, window: 1000000 }
     answers.ran = await read()
     for (const change of [{ asked: ASKED }, { answered: [2] }, { settled: [1] }, { answered: [3] }, { settled: [2, 3] }]) answers[JSON.stringify(change)] = [await served.queue(change), await read()]
+    await served.ran({ ...run(), usage: { ...run().usage, resets_at: secondsOf(NOW - HOUR) } })
+    answers.passed = await read()
     await served.shows(`connection:${TRAINS}`, true)
     await served.shows('account:claude.ai Example Mail', true)
     await served.shows('usage', false)
@@ -190,7 +193,7 @@ async function alike(server) {
   if (ANSWERS.length < 2) return
   const [stub, real] = ANSWERS
   const at = real.findIndex((line, index) => line !== stub[index])
-  record('the stub\'s dashboard is the real server\'s, but for the times: just started, after a run and a reply, as items of the queue are asked, answered and settled, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list', at < 0 && real.length === stub.length && real.length > 1000, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
+  record('the stub\'s dashboard is the real server\'s, but for the times: just started, after a run and a reply, as items of the queue are asked, answered and settled, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list', at < 0 && real.length === stub.length && real.length > 1000, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
 }
 
 // A conversation longer than any screen, whose last reply the user has had.

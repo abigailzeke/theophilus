@@ -156,6 +156,7 @@ from theophilus.adapters.outbound.claude_code import (
 from theophilus.adapters.outbound.usage_file import UsageFile
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.callers import Callers
+from theophilus.composition import _LatestUsage
 from theophilus.conversation import file_shown, memory_update, next_update_at
 from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import DashboardFile
@@ -443,13 +444,16 @@ def output_gone(given, workspace):
 class LastRun:
     """What the latest run of Claude Code told the server, as a drive gives
     it: the servers it named, none until then and after a restart, and the
-    account's usage, kept in a file; and whether the memory is lost.
-    announce tells every open App of a change."""
+    account's usage, kept in a file and read from it each time as the
+    composition reads it at a start, none once its window has started again;
+    and whether the memory is lost. announce tells every open App of a
+    change."""
 
     def __init__(self, folder, announce):
         self._usage = UsageFile(folder)
         self._announce = announce
-        self.usage = self._usage.read
+        self.usage = lambda: _LatestUsage(
+            lambda: datetime.now().astimezone(), self._usage).read()
         self.seen = None
         self.memory_lost = False
 
