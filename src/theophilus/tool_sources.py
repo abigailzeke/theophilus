@@ -5,14 +5,16 @@ the registry, turned from its own words into the registry's.
                for the one that starts subagents
   own          the Tool server's table of the agent's tools, by their
                names
+  modules      the services installed with Theophilus, by their IDs and
+               titles, and which of them the last look missed
   connections  the user's list of MCP servers, by their names alone
   last_run     the MCP servers the latest message's run named as it
                started, with each one's state and its tools
 
 Each is given what its part holds and returns entries; none reads a part
 itself, and the composition root binds each to what it reads. Of a server
-in the user's list, or of the Tool server, last_run tells the state and
-the tools and no title, since their own lists say which there are: a
+in the user's list, of a module, or of the Tool server, last_run tells the
+state and the tools and no title, since their own lists say which there are: a
 connection the user has removed is no longer registered, though the latest
 run had it. The account's connectors are known from a run alone, so it
 titles those, and unseen gives the entry of one that the latest run did not
@@ -39,6 +41,7 @@ from theophilus.tool_registry import (
     CONNECTION,
     DISABLED,
     FAILED,
+    MODULE,
     NEEDS_SIGN_IN,
     NOT_SEEN,
     OWN,
@@ -78,12 +81,24 @@ def own(names: Iterable[str]) -> tuple[Entry, ...]:
                   tools=_tools(TOOL_SERVER, names)),)
 
 
-def connections(names: Iterable[object]) -> tuple[Entry, ...]:
+def modules(titles: Iterable[tuple[str, str]],
+            missed: Collection[str] = ()) -> tuple[Entry, ...]:
+    """The services installed with Theophilus, each given by its ID and its
+    title. One whose ID is among missed is not to be reached, as the latest
+    message's run found it, which says more than a run before it did."""
+    return tuple(Entry(tool_id(MODULE, id), MODULE, title,
+                       FAILED if id in missed else None)
+                 for id, title in titles)
+
+
+def connections(names: Iterable[object],
+                reserved: Collection[str] = ()) -> tuple[Entry, ...]:
     """The servers of the user's list, by their names. One that name_problem
-    refuses, as a file changed by hand may name one, is left out of every
-    run by that same rule, and so is no tool."""
+    refuses, as a file changed by hand may name one, or one that has the ID
+    of a module, which reserved holds, is left out of every run by that same
+    rule, and so is no tool."""
     return tuple(Entry(tool_id(CONNECTION, name), CONNECTION, name)
-                 for name in names if name_problem(name) is None)
+                 for name in names if name_problem(name, reserved) is None)
 
 
 def last_run(servers: Iterable[Mapping[str, Any]],

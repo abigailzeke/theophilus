@@ -20,13 +20,15 @@ variable, address or key."""
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 
-# Where a tool comes from: Claude Code, Theophilus's own Tool server, the
-# user's list of MCP servers, or the user's Claude account.
+# Where a tool comes from: Claude Code, Theophilus's own Tool server, a
+# service installed with Theophilus, the user's list of MCP servers, or the
+# user's Claude account.
 BUILT_IN = "built-in"
 OWN = "own"
+MODULE = "module"
 CONNECTION = "connection"
 ACCOUNT = "account"
-KINDS = (BUILT_IN, OWN, CONNECTION, ACCOUNT)
+KINDS = (BUILT_IN, OWN, MODULE, CONNECTION, ACCOUNT)
 
 # The states of a tool. NOT_SEEN is that of one whose state no source
 # knows, as before any run has named it.

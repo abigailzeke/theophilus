@@ -3112,19 +3112,22 @@ def _connections(api: ApiServer) -> dict[str, Any]:
     "deployment"}, "found": [...] or null}, read through Connections.
 
     Each server of the user's MCP server list, in its order, is {"name",
-    "kind", "command", "arguments", "scheme", "host", "env"}. "kind" is
-    "program" for a local program, "url" for a server at a URL, and null
-    for an entry that is neither. A program shows its command's last path
+    "kind", "command", "arguments", "scheme", "host", "env", "left_out"}.
+    "kind" is "program" for a local program, "url" for a server at a URL, and
+    null for an entry that is neither. A program shows its command's last path
     component, its argument count and its environment variables' names; a
     URL shows its scheme and host. Members that do not apply are null or
     empty. Any of the rest can hold a key, so no read, refusal or log entry
     holds an argument, a variable's value, a header or a headers helper. Of
-    a URL, it holds only the scheme and the host.
+    a URL, it holds only the scheme and the host. "left_out" is why every run
+    leaves the server out, in a word of claude_code_tools.name_problem, such as
+    "named_like_a_module" for one whose name is that of a service installed
+    with Theophilus since, and null for one that a run has.
 
     "connectors" holds whether the account's connectors are on, the user's
     own choice (null until there is one) and the deployment's. "found"
     lists the servers of the Claude Code configuration file the deployment
-    names, shaped as above without "env". Only those whose names the list
+    names, shaped as above without "env" and "left_out". Only those whose names the list
     would accept now are offered. It is null when the deployment names no file
     or the file cannot be read."""
     connections = api.connections
