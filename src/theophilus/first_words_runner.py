@@ -10,7 +10,8 @@ from typing import Any, Protocol
 
 from theophilus.ports import notices as noticed
 from theophilus.ports.memory import Message, Parties
-from theophilus.ports.provider import Reply
+from theophilus.ports.provider import Reply, Stop
+from theophilus.turn import Turn
 from theophilus.use_cases.first_words import FIRST_WORDS, NamesChanged
 
 # Seconds after First words failed before it may start again.
@@ -19,13 +20,13 @@ FIRST_WORDS_PAUSE = 60
 
 class Parts(Protocol):
     """What the runner reads, at each use: First words, the confirmed
-    names, the newest messages as the memory holds them, the lock a
-    message's turn holds, and a monotonic clock."""
+    names, the newest messages as the memory holds them, the turn, and a
+    monotonic clock."""
 
     first_words: Callable[..., Reply | None]
     names: Callable[[], Parties | None]
     remembered: Callable[[int], tuple[Message, ...]]
-    turn: threading.Lock
+    turn: Turn
     seconds: Callable[[], float]
 
 
@@ -136,8 +137,10 @@ class FirstWordsRunner:
 
     def _ended(self, writing: "Writing", ended: tuple[str, dict[str, Any]],
                failed: bool) -> None:
-        """Start the pause after a failure, release the turn, then end the
-        first words for every watcher and every message waiting for them."""
+        """Start the pause after a failure, release the turn, in which each
+        message that was stopped while it waited is recorded first, then end
+        the first words for every watcher and every message waiting for them.
+        """
         with self._lock:
             if failed:
                 self._failed_at = self.parts.seconds()
@@ -168,12 +171,18 @@ class Writing:
             self._end = (event, data)
             self._changed.notify_all()
 
-    def wait(self, timeout: float) -> bool:
-        """Wait at most timeout seconds for the end. Returns whether it
-        came."""
+    def wait(self, timeout: float, stop: Stop) -> bool:
+        """Wait at most timeout seconds for the end, and no longer once stop
+        is set. Returns whether the end came."""
+        stop.then(self._look_again)
         with self._changed:
-            return self._changed.wait_for(lambda: self._end is not None,
-                                          timeout)
+            self._changed.wait_for(lambda: self._end is not None or
+                                   stop.cause is not None, timeout)
+            return self._end is not None
+
+    def _look_again(self) -> None:
+        with self._changed:
+            self._changed.notify_all()
 
     def after(self, sent: int, timeout: float
               ) -> tuple[list[str], tuple[str, dict[str, Any]] | None]:

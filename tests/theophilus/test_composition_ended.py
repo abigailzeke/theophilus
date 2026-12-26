@@ -6,7 +6,6 @@ The clock of every limit is the test's own, so that an hour takes no time."""
 import json
 import threading
 import time
-import types
 from datetime import datetime
 
 import pytest
@@ -530,16 +529,27 @@ def test_a_reply_stopped_while_a_request_waits_asks_for_nothing_more(world):
 
 def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
         world):
-    """The first words' run goes on to its end, and the message's own never
-    begins."""
+    """It is ended at once, whatever the first words still take. They go on to
+    their end, and it is recorded then, by how it was ended."""
     words, [(sending, sent)] = waiting_for_the_first_words(world, "m-1")
+    heard = world.theophilus.notices.listen()
     assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
-    words.on.set()
     sending.join(20)
+    assert sent == [(200, [NOTHING_KEPT("stopped")])]
+    # The run that is under way is not touched, nor what every device reads
+    # of it, and nothing of the message is recorded beside it.
+    read = world.http("GET", "/api/messages")[1]
+    assert (read["first_words"], read["answering"], read["messages"]) == (
+        True, None, [])
+    assert words.did == [] and heard.next(0) is None
+    words.on.set()
+    assert eventually(lambda: world.theophilus.api.first.writing() is None)
     assert words.did == [] and world.runs.starts == 1
-    assert sent[0][1][-1] == NOTHING_KEPT("stopped")
     assert said_of_each(world.http("GET", "/api/messages")[1][
         "messages"]) == [("user", "stopped"), ("agent", None)]
+    # Every device hears of the one and then of the other.
+    assert [heard.next(0)[1] for _ in range(5)] == [
+        "message", "message", "reply_begun", "reply_ended", "reply_ended"]
     # Its log says of no agent that it was stopped, nor that it was sent it.
     [*_, ended] = world.log.named("provider", "run_ended")
     assert (ended.message_id, ended.level, ended.outcome) == (
@@ -549,48 +559,43 @@ def test_a_message_stopped_as_it_waits_for_the_first_words_starts_no_run(
     assert world.answered("m-2", whole())[1] == NEVER_BEGUN
 
 
+def test_what_waits_behind_a_stopped_message_is_answered_after_it(world):
+    """It was sent while the first words were still being written, once the
+    stopped one's stream had ended, and its agent is told of that one."""
+    words, [(sending, sent)] = waiting_for_the_first_words(world, "m-1")
+    assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
+    sending.join(20)
+    begun = waits_begun(world.theophilus.api)
+    world.given(whole())
+    behind, answer = world.send("m-2")
+    assert begun.acquire(timeout=10) and world.runs.starts == 0
+    words.on.set()
+    behind.join(20)
+    kind, reply = answer[0][1][-1]
+    assert (kind, reply["ended"]) == ("reply", None)
+    assert world.runs.starts == 1
+    assert world.inputs[-1].partition("\n\n")[2] == NEVER_BEGUN
+    assert [(message["id"], message["sender"], message["ended"])
+            for message in world.http("GET", "/api/messages")[1][
+                "messages"]] == [
+        (None, "agent", None), ("m-2", "user", None),
+        ("m-1", "user", "stopped"), ("first_words", "agent", None)]
+
+
 def test_two_requests_of_one_message_are_stopped_together(world):
     """It is sent again, as after a reload, while the first still waits for
     the first words."""
     words, both = waiting_for_the_first_words(world, "m-1", "m-1")
     assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
-    words.on.set()
     for sending, sent in both:
         sending.join(20)
         assert sent[0][1][-1] == NOTHING_KEPT("stopped")
+    words.on.set()
+    assert eventually(lambda: world.theophilus.api.first.writing() is None)
     assert world.runs.starts == 1
     assert [message["sender"] for message in world.http(
         "GET", "/api/messages")[1]["messages"]] == ["user", "agent"]
     # It is one message all the same.
-    assert world.answered("m-2", whole())[1] == NEVER_BEGUN
-
-
-def test_a_stopped_message_is_recorded_though_another_took_its_turn(world):
-    """It waited for the first words, and the turn that they let go of went
-    to another message: the record has how it was ended once that is
-    answered."""
-    words, [(sending, sent)] = waiting_for_the_first_words(world, "m-1")
-    turn = world.theophilus.api.turn
-    assert world.http("POST", "/api/messages/m-1/stop", {})[0] == 202
-    took = threading.Event()
-
-    def released(release=turn.release):
-        # Another message has the turn the moment that it is free.
-        release()
-        if not took.is_set() and turn.acquire(blocking=False):
-            took.set()
-
-    world.theophilus.api.turn = types.SimpleNamespace(
-        acquire=turn.acquire, release=released)
-    words.on.set()
-    assert took.wait(20)
-    sending.join(0.3)
-    assert sending.is_alive()
-    turn.release()
-    sending.join(20)
-    assert sent[0][1][-1] == NOTHING_KEPT("stopped")
-    assert said_of_each(world.http("GET", "/api/messages")[1][
-        "messages"]) == [("user", "stopped"), ("agent", None)]
     assert world.answered("m-2", whole())[1] == NEVER_BEGUN
 
 

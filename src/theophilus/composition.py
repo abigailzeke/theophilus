@@ -53,7 +53,9 @@ What the parts share:
   is chosen until its reply is recorded, First words while its words are
   written, every wrap-up, and the look at start for what a crash cut off.
   "Update now" during a reply is refused with 409, and the Scheduler's
-  wrap-up waits for the turn.
+  wrap-up waits for the turn. A message that is stopped while it waits for
+  the turn is ended at once, and recorded by whoever holds it, before they
+  let it go (see theophilus.turn).
 - The limits of a message's run, MESSAGE_LIMITS, which the Chat turn's
   provider holds it to by the clock seconds. Of the ceiling are worked out,
   by whoever keeps each, Guardrails' window and the time limit of the Tool
@@ -395,6 +397,7 @@ from theophilus.tool_server import (
     UNASKED,
     ToolServer,
 )
+from theophilus.turn import Turn
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import first_words
 from theophilus.use_cases.forgetting import forgetting
@@ -911,7 +914,7 @@ class Theophilus:
                                MEMORY: api_memory_provider.models,
                                SUBAGENTS: api_chat_provider.models}
         # The one lock that a message's turn and every wrap-up hold.
-        self.turn = threading.Lock()
+        self.turn = Turn()
         # A notice board proxy for each use case that announces; the API
         # server, which serves the streams, gets the board itself.
         notices_of = {caller: recorder.proxy(self.notices, caller, "notices")

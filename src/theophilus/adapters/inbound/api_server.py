@@ -155,7 +155,6 @@ from theophilus.ports.memory import (
 from theophilus.ports import notices as noticed
 from theophilus.ports.provider import (
     ROLES,
-    SERVER_STOPPED,
     USER_STOPPED,
     CallFailed,
     Ending,
@@ -169,6 +168,7 @@ from theophilus.ports.provider import (
 )
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.quotes import WHAT_THEY_ARE, Quote, Quotes
+from theophilus.turn import Turn
 from theophilus.use_cases.chat_turn import (
     AlreadySent,
     FileNotKept,
@@ -601,7 +601,7 @@ class ApiServer:
     new_session: wraps up the open session ("Update now") and returns its
         ID, or None if none was open. Called with the turn held.
     permissions: Guardrails, whose requests and grants the routes carry.
-    turn: the lock a message's turn holds.
+    turn: the turn, which a message's answer holds.
     wrapping_up: returns whether another caller holds the turn to wrap a
         session up, as the Scheduler does at the start of a day.
     failed_consolidations: returns the sessions whose consolidation
@@ -697,7 +697,7 @@ class ApiServer:
                  read_messages: Callable[[int], tuple[Message, ...]],
                  new_session: Callable[[], str | None],
                  permissions: Guardrails,
-                 turn: threading.Lock,
+                 turn: Turn,
                  wrapping_up: Callable[[], bool],
                  failed_consolidations:
                  Callable[[], tuple[FailedConsolidation, ...]],
@@ -878,8 +878,8 @@ class ApiServer:
     def wait_for_turn(self, timeout: float) -> bool:
         """Acquire the turn once every message that is being answered, or
         waits for the first words, has its end, waiting at most timeout
-        seconds in all: one that waits may want the turn itself, so that how
-        it was ended is recorded.
+        seconds in all. How each was ended is recorded by then, since the
+        turn is let go of only once that is done.
 
         Returns whether it was acquired. It is not released here, so from
         then on every message sent is refused as busy."""
@@ -1725,7 +1725,8 @@ class _Handler(BaseHTTPRequestHandler):
         its time, as GET /api/messages gives them, so that a message has one
         time on every device. A message refused, or sent before and
         answered, has no "recorded", and neither has a reply with no words
-        and no files, which is not recorded. In between:
+        and no files, which is not recorded, nor a message stopped while it
+        waits, which is recorded after its stream. In between:
 
           permission          a permission request starts to wait; the
                               request as GET /api/permissions lists it
@@ -1814,7 +1815,10 @@ class _Handler(BaseHTTPRequestHandler):
                         quotes: tuple[Quote, ...], events: "_Events",
                         stop: Stop) -> None:
         """Take the turn for a message, waiting for the first words where
-        they are being written, and answer it; or refuse it."""
+        they are being written, and answer it; or refuse it; or, once it is
+        stopped, end its stream and wait no longer."""
+        answer = partial(self._answer_message, api, body, quotes, events,
+                         stop)
         if not api.turn.acquire(blocking=False):
             writing = api.first.writing()
             if writing is None:
@@ -1826,16 +1830,22 @@ class _Handler(BaseHTTPRequestHandler):
             events.begin()
             if not _waited(api, writing, stop):
                 events.end()
-                if stop.cause == SERVER_STOPPED:
-                    # It never had the turn, so that nothing recorded it:
-                    # the stream alone can say it.
-                    return self._replied(events, Reply("", ended=Ending(
+                if stop.cause is not None:
+                    # Its run will not start, so its end is told now. What
+                    # is left is to have it recorded, with how it was ended,
+                    # as the Chat turn does: in the turn, whoever has it.
+                    self._replied(events, Reply("", ended=Ending(
                         stop.cause, started=False)))
+                    events.close()
+                    return api.turn.leave(answer)
                 self._kind = "busy"
                 events.send("error", {"error": "busy",
                                       "message": TOLD["busy"]})
                 return
-        self._answer_message(api, body, quotes, events, stop)
+        try:
+            answer()
+        finally:
+            api.turn.release()
 
     def _answer_message(self, api: ApiServer, body: dict[str, Any],
                         quotes: tuple[Quote, ...], events: "_Events",
@@ -1843,10 +1853,10 @@ class _Handler(BaseHTTPRequestHandler):
         """Answer a message, whose quotes are quotes and whose run stop
         ends, through the Chat turn; the caller holds the turn.
 
-        Releases the turn once answered. Meanwhile GET /api/messages names
-        the message in "answering", and each permission event of the turn
-        is announced as it comes. Once the Chat turn returns, reply_ended
-        is announced before the stream's last event."""
+        Meanwhile GET /api/messages names the message in "answering", and
+        each permission event of the turn is announced as it comes. Once the
+        Chat turn returns, reply_ended is announced before the stream's last
+        event."""
         if not events.started:
             events.headers[NOTICE_HEADER] = str(api.notices.number())
         api.answering = body["id"]
@@ -1904,8 +1914,6 @@ class _Handler(BaseHTTPRequestHandler):
             events.send("error", _error_told(kind, error))
         else:
             self._replied(events, reply)
-        finally:
-            api.turn.release()
 
     def _replied(self, events: "_Events", reply: Reply) -> None:
         """End a message's stream with its reply, whole or ended."""
@@ -1932,8 +1940,10 @@ class _Handler(BaseHTTPRequestHandler):
         is then a "reply" that "ended" as "stopped", and by the notice
         "reply_ended"; and the turn is held until then. A reply that was
         whole by the time it was stopped is whole. A message that waits is
-        recorded, once the first words have ended and it has the turn, and is
-        not answered. The first words themselves are nobody's to stop: no
+        ended at once, and is not answered. It is recorded, with how it was
+        ended, as the first words end and before any other message has the
+        turn: from then on GET /api/messages gives it, and the notices are
+        announced. The first words themselves are nobody's to stop: no
         message asked for them. A body of another shape, or an ID that no
         message can have, is 400 "bad_request"."""
         body = self._body()
@@ -1993,8 +2003,7 @@ class _Handler(BaseHTTPRequestHandler):
         of kind "busy" if another message takes the turn in between, or if
         the first words take more than FIRST_WORDS_WAIT seconds in all. One
         that is stopped meanwhile, by the user or by the server's own stop,
-        goes on waiting, for that other message too, so that it is recorded
-        with how it was ended, and then ends with a "reply" of no words,
+        waits no longer, and ends at once with a "reply" of no words,
         "ended" as "stopped" (see _stop_message) or as "server_stopped".
         "Update now" during a run is 409 "busy"."""
         writing = api.first.writing()
@@ -2762,6 +2771,11 @@ class _Events:
         if self._thread is not None:
             self._thread.join()
 
+    def close(self) -> None:
+        """Drop every event from now on: the stream has said its last."""
+        with self._lock:
+            self.gone = True
+
     def recorded(self, message: Message) -> None:
         """Send "recorded" for a message of the turn that is recorded: who
         sent it, and its time, as GET /api/messages gives them."""
@@ -3324,22 +3338,16 @@ def _waited(api: ApiServer, writing: Writing | None, stop: Stop) -> bool:
 
     Also waits for each run begun again because a name changed, at most
     FIRST_WORDS_WAIT seconds in all. Returns whether the turn is now held:
-    False when the wait ran out, or when another caller took the turn
-    once the words were done. A message that has been stopped meanwhile, by
-    stop, waits for that caller too, for what is left of the time: it wants
-    the turn for no answer, but so that how it was ended is recorded."""
+    False when the wait ran out, when another caller took the turn once the
+    words were done, or as soon as the message is stopped, by stop."""
     ends = api.seconds() + FIRST_WORDS_WAIT
-
-    def left() -> float:
-        return max(0.0, ends - api.seconds())
-
     while writing is not None:
-        if not writing.wait(left()):
+        if not writing.wait(max(0.0, ends - api.seconds()), stop):
             return False
         if api.turn.acquire(blocking=False):
             return True
         writing = api.first.writing()
-    return stop.cause is not None and api.turn.acquire(timeout=left())
+    return False
 
 
 def _names(api: ApiServer) -> dict[str, Any]:
