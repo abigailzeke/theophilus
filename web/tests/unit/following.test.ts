@@ -559,6 +559,47 @@ describe('what has arrived below a view that has left its end', () => {
     expect({ left, added, below: view.arrived() }).toEqual({ left: false, added: false, below: true })
   })
 
+  // A message below the reader loses more of its height, as it is drawn anew,
+  // than a short one that has come adds: what is counted is from the start of
+  // the last message there was, whichever that is by now, and by no note after
+  // it, which may go.
+  it.each([
+    { how: 'which came since the view was first read', names: ['one', 'two'], later: ['three', 'four'] },
+    { how: 'which stands before a note that goes', names: ['one', 'two', 'three', 'four', ''], later: [] },
+  ])('is counted from the last message there was, $how', async ({ names, later }) => {
+    const view = conversation(1000)
+    const heights = new Map<Element, number>()
+    const add = (name: string, high: number) => {
+      const message = view.column.appendChild(document.createElement('p'))
+      message.dataset.place = name
+      heights.set(message, high)
+      message.getBoundingClientRect = () => {
+        const over = [...view.column.children].slice(0, [...view.column.children].indexOf(message)).reduce((sum, each) => sum + heights.get(each)!, 0)
+        const top = view.column.getBoundingClientRect().top + 1000 + over
+        return { top, bottom: top + high } as DOMRect
+      }
+      view.grow(high)
+      view.changed()
+      view.resized()
+    }
+    for (const name of [...names, ...later]) add(name, name ? 200 : 40)
+    view.scroll(-300)
+    view.scrolled()
+    view.rest()
+    const before = view.arrived()
+    await view.addAbove(async (adding) => {
+      adding()
+      for (const each of [...view.column.children]) {
+        view.grow(-heights.get(each)!)
+        each.remove()
+      }
+      for (const name of [...names, ...later].filter(Boolean)) add(name, 140)
+      add('five', 140)
+    })
+    view.scope.stop()
+    expect({ before, after: view.arrived() }).toEqual({ before: false, after: true })
+  })
+
   it('is what the App finds there as it moves the view, before anything has said that the content has another size', () => {
     const { moveBy, scroll, scrolled, grow, arrived, scope } = conversation(5000)
     scroll(-300)
@@ -1158,6 +1199,14 @@ describe('what the user reads, as the messages above it are drawn anew', () => {
       view.scrolled()
       view.scope.stop()
       expect([first, stands(view)]).toEqual([1730, 1690].map((top) => ({ top, follows: false })))
+    })
+
+    it('stays where it stood where the same is asked for again, and is over, before they are back', async () => {
+      let again: boolean | null = null
+      const seen = await gone(async (view) => {
+        again = await view.addAbove(async (adding) => adding())
+      })
+      expect([seen, again]).toEqual([{ ...STOOD, first: STOOD.top }, false])
     })
   })
 })

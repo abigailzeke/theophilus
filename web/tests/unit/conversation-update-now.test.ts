@@ -260,4 +260,43 @@ describe('Update now, on the device that pressed it', () => {
     app.unmount()
     expect({ below, shown, next }).toEqual({ below: 0, shown: false, next: 0 })
   })
+
+  it('leaves a user who was at the end at the end, where what comes with the end of the session is higher than what its messages lose', async () => {
+    const { app, updateNow } = await conversation(said('today', 2, 60))
+    const seen = await updateNow(3)
+    app.unmount()
+    expect(seen).toEqual({ gone: true, first: 0, below: 0, shown: false })
+  })
+
+  it('leaves what a user reads where it stood as soon as the messages are back, though what is read beside them is not', async () => {
+    const { app, standing, scrollUp, updateNow, frame } = await conversation()
+    await scrollUp(700)
+    const stood = standing('Message 20 of yesterday.')
+    let answer: () => void = () => {}
+    const answered = new Promise<void>((resolve) => (answer = resolve))
+    const { memory } = held.fake!.api
+    vi.spyOn(held.fake!.api, 'memory').mockImplementation(() => answered.then(memory))
+    const updated = updateNow(3)
+    for (let each = 0; each < 3; each += 1) {
+      await settle()
+      await frame()
+    }
+    const stands = standing('Message 20 of yesterday.')
+    answer()
+    await updated
+    app.unmount()
+    expect(stands).toBe(stood)
+  })
+
+  // Nothing is awaited then: what was read is taken to have left the page.
+  it('shows the end to a user whose messages could not be read again, once they are, and takes them along from there', async () => {
+    const { app, scrollUp, updateNow, readAgain } = await conversation()
+    await scrollUp(700)
+    const failed = vi.spyOn(held.fake!.api, 'messages').mockImplementation(async () => ({ ok: false, kind: 'unreachable' }))
+    await updateNow(3)
+    failed.mockRestore()
+    const below = [await readAgain(), await readAgain(NEXT)]
+    app.unmount()
+    expect(below).toEqual([0, 0])
+  })
 })
