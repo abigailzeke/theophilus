@@ -9,10 +9,11 @@
 // At a phone's size, 390 and 320 points wide, and at a desktop's, each in
 // light and in dark, the group is measured as e2e/loggia.mjs measures, for
 // 4.5 to 1, 44 by 44 points and anything past the window's side, in each
-// state it is driven through, and pictured. Once, at a phone's size, the
+// state it is driven through, and pictured, with a server of the user's among
+// them that has such a service's name and says that it is not used. Once, at a phone's size, the
 // whole of it is driven: a server copied from Claude Code with one tap;
-// the form refusing a name reserved for the account's connectors, then a
-// program added with its arguments and a variable, then a URL; a server
+// the form refusing a name reserved for the account's connectors, and the
+// name of a service installed with Theophilus, then a program added with its arguments and a variable, then a URL; a server
 // removed, which asks first; the account's connectors turned off and on;
 // and the connectors the latest run named, arriving by the notice, each
 // with its state, where to sign in, and its tools opened. Every answer of
@@ -30,7 +31,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
+import { QUIET, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
 import { SHOTS } from './shots.mjs'
 
@@ -91,6 +92,10 @@ const SEEN = [
   { name: 'board', status: 'needs-auth', source: 'dynamic', from: 'server_list', tools: [] },
 ]
 const OWN_SIGN_IN = 'Theophilus cannot sign in to this server. Remove it, or add one that takes a key instead.'
+// The user's own server that has the name of a service installed with
+// Theophilus (connections_server.py's SERVICE), from before that was.
+const TAKEN = 'Almanac'
+const NOT_USED = 'Not used: this name belongs to a service installed with Theophilus. Remove it, and add it again under another name.'
 const SPACED = 'Put the program alone in Command, and the rest in Arguments.'
 
 try {
@@ -118,10 +123,10 @@ try {
 console.log(`${passed} passed, ${failed ? 1 : 0} failed`)
 process.exit(failed ? 1 : 0)
 
-// The real server, in a folder of its own.
-async function serve() {
+// The real server, in a folder of its own, with these servers in its list.
+async function serve(...listed) {
   const folder = await mkdtemp(path.join(scratch, 'server-'))
-  const child = spawn(PYTHON, [path.join(HERE, 'connections_server.py'), folder, MARKER], {
+  const child = spawn(PYTHON, [path.join(HERE, 'connections_server.py'), folder, MARKER, ...listed], {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: {
       ...process.env,
@@ -282,6 +287,16 @@ async function whole() {
     await screen('refused', 'a name refused')
     pass('a name reserved for the account’s connectors refused under the field, with the focus on it')
 
+    // The name of a service installed with Theophilus, in another case, which
+    // the server alone knows for one.
+    await typed(page, '#connection-new-name', TAKEN.toUpperCase())
+    refuse(400, '/api/connections')
+    await page.click('#connection-add')
+    await waitText(page, '#connection-new-name-error', 'This name is reserved for a service installed with Theophilus.')
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'connection-new-name')
+    await screen(null, 'the name of an installed service refused')
+    pass('the name of a service installed with Theophilus refused under the field, with the focus on it')
+
     // A command that is more than one program, refused
     // under its field.
     await typed(page, '#connection-new-name', 'recipes')
@@ -402,12 +417,16 @@ async function whole() {
 // The group at a size and in a theme, with every part shown, measured and
 // pictured.
 async function measured(name, viewport, theme) {
-  const server = await serve()
+  const server = await serve(TAKEN)
   const label = `${name} ${theme}`
   const lowest = { contrast: 99, contrastWhere: '', control: '', controlArea: Infinity }
   const { context, page } = await opened(server, viewport, theme, label)
   const screen = measurer(page, label, lowest)
   try {
+    // The one that no run has, since an installed service has its name.
+    assert.deepEqual(await page.$$eval('[data-testid=connections-own] > [data-testid=connections-list] > [data-testid=connection]', (rows) => rows.map((row) => ['connection-name', 'connection-not-used'].map((part) => row.querySelector(`[data-testid=${part}]`)?.textContent.trim()))), [[TAKEN, NOT_USED]])
+    await page.$eval('#settings-connections', (heading) => heading.scrollIntoView({ block: 'start' }))
+    await screen('not-used', 'a server whose name an installed service has')
     await page.click('#connection-found-0')
     await waitText(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]', 'personal-mail')
     await page.click('#connection-found-0')
