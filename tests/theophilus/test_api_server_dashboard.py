@@ -60,7 +60,7 @@ class Panels(World):
             unseen=unseen,
             choices=recorder.proxy(DashboardFile(folder), "api_server",
                                    "dashboard"),
-            filling=lambda: recorder.filling(partial(fill, {
+            fill=recorder.filling(partial(fill, {
                 "own": lambda definition, tool: self.own(definition),
                 "tool": lambda definition, tool: Given([])}))))
 

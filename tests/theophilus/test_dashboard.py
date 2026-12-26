@@ -77,16 +77,11 @@ class World:
         self.counts = {}
         self.times = {}
         self.filled = []
-        self.readings = 0
         self.dashboard = Dashboard(
             DEFINITIONS, registry=lambda: self.tools,
             unseen=lambda id: Entry(id, ACCOUNT, "Unseen", self.unseen)
             if id.startswith("account:") else None,
-            choices=self.kept, filling=self.filling)
-
-    def filling(self):
-        self.readings += 1
-        return self.fill
+            choices=self.kept, fill=self.fill)
 
     def fill(self, definition, tool):
         self.filled.append((definition.id, tool))
@@ -180,16 +175,6 @@ def test_only_a_panel_that_is_shown_is_filled(world):
     assert world.filled == [(FARES.id, FARES)] * 2
 
 
-def test_the_panels_of_one_reading_are_filled_by_what_was_made_for_it(world):
-    """However many are filled, so that what they need alike is read once;
-    and by another at the next, so that nothing of it is kept."""
-    world.kept.show(FARES.id, True)
-    world.panels()
-    assert (world.readings, len(world.filled)) == (1, 2)
-    world.panels()
-    assert (world.readings, len(world.filled)) == (2, 4)
-
-
 def test_whether_a_defined_panel_is_shown_is_told_with_nothing_filled(world):
     world.tools = None  # Never read for it.
     assert world.dashboard.shown("weather") is True
@@ -200,7 +185,7 @@ def test_whether_a_defined_panel_is_shown_is_told_with_nothing_filled(world):
     assert world.dashboard.shown("events") is True
     # An ID that no definition has is no panel defined.
     assert world.dashboard.shown(FARES.id) is False
-    assert world.filled == [] and world.readings == 0
+    assert world.filled == []
 
 
 def test_a_choice_is_kept_and_an_id_with_none_takes_its_default(world):
@@ -439,7 +424,7 @@ def test_only_the_servers_own_panel_asks_whatever_its_definition_takes(
 
 def test_a_source_nobody_bound_fails_its_own_panel_alone(world):
     world.kept.shown["events"] = True
-    world.fill = lambda definition, tool: fill(
+    world.dashboard._fill = lambda definition, tool: fill(
         {"own": world.given}, definition, tool)
     assert world.panel("events")["failure"] == "failed"
     assert world.panel("weather")["blocks"] == [LINE]

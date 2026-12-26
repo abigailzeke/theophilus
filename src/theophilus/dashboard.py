@@ -21,9 +21,7 @@ the same.
 This module joins, and knows none of what it joins from the inside: how a
 tool is found, where a panel's data comes from, or how a choice is kept.
 fill is handed to the class with its sources bound, so that a source added
-later changes nothing here. It is asked for anew for each reading, so that
-sources which need the same thing can be handed one reading of it, which
-goes with the answer."""
+later changes nothing here."""
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
@@ -50,9 +48,6 @@ NOTHING = Fitted((), 0)
 # What fills the panels of one source: given a panel's definition, and its
 # tool's entry or None, returns what it holds, or raises.
 Source = Callable[[Definition, Entry | None], Given]
-
-# What fills any panel, the same way: fill, below, with its sources bound.
-Fill = Callable[[Definition, Entry | None], Fitted]
 
 
 class ChoiceRefused(Exception):
@@ -133,20 +128,19 @@ class Dashboard:
         the entry of one it may hold again, with its state, or None.
     choices: keeps which panels the user has chosen to show or to hide, and
         in what order.
-    filling: called for each reading of the dashboard, returns what fills
-        its panels, each given its definition and its tool's entry or None:
-        fill, above, with the sources of that reading bound."""
+    fill: fills a panel, given its definition and its tool's entry or None:
+        fill, above, with its sources bound."""
 
     def __init__(self, definitions: Definitions, *,
                  registry: Callable[[], Iterable[Entry]],
                  unseen: Callable[[str], Entry | None],
                  choices: Choices,
-                 filling: Callable[[], Fill]) -> None:
+                 fill: Callable[[Definition, Entry | None], Fitted]) -> None:
         self._definitions = definitions
         self._registry = registry
         self._unseen = unseen
         self._choices = choices
-        self._filling = filling
+        self._fill = fill
 
     def read(self) -> dict[str, Any]:
         """Return {"panels": [...]}, every panel in order, shown or hidden,
@@ -177,8 +171,7 @@ class Dashboard:
         # Those with no place stay last, and as they are listed.
         listed = sorted(self._listed(chosen.shown), key=lambda pair:
                         places.get(pair[0].id, len(places)))
-        fill = self._filling()
-        return {"panels": [self._panel(definition, tool, chosen.shown, fill)
+        return {"panels": [self._panel(definition, tool, chosen.shown)
                            for definition, tool in listed]}
 
     def show(self, panel: str, shown: bool) -> bool:
@@ -249,7 +242,7 @@ class Dashboard:
                   for entry in tools)]
 
     def _panel(self, definition: Definition, tool: Entry | None,
-               chosen: Mapping[str, bool], fill: Fill) -> dict[str, Any]:
+               chosen: Mapping[str, bool]) -> dict[str, Any]:
         shown = chosen.get(definition.id, definition.shown)
         kind, state = _kind_and_state(definition.tool, tool)
         return {"id": definition.id, "title": definition.title,
@@ -257,14 +250,14 @@ class Dashboard:
                 "size": definition.size, "rows": definition.rows,
                 "tool": definition.tool, "kind": kind, "state": state,
                 "shown": shown,
-                **(self._filled(definition, tool, fill) if shown else
+                **(self._filled(definition, tool) if shown else
                    _holding(NOTHING))}
 
-    def _filled(self, definition: Definition, tool: Entry | None,
-                fill: Fill) -> dict[str, Any]:
+    def _filled(self, definition: Definition,
+                tool: Entry | None) -> dict[str, Any]:
         """Return what a panel holds and no failure, or nothing and why."""
         try:
-            return _holding(fill(definition, tool))
+            return _holding(self._fill(definition, tool))
         except NotFilled as error:
             return _holding(NOTHING, error.reason, error.cause)
         except Exception:

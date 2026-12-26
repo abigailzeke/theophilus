@@ -701,12 +701,11 @@ def test_the_context_and_the_messages_are_read_by_one_function(
         tmp_path, started, monkeypatch):
     theophilus, _ = begun(tmp_path, started)
     monkeypatch.setattr(theophilus.api, "read_open_session",
-                        lambda newest: OpenSession("s-made-up", [],
-                                                   (18000, 200000)))
+                        lambda: OpenSession("s-made-up", [], (18000, 200000)))
     assert context(theophilus) == read_as(18000, 200000, 0.09)
 
 
-def test_one_read_of_the_dashboard_reads_the_messages_once(
+def test_the_context_costs_the_dashboard_one_reading_of_the_record(
         tmp_path, started, monkeypatch):
     theophilus, _ = begun(tmp_path, started, a_run())
     answered(theophilus)
@@ -721,24 +720,14 @@ def test_one_read_of_the_dashboard_reads_the_messages_once(
         monkeypatch.setattr(kept, "read_messages", reading)
     counted(SqliteConversation)
     counted(MindPalaceMemory)
-
-    def readings():
-        made.clear()
-        panels(theophilus)
-        return list(made)
-    # For the memory's own panel and the context's alike, and the memory is
-    # asked for none.
-    assert readings() == [SqliteConversation]
-    # Nothing of it is kept for the next.
-    assert readings() == [SqliteConversation]
+    # The memory's own panel makes the other, and the memory is asked for
+    # neither.
+    panels(theophilus)
+    assert made == [SqliteConversation] * 2
     show(theophilus, "context", False)
-    assert readings() == [SqliteConversation]
-    show(theophilus, "context", True)
-    show(theophilus, "memory", False)
-    assert readings() == [SqliteConversation]
-    # With neither of the two shown, nothing needs them.
-    show(theophilus, "context", False)
-    assert readings() == []
+    made.clear()
+    panels(theophilus)
+    assert made == [SqliteConversation]
 
 
 # The time each of the two readings is of.

@@ -16,7 +16,7 @@ from files_support import png, png_of
 from test_api_server_earlier import Conversation
 from test_failed_consolidations import NOTHING_FOUND, fails_for_good
 from test_outputs import opened_of, read_of
-from theophilus.conversation import Newest, memory_update, next_update_at
+from theophilus.conversation import memory_update, next_update_at
 from theophilus.outputs import Outputs
 from theophilus.own_data import (
     FILES_SHOWN,
@@ -94,8 +94,7 @@ def queue(tmp_path):
 def own(memory, files, queue):
     outputs = Outputs(files)
     made = OwnData(queue=queue.unsettled,
-                   update=lambda: memory_update(Reads(memory),
-                                                Newest(memory)),
+                   update=lambda: memory_update(Reads(memory)),
                    context=lambda: (*made.numbers, made.replied_at),
                    next_update=lambda: next_update_at(Reads(memory)),
                    usage=lambda: made.held, newest=outputs.newest,
@@ -554,7 +553,7 @@ def test_an_unavailable_memory_costs_the_context_its_next_update_alone(error):
 def test_the_next_update_is_told_with_no_message_read(memory):
     Conversation(memory).session("s-0", 3)
     reads = Reads(memory)
-    whole = memory_update(reads, Newest(reads))["next_update_at"]
+    whole = memory_update(reads)["next_update_at"]
     memory.read_messages = memory.open_session = None  # Never called for it.
     assert next_update_at(reads) == whole == "2026-12-14T04:00:00+08:00"
 
