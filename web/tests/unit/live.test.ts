@@ -181,7 +181,8 @@ describe('a notice of the subagents, which may wait a second', () => {
     const one = await opened()
     const times = readOver(one, 13000, (time) => time < 10000 && time % 250 === 0 && one.announce('subagents'))
     const gaps = times.slice(1).map((time, at) => time - times[at])
-    expect([times.length <= 11, Math.min(...gaps) >= 1000, times.at(-1)! > 9750]).toEqual([true, true, true])
+    // As they come, and not only once they have ended.
+    expect([times.length >= 9, times.length <= 11, Math.min(...gaps) >= 1000, times.at(-1)! > 9750]).toEqual([true, true, true, true])
   })
 
   it('is read with one that may not wait, which is read when it would be without it', async () => {
@@ -196,6 +197,12 @@ describe('a notice of the subagents, which may wait a second', () => {
     const heard = { 0: 'subagents', 500: 'queue', 520: 'subagents', 700: 'subagents' } as Record<number, string>
     expect(readOver(one, 4000, (time) => heard[time] && one.announce(heard[time]))).toEqual([500 + GATHER, 1700])
     expect(readOver(one, 4000, (time) => time < 530 && heard[time] && one.announce(heard[time]))).toEqual([500 + GATHER])
+  })
+
+  it('is not hurried by one that asks for something else', async () => {
+    const one = await opened()
+    const heard = { 0: 'subagents', 100: 'names' } as Record<number, string>
+    expect(readOver(one, 3000, (time) => heard[time] && one.announce(heard[time]))).toEqual([1000])
   })
 
   it('leaves what another notice asks for to be gathered as ever', async () => {
