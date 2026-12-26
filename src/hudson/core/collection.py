@@ -8,11 +8,12 @@ removal what it removed, so that either can be undone.
 
 A day. Where the definition has one, an item is of each day from its first
 time to its second, and each of the two is of the day that it is written in,
-at its own offset: no time zone is known here. With a day come the items of
-the days before it that are still open. Its panel has a day without those, and
-has the items of the statuses that the definition shows, each called by its
-name as a line that any block takes. What is kept is as it was written, and a
-name of which that line would leave nothing is never kept.
+at its own offset: no time zone is known here. What ends at the first moment
+of a day is not of that day, unless it begins on it too. With a day come the
+items of the days before it that are still open. Its panel has a day without
+those, and has the items of the statuses that the definition shows, each
+called by its name as a line that any block takes. What is kept is as it was
+written, and a name with nothing to read in it is never kept.
 
 The order of a reading. Each item has its place in it, a tuple of whole
 numbers, and the lowest comes first. A cursor is the place of the last item
@@ -34,6 +35,7 @@ from hudson.core.fields import (
     FIELDS,
     LINE,
     PROSE,
+    begins_its_day,
     day_of,
     is_date,
     moment_of,
@@ -319,11 +321,13 @@ class Collection:
         held, day = record.held["fields"], self.definition.day
         if day.start not in held:
             return None
-        start, end = held[day.start], held.get(day.end, held[day.start])
+        end = held.get(day.end, held[day.start])
+        start_day, end_day = day_of(held[day.start]), day_of(end)
         # The second is written on the day before the first where it is at an
         # offset far enough behind.
-        first, last = sorted((day_of(start), day_of(end)))
-        return first, last
+        if begins_its_day(end) and end_day != start_day:
+            end_day += timedelta(days=-1 if end_day > start_day else 1)
+        return min(start_day, end_day), max(start_day, end_day)
 
     def _thing(self, record: Record) -> Thing:
         """An item of a day as its panel has it."""

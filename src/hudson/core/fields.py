@@ -13,7 +13,7 @@ of the text that is kept."""
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Any, Protocol
 
 from hudson.core.text import is_read, seen
@@ -99,6 +99,13 @@ def day_of(kept: str) -> date:
 def moment_of(kept: str) -> datetime | None:
     """The moment of a time, or None for a date alone."""
     return datetime.fromisoformat(kept) if "T" in kept else None
+
+
+def begins_its_day(kept: str) -> bool:
+    """Whether a time is the first moment of the day that it is written in,
+    at its own offset. A date alone is no moment of its day."""
+    moment = moment_of(kept)
+    return moment is not None and moment.time() == time.min
 
 
 def _is_time(given: str) -> bool:

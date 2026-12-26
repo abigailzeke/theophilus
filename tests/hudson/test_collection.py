@@ -413,7 +413,15 @@ def test_an_item_is_of_each_day_from_its_first_time_to_its_second(one, made):
                 ("2026-12-25", True), ("2026-12-26", True),
                 ("2026-12-27", False)]),
             ("2026-12-27", "2026-12-26T22:00+08:00",
-             "2026-12-27T02:00+08:00", True)]:
+             "2026-12-27T02:00+08:00", True),
+            # What ends as a day begins is not of that day, and is of the
+            # day that it begins on whenever it ends.
+            *((day, "2026-12-24T22:00+08:00", "2026-12-26T00:00+08:00", of)
+              for day, of in [("2026-12-24", True), ("2026-12-25", True),
+                              ("2026-12-26", False)]),
+            *((day, "2026-12-26T00:00+08:00", "2026-12-26T00:00+08:00", of)
+              for day, of in [("2026-12-25", False), ("2026-12-26", True),
+                              ("2026-12-27", False)])]:
         assert on(one, made, day, start, end, status) == (
             False if is_of else []), (day, start, end)
 
@@ -427,6 +435,13 @@ def test_what_is_still_open_comes_with_the_days_after_it(one, made):
                 True if status in made.open else [])
     assert on(one, made, "2026-12-26", "2026-12-27", None,
               made.open[0]) == []
+
+
+def test_what_ends_at_midnight_and_is_open_is_from_the_day_before(one, made):
+    """The agent is told so of it on the day that begins then."""
+    given = "2026-12-25T22:00+08:00", "2026-12-26T00:00+08:00"
+    assert on(one, made, "2026-12-25", *given, made.open[0]) is False
+    assert on(one, made, "2026-12-26", *given, made.open[0]) is True
 
 
 def test_an_item_of_no_day_is_on_no_days_page(one, made):
@@ -530,7 +545,22 @@ def test_a_panel_has_an_item_on_each_of_its_days_and_on_no_other(on_board,
             ("2026-12-26T00:30+14:00", None, "26"),
             ("2026-12-25", "2026-12-27", "25 26 27"),
             ("2026-12-25T22:00+08:00", "2026-12-27T02:00+08:00", "25 26 27"),
-            ("2026-12-27T00:30+13:00", "2026-12-26T15:30-08:00", "26 27")]:
+            ("2026-12-27T00:30+13:00", "2026-12-26T15:30-08:00", "26 27"),
+            # What ends as a day begins, by the clock that it is written at,
+            # is not of that day.
+            ("2026-12-26T22:00+08:00", "2026-12-27T00:00+08:00", "26"),
+            ("2026-12-26T22:00Z", "2026-12-27T00:00:00.000Z", "26"),
+            ("2026-12-26T22:00Z", "2026-12-27T00:00:00.001Z", "26 27"),
+            ("2026-12-26T22:00Z", "2026-12-27T00:01Z", "26 27"),
+            ("2026-12-26T00:00Z", "2026-12-28T00:00Z", "26 27"),
+            ("2026-12-26T00:00Z", "2026-12-26T00:00Z", "26"),
+            ("2026-12-26T09:00+08:00", "2026-12-26T00:00-05:00", "26"),
+            ("2026-12-26T22:00Z", "2026-12-27T00:00-05:00", "26"),
+            ("2026-12-26T22:00Z", "2026-12-27T08:00+08:00", "26 27"),
+            # Written on the day before the first, as that begins there.
+            ("2026-12-27T00:30+13:00", "2026-12-26T00:00-12:00", "27"),
+            # A date alone is a day whole.
+            ("2026-12-26", "2026-12-27", "26 27")]:
         number = save(on_board, status=random.choice(shown.shown), fields={
             shown.name: "x", shown.start: start, shown.end: end})["number"]
         for day in range(23, 31):
