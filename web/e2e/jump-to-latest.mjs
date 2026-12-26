@@ -32,7 +32,9 @@
 // until they are read again, that is so however soon they are back; a user at the
 // end is still at it, and one whose message is none of the newest thirty, which
 // are all that is back, is shown the latest. So it is too where the dashboard is
-// in front for a part of that, however it is opened and left. The way back is offered to one who
+// in front for a part of that, however it is opened and left; and one so near
+// the end that it comes up to them is at it then, and is taken along. The way
+// back is offered to one who
 // reads near the end too, once the next session has a message, though it comes by the
 // same answer as the end of the last one, as to a phone that wakes in the
 // morning, and though the old ones below lose more of their height than it has. A
@@ -1167,14 +1169,17 @@ try {
   // or as they are back. One who reads one of the newest thirty finds it where
   // it stood, and is offered the way to the latest; one who reads another, which
   // is not back, is at the end, is offered nothing, and is taken along from there.
+  // So is one near the end, where no note is added there and the messages in view
+  // lose more of their height than the user had scrolled up by.
   const BEFORE = 'before the server has answered'
   const AWAY = 'while its messages are away'
   const HERE_AGAIN = 'once they are back'
   for (const [size, viewport] of [['phone', PHONE], ['desktop', DESKTOP]]) {
-    for (const { opened, left, below, stays } of [
+    for (const { opened, left, below, stays, who = 'who reads one before the newest thirty', isNoted = true } of [
       { opened: AWAY, left: HERE_AGAIN, below: 1200, stays: true },
       { opened: BEFORE, left: AWAY, below: 1200, stays: true },
       { opened: BEFORE, left: HERE_AGAIN, below: 6000, stays: false },
+      { opened: AWAY, left: HERE_AGAIN, below: 40, stays: false, who: 'whom the end comes up to', isNoted: false },
     ]) {
       const name = `${size}: Update now, the dashboard opened ${opened} and left ${left}`
       const { page, stub, close } = await open({ viewport, theme: 'light', count: 120 })
@@ -1182,7 +1187,7 @@ try {
         const said = stub.state.messages.map((message) => ({ ...message, session: SESSION })).reverse()
         stub.state.afterNewSession = () => {
           stub.state.earlier = said
-          stub.state.earlierSessions[SESSION] = { consolidation: 'pending', wrapped_up_at: null }
+          if (isNoted) stub.state.earlierSessions[SESSION] = { consolidation: 'pending', wrapped_up_at: null }
         }
         // Each of the two requests is held until it is let go.
         const [answer, back] = ['/api/new-session', '/api/messages'].map((asked) => {
@@ -1225,7 +1230,7 @@ try {
         await messages(page, 30 + MORNING.length)
         await sleep(SETTLED)
         const next = { ...(await view(page)), shown: await shown(page) }
-        record(`${name}, shows the latest to a user who reads one before the newest thirty, and takes them along as the next message comes`,
+        record(`${name}, shows the latest to a user ${who}, and takes them along as the next message comes`,
           [after, next].every((each) => each.below < 1 && !each.shown), JSON.stringify({ read, after, next }))
       } catch (error) {
         record(`${name}, the walk`, false, error.message.split('\n')[0])

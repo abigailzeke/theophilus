@@ -808,11 +808,12 @@ describe('what the user reads, as older messages are added above it', () => {
     expect(seen).toEqual([false, true].map((arrived) => ({ shown: { top, follows: false, arrived }, again: top })))
   })
 
-  it('is not taken along where it was at the end and not followed as the view was hidden', async () => {
+  it.each([
+    { who: 'whom the end had come up to, as what was under them went, is at the end and is taken along', leave: (view: View) => (view.grow(-2600), view.resized()), top: 4300, below: 0, follows: true },
+    { who: 'who had scrolled up, by however little, is left there and is not', leave: (view: View) => (view.toEnd(), view.scroll(-2), view.scrolled()), top: 6898, below: 2, follows: false },
+  ])('is what it was where the view did not follow its end as it was hidden: one $who', async ({ leave, top, below, follows }) => {
     const view = scrolledUp()
-    // What was under it goes, and the end comes up to it.
-    view.grow(-2600)
-    view.resized()
+    leave(view)
     view.rest()
     view.hide(true)
     view.resized()
@@ -823,8 +824,11 @@ describe('what the user reads, as older messages are added above it', () => {
     view.hide(false)
     view.scrolled()
     view.resized()
+    const shown = { ...stands(view), below: view.below() }
+    view.grow(120)
+    view.changed()
     view.scope.stop()
-    expect({ ...stands(view), below: view.below() }).toEqual({ top: 4300, follows: false, arrived: false, below: 0 })
+    expect({ shown, after: view.below() }).toEqual({ shown: { top, below, follows, arrived: false }, after: follows ? 0 : below + 120 })
   })
 
   it('is left to the App where it moves the view as it is shown again', async () => {
@@ -1002,6 +1006,45 @@ describe('what the user reads, as the messages above it are drawn anew', () => {
     view.scope.stop()
     // The twenty-second stood 100 below the view's upper edge.
     expect(stands(view)).toEqual({ top: 21 * 150 - 100, follows: false })
+  })
+
+  // Those in view lose more of their height than the user had scrolled up by.
+  it.each([['shown', false], ['hidden meanwhile', true]])('is at the end where that has come up to the user with them, and is taken along from there, %s', async (_how, isHidden) => {
+    const view = scrolledUp(NAMES, 40)
+    if (isHidden) {
+      view.hide(true)
+      view.resized()
+    }
+    await view.addAbove(async (adding) => {
+      adding()
+      view.redraw(150)
+    })
+    if (isHidden) {
+      view.hide(false)
+      view.resized()
+    }
+    const there = { ...stands(view), arrived: view.arrived() }
+    view.grow(120)
+    view.changed()
+    view.scope.stop()
+    expect({ there, after: view.below() }).toEqual({ there: { top: 25 * 150 - 600, follows: true, arrived: false }, after: 0 })
+  })
+
+  it('is not taken along where the end comes up to the user only once the view is shown again', async () => {
+    const view = scrolledUp(NAMES, 300)
+    view.hide(true)
+    view.resized()
+    await view.addAbove(async (adding) => {
+      adding()
+      view.redraw(188)
+    })
+    view.hide(false)
+    view.resized()
+    view.rest()
+    view.grow(-400)
+    view.resized()
+    view.scope.stop()
+    expect({ below: view.below(), follows: view.follows() }).toEqual({ below: 0, follows: false })
   })
 
   // As a phone finds it that wakes in the morning: the day's first messages are

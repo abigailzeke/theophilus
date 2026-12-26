@@ -37,7 +37,9 @@
 // lays the empty page out meanwhile has the view at its top, which is its end
 // too, and one that does not leaves it where it was. So a view that does not
 // follow is not read until they are back, and is put back by what was read,
-// whichever it was: then, where it is shown, or else once it is.
+// whichever it was: then, where it is shown, or else once it is. Messages drawn
+// anew may be less high, so that the end has come up to the user with them: a
+// view put back at its end follows it from there, whichever it was too.
 //
 // What has arrived below such a user is counted in one place, whatever has the
 // sizes read (measure()): by how much higher the content is from the start of
@@ -125,6 +127,9 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
   // with less in it, where the browser may have moved it.
   let redrawing = false
   let shifted = false
+  // Whether that was over while the view was hidden, which is yet to be read: the
+  // end may have come up to the user with it, as is seen once the view is shown.
+  let redrawn = false
 
   function tell() {
     arrived &&= !following.value
@@ -236,7 +241,8 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     const atEnd = scrollTop >= now - ROUNDING
     const back = atEnd || scrollTop >= end - ROUNDING
     if (following.value) following.value = back || resized
-    else following.value = (byScroll && back && scrollTop > stood) || (opened && atEnd)
+    else following.value = (byScroll && back && scrollTop > stood) || ((opened || redrawn) && atEnd)
+    redrawn = false
     if (following.value) {
       if (!atEnd) element.scrollTop = element.scrollHeight
       end = now
@@ -291,7 +297,8 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     if (!element || !isFirst || !redrawing) return false
     redrawing = false
     if (!reading || !drawnNow(reading, element)) return true
-    if (!hidden(element)) {
+    redrawn = hidden(element)
+    if (!redrawn) {
       putBack(element, stood)
       placed()
     }
