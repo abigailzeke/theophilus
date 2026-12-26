@@ -330,7 +330,7 @@ def test_a_first_half_that_is_refused_is_tried_once_too(runs):
         [1, 2], [1], [2], [3, 4, 5]]
 
 
-LONG_ANSWER = answered(*[told_in(1, "x" * 400)] * 60)
+LONG_ANSWER = answered(*[told_in(1, "x" * 400)] * 100)
 
 
 def test_an_answer_that_is_too_long_is_not_asked_for_again(runs):
@@ -619,7 +619,7 @@ def test_an_answer_of_exactly_its_bound_is_taken(runs, more, calls):
         return answered(*[told_in(1, "x" * 400)] * 40,
                         told_in(1, "x" * 1, other_phrasings=["y" * length]))
     size = len(json.dumps(of(0), separators=(",", ":")))
-    run = runs(Model(of(32_000 - size + more))).start()
+    run = runs(Model(of(54_000 - size + more))).start()
     run.say("a", "b")
     assert run.run()["state"] == "completed"
     assert len(run.model.asked) == calls

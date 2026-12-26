@@ -78,7 +78,7 @@ CANDIDATES_MOST = 8_000
 JOINS = 16_000
 
 # An answer, as its JSON is written.
-ANSWER = 8_000
+ANSWER = 13_500
 
 # How long a run may read the database at once, its wait for its turn counted,
 # and how long it waits before it asks again for a turn that did not come, or

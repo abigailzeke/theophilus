@@ -1391,7 +1391,7 @@ def test_an_answer_that_is_cut_off_is_one_that_was_refused(runs, during):
     assert run.waits.asked == []
     asked = [each for each in run.model.decided if each.function == during]
     assert len(asked) == 3 and "for these reasons" not in asked[0].prompt
-    assert all("- The answer was cut off for its length, and may be 8,000 "
+    assert all("- The answer was cut off for its length, and may be 13,500 "
                "tokens long at most." in each.prompt for each in asked[1:])
     assert events(run) == {1: (1, (1, 2))}
     assert [facts["attempt"] for kind, facts in run.log.lines
