@@ -1,9 +1,9 @@
 """Claude Code's names for tools, and its rule for an MCP server's name.
 
 The Claude Code adapter, Guardrails, the log's recording, User settings,
-Connections, the tool registry's sources, what the agent is told of its ended
-replies and the composition root read tools by these names. A second provider
-replaces this module."""
+Connections, the tool registry's sources, the list of the modules, what the
+agent is told of its ended replies and the composition root read tools by
+these names. A second provider replaces this module."""
 
 import re
 
@@ -86,6 +86,15 @@ def tool_prefix(server: str) -> str:
     return f"{MCP_PREFIX}{tool_name_of(server)}{SEPARATOR}"
 
 
+def one_server(name: str, other: str) -> bool:
+    """Whether two servers' names are one: trimmed and in any case, as they
+    are written or as tool_name_of folds them, since the tools of two whose
+    folded names are one share their names."""
+    return any(
+        fold(name.strip()).casefold() == fold(other.strip()).casefold()
+        for fold in (str, tool_name_of))
+
+
 def name_problem(name: object) -> str | None:
     """Returns why a server of the user's may not be named name, or None.
 
@@ -106,8 +115,7 @@ def name_problem(name: object) -> str | None:
     if trimmed.startswith(CONNECTOR_PREFIX.casefold()) or \
             folded.startswith(tool_name_of(CONNECTOR_PREFIX).casefold()):
         return NAMED_LIKE_A_CONNECTOR
-    if trimmed == TOOL_SERVER.casefold() or \
-            folded == tool_name_of(TOOL_SERVER).casefold():
+    if one_server(name, TOOL_SERVER):
         return NAMED_LIKE_THE_TOOL_SERVER
     if SEPARATOR in folded:
         return NAMED_WITH_TWO_UNDERSCORES
