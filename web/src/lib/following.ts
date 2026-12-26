@@ -79,8 +79,9 @@ function roomOf(box: HTMLElement): number {
 // The messages and the notes in a box, the scroller or its content, in order.
 const placesIn = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>('[data-place]')]
 
-// How far into what a box holds a part of it stands.
-const depthOf = (part: Element, box: HTMLElement) => part.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+// How far into what a box holds a part of it stands, from below the padding over
+// that: what lies under the App's top is of another height in another view.
+const depthOf = (part: Element, box: HTMLElement) => part.getBoundingClientRect().top - box.getBoundingClientRect().top - paddingOf(box).over + box.scrollTop
 
 // A message or note that was on the page: by its element, its name, and how
 // far it stood into what a box holds.

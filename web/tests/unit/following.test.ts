@@ -986,6 +986,25 @@ describe('what the user reads, as the messages above it are drawn anew', () => {
     expect(stands(view)).toEqual({ top: 10 * 176 - 150, follows: false })
   })
 
+  // The view in front has a top of another height, as in large text, which the
+  // App's own view has again only once the browser has told of it.
+  it('stays so where they are drawn anew in the frame the view is shown again in, while it still lies under the other view\'s top', async () => {
+    const view = scrolledUp()
+    view.hide(true)
+    view.resized()
+    view.under(37)
+    await view.addAbove(async (adding) => {
+      adding()
+      view.hide(false)
+      view.redraw(188)
+    })
+    view.under(61)
+    view.resized()
+    view.rest()
+    view.scope.stop()
+    expect(stands(view)).toEqual({ top: 10 * 188 - 150, follows: false })
+  })
+
   // The browser takes a view whose content has become less high than where it
   // stood up to its end.
   it.each([['shown', false], ['hidden meanwhile', true]])('stays so near the end of a long one, %s, where the browser has the view end above where it stood', async (_how, isHidden) => {
