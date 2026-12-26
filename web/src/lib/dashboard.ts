@@ -136,20 +136,27 @@ const ASKS = ['answer', 'review', 'comment'] as const
 export type Asks = (typeof ASKS)[number]
 
 // A question from the agent, which the user answers in the conversation: its
-// number, by which it is told from the others; what it asks for, and what it
+// number, by which it is told from the others, and its revision, by which it is
+// told from itself before the agent rewrote it; what it asks for, and what it
 // asks; the answer the agent suggests, and why; the file it is about, by its
 // path under outputs/, and that file's name, which stands without the path
-// where the server gives none; its picture, by the address of its bytes;
-// when it was asked, which nothing here draws; and whether the user has
+// where the server gives none; the file's media type and its size, null where
+// it is gone or cannot be opened; its picture, by the address of its bytes, and
+// when that was last changed, as the server writes it, since no Date holds all
+// of it; when it was asked, which nothing here draws; and whether the user has
 // answered it, though the agent has not settled it yet.
 export interface Question {
   number: number
+  revision: number | null
   asks: Asks
   question: string
   suggestion: string | null
   why: string | null
   file: string | null
   fileName: string | null
+  mediaType: string | null
+  bytes: number | null
+  changed: string | null
   picture: string | null
   time: Moment | null
   answered: boolean
@@ -237,6 +244,7 @@ type Shaped = Record<string, unknown>
 const object = (given: unknown): Shaped | null => (given !== null && typeof given === 'object' && !Array.isArray(given) ? (given as Shaped) : null)
 const isText = (given: unknown): given is string => typeof given === 'string' && given !== ''
 const isNumber = (given: unknown): given is number => Number.isSafeInteger(given) && (given as number) >= 1
+const isSize = (given: unknown): given is number => Number.isSafeInteger(given) && (given as number) >= 0
 const orNull = (given: unknown): string | null => (isText(given) ? given : null)
 const present = <T>(one: T | null): one is T => one !== null
 // Those of a list's objects that are of their shape, in order.
@@ -249,6 +257,11 @@ const toneOf = (given: unknown): Tone | null => TONES.find((tone) => tone === gi
 // of them hidden or a step up, as the server's own rule has it.
 const OUTPUT_PATH = /^(?!\.)[^/]+(?:\/(?!\.)[^/]+)*$/
 const outputPathOf = (given: unknown): string | null => (isText(given) && OUTPUT_PATH.test(given) ? given : null)
+
+// The media type of a file, a type and a subtype with no parameter, as the
+// server's own rule has it.
+const MEDIA_TYPE = /^[a-z]+\/[a-z0-9][a-z0-9.+-]*$/
+const mediaTypeOf = (given: unknown): string | null => (isText(given) && MEDIA_TYPE.test(given) ? given : null)
 
 // The address of an item's picture, by the one route that serves a file
 // under outputs/, and its version, by when the file was last changed, so
@@ -270,11 +283,14 @@ const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
     return items.length ? { kind: 'list', items } : null
   },
   questions: (given) => {
-    const items = shapedOf(given.items, ({ number, asks, question, suggestion, why, file, file_name: fileName, picture, changed, time, answered }) =>
-      isNumber(number) && isText(question)
-        ? { number, asks: ASKS.find((each) => each === asks) ?? 'answer', question, suggestion: orNull(suggestion), why: orNull(why), file: outputPathOf(file), fileName: orNull(fileName), picture: pictureOf(picture, changed), time: momentOf(time), answered: answered === true }
-        : null,
-    )
+    const items = shapedOf(given.items, ({ number, revision, asks, question, suggestion, why, file, file_name: fileName, media_type: mediaType, bytes, picture, changed: changedAt, time, answered }) => {
+      if (!isNumber(number) || !isText(question)) return null
+      const changed = momentOf(changedAt) && orNull(changedAt)
+      return {
+        number, revision: isNumber(revision) ? revision : null, asks: ASKS.find((each) => each === asks) ?? 'answer', question, suggestion: orNull(suggestion), why: orNull(why),
+        file: outputPathOf(file), fileName: orNull(fileName), mediaType: mediaTypeOf(mediaType), bytes: isSize(bytes) ? bytes : null, changed, picture: pictureOf(picture, changed), time: momentOf(time), answered: answered === true,
+      }
+    })
     // One number is one question's alone.
     const numbers = items.map(({ number }) => number)
     const each = items.filter(({ number }, at) => numbers.indexOf(number) === at)
