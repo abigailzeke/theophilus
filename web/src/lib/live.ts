@@ -11,7 +11,8 @@
 // - Waiting: a kind in MAY_WAIT, which comes often and is of little haste,
 //   is read within the time it names there, and no sooner by itself, so that
 //   what it needs is read for it once in that time at the most. The read
-//   that any other notice asks for meanwhile holds it too.
+//   that any other notice asks for meanwhile holds it too. One whose time
+//   is over while no stream is open waits on, and is read as one opens.
 // - Numbered: a read covers every notice up to the number heard when it
 //   began, or up to the Theophilus-Notice number of its response, so no
 //   notice triggers two reads. One read of each kind runs at a time.
@@ -234,9 +235,11 @@ export function createLive(deps: LiveDeps) {
   }
 
   // Ends the wait of a read, if it has one: what it waited for is needed now.
+  // While no stream is open the server is out of reach, and a read of it may
+  // fail: it waits on, for opened().
   function endWait(read: Read): void {
     const over = waiting.get(read)
-    if (!over) return
+    if (!over || current === null || current.opened === null) return
     waiting.delete(read)
     over.cancel()
     needs[read] = Math.max(needs[read], over.number)
@@ -274,6 +277,13 @@ export function createLive(deps: LiveDeps) {
       held = held.filter(([, kind]) => kind !== OPENED)
       own = null
       heard = -Infinity
+    }
+    // What waits is read now, whatever read was made of it while no stream was
+    // open, and by itself, since the opening may have to wait.
+    for (const [read, { number: waited }] of waiting) {
+      holds[read] = -Infinity
+      endWait(read)
+      need(read, waited)
     }
     // Treated as a notice, so it waits while this device holds a stream.
     noticed(number, OPENED)
@@ -389,9 +399,9 @@ export function createLive(deps: LiveDeps) {
     // A stream opened while held is among the waiting notices, and clears
     // `own` when it is replayed.
     own = after === null ? null : { after }
-    const waiting = held
+    const queued = held
     held = []
-    for (const [number, kind] of waiting) noticed(number, kind)
+    for (const [number, kind] of queued) noticed(number, kind)
   }
 
   return {

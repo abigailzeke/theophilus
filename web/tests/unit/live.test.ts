@@ -169,6 +169,37 @@ function readOver(one: Awaited<ReturnType<typeof opened>>, milliseconds: number,
   return times
 }
 
+// A notice of the subagents where the connection is lost 300 ms after it,
+// `meanwhile` called as it is: how many times the dashboard is read over the
+// three seconds that it is lost for, and when over the second after a stream is
+// open again, nothing having changed since.
+async function readAsLost(one: Awaited<ReturnType<typeof opened>>, meanwhile = () => {}): Promise<{ lost: number; again: number[] }> {
+  one.announce('subagents')
+  one.advance(300)
+  const before = one.store.state.dashboardNoticed
+  one.stream().end()
+  meanwhile()
+  await settle()
+  one.advance(3000)
+  await settle()
+  const lost = one.store.state.dashboardNoticed - before
+  one.open()
+  return { lost, again: readOver(one, 1000, () => {}) }
+}
+
+// This device's own reply, held until the function that this gives is called.
+async function replying(one: Awaited<ReturnType<typeof opened>>): Promise<() => void> {
+  let end = () => {}
+  one.world.steps.push(async (_id, _text, handlers) => {
+    handlers.notice?.(one.server.number)
+    await new Promise<void>((resolve) => (end = resolve))
+    return { kind: 'reply', text: 'Each of them is back.', contextTokens: 1, contextWindow: 2 }
+  })
+  one.store.send('Count the steps, and list the ferries.')
+  await settle()
+  return () => end()
+}
+
 describe('a notice of the subagents, which may wait a second', () => {
   it('has the dashboard read again within its second, and once', async () => {
     const one = await opened()
@@ -231,6 +262,34 @@ describe('a notice of the subagents, which may wait a second', () => {
     end()
     await settle()
     expect(during).toEqual([[1000], 0])
+  })
+
+  it('that waits as the connection is lost is read once the stream is open again, and not before', async () => {
+    const one = await opened()
+    expect(await readAsLost(one)).toEqual({ lost: 0, again: [GATHER] })
+    // And the next has a second of its own.
+    expect(readOver(one, 3000, (time) => time === 0 && one.announce('subagents'))).toEqual([1000])
+  })
+
+  it('that waits as the connection is lost is read as soon while this device holds its own reply', async () => {
+    const one = await opened()
+    const read = one.calls.messages
+    const end = await replying(one)
+    const during = [await readAsLost(one), one.calls.messages - read]
+    end()
+    await settle()
+    expect(during).toEqual([{ lost: 0, again: [GATHER] }, 0])
+  })
+
+  it('that waits as the connection is lost is read once the stream is open again, whatever was read of it meanwhile', async () => {
+    const one = await opened()
+    const end = await replying(one)
+    // Heard while the reply was held, and read for as that ends.
+    const meanwhile = () => {
+      one.stream().handlers.notice?.((one.server.number += 1), 'memory')
+      end()
+    }
+    expect(await readAsLost(one, meanwhile)).toEqual({ lost: 1, again: [GATHER] })
   })
 
   it('that waits as the server starts again, with lower numbers, hides none that comes after', async () => {

@@ -20,7 +20,7 @@ const MINUTES = {
   'kit-panel-dialog': 30,
   'kit-dashboard-page': 25,
   'under-the-top': 10,
-  dashboard: 10,
+  dashboard: 11,
   'kit-wall': 8,
   'kit-panel-tile': 6.5,
   files: 4.5,

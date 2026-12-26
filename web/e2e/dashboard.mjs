@@ -49,6 +49,9 @@
 //    times the dashboard is read while three of them each take a step every
 //    200 ms for ten seconds, with the conversation shown and with the panel
 //    open: said, and held to eleven.
+// 12. On the real server alone: one that ends 300 ms before the connection is
+//    lost, so that its end is not read by then, and is shown to have ended once
+//    the connection is back, three seconds later, though nothing changed since.
 //
 // Each new state is measured by audit(): the contrast of every word against
 // what is behind it, 4.5 to 1 at the least, every control 44 by 44 points at
@@ -929,6 +932,34 @@ async function readsCounted(server) {
   })
 }
 
+// 12. A connection lost before the last change was read. Chrome keeps open the
+// stream of notices of a page that it takes offline, so the server ends that, as
+// it ends the oldest once more are opened than it keeps.
+async function lostMeanwhile(server) {
+  await journey([server, MODES[0], FILLED], async (app) => {
+    const { page, served } = app
+    const [part] = partsIn('working')
+    await served.subagents([part])
+    await app.dashboard()
+    await app.comes('one is at work', () => app.first('subagents'), '1 working')
+    await sleep(1500)
+    let isOpen = true
+    page.on('requestfinished', (request) => (isOpen &&= new URL(request.url()).pathname !== '/api/notices'))
+    const refusals = openRefusals(page, 'net::ERR_INTERNET_DISCONNECTED', '/api/')
+    await served.subagents([{ ...part, state: 'done', ended_at: new Date().toISOString() }])
+    await sleep(300)
+    await page.setOfflineMode(true)
+    const others = new AbortController()
+    for (let each = 0; isOpen && each < 40; each += 1) await (await fetch(`${served.url}/api/notices`, { signal: others.signal })).body.getReader().read()
+    others.abort()
+    await sleep(3000)
+    await app.holds('one ends just before the connection is lost, and the tile stands as it stood until it is back', [isOpen, await app.first('subagents')], [false, '1 working'])
+    await page.setOfflineMode(false)
+    await app.comes('and then says that it has ended', () => app.first('subagents'), '1 finished')
+    refusals.close()
+  })
+}
+
 const ANNOUNCES = 'the stub keeps no stream of notices, by which an App hears of a change'
 const JOURNEYS = [
   { run: alike, once: true },
@@ -945,6 +976,7 @@ const JOURNEYS = [
   { run: theSubagents },
   { run: workMeanwhile, realAlone: ANNOUNCES },
   { run: readsCounted, once: true, realAlone: ANNOUNCES },
+  { run: lostMeanwhile, once: true, realAlone: ANNOUNCES },
   { run: unread, once: true, realAlone: ANNOUNCES },
   { run: forty, once: true, realAlone: 'what is timed is the server\'s own answer' },
 ]
