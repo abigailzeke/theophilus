@@ -98,6 +98,16 @@ def short_time(moment: datetime) -> str:
     return f"{_WEEKDAYS[moment.weekday()][:3]} {moment:%H:%M}"
 
 
+def local_zone(moment: datetime) -> str:
+    """The offset from UTC of a time's own clock, and its zone's name after
+    it where the clock gives one: "UTC+01:00 (CET)". Many zones have none,
+    and a clock then gives the offset in its place, "+08", which is no
+    name."""
+    offset = f"UTC{moment.isoformat()[-len('+00:00'):]}"
+    name = moment.tzname()
+    return f"{offset} ({name})" if name and name.isalpha() else offset
+
+
 def range_in_words(start: datetime, end: datetime,
                    day_start_hour: int) -> str:
     """A range as every prompt and every row words it, by the days it

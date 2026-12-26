@@ -30,11 +30,14 @@ its time, its ID and its day. A list with no row is given whole, even
 over its limit.
 
 Today is the day the call's own clock shows, where a day starts at the
-hour the settings give, and yesterday the day before it. A day's rows are
-those that belong to it: a row whose range runs over several days belongs
-to a week, a month or a year and to no day, and is in no day's list or
-count, though it overlaps one: its profile carries what it changed, and a
-retrieval by date gives it with its period.
+hour the settings give, and yesterday the day before it. Under today
+stands that clock's offset from UTC, with its zone's name, so that the
+model can write a time of day whole. The time of the call is not given,
+since the session has the same text for as long as it lasts. A day's rows
+are those that belong to it: a row whose range runs over several days
+belongs to a week, a month or a year and to no day, and is in no day's
+list or count, though it overlaps one: its profile carries what it
+changed, and a retrieval by date gives it with its period.
 
 Stored text cannot pass for a part's own words: a message or a summary
 sits in a block it cannot end, and a name, an event or an episode on a
@@ -74,6 +77,7 @@ from .text import (
     block,
     day_in_words,
     local_time,
+    local_zone,
     one_line,
     short_time,
 )
@@ -150,7 +154,7 @@ def assemble(unit: Unit, session: str, now: datetime) -> list[Part]:
         DAY_SUMMARIES: _day_summaries(unit, today, held,
                                       limits.day_summaries_tokens),
         YESTERDAY_AND_TODAY: _yesterday_and_today(
-            today, held, limits.yesterday_and_today_tokens),
+            today, now, held, limits.yesterday_and_today_tokens),
         RECENT_MESSAGES: _recent_messages(unit, session, named,
                                           limits.recent_messages_tokens),
     }
@@ -424,10 +428,12 @@ _ROWS_LEFT_OUT = ("Earlier rows of these two days are left out here for "
                   "length; retrieve them by date.")
 
 
-def _yesterday_and_today(today: date, held, limit: int) -> str:
+def _yesterday_and_today(today: date, now: datetime, held,
+                         limit: int) -> str:
     """The two days' live events, and their live episodes that belong to
     no event, each on one line with its time, when it is a moment, and its
-    ID, for retrieval."""
+    ID, for retrieval; and, under today, the offset from UTC of the clock
+    that now is of."""
     yesterday = today - timedelta(days=1)
     days = ((yesterday, "Yesterday"), (today, "Today"))
     found = sorted([row for day, _ in days for row in held.get(day, ())],
@@ -444,8 +450,10 @@ def _yesterday_and_today(today: date, held, limit: int) -> str:
             if not listed:
                 listed = ["Left out here for length; retrieve it by date."
                           if day in held else "Nothing recorded."]
-            sections.append(f"## {label}, {day_in_words(day)}\n\n"
-                            + "\n".join(listed))
+            sections.append(f"## {label}, {day_in_words(day)}")
+            if day == today:
+                sections.append(f"Local time is {local_zone(now)}.")
+            sections.append("\n".join(listed))
         return "\n\n".join(sections)
 
     return cut(limit, lines, render, shortened=_instead)

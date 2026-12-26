@@ -1,5 +1,6 @@
 """The days of a session's context: today and yesterday as the call's own
-clock and the hour a day starts make them; yesterday's and today's live
+clock and the hour a day starts make them, with that clock's offset from
+UTC; yesterday's and today's live
 events and live episodes of no event, a line each, without what was
 replaced; the summaries of the five days before yesterday, or a line for a
 day with none that says what it holds; and a row that belongs to a week, a
@@ -8,7 +9,10 @@ overlaps the day. A replacement is written by a
 correction consolidated through the door, and a summary by a rollup worked
 through it."""
 
+import re
+import time
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from session_fixtures import AGENT, CET, USER
@@ -72,7 +76,7 @@ def test_yesterday_and_today_are_the_days_the_hour_makes_them(ready):
     assert days(ready, "s-1", at(11, 2, 30)) == (
         f"{DAYS_HEADING}\n\n## Yesterday, Wednesday 9 December 2026\n\n"
         "- Wed 20:00 [episode:3] Jonah Price read.\n\n"
-        "## Today, Thursday 10 December 2026\n\n"
+        "## Today, Thursday 10 December 2026\n\nLocal time is UTC+01:00.\n\n"
         "- Fri 01:00 [episode:4] Jonah Price danced.")
     # At 04:00 the day has turned.
     turned = days(ready, "s-2", at(11, 4))
@@ -87,6 +91,7 @@ def test_another_hour_makes_other_days(palace):
     assert days(palace, "s-1", at(11, 2, 30)) == (
         f"{DAYS_HEADING}\n\n## Yesterday, Thursday 10 December 2026\n\n"
         "Nothing recorded.\n\n## Today, Friday 11 December 2026\n\n"
+        "Local time is UTC+01:00.\n\n"
         "- Fri 01:00 [episode:1] Jonah Price danced.")
 
 
@@ -97,6 +102,43 @@ def test_today_is_the_day_the_calls_own_clock_shows(ready):
     assert "## Today, Thursday 10 December 2026" in days(ready, "s-1", NOW)
     assert "## Today, Friday 11 December 2026" in days(ready, "s-2",
                                                         singapore)
+
+
+@pytest.mark.parametrize("zone, summer, winter", [
+    ("Europe/London", "UTC+01:00 (BST)", "UTC+00:00 (GMT)"),
+    ("America/St_Johns", "UTC-02:30 (NDT)", "UTC-03:30 (NST)"),
+    ("UTC", "UTC+00:00 (UTC)", "UTC+00:00 (UTC)"),
+    # Whose clock gives no name, but the offset again in its place.
+    ("Asia/Singapore", "UTC+08:00", "UTC+08:00"),
+    ("Asia/Kathmandu", "UTC+05:45", "UTC+05:45")])
+def test_under_today_stands_the_offset_of_the_clock_that_makes_it_today(
+        ready, zone, summer, winter):
+    for month, said in ((7, summer), (12, winter)):
+        now = datetime(2026, month, 10, 12, tzinfo=ZoneInfo(zone))
+        found = days(ready, f"s-{month}", now)
+        assert re.findall("## Today, [^\n]*\n\n([^\n]*)\n\n", found) == [
+            f"Local time is {said}."]
+        assert found.count("Local time is") == 1
+
+
+def test_with_no_time_given_the_offset_is_that_of_the_processs_own_clock(
+        ready, monkeypatch):
+    """The clock that says which day is today, read once for the two."""
+    try:
+        with monkeypatch.context() as patched:
+            patched.setenv("TZ", "Pacific/Honolulu")
+            time.tzset()
+            found = days(ready, "s-1", None)
+    finally:
+        time.tzset()
+    assert "\n\nLocal time is UTC-10:00 (HST).\n\n" in found
+
+
+def test_the_time_of_the_call_is_not_told(ready):
+    """It would be untrue an hour later, and the text is given again."""
+    morning = days(ready, "s-1", at(10, 9, 17))
+    assert morning == days(ready, "s-2", at(10, 21, 43))
+    assert days(ready, "s-1", at(10, 21, 43)) == morning
 
 
 # Yesterday's and today's rows.
@@ -133,7 +175,7 @@ def test_events_and_their_unjoined_episodes_without_what_was_replaced(
         f"{DAYS_HEADING}\n\n## Yesterday, Wednesday 9 December 2026\n\n"
         f"- Wed 18:15 [episode:{late}] Jonah Price's van was late.\n"
         f"- Wed 18:15 [event:{moved}] Jonah Price moved to Fenwick.\n\n"
-        "## Today, Thursday 10 December 2026\n\n"
+        "## Today, Thursday 10 December 2026\n\nLocal time is UTC+01:00.\n\n"
         f"- [episode:{met}] Jonah Price met Marta Kovač.\n"
         f"- Thu 09:00 [event:{right}] Jonah Price moved to York, not to "
         "Leeds.\n"
@@ -195,7 +237,7 @@ def test_a_weekend_told_on_monday_is_in_no_days_list_though_it_overlaps_yesterda
     assert days(ready, "s-1", at(7, 20)) == (
         f"{DAYS_HEADING}\n\n## Yesterday, Sunday 6 December 2026\n\n"
         f"- [episode:{fished}] Jonah Price fished.\n\n"
-        "## Today, Monday 7 December 2026\n\n"
+        "## Today, Monday 7 December 2026\n\nLocal time is UTC+01:00.\n\n"
         f"- Mon 09:02 [episode:{tired}] Jonah Price is tired.")
     # On Sunday itself, had the call been made then, and on any day after.
     for now in (at(6, 20), at(8, 9)):
@@ -219,14 +261,15 @@ def test_a_row_of_a_month_or_a_year_is_in_no_days_list(ready):
         Happening(at(1, 19), "Jonah Price sang at the hall.")])
     found = days(ready, "s-1", at(1, 20))
     assert found.endswith(
-        "## Today, Tuesday 1 December 2026\n\n"
+        "## Today, Tuesday 1 December 2026\n\nLocal time is UTC+01:00.\n\n"
         f"- Tue 19:00 [episode:{sang}] Jonah Price sang at the hall.")
     for later in (days(ready, "s-2", at(2, 9)), found):
         assert not [word for word in ("Fenwick", "cello", "viola")
                     if word in later]
     new_year = datetime(2026, 1, 1, 20, tzinfo=CET)
     assert days(ready, "s-3", new_year).endswith(
-        "## Today, Thursday 1 January 2026\n\nNothing recorded.")
+        "## Today, Thursday 1 January 2026\n\nLocal time is UTC+01:00.\n\n"
+        "Nothing recorded.")
 
 
 def test_a_row_of_a_month_or_a_year_is_in_no_days_count(ready):
