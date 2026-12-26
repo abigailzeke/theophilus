@@ -230,6 +230,16 @@ describe('the kit’s dialog', () => {
     }
   })
 
+  // As a finger's may be, which was down before it was shown.
+  it('with scrimCloses, stays open at a click on the scrim whose press did not begin in it, after one there that it did not take', async () => {
+    const { said, element, send, press } = await dialog(true, { scrimCloses: true })
+    await press([element, 10])
+    vi.advanceTimersByTime(PAST)
+    send('click', [element, 10])
+    await settle()
+    expect([element.open, said]).toEqual([true, []])
+  })
+
   it('holds back no key within that time, after a press that it did not take too', async () => {
     const { said, element, press, key } = await dialog(true)
     const control = element.querySelector('button')!
