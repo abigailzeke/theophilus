@@ -32,18 +32,13 @@
 import { reactive } from 'vue'
 import type { Quote } from './api'
 import type { Panel } from './dashboard'
+import type { OutputFacts } from './outputs'
 import { W } from './words'
 
-// The file a thing is about, by what the server says of it: its name; its path
-// under outputs/, its media type and its size, each null where it cannot be
-// opened; and its picture, by the address of its bytes, with when that was last
-// changed. What opens it is made elsewhere (lib/outputs.ts).
-export interface QuotedFile {
-  name: string
-  path: string | null
-  mediaType: string | null
-  bytes: number | null
-  changed: string | null
+// The file a thing is about, by what the server tells of it, and its picture,
+// by the address of its bytes, or null for none. What opens it is made where it
+// is drawn (lib/outputs.ts, fileFrom()).
+export interface QuotedFile extends OutputFacts {
   picture: string | null
 }
 

@@ -1,0 +1,75 @@
+<script setup lang="ts">
+// GrowField: a field of the message box that grows with its text: the
+// message's own, or that of an answer. It spans the width it is given, is at
+// most 35% of the App's height, and scrolls past that. Its class goes to its
+// place in the box, and whatever else its caller gives it to the field itself,
+// its name and its placeholder among them, which has one line, cut with an
+// ellipsis. toEnd() gives it the focus with the caret at its end.
+//
+// The field is sized by layout, not by script. A hidden copy of its text
+// shares its grid cell and sets the cell's height, and the field fills the
+// cell, so the field never collapses between keys.
+import { ref, type HTMLAttributes } from 'vue'
+
+defineOptions({ inheritAttrs: false })
+const props = defineProps<{ class?: HTMLAttributes['class'] }>()
+const text = defineModel<string>({ default: '' })
+
+// What decides where the text breaks into lines and how tall it is, the
+// same on the field and on its copy.
+const LINES =
+  'col-start-1 row-start-1 min-h-target max-h-[calc(var(--app-height,100dvh)*0.35)] min-w-0 px-4 pt-3 pb-1 text-field leading-6 whitespace-pre-wrap wrap-break-word'
+const FIELD = [LINES, 'resize-none overflow-y-auto bg-transparent outline-none placeholder:truncate placeholder:text-muted-foreground placeholder-shown:truncate']
+// A new line at the end of the text makes a line in the field, but in the
+// copy only when something follows it: the space after it is that.
+const COPY = [LINES, "invisible overflow-hidden after:content-['_']"]
+
+const field = ref<HTMLTextAreaElement | null>(null)
+
+// Takes the field's text on every input event. v-model would wait for the
+// end of an IME composition, as a phone keyboard or dictation holds a
+// word, and the hidden copy would lag behind the field.
+function take(event: Event) {
+  text.value = (event.target as HTMLTextAreaElement).value
+}
+
+// Saves the caret or selection when the field loses the focus, and restores
+// it when the field regains it. A press elsewhere moves the page's
+// selection, so a field refocused by script would otherwise have its caret
+// at the start. A press in the field still places the caret where pressed,
+// since the browser places it after the focus arrives.
+let place: { start: number; end: number; direction: 'forward' | 'backward' | 'none' } | null = null
+function keepPlace() {
+  const element = field.value
+  if (element) place = { start: element.selectionStart, end: element.selectionEnd, direction: element.selectionDirection }
+}
+function givePlace() {
+  if (place) field.value?.setSelectionRange(place.start, place.end, place.direction)
+}
+
+function toEnd() {
+  const element = field.value
+  if (!element) return
+  element.focus({ preventScroll: true })
+  element.setSelectionRange(element.value.length, element.value.length)
+}
+defineExpose({ toEnd })
+</script>
+
+<template>
+  <div data-testid="grow-field" class="grid min-w-0 grid-cols-1" :class="props.class">
+    <textarea
+      v-bind="$attrs"
+      ref="field"
+      :value="text"
+      :class="FIELD"
+      rows="1"
+      enterkeyhint="enter"
+      autocomplete="off"
+      @input="take"
+      @blur="keepPlace"
+      @focus="givePlace"
+    ></textarea>
+    <div data-testid="grow-field-copy" :class="COPY" aria-hidden="true">{{ text }}</div>
+  </div>
+</template>

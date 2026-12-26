@@ -1,72 +1,83 @@
 <script setup lang="ts">
-// MessageComposer: the message box, as one card. The textarea spans the
-// card's width and grows with its text. Above it, the tray holds the files
-// chosen for the message (FileTray). Under it, a row holds the control
-// that chooses files, a round button with a plus; the one that opens the
-// dashboard (DashboardButton), which says how many things wait there, by
-// `waiting`, and whose press is said by `openDashboard`; the default slot's
-// content (ConversationFacts, from App.vue), which is given the card; then
-// Send: a round button with an arrow, named by its text. Send is held
-// until every file has arrived, and while there is neither text nor a
-// file. On a device with a keyboard and a pointer, Enter sends and
-// Shift+Enter starts a new line; on a phone, the return key starts a new
-// line. The placeholder names the agent on one line, cut with an ellipsis
-// when the name is long. fill() puts a suggested answer in the box and
-// never sends it.
+// MessageComposer: the message box, as one card. The message's own field
+// spans the card's width and grows with its text (GrowField). Above it stands
+// what the message quotes (QuotedItem), each thing over a field for its answer
+// where it asks something, and above that the tray of the files chosen for the
+// message (FileTray), with what the App has to say of either under it. Under
+// the field, a row holds the control that chooses files, a round button with a
+// plus; the one that opens the dashboard (DashboardButton), which says how many
+// things wait there, by `waiting`, and whose press is said by `openDashboard`;
+// the default slot's content (ConversationFacts, from App.vue), which is given
+// the card; then Send: a round button with an arrow, named by its text. Send
+// is held until every file has arrived, and while there is no text, no answer
+// and no file. On a device with a keyboard and a pointer, Enter sends from any
+// of the fields and Shift+Enter starts a new line; on a phone, the return key
+// starts a new line. The placeholder names the agent on one line. fill() puts a
+// suggested first answer in the message's own field and never sends it.
+//
+// What is quoted is held by the store (lib/quoted.ts), and is quoted elsewhere.
+// Where all of it asks something, and the user has written nothing of the
+// message's own, that field gives way, so that one question has one field; but
+// never from under the caret: a user who empties it writes on in it, and it
+// goes once the caret is in another. The field that is written in next, by
+// toField(), is the message's own, or, where that has given way, the last thing
+// quoted's; and toAnswer() gives the caret to the answer of one thing. One that
+// is taken out leaves what the user wrote under it in the message's own field,
+// after what stands there. A file that one is about opens in the App's viewer
+// or reader (`view`, and `read`, with whose file it is, for the way back to it
+// by toFile()).
+//
+// What is quoted scrolls by itself where it would leave no room for the App's
+// top and a line of the conversation, or, over a phone's keyboard, where it
+// would take more than half of what is seen; and it gives up its room before
+// the rest of the card does, so that the row is always in reach. Whatever of it
+// has the focus stays in view as that room changes.
 //
 // Files come by the one file input, which takes several of any type, by a
-// paste of files into the box and by a drop on it, as by a drop on the
-// conversation (ConversationView). A message the server could not take for
-// a file it no longer had comes back here: its words, before any typed
-// since, and its files in the tray. The last item removed from the tray by
-// the keyboard gives the focus to the control that attaches files.
-//
-// The box is sized by layout, not by script. A hidden copy of its text
-// shares its grid cell and sets the cell's height, and the box fills the
-// cell, so the box never collapses between keys.
+// paste of files into any of the fields and by a drop on the box, as by a drop
+// on the conversation (ConversationView). A message the server could not take
+// for a file it no longer had comes back here: its words, before any typed
+// since, its quotes among those that stand here, and its files in the tray. The
+// last item removed from the tray by the keyboard gives the focus to the
+// control that attaches files.
 import { ArrowUpIcon, PlusIcon } from '@lucide/vue'
-import { unrefElement } from '@vueuse/core'
+import { unrefElement, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { Button } from '@/components/ui/button'
+import { FieldError } from '@/components/ui/field'
 import { store } from '../app'
+import type { AttachedFile } from '../lib/files'
+import { isSameThing, type Quoted, type QuotedId } from '../lib/quoted'
 import { W } from '../lib/words'
 import DashboardButton from './DashboardButton.vue'
 import FileTray from './FileTray.vue'
+import GrowField from './GrowField.vue'
+import QuotedItem from './QuotedItem.vue'
 
-const props = withDefaults(defineProps<{ agent?: string; waiting?: number }>(), { agent: '', waiting: 0 })
-const emit = defineEmits<{ openDashboard: [] }>()
-
-// What decides where the text breaks into lines and how tall it is, the
-// same on the box and on its copy: a text field's words, and the box at
-// most 35% of the App's height.
-const LINES =
-  'col-start-1 row-start-1 min-h-target max-h-[calc(var(--app-height,100dvh)*0.35)] min-w-0 px-4 pt-3 pb-1 text-field leading-6 whitespace-pre-wrap wrap-break-word'
-const BOX = [LINES, 'resize-none overflow-y-auto bg-transparent outline-none placeholder:truncate placeholder:text-muted-foreground placeholder-shown:truncate']
-// A new line at the end of the text makes a line in the box, but in the
-// copy only when something follows it: the space after it is that.
-const COPY = [LINES, "invisible overflow-hidden after:content-['_']"]
+withDefaults(defineProps<{ agent?: string; waiting?: number }>(), { agent: '', waiting: 0 })
+const emit = defineEmits<{ openDashboard: []; view: [file: AttachedFile]; read: [file: AttachedFile, of: QuotedId] }>()
 
 const text = ref('')
-const box = ref<HTMLTextAreaElement | null>(null)
 const card = ref<HTMLElement | null>(null)
-const field = ref<HTMLInputElement | null>(null)
+const chooser = ref<HTMLInputElement | null>(null)
 const tray = store.tray
-const canSend = computed(() => !store.state.streaming && (text.value.trim() !== '' || tray.state.items.length > 0) && tray.arrived())
+const quoted = store.quoted
+const canSend = computed(() => !store.state.streaming && (text.value.trim() !== '' || quoted.hasAnswer() || tray.state.items.length > 0) && tray.arrived())
 
 // The file input, never in the way: the control opens it, and what it
 // gives goes to the tray, the input emptied so that the same file can be
 // chosen again.
 function choose() {
-  field.value?.click()
+  chooser.value?.click()
 }
 function chosen() {
-  const given = [...(field.value?.files ?? [])]
-  if (field.value) field.value.value = ''
+  const given = [...(chooser.value?.files ?? [])]
+  if (chooser.value) chooser.value.value = ''
   if (given.length) tray.add(given)
 }
 
-// Files pasted into the box go to the tray, and their names are not
-// written in it; a paste of text alone is the box's own.
+// Files pasted into a field go to the tray, and their names are not
+// written in it; a paste of text alone is the field's own.
 function pasted(event: ClipboardEvent) {
   const given = [...(event.clipboardData?.files ?? [])]
   if (!given.length) return
@@ -98,79 +109,102 @@ watch(
   { immediate: true },
 )
 
-// Takes the box's text on every input event. v-model would wait for the
-// end of an IME composition, as a phone keyboard or dictation holds a
-// word, and the hidden copy would lag behind the box.
-function take(event: Event) {
-  text.value = (event.target as HTMLTextAreaElement).value
+// The fields: the message's own, whether the caret is there, or was there
+// last; and each thing that is quoted, as it is drawn, by its key.
+const OWN = 'composer-text'
+const own = useTemplateRef<InstanceType<typeof GrowField>>('own')
+const isAtOwn = ref(false)
+function arrived({ target }: FocusEvent) {
+  if (target instanceof HTMLTextAreaElement) isAtOwn.value = target.id === OWN
+}
+const hasOwn = computed(() => isAtOwn.value || text.value.trim() !== '' || !quoted.state.things.length || quoted.state.things.some(({ asks }) => asks === null))
+const keyOf = ({ panel, number }: QuotedId) => `${panel} ${number}`
+const drawn = new Map<string, InstanceType<typeof QuotedItem>>()
+function kept(thing: QuotedId, item: InstanceType<typeof QuotedItem> | null) {
+  if (item) drawn.set(keyOf(thing), item)
+  else drawn.delete(keyOf(thing))
+}
+const itemOf = (thing: QuotedId | undefined) => thing && drawn.get(keyOf(thing))
+
+// Each once what is drawn has caught up with what is held.
+const toField = () => void nextTick(() => (own.value ?? itemOf(quoted.state.things.at(-1)))?.toEnd())
+function toAnswer(of: QuotedId) {
+  const thing = quoted.state.things.find((each) => isSameThing(each, of))
+  if (thing?.asks) void nextTick(() => itemOf(thing)?.toEnd())
+  else toField()
+}
+const toFile = (of: QuotedId) => void nextTick(() => itemOf(of)?.toFile())
+
+// What the user wrote under a thing that is taken out goes on in the message's
+// own field, with the caret. Where that is nothing and it was taken out by a
+// key, the focus goes to the next one's control, or the one's before it, or,
+// with none left, to the message's own field.
+function remove(thing: Quoted, byKey: boolean) {
+  const at = quoted.state.things.indexOf(thing)
+  const words = quoted.remove(thing)
+  if (words) {
+    text.value = text.value.trim() ? `${text.value.trimEnd()}\n${words}` : words
+    return toField()
+  }
+  if (!byKey) return
+  const next = quoted.state.things[at] ?? quoted.state.things[at - 1]
+  if (next) void nextTick(() => itemOf(next)?.toRemove())
+  else toField()
 }
 
-// Puts a suggested answer in the box, with the caret at its end, and
-// sends nothing. It replaces the box's text when that is empty or another
-// suggested answer, and is appended otherwise, so nothing the user wrote
-// is lost.
+const scroller = useTemplateRef<HTMLElement>('scroller')
+useResizeObserver(scroller, () => drawn.forEach((item) => item.keepInView()))
+
+// Puts a suggested answer in the message's own field, with the caret at its
+// end, and sends nothing. It replaces the field's text when that is empty or
+// another suggested answer, and is appended otherwise, so nothing the user
+// wrote is lost.
 function fill(words: string) {
   const held = text.value.trim()
   text.value = !held || (W.suggest.answers as readonly string[]).includes(held) ? words : `${text.value.trimEnd()} ${words}`
-  void nextTick(() => {
-    const element = box.value
-    if (!element) return
-    element.focus({ preventScroll: true })
-    element.setSelectionRange(element.value.length, element.value.length)
-  })
+  toField()
 }
-defineExpose({ fill })
+defineExpose({ fill, toField, toAnswer, toFile })
 
-// Saves the caret or selection when the box loses the focus, and restores
-// it when the box regains it. A press elsewhere moves the page's
-// selection, so a box refocused by script would otherwise have its caret
-// at the start. A press in the box still places the caret where pressed,
-// since the browser places it after the focus arrives.
-let place: { start: number; end: number; direction: 'forward' | 'backward' | 'none' } | null = null
-function keepPlace() {
-  const element = box.value
-  if (element) place = { start: element.selectionStart, end: element.selectionEnd, direction: element.selectionDirection }
-}
-function givePlace() {
-  const element = box.value
-  if (element && place) element.setSelectionRange(place.start, place.end, place.direction)
-}
-
-// The card acts as one field: a press on it outside the text, its
-// controls and the tray puts the caret at the end of the text. A press
-// that begins in the text or on a control belongs to them, so a drag that
-// selects text and ends elsewhere on the card keeps its selection; and one
-// in the tray belongs to the tray, so that it opens no keyboard.
+// The card acts as one field: a press on it outside its fields, its
+// controls and the tray puts the caret at the end of the field that is written
+// in next. A press that begins in a field or on a control, a link among them,
+// belongs to them, so a drag that selects text and ends elsewhere on the card
+// keeps its selection; and one in the tray belongs to the tray, so that it
+// opens no keyboard.
 const trayed = useTemplateRef<InstanceType<typeof FileTray>>('trayed')
 // The control that attaches files, which takes the focus when the last
 // item is removed by the keyboard.
 const attach = useTemplateRef<InstanceType<typeof Button>>('attach')
-const own = (target: EventTarget | null) =>
-  target instanceof Element && (target.closest('textarea, button') !== null || (trayed.value?.$el as Node | undefined)?.contains(target) === true)
+const isOf = (target: EventTarget | null) =>
+  target instanceof Element && (target.closest('textarea, button, a') !== null || (trayed.value?.$el as Node | undefined)?.contains(target) === true)
 let pressedOwn = false
 function pressCard(event: MouseEvent) {
-  pressedOwn = own(event.target)
-  // Keep the focus where it is between the press and the click, so the box
-  // does not lose it.
+  pressedOwn = isOf(event.target)
+  // Keep the focus where it is between the press and the click, so the
+  // field does not lose it.
   if (!pressedOwn) event.preventDefault()
 }
 function tapCard(event: MouseEvent) {
   const began = pressedOwn
   pressedOwn = false
-  if (began || own(event.target)) return
-  const element = box.value
-  if (!element) return
-  element.focus({ preventScroll: true })
-  element.setSelectionRange(element.value.length, element.value.length)
+  if (!began && !isOf(event.target)) toField()
 }
 
+// A field that goes with the message had the caret, which then goes to the one
+// that is written in next.
 function submit() {
   if (!canSend.value) return
-  if (store.send(text.value)) text.value = ''
+  const wasWriting = document.activeElement instanceof HTMLTextAreaElement && card.value?.contains(document.activeElement)
+  if (!store.send(text.value)) return
+  text.value = ''
+  void nextTick(() => {
+    if (wasWriting && document.activeElement === document.body) toField()
+  })
 }
 
 function onKey(event: KeyboardEvent) {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !(event.target instanceof HTMLTextAreaElement)) return
   if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
   event.preventDefault()
   submit()
@@ -179,36 +213,40 @@ function onKey(event: KeyboardEvent) {
 
 <template>
   <form data-testid="composer" class="w-full pt-1 pb-2 font-sans md:pointer-fine:pb-5" @submit.prevent="submit" @dragover="dragging" @drop="dropped">
-    <label class="sr-only" for="composer-text">{{ W.composer.label }}</label>
+    <!-- At its tallest it leaves the App's top, and a line of what is under it. -->
     <div
       ref="card"
       data-testid="composer-card"
-      class="mx-auto flex w-full max-w-column cursor-text flex-col rounded-composer border border-input bg-card text-card-foreground shadow-composer transition-colors duration-base ease-standard has-[textarea:focus]:border-muted-foreground motion-reduce:transition-none"
+      class="mx-auto flex max-h-[calc(var(--app-height,100dvh)-var(--top-height,0px)-env(safe-area-inset-bottom)-var(--spacing)*16)] w-full max-w-column cursor-text flex-col rounded-composer border border-input bg-card text-card-foreground shadow-composer transition-colors duration-base ease-standard has-[textarea:focus]:border-muted-foreground motion-reduce:transition-none"
       @mousedown="pressCard"
       @click="tapCard"
+      @focusin="arrived"
+      @keydown="onKey"
+      @paste="pasted"
     >
       <FileTray ref="trayed" @emptied="unrefElement(attach)?.focus()" />
-      <div class="grid grid-cols-1">
-        <textarea
-          id="composer-text"
-          ref="box"
-          data-testid="composer-text"
-          :value="text"
-          :class="BOX"
-          rows="1"
-          :placeholder="W.composer.placeholder(props.agent)"
-          enterkeyhint="enter"
-          autocomplete="off"
-          @input="take"
-          @keydown="onKey"
-          @blur="keepPlace"
-          @focus="givePlace"
-          @paste="pasted"
-        ></textarea>
-        <div data-testid="composer-copy" :class="COPY" aria-hidden="true">{{ text }}</div>
+      <FieldError v-if="quoted.state.sentences.length" data-testid="quoted-sentences" class="px-3 pt-2 wrap-anywhere" :errors="quoted.state.sentences" />
+      <div v-if="quoted.state.things.length" ref="scroller" data-testid="composer-quoted" class="max-h-[max(var(--app-height,100dvh)*0.5,var(--app-height,100dvh)-17rem)] overflow-y-auto overscroll-contain">
+        <QuotedItem
+          v-for="thing in quoted.state.things"
+          :key="keyOf(thing)"
+          :ref="(item) => kept(thing, item as InstanceType<typeof QuotedItem> | null)"
+          :item="thing"
+          :agent="agent"
+          @answer="(words) => quoted.answer(thing, words)"
+          @accept="quoted.accept(thing)"
+          @remove="(byKey) => remove(thing, byKey)"
+          @view="(file) => emit('view', file)"
+          @read="(file) => emit('read', file, thing)"
+          @unopened="(is) => quoted.say(is ? W.files.notOpened(thing.file!.name) : null)"
+        />
       </div>
+      <template v-if="hasOwn">
+        <label class="sr-only" :for="OWN">{{ W.composer.label }}</label>
+        <GrowField :id="OWN" ref="own" v-model="text" data-testid="composer-text" :placeholder="W.composer.placeholder(agent)" />
+      </template>
       <div data-testid="composer-row" class="flex items-center gap-1 px-1 pb-1">
-        <input ref="field" data-testid="composer-files" class="sr-only" type="file" multiple tabindex="-1" aria-hidden="true" @change="chosen" />
+        <input ref="chooser" data-testid="composer-files" class="sr-only" type="file" multiple tabindex="-1" aria-hidden="true" @change="chosen" />
         <Button ref="attach" data-testid="composer-attach" variant="outline" size="round" type="button" :title="W.composer.attach" @click="choose">
           <PlusIcon />
           <span class="sr-only">{{ W.composer.attach }}</span>

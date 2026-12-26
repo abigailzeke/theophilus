@@ -102,6 +102,28 @@ export function outputOf(given: unknown): Output | null {
   return { id, name, bytes, folder, changed: date, cursor, file: null, refused, deletable: !HALF_PAIR.test(pathUnder(folder, name)) }
 }
 
+// What something other than the list tells of a file under outputs/, as a
+// question that is about one does: its path there, its name, its media type,
+// its size and when it was last changed, each null where it is not told.
+export interface OutputFacts {
+  path: string | null
+  name: string
+  mediaType: string | null
+  bytes: number | null
+  changed: string | null
+}
+
+// The object by which that file opens, or null for one with no path, no type
+// or no size, which is gone or cannot be opened. Its address names its version
+// too: by when it was changed where that is told, as the address of its picture
+// does (lib/dashboard.ts), so that both are one, and by its size where it is
+// not. Its path is what tells it from another.
+export function fileFrom({ path, name, mediaType, bytes, changed }: OutputFacts): AttachedFile | null {
+  if (path === null || mediaType === null || bytes === null) return null
+  const address = pathOf`/api/outputs/${path}?version=${changed ?? String(bytes)}`
+  return address === null ? null : { id: path, name, media_type: mediaType, bytes, width: null, height: null, direction: 'presented', address }
+}
+
 // Shapes a page: its files of the shape, once each by their ID, in its
 // order, and its cursor; or null when the body is not a page.
 export function pageOf(given: unknown): OutputsPage | null {
