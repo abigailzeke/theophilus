@@ -29,8 +29,9 @@ what the generic one does.
            as many as a list holds, those at work first, in the order they
            started, and then those that have ended, the last to end first,
            each by its title, since when it works or when it ended, one word
-           for how it stands, and, while it works, its latest step; and how
-           many are not listed, where there are more
+           for how it stands, and, while it works, its latest step; then the
+           last of those counts, where there is one more than a tile has room
+           for; and how many are not listed, where there are more
   files    the newest files under outputs/, each by its name, when it was
            last changed, its path, its type and its size, and its picture
            where it is one
@@ -142,6 +143,10 @@ STANDINGS = {None: (WAITING, "Not updated yet"),
 # nothing failed.
 SUBAGENT_STANDINGS = {WORKING: (WAITING, "Working"), FAILED: (WRONG, "Failed"),
                       STOPPED: (None, "Stopped"), DONE: (GOOD, "Finished")}
+
+# The most counts that stand under the first: a small tile has one line for
+# them, and on a phone no room there for a third.
+COUNTS_UNDER = 2
 
 # What an item of the work queue asks of the user, by its kind, in the words
 # of a block of questions.
@@ -322,9 +327,12 @@ class OwnData:
         working = [each for each in subagents if each.state == WORKING]
         ended = sorted((each for each in subagents if each.state != WORKING),
                        key=lambda each: each.ended_at, reverse=True)
-        blocks = [_together(subagents), {"kind": LIST, "items": [
+        counts = _counted(subagents)
+        blocks = [_together(subagents, counts), {"kind": LIST, "items": [
             _subagent_shown(each)
             for each in [*working, *ended][:MOST_ITEMS]]}]
+        blocks += [{"kind": TEXT, "text": f"{count}."}
+                   for count in list(counts.values())[1 + COUNTS_UNDER:]]
         more = len(subagents) - MOST_ITEMS
         if more > 0:
             blocks.append({"kind": TEXT, "text": ONE_NOT_LISTED if more == 1
@@ -380,21 +388,28 @@ def _as_of(time: datetime | None) -> str | None:
     return None if time is None else time.isoformat(timespec="milliseconds")
 
 
-def _together(subagents: Sequence[Subagent]) -> dict[str, Any]:
-    """How the subagents stand together, as a status: how many are in the
-    first of the states there is any in, by SUBAGENT_STANDINGS, and under it
-    how many are in each of the others. Where there is no other: when the
-    last of them ended, if each has finished; and the title of one that is
-    alone at work."""
-    said = {state: f"{count:,} {word.lower()}"
+def _counted(subagents: Sequence[Subagent]) -> dict[str, str]:
+    """How many of the subagents are in each of the states there is any in,
+    in words, by SUBAGENT_STANDINGS and in its order."""
+    return {state: f"{count:,} {word.lower()}"
             for state, (_, word) in SUBAGENT_STANDINGS.items()
             if (count := sum(each.state == state for each in subagents))}
-    first, *others = said
+
+
+def _together(subagents: Sequence[Subagent],
+              counts: Mapping[str, str]) -> dict[str, Any]:
+    """How the subagents stand together, as a status, by their counts: how
+    many are in the first of the states, and under it how many are in each of
+    the next COUNTS_UNDER. Where there is no other: when the last of them
+    ended, if each has finished; and the title of one that is alone at
+    work."""
+    first, *others = counts
     # A status has a tone always: of those that were stopped it is WAITING.
     status = {"kind": STATUS, "tone": SUBAGENT_STANDINGS[first][0] or WAITING,
-              "text": said[first]}
+              "text": counts[first]}
     if others:
-        status["note"] = ", ".join(said[state] for state in others)
+        status["note"] = ", ".join(
+            counts[state] for state in others[:COUNTS_UNDER])
     elif first == DONE:
         status["time"] = max(each.ended_at for each in subagents).isoformat(
             timespec="milliseconds")

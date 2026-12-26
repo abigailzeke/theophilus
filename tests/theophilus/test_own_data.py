@@ -133,8 +133,8 @@ def alone(**given):
         "queue": lambda: (), "update": dict,
         "context": lambda: (None, None, None),
         "next_update": lambda: None, "usage": lambda: None,
-        "subagents": lambda: (None, ()), "newest": lambda most: (), "file_at": None, "found": None,
-        **given})
+        "subagents": lambda: (None, ()), "newest": lambda most: (),
+        "file_at": None, "found": None, **given})
 
 
 def read(own, panel):
@@ -641,7 +641,7 @@ def test_with_no_subagent_started_a_line_says_so(own):
     ([WORKING, WORKING, WORKING], {"tone": "waiting", "text": "3 working"}),
     ([DONE, WORKING, STOPPED, FAILED, WORKING],
      {"tone": "waiting", "text": "2 working",
-      "note": "1 failed, 1 stopped, 1 finished"}),
+      "note": "1 failed, 1 stopped"}),
     ([WORKING, DONE, DONE],
      {"tone": "waiting", "text": "1 working", "note": "2 finished"}),
     ([WORKING, STOPPED],
@@ -660,10 +660,25 @@ def test_with_no_subagent_started_a_line_says_so(own):
     ([DONE], {"tone": "good", "text": "1 finished", "time": clock(59)}),
     ([DONE] * 5, {"tone": "good", "text": "5 finished", "time": clock(59)})],
     ids=lambda given: "-".join(given) if isinstance(given, list) else "")
-def test_how_they_stand_together_leads_and_counts_each(own, states, status):
+def test_how_they_stand_together_leads_with_two_other_counts_at_the_most(
+        own, states, status):
     own.started = subagents(*states)
-    [first, _] = read_fitted(own, "subagents")
+    first, *_ = read_fitted(own, "subagents")
     assert first == {"kind": "status", **status}
+
+
+@pytest.mark.parametrize("states, said", [
+    ([DONE, WORKING, STOPPED, FAILED, DONE], ["2 finished."]),
+    ([WORKING, STOPPED, FAILED], []), ([FAILED, STOPPED, DONE], []),
+    ([FAILED, STOPPED, WORKING, *[DONE] * 9],
+     ["9 finished.", "2 more are not listed."])],
+    ids=lambda given: str(len(given)))
+def test_a_count_that_the_status_has_no_room_for_is_said_under_the_list(
+        own, states, said):
+    own.started = subagents(*states)
+    _, block, *under = read_fitted(own, "subagents")
+    assert block["kind"] == "list"
+    assert under == [{"kind": "text", "text": words} for words in said]
 
 
 def test_one_alone_at_work_is_named_under_that(own):
@@ -678,7 +693,7 @@ def test_one_alone_at_work_is_named_under_that(own):
 
 def test_those_at_work_are_listed_first_and_then_the_last_to_end(own):
     own.started = subagents(WORKING, FAILED, STOPPED, WORKING, DONE)
-    [_, block] = read_fitted(own, "subagents")
+    _, block, *_ = read_fitted(own, "subagents")
     # In the order they started; and a step is said of nothing that ended,
     # nor a mark of one that was stopped.
     assert block == {"kind": "list", "items": [

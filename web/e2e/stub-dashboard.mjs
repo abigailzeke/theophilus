@@ -41,8 +41,9 @@ function toolsOf({ connections, mcpServers }) {
 const STANDINGS = { null: ['waiting', 'Not updated yet'], pending: ['waiting', 'Updating'], done: ['good', 'Updated'], failed: ['wrong', 'Update failed'] }
 const WEEK = 7 * 24 * 60 * 60
 // How a subagent stands, by its state, in the order in which they are counted;
-// and the most items of a list.
+// the most counts under the first; and the most items of a list.
 const SUBAGENT_STANDINGS = { working: ['waiting', 'Working'], failed: ['wrong', 'Failed'], stopped: [null, 'Stopped'], done: ['good', 'Finished'] }
+const COUNTS_UNDER = 2
 const MOST_ITEMS = 10
 const FILES_SHOWN = 5
 // The largest picture a panel names: its bytes, and its pixels a side.
@@ -96,11 +97,11 @@ const OWN = {
     const ended = subagents.filter((each) => each.ended_at !== null).toSorted((one, other) => new Date(other.ended_at) - new Date(one.ended_at))
     const [first, ...others] = Object.entries(SUBAGENT_STANDINGS).filter(([state]) => of(state).length).map(([state, [tone, word]]) => ({ state, tone: tone ?? 'waiting', words: `${of(state).length} ${word.toLowerCase()}` }))
     const isAlone = subagents.length === 1 && first.state === 'working'
-    const under = others.length ? { note: others.map(({ words }) => words).join(', ') } : first.state === 'done' ? { time: ended[0].ended_at } : isAlone ? { note: titleOf(subagents[0]) } : {}
+    const under = others.length ? { note: others.slice(0, COUNTS_UNDER).map(({ words }) => words).join(', ') } : first.state === 'done' ? { time: ended[0].ended_at } : isAlone ? { note: titleOf(subagents[0]) } : {}
     const item = ({ state, ...each }, note, time) => said({ title: titleOf(each), note, detail: SUBAGENT_STANDINGS[state][1], time, tone: SUBAGENT_STANDINGS[state][0] })
     const items = [...of('working').map((each) => item(each, each.step, each.started_at)), ...ended.map((each) => item(each, null, each.ended_at))]
     const more = items.length - MOST_ITEMS
-    return { blocks: [{ kind: 'status', tone: first.tone, text: first.words, ...under }, { kind: 'list', items: items.slice(0, MOST_ITEMS) }, ...(more > 0 ? text(more === 1 ? '1 more is not listed.' : `${more} more are not listed.`) : [])] }
+    return { blocks: [{ kind: 'status', tone: first.tone, text: first.words, ...under }, { kind: 'list', items: items.slice(0, MOST_ITEMS) }, ...others.slice(COUNTS_UNDER).flatMap(({ words }) => text(`${words}.`)), ...(more > 0 ? text(more === 1 ? '1 more is not listed.' : `${more} more are not listed.`) : [])] }
   },
   files: async ({ outputs }, found) => {
     const newest = outputs.toSorted((one, other) => other.changed - one.changed).slice(0, FILES_SHOWN)

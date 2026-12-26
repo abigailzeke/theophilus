@@ -37,10 +37,12 @@
 // 9. The stub's dashboard held to the real server's, over the same
 //    conversation, files, queue, run and subagents, but for the times.
 // 10. The subagents, in each way they can stand together: none, one at work,
-//    several of which one failed, one that was stopped, all of them finished,
-//    and more than are listed. Each is held on its tile and opened: what leads
-//    and what is under it, every row with its step, its time, its word and its
-//    mark, the words and the marks from pixels, and the sides at 320 and 390.
+//    several at work beside some of each other kind, several of which one failed,
+//    one that was stopped, all of them finished, and more than are listed. Each
+//    is held on its tile and opened: what leads and what is under it, every
+//    count of it drawn whole on the tile, every row with its step, its time, its
+//    word and its mark, the words and the marks from pixels, and the sides at
+//    320 and 390.
 // 11. On the real server alone: a subagent that starts, takes three steps and
 //    ends while a reply of the user's own is being written, followed on the
 //    page with no reload and with that reply left as it stands; and how many
@@ -754,11 +756,13 @@ const LISTED = 10
 const inLondon = (at, given) => new Date(at).toLocaleString('en-GB', { timeZone: 'Europe/London', ...given })
 const whenOf = (at) => `${inLondon(at, { dateStyle: 'short' }) === inLondon(Date.now(), { dateStyle: 'short' }) ? 'Today' : 'Yesterday'} at ${inLondon(at, { timeStyle: 'short' })}`
 // Each by its parts: what leads, what is under it, the tile's ground, and the
-// line under the rows, where there is one. A time in it is said as it is read,
-// since the day may have changed since the run began.
+// line under the rows, where there is one; and whether what is under it is a
+// title, which the tile may cut short, as it may no count. A time in it is said
+// as it is read, since the day may have changed since the run began.
 const TOGETHER = {
   'none': { parts: [], says: ['No recent subagents.'], ground: 'plain' },
-  'one at work': { parts: partsIn('working'), says: ['1 working', PARTS[0][0]], ground: 'plain' },
+  'one at work': { parts: partsIn('working'), says: ['1 working', PARTS[0][0]], ground: 'plain', hasTitle: true },
+  'several at work, and some of each other': { parts: partsIn('working', 'working', 'failed', 'stopped', 'done'), says: ['2 working', '1 failed, 1 stopped'], ground: 'plain', more: '1 finished.' },
   'several, of which one failed': { parts: partsIn('done', 'failed', 'stopped', 'done'), says: ['1 failed', '1 stopped, 2 finished'], ground: 'wrong' },
   'one stopped': { parts: partsIn('stopped'), says: ['1 stopped'], ground: 'plain' },
   'all finished': { parts: partsIn('done', 'done', 'done'), get says() { return ['3 finished', whenOf(this.parts[0].ended_at)] }, ground: 'well' },
@@ -773,6 +777,13 @@ const rowsOf = (parts) => {
     return [part.title, isWorking(part) ? part.step : null, `${whenOf(isWorking(part) ? part.started_at : part.ended_at)} · ${word}`, mark]
   })
 }
+// Runs in the page: the words of a tile's lead that are drawn cut short, each
+// wider than the box it is in.
+const cutShort = (tile) => [...tile.querySelectorAll('[data-testid=tile-lead] :is(bdi, span)')].filter((words) => {
+  const drawn = document.createRange()
+  drawn.selectNodeContents(words)
+  return drawn.getBoundingClientRect().width > words.getBoundingClientRect().width + 0.01
+}).map((words) => words.textContent)
 // Runs in the page: what the opened panel holds, its isolates taken out.
 const panelHeld = (dialog, marks) => {
   const root = document.querySelector(dialog)
@@ -825,10 +836,11 @@ async function theSubagents(server, mode) {
       await sleep(SETTLED)
       return found
     }
-    for (const [what, { parts, says, ground, more = null }] of Object.entries(TOGETHER)) {
+    for (const [what, { parts, says, ground, more = null, hasTitle = false }] of Object.entries(TOGETHER)) {
       await served.subagents(parts)
       await app.dashboard()
       await app.comes(`the subagents, ${what}: what the tile says, and its ground`, () => page.$eval(tile, (each) => [each.querySelector('[data-testid=tile-lead]').innerText.split('\n').map((line) => line.trim()).filter(Boolean), (each.matches('[data-ground]') ? each : each.querySelector('[data-ground]')).dataset.ground]).catch(() => null), [says, ground])
+      if (!hasTitle) await app.holds(`the subagents, ${what}: what the tile says is drawn whole`, await page.$eval(tile, cutShort), [])
       await app.holds(`the subagents, ${what}: the tile's words and marks, from pixels, and its sides`, [...await faint(`${tile} [data-testid=tile-head]`, `${tile} [data-testid=tile-lead]`), ...await pastSides(tile)], [])
       await app.looks(`the subagents, ${what}, on the page`)
       await app.opened(id)
