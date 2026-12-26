@@ -11,6 +11,7 @@ import importlib
 import inspect
 import pkgutil
 import types
+from dataclasses import replace
 from typing import Generic, Protocol, runtime_checkable
 
 import pytest
@@ -18,6 +19,12 @@ import pytest
 import theophilus.ports
 from log_support import fake_log  # noqa: F401
 from theophilus.ports.log import Log
+from theophilus.ports.module_server import (
+    ModuleUnavailable,
+    Operation,
+    Reached,
+)
+from theophilus.ports.secret_store import ClientKeyUnavailable
 from theophilus.recording import TABLES, Recorded, Recorder, Table
 from theophilus.user_settings import UserSettings
 
@@ -223,3 +230,43 @@ def test_a_call_that_raises_is_recorded_by_its_class_and_raised_again(
     assert (entry.component, entry.name, entry.outcome, entry.level) == \
         (component(part, "worker"), f"{part}.{member}", "Refused", "error")
     assert "SENTINEL" not in repr(entry)
+
+
+def test_a_module_that_was_reached_is_kept_by_how_many_operations_it_has(
+        fake_log):
+    key = "SENTINEL" * 8
+    found = Reached("http://127.0.0.1:1/mcp", key, (
+        Operation("SENTINEL"), Operation("SENTINEL-2", True, True)))
+    assert "SENTINEL" not in repr(replace(found, operations=()))
+
+    class Module:
+        def reached(self):
+            return found
+
+    assert Recorder(fake_log).proxy(
+        Module(), "provider", "module_server").reached() is found
+    [entry] = fake_log.entries
+    assert (entry.level, entry.outcome, entry.fields) == (
+        "debug", "ok", {"count": 2})
+
+
+def test_a_module_that_was_missed_is_kept_by_its_id_and_the_reason(fake_log):
+    proxy = Recorder(fake_log).proxy(
+        Spy(ModuleUnavailable("lamp", "no_answer")), "provider",
+        "module_server")
+    with pytest.raises(ModuleUnavailable):
+        proxy.reached()
+    [entry] = fake_log.entries
+    assert (entry.component, entry.name, entry.level, entry.fields) == (
+        "provider", "module_server.reached", "warning",
+        {"server": "lamp", "reason": "no_answer"})
+
+
+def test_a_clients_key_that_cannot_be_read_is_told_by_the_module_it_misses(
+        fake_log):
+    proxy = Recorder(fake_log).proxy(
+        Spy(ClientKeyUnavailable("SENTINEL", reason="key_missing")),
+        "provider", "secret_store")
+    with pytest.raises(ClientKeyUnavailable):
+        proxy.read_client_key("lamp")
+    assert fake_log.entries == []

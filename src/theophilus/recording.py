@@ -98,6 +98,7 @@ from theophilus.ports.memory import (
     SessionClosed,
     TaskNotRunning,
 )
+from theophilus.ports.module_server import ModuleServer, ModuleUnavailable
 from theophilus.ports.notices import Notices
 from theophilus.ports.provider import (
     ASKED_FOR,
@@ -107,7 +108,7 @@ from theophilus.ports.provider import (
     Reply,
     Unavailable,
 )
-from theophilus.ports.secret_store import SecretStore
+from theophilus.ports.secret_store import ClientKeyUnavailable, SecretStore
 from theophilus.ports.usage_store import UsageStore, UsageUnavailable
 from theophilus.tool_server import Board
 from theophilus.use_cases.chat_turn import AlreadySent, MessageRefused, NoNames
@@ -550,6 +551,22 @@ PROVIDER = Table(Provider, "provider", (Unavailable,), {
 SECRET_STORE = Table(SecretStore, "secret_store", (), {
     "read_memory_key": Member(),
     "read_conversation_key": Member(),
+    # Read each time a module is looked for. One that cannot be read is a
+    # module that was missed, which has an entry of its own.
+    "read_client_key": Member(
+        "debug", recorded=lambda call: not isinstance(
+            call.error, ClientKeyUnavailable)),
+})
+
+# A module as a message's run looks for it: one that was reached by how many
+# operations it has, and one that was missed by its ID, which is its server's
+# name in a run, and the reason. Never its key, its address or a word of its
+# answer.
+MODULE_SERVER = Table(ModuleServer, "module_server", (ModuleUnavailable,), {
+    "reached": Member(
+        "debug",
+        lambda call: {"count": len(call.result.operations)} if _ok(call)
+        else _server_named({"name": getattr(call.error, "module", None)})),
 })
 
 
@@ -787,7 +804,7 @@ USAGE_STORE = Table(UsageStore, "usage_store", (UsageUnavailable,), {
 # Every table, by the part's name.
 TABLES: Mapping[str, Table] = {table.part: table for table in (
     MEMORY, CONVERSATION, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO,
-    DASHBOARD, WORK_QUEUE, NOTICES, FILES, USAGE_STORE)}
+    DASHBOARD, WORK_QUEUE, NOTICES, FILES, USAGE_STORE, MODULE_SERVER)}
 
 # What last_reply reads: the entry a reply's provider call leaves, under the
 # part that made the reply, with the context bar's two numbers in its

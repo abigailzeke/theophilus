@@ -1,5 +1,6 @@
-"""The Secret store port: the interface that reads the two keys, the Memory
-key and the Conversation key, each kept by itself."""
+"""The Secret store port: the interface that reads the keys, each kept by
+itself: the Memory key, the Conversation key, and the key by which the agent
+is known to each module."""
 
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
@@ -41,6 +42,24 @@ class ConversationKeyUnavailable(Exception):
         self.reason = reason
 
 
+@dataclass(frozen=True)
+class ClientKey:
+    """The key by which one client is known to one module: of the Memory
+    key's form."""
+    value: str = field(repr=False)
+
+
+class ClientKeyUnavailable(Exception):
+    """A client's key cannot be read from where its module keeps it, for a
+    reason the Memory key could not be, which reason says in a word of
+    ConversationKeyUnavailable's."""
+
+    def __init__(self, message: str = "", *,
+                 reason: str = "key_refused") -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 @runtime_checkable
 class SecretStore(Protocol):
     """The Secret store port."""
@@ -58,4 +77,12 @@ class SecretStore(Protocol):
         The Conversation port reads it at first use, and opens the record
         with it. Raises ConversationKeyUnavailable when the key cannot be
         read."""
+        ...
+
+    def read_client_key(self, id: str) -> ClientKey:
+        """Read the agent's key to the module whose ID is id.
+
+        It is read each time the module is looked for, so that one that is
+        changed or put back is used from then on. Raises
+        ClientKeyUnavailable when the key cannot be read."""
         ...
