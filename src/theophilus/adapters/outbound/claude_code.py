@@ -6,8 +6,8 @@ run:
 
 - A message: one run at a time per session, in the session's
   conversation, in the Workspace. It has the built-in tools in TOOLS,
-  the Tool server, the MCP server list and, while they are on, the
-  account's connectors. The session context is appended to the system
+  the Tool server, the modules that can be reached, the MCP server list
+  and, while they are on, the account's connectors. The session context is appended to the system
   prompt. The agent may start subagents, and waits for them, so that one
   message is one turn and one reply.
 - The first words, a submission with tools False: run as a message is,
@@ -20,8 +20,9 @@ No run loads a settings source of Claude Code's own, keeps Claude
 Code's memory or runs a hook. Message and first-words runs never
 compact their conversation. A message's files are listed after its
 words, a line each, for the agent to read with its own tools (listed);
-what the agent is told of the things it quotes, and then of how replies
-before it were ended, comes after both, in every run of it; and what a
+what the agent is told of the things it quotes, then of how replies
+before it were ended, and then of the modules that cannot be reached, comes
+after both, in every run of it; and what a
 submission opens a conversation with comes last, in the run that begins it
 alone (followed).
 A message Claude Code would read as a command is passed as text
@@ -70,7 +71,14 @@ import string
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -93,6 +101,7 @@ from theophilus.claude_code_tools import (
     name_problem,
     tool_prefix,
 )
+from theophilus.modules import Look
 from theophilus.ports.provider import (
     CONVERSATION,
     DONE,
@@ -284,11 +293,12 @@ CONTEXT_FILE_FLAG = "--append-system-prompt-file"
 # Claude Code gives it, "where the server's definition came from"
 # (code.claude.com/docs/en/agent-sdk/typescript, McpServerStatus and
 # McpServerProvenance). A server of --mcp-config is "dynamic": the Tool
-# server by its name, a server of the MCP server list by its own. An
+# server, a module, or a server of the MCP server list, each by its name. An
 # account's connector is "claudeai", and anything else is "other". A name
 # alone decides only when Claude Code gives no source, as releases before
 # the field did not.
 FROM_TOOL_SERVER = "tool_server"
+FROM_MODULE = "module"
 FROM_SERVER_LIST = "server_list"
 FROM_ACCOUNT = "account"
 FROM_OTHER = "other"
@@ -616,6 +626,14 @@ class ClaudeCodeProvider:
         Claude Code's MCP configuration takes a server. An entry whose
         name name_problem refuses is left out: the run goes on, and
         on_activity is told why.
+    modules: looks for the modules, the services installed with
+        Theophilus, and returns the Look. It is called once before each
+        message's run, as the MCP server list is read, and never for the
+        first words or a memory prompt. Each that was reached is a server of
+        the run, under its ID, with its key, which so stands in the run's
+        servers alone. What the look tells of those that were missed follows
+        the message, in every process of its run.
+    reserved: the IDs of all the modules, which name_problem keeps for them.
     connectors: whether the account's connectors are available to the
         agent, True or False, or a function returning it. It is read once
         before each message's run, and only True turns them on. The first
@@ -628,7 +646,7 @@ class ClaudeCodeProvider:
     on_servers: given the MCP servers each message's run names in its
         system/init event, as a tuple in Claude Code's order. Each is a
         dict of "name"; "status" and "source" as Claude Code gives them,
-        None when not a string; and "from": FROM_TOOL_SERVER,
+        None when not a string; and "from": FROM_TOOL_SERVER, FROM_MODULE,
         FROM_SERVER_LIST, FROM_ACCOUNT or FROM_OTHER.
     every_shell_command: returns the setting that allows every shell
         command. It is read once before each message's run, never for a
@@ -707,6 +725,8 @@ class ClaudeCodeProvider:
                  unasked: Sequence[str] = (),
                  mcp_servers: Callable[[], Iterable[Mapping[str, Any]]] =
                  tuple,
+                 modules: Callable[[], Look] = Look,
+                 reserved: Collection[str] = (),
                  connectors: bool | Callable[[], bool] = True,
                  on_tools: Callable[[tuple[str, ...]], None] | None = None,
                  on_servers: Callable[[tuple[dict[str, str | None], ...]],
@@ -739,6 +759,8 @@ class ClaudeCodeProvider:
         self.permission_tool = permission_tool
         self.unasked = tuple(unasked)
         self.mcp_servers = mcp_servers
+        self.modules = modules
+        self.reserved = tuple(reserved)
         self.connectors = connectors
         self.on_tools = on_tools
         self.on_servers = on_servers
@@ -775,12 +797,12 @@ class ClaudeCodeProvider:
             model = chosen.get(CONVERSATION) or self.model or \
                 RUNTIME_DEFAULT
             if submission.tools:
-                servers, skipped = self._servers()
+                servers = self._servers()
                 args = self._message_args(submission, model,
-                                          chosen.get(SUBAGENTS), servers,
-                                          files)
+                                          chosen.get(SUBAGENTS),
+                                          servers.config, files)
             else:
-                servers, skipped = {}, ()
+                servers = _Servers()
                 args = self._words_args(submission, model, files)
             conversation = str(uuid.uuid5(CONVERSATIONS, submission.session))
             subagents = _Subagents(submission.session, self.on_subagents,
@@ -790,14 +812,14 @@ class ClaudeCodeProvider:
                              self.on_tools if submission.tools else None,
                              self.on_activity,
                              self.on_servers if submission.tools else None,
-                             frozenset(servers),
+                             servers.came_from,
                              clock=self.clock if submission.tools else None,
                              subagents=subagents)
-            for name, reason in skipped:
+            for name, reason in servers.skipped:
                 stream.skipped(name, reason)
             text = followed(
                 listed(submission.text, submission.attachments),
-                submission.quoting, submission.endings)
+                submission.quoting, submission.endings, servers.told)
             bounds = _Bounds(
                 submission.stop, Watch(self.limits, self.clock, self.waits),
                 GENTLY, self.on_ending) \
@@ -934,21 +956,24 @@ class ClaudeCodeProvider:
         return args
 
     def _servers(self):
-        """Return a message's run's --mcp-config servers, by name, and the
-        list's servers left out.
-
-        The servers are the MCP server list, read once for the run about to
-        start, and the Tool server when there is one. Each server left out
-        comes with name_problem's reason."""
-        servers, skipped = {}, []
+        """Return the _Servers of a message's run that is about to start: the
+        MCP server list, read once, each module that the look at them
+        reached, and the Tool server when there is one."""
+        servers, came_from, skipped = {}, {}, []
         for entry in self.mcp_servers():
             server = dict(entry)
             name = server.pop("name", None)
-            reason = name_problem(name)
+            reason = name_problem(name, self.reserved)
             if reason is not None:
                 skipped.append((name, reason))
                 continue
-            servers[name] = server
+            servers[name], came_from[name] = server, FROM_SERVER_LIST
+        look = self.modules()
+        for id, reached in look.reached.items():
+            servers[id], came_from[id] = {
+                "type": "http", "url": reached.address,
+                "headers": {"Authorization": f"Bearer {reached.key}"},
+                "alwaysLoad": True}, FROM_MODULE
         if self.tool_server is not None:
             # "alwaysLoad" puts the Tool server's tools in the Model's
             # context from the start. Otherwise Claude Code defers every MCP
@@ -957,14 +982,16 @@ class ClaudeCodeProvider:
             # (code.claude.com/docs/en/mcp, "Exempt a server from
             # deferral"). Startup then waits for this server's tools, as the
             # first turn waits for every server of --mcp-config, until it
-            # connects or times out. No other server gets it.
+            # connects or times out. A module gets it too, and no server of
+            # the user's.
             entry = {"type": "http", "url": self.tool_server,
                      "alwaysLoad": True}
             if self.limits.ceiling is not None:
                 entry["timeout"] = round(
                     (self.limits.ceiling + ENTRY_MARGIN) * 1000)
             servers[TOOL_SERVER] = entry
-        return servers, tuple(skipped)
+            came_from[TOOL_SERVER] = FROM_TOOL_SERVER
+        return _Servers(servers, came_from, tuple(skipped), look.told)
 
     def _message_args(self, submission, model, subagents, servers,
                       files=None):
@@ -1180,6 +1207,20 @@ def _context_args(context, files):
     if files is None:
         return [f"{CONTEXT_FLAG}{context}"]
     return [CONTEXT_FILE_FLAG, files.write("context", context)]
+
+
+@dataclass(frozen=True)
+class _Servers:
+    """The servers of one message's run.
+
+    config: each as --mcp-config takes it, by its name. came_from: where each
+    of these came from, by its name. skipped: each of the MCP server list
+    that was left out, by its name, with name_problem's reason. told: what the
+    agent is told of the modules that are missing."""
+    config: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    came_from: Mapping[str, str] = field(default_factory=dict)
+    skipped: tuple[tuple[Any, str], ...] = ()
+    told: str = ""
 
 
 class _RunFiles:
@@ -1502,25 +1543,25 @@ class _Stream:
     prints another each time background work sets the agent to work again,
     which starts nothing. From the start, on_tools gets the run's tool
     list, and on_servers the MCP servers it names, each with where it came
-    from, given the names of the run's --mcp-config servers. on_activity
-    gets what the main conversation does: the run's start, each prompt sent
-    to the Model (once per message_delta), each tool call (once per ID), and
-    each result; and each call and result of a subagent, which is all that
-    is read of one here. No text block, thinking or tool result's content is
-    read for it. Given clock, a start that comes more than SLOW_START_S
+    from, by given, which says so of each of the run's --mcp-config servers.
+    on_activity gets what the main conversation does: the run's start, each
+    prompt sent to the Model (once per message_delta), each tool call (once
+    per ID), and each result; and each call and result of a subagent, which is
+    all that is read of one here. No text block, thinking or tool result's
+    content is read for it. Given clock, a start that comes more than SLOW_START_S
     seconds after the program's is reported to on_activity, with its
     servers' states. subagents is given every event, before anything else
     is. What on_activity and on_servers raise is dropped."""
 
     def __init__(self, on_text, left, on_tools=None, on_activity=None,
-                 on_servers=None, given=frozenset(), clock=None,
+                 on_servers=None, given=None, clock=None,
                  subagents=None):
         self.on_text = on_text
         self.left = left
         self.on_tools = on_tools
         self.on_activity = on_activity
         self.on_servers = on_servers
-        self.given = given
+        self.given = given or {}
         self.clock = clock
         self.subagents = subagents
         self.began = None
@@ -1853,14 +1894,14 @@ def _named_states(servers):
 def _came_from(name, source, given):
     """Return where a server a run named came from (see FROM_TOOL_SERVER).
 
-    source is the source Claude Code gave it, and given the names of the
-    run's --mcp-config servers. The name alone decides only when Claude
-    Code gave no source."""
+    source is the source Claude Code gave it, and given where each of the
+    run's --mcp-config servers came from, by its name. The name alone decides
+    only when Claude Code gave no source."""
     if source == CLAUDE_AI:
         return FROM_ACCOUNT
     if source not in (DYNAMIC, None) or name not in given:
         return FROM_OTHER
-    return FROM_TOOL_SERVER if name == TOOL_SERVER else FROM_SERVER_LIST
+    return given[name]
 
 
 def _number(value):
