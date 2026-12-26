@@ -138,23 +138,27 @@ export function heldOver(page, scroller, over) {
 // read from pixels over the view made the colour it is furthest from, black
 // in light and white in dark. A column at the top's left edge, where it holds
 // nothing, is read a row for each of the device's pixels: the share of the
-// page's ground in each row, and the first row's colour, with the theme-color
+// page's ground in each row, or of the token `drawn` where the ground there is
+// another, and the first row's colour, with that ground's and the theme-color
 // for the scheme.
-export async function groundDrawn(page, scroller, part = TOP) {
-  const given = await page.evaluate((part) => {
+export async function groundDrawn(page, scroller, part = TOP, drawn = 'background') {
+  const given = await page.evaluate((part, drawn) => {
     const top = document.querySelector(part).getBoundingClientRect()
+    const paint = document.createElement('canvas').getContext('2d')
+    paint.fillStyle = window.e2e.colour(drawn)
+    paint.fillRect(0, 0, 1, 1)
     const meta = [...document.querySelectorAll('meta[name=theme-color]')].find((each) => !each.media || matchMedia(each.media).matches)
-    return { dark: matchMedia('(prefers-color-scheme: dark)').matches, y: top.top, height: top.height, ground: window.e2e.colour('background'), themeColour: meta?.content ?? '' }
-  }, part)
+    return { dark: matchMedia('(prefers-color-scheme: dark)').matches, y: top.top, height: top.height, ground: [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3), themeColour: meta?.content ?? '' }
+  }, part, drawn)
   const picture = await overColour(page, scroller, given.dark ? 'white' : 'black', () => page.screenshot({ clip: { x: 1, y: given.y, width: 2, height: given.height }, encoding: 'base64' }))
   const rows = await page.evaluate(rowsOf, picture)
   const mean = (colour) => (colour[0] + colour[1] + colour[2]) / 3
-  const ground = mean(given.ground.match(/\d+/g).map(Number))
+  const ground = mean(given.ground)
   // Over black a row is its share of the ground; over white, it is as far
   // from white as its share of the ground's own distance from it.
   const alpha = rows.map((row) => (given.dark ? (255 - mean(row)) / (255 - ground) : mean(row) / ground))
   const themeColour = given.themeColour.match(/^#(..)(..)(..)$/)?.slice(1).map((each) => parseInt(each, 16)) ?? null
-  return { alpha, edge: rows[0], themeColour }
+  return { alpha, edge: rows[0], ground: given.ground, themeColour }
 }
 
 // The row of `alpha`, the ground's share row by row, that is furthest from

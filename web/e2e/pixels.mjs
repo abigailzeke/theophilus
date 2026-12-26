@@ -83,6 +83,7 @@ export async function overColour(page, scroller, colour, read, kept = null) {
   const drawn = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await page.$eval(scroller, (view, colour, kept) => {
     view.style.backgroundColor = colour
+    view.style.backgroundImage = 'none'
     for (const child of view.children) if (!kept || !(child.matches(kept) || child.querySelector(kept))) child.style.visibility = 'hidden'
   }, colour, kept)
   await drawn()
@@ -91,6 +92,7 @@ export async function overColour(page, scroller, colour, read, kept = null) {
   } finally {
     await page.$eval(scroller, (view) => {
       view.style.removeProperty('background-color')
+      view.style.removeProperty('background-image')
       for (const child of view.children) child.style.removeProperty('visibility')
     })
     await drawn()
