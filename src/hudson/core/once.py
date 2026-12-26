@@ -8,7 +8,10 @@ transaction of the write, for as long as the ID counts. For that long the same
 call is told that it was carried out, with the numbers that it came to, and
 one that has its ID and asks for anything else is refused, since it is no
 second of that one. No word is kept with the numbers: what a write replaced or
-took away is in the first answer alone, and is gone from the store."""
+took away is in the first answer alone, and is gone from the store.
+
+Whoever is to hear of a tool's changes hears of each from here too, once it is
+kept and can be read, and of no write that changed nothing."""
 
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
@@ -49,10 +52,14 @@ class Came:
 
 
 class Once:
-    """A tool's part of the store."""
+    """A tool's part of the store. kept is called once for each change of it,
+    after the change is kept, in the thread that made it: it takes no time and
+    raises nothing, since the change stands whoever hears of it."""
 
-    def __init__(self, part: Part) -> None:
+    def __init__(self, part: Part, kept: Callable[[], None] = lambda: None
+                 ) -> None:
         self._part = part
+        self._kept = kept
 
     def reading(self) -> AbstractContextManager[Reading]:
         return self._part.reading()
@@ -75,4 +82,5 @@ class Once:
             came = change(writing)
             if call is not None:
                 writing.answer(call, operation, given, came.to, _COUNTS_FOR)
+        self._kept()
         return {**came.to, **came.words}

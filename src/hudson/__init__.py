@@ -7,9 +7,10 @@ collections, each of which one file defines.
                 the files that define the collections
   ports/        the store's port
   inbound/      the MCP servers, over the protocol's own SDK: the operations
-                to the agent, and the panels to the host that draws them; the
-                gate that knows a request by its key, the HTTP endpoint, the
-                deadline of a request, and the client of the command check
+                to the agent, and the panels and their changes to the host
+                that draws them; the gate that knows a request by its key, the
+                HTTP endpoint, the deadline of a request, and the client of
+                the command check
   outbound/     the store port's adapter, over SQLite with SQLCipher
   folder        the folder HUDSON_DIR names, and its lock
   keys          the key files

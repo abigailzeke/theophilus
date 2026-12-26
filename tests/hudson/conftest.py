@@ -18,6 +18,7 @@ import pytest  # noqa: E402
 from hudson.core import definitions  # noqa: E402
 from hudson.core.once import Once  # noqa: E402
 from hudson.core.scratch_pad import ScratchPad  # noqa: E402
+from hudson.inbound.changes import Changes  # noqa: E402
 from hudson.inbound.http import Endpoint  # noqa: E402
 from hudson.inbound.operations import agent_server  # noqa: E402
 from hudson.inbound.panels import host_server  # noqa: E402
@@ -67,7 +68,13 @@ def log():
 
 
 @pytest.fixture
-def serve(log):
+def changes():
+    """What tells the host of a change, on whatever a test has served."""
+    return Changes()
+
+
+@pytest.fixture
+def serve(log, changes):
     """Serves tools to the agent's key and to the host's, each time on a port
     of its own, and stops them all once the test has ended."""
     started = []
@@ -75,13 +82,14 @@ def serve(log):
     def start(*tools, hosts=(), deadline=PATIENCE, unusable=lambda: None):
         endpoint = Endpoint({
             AGENT_KEY: agent_server(tools, "0.0.0", log, unusable),
-            HOST_KEY: host_server(tools, "0.0.0", log)},
+            HOST_KEY: host_server(tools, "0.0.0", log, changes.listen)},
             "127.0.0.1", 0, deadline, hosts)
         endpoint.start()
         started.append(endpoint)
         return endpoint
 
     yield start
+    changes.end()
     for endpoint in started:
         endpoint.stop()
 

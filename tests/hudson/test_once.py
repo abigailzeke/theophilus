@@ -1,6 +1,7 @@
 """A write that is sent twice, whichever tool it is of: Once does it once, by
 its caller's own ID of the call, and tells the second so, with the numbers
-that the first came to and none of its words."""
+that the first came to and none of its words. And whoever is to hear of a
+change is told of each that is kept, once it is."""
 
 import re
 import time
@@ -11,7 +12,7 @@ from threading import Barrier
 import pytest
 
 from hudson.core.once import Came, Once
-from hudson.core.tool import Refused
+from hudson.core.tool import Refused, StoreUnavailable
 from hudson.outbound.sqlite import SqliteStore
 from support import STORE_KEY, as_it_lies
 from test_boundaries import HUDSON
@@ -161,6 +162,76 @@ def test_what_another_part_was_answered_is_its_own(store):
     write(one, {"word": "a"}, "toolu_1")
     assert "already" not in write(other, {"word": "b"}, "toolu_1")
     assert (words(one), words(other)) == (["a"], ["b"])
+
+
+# Who is told of a change.
+
+@pytest.fixture
+def told(store):
+    """A tool's part of the store, and what whoever is told of its changes
+    reads there as each is told."""
+    reads = []
+    once = Once(store.part("a tool"), lambda: reads.append(words(once)))
+    return once, reads
+
+
+def test_each_change_is_told_once_it_can_be_read(told):
+    """A new record, a change of one and a removal, each once."""
+    once, reads = told
+    write(once, {"word": "a"}, "toolu_1")
+    assert reads == [["a"]]
+    write(once, {"word": "b"}, None)
+    assert reads == [["a"], ["a", "b"]]
+
+    def removed(writing):
+        writing.remove(1)
+        assert len(reads) == 2
+        return Came({"number": 1})
+    once.write(REMOVE, {"number": 1}, "toolu_2", removed)
+    assert reads == [["a"], ["a", "b"], []]
+
+
+def test_what_changed_nothing_is_not_told(told):
+    """A repeat, one whose ID is another's, one that is refused, one that
+    raises, and a reading."""
+    once, reads = told
+    write(once, {"word": "a"}, "toolu_1")
+    write(once, {"word": "a"}, "toolu_1")
+    with pytest.raises(Refused):
+        write(once, {"word": "b"}, "toolu_1")
+
+    def raises(error):
+        def change(writing):
+            writing.put(1, {"words": ["half"]})
+            raise error
+        return change
+    for error in Refused("no"), LookupError("no"):
+        with pytest.raises(type(error)):
+            once.write(SAVE, {}, "toolu_2", raises(error))
+    assert words(once) == ["a"]
+    assert reads == [["a"]]
+
+
+class Full:
+    """A part of the store on a disk that is full once a change is made, so
+    that it is taken back as it is to be kept."""
+
+    def __init__(self, part):
+        self._part = part
+
+    @contextmanager
+    def writing(self):
+        with self._part.writing() as writing:
+            yield writing
+            raise StoreUnavailable("disk_full")
+
+
+def test_a_change_that_the_store_could_not_keep_is_not_told(store):
+    calls = []
+    once = Once(Full(store.part("a tool")), lambda: calls.append("told"))
+    with pytest.raises(StoreUnavailable):
+        write(once, {"word": "a"}, None)
+    assert calls == [] and words(Once(store.part("a tool"))) == []
 
 
 def test_the_rule_stands_in_one_place():

@@ -40,6 +40,11 @@ port cannot be had. Where the host's key is refused, or is the agent's own,
 the log says so and nothing is served to the host, and the agent has its
 operations all the same.
 
+A change of what a panel shows is told to the host that listens, once it is
+kept. A stop ends the streams of those first, so that the host knows of it,
+and then takes no more requests, waits for those under way and closes the
+store.
+
 check is told what the last use of the store came to, at once. Where that is a
 reason why it cannot be used, the service opens the store again beside the
 answer, so that the next check knows of what was put right meanwhile.
@@ -64,6 +69,7 @@ import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -75,6 +81,7 @@ from hudson.core.once import Once
 from hudson.core.scratch_pad import ScratchPad
 from hudson.core.tool import Tool
 from hudson.folder import Folder, FolderRefused
+from hudson.inbound.changes import Changes
 from hudson.inbound.check import NoAnswer, found
 from hudson.inbound.http import Endpoint
 from hudson.inbound.operations import agent_server
@@ -201,7 +208,8 @@ def serve(settings: _Settings) -> None:
             clear(folder.path)
             agent_key = keys.made_key(folder.agent_key)
             store = SqliteStore(folder.store, _StoreKey(folder), _now)
-            tools = _tools(store)
+            changes = Changes()
+            tools = _tools(store, changes.tell)
         log = Log()
         log.take_the_libraries()
         opening = _Opening(store, log)
@@ -209,7 +217,8 @@ def serve(settings: _Settings) -> None:
                                            opening.unusable)}
         host_key = _host_key(folder, agent_key, log)
         if host_key is not None:
-            servers[host_key] = host_server(tools, release(), log)
+            servers[host_key] = host_server(tools, release(), log,
+                                            changes.listen)
         endpoint = Endpoint(servers, settings.address, settings.port,
                             DEADLINE, settings.hosts)
         try:
@@ -222,6 +231,9 @@ def serve(settings: _Settings) -> None:
                 port=endpoint.port)
         opening.start()
         signal.sigwait(_STOPS)
+        # The streams first, or the endpoint would wait for them, and then cut
+        # them off.
+        changes.end()
         endpoint.stop()
         opening.stop()
         store.close()
@@ -245,11 +257,14 @@ def _host_key(folder: Folder, agent_key: str, log: Log) -> str | None:
         return None
 
 
-def _tools(store: SqliteStore) -> list[Tool]:
-    """The tools there are, each over a part of the store that no other
-    has."""
+def _tools(store: SqliteStore, changed: Callable[[str], None] = lambda _: None
+           ) -> list[Tool]:
+    """The tools there are, each over a part of the store that no other has.
+    changed is told of each change of a collection, by its ID, which is its
+    panel's."""
     return [ScratchPad(Once(store.part(_PAD))), Collections(
-        Collection(definition, Once(store.part(definition.id)))
+        Collection(definition, Once(store.part(definition.id),
+                                    partial(changed, definition.id)))
         for definition in shipped(taken=[_PAD]))]
 
 

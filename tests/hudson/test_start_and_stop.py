@@ -23,6 +23,7 @@ from support import (
     PATIENCE,
     READ,
     Host,
+    Listening,
     drawn,
     headers,
     message,
@@ -586,6 +587,30 @@ def takes_no_more(service):
     except ConnectionRefusedError:
         return True
     return False
+
+
+@pytest.mark.parametrize("how", [signal.SIGINT, signal.SIGTERM])
+def test_a_stop_ends_the_streams_of_changes_and_waits_for_none(service, how):
+    """The host is told what came before it, and that it was not cut off. The
+    HTTP server would log a stream that it had to wait for and cut off."""
+    service.start()
+    [panel] = service.host.panels()
+    with Listening(service.host, panel) as host, \
+            Listening(service.host, panel) as another:
+        service.agent.call("save_to_collection", {
+            "collection": panel, "fields": {"title": "x"}})
+        assert service.end(how) == 0
+        for each in host, another:
+            assert until(lambda: each.ended) == "by its end"
+            assert each.heard == [f"hudson://panels/{panel}"]
+    assert [line["kind"] for line in service.lines()] == [
+        "started", "store_opened", "operation", "stopped"]
+    # Whoever listens to the service that is started next is told of its own.
+    service.start()
+    with Listening(service.host, panel) as host:
+        service.agent.call("remove_from_collection", {
+            "collection": panel, "number": 1})
+        until(lambda: host.heard)
 
 
 def test_a_stop_during_a_write_waits_for_it(service, holder):

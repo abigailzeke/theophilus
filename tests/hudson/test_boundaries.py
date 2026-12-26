@@ -139,6 +139,7 @@ def test_the_parts_the_rules_name_are_there():
             "hudson.core.tool", "hudson.core.passages",
             "hudson.core.scratch_pad", "hudson.core.schedule",
             "hudson.inbound.operations", "hudson.inbound.panels",
+            "hudson.inbound.changes",
             "hudson.inbound.gate", "hudson.inbound.http",
             "hudson.inbound.arriving",
             "hudson.inbound.check", "hudson.outbound.sqlite.schema"
@@ -213,6 +214,7 @@ def test_the_products_name_comes_from_one_constant():
     ("hudson.inbound.operations", "from hudson.log import Log"),
     ("hudson.inbound.panels", "from hudson.ports.store import REASONS"),
     ("hudson.inbound.panels", "from hudson.composition import serve"),
+    ("hudson.inbound.changes", "from hudson.outbound import sqlite"),
     ("hudson.inbound.http", "import flask"),
     ("hudson.outbound.sqlite", "from hudson.core import scratch_pad"),
     ("hudson.outbound.sqlite", "from hudson.whole_file import write_whole"),

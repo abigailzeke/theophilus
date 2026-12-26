@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
@@ -21,6 +21,7 @@ import httpx2
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.client.subscriptions import SubscriptionLost
 from mcp.shared.exceptions import MCPError
 
 AGENT_KEY = "b2" * 32
@@ -140,6 +141,73 @@ class Host(Agent):
         held = json.loads(content.text)
         assert set(held) == {"blocks"}
         return held["blocks"]
+
+
+class Listening:
+    """A host that listens for the changes of panels, in a thread of its own,
+    for as long as its block lasts. It hears the address of each that is
+    told, in heard, and reads the panel of it then, of a day where it is given
+    one, in read. How the stream ended, where it did, is in ended: by its end
+    or lost, as the SDK's client has it."""
+
+    def __init__(self, host, *panels, day=None):
+        self._host = host
+        self._asked = [f"hudson://panels/{panel}" for panel in panels]
+        self._day = day
+        self._open = threading.Event()
+        self._thread = threading.Thread(target=self._run)
+        self._error = None
+        self.heard, self.read, self.ended = [], [], None
+
+    def __enter__(self):
+        self._thread.start()
+        assert self._open.wait(PATIENCE)
+        if self._error is not None:
+            self.__exit__()
+            raise self._error
+        return self
+
+    def __exit__(self, *_):
+        # It may have gone by itself, where it could not connect.
+        with suppress(RuntimeError):
+            self._loop.call_soon_threadsafe(self._task.cancel)
+        self._thread.join()
+
+    def _run(self):
+        with suppress(asyncio.CancelledError):
+            asyncio.run(self._listens())
+
+    async def _listens(self):
+        self._loop = asyncio.get_running_loop()
+        self._task = asyncio.current_task()
+        try:
+            async with connected(self._host.port, self._host.key) as client:
+                await self._hears(client)
+                # It has ended, and the test may still be looking at it.
+                await asyncio.Event().wait()
+        except Exception as error:
+            self._error = error
+            self._open.set()
+
+    async def _hears(self, client):
+        try:
+            async with client.listen(
+                    resource_subscriptions=self._asked) as stream:
+                self._open.set()
+                async for event in stream:
+                    if self._day is not None:
+                        [content] = (await client.read_resource(
+                            f"{event.uri}?day={self._day}")).contents
+                        self.read.append(json.loads(content.text)["blocks"])
+                    self.heard.append(event.uri)
+            self.ended = "by its end"
+        except (SubscriptionLost, MCPError) as error:
+            # Raised in here, it would leave the client in a group.
+            if self._open.is_set():
+                self.ended = "lost"
+            else:
+                self._error = error
+                self._open.set()
 
 
 class Service:

@@ -24,6 +24,7 @@ from support import (
     PATIENCE,
     READ,
     Agent,
+    Listening,
     headers,
     message,
     send,
@@ -102,6 +103,10 @@ def test_nothing_of_a_panel_of_its_day_or_of_the_hosts_key_is_told(service):
     [block] = host.read(plan, day)
     assert MARK in json.dumps(block)
     address = f"hudson://panels/{plan}"
+    with Listening(host, plan, f"{plan}?day={day}", MARK) as listening:
+        service.agent.call("save_to_collection", {
+            "collection": plan, "number": 1, "fields": {"note": MARK * 2}})
+        until(lambda: listening.heard)
 
     def refuses(uri):
         with pytest.raises(Exception) as told:

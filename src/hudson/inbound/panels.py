@@ -16,7 +16,7 @@ by the panel's ID and how it ended, and of no other."""
 
 import base64
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import date
 from typing import Any, NamedTuple
 
@@ -34,6 +34,7 @@ from mcp_types import (
     ReadResourceResult,
     Resource,
     ResourceTemplate,
+    SubscriptionsListenResult,
     TextResourceContents,
 )
 
@@ -68,10 +69,13 @@ class _Served(NamedTuple):
     addresses: UriTemplate
 
 
-def host_server(tools: Iterable[Tool], release: str, log: Log) -> Server:
-    """The server of the tools' panels."""
+def host_server(tools: Iterable[Tool], release: str, log: Log,
+                listen: Callable[..., Awaitable[SubscriptionsListenResult]]
+                ) -> Server:
+    """The server of the tools' panels. listen serves a stream of their
+    changes."""
     served = [_Served(panel, tool.read, UriTemplate.parse(
-        f"{address(panel.id)}{'{?day}' if panel.day else ''}"))
+        address(panel.id) + ("{?day}" if panel.day else "")))
         for tool in tools for panel in tool.panels()]
 
     async def listed(ctx: Any, params: Any) -> ListResourcesResult:
@@ -98,7 +102,7 @@ def host_server(tools: Iterable[Tool], release: str, log: Log) -> Server:
     server = Server(CODE, version=release, title=PRODUCT,
                     on_list_resources=listed,
                     on_list_resource_templates=of_a_day,
-                    on_read_resource=read)
+                    on_read_resource=read, on_subscriptions_listen=listen)
     server.extensions[EXTENSION] = {"revision": REVISION}
     return server
 
