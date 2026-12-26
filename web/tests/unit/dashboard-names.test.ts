@@ -7,11 +7,23 @@
 // a panel's own by hand, in a file that is here or in a new one.
 //
 // The code is found and not listed: each file under src that imports the
-// dashboard, a glance or the marks, or that draws a panel as a tile or
-// opened, each component those draw with, and each helper of lib/ that any
-// of them runs, and those it runs in turn, but for lib/words.ts, whose words
-// are every view's and name each panel.
-// It is read as the compilers read it, a component's template among it, so
+// dashboard, a glance or the marks, that reads the App's one dashboard
+// (src/dashboard.ts), or that draws a panel as a tile or opened, each
+// component those draw with, and each helper of lib/ that any of them runs,
+// and those it runs in turn. A file that takes no more of the one dashboard
+// than how many things wait reads no panel, and is not among them: so the
+// App itself, which has a view named as a panel is, may give the message
+// box's button its number, and take nothing else.
+//
+// Two things are every view's, and are read for this code's part in them. Of
+// the App's words, lib/words.ts, that is the dashboard's own, each other that
+// this code takes, and what those are made of: a sentence may name a panel, as
+// one that says why it could not be filled does, and a table by the panels'
+// names, or a branch on one, may not. Of the stylesheets it is all, since a rule
+// can draw one tile unlike the others by what each carries of its panel. In both
+// only a whole name counts, an ID or a title.
+//
+// The code is read as the compilers read it, a component's template among it, so
 // that no comment counts and no string is passed over but the path of an
 // import, which is no branch on a panel though a module may have the name of
 // one, as lib/context.ts has: every name and every literal of it, a name in
@@ -33,7 +45,7 @@ import { MARKS } from '../../src/lib/panel-mark'
 const ROOT = path.resolve(__dirname, '../..')
 const SERVER = path.resolve(ROOT, '../src/theophilus')
 const filesOf = (folder) => readdirSync(path.join(ROOT, folder), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesOf(`${folder}/${entry.name}`) : [`${folder}/${entry.name}`]))
-const SRC = new Map(filesOf('src').filter((file) => /\.(ts|vue)$/.test(file)).map((file) => [file, readFileSync(path.join(ROOT, file), 'utf8')]))
+const SRC = new Map(filesOf('src').filter((file) => /\.(ts|vue|css)$/.test(file)).map((file) => [file, readFileSync(path.join(ROOT, file), 'utf8')]))
 
 // The names of the panels that ship, and the kinds a tool's ID begins with.
 const { panels } = JSON.parse(readFileSync(path.join(SERVER, 'panel_definitions.json'), 'utf8'))
@@ -47,6 +59,10 @@ const titleOf = (id) => panels.find((panel) => panel.id === id).title
 const DASHBOARD = 'src/lib/dashboard.ts'
 const TABLE = 'src/lib/panel-mark.ts'
 const ROOTS = [DASHBOARD, 'src/lib/glance.ts', 'src/lib/panel-glance.ts', TABLE]
+// The App's one dashboard, and what of it says nothing of any panel: how many
+// things wait in them all.
+const ONE = 'src/dashboard.ts'
+const NUMBER = 'dashboard.state.waiting'
 // What a panel is drawn as, a tile, opened, or its blocks: what draws with
 // one of these draws a panel, whatever else it imports.
 const DRAWN_AS = ['src/components/PanelTile.vue', 'src/components/PanelDialog.vue', 'src/components/DashboardBlock.vue']
@@ -69,8 +85,23 @@ const isOfTypes = ({ isTypeOnly, importClause }) => {
 }
 const hasKey = (node) => ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node) || ts.isMethodDeclaration(node) || ts.isAccessor(node) || ts.isEnumMember(node)
 
-// What a file imports, as it writes it, and which of it it runs; and its
-// names, those of them that are keys, and its literals. Each is read once
+// The members an identifier is followed by where it stands for a name of the
+// file's own, a template's behind its context, as `W.dashboard.title` has two;
+// or null where it is no such name, but a member or a key of something else, or
+// the name as it is imported.
+function membersOf(node) {
+  const { parent } = node
+  const isMember = ts.isPropertyAccessExpression(parent) && parent.name === node
+  if (ts.isImportSpecifier(parent) || (isMember && parent.expression.getText() !== '_ctx') || (hasKey(parent) && parent.name === node && !ts.isShorthandPropertyAssignment(parent))) return null
+  const members = []
+  for (let at = isMember ? parent : node; ts.isPropertyAccessExpression(at.parent) && at.parent.expression === at; at = at.parent) members.push(at.parent.name.text)
+  return members
+}
+
+// What a file imports, as it writes it, and which of it it runs; what it takes
+// of each, by the name it has there and the members it reads of it, or by an
+// asterisk where it takes the whole; and its names, those of them that are
+// keys, and its literals. Each is read once
 // for all the tests here, by its name and the whole of its source, since a
 // test changes a file or two and is given every other as it stands.
 const READ = new Map()
@@ -80,15 +111,23 @@ function readOf(file, source) {
   return READ.get(given)
 }
 function readAnew(file, source) {
-  const found = { imports: [], run: [], names: [], keys: [], literals: [] }
+  const found = { imports: [], run: [], taken: [], names: [], keys: [], literals: [] }
+  const own = new Map()
   const visit = (node) => {
     const isPath = ts.isStringLiteralLike(node) && (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent) || (ts.isCallExpression(node.parent) && node.parent.expression.kind === ts.SyntaxKind.ImportKeyword))
     if (isPath) {
       found.imports.push(node.text)
       if (!isOfTypes(node.parent)) found.run.push(node.text)
+      if (!ts.isImportDeclaration(node.parent)) found.taken.push([node.text, '*'])
+    } else if (ts.isImportSpecifier(node)) {
+      own.set(node.name.text, [node.parent.parent.parent.moduleSpecifier.text, (node.propertyName ?? node.name).text])
+    } else if (ts.isNamespaceImport(node)) {
+      found.taken.push([node.parent.parent.moduleSpecifier.text, '*'])
     } else if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) {
       found.names.push(node.text)
       if (hasKey(node.parent) && node.parent.name === node) found.keys.push(node.text)
+      const members = own.has(node.text) ? membersOf(node) : null
+      if (members) found.taken.push([own.get(node.text)[0], [own.get(node.text)[1], ...members].join('.')])
     }
     else if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node) || ts.isRegularExpressionLiteral(node) || ts.isJsxText(node)) found.literals.push(node.text)
     ts.forEachChild(node, visit)
@@ -106,14 +145,16 @@ function ledTo(files, from, given) {
 
 // The App's words, which no import is followed into.
 const WORDS = 'src/lib/words.ts'
+const isStyle = (file) => file.endsWith('.css')
 
 // The files every panel is drawn from, among `files`, each with whether it
 // is only a helper of theirs.
 function drawnFrom(files) {
-  const read = new Map([...files].map(([file, source]) => [file, readOf(file, source)]))
+  const read = new Map([...files].filter(([file]) => !isStyle(file)).map(([file, source]) => [file, readOf(file, source)]))
+  const readsAPanel = (file) => read.get(file).taken.some(([given, what]) => ledTo(files, file, given) === ONE && !`${what}.`.startsWith(`${NUMBER}.`))
   const leads = (file, given = 'imports') => read.get(file)[given].map((each) => ledTo(files, file, each)).filter(Boolean)
   const found = new Set(ROOTS)
-  for (const file of files.keys()) if (leads(file).some((to) => ROOTS.includes(to) || DRAWN_AS.includes(to))) found.add(file)
+  for (const file of read.keys()) if (readsAPanel(file) || leads(file).some((to) => ROOTS.includes(to) || DRAWN_AS.includes(to))) found.add(file)
   for (const file of found) for (const to of leads(file)) if (to.startsWith('src/components/')) found.add(to)
   const helpers = new Set(found)
   for (const file of helpers) for (const to of leads(file, 'run')) if (to.startsWith('src/lib/') && to !== WORDS) helpers.add(to)
@@ -123,6 +164,52 @@ function drawnFrom(files) {
 // A name by the words it is made of: MemoryTile, MEMORY_TILE, memory-tile.
 const wordsOf = (text) => ` ${text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^\p{L}\p{N}]+/u).join(' ')} `
 const FORBIDDEN = [...new Set(NAMES.map(wordsOf))]
+const isName = (text) => FORBIDDEN.includes(wordsOf(text))
+const isOfATool = (text) => KINDS.some((kind) => text.toLowerCase().startsWith(`${kind}:`))
+
+// The keys and the literals of the dashboard's entry of the App's words, of each
+// other that the code in `drawn` takes, and of whatever at the top of that file
+// they are made of.
+function wordsTakenBy(drawn, files) {
+  const top = new Map()
+  const words = ts.createSourceFile(WORDS, files.get(WORDS), ts.ScriptTarget.Latest, true)
+  for (const statement of words.statements) {
+    if (ts.isVariableStatement(statement)) for (const each of statement.declarationList.declarations) top.set(each.name.text, each)
+    else if (statement.name) top.set(statement.name.text, statement)
+  }
+  // What stands at the top under a name, or as far into it as the members lead.
+  const partOf = (what) => {
+    const [name, ...members] = what.split('.')
+    let part = top.get(name)
+    for (const member of members) {
+      const table = part?.initializer && ts.skipOuterExpressions(part.initializer)
+      const found = table && ts.isObjectLiteralExpression(table) && table.properties.find((each) => each.name?.text === member)
+      if (!found) break
+      part = found
+    }
+    return part
+  }
+  const said = []
+  const read = new Set()
+  const visit = (node) => {
+    if (ts.isStringLiteralLike(node) || (ts.isIdentifier(node) && hasKey(node.parent) && node.parent.name === node)) said.push(node.text)
+    const members = ts.isIdentifier(node) && top.has(node.text) ? membersOf(node) : null
+    if (members) follow([node.text, ...members].join('.'))
+    ts.forEachChild(node, visit)
+  }
+  const follow = (what) => {
+    const part = partOf(what)
+    if (!part || read.has(part)) return
+    read.add(part)
+    visit(part)
+  }
+  follow('W.dashboard')
+  for (const [file, { taken }] of drawn) for (const [given, what] of taken) if (ledTo(files, file, given) === WORDS) follow(what === '*' ? 'W' : what)
+  return said
+}
+
+// The names and the strings of a stylesheet, its comments apart.
+const styled = (source) => source.replace(/\/\*[\s\S]*?\*\//g, ' ').match(/"[^"\n]*"|'[^'\n]*'|[\w-]+/g).map((each) => each.replace(/^["']|["']$/g, ''))
 
 // What the code every panel is drawn from says of one panel or one tool,
 // each by its file and the name or the literal.
@@ -130,12 +217,16 @@ function saidOfOne(given) {
   const files = new Map(given).set(ICONS, given.get(ICONS).replace(ROWS, '$1}'))
   const table = files.get(TABLE)
   const cut = new Map(files).set(TABLE, table.replace(/^export const MARKS = \[[^\]]*\]/m, 'export const MARKS = []'))
-  return drawnFrom(cut).flatMap(([file, { names, keys, literals }, isHelper]) => {
+  const drawn = drawnFrom(cut)
+  const ofEveryView = [[WORDS, wordsTakenBy(drawn, files)], ...[...files].filter(([file]) => isStyle(file)).map(([file, source]) => [file, styled(source)])]
+  const byName = ofEveryView.flatMap(([file, said]) => said.filter((text) => isName(text) || isOfATool(text)).map((text) => `${file}: ${text}`))
+  const inCode = drawn.flatMap(([file, { names, keys, literals }, isHelper]) => {
     const said = [...(isHelper ? keys : [path.basename(file).replace(/\.\w+$/, ''), ...names]), ...literals].filter((text) => FORBIDDEN.some((name) => wordsOf(text).includes(name)))
-    const ofATool = literals.filter((text) => KINDS.some((kind) => text.toLowerCase().startsWith(`${kind}:`)))
+    const ofATool = literals.filter(isOfATool)
     const outOfTheTable = file === TABLE ? [] : names.filter((name) => name === 'MARKS')
     return [...said, ...ofATool, ...outOfTheTable].map((text) => `${file}: ${text}`)
   })
+  return [...inCode, ...byName]
 }
 
 describe('the code every panel is drawn from', () => {
@@ -147,7 +238,10 @@ describe('the code every panel is drawn from', () => {
   it('is found by what it imports: the four it all comes from, what takes from them or draws a panel, and the components those draw with', () => {
     const found = drawnFrom(SRC).map(([file]) => file)
     expect(found).toEqual(expect.arrayContaining([...ROOTS, ...DRAWN_AS, ...['TileLead', 'PanelMark'].map((name) => `src/components/${name}.vue`), ...['block', 'monogram', 'picture', 'skeleton'].flatMap((part) => filesOf(`src/components/ui/${part}`))]))
-    expect(found).not.toContain('src/lib/words.ts')
+    expect(found).toEqual(expect.arrayContaining([ONE, 'src/components/DashboardView.vue']))
+    // The App gives the button its number, and takes nothing else.
+    expect([...found].filter((file) => ['src/lib/words.ts', 'src/App.vue'].includes(file))).toEqual([])
+    expect(readOf('src/App.vue', SRC.get('src/App.vue')).taken.filter(([given]) => given === './dashboard')).toEqual([['./dashboard', NUMBER]])
   })
 
   it('has a row of the table of icons for each mark, and none for anything else', () => {
@@ -176,6 +270,34 @@ describe('the code every panel is drawn from', () => {
     ['a line of the glance itself', 'src/lib/glance.ts', `${SRC.get('src/lib/glance.ts')}\nexport const isLit = (title: string) => title === '${NAMES[3]}'\n`, NAMES[3]],
   ])('would be found out by %s', (_, file, source, said) => {
     expect(saidOfOne(new Map(SRC).set(file, source))).toContain(`${file}: ${said}`)
+  })
+
+  // Each a line in a file that is here, `line` in the place of `there`.
+  const ofWaiting = ':waiting="dashboard.state.waiting"'
+  const script = '<script setup lang="ts">\n'
+  it.each([
+    ['the App, for its button’s number, by a panel’s ID', 'src/App.vue', ofWaiting, `:waiting="dashboard.state.panels.find((panel) => panel.id === '${NAMES[0]}')?.count ?? 0"`, NAMES[0]],
+    ['the App, which takes the panels beside the number', 'src/App.vue', script, `${script}import { dashboard as one } from './dashboard'\nconst own = one.state.panels.some(({ title }) => title === '${NAMES[1]}')\n`, NAMES[1]],
+    ['a view that takes the one dashboard, by a panel’s title', 'src/components/SettingsPanel.vue', script, `${script}import { dashboard } from '../dashboard'\nconst own = dashboard.state.panels.find((panel) => panel.title === '${titleOf('usage')}')\n`, titleOf('usage')],
+    ['a view that takes it whole', 'src/components/LogScreen.vue', script, `${script}import * as one from '../dashboard'\nconst own = (id: string) => id === '${NAMES[0]}' && one\n`, NAMES[0]],
+    ['a rule of the theme’s, by the ID a tile carries', 'src/theme.css', /$/, `\n[data-panel=${NAMES[0]}] {\n  opacity: 0.5;\n}\n`, NAMES[0]],
+    ['a rule by a title, in quotes', 'src/main.css', /$/, `\n[aria-label='${titleOf('files')}'] {\n  opacity: 0.5;\n}\n`, titleOf('files')],
+    ['a rule by the beginning of a tool’s ID', 'src/theme.css', /$/, "\n[data-panel^='connection:'] {\n  opacity: 0.5;\n}\n", 'connection:'],
+    ['a table of the dashboard’s words by a panel’s ID', WORDS, "    nothing: 'Nothing to show.',\n", `    nothing: 'Nothing to show.',\n    nothingIn: { ${NAMES[0]}: 'All done.' } as Record<string, string>,\n`, NAMES[0]],
+    ['a table beside them that they are made of', WORDS, 'const NOT_SAVED = {', `const NOT_SAVED = {\n  '${titleOf('files')}': 'Could not save the list.',`, titleOf('files')],
+    ['a branch in a sentence of theirs', WORDS, 'gone: (title: string) => `', `gone: (title: string) => title === '${NAMES[1]}' ? 'All done.' : \``, NAMES[1]],
+  ])('would be found out by %s', (_, file, there, line, said) => {
+    const source = SRC.get(file).replace(there, () => line)
+    expect(source).not.toBe(SRC.get(file))
+    expect(saidOfOne(new Map(SRC).set(file, source))).toContain(`${file}: ${said}`)
+  })
+
+  it('leaves a sentence that names a panel, another view’s table by such a name and a comment in a stylesheet alone', () => {
+    const files = new Map(SRC)
+      .set(WORDS, SRC.get(WORDS).replace("    nothing: 'Nothing to show.',\n", `$&    unread: 'The ${NAMES[1].toLowerCase()} cannot be read.',\n`).replace('  suggest: {\n', `$&    own: { ${NAMES[0]}: 'Ask for one.' },\n`))
+      .set('src/theme.css', `${SRC.get('src/theme.css')}\n/* ${NAMES[0]} */\n`)
+    expect([files.get(WORDS).includes('unread:'), files.get(WORDS).includes(`own: { ${NAMES[0]}: 'Ask`)]).toEqual([true, true])
+    expect(saidOfOne(files)).toEqual([])
   })
 
   // Two of these files take a share's words from lib/context.ts.
