@@ -305,4 +305,5 @@ def test_the_join_passes_on_how_a_panel_is_drawn_and_reads_none_of_it():
 
 def test_the_table_of_marks_is_the_one_place_that_holds_them():
     source = KNOWN["theophilus.panel_definitions"].read_text(encoding="utf-8")
-    assert named(source) == ["context", "files", "memory", "queue", "usage"]
+    assert named(source) == ["context", "files", "memory", "queue",
+                             "subagents", "usage"]

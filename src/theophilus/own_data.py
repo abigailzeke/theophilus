@@ -1,5 +1,5 @@
 """The server's own data for the dashboard: a read model of what the
-server knows by itself, as what its five panels hold, and of a tool, as
+server knows by itself, as what its six panels hold, and of a tool, as
 what the generic one does.
 
   queue    the open items of the work queue, in the order asked, each as a
@@ -22,6 +22,15 @@ what the generic one does.
            of the time of that reply
   usage    the share of the account's usage window that is spent, as the
            latest run reported it. It is of the time of that report
+  subagents
+           the subagents of the latest message's run that started any: how
+           they stand together, by how many are at work and how many of the
+           others failed, were stopped and finished, every one counted; then
+           as many as a list holds, those at work first, in the order they
+           started, and then those that have ended, the last to end first,
+           each by its title, since when it works or when it ended, one word
+           for how it stands, and, while it works, its latest step; and how
+           many are not listed, where there are more
   files    the newest files under outputs/, each by its name, when it was
            last changed, its path, its type and its size, and its picture
            where it is one
@@ -59,6 +68,7 @@ from theophilus.panel_blocks import (
     GOOD,
     LIST,
     METER,
+    MOST_ITEMS,
     PAIRS,
     QUESTIONS,
     STATUS,
@@ -76,7 +86,14 @@ from theophilus.plain_text import one_line
 from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.files import OUTPUTS, Output
 from theophilus.ports.memory import MemoryUnavailable
-from theophilus.ports.provider import Usage
+from theophilus.ports.provider import (
+    DONE,
+    FAILED,
+    STOPPED,
+    WORKING,
+    Subagent,
+    Usage,
+)
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.tool_registry import Entry
 from theophilus.work_queue import (
@@ -92,6 +109,7 @@ QUEUE = "queue"
 MEMORY = "memory"
 CONTEXT = "context"
 USAGE = "usage"
+SUBAGENTS = "subagents"
 FILES = "files"
 
 # The most files of the files' panel, and the most characters, its dot
@@ -118,6 +136,13 @@ STANDINGS = {None: (WAITING, "Not updated yet"),
              "done": (GOOD, "Updated"),
              "failed": (WRONG, "Update failed")}
 
+# How a subagent stands, by its state: a tone, and the word a user reads. In
+# the order in which they are counted, the first of these that any is in
+# leading. One that was stopped has no tone: nothing more comes of it, and
+# nothing failed.
+SUBAGENT_STANDINGS = {WORKING: (WAITING, "Working"), FAILED: (WRONG, "Failed"),
+                      STOPPED: (None, "Stopped"), DONE: (GOOD, "Finished")}
+
 # What an item of the work queue asks of the user, by its kind, in the words
 # of a block of questions.
 ASKS = {ANSWER: TO_ANSWER, REVIEW: TO_REVIEW, COMMENT: TO_COMMENT}
@@ -138,6 +163,10 @@ UPDATE_RESETS = "Updating memory resets the context."
 NO_READING = "No reading yet."
 WEEK = "Week"
 OTHER_WINDOW = "Current period"
+NO_SUBAGENTS = "No recent subagents."
+UNTITLED = "Subagent"
+ONE_NOT_LISTED = "1 more is not listed."
+NOT_LISTED = "{:,} more are not listed."
 NO_FILES = "No files yet."
 ONE_TOOL = "1 tool"
 TOOLS = "{:,} tools"
@@ -180,6 +209,9 @@ class OwnData:
         itself, as update gives it, or None; asked for apart, since update
         reads the conversation for the rest.
     usage: returns the account's latest Usage, or None.
+    subagents: returns the session of the latest message's run that started
+        any subagent, or None, and those subagents, in the order they
+        started, each title and step one line, as LatestSubagents.read does.
     newest: given how many, returns the newest files under outputs/, the
         newest first.
     file_at: given the path of a file under outputs/, relative to the
@@ -194,6 +226,8 @@ class OwnData:
                                              datetime | None]],
                  next_update: Callable[[], str | None],
                  usage: Callable[[], Usage | None],
+                 subagents: Callable[[], tuple[str | None,
+                                               Sequence[Subagent]]],
                  newest: Callable[[int], Sequence[Output]],
                  file_at: Callable[[str], Output | None],
                  found: Callable[[Output], Found | None]) -> None:
@@ -202,12 +236,14 @@ class OwnData:
         self._context = context
         self._next_update = next_update
         self._usage = usage
+        self._subagents = subagents
         self._newest = newest
         self._file_at = file_at
         self._found = found
         self._panels: Mapping[str, Callable[[], Given]] = {
             QUEUE: self._asked, MEMORY: self._memory,
-            CONTEXT: self._session, USAGE: self._used, FILES: self._files}
+            CONTEXT: self._session, USAGE: self._used,
+            SUBAGENTS: self._delegated, FILES: self._files}
 
     def read(self, panel: str) -> Given:
         """Return what the panel whose ID is panel holds, read now."""
@@ -279,6 +315,22 @@ class OwnData:
                            timespec="seconds")}],
                      as_of=_as_of(usage.read_at))
 
+    def _delegated(self) -> Given:
+        _, subagents = self._subagents()
+        if not subagents:
+            return Given([{"kind": TEXT, "text": NO_SUBAGENTS}])
+        working = [each for each in subagents if each.state == WORKING]
+        ended = sorted((each for each in subagents if each.state != WORKING),
+                       key=lambda each: each.ended_at, reverse=True)
+        blocks = [_together(subagents), {"kind": LIST, "items": [
+            _subagent_shown(each)
+            for each in [*working, *ended][:MOST_ITEMS]]}]
+        more = len(subagents) - MOST_ITEMS
+        if more > 0:
+            blocks.append({"kind": TEXT, "text": ONE_NOT_LISTED if more == 1
+                           else NOT_LISTED.format(more)})
+        return Given(blocks)
+
     def _files(self) -> Given:
         newest = self._newest(FILES_SHOWN)
         if not newest:
@@ -326,6 +378,40 @@ def _as_of(time: datetime | None) -> str | None:
     """The time a reading is of, as a panel is given with it, to the
     millisecond, as a message's is; or None for one that is not known."""
     return None if time is None else time.isoformat(timespec="milliseconds")
+
+
+def _together(subagents: Sequence[Subagent]) -> dict[str, Any]:
+    """How the subagents stand together, as a status: how many are in the
+    first of the states there is any in, by SUBAGENT_STANDINGS, and under it
+    how many are in each of the others. Where there is no other: when the
+    last of them ended, if each has finished; and the title of one that is
+    alone at work."""
+    said = {state: f"{count:,} {word.lower()}"
+            for state, (_, word) in SUBAGENT_STANDINGS.items()
+            if (count := sum(each.state == state for each in subagents))}
+    first, *others = said
+    # A status has a tone always: of those that were stopped it is WAITING.
+    status = {"kind": STATUS, "tone": SUBAGENT_STANDINGS[first][0] or WAITING,
+              "text": said[first]}
+    if others:
+        status["note"] = ", ".join(said[state] for state in others)
+    elif first == DONE:
+        status["time"] = max(each.ended_at for each in subagents).isoformat(
+            timespec="milliseconds")
+    elif first == WORKING and len(subagents) == 1:
+        status["note"] = subagents[0].title or UNTITLED
+    return status
+
+
+def _subagent_shown(subagent: Subagent) -> dict[str, Any]:
+    """A subagent as an item of a list. Its step is of now, and is given
+    only while it works."""
+    tone, word = SUBAGENT_STANDINGS[subagent.state]
+    note, time = (subagent.step, subagent.started_at) \
+        if subagent.state == WORKING else (None, subagent.ended_at)
+    return {"title": subagent.title or UNTITLED, "note": note,
+            "detail": word, "time": time.isoformat(timespec="milliseconds"),
+            "tone": tone}
 
 
 def _is_shown_small(found: Found) -> bool:

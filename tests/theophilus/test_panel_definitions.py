@@ -46,7 +46,7 @@ definition_of, definitions_of, shipped = (
         panel_definitions.shipped))
 
 
-def test_five_panels_ship_shown_and_filled_by_the_server_itself():
+def test_six_panels_ship_shown_and_filled_by_the_server_itself():
     panels = shipped().panels
     assert [(panel.id, panel.title, panel.source, panel.shown, panel.tool)
             for panel in panels] == [
@@ -54,6 +54,7 @@ def test_five_panels_ship_shown_and_filled_by_the_server_itself():
         ("memory", "Memory", OWN, True, None),
         ("context", "Context", OWN, True, None),
         ("usage", "Usage", OWN, True, None),
+        ("subagents", "Subagents", OWN, True, None),
         ("files", "Recent files", OWN, True, None)]
 
 
@@ -63,7 +64,7 @@ def test_each_that_ships_says_what_it_is_about_and_what_leads_its_list():
             for panel in definitions.panels] == [
         ("queue", "queue", None), ("memory", "memory", None),
         ("context", "context", None), ("usage", "usage", None),
-        ("files", "files", "picture")]
+        ("subagents", "subagents", "title"), ("files", "files", "picture")]
     made = definitions.of_tool("connection:fares", "fares")
     assert (made.mark, made.lead) == ("tool", None)
 
@@ -74,7 +75,7 @@ def test_each_that_ships_says_how_its_tile_is_and_whether_it_counts():
             for panel in definitions.panels] == [
         ("queue", "wide", 3, True), ("memory", "small", None, False),
         ("context", "small", None, False), ("usage", "small", None, False),
-        ("files", "wide", None, False)]
+        ("subagents", "small", None, False), ("files", "wide", None, False)]
     made = definitions.of_tool("connection:fares", "fares")
     assert (made.size, made.rows, made.count) == ("small", None, False)
 
@@ -95,11 +96,20 @@ def test_the_recent_files_are_a_list_of_files_that_a_press_opens():
         "title", "time", "file", "media_type", "bytes", "picture"}}
 
 
+def test_the_subagents_are_a_status_and_a_list_that_opens_nothing():
+    [subagents] = [panel for panel in shipped().panels
+                   if panel.id == "subagents"]
+    assert subagents.blocks == {
+        "status": {"tone", "text", "note", "time"},
+        "list": {"title", "note", "detail", "time", "tone"},
+        "text": {"text"}}
+
+
 def test_the_marks_the_leads_and_the_sizes_are_these():
     # The App has an icon for each mark, and draws each lead and each size
     # its own way.
     assert MARKS == ("queue", "memory", "context", "usage", "files",
-                     "calendar", "mail", "tool")
+                     "calendar", "mail", "subagents", "tool")
     assert LEADS == {"title": "title", "time": "time", "who": "note",
                      "picture": "picture"}
     assert SIZES == ("small", "wide", "tall")
@@ -218,7 +228,7 @@ def test_a_mark_of_another_word_is_refused_with_the_words_there_are(mark):
         definition_of({**EVENTS, "mark": mark})
     assert str(raised.value) == (
         "events: its mark is one of queue, memory, context, usage, files, "
-        "calendar, mail, tool")
+        "calendar, mail, subagents, tool")
 
 
 # A panel the server fills by itself, whose list takes every field.

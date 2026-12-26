@@ -152,11 +152,28 @@ const ASKED = [
   { kind: 'comment', question: 'What is missing from the packing list?', why: 'The suitcase closes tonight.', file: 'packing-list.md' },
 ]
 
+// What the agent has others do: the first of these, each in one of the states
+// given, in the order they started, a minute apart; those that are over ended in
+// the reverse of that, a minute apart too.
+const PARTS = [
+  ['List the ferries that run on a Sunday', 'Reading the winter timetable'],
+  ['Count the steps up to the lighthouse', 'Opening the third photograph'],
+  ['Sort the receipts by month', 'Adding up what February came to'],
+  ['Look up the tides for the whole week', 'Reading the harbour’s table'],
+  ['Name the birds in the garden', 'Listening to the second recording'],
+  ['Weigh the two suitcases', 'Writing down the first weight'],
+]
+const MINUTE = 60000
+const partsIn = (...states) => states.map((state, at) => {
+  const [title, step] = PARTS[at % PARTS.length]
+  return { title, step, state, started_at: new Date(NOW - (40 - at) * MINUTE).toISOString(), ended_at: state === 'working' ? null : new Date(NOW - (2 + at) * MINUTE).toISOString() }
+})
+
 const answered = async (url, id, text) => (await fetch(`${url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, text }) })).text()
 
 // The stub's answers held to the real server's: just started; once a run has
 // reported and a reply is there; as the queue's items are asked, answered and
-// settled; once the window of the usage that a run reported has passed; as
+// settled; with subagents in each of their states; once the window of the usage that a run reported has passed; as
 // panels are shown and hidden; and as the memory is lost and back.
 const ANSWERS = []
 const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/
@@ -174,6 +191,11 @@ async function alike(server) {
     if (server.scripted) served.stub.state.context = { tokens: 183000, window: 1000000 }
     answers.ran = await read()
     for (const change of [{ asked: ASKED }, { answered: [2] }, { settled: [1] }, { answered: [3] }, { settled: [2, 3] }]) answers[JSON.stringify(change)] = [await served.queue(change), await read()]
+    const untitled = partsIn('working').map((part) => ({ ...part, title: '', step: null }))
+    for (const parts of [untitled, partsIn('working', 'working'), partsIn('done', 'working', 'stopped', 'failed', 'working'), partsIn('failed', 'done', 'stopped'), partsIn('stopped', 'stopped', 'done'), partsIn('done', 'done'), partsIn(...Array(9).fill('working'), 'done', 'failed'), partsIn(...Array(16).fill('stopped')), []]) {
+      await served.subagents(parts)
+      answers[`subagents: ${parts.map(({ state }) => state)}`] = await read()
+    }
     await served.ran({ ...run(), usage: { ...run().usage, resets_at: secondsOf(NOW - HOUR) } })
     answers.passed = await read()
     await served.shows(`connection:${TRAINS}`, true)
@@ -193,7 +215,7 @@ async function alike(server) {
   if (ANSWERS.length < 2) return
   const [stub, real] = ANSWERS
   const at = real.findIndex((line, index) => line !== stub[index])
-  record('the stub\'s dashboard is the real server\'s, but for the times: just started, after a run and a reply, as items of the queue are asked, answered and settled, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list', at < 0 && real.length === stub.length && real.length > 1000, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
+  record('the stub\'s dashboard is the real server\'s, but for the times: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list', at < 0 && real.length === stub.length && real.length > 1000, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
 }
 
 // A conversation longer than any screen, whose last reply the user has had.
@@ -201,7 +223,8 @@ const long = () => ({
   messages: Array.from({ length: 40 }, (_, at) => ({ id: `l${at}`, sender: at % 2 ? 'agent' : 'user', text: `Line ${at + 1} of the plan, with enough said in it to take two lines of a phone's screen.`, time: new Date(NOW - (200 - at) * 60000).toISOString() })),
 })
 // What a journey's dashboard holds with something in every panel: a run, a reply
-// that gives the context's numbers, and three questions.
+// that gives the context's numbers, three questions, and three subagents, of
+// which two are at work.
 const FILLED = { ...said(), outputs: made(), updates: true }
 async function filled(served, server) {
   await served.connected(TRAINS)
@@ -210,6 +233,7 @@ async function filled(served, server) {
   await answered(served.url, 'm2', 'Thank you.')
   if (server.scripted) served.stub.state.context = { tokens: 183000, window: 1000000 }
   await served.queue({ asked: ASKED })
+  await served.subagents(partsIn('working', 'working', 'failed'))
   await served.shows(`connection:${TRAINS}`, true)
 }
 
@@ -378,8 +402,8 @@ async function wayThere(server, mode) {
 // 2. What each of the server's own panels holds, on its tile and opened; each
 // by its ID, with its title, what its tile says first, and words of it opened.
 const HELD = {
-  nothing: { queue: ['Work queue', 'Nothing waiting.', 'Nothing waiting.'], memory: ['Memory', 'Not updated yet', 'Not updated yet'], context: ['Context', 'No reading yet.', 'No reading yet.'], usage: ['Usage', 'No reading yet.', 'No reading yet.'], files: ['Recent files', 'No files yet.', 'No files yet.'] },
-  something: { queue: ['Work queue', ASKED[0].question, ASKED[2].question], memory: ['Memory', 'Updated', 'Last update'], context: ['Context', '18%', '183,000 of 1,000,000 tokens'], usage: ['Usage', '24%', 'Resets'], files: ['Recent files', 'oltrarno-map.png', 'ideas.txt'] },
+  nothing: { queue: ['Work queue', 'Nothing waiting.', 'Nothing waiting.'], memory: ['Memory', 'Not updated yet', 'Not updated yet'], context: ['Context', 'No reading yet.', 'No reading yet.'], usage: ['Usage', 'No reading yet.', 'No reading yet.'], subagents: ['Subagents', 'No recent subagents.', 'No recent subagents.'], files: ['Recent files', 'No files yet.', 'No files yet.'] },
+  something: { queue: ['Work queue', ASKED[0].question, ASKED[2].question], memory: ['Memory', 'Updated', 'Last update'], context: ['Context', '18%', '183,000 of 1,000,000 tokens'], usage: ['Usage', '24%', 'Resets'], subagents: ['Subagents', '2 working', PARTS[1][1]], files: ['Recent files', 'oltrarno-map.png', 'ideas.txt'] },
 }
 async function everyPanel(what, server, mode) {
   const isFull = what === 'something'
@@ -592,7 +616,7 @@ async function states(server, mode) {
 
     // Nothing shown.
     await app.back()
-    for (const id of ['queue', 'memory', 'context', 'usage', 'files', `connection:${TRAINS}`]) await served.shows(id, false)
+    for (const id of ['queue', 'memory', 'context', 'usage', 'subagents', 'files', `connection:${TRAINS}`]) await served.shows(id, false)
     await app.dashboard()
     await app.comes('with nothing shown, it says so', () => app.says('[data-testid=dashboard-empty]'), WORDS.empty)
     await app.looks('nothing shown')
@@ -607,7 +631,7 @@ async function ages(server, mode) {
       await on.dashboard()
       await on.page.waitForSelector(tileOf('usage'))
       const found = { none: [], opened: [] }
-      for (const id of ['queue', 'memory', 'files']) if ((await on.age(id)) !== null) found.none.push(id)
+      for (const id of ['queue', 'memory', 'subagents', 'files']) if ((await on.age(id)) !== null) found.none.push(id)
       found.tiles = [await on.age('context'), await on.age('usage')]
       for (const id of ['context', 'usage']) {
         await on.opened(id)
