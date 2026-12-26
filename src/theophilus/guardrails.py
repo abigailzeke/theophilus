@@ -256,8 +256,9 @@ BY_GRANT = "grant"
 # server's tools the agent calls unasked (allowed); another Tool server
 # tool (cannot be called); an operation of a module (allowed), or a change in
 # one that is not the agent's to make then (refused); a Write or an Edit under
-# OUTPUTS (allowed); the saved grants; Guardrails stopped; an unreadable request; no message's
-# turn running; too many waiting; no time left in the turn; and RUN_ENDING.
+# OUTPUTS (allowed); the saved grants; Guardrails stopped; an unreadable
+# request; no message's turn running; too many waiting; no time left in the
+# turn; and RUN_ENDING.
 OWN_TOOL = "own_tool"
 NOT_CALLABLE_TOOL = "not_callable"
 MODULE_CALL = "module"

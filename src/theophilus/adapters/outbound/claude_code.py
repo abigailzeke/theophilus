@@ -7,9 +7,9 @@ run:
 - A message: one run at a time per session, in the session's
   conversation, in the Workspace. It has the built-in tools in TOOLS,
   the Tool server, the modules that can be reached, the MCP server list
-  and, while they are on, the account's connectors. The session context is appended to the system
-  prompt. The agent may start subagents, and waits for them, so that one
-  message is one turn and one reply.
+  and, while they are on, the account's connectors. The session context is
+  appended to the system prompt. The agent may start subagents, and waits
+  for them, so that one message is one turn and one reply.
 - The first words, a submission with tools False: run as a message is,
   but with no tool, no MCP server and no connector.
 - A memory prompt: one process per call, with no tools, no saved
@@ -1548,9 +1548,9 @@ class _Stream:
     prompt sent to the Model (once per message_delta), each tool call (once
     per ID), and each result; and each call and result of a subagent, which is
     all that is read of one here. No text block, thinking or tool result's
-    content is read for it. Given clock, a start that comes more than SLOW_START_S
-    seconds after the program's is reported to on_activity, with its
-    servers' states. subagents is given every event, before anything else
+    content is read for it. Given clock, a start that comes more than
+    SLOW_START_S seconds after the program's is reported to on_activity, with
+    its servers' states. subagents is given every event, before anything else
     is. What on_activity and on_servers raise is dropped."""
 
     def __init__(self, on_text, left, on_tools=None, on_activity=None,

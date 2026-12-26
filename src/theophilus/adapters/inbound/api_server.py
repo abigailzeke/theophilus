@@ -3128,9 +3128,9 @@ def _connections(api: ApiServer) -> dict[str, Any]:
     "connectors" holds whether the account's connectors are on, the user's
     own choice (null until there is one) and the deployment's. "found"
     lists the servers of the Claude Code configuration file the deployment
-    names, shaped as above without "env" and "left_out". Only those whose names the list
-    would accept now are offered. It is null when the deployment names no file
-    or the file cannot be read."""
+    names, shaped as above without "env" and "left_out". Only those whose
+    names the list would accept now are offered. It is null when the deployment
+    names no file or the file cannot be read."""
     connections = api.connections
     return {"servers": connections.servers(),
             "connectors": connections.connectors(),

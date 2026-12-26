@@ -24,12 +24,13 @@ changes, through User settings.
 A server's name is refused for whatever claude_code_tools.name_problem
 finds in it, the rule by which the provider's adapter leaves a server out
 of a run: no name, a name like a connector's or the Tool server's, one that
-is the ID of a module, a service installed with Theophilus, or
-"__" once folded. A server of the list is shown with whatever keeps it out so,
-as one that was there before a module with its name. It must also differ from every other server's in the
-list, trimmed and in any case. It is 1 to NAME_LENGTH letters, digits,
-hyphens and underscores, the characters Claude Code's own server names
-use, so a tool of it is named mcp__<name>__<tool> exactly as written.
+is the ID of a module, a service installed with Theophilus, or "__" once
+folded. A server of the list is shown with whatever keeps it out so, as one
+that was there before a module with its name. A new one's name must also
+differ from every other server's in the list, trimmed and in any case. It is
+1 to NAME_LENGTH letters, digits, hyphens and underscores, the characters
+Claude Code's own server names use, so a tool of it is named
+mcp__<name>__<tool> exactly as written.
 Every refusal is a ConnectionRefused, with its kind, the field it is
 about, and one sentence that never holds the input."""
 
