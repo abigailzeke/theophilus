@@ -35,7 +35,18 @@
 // 8. The time from the press on the button to the first number on the page, at
 //    40 panels, on the real server: said, and not held.
 // 9. The stub's dashboard held to the real server's, over the same
-//    conversation, files, queue and run, but for the times.
+//    conversation, files, queue, run and subagents, but for the times.
+// 10. The subagents, in each way they can stand together: none, one at work,
+//    several of which one failed, one that was stopped, all of them finished,
+//    and more than are listed. Each is held on its tile and opened: what leads
+//    and what is under it, every row with its step, its time, its word and its
+//    mark, the words and the marks from pixels, and the sides at 320 and 390.
+// 11. On the real server alone: a subagent that starts, takes three steps and
+//    ends while a reply of the user's own is being written, followed on the
+//    page with no reload and with that reply left as it stands; and how many
+//    times the dashboard is read while three of them each take a step every
+//    200 ms for ten seconds, with the conversation shown and with the panel
+//    open: said, and held to eleven.
 //
 // Each new state is measured by audit(): the contrast of every word against
 // what is behind it, 4.5 to 1 at the least, every control 44 by 44 points at
@@ -58,6 +69,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { launchChrome } from './chrome.mjs'
 import { FREE, QUIET, listen, measure, openRefusals, quiet, refuse } from './drive.mjs'
+import { inksBack, inksOff, leastUnder } from './pixels.mjs'
 import { NAMES, SERVERS, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
 import { atStart, furthestFromEven, groundDrawn, heldOver, tabBack, underTheTop } from './top-look.mjs'
@@ -162,6 +174,11 @@ const PARTS = [
   ['Look up the tides for the whole week', 'Reading the harbour’s table'],
   ['Name the birds in the garden', 'Listening to the second recording'],
   ['Weigh the two suitcases', 'Writing down the first weight'],
+  ['Match the keys to the doors', 'Trying the third key'],
+  ['Find the oldest tree in the park', 'Reading the park’s own list'],
+  ['Write out the recipe for the soup', 'Turning cups into grams'],
+  ['Check the bicycle’s lights', 'Looking up the size of the bulb'],
+  ['Put the letters in order', 'Reading the date of each'],
 ]
 const MINUTE = 60000
 const partsIn = (...states) => states.map((state, at) => {
@@ -730,6 +747,176 @@ async function forty(server) {
   })
 }
 
+// 10. The subagents, in each way they can stand together.
+const STANDS = { working: ['Working', 'muted-foreground'], done: ['Finished', 'primary-text'], failed: ['Failed', 'destructive'], stopped: ['Stopped', null] }
+const LISTED = 10
+// A time as the App says it, by the clock of the page's own zone.
+const inLondon = (at, given) => new Date(at).toLocaleString('en-GB', { timeZone: 'Europe/London', ...given })
+const whenOf = (at) => `${inLondon(at, { dateStyle: 'short' }) === inLondon(Date.now(), { dateStyle: 'short' }) ? 'Today' : 'Yesterday'} at ${inLondon(at, { timeStyle: 'short' })}`
+// Each by its parts: what leads, what is under it, the tile's ground, and the
+// line under the rows, where there is one. A time in it is said as it is read,
+// since the day may have changed since the run began.
+const TOGETHER = {
+  'none': { parts: [], says: ['No recent subagents.'], ground: 'plain' },
+  'one at work': { parts: partsIn('working'), says: ['1 working', PARTS[0][0]], ground: 'plain' },
+  'several, of which one failed': { parts: partsIn('done', 'failed', 'stopped', 'done'), says: ['1 failed', '1 stopped, 2 finished'], ground: 'wrong' },
+  'one stopped': { parts: partsIn('stopped'), says: ['1 stopped'], ground: 'plain' },
+  'all finished': { parts: partsIn('done', 'done', 'done'), get says() { return ['3 finished', whenOf(this.parts[0].ended_at)] }, ground: 'well' },
+  'eleven': { parts: partsIn(...Array(8).fill('working'), 'done', 'failed', 'done'), says: ['8 working', '1 failed, 2 finished'], ground: 'plain', more: '1 more is not listed.' },
+}
+// The rows as they are to be drawn: those at work and then the last to end,
+// each its title, its step while it works, its time and its word, and its mark.
+const rowsOf = (parts) => {
+  const isWorking = ({ state }) => state === 'working'
+  return [...parts.filter(isWorking), ...parts.filter((part) => !isWorking(part))].slice(0, LISTED).map((part) => {
+    const [word, mark] = STANDS[part.state]
+    return [part.title, isWorking(part) ? part.step : null, `${whenOf(isWorking(part) ? part.started_at : part.ended_at)} · ${word}`, mark]
+  })
+}
+// Runs in the page: what the opened panel holds, its isolates taken out.
+const panelHeld = (dialog, marks) => {
+  const root = document.querySelector(dialog)
+  const said = (element) => element?.textContent.replace(/[\u2068\u2069]/g, '').trim() ?? null
+  return {
+    says: [...root.querySelectorAll('[data-testid=panel-says] p')].map(said),
+    rows: [...root.querySelectorAll('[data-slot=block-list] [data-slot=item]')].map((row) => {
+      const mark = row.querySelector('[data-slot=block-tone]')
+      return [...['item-title', 'item-text', 'item-description'].map((slot) => said(row.querySelector(`[data-slot=${slot}]`))), mark && (marks.find((name) => getComputedStyle(mark).color === window.e2e.colour(name)) ?? 'another')]
+    }),
+    more: said(root.querySelector('[data-slot=block-text]')),
+  }
+}
+async function theSubagents(server, mode) {
+  await journey([server, mode, FILLED], async (app) => {
+    const { page, served } = app
+    const id = 'subagents'
+    const [tile, list] = [tileOf(id), `${DIALOG} [data-slot=block-list] [data-slot=item]`]
+    // What of the parts found is too faint on what is drawn behind it, each part
+    // brought into the middle first, clear of the panel's fades.
+    const faint = async (...parts) => {
+      const found = []
+      let read = 0
+      for (const part of parts) {
+        await page.$eval(part, (element) => element.scrollIntoView({ block: 'center' }))
+        await sleep(60)
+        const inks = await leastUnder(page, await inksOff(page, part))
+        await inksBack(page, part)
+        read += inks.length
+        found.push(...inks.filter(({ ratio, held }) => !(ratio >= held)).map(({ name, ratio }) => `${name} at ${ratio.toFixed(2)}`))
+      }
+      return read ? found : ['nothing was read']
+    }
+    // What passes the sides of the window or of its own part, at the widths of
+    // phones.
+    const pastSides = async (...parts) => {
+      const found = []
+      for (const width of mode.size === 'phone' ? [320, 390] : [mode.viewport.width]) {
+        await page.setViewport({ ...mode.viewport, width })
+        await sleep(SETTLED)
+        found.push(...await page.evaluate((parts, width) => [
+          ...window.e2e.audit().problems,
+          ...parts.flatMap((part) => [...document.querySelectorAll(part)]).flatMap((part) => {
+            const { left, right } = part.getBoundingClientRect()
+            return [...window.e2e.texts(part, { anywhere: true })].filter((each) => each.getBoundingClientRect().left < left - 0.5 || each.getBoundingClientRect().right > right + 0.5).map((each) => `“${each.textContent}”`)
+          }),
+        ].map((what) => `at ${width}: ${what}`), parts, width))
+      }
+      await page.setViewport(mode.viewport)
+      await sleep(SETTLED)
+      return found
+    }
+    for (const [what, { parts, says, ground, more = null }] of Object.entries(TOGETHER)) {
+      await served.subagents(parts)
+      await app.dashboard()
+      await app.comes(`the subagents, ${what}: what the tile says, and its ground`, () => page.$eval(tile, (each) => [each.querySelector('[data-testid=tile-lead]').innerText.split('\n').map((line) => line.trim()).filter(Boolean), (each.matches('[data-ground]') ? each : each.querySelector('[data-ground]')).dataset.ground]).catch(() => null), [says, ground])
+      await app.holds(`the subagents, ${what}: the tile's words and marks, from pixels, and its sides`, [...await faint(`${tile} [data-testid=tile-head]`, `${tile} [data-testid=tile-lead]`), ...await pastSides(tile)], [])
+      await app.looks(`the subagents, ${what}, on the page`)
+      await app.opened(id)
+      const rows = rowsOf(parts)
+      const meant = { says, rows, more }
+      await app.holds(`the subagents, ${what}, opened: what leads, every row with its step, its time, its word and its mark, and the line under them`, await page.evaluate(panelHeld, DIALOG, Object.values(STANDS).map(([, mark]) => mark).filter(Boolean)), meant)
+      await app.looks(`the subagents, ${what}, opened`)
+      const seen = [`${DIALOG} [data-testid=panel-says]`, ...rows.map((_, at) => `${list}:nth-child(${at + 1})`), ...(more ? [`${DIALOG} [data-slot=block-text]`] : [])]
+      await app.holds(`the subagents, ${what}, opened: its words and marks, from pixels, and its sides`, [...await faint(...seen), ...await pastSides(DIALOG)], [])
+      await app.holds(`the subagents, ${what}, opened: nothing in it to press but its cross`, await page.$$eval(`${DIALOG} :is(button, a, input, [tabindex="0"])`, (all) => all.map((each) => each.dataset.testid)), ['panel-close'])
+      await app.closed()
+      await app.back()
+    }
+  })
+}
+
+// 11. While they work.
+async function workMeanwhile(server, mode) {
+  await journey([server, mode, FILLED], async (app) => {
+    const { page, served } = app
+    const WORDS_SAID = 'Someone is counting them, and the rest of this waits for that.'
+    const reply = await served.presenting({ words: WORDS_SAID, held: true })
+    await page.type('#composer-text', 'How many steps are there?')
+    await app.press('[data-testid=composer-send]')
+    const written = () => page.$$eval('[data-testid=agent-message]', (all) => all.at(-1)?.textContent.replace(/[\u2068\u2069]/g, '').trim() ?? '')
+    await page.waitForFunction((words) => [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)?.textContent.includes(words), {}, WORDS_SAID)
+    await page.evaluate(() => (window.__reply = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)))
+    let readings = 0
+    page.on('request', (request) => (readings += request.method() === 'GET' && new URL(request.url()).pathname === '/api/messages' ? 1 : 0))
+    const isWritten = () => page.$eval('[data-testid=agent-message] [aria-busy=true]', () => true).catch(() => false)
+    const before = await written()
+
+    const [part] = partsIn('working')
+    const step = () => page.$eval(`${DIALOG} [data-slot=item-text]`, (line) => line.textContent.replace(/[\u2068\u2069]/g, '').trim()).catch(() => null)
+    await app.dashboard()
+    await served.subagents([{ ...part, step: null }])
+    await app.comes('while a reply is being written, a subagent starts, and the tile says so', () => app.first('subagents'), '1 working')
+    await app.opened('subagents')
+    await app.holds('it has told no step yet', await step(), null)
+    for (const now of ['Finding the photographs', 'Counting the lower steps', 'Counting the upper steps']) {
+      await served.subagents([{ ...part, step: now }])
+      await app.comes(`it takes a step, “${now}”, and the opened panel follows`, step, now, 2500)
+    }
+    await app.looks('a subagent at work while a reply is written')
+    await served.subagents([{ ...part, step: 'Counting the upper steps', state: 'done', ended_at: new Date().toISOString() }])
+    await app.comes('it ends, and the panel says so and no step', async () => [await app.says(`${DIALOG} [data-testid=panel-says] p`), await step()], ['1 finished', null], 2500)
+    await app.closed()
+    await app.back()
+    const same = () => page.evaluate(() => window.__reply?.isConnected && window.__reply === [...document.querySelectorAll('[data-testid=agent-message]')].at(-1))
+    await app.holds('the reply stands as it was, still being written, on the same page, with the conversation never read again', [await written() === before, await isWritten(), await same(), readings], [true, true, true, 0])
+    await reply.land()
+    await app.comes('and it ends as any other, its words whole', async () => [await isWritten(), (await written()).includes(WORDS_SAID)], [false, true])
+  })
+}
+async function readsCounted(server) {
+  await journey([server, MODES[0], FILLED], async (app) => {
+    const { page, served } = app
+    const parts = partsIn('working', 'working', 'working')
+    const STEP = 200
+    for (const [view, isOpen] of [['the conversation shown', false], ['the panel of them open', true]]) {
+      await served.subagents(parts)
+      if (isOpen) {
+        await app.dashboard()
+        await app.comes('three are at work', () => app.first('subagents'), '3 working')
+        await app.opened('subagents')
+      }
+      await sleep(1500)
+      const before = app.reads()
+      const began = Date.now()
+      let told = 0
+      for (let turn = 1; turn * STEP <= 10000; turn += 1) {
+        for (const [at, part] of parts.entries()) {
+          parts[at] = { ...part, step: `Reading page ${turn}` }
+          await served.subagents(parts)
+          told += 1
+        }
+        await sleep(Math.max(0, began + turn * STEP - Date.now()))
+      }
+      const took = Date.now() - began
+      await sleep(1500)
+      const reads = app.reads() - before
+      console.log(`with ${view}, on ${server.name}: ${told} steps told in ${(took / 1000).toFixed(1)} s, and the dashboard read ${reads} times`)
+      record(`${app.where}: with ${view}, three subagents that each take a step every ${STEP} ms for ten seconds have the dashboard read at least nine times and eleven at the most`, reads >= 9 && reads <= 11 && took < 10400, `${reads} reads of ${told} steps in ${took} ms`)
+      if (isOpen) await app.holds('and the last step of each is the one that is shown', await page.$$eval(`${DIALOG} [data-slot=item-text]`, (lines) => lines.map((line) => line.textContent.replace(/[\u2068\u2069]/g, '').trim())), parts.map(({ step }) => step))
+    }
+  })
+}
+
 const ANNOUNCES = 'the stub keeps no stream of notices, by which an App hears of a change'
 const JOURNEYS = [
   { run: alike, once: true },
@@ -743,6 +930,9 @@ const JOURNEYS = [
   { run: states, stubAlone: 'a read held, refused with a 500 or dropped is a fault, which the drive scripts' },
   { run: ages },
   { run: askedAgain },
+  { run: theSubagents },
+  { run: workMeanwhile, realAlone: ANNOUNCES },
+  { run: readsCounted, once: true, realAlone: ANNOUNCES },
   { run: unread, once: true, realAlone: ANNOUNCES },
   { run: forty, once: true, realAlone: 'what is timed is the server\'s own answer' },
 ]

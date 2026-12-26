@@ -1,5 +1,5 @@
 // The end-to-end test of Settings in four sections, the choice of
-// appearance, Models' two roles, and the words of the memory. The built
+// appearance, Models' three roles, and the words of the memory. The built
 // App, served by the stub, driven in headless Chrome at a phone's size, 390
 // by 844 points at a scale of 2, at 320 points with a long agent's name,
 // and at a laptop's, 1280 by 800, in light and in dark.
@@ -11,7 +11,7 @@
 // holds; that "New session" is nowhere in it, and the account's usage is
 // the week's, under the context, an empty track while there is no reading;
 // "Pause between messages", turned off and on, held while the server is
-// slow to answer, and refused; Models' two roles; Settings' looks against
+// slow to answer, and refused; Models' three roles; Settings' looks against
 // the theme, at rest and each control focused by the keyboard. It chooses
 // Dark on a light system and Light on a dark one, and measures Settings in
 // each. It reloads the App under each choice, with the system in light and
