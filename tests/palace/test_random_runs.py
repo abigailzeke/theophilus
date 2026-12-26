@@ -9,19 +9,23 @@ episode is in two events, no version of an event says again what the one
 before it did, and what is in an event is one thing. A run that completes
 leaves no episode, of its own or of a failed run that it finishes, that was
 decided about by neither, none is decided about twice, none is of two batches,
-and every request waits once. Once every call is answered, the next run
-completes, and nothing is left that there was no answer about.
+and every request waits once. What a thing is, is what the last message in the
+log that said it says, in whatever order the messages were read. Once every
+call is answered, the next run completes, and nothing is left that there was
+no answer about.
 
 Each chain is made of its number alone, so that one that fails is the same
 chain when it is made again."""
 
 import json
 import random
+import re
 import threading
 
 import pytest
 
 from palace.core import limits
+from palace.core.episodes import place_of
 from palace.core.failures import Failure
 from palace.ports.provider import (
     AnswerCutOff,
@@ -42,13 +46,26 @@ def _part(line):
         else 1
 
 
+def _said(number, part):
+    """The one of two things that a message or a part names, and which of two
+    words it says that this is, or None for a third of them."""
+    return f"Boat {number % 2}", random.Random(f"{number}, {part}").choice(
+        ("a ferry", "a tug", None))
+
+
+def _told(number, part):
+    name, what = _said(number, part)
+    return told_in(
+        number, f"Of {number}, {part}, thing{number % 5}", mentions=[name],
+        things=[] if what is None else [{"name": name, "what": what}],
+        **{"kind": "asked", "lasting": True} if number % 7 == 0 else {})
+
+
 def _each_part(asked):
     """An episode for each message or part, whose text says which it is, and
     then which of five things it tells of. Every seventh message asks."""
     return answered(*(
-        told_in(number, f"Of {number}, {_part(line)}, thing{number % 5}",
-                **{"kind": "asked", "lasting": True} if number % 7 == 0
-                else {}) for number, line in
+        _told(number, _part(line)) for number, line in
         zip(asked.numbers, (line for line in asked.part("messages")
                             if line.startswith("[")), strict=True)))
 
@@ -138,8 +155,17 @@ class Chain:
         self.held(given)
 
     def held(self, given):
-        texts = [episode.text for episode in self.run.episodes()]
+        episodes = self.run.episodes()
+        texts = [episode.text for episode in episodes]
         assert len(texts) == len(set(texts)), sorted(texts)
+        said = {}
+        for episode in sorted(episodes, key=place_of):
+            name, what = _said(*map(int, re.findall(r"\d+", episode.text)[:2]))
+            if what is not None:
+                said[name] = what
+        for episode in episodes:
+            assert episode.what == {name: said[name] for name in
+                                    episode.mentions if name in said}
         with self.run.database.reading(60, lambda: False) as unit:
             run = unit.run(given["task_id"])
             covered = unit.covered(run.number, "extract")

@@ -102,8 +102,11 @@ def names_of_the_parties(entities: Iterable[Entity]) -> dict[str, str]:
         for each in entities if each.role}
 
 
-def mention_line(name: str, text: str) -> str:
-    return f"{on_one_line(name)}: {on_one_line(text)}"
+def mention_line(name: str, what: str | None, text: str) -> str:
+    """A name that is no person's, with what the thing is, where anything says
+    it, and the text of the last episode that names it."""
+    known = "" if what is None else f" ({on_one_line(what)})"
+    return f"{on_one_line(name)}{known}: {on_one_line(text)}"
 
 
 def person_line(number: int, profile: Profile) -> str:

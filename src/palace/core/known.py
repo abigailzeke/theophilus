@@ -48,7 +48,8 @@ def known(people: Iterable[Person], mentioned: Iterable[Mentioned],
 
 def _line_of(each: Person | Mentioned) -> str:
     return entity_line(each.entity.number, each.entity.profile) \
-        if isinstance(each, Person) else mention_line(each.name, each.text)
+        if isinstance(each, Person) else \
+        mention_line(each.name, each.what, each.text)
 
 
 def _rank_of(person: Person, said: str) -> tuple[int, int, int, int, str]:

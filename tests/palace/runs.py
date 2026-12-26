@@ -87,7 +87,7 @@ def told_in(message, text="Ines spoke.", **changed):
     return {"text": text, "other_phrasings": [], "kind": "said",
             "lasting": False, "said_by": "user", "from": None, "to": None,
             "entities": [1], "new_entities": [], "mentions": [],
-            "subjects": [1], "named_subjects": [],
+            "things": [], "subjects": [1], "named_subjects": [],
             "messages": [message] if isinstance(message, int)
             else list(message), **changed}
 

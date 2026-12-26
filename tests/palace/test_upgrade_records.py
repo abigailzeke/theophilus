@@ -17,7 +17,7 @@ from palace.core.segments import set_aside
 from palace.outbound import sqlite
 from palace.outbound.sqlite import driver, schema
 from palace.ports.db import At
-from runs import Model, Runs, decision
+from runs import Model, Runs, answered, decision, told_in
 from support import MEMORY_KEY, said
 from test_parties import _relationships, parties
 from test_upgrade import COPY, _opened, _version, make_older
@@ -219,12 +219,116 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
     database.close()
 
 
+# A memory of version 4 with an event, told by a run that completed, and a run
+# that was cut off as it read the last message, or once it had decided that
+# this tells of the event too.
+_EPISODE = ("INSERT INTO episodes (id, run, first_message, day, kind, "
+            "lasting, said_by, text) VALUES ({0}, {1}, {0}, '2026-12-07', "
+            "'said', 0, 'user', '{2}')")
+_NAMES = ("INSERT INTO episode_messages VALUES ({0}, {0})",
+          "INSERT INTO episode_entities VALUES ({0}, 1, 1)",
+          "INSERT INTO episode_mentions VALUES ({0}, 1, '{1}', 'the petrel', "
+          "0)")
+_EXTRACTED = ("INSERT INTO steps VALUES ({0}, {1}, 'extract', {2}, {2}, NULL, "
+              "NULL, '{{\"new_entities\":[],\"episodes\":[]}}', NULL)")
+CUT_OFF_4 = (
+    "INSERT INTO day_start VALUES (1, 4, 'file')",
+    f"INSERT INTO runs VALUES (1, '{'1' * 32}', 'completed', 'user', {AT}, "
+    f"2, NULL, {AT}, {AT}, 'claude_code', NULL, 'small', NULL, 4, 0, 1, "
+    f"NULL, NULL, NULL, 0, '0.5.0', NULL, NULL, NULL, NULL, 4, 'file', NULL)",
+    *(each.format(1, "the Petrel") for each in _NAMES),
+    _EPISODE.format(1, 1, "The Petrel, a ferry, sank."),
+    *(each.format(2, "THE Petrel") for each in _NAMES),
+    _EPISODE.format(2, 1, "Ines heard that the Petrel, a ferry, sank."),
+    "INSERT INTO event_episodes VALUES (1, 1, 1), (1, 1, 2)",
+    f"INSERT INTO event_versions VALUES (1, 1, {AT}, 'decide_event', NULL, "
+    f"'The Petrel, a ferry, sank.', NULL, NULL, NULL, NULL)",
+    f"INSERT INTO runs VALUES (2, '{'2' * 32}', 'working', 'clock', {AT}, 4, "
+    f"NULL, {AT}, NULL, NULL, 'claude_code', NULL, 'small', NULL, 3, 0, 1, "
+    f"'extract', 4, NULL, 1, '0.5.0', NULL, NULL, NULL, NULL, 4, 'file', "
+    f"NULL)",
+    _EXTRACTED.format(1, 2, 3),
+    *(each.format(3, "the Petrel") for each in _NAMES),
+    _EPISODE.format(3, 2, "The Petrel, a ferry, went down in the night."))
+IN_THE_DECIDING = (
+    _EXTRACTED.format(2, 2, 4),
+    "INSERT INTO steps VALUES (3, 2, 'decide', 3, 3, NULL, NULL, "
+    "'{\"batch\":[3],\"episodes\":[3],\"moments\":[],\"answer\":"
+    "{\"joins\":[{\"event\":1,\"episodes\":[3]}],\"relationships\":[],"
+    "\"moments\":[],\"pending\":[]},\"kept\":{\"joins\":[{\"event\":1,"
+    "\"episodes\":[3]}],\"relationships\":[],\"moments\":[],"
+    "\"pending\":[]}}', NULL)",
+    "UPDATE runs SET function = 'decide_event', at_message = 3, at_call = 1 "
+    "WHERE id = 2")
+
+
+@pytest.mark.parametrize("cut_off, calls", [
+    (CUT_OFF_4, ["extract", "decide", "decide_event"]),
+    ((*CUT_OFF_4, *IN_THE_DECIDING), ["decide_event"])],
+    ids=["in extract", "in the deciding"])
+def test_a_memory_of_the_release_before_is_gone_on_with(tmp_path, cut_off,
+                                                        calls):
+    """No row of it is changed, its episodes keep their texts, and of their
+    mentions nothing is said until a message says it. It is searched as
+    before, each index is whole, and the run goes on where it was."""
+    make_older(tmp_path, 4, *((USER, "Ines", text) for text in "abcd"))
+    connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
+    sqlite._configure(connection)
+    connection.execute("BEGIN")
+    for statement in cut_off:
+        connection.execute(statement)
+    connection.execute("COMMIT")
+    before = _rows(connection)
+    connection.close()
+    database = _opened(tmp_path)
+    assert _version(tmp_path / COPY) == 4
+    connection = database._connection
+    assert _rows(connection) == {table: [
+        (*row, None) if table == "episode_mentions" else row for row in rows]
+        for table, rows in before.items()}
+
+    def whole():
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+        for table in ("messages", "moments", "episodes", "events"):
+            for index in ("text", "characters"):
+                connection.execute(
+                    f"INSERT INTO {table}_{index} ({table}_{index}, rank) "
+                    f"VALUES ('integrity-check', 1)")
+
+    whole()
+    memory = Memory(database, lambda: 4)
+    for word, found in (("ferry", ["event:1", "episode:3"]),
+                        ("heard", ["event:1"]), ("night", ["episode:3"])):
+        assert [row["id"] for row in memory.search_text(
+            word, ["event", "episode"])["rows"]] == found
+    assert memory.read_event("event:1")["event"]["mentions"] == [
+        {"name": "THE Petrel", "what": None}]
+    run = Runs(database, tmp_path / "settings.json", Model(
+        answered(told_in(4, "The Petrel was raised.", mentions=["the Petrel"],
+                         things=[{"name": "the Petrel", "what": "a ferry"}])),
+        decides=[decision((1, 3))][:len(calls) - 1])).start()
+    ended = run.ended({"task_id": "2" * 32})
+    run.stop()
+    assert ended["state"] == "completed"
+    assert [each.function for each in run.model.calls] == calls
+    assert memory.read_event("event:1")["event"]["told"] == 3
+    first = run.episodes()[0]
+    assert first.text == "The Petrel, a ferry, sank."
+    assert first.what == ({"the Petrel": "a ferry"} if len(calls) > 1 else {})
+    whole()
+    database.close()
+
+
 @pytest.mark.parametrize("version, where", [
     *product((1, 2), ("CREATE TABLE episodes ", "INSERT INTO entities ",
                       "INSERT INTO relationship_profile_versions ")),
     *product((1, 2, 3), ("CREATE TABLE event_versions ",
                          "DROP TRIGGER runs_not_changed_once_ended",
-                         "CREATE INDEX episodes_of_a_day "))])
+                         "CREATE INDEX episodes_of_a_day ")),
+    *product((1, 3, 4), ("ALTER TABLE episode_mentions ",
+                         "DROP VIEW episode_texts",
+                         "CREATE VIEW episode_texts AS\n    SELECT id, text, ("
+                         "\n        SELECT coalesce(group_concat(\n"))])
 def test_a_process_killed_in_the_upgrade_leaves_the_older_memory(
         tmp_path, version, where):
     """At any statement of a step, and the next start makes the whole."""

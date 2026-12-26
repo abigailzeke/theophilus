@@ -288,4 +288,5 @@ def _episode(held: Any, run: int, ids: dict[str, int], times: dict[int, Any],
         begins, held["to"], tuple(dict.fromkeys(held["messages"])),
         {**{number: number in subjects for number in held["entities"]},
          **{ids[name]: name in about for name in new}},
-        {name: alike(name) in about for name in held["mentions"]})
+        {name: alike(name) in about for name in held["mentions"]},
+        things={each["name"]: each["what"] for each in held["things"]})

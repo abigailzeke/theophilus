@@ -62,6 +62,28 @@ def wrong(answer, numbers=(1, 2, 3), messages=MESSAGES, hour=4):
      "that it is most about",
      {"entities": [1, 2, 3, 3], "mentions": [
          *(f"m{n}" for n in range(9)), "M1"]}),
+    ({"mentions": ["Rex"], "things": [{"name": "Max", "what": "a dog"}]},
+     'has "Max" in its things, which is not among its mentions',
+     {"mentions": ["Rex"], "things": [{"name": "rex", "what": "a dog"}]}),
+    # A person is no thing.
+    ({"new_entities": [], "things": [{"name": "Ines", "what": "a user"}]},
+     'has "Ines" in its things', {"things": []}),
+    ({"mentions": ["Rex"], "things": [{"name": "Rex", "what": "a dog"},
+                                      {"name": "REX", "what": "a pup"}]},
+     'has "REX" in its things twice',
+     {"mentions": ["Rex", "Max"], "things": [
+         {"name": "Rex", "what": "a dog"}, {"name": "Max", "what": "a dog"}]}),
+    ({"mentions": ["Rex"], "things": [{"name": "Rex", "what": " "}]},
+     'has in its things, for "Rex", a what that is empty',
+     {"mentions": ["REX", "rex"], "things": [{"name": "Rex", "what": "a"}]}),
+    ({"mentions": ["Rex"], "things": [{"name": "Rex", "what": "x" * 101}]},
+     "is 101 characters long, and may be 100 at most",
+     {"mentions": ["Rex"], "things": [{"name": "Rex", "what": "x" * 100}]}),
+    ({"mentions": ["Rex"], "things": [{"name": "Rex", "what": "a\ndog"}]},
+     "line break",
+     {"mentions": ["Rex"], "things": [{"name": "Rex", "what": "a  dog"}]}),
+    ({"mentions": ["Rex"], "things": [{"name": "Rex", "what": "a\x07"}]},
+     "line break", {"mentions": ["Rex"], "things": []}),
     ({"subjects": [3]}, "has the subject 3",
      {"entities": [1, 3], "subjects": [3]}),
     ({"named_subjects": ["Rex"]}, 'has the subject "Rex"',
@@ -139,6 +161,18 @@ def test_a_name_is_a_person_in_one_episode_and_a_mention_in_the_next():
     [said] = wrong(answered({**first, "mentions": ["dan"]},
                             people=[new("Dan")]))
     assert "both as a new entity and as a mention" in said
+
+
+def test_an_answer_may_say_what_a_thing_is_in_two_of_its_episodes():
+    """Each of which is then kept with what it says."""
+    assert wrong(answered(*(told_in(
+        number, mentions=["Rex"], things=[{"name": "Rex", "what": what}])
+        for number, what in ((11, "a pup"), (12, "a dog"))))) == []
+
+
+def test_a_thing_that_is_wrong_in_two_ways_is_told_both():
+    said = wrong(answered(told_in(11, things=[{"name": "Rex", "what": ""}])))
+    assert len(said) == 2
 
 
 def test_the_time_of_an_episode_is_that_of_the_first_of_its_messages():
@@ -600,6 +634,7 @@ def test_an_answer_is_stored_as_it_is_with_its_people(runs, database):
         told_in(2, "Mara, a friend of Ines's, sold the Petrel, a boat.",
                 kind="happened", lasting=True, new_entities=["mara"],
                 mentions=["the Petrel", "THE petrel", "Oslo"],
+                things=[{"name": "THE PETREL", "what": "a boat"}],
                 named_subjects=["Mara", "the petrel"], subjects=[],
                 other_phrasings=["Another way"], **{"from": "2026-11"}),
         told_in([2, 1], "Rex slept.", entities=[], subjects=[],
@@ -615,6 +650,7 @@ def test_an_answer_is_stored_as_it_is_with_its_people(runs, database):
         "happened", True, "user", answer["episodes"][0]["text"])
     assert first.entities == {1: False, 2: True}
     assert first.mentions == {"the Petrel": True, "Oslo": False}
+    assert first.things == first.what == {"the Petrel": "a boat"}
     assert (first.told_from, first.told_to) == ("2026-11", None)
     # An episode whose only subject is a mention is as good as any.
     assert (second.entities, second.mentions, second.messages) == (
@@ -633,6 +669,21 @@ def test_an_answer_is_stored_as_it_is_with_its_people(runs, database):
     assert database._connection.execute(
         "SELECT DISTINCT other_phrasings FROM episodes").fetchall() == [
         ("[]",)]
+
+
+def test_of_what_two_episodes_of_an_answer_say_of_a_thing_the_later_stands(
+        runs):
+    """And both are kept. What the second only repeats is not."""
+    run = runs(Model(answered(*(told_in(
+        1, f"Ines saw {what}.", mentions=["Rex", "Max"], things=[
+            {"name": "Rex", "what": what}, {"name": "Max", "what": "a cat"}])
+        for what in ("a pup", "a dog"))))).start()
+    run.say("a")
+    assert run.run()["state"] == "completed"
+    first, second = run.episodes()
+    assert (first.things, second.things) == (
+        {"Rex": "a pup", "Max": "a cat"}, {"Rex": "a dog"})
+    assert first.what == second.what == {"Rex": "a dog", "Max": "a cat"}
 
 
 @pytest.mark.parametrize("told_from, kept", [

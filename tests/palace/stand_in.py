@@ -189,7 +189,7 @@ def _extracted(prompt):
         "other_phrasings": [], "kind": "said", "lasting": False,
         "said_by": line.split(", ")[1], "from": None, "to": None,
         "entities": [entity], "new_entities": [],
-        "mentions": ["the harbour"], "subjects": [entity],
+        "mentions": ["the harbour"], "things": [], "subjects": [entity],
         "named_subjects": [], "messages": [number]}
         for number, line in _lines(prompt, "messages")]}
 

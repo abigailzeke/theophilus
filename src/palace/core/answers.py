@@ -48,6 +48,7 @@ EXTRACT = _record(
         said_by={"type": "string", "enum": ["user", "agent"]},
         **{"from": _TIME}, to=_TIME, entities=_each(_NUMBER),
         new_entities=_each(_TEXT), mentions=_each(_TEXT),
+        things=_each(_record(name=_TEXT, what=_TEXT)),
         subjects=_each(_NUMBER), named_subjects=_each(_TEXT),
         messages=_each(_NUMBER))))
 
@@ -248,6 +249,18 @@ def _of_an_episode(episode: Mapping[str, Any],
         if each in names:
             yield (f"has {_shown(name)} both as a new entity and as a "
                    f"mention. It is one of the two.")
+    said: set[str] = set()
+    for each in episode["things"]:
+        name = each["name"]
+        if alike(name) not in mentions:
+            yield (f"has {_shown(name)} in its things, which is not among its "
+                   f"mentions.")
+        if alike(name) in said:
+            yield (f"has {_shown(name)} in its things twice. Say once what it "
+                   f"is.")
+        said.add(alike(name))
+        if slip := _not_a_line(each["what"], limits.WHAT):
+            yield f"has in its things, for {_shown(name)}, a what that {slip}."
     count = len({*episode["entities"]}) + len(names) + len(mentions)
     if count > limits.NAMES:
         yield (f"names {count} people and mentions, and may name "
