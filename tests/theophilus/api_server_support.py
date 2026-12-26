@@ -4,7 +4,6 @@ no permission request waits, no photo is kept, no connection is listed,
 the dashboard has no panel, no session's wrap-up has begun, and First
 words records nothing."""
 
-import threading
 import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -16,6 +15,7 @@ from theophilus.connections import ConnectionRefused
 from theophilus.guardrails import UnknownGrant, UnknownRequest
 from theophilus.notices import NoticeBoard
 from theophilus.ports.provider import ROLES, ModelChoice
+from theophilus.turn import Turn
 
 # The next start of a day that next_day_start gives, whatever the hour.
 NEXT_DAY_START = datetime(2026, 12, 14, DAY_START,
@@ -116,7 +116,7 @@ def parts(**given: Any) -> dict[str, Any]:
     made: dict[str, Any] = {
         "new_session": lambda: None,
         "permissions": NoPermissions(),
-        "turn": threading.Lock(),
+        "turn": Turn(),
         "wrapping_up": lambda: False,
         "failed_consolidations": lambda: (),
         "retry_consolidation": lambda session: False,

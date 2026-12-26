@@ -714,6 +714,18 @@ def test_a_stop_is_waited_for():
     assert heard == [USER_STOPPED]
 
 
+def test_whoever_waits_for_something_else_too_is_told_of_a_stop():
+    """Once, of the first cause; and one that comes late, at once."""
+    stop, told = Stop(), []
+    stop.then(lambda: told.append(("early", stop.cause)))
+    assert told == []
+    stop.set(USER_STOPPED)
+    stop.set(SERVER_STOPPED)
+    assert told == [("early", USER_STOPPED)]
+    stop.then(lambda: told.append(("late", stop.cause)))
+    assert told[1:] == [("late", USER_STOPPED)]
+
+
 def test_a_submission_is_the_same_whatever_its_stop():
     assert Submission("s", "", "Hi.") == Submission("s", "", "Hi.",
                                                     stop=Stop())

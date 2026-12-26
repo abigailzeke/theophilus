@@ -166,8 +166,8 @@ CASES = [(part, member) for part, interface in sorted(ALL.items())
 # memory's, or with a read of the App's, that has an entry of its own.
 SILENT = {f"conversation.{member}" for member in (
     "add_messages", "add_waiting", "close", "count", "count_at", "filled",
-    "forget_attachment", "holds", "save_update", "unfinished", "unreplied",
-    "waiting")}
+    "exchange", "forget_attachment", "holds", "latest_updates",
+    "save_update", "unfinished", "unreplied", "waiting")}
 
 
 def test_what_is_silent_is_a_member_of_its_port():

@@ -155,7 +155,7 @@ def test_a_reader_never_has_one_number_of_one_reply_and_one_of_another():
 
     def read():
         while not done.is_set():
-            message, tokens, window = held.of({"m-0", "m-1"})
+            message, tokens, window = held.read()
             if tokens != window or message != f"m-{tokens % 2}":
                 mixed.append((message, tokens, window))
 
@@ -173,5 +173,4 @@ def test_a_reader_never_has_one_number_of_one_reply_and_one_of_another():
     finally:
         sys.setswitchinterval(interval)
     assert mixed == []
-    assert held.of({"m-1"}) == ("m-1", 199_999, 199_999)
-    assert held.of({"m-2", None}) == (None, None, None)
+    assert held.read() == ("m-1", 199_999, 199_999)

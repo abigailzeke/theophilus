@@ -157,7 +157,12 @@ from theophilus.adapters.outbound.usage_file import UsageFile
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.callers import Callers
 from theophilus.composition import _LatestUsage
-from theophilus.conversation import file_shown, memory_update, next_update_at
+from theophilus.conversation import (
+    file_shown,
+    memory_update,
+    next_update_at,
+    updates_by_messages,
+)
 from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import DashboardFile
 from theophilus.file_board import FileBoard
@@ -509,6 +514,9 @@ def dashboard_over(memory, *, run, queue, outputs, folder, tools,
         failed_consolidations=there(memory.failed_consolidations),
         day_start_hour=there(memory.day_start_hour),
         next_day_start=next_day_start)
+    # The memory's fake has no such read, as the memory has none: they are
+    # found by its messages.
+    reads.latest_updates = partial(updates_by_messages, reads)
 
     def context():
         held = session()

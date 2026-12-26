@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from theophilus.file_types import file_object
-from theophilus.ports.conversation import RecordedMessage
+from theophilus.ports.conversation import RecordedMessage, SessionUpdate
 from theophilus.ports.memory import (
     Attachment,
     FailedConsolidation,
@@ -46,16 +46,17 @@ UPDATES_READ = 50
 
 
 class Reads(Protocol):
-    """What the read model reads: the Conversation port's reads; the Memory
-    port's failed_consolidations and day_start_hour; and next_day_start,
-    which returns the next start of a day after now for the hour a day
-    starts."""
+    """What the read model reads: the Conversation port's reads, its
+    latest_updates among them; the Memory port's failed_consolidations and
+    day_start_hour; and next_day_start, which returns the next start of a day
+    after now for the hour a day starts."""
 
     open_session: Callable[[], str | None]
     read_messages: Callable[..., tuple[Message, ...]]
     consolidation_state: Callable[[str], str | None]
     consolidation_begun: Callable[[str], datetime | None]
     consolidation_requested_by: Callable[[str], str | None]
+    latest_updates: Callable[[int], tuple[SessionUpdate | None, ...]]
     failed_consolidations: Callable[[], tuple[FailedConsolidation, ...]]
     day_start_hour: Callable[[], int]
     next_day_start: Callable[[int], datetime]
@@ -201,21 +202,30 @@ def memory_update(reads: Reads) -> dict[str, Any]:
     which is when the latest session whose consolidation is done was
     wrapped up; the hour a day starts; and the next start of a day, when
     the open session is wrapped up automatically."""
-    latest = None
-    updated_at = None
-    for at, message in enumerate(_wrapped(reads)):
-        standing = _sessions(reads, (message,))[message.session]
-        if at == 0:
-            latest = standing["consolidation"]
-        if standing["consolidation"] == "done":
-            updated_at = standing["wrapped_up_at"]
-            break
-        if at + 1 >= UPDATES_READ:
-            break
+    updates = reads.latest_updates(UPDATES_READ)
+    latest, last = (updates[0], updates[-1]) if updates else (None, None)
     hour = int(reads.day_start_hour())
-    return {"latest": latest, "updated_at": updated_at,
+    return {"latest": None if latest is None else latest.state,
+            "updated_at": _when(last.begun)
+            if last is not None and last.state == "done" else None,
             "day_start_hour": hour,
             "next_update_at": _when(reads.next_day_start(hour))}
+
+
+def updates_by_messages(reads: Reads, limit: int
+                        ) -> tuple[SessionUpdate | None, ...]:
+    """Return what the Conversation port's latest_updates does, from a store
+    that has no such read, as the memory has none: by its messages, which
+    are read newest first until the sessions are found."""
+    updates: list[SessionUpdate | None] = []
+    for message in _wrapped(reads):
+        state = reads.consolidation_state(message.session)
+        updates.append(None if state is None else SessionUpdate(
+            state, reads.consolidation_begun(message.session),
+            reads.consolidation_requested_by(message.session)))
+        if state == "done" or len(updates) == limit:
+            break
+    return tuple(updates)
 
 
 def next_update_at(reads: Reads) -> str | None:
