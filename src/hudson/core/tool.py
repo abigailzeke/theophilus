@@ -8,7 +8,7 @@ from typing import Any, Protocol
 
 from hudson.ports.store import HIGHEST, StoreUnavailable
 
-__all__ = ["HIGHEST", "NOTHING_CHANGED", "Operation", "Refused",
+__all__ = ["HIGHEST", "NOTHING_CHANGED", "Content", "Operation", "Refused",
            "StoreUnavailable", "Tool"]
 
 # What a refusal of a change says of what is kept.
@@ -27,6 +27,14 @@ class Operation:
     takes: Mapping[str, Any]
     gives: Mapping[str, Any]
     changes: bool
+
+
+@dataclass(frozen=True)
+class Content:
+    """What a panel holds as it is read: its blocks, each a JSON object of its
+    kind, in their order. One that holds nothing has none."""
+
+    blocks: tuple[Mapping[str, Any], ...]
 
 
 class Refused(Exception):

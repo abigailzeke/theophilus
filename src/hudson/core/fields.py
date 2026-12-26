@@ -6,8 +6,9 @@
 
 Each says what it takes, and gives what is kept of what it is given: the text
 as it was written, a time among them, so that it is given back so. An empty
-text is none, and a field that has nothing is not kept. What a time says of
-its day and its moment is asked here, of the text that is kept."""
+text is none, and so is a line that would show nothing on a panel; and a field
+that has nothing is not kept. What a time says of its day and its moment is
+asked here, of the text that is kept."""
 
 import re
 from collections.abc import Mapping
@@ -15,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Protocol
 
-from hudson.core.text import seen
+from hudson.core.text import as_line, seen
 from hudson.core.tool import NOTHING_CHANGED, Refused
 
 LINE = "line"
@@ -52,7 +53,8 @@ class _Text:
 
     def held(self, given: Any, where: str) -> str:
         if not isinstance(given, str) or not given.strip() or \
-                not self.lines and given.splitlines() != [given]:
+                not self.lines and (given.splitlines() != [given]
+                                    or not as_line(given)):
             raise _refused(self, where)
         seen(given, self.most, where)
         return given

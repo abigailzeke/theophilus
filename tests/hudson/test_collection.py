@@ -4,14 +4,14 @@ fields, its statuses and its words are drawn at random, so that nothing here
 can lean on a collection that ships."""
 
 import random
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 from hudson.core.collection import Collection
 from hudson.core.definitions import definition_of
 from hudson.core.once import Once
-from hudson.core.tool import NOTHING_CHANGED, Refused
+from hudson.core.tool import NOTHING_CHANGED, Content, Refused
 from support import drawn, drawn_line, made_up, seeds
 
 MARK = "xanthippe"
@@ -473,6 +473,160 @@ def test_a_day_is_asked_of_a_collection_that_has_one(one, made, store):
         without.page({"day": "2026-12-26"})
     # Nor is one time of it held to another.
     save(without, fields={other.name: "x", other.end: "2026-12-26"})
+
+
+# A day as its panel has it.
+
+@pytest.fixture
+def shown():
+    """What a collection that is shown is made up of."""
+    return made_up(shown=True)
+
+
+@pytest.fixture
+def on_board(store, shown, defined):
+    return Collection(defined(shown), Once(store.part(shown.id)))
+
+
+def there(one, day):
+    """The things of a day's block, in their order, by their numbers."""
+    return {each["number"]: each for block in one.day(
+        date.fromisoformat(day)).blocks for group in block["groups"]
+        for each in group["items"]}
+
+
+def test_a_day_is_shown_as_its_block(on_board, shown):
+    done = shown.done[0]
+    for name, start, end, status in [
+            ("low tide", "2026-12-26T14:05+02:00", None, shown.shown[0]),
+            ("high tide", "2026-12-26T08:00+02:00", "2026-12-26T08:45+02:00",
+             done), ("paint", "2026-12-26", None, shown.shown[0])]:
+        save(on_board, status=status, fields={
+            shown.name: name, shown.start: start, shown.end: end,
+            shown.prose: MARK, shown.line: MARK})
+    is_done = {"done": True} if shown.shown[0] in shown.done else {}
+    assert on_board.day(date(2026, 12, 26)) == Content(({
+        "kind": "schedule", "day": "2026-12-26", "total": 3, "groups": [
+            {"items": [{"number": 2, "title": "high tide", "done": True,
+                        "time": "2026-12-26T08:00+02:00",
+                        "until": "2026-12-26T08:45+02:00"},
+                       {"number": 1, "title": "low tide", **is_done,
+                        "time": "2026-12-26T14:05+02:00"}]},
+            {"title": shown.data["shown"]["as"]["untimed"], "items": [
+                {"number": 3, "title": "paint", **is_done,
+                 "time": "2026-12-26"}]}]},))
+    assert on_board.day(date(2026, 12, 27)) == Content(())
+
+
+def test_a_panel_has_an_item_on_each_of_its_days_and_on_no_other(on_board,
+                                                                 shown):
+    """By the days that its times are written in, whatever is still open."""
+    for start, end, days in [
+            ("2026-12-26", None, "26"),
+            ("2026-12-26T00:00+08:00", None, "26"),
+            ("2026-12-26T23:59:59.5+08:00", None, "26"),
+            ("2026-12-27T00:00+08:00", None, "27"),
+            ("2026-12-25T23:59-10:00", None, "25"),
+            ("2026-12-26T00:30+14:00", None, "26"),
+            ("2026-12-25", "2026-12-27", "25 26 27"),
+            ("2026-12-25T22:00+08:00", "2026-12-27T02:00+08:00", "25 26 27"),
+            ("2026-12-27T00:30+13:00", "2026-12-26T15:30-08:00", "26 27")]:
+        number = save(on_board, status=random.choice(shown.shown), fields={
+            shown.name: "x", shown.start: start, shown.end: end})["number"]
+        for day in range(23, 31):
+            things = there(on_board, f"2026-12-{day}")
+            assert list(things) == ([number] if str(day) in days else [])
+            assert all(each["time"] == start and each.get("until") == end
+                       for each in things.values())
+        on_board.remove(number, None)
+
+
+def test_a_panel_has_the_items_of_its_statuses_and_marks_what_is_done(
+        on_board, shown):
+    numbers = {save(on_board, status=status, fields={
+        shown.name: "x", shown.start: "2026-12-26"})["number"]: status
+        for status in shown.statuses}
+    assert set(shown.shown) < set(shown.statuses)
+    assert {numbers[number]: each.get("done")
+            for number, each in there(on_board, "2026-12-26").items()} == {
+        status: True if status in shown.done else None
+        for status in shown.shown}
+
+
+def test_an_item_of_no_day_is_on_no_panel(on_board, shown):
+    save(on_board, status=shown.shown[0],
+         fields={shown.name: "x", shown.time: "2026-12-26"})
+    assert there(on_board, "2026-12-26") == {}
+
+
+@pytest.mark.parametrize("seed", seeds(3))
+def test_what_began_on_an_earlier_day_stands_first_and_a_date_last(
+        on_board, shown, seed):
+    """Those of several dates among the last."""
+    chance = random.Random(seed)
+    status = shown.shown[0]
+    ordered = [("2026-12-24T23:00+08:00", "2026-12-26T01:00+08:00"),
+               ("2026-12-26T00:30+14:00", None),
+               ("2026-12-25T22:00-05:00", "2026-12-26T02:00-05:00"),
+               ("2026-12-26T09:00+05:00", None),
+               ("2026-12-26T08:00+00:00", None),
+               ("2026-12-26T08:00:00.5+00:00", None)]
+    numbers = {}
+    for place in chance.sample(range(len(ordered)), len(ordered)):
+        start, end = ordered[place]
+        numbers[place] = save(on_board, status=status, fields={
+            shown.name: "x", shown.start: start, shown.end: end})["number"]
+    dates = [save(on_board, status=status, fields={
+        shown.name: "x", shown.start: start, shown.end: end})["number"]
+        for start, end in [("2026-12-26", None), ("2026-12-20", "2026-12-28"),
+                           ("2026-12-26", "2026-12-26")]]
+    assert list(there(on_board, "2026-12-26")) == [
+        *(numbers[place] for place in range(len(ordered))), *dates]
+
+
+@pytest.mark.parametrize("count", [50, 51, 120])
+def test_a_panel_has_50_things_of_a_day_and_says_how_many_there_are(
+        on_board, shown, store, count):
+    with store.part(shown.id).writing() as writing:
+        for number in range(count):
+            writing.add({"status": shown.shown[0], "fields": {
+                shown.name: f"{number}", shown.start: "2026-12-26"}})
+    [block] = on_board.day(date(2026, 12, 26)).blocks
+    assert block["total"] == count
+    assert list(there(on_board, "2026-12-26")) == list(range(1, 51))
+
+
+# What turns the direction of the text after it.
+TURNS = [chr(each) for each in (*range(0x202A, 0x202F),
+                                *range(0x2066, 0x206A))]
+
+
+@pytest.mark.parametrize("mark", ["\t", *TURNS], ids=ascii)
+def test_a_title_is_shown_as_a_line_and_kept_as_it_was_written(
+        on_board, shown, mark):
+    for title, line in [
+            (f"high{mark}tide", "high tide"), (f"{mark} high {mark}", "high"),
+            (f"\u3000high tide\u00a0{mark}", "high tide"),
+            (f"{mark}{'x' * 198}{mark}", "x" * 198), ("y" * 200, "y" * 200),
+            # What joins, or only says which way it goes itself, is a part.
+            ("\u200fשלום\u200e \U0001f469\u200d\U0001f680",
+             "\u200fשלום\u200e \U0001f469\u200d\U0001f680")]:
+        number = save(on_board, status=shown.shown[0], fields={
+            shown.name: title, shown.start: "2026-12-26"})["number"]
+        assert there(on_board, "2026-12-26")[number]["title"] == line
+        assert on_board.item(number)["fields"][shown.name] == title
+
+
+@pytest.mark.parametrize("title", ["\t", *TURNS, "".join(TURNS),
+                                   f" {''.join(TURNS)}\t" * 18], ids=ascii)
+def test_a_title_that_would_show_nothing_is_never_kept(one, made, refused,
+                                                       title):
+    """Of a new item, or of one that is there, shown or not."""
+    number(one, made)
+    for asked in {}, {"number": 1}:
+        assert refused(**asked, fields={made.name: title}) == (
+            f"The field {made.name} takes one line of text, of 1 to 200 "
+            f"characters. {NOTHING_CHANGED} Write it so.")
 
 
 # Pages.

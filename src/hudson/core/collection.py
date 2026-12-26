@@ -9,7 +9,10 @@ removal what it removed, so that either can be undone.
 A day. Where the definition has one, an item is of each day from its first
 time to its second, and each of the two is of the day that it is written in,
 at its own offset: no time zone is known here. With a day come the items of
-the days before it that are still open.
+the days before it that are still open. Its panel has a day without those, and
+has the items of the statuses that the definition shows, each called by its
+name as a line that any block takes. What is kept is as it was written, and a
+name of which that line would leave nothing is never kept.
 
 The order of a reading. Each item has its place in it, a tuple of whole
 numbers, and the lowest comes first. A cursor is the place of the last item
@@ -37,7 +40,9 @@ from hudson.core.fields import (
 )
 from hudson.core.once import Came, Once
 from hudson.core.passages import edited_at
-from hudson.core.tool import NOTHING_CHANGED, Refused
+from hudson.core.schedule import Thing, schedule
+from hudson.core.text import as_line
+from hudson.core.tool import NOTHING_CHANGED, Content, Refused
 from hudson.ports.store import Reading, Record, Writing
 
 # How many items a collection holds at the most, and a page.
@@ -97,6 +102,19 @@ class Collection:
         """One item whole. Raises Refused."""
         with self._once.reading() as reading:
             return self._item(self._there(reading, number), whole=True)
+
+    def day(self, asked: date) -> Content:
+        """What its panel holds of a day, where the definition shows one."""
+        shown = self.definition.shown
+
+        def is_there(record: Record) -> bool:
+            days = self._days(record)
+            return record.held["status"] in shown.scheduled and \
+                days is not None and days[0] <= asked <= days[1]
+        with self._once.reading() as reading:
+            things = [self._thing(record) for record in reading.records()
+                      if is_there(record)]
+        return schedule(asked, things, shown.untimed)
 
     def save(self, asked: Mapping[str, Any], call: str | None
              ) -> Mapping[str, Any]:
@@ -280,23 +298,41 @@ class Collection:
         day = self.definition.day
 
         def placed(record: Record) -> _Place | None:
-            held = record.held["fields"]
-            if day.start not in held:
+            days = self._days(record)
+            if days is None:
                 return None
-            start, end = held[day.start], held.get(day.end, held[day.start])
-            # The second is written on the day before the first where it is at
-            # an offset far enough behind.
-            first, last = sorted((day_of(start), day_of(end)))
+            first, last = days
             if first <= asked <= last:
                 since = _OF_THE_DAY, 0
             elif last < asked and record.held["status"] in day.open:
                 since = _FROM_BEFORE, first.toordinal()
             else:
                 return None
-            moment = moment_of(start)
+            moment = moment_of(record.held["fields"][day.start])
             return (*since, *((1, _count(moment)) if moment else (0, 0)),
                     record.number)
         return placed
+
+    def _days(self, record: Record) -> tuple[date, date] | None:
+        """The first day that an item is of and the last, or None where it is
+        of no day."""
+        held, day = record.held["fields"], self.definition.day
+        if day.start not in held:
+            return None
+        start, end = held[day.start], held.get(day.end, held[day.start])
+        # The second is written on the day before the first where it is at an
+        # offset far enough behind.
+        first, last = sorted((day_of(start), day_of(end)))
+        return first, last
+
+    def _thing(self, record: Record) -> Thing:
+        """An item of a day as its panel has it."""
+        held, day = record.held["fields"], self.definition.day
+        return Thing(
+            record.number, as_line(held[self.definition.name]),
+            held[day.start], held.get(day.end),
+            record.held["status"] in self.definition.shown.done,
+            moment_of(held[day.start]))
 
 
 def _latest(record: Record) -> _Place:
