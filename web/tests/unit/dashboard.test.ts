@@ -263,9 +263,69 @@ describe('the dashboard', () => {
     expect(one.state).toMatchObject({ phase: 'reading', failure: null })
     await one.read(ok(panel('memory')))
     expect(one.state).toMatchObject({ phase: 'shown', failure: null })
-    // With nothing failed there is nothing to try again.
+  })
+
+  // What holds the page's Retry.
+  it.each([['is answered', () => ok(panel('memory'))], ['gets no answer', () => UNREACHABLE], ['is refused', () => refused('settings_unreadable')]])('is refreshing from the moment that the whole of it is asked for again until that read %s, with its panels kept, and for no other read', async (_, answer) => {
+    const one = await opened(panel('memory'), panel('usage'))
+    const seen: unknown[] = []
+    const see = () => seen.push([one.state.refreshing, one.state.phase, one.state.panels.length > 0, one.state.panels.some(({ refreshing }) => refreshing)])
+    see()
+    // One that a notice asks for, and one that an opened panel does.
+    one.dashboard.refresh()
+    see()
+    await one.read(answer())
+    one.dashboard.refresh('memory')
+    see()
+    await one.read(answer())
     one.dashboard.retry()
-    expect([one.state.phase, one.asked()]).toEqual(['shown', 0])
+    see()
+    await one.read(answer())
+    see()
+    expect(seen).toEqual([[false, 'shown', true, false], [false, 'shown', true, false], [false, 'shown', true, true], [true, 'shown', true, false], [false, 'shown', true, false]])
+  })
+
+  it('is refreshing until the read that was made for it, and not one that was out as it was asked for, nor the answer to a change', async () => {
+    const one = await opened(panel('memory'))
+    one.dashboard.refresh()
+    void one.dashboard.choose('memory', false)
+    one.dashboard.retry()
+    await settle()
+    const seen = [one.state.refreshing]
+    await one.chose(ok(panel('memory', { shown: false })))
+    seen.push(one.state.refreshing)
+    await one.read(ok(panel('memory')))
+    seen.push(one.state.refreshing)
+    await one.read(ok(panel('memory', { shown: false })))
+    expect([...seen, one.state.refreshing, one.asked()]).toEqual([true, true, true, false, 0])
+  })
+
+  it('is refreshing no more once it is let go of, and asks for nothing where nothing holds it', async () => {
+    const one = await opened(panel('memory'))
+    one.dashboard.retry()
+    one.close()
+    await settle()
+    const gone = one.state.refreshing
+    one.dashboard.retry()
+    expect([gone, one.state.refreshing, one.asked()]).toEqual([false, false, 1])
+  })
+
+  it('has how many things wait in all of its panels together, by each one’s count: of those shown, one that could not be read again among them, and none of one that counts nothing, that is hidden or that never could be read', async () => {
+    const asked = (count: number | null, given = {}) => ({ count, blocks: [{ kind: 'questions', items: [{ number: 1, question: 'Which night?', answered: count === null }] }], ...given })
+    const one = await opened(panel('one', asked(3)), panel('two', asked(125)), panel('none'), panel('answered', asked(null)), panel('hidden', asked(4, { shown: false })), panel('never', { count: 7, blocks: [], failure: 'failed' }))
+    const seen = [one.state.waiting]
+    one.dashboard.refresh()
+    await one.read(ok(panel('one', { count: null, blocks: [], failure: 'queue_unread' }), panel('two', asked(1))))
+    seen.push(one.state.waiting)
+    one.dashboard.refresh()
+    await one.read(UNREACHABLE)
+    seen.push(one.state.waiting)
+    // One that is hidden counts no more as that is asked for.
+    void one.dashboard.choose('two', false)
+    seen.push(one.state.waiting)
+    one.close()
+    await settle()
+    expect([...seen, one.state.waiting]).toEqual([128, 4, 4, 3, 0])
   })
 
   it('is read again by a notice with nothing said', async () => {

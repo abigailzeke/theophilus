@@ -1,4 +1,4 @@
-// The dashboard, as the App holds it while a view of it is on the screen:
+// The dashboard, as the App holds it, on the screen or not (src/dashboard.ts):
 // every panel, shown or hidden, read from GET /api/dashboard and drawn from
 // its blocks. The body is untrusted, so panelsOf() shapes it, and a panel, a
 // block, an item or a pair not of its shape is passed over. Every string of
@@ -13,19 +13,23 @@
 // kind. A server that sends less is of an earlier version, and its panels
 // are drawn all the same.
 //
-// createDashboard() holds the panels for every view of them at once,
+// createDashboard() holds the panels for every reader of them at once,
 // through three functions given it, one that reads the dashboard, one that
 // shows or hides a panel and one that puts the panels in an order, and
 // nothing else of the App:
-// - open() holds the dashboard for the view that calls it, and returns the
-//   function that lets go of it. The first to open it has it read afresh,
-//   and says so while it is read (`reading`), or that it could not be
-//   (`failed`, by the kind in `failure`), which retry() reads again. A view
-//   that opens it while another holds it has the panels there are, which
-//   are read again behind them. A tick after none holds it, every panel is
-//   let go of, and any read in flight, so that a view that closes as the
-//   next one opens in its place loses nothing; nothing is asked for while
+// - open() holds the dashboard for whoever calls it, a view that shows it or
+//   what keeps it while none does, and returns the function that lets go of
+//   it. The first to open it has it read afresh, and says so while it is read
+//   (`reading`), or that it could not be (`failed`, by the kind in
+//   `failure`). One that opens it while another holds it has the panels there
+//   are, which are read again behind them. A tick after none holds it, every
+//   panel is let go of, and any read in flight, so that a view that closes as
+//   the next one opens in its place loses nothing; nothing is asked for while
 //   nothing is held;
+// - retry() reads all of it again, as the user asks where it could not be
+//   read: one that never came, which is then read as for the first time, or
+//   one that is shown, which is `refreshing` until the answer, or until none
+//   comes. No other read is, so that what asked for this one can be held;
 // - refresh() reads it again, as a notice asks, with the panels kept as
 //   they are shown until the answer comes. Given a panel's ID, as its own
 //   control asks, that panel is `refreshing` until the answer. The server
@@ -42,6 +46,10 @@
 //   seen it;
 // - lapsed() says whether a share shown is of a window that has started
 //   again since it was read, which no notice tells.
+//
+// `waiting` is how many things wait for the user in all the panels together,
+// each by its source's own count: of those shown alone, since a panel that is
+// hidden holds nothing.
 //
 // What is given is what the server last confirmed, with every change it has
 // not answered yet, a choice or an order, made on it in the order they were
@@ -434,7 +442,7 @@ interface Refused {
   failure: string
 }
 
-const nothingRead = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null })
+const nothingRead = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null, refreshing: false })
 
 export function createDashboard(read: ReadDashboard, show: ShowPanel, order: ArrangePanels, now: () => Date = () => new Date()) {
   // The panels as the server last confirmed them; the changes it has not
@@ -451,6 +459,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
   const held = reactive({
     ...nothingRead(),
     panels: computed(() => changes.value.reduce(made, settled.value)),
+    waiting: computed((): number => held.panels.reduce((sum, { shown, count }) => sum + (shown ? (count ?? 0) : 0), 0)),
     savingOrder: computed(() => changes.value.some(isOrder)),
     notKept: computed((): NotKept | null => {
       const last = refused.value.at(-1)
@@ -514,6 +523,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     if (before !== answered) isDue = true
     else if ('panels' in answer) take(answer.panels)
     if (isDue) return void readNow()
+    held.refreshing = false
     if ('kind' in answer && held.phase !== 'shown') Object.assign(held, { phase: 'failed', failure: answer.kind })
     const missed = 'kind' in answer && missedBy(answer.kind)
     confirmed.value = confirmed.value.map((panel) => ({ ...panel, ...missed, refreshing: false }))
@@ -527,8 +537,9 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
   }
 
   function retry() {
-    if (held.phase !== 'failed') return
-    Object.assign(held, { phase: 'reading', failure: null })
+    if (!views) return
+    if (held.phase === 'shown') held.refreshing = true
+    else Object.assign(held, nothingRead())
     refresh()
   }
 
