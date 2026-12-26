@@ -1,13 +1,16 @@
 """The collections as one tool: three operations over every one there is,
-which read a collection, save an item in it and remove one. What the agent is
-told of them, and which there are, is made from their definitions."""
+which read a collection, save an item in it and remove one, and a panel for
+each that is shown. What the agent is told of them, which there are and how
+each is shown is made from their definitions."""
 
 from collections.abc import Iterable, Mapping
+from datetime import date
 from typing import Any
 
 from hudson.core.collection import MOST, PAGE, Collection
 from hudson.core.once import ALREADY
-from hudson.core.tool import HIGHEST, Operation, Refused
+from hudson.core.schedule import HAS, KIND
+from hudson.core.tool import HIGHEST, Content, Operation, Panel, Refused
 
 _READ = "read_collection"
 _SAVE = "save_to_collection"
@@ -60,6 +63,13 @@ class Collections:
              call: str | None) -> Mapping[str, Any]:
         return self._does[operation](given, call)
 
+    def panels(self) -> tuple[Panel, ...]:
+        return tuple(_panel(each) for each in self._of.values()
+                     if each.definition.shown is not None)
+
+    def read(self, panel: str, day: date | None) -> Content:
+        return self._of[panel].day(day)
+
     def _read(self, given: Mapping[str, Any],
               call: str | None) -> Mapping[str, Any]:
         if not given:
@@ -98,6 +108,14 @@ def _told(collection: Collection) -> Mapping[str, Any]:
                          for id, title in of.statuses.items()]}
     return told if of.day is None else {**told, "day": {
         "from": of.day.start, "to": of.day.end, "open": list(of.day.open)}}
+
+
+def _panel(collection: Collection) -> Panel:
+    """The panel of a collection that is shown, which has its ID."""
+    of = collection.definition
+    return Panel(of.id, of.title, of.shown.icon, of.shown.size,
+                 of.shown.shown, of.shown.rows, {KIND: HAS}, day=True,
+                 empty=of.shown.empty)
 
 
 def _object(needed: Iterable[str], /, **properties: Any

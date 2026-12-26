@@ -2,6 +2,7 @@
 them, with collections that are made up at random and with those that ship."""
 
 import json
+from datetime import date
 
 import pytest
 
@@ -9,7 +10,7 @@ from hudson.core.collecting import Collections
 from hudson.core.collection import Collection
 from hudson.core.definitions import definition_of, shipped
 from hudson.core.once import Once
-from hudson.core.tool import HIGHEST, Refused
+from hudson.core.tool import HIGHEST, Content, Panel, Refused
 from support import Agent, a_word, made_up
 
 READ_ALL = "read_collection"
@@ -242,6 +243,36 @@ def test_a_write_that_is_sent_twice_is_told_its_numbers_alone(agent, two):
             "what it says now."}
 
 
+# The panels.
+
+def test_each_collection_that_is_shown_has_a_panel(store, defined):
+    """By its own ID, and read for a day. One that is not shown has none."""
+    made = made_up(shown=True), made_up(), made_up(shown=True)
+    tool = over(store, *map(defined, made))
+    assert tool.panels() == tuple(Panel(
+        id=each.id, title=each.data["title"], icon=each.icon,
+        size=each.data["shown"]["size"], shown=each.data["shown"]["shown"],
+        rows=each.data["shown"]["rows"],
+        blocks={"schedule": ("number", "title", "time", "until", "done")},
+        day=True, empty=tuple(each.data["shown"]["empty"]))
+        for each in (made[0], made[2]))
+
+
+def test_a_panel_is_read_for_what_its_own_collection_has(store, defined):
+    made = made_up(shown=True), made_up(shown=True)
+    tool = over(store, *map(defined, made))
+    for each in made:
+        tool.call(SAVE, {"collection": each.id, "status": each.shown[0],
+                         "fields": {each.name: f"of {each.id}",
+                                    each.start: "2026-12-26"}}, None)
+    for each in made:
+        [block] = tool.read(each.id, date(2026, 12, 26)).blocks
+        [group] = block["groups"]
+        assert [thing["title"] for thing in group["items"]] == [
+            f"of {each.id}"]
+        assert tool.read(each.id, date(2026, 12, 27)) == Content(())
+
+
 # Those that ship.
 
 def test_the_descriptions_of_those_that_ship_are_whole(store):
@@ -277,3 +308,24 @@ def test_the_day_is_planned_through_the_collection_that_ships(store):
     assert on("2026-12-29") == [("Flight", "planned", False)]
     with pytest.raises(Refused, match="status takes planned, done or drop"):
         tool.call(SAVE, {**plan, "number": 2, "status": "over"}, None)
+
+
+def test_what_was_left_and_what_was_dropped_is_on_no_panel_of_a_later_day(
+        store):
+    """Through the collection that ships. A day begins empty, and the agent
+    is given what is still open all the same."""
+    tool = over(store, *shipped())
+    plan = {"collection": "planner"}
+
+    def on(day):
+        blocks = tool.read("planner", date.fromisoformat(day)).blocks
+        return [(each["title"], each.get("done", False)) for block in blocks
+                for group in block["groups"] for each in group["items"]]
+    for title, more in [("Mend the sail", {}), ("Oil", {"status": "done"}),
+                        ("Buy rope", {"status": "dropped"})]:
+        tool.call(SAVE, {**plan, **more, "fields": {
+            "title": title, "when": "2026-12-28"}}, None)
+    assert on("2026-12-28") == [("Mend the sail", False), ("Oil", True)]
+    assert on("2026-12-29") == []
+    [left] = tool.call(READ_ALL, {**plan, "day": "2026-12-29"}, None)["items"]
+    assert left["fields"]["title"] == "Mend the sail" and left["from_before"]

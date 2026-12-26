@@ -168,3 +168,7 @@ def test_a_passage_that_is_there_once_only_after_an_earlier_edit(pad):
     edit(pad, edits=[{"old": "milk, ", "new": ""},
                      {"old": "milk", "new": "rye"}])
     assert read(pad)["text"] == "rye"
+
+
+def test_the_page_has_no_panel_yet(pad):
+    assert pad.panels() == ()

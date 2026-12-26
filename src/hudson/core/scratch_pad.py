@@ -6,12 +6,19 @@ written, and nothing in it is markup. A page that was never written is empty,
 at revision 0, and each change raises the revision by one."""
 
 from collections.abc import Mapping
+from datetime import date
 from typing import Any
 
 from hudson.core.once import ALREADY, Came, Once
 from hudson.core.passages import edited
 from hudson.core.text import seen
-from hudson.core.tool import NOTHING_CHANGED, Operation, Refused
+from hudson.core.tool import (
+    NOTHING_CHANGED,
+    Content,
+    Operation,
+    Panel,
+    Refused,
+)
 from hudson.ports.store import Writing
 
 # What the user calls it.
@@ -119,6 +126,13 @@ class ScratchPad:
     def call(self, operation: str, given: Mapping[str, Any],
              call: str | None) -> Mapping[str, Any]:
         return self._does[operation](given, call)
+
+    def panels(self) -> tuple[Panel, ...]:
+        """None yet, so that nothing asks for one."""
+        return ()
+
+    def read(self, panel: str, day: date | None) -> Content:
+        raise LookupError("The page has no panel.")
 
     def _read(self, given: Mapping[str, Any],
               call: str | None) -> Mapping[str, Any]:
