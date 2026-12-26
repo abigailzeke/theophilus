@@ -23,9 +23,8 @@ from palace.ports.db import Episode, Event, Message, Moment, Unit
 class Match:
     """A record that a search found, its text whole. said_by is None for a
     kind that nobody says, and mentions, each with what it is, for one that
-    has none. by_another is
-    whether the text of another record finds it too, so that its own may hold
-    none of the words."""
+    has none. by_another is whether the text of another record finds it too,
+    so that its own may hold none of the words."""
 
     kind: str
     number: int
