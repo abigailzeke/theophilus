@@ -5,8 +5,9 @@
 // no picture, and a sentence of its own under a row; the mark of how an item
 // stands keeps its room beside them; a row is known by its item's key, and by its
 // place where that tells it from no other; and in a place that tells what of it
-// is in the open, a link takes no press while none of its words can be read. How
-// it looks, and a real press, are held in a browser, by e2e/kit/block-list.mjs.
+// is in the open, a link takes no press while none of its words can be read, and
+// is let go of as it leaves. How it looks, and a real press, are held in a
+// browser, by e2e/kit/block-list.mjs.
 
 import { FileIcon, FileXIcon } from '@lucide/vue'
 import { defineComponent, h, nextTick, provide, shallowRef } from 'vue'
@@ -161,6 +162,23 @@ describe('a link in a place that tells what of it is in the open', () => {
     // As a browser gives a key on a link: a click that no press is part of.
     links()[0].click()
     expect(said.map(([what, item]) => [what, (item as BlockItem).title])).toEqual([['open', 'New']])
+  })
+
+  it('is let go of as it leaves the list, so that where its words stand is asked no more', async () => {
+    const asked: string[] = []
+    boxes = lineBoxes((words) => {
+      if (words) asked.push(words)
+      return [300, 20]
+    })
+    const [one, two, three] = ['One', 'Two', 'Three'].map((title) => leading(title, { facts: null, key: title }))
+    const { tell, becomes } = await drawn([one, two, three], OPEN)
+    const read = async (items: BlockItem[]) => {
+      await becomes(items)
+      asked.length = 0
+      await tell(OPEN)
+      return asked.toSorted()
+    }
+    expect([await read([one, three]), await read([three]), await read([two, three])]).toEqual([['One', 'Three'], ['Three'], ['Three', 'Two']])
   })
 
   it('takes every press before that place has been measured, and where there is none', async () => {

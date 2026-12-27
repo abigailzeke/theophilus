@@ -50,6 +50,9 @@ const isMarked = computed(() => props.items.slice(0, props.most).some(({ tone })
 const keyOf = ({ key }: T, index: number) => (key && props.items.filter((each) => each.key === key).length === 1 ? key : index)
 
 const { isUnread, hold } = useUnread<string | number>()
+// By the key that a row was drawn by, since one that leaves the list has none to
+// be found by there any more.
+const holding = (key: string | number) => (row: unknown) => hold(key, (row as ComponentPublicInstance | null)?.$el ?? null)
 const leads = (item: T) => Boolean(item.href) && !item.lost
 const linkOf = (item: T) => ({ href: item.href!, target: '_blank', rel: 'noopener noreferrer', onPointerdown: () => emit('ready', item), onClick: (event: MouseEvent) => emit('open', event, item) })
 
@@ -72,7 +75,7 @@ const sizeOf = (isShort: boolean) => (isShort ? 'size-[min(--spacing(10),100cqh)
   >
     <Item :data-state="item.lost ? 'lost' : undefined" class="relative gap-y-0 py-0">
       <ItemLink
-        :ref="(row) => hold(keyOf(item, index), (row as ComponentPublicInstance | null)?.$el ?? null)"
+        :ref="holding(keyOf(item, index))"
         :as="leads(item) ? 'a' : 'div'"
         :data-key="item.key ?? undefined"
         v-bind="leads(item) ? linkOf(item) : {}"
