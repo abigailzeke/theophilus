@@ -38,14 +38,26 @@
 // focus as it is answered, by another device or by the message on its way, loses
 // it with its control, and the panel's title is given it.
 //
+// A press on a file in an opened panel is said by `view` for a picture, which
+// opens over the panel, and by `read` for Markdown or text, with where it stood
+// (lib/panel-standing.ts): the view closes as that is read. backToPanel() is the
+// way back to there: the page and the panel are scrolled as they were, with the
+// focus on the file's row, given it last, since the view and the panel each give
+// it to their own title as they come. What has changed meanwhile is told by where
+// the focus goes: on the panel's title where the row is gone or opens no more;
+// and on the page's where the panel is shown no more, which the page then says
+// by its title, as of any panel that has gone (lib/dashboard.ts, tellGone()).
+//
 // It opens with the focus on its title. The way back is said by `back`, and is
 // the frame's to go.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { store } from '../app'
 import { dashboard } from '../dashboard'
 import { useNow } from '../lib/clock'
-import { goneFrom, hasGone, type HeldPanel } from '../lib/dashboard'
+import { goneFrom, hasGone, isShown, type HeldPanel } from '../lib/dashboard'
+import type { AttachedFile } from '../lib/files'
 import { useKeptFocus } from '../lib/kept-focus'
+import type { PanelStanding } from '../lib/panel-standing'
 import { heldAsQuoted, quotedOf, type QuotedId } from '../lib/quoted'
 import { W } from '../lib/words'
 import DashboardPage from './DashboardPage.vue'
@@ -55,7 +67,7 @@ import PanelDialog from './PanelDialog.vue'
 defineOptions({ inheritAttrs: false })
 
 defineProps<{ agent: string; top: string }>()
-const emit = defineEmits<{ back: []; reply: [question: QuotedId] }>()
+const emit = defineEmits<{ back: []; reply: [question: QuotedId]; view: [file: AttachedFile]; read: [file: AttachedFile, stood: PanelStanding] }>()
 
 const { state } = dashboard
 onBeforeUnmount(dashboard.open())
@@ -100,6 +112,16 @@ function closed() {
 const dialog = useTemplateRef<InstanceType<typeof PanelDialog>>('dialog')
 const dialogElement = computed(() => (dialog.value?.$el ?? null) as HTMLElement | null)
 useKeptFocus(dialogElement, () => () => dialogElement.value?.querySelector('h2'))
+
+const standing = (file: AttachedFile, scrolled: number): PanelStanding => ({ panel: opened.value!.id, file: file.id, page: scroller.value!.scrollTop, scrolled })
+async function backToPanel(stood: PanelStanding) {
+  scroller.value!.scrollTop = stood.page
+  if (!isShown(stood.panel, state.panels)) return dashboard.tellGone(stood.panel)
+  openedId.value = stood.panel
+  await nextTick()
+  dialog.value?.backToRow(stood)
+}
+defineExpose({ backToPanel })
 </script>
 
 <template>
@@ -140,6 +162,8 @@ useKeptFocus(dialogElement, () => () => dialogElement.value?.querySelector('h2')
     :quoted="markedInOpened"
     :retries="!hasGone(opened)"
     @reply="(number) => reply(opened!, number)"
+    @view="(file) => emit('view', file)"
+    @read="(file, scrolled) => emit('read', file, standing(file, scrolled))"
     @retry="dashboard.refresh(opened.id)"
     @close="closed"
   />

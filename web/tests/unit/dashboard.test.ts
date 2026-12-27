@@ -7,7 +7,8 @@
 // to the server one at a time, and gone again where that did not keep it; such
 // a change held as itself, said until it is asked for again or is there, and
 // asked for again of what there is by then; the one dashboard held by two
-// views, whichever opens and closes first; and nothing read or kept once
+// views, whichever opens and closes first; that a panel has gone, said of one
+// that a view was brought back to; and nothing read or kept once
 // neither holds it, but a change on its way, and one that nobody was told of.
 
 import { describe, expect, it } from 'vitest'
@@ -1144,6 +1145,102 @@ describe('a change that was not kept', () => {
     await one.read(ok(TWO, ONE))
     const CHOICE = { of: 'panel', id: 'one', title: 'The one', failure: 'failed' }
     expect([said, asked, one.state.notKept]).toEqual([[CHOICE, 0, CHOICE], '(two) (one)', null])
+  })
+})
+
+describe('a panel that a view was brought back to', () => {
+  const [ONE, TWO] = ['one', 'two'].map((id) => panel(id))
+  const HIDDEN = panel('two', { shown: false, blocks: [] })
+  const TOLD = { of: 'panel', id: 'two', title: 'The two', failure: 'unknown_panel' }
+  const said = ({ state }: Awaited<ReturnType<typeof opened>>) => saidOf(state.notKept, state.panels)
+
+  it.each([
+    ['is no longer on the dashboard', ok(ONE)],
+    ['is no longer shown on it', ok(ONE, HIDDEN)],
+  ])('is said to have gone where it %s, as one that something was asked of is, by its title and until that is noted', async (_how, without) => {
+    const one = await opened(ONE, TWO)
+    one.dashboard.refresh()
+    await one.read(without)
+    expect(one.state.notKept).toBeNull()
+    one.dashboard.tellGone('two')
+    const seen = [said(one)]
+    // A later read without it says nothing else.
+    one.dashboard.refresh()
+    await one.read(without)
+    seen.push(said(one))
+    one.dashboard.noted()
+    expect([...seen, said(one), one.choices.length]).toEqual([TOLD, TOLD, null, 0])
+  })
+
+  it('is not said to have gone while it is shown, nor once it is shown again, by the server or by the user, however it is hidden after', async () => {
+    const one = await opened(ONE, TWO)
+    one.dashboard.tellGone('two')
+    const seen = [said(one)]
+    for (const back of [() => one.dashboard.refresh(), () => void one.dashboard.choose('two', true)]) {
+      one.dashboard.refresh()
+      await one.read(ok(ONE, HIDDEN))
+      one.dashboard.tellGone('two')
+      seen.push(said(one))
+      back()
+      await settle()
+      if (one.choices.length) seen.push(said(one))
+      if (one.choices.length) await one.chose(ok(ONE, TWO))
+      else await one.read(ok(ONE, TWO))
+      seen.push(said(one))
+      one.dashboard.refresh()
+      await one.read(ok(ONE, HIDDEN))
+      seen.push(said(one))
+    }
+    expect(seen).toEqual([null, TOLD, null, null, TOLD, null, null, null])
+  })
+
+  it('is said to have gone after a change that was not kept, and is not noted with it nor lets go of it', async () => {
+    const one = await opened(ONE, TWO)
+    void one.dashboard.choose('one', false)
+    await settle()
+    await one.chose(refused('failed'))
+    await one.read(ok(ONE))
+    one.dashboard.tellGone('two')
+    const CHANGE = { of: 'panel', id: 'one', title: 'The one', failure: 'failed' }
+    const seen = [said(one)]
+    one.dashboard.noted()
+    seen.push(said(one))
+    void one.dashboard.again()
+    seen.push(said(one))
+    one.dashboard.noted()
+    expect([...seen, said(one)]).toEqual([CHANGE, CHANGE, TOLD, null])
+  })
+
+  it('is said to have gone once, where something was asked of it too', async () => {
+    const one = await opened(ONE, TWO)
+    void one.dashboard.choose('two', false)
+    await settle()
+    await one.chose(refused('unknown_panel', 404))
+    one.dashboard.tellGone('two')
+    const before = said(one)
+    one.dashboard.noted()
+    expect([before, said(one)]).toEqual([TOLD, null])
+  })
+
+  it('is said to nobody to have gone while the server is not reached, nor noted then, and is let go of with the last view that said it', async () => {
+    const one = await opened(ONE, TWO)
+    one.dashboard.refresh()
+    await one.read(ok(ONE))
+    one.dashboard.tellGone('two')
+    one.dashboard.refresh()
+    await one.read(UNREACHABLE)
+    const seen = [said(one)]
+    one.dashboard.noted()
+    one.close()
+    await settle()
+    for (let time = 0; time < 2; time += 1) {
+      const close = one.dashboard.open()
+      await one.read(ok(ONE))
+      seen.push(said(one))
+      close()
+      await settle()
+    }
+    expect(seen).toEqual([null, TOLD, null])
   })
 })
 
