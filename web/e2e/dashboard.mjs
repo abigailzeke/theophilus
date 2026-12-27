@@ -265,16 +265,24 @@ const OF_SHUT = [{ kind: 'review', question: 'Are these the photos to print?', f
 // that do not: just started; once a run has reported and a reply is there; as the
 // queue's items are asked, answered and settled; with subagents in each of their
 // states; once the window of the usage that a run reported has passed; as panels
-// are shown and hidden; and as the memory is lost and back. A file's times are
-// the drive's, the same on both; any other is of each server's own, and is taken
-// out.
+// are shown and hidden; as the memory is lost and back; as panels are given a
+// size and put in an order, by this device and by another, of all of them, of
+// some alone and of none, a server among them that is taken out of the list and
+// comes back; and as each of those is refused. A file's times are the drive's,
+// the same on both; any other is of each server's own, and is taken out.
 const ANSWERS = []
 const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/
 const untimed = (panel) => JSON.parse(JSON.stringify(panel, (key, value) => (key !== 'changed' && typeof value === 'string' && TIME.test(value) ? 'a time' : value)))
 async function alike(server) {
   const served = await server.begin({ ...said(), outputs: [...made(), ...SHUT], updates: true })
   const answers = {}
-  const read = async () => (await (await fetch(`${served.url}/api/dashboard`)).json()).panels.map((panel) => (panel.id === 'files' ? panel : untimed(panel)))
+  const told = ({ panels, ...refused }) => panels?.map((panel) => (panel.id === 'files' ? panel : untimed(panel))) ?? refused
+  const read = async () => told(await (await fetch(`${served.url}/api/dashboard`)).json())
+  // A change as the App asks for one: what it was answered.
+  const changed = async (route, body) => {
+    const answer = await fetch(`${served.url}/api/dashboard${route}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    answers[`${route} ${JSON.stringify(body)} ${Object.keys(answers).length}`] = [answer.status, told(await answer.json())]
+  }
   try {
     answers.started = await read()
     await served.connected(TRAINS)
@@ -300,8 +308,27 @@ async function alike(server) {
     answers.lost = await read()
     await served.memoryLost(false)
     answers.back = await read()
+    const trains = `/${encodeURIComponent(`connection:${TRAINS}`)}`
+    for (const size of ['small', 'wide', 'tall']) for (const route of ['/usage', '/files', trains]) await changed(route, { size })
+    await changed('/usage', { shown: true })
+    const ids = answers.back.map(({ id }) => id)
+    await changed('', { order: ids.toReversed() })
+    await changed('', { order: ['files', `connection:${TRAINS}`, 'usage'] })
+    await served.resizes('files', 'small')
+    await served.arranges(['usage', `connection:${TRAINS}`, 'files', 'queue'])
+    answers.elsewhere = await read()
+    for (const body of [null, true, [], {}, { shown: 1 }, { size: 'Wide' }, { size: null }, { shown: true, size: 'wide' }, { on: true }]) await changed('/usage', body)
+    for (const route of ['/Usage', '/', '/%FF', '/usage%00']) for (const body of [{ shown: true }, { size: 'wide' }]) await changed(route, body)
+    for (const body of [null, {}, { order: 'usage' }, { order: ['usage', 1] }, { order: ['usage', 'files', 'usage'] }, { order: ['usage'], size: 'wide' }, { order: ['usage', 'Usage'] }]) await changed('', body)
+    answers.refused = await read()
     await served.disconnected(TRAINS)
     answers.gone = await read()
+    // It has its place again after the one it followed, and its size.
+    await changed('', { order: ['files', 'memory', 'usage'] })
+    await served.connected(TRAINS)
+    answers.again = await read()
+    await changed('', { order: [] })
+    await served.disconnected(TRAINS)
     // The next after the five, in a folder, is listed in its place.
     await served.outputGone('florence-itinerary.md')
     answers.fewer = await read()
@@ -313,7 +340,7 @@ async function alike(server) {
   const [stub, real] = ANSWERS
   const at = real.findIndex((line, index) => line !== stub[index])
   const isEachListed = ['"refused": "unsupported_type"', '"refused": "not_read"', '"title": "tide times.md"'].every((words) => real.some((line) => line.includes(words)))
-  record('the stub\'s dashboard is the real server\'s, but for the times that are no file\'s, with a file listed that is refused for its kind, one that cannot be read and one whose path no block takes: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list and a file is gone', at < 0 && real.length === stub.length && real.length > 1000 && isEachListed, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
+  record('the stub\'s dashboard is the real server\'s, but for the times that are no file\'s, with a file listed that is refused for its kind, one that cannot be read and one whose path no block takes: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, as panels are given a size and put in an order, here and on another device, and each of those is refused, and once a server is taken out of the user\'s list and a file is gone', at < 0 && real.length === stub.length && real.length > 1000 && isEachListed, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
 }
 
 // A conversation longer than any screen, whose last reply the user has had.

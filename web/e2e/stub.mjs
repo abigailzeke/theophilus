@@ -79,11 +79,16 @@
 // state.subagents the subagents of the latest reply that started any, in the
 // order they started, each {title, step, state, started_at, ended_at}, its
 // step and when it ended null where there is none; state.panelsShown whether
-// a panel is shown, by its ID, where that is not as it ships;
-// state.panelFailures a word for why a panel could not be filled, by its ID;
-// state.asking more panels that ask, and state.listing more that list files,
-// which no server has. What each read of it does may be scripted by the test, as
-// a read of the files under outputs/ is, or refused by a word of the test's.
+// a panel is shown, and state.panelsSize its size, each by its ID, where that is
+// not as it ships, and state.panelsOrder the IDs of the panels in the user's
+// order; state.panelFailures a word for why a panel could not be filled, by its
+// ID; state.asking more panels that ask, and state.listing more that list files,
+// which no server has. PUT /api/dashboard/<id> shows, hides or resizes a panel and
+// PUT /api/dashboard puts them in an order, each by the server's own rule and
+// with its refusals, and none is announced. What each read of it does may be
+// scripted by the test, as a read of the files under outputs/ is, or refused by a
+// word of the test's; and so may each change of it, whichever it is: held,
+// refused by a word, or its connection dropped, with the change kept or not.
 //
 // What a message quotes: POST /api/messages takes quotes by the server's own
 // rule (src/theophilus/quotes.py), and hears them once the message is recorded:
@@ -188,7 +193,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { serverTime } from './log-entries.mjs'
-import { dashboardOf } from './stub-dashboard.mjs'
+import { dashboardOf, panelChanged, panelsArranged } from './stub-dashboard.mjs'
 
 // When a file was last changed, given in milliseconds, as the server writes it to
 // the second.
@@ -238,8 +243,9 @@ const ROUTES = [
   [/^\/api\/files\/([^/]*)$/, ['GET'], ANSWERED],
   [/^\/api\/outputs$/, ['GET'], ANSWERED],
   [/^\/api\/outputs\/([^/]*)$/, ['GET', 'DELETE'], ANSWERED],
-  [/^\/api\/dashboard$/, ['GET']],
+  [/^\/api\/dashboard$/, ['GET', 'PUT']],
   [/^\/api\/messages\/([^/]*)\/stop$/, ['POST']],
+  [/^\/api\/dashboard\/([^/]*)$/, ['PUT']],
   [/^\/api\/paced-bubbles$/, ['PUT']],
 ]
 
@@ -504,7 +510,8 @@ export function createStub({ root, fixtures }) {
     outputs: [],
     // The open items of the work queue; the subagents of the latest reply
     // that started any; the panels that are shown or hidden other than as they
-    // ship; and those that cannot be filled.
+    // ship, those given another size, and the order they were put in; and those
+    // that cannot be filled.
     queue: [],
     subagents: [],
     // More panels that ask, each {id, title, items}, its items as the queue's;
@@ -516,6 +523,8 @@ export function createStub({ root, fixtures }) {
     // and a detail where it has them.
     listing: [],
     panelsShown: {},
+    panelsSize: {},
+    panelsOrder: [],
     panelFailures: {},
   }
   // The files the stub serves, by path: the test's, and each upload's.
@@ -533,8 +542,10 @@ export function createStub({ root, fixtures }) {
   const readScripts = new Map()
   const listScripts = []
   const deleteScripts = []
-  // The scripts of the next reads of the dashboard, and of the next stops.
+  // The scripts of the next reads of the dashboard, of the next changes of it,
+  // and of the next stops.
   const dashboardScripts = []
+  const changeScripts = []
   const stopScripts = []
   // The folder the uploads are kept in, made at the first.
   let folder = null
@@ -1110,17 +1121,38 @@ export function createStub({ root, fixtures }) {
     }, stub)
   }
 
-  // GET /api/dashboard, or what the read's script does.
-  async function dashboardRead(req, res) {
+  // The dashboard, as a read and a change of it are answered.
+  async function dashboardAnswer(res) {
     const found = async (where) => {
       const output = state.outputs.find((each) => each.path === where)
       return output ? shownOutput(output) : null
     }
-    const answer = async () => json(res, 200, await dashboardOf(state, found))
+    return json(res, 200, await dashboardOf(state, found))
+  }
+  // GET /api/dashboard, or what the read's script does.
+  async function dashboardRead(req, res) {
+    const answer = () => dashboardAnswer(res)
     const script = dashboardScripts.shift()
     if (!script) return answer()
     await script({
       answer,
+      refuse: (status, kind) => refuse(res, status, kind, 'Refused by the test.'),
+      drop: () => req.socket.destroy(),
+    }, stub)
+  }
+
+  // PUT /api/dashboard/<id> or PUT /api/dashboard, or what the change's script
+  // does: keep() keeps the change, and says nothing of it.
+  async function dashboardChanged(req, res, keep) {
+    const answer = () => {
+      const refusal = keep()
+      return refusal ? refuse(res, ...refusal) : dashboardAnswer(res)
+    }
+    const script = changeScripts.shift()
+    if (!script) return answer()
+    await script({
+      answer,
+      keep,
       refuse: (status, kind) => refuse(res, status, kind, 'Refused by the test.'),
       drop: () => req.socket.destroy(),
     }, stub)
@@ -1421,6 +1453,10 @@ export function createStub({ root, fixtures }) {
         return outputDelete(req, res, raw)
       case `GET ${ROUTES[20][0].source}`:
         return dashboardRead(req, res)
+      case `PUT ${ROUTES[20][0].source}`:
+        return dashboardChanged(req, res, () => panelsArranged(state, body))
+      case `PUT ${ROUTES[22][0].source}`:
+        return dashboardChanged(req, res, () => panelChanged(state, id, body))
       case `POST ${ROUTES[9][0].source}`: {
         if (!body || Object.keys(body).length !== 0) return refuse(res, 400, 'bad_request', 'The body is an empty JSON object, {}.')
         const index = state.unsaved.findIndex((session) => session.id === id)
@@ -1536,6 +1572,10 @@ export function createStub({ root, fixtures }) {
     // The next read of the dashboard's script.
     readDashboard(script) {
       dashboardScripts.push(script)
+    },
+    // The next change of the dashboard's script.
+    changeDashboard(script) {
+      changeScripts.push(script)
     },
     // The next stop's script.
     stopping(script) {
