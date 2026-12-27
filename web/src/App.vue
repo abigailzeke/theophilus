@@ -44,9 +44,10 @@
 //   passes beneath the top there gives way into the light the view stands in.
 // - The way back of every other view is one circle in the top, with an arrow
 //   alone, named by where it leads.
-// - As the dashboard comes, as any view is left by its way back, by Escape too,
-//   and as a question is taken out of the message box, by which what stood above
-//   it comes down, the frame takes no press in its first moments
+// - As the dashboard comes, as any view is left by its way back, or by Escape,
+//   which leads back from the reader, the Files view and the dashboard alone, and
+//   as a question is taken out of the message box, by which what stood above it
+//   comes down, the frame takes no press in its first moments
 //   (ui/first-moments), so that the second tap of a double tap presses nothing
 //   of what came under the finger, the way back of the view that came among it.
 //   What stays where it was as a question is taken out, which the box says,
