@@ -628,8 +628,9 @@ class ClaudeCodeProvider:
         on_activity is told why.
     modules: looks for the modules, the services installed with
         Theophilus, and returns the Look. It is called once before each
-        message's run, as the MCP server list is read, and never for the
-        first words or a memory prompt. Each that was reached is a server of
+        message's run, as the MCP server list is read, and never for a
+        message that was stopped by then, for the first words or for a
+        memory prompt. Each that was reached is a server of
         the run, under its ID, with its key, which so stands in the run's
         servers alone. What the look tells of those that were missed follows
         the message, in every process of its run.
@@ -797,7 +798,7 @@ class ClaudeCodeProvider:
             model = chosen.get(CONVERSATION) or self.model or \
                 RUNTIME_DEFAULT
             if submission.tools:
-                servers = self._servers()
+                servers = self._servers(submission.stop)
                 args = self._message_args(submission, model,
                                           chosen.get(SUBAGENTS),
                                           servers.config, files)
@@ -955,10 +956,12 @@ class ClaudeCodeProvider:
             args += ["--max-turns", str(self.max_turns)]
         return args
 
-    def _servers(self):
+    def _servers(self, stop):
         """Return the _Servers of a message's run that is about to start: the
         MCP server list, read once, each module that the look at them
-        reached, and the Tool server when there is one."""
+        reached, and the Tool server when there is one. Where stop has ended
+        the message by now no run of it starts, and no module is looked
+        for."""
         servers, came_from, skipped = {}, {}, []
         for entry in self.mcp_servers():
             server = dict(entry)
@@ -968,7 +971,7 @@ class ClaudeCodeProvider:
                 skipped.append((name, reason))
                 continue
             servers[name], came_from[name] = server, FROM_SERVER_LIST
-        look = self.modules()
+        look = self.modules() if stop.cause is None else Look()
         for id, reached in look.reached.items():
             servers[id], came_from[id] = {
                 "type": "http", "url": reached.address,

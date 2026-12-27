@@ -26,7 +26,13 @@ from test_claude_code_opening import ENDINGS, MISSING, OPENING, QUOTING
 from test_mcp_servers_names_and_run_files import ReadingRunner
 from theophilus.modules import Look
 from theophilus.ports.module_server import NO_ANSWER, Reached
-from theophilus.ports.provider import Submission
+from theophilus.ports.provider import (
+    SERVER_STOPPED,
+    USER_STOPPED,
+    Ending,
+    Stop,
+    Submission,
+)
 
 KEY = "MARKER-" + "7a" * 29
 WORDS = Submission("first-words-session", "", "Write your first words.",
@@ -129,6 +135,18 @@ def test_the_first_words_and_a_memory_prompt_take_no_look():
     [(args, text, _)] = runner.starts
     assert "--mcp-config" not in args and text == PROMPT
     assert looks.taken == 0
+
+
+@pytest.mark.parametrize("cause", [USER_STOPPED, SERVER_STOPPED])
+def test_a_message_that_was_stopped_before_its_run_takes_no_look(cause):
+    """No run of it starts, so that no module is asked for it, and none that
+    is silent holds up the message after it."""
+    looks, runner = Looks(drawn(), missed=(drawn(),)), FakeRunner()
+    stop = Stop()
+    stop.set(cause)
+    reply = provider(runner, modules=looks).submit(replace(LATER, stop=stop))
+    assert reply.ended == Ending(cause, started=False)
+    assert (runner.starts, looks.taken) == ([], 0)
 
 
 @pytest.mark.parametrize("reached", [True, False],
