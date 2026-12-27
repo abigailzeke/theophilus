@@ -37,6 +37,9 @@
 // 13. What is typed on after a press on Send, and after one on Stop, by a pointer
 //    or a finger: the focus is where it was, in the field with its caret, so that
 //    a space goes there, stops nothing and sends nothing.
+// 14. A stop that the server takes and never answers, which has failed after 15
+//    seconds, as one with no answer, and can be asked for again; and what the
+//    server then makes of the first after all, which is how the reply ends.
 //
 // Each new state is measured by audit(): the contrast of every word, every
 // control 44 by 44 points at the least, and nothing past the window's side, at
@@ -880,6 +883,35 @@ async function typedOn(server, mode) {
   }
 }
 
+// 14. A stop with an answer that does not come. It takes the whole of the App's
+// limit, so it is driven once.
+async function neverAnswered(server) {
+  const app = await open(server, MODES[0])
+  const { page, served } = app
+  try {
+    await served.presenting({ words: REPLY[0], held: true })
+    await app.send('And Friday?')
+    // The first two stops, each held until the drive lets it be answered.
+    const held = []
+    for (let times = 0; times < 2; times += 1) served.stub.stopping((stop) => new Promise((resolve) => held.push(() => resolve(stop.answer()))))
+    const going = { ...NOTHING, bubbles: [REPLY[0]], dots: 1, control: STANDS, status: 'Rowan is replying' }
+    const stopping = { ...going, dots: 0, lines: [['his', 'Stopping…']], control: STOPPING, status: 'Stopping…' }
+    await app.stop()
+    const asked = Date.now()
+    await app.comes('a stop that the server has taken and not answered is being made', stopping)
+    await page.waitForSelector('[data-testid=composer-not-stopped]', { timeout: 20000 })
+    const after = Date.now() - asked
+    record(`${app.where}: it has failed 15 seconds after it was asked for`, Math.abs(after - 15000) < 1000, `${after} ms`)
+    await app.comes('and is said as one with no answer, and the reply goes on, with Stop there to be pressed again', { ...going, failed: NO_ANSWER })
+    await app.stop()
+    await app.comes('pressed again, it is asked for again', [stopping, 2], async () => [await page.evaluate(drawn), app.asked.length])
+    held[0]()
+    await app.comes('and where the server stops it by the first after all, the reply ends as stopped, and nothing says that it was not', { ...NOTHING, bubbles: [REPLY[0]], timed: true, lines: [['his', WHY.stopped[0]]], control: HELD, status: WHY.stopped[0] })
+  } finally {
+    await app.close()
+  }
+}
+
 const JOURNEYS = [
   { run: asEachServerSaysIt, once: true },
   { run: behindTheFirstWords, once: true, realAlone: 'the stub refuses a message that comes while the first words are written' },
@@ -894,6 +926,7 @@ const JOURNEYS = [
   { run: wholeAfterThePress, stubAlone: 'the real server\'s stand-in ends as it is asked' },
   { run: byTheKeyboard, stubAlone: 'what stands while a reply is being stopped is measured there for as long as the drive holds its end' },
   { run: typedOn },
+  { run: neverAnswered, once: true, stubAlone: 'the real server answers each stop as it reads it' },
 ]
 
 const names = process.argv.slice(2)

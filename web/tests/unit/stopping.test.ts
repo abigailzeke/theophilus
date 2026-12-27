@@ -3,10 +3,13 @@
 // by each answer of the server's; one press, however often it is made, that
 // names its message and is never felt by the next one's reply; what arrives
 // after it, which is gathered and drawn as the reply ends, or at once where the
-// stop failed; and how the reply then ended, which is the server's word alone.
+// stop failed; that one which the server never answers has failed after its
+// limit, which is the request's own; and how the reply then ended, which is the
+// server's word alone.
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { watch } from 'vue'
+import { createApi, STOP_WAIT } from '../../src/lib/api'
 import type { Outcome, Refusal, Result, ServerMessage, Stopped, StreamHandlers, Unreachable } from '../../src/lib/api'
 import { buildEntries } from '../../src/lib/conversation'
 import { STOP_AGAIN } from '../../src/lib/store'
@@ -198,6 +201,40 @@ describe('a press on Stop', () => {
       await settle()
       expect(stops).toEqual(['id1', 'id1'])
     }
+  })
+
+  it('that the server takes and never answers has failed once STOP_WAIT has passed, and can be made again; and what the server still makes of the first is how the reply ends', async () => {
+    const it = await writing()
+    // The requests as the browser makes them, each given up at its signal alone,
+    // and an answer to one that comes after that.
+    const requests: Array<{ wait: number; pass: () => void; answer: () => void }> = []
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((wait) => {
+      const limit = new AbortController()
+      requests.push({ wait, pass: () => limit.abort(), answer: () => {} })
+      return limit.signal
+    })
+    it.api.stop = createApi(((_path: RequestInfo | URL, { signal }: RequestInit = {}) =>
+      new Promise<Response>((answer, giveUp) => {
+        signal?.addEventListener('abort', () => giveUp(signal.reason))
+        Object.assign(requests.at(-1) ?? {}, { answer: () => answer(new Response(JSON.stringify({ id: 'id1', stopping: true }), { status: 202 })) })
+      })) as typeof fetch).stop
+    void it.store.stop()
+    await settle()
+    const seen = [it.now()]
+    requests[0]?.pass()
+    await settle()
+    seen.push(it.now())
+    requests[0]?.answer()
+    await settle()
+    seen.push(it.now())
+    void it.store.stop()
+    seen.push(it.now())
+    timeout.mockRestore()
+    expect([STOP_WAIT, requests.map(({ wait }) => wait)]).toEqual([15000, [STOP_WAIT, STOP_WAIT]])
+    const failed = ['id1', null, W.composer.notStoppedUnreachable]
+    expect(seen).toEqual([['id1', 'id1', null], failed, failed, ['id1', 'id1', null]])
+    await it.end(reply('The dome is free', 'stopped'))
+    expect([it.now(), it.pending.ended]).toEqual([[null, null, null], 'stopped'])
   })
 
   it('that failed is said no more as the reply ends, nor as another message goes out', async () => {

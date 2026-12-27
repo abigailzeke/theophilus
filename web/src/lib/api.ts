@@ -265,7 +265,8 @@ export interface Api {
   send(id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal, quotes?: readonly Quote[]): Promise<Outcome>
   // Asks for the reply to a message to be stopped. `stopping` is whether the
   // server is answering the message, and so stops it; how the reply ended is
-  // told as every reply's end is.
+  // told as every reply's end is. One with no answer within STOP_WAIT is
+  // unreachable.
   stop(id: string): Promise<Result<Stopped>>
   // Uploads a file's bytes under its name, telling `progress` how many of
   // them have gone, and resolves to the server's object for it.
@@ -335,6 +336,12 @@ export function noticeOf(response: Response): number | null {
 
 type Fetch = typeof fetch
 
+// How long a request to stop a reply waits for its answer, in milliseconds,
+// before it is given up as unreachable, so that the user can ask again. The
+// server answers as it reads one, and waits for nothing: how long the reply then
+// takes to end is no part of it. An answer that comes later is read by nobody.
+export const STOP_WAIT = 15000
+
 // Returned, without sending anything, for a call whose path could not be
 // built: the same refusal the server gives a request it cannot read.
 const UNWRITABLE: Refusal = Object.freeze({ ok: false, kind: 'refused', status: 400, error: 'bad_request', message: '' })
@@ -344,12 +351,15 @@ const UNWRITABLE: Refusal = Object.freeze({ ok: false, kind: 'refused', status: 
 const UNNAMED: Refusal = Object.freeze({ ok: false, kind: 'refused', status: 400, error: 'bad_name', message: '' })
 
 export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => new XMLHttpRequest()): Api {
-  async function call<T>(method: string, path: string | null, body?: unknown): Promise<Result<T>> {
+  // `wait` is how long the answer may take, in milliseconds, or none for as long
+  // as it takes.
+  async function call<T>(method: string, path: string | null, body?: unknown, wait?: number): Promise<Result<T>> {
     if (path === null) return UNWRITABLE
     let response: Response
     try {
       response = await fetcher(path, {
         method,
+        signal: wait === undefined ? undefined : AbortSignal.timeout(wait),
         cache: 'no-store',
         credentials: 'same-origin',
         headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -367,7 +377,7 @@ export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => 
     messages: () => call('GET', '/api/messages'),
     earlier: (before) => call('GET', pathOf`/api/messages?before=${before}`),
     send: (messageId, text, files, handlers, signal, quotes) => send(fetcher, messageId, text, files, handlers, signal, quotes),
-    stop: (messageId) => call('POST', pathOf`/api/messages/${messageId}/stop`, {}),
+    stop: (messageId) => call('POST', pathOf`/api/messages/${messageId}/stop`, {}, STOP_WAIT),
     upload: (file, name, progress, signal) => upload(request, file, name, progress, signal),
     firstWords: (handlers, signal) => firstWords(fetcher, handlers, signal),
     newSession: () => call('POST', '/api/new-session', {}),
