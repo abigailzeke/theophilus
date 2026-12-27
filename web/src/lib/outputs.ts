@@ -10,10 +10,11 @@
 // under outputs/, when it was last changed, and, for a file the server would
 // not serve, the kind of its refusal, in place of the object. Its ID is what
 // the list, its rows and the way back to one tell it from another by, and no
-// route takes it. The address names the file's version, its size and the
-// nanosecond it was changed, which the server passes over: a file the agent
-// has rewritten is at another address, so that neither the browser nor
-// lib/open.ts gives what it read of the one before.
+// route takes it. The address is the one that lib/paths.ts makes for every
+// file there, and names the file's version: a file the agent has rewritten is
+// at another address, so that neither the browser nor lib/open.ts gives what
+// it read of the one before. A file told of elsewhere opens by an object made
+// here too (fileFrom()), at that same address.
 //
 // createOutputs() holds the list for the view, through one function that
 // reads a page, given it, and nothing else of the App:
@@ -47,8 +48,8 @@
 import { reactive } from 'vue'
 import type { Result } from './api'
 import { fileOf, type AttachedFile } from './files'
-import { HALF_PAIR, pathOf } from './paths'
-import { timeOf } from './when'
+import { HALF_PAIR, outputAddress } from './paths'
+import { nanosecondOf, timeOf } from './when'
 
 // A file under outputs/, as the list holds it: its ID, name and size; the
 // folder it lies in there, '' at the top; when it was last changed; its
@@ -92,8 +93,7 @@ export function outputOf(given: unknown): Output | null {
     const file = fileOf({ ...rest, media_type: type })
     if (!file || file.direction !== 'presented') return null
     const { id, name, bytes } = file
-    const version = `${bytes}-${cursor.split('.')[0]}`
-    const address = pathOf`/api/outputs/${pathUnder(folder, name)}?version=${version}`
+    const address = outputAddress(pathUnder(folder, name), bytes, BigInt(cursor.split('.')[0]))
     return address === null ? null : { id, name, bytes, folder, changed: date, cursor, file: { ...file, address }, refused: null, deletable: true }
   }
   const { id, name, bytes } = rest
@@ -114,13 +114,11 @@ export interface OutputFacts {
 }
 
 // The object by which that file opens, or null for one with no path, no type
-// or no size, which is gone or cannot be opened. Its address names its version
-// too: by when it was changed where that is told, as the address of its picture
-// does (lib/dashboard.ts), so that both are one, and by its size where it is
-// not. Its path is what tells it from another.
+// or no size, which is gone or cannot be opened. Its path is what tells it from
+// another.
 export function fileFrom({ path, name, mediaType, bytes, changed }: OutputFacts): AttachedFile | null {
   if (path === null || mediaType === null || bytes === null) return null
-  const address = pathOf`/api/outputs/${path}?version=${changed ?? String(bytes)}`
+  const address = outputAddress(path, bytes, nanosecondOf(changed))
   return address === null ? null : { id: path, name, media_type: mediaType, bytes, width: null, height: null, direction: 'presented', address }
 }
 

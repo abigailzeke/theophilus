@@ -20,9 +20,8 @@ vi.mock('../../src/app', async () => {
 })
 
 const NIGHT: Quoted = { panel: 'one', number: 1, revision: 1, words: 'Which night?', file: null, asks: { suggestion: 'Tuesday at 20:00' }, answer: '', accepted: null }
-const PLAN = { name: 'day-2.md', path: 'trips/day-2.md', mediaType: 'text/markdown', bytes: 812, changed: null, picture: null }
-const CHANGED = '2026-12-23T01:12:44.123456788+00:00'
-const MAP = { name: 'map.png', path: 'map.png', mediaType: 'image/png', bytes: 2048, changed: CHANGED, picture: `/api/outputs/map.png?version=${encodeURIComponent(CHANGED)}` }
+const PLAN = { name: 'day-2.md', path: 'trips/day-2.md', mediaType: 'text/markdown', bytes: 812, changed: '2026-12-23T01:12:44.123456788+00:00', picture: null }
+const MAP = { name: 'map.png', path: 'map.png', mediaType: 'image/png', bytes: 2048, changed: PLAN.changed, picture: '/api/outputs/map.png?version=2048-1797988364123456788' }
 const LONG = 'The boat can leave from the old harbour or from the new one, and only the second sells its tickets on the day itself, so from which of the two do you want to start? '.repeat(3).trim()
 
 const plain = (text: string | null | undefined) => text?.replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ').trim() ?? null
@@ -166,7 +165,7 @@ describe('a thing that asks nothing', () => {
 describe('the file it is about', () => {
   it.each([
     ['a picture in the viewer, at the address it is drawn from', MAP, ['view', MAP.picture]],
-    ['Markdown in the reader', PLAN, ['read', '/api/outputs/trips%2Fday-2.md?version=812']],
+    ['Markdown in the reader', PLAN, ['read', '/api/outputs/trips%2Fday-2.md?version=812-1797988364123456788']],
   ])('is a link to its bytes that opens %s', async (_how, file, says) => {
     const { part, press, said } = await drawn({ file })
     const link = part<HTMLAnchorElement>('file')!
@@ -202,7 +201,7 @@ describe('the file it is about', () => {
       await settle()
     }
     expect(said).toEqual([['unopened', false], ['unopened', true], ['unopened', false]])
-    expect([asked.mock.calls.map(([address]) => address), shared.mock.calls.length]).toEqual([['/api/outputs/day-2.pdf?version=812', '/api/outputs/day-2.pdf?version=812'], 1])
+    expect([asked.mock.calls.map(([address]) => address), shared.mock.calls.length]).toEqual([Array(2).fill('/api/outputs/day-2.pdf?version=812-1797988364123456788'), 1])
   })
 
   it.each([

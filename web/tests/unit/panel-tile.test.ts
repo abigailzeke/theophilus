@@ -55,7 +55,7 @@ async function tile(given: Parameters<typeof heldPanel>[0], size?: PanelSize, mo
 const list = (lead: string, ...items: Given[]): Given => ({ lead, blocks: [{ kind: 'list', items }] })
 const EVENTS = [{ title: 'Call with Nina', time: at(15, 18, 30) }, { title: 'Flight to Florence', time: at(19, 7, 10) }, { title: 'Lunch' }]
 const LETTER = { title: 'Casa Lucerna', note: 'Your arrival on Monday', detail: 'Asks what time you arrive.', time: at(15, 7, 52) }
-const MAP = { title: 'map.png', time: at(15, 8, 10), picture: 'trips/map.png' }
+const MAP = { title: 'map.png', time: at(15, 8, 10), picture: 'trips/map.png', bytes: 2048, changed: '2027-04-15T00:10:00.123456789+00:00' }
 const QUESTIONS = [{ number: 7, question: 'Which night?', suggestion: 'Tuesday', why: 'Wednesday is taken.' }, { number: 8, question: 'Is this map ready?', why: 'It is for Thursday.', file_name: 'map.png', picture: 'trips/map.png' }, { number: 9, question: 'Where to?' }]
 
 describe('a tile', () => {
@@ -193,7 +193,7 @@ describe('what leads a tile', () => {
     expect((await tile(list('picture', MAP), 'wide')).lead()).toEqual(['map.png', 'Today 08:10'])
     const { root, becomes } = await tile(list('picture', MAP))
     const drawn = () => [root.querySelector('img')?.getAttribute('src') ?? null, Boolean(root.querySelector('[data-slot=picture-lost]'))]
-    const address = `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(at(15, 8, 10))}`
+    const address = `/api/outputs/trips%2Fmap.png?version=2048-${BigInt(Date.UTC(2027, 3, 15, 0, 10)) * 1_000_000n + 123_456_789n}`
     expect(drawn()).toEqual([address, false])
     root.querySelector('img')!.dispatchEvent(new Event('error'))
     await nextTick()

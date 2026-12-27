@@ -13,6 +13,10 @@ import { mount } from './kit-mount'
 
 const NOW = new Date(2026, 11, 23, 12, 0)
 const here = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString()
+// Which version of a file is there, as the server tells it, and as its address
+// names it.
+const VERSION = { bytes: 2048, changed: '2026-12-23T19:31:07.123456789+00:00' }
+const VERSIONED = '2048-1798054267123456789'
 
 let made: Awaited<ReturnType<typeof mount>> | null = null
 afterEach(() => {
@@ -123,11 +127,11 @@ describe('a block of an opened panel', () => {
   })
 
   it('has an item’s picture at its row’s start, hidden from a screen reader, whose place stays where it could not be loaded', async () => {
-    await drawn({ blocks: [{ kind: 'list', items: [{ title: 'map.png', time: here(23, 8, 10), picture: 'trips/map.png' }, { title: 'plan.md', time: here(22, 19) }] }] })
+    await drawn({ blocks: [{ kind: 'list', items: [{ title: 'map.png', time: here(23, 8, 10), picture: 'trips/map.png', ...VERSION }, { title: 'plan.md', time: here(22, 19) }] }] })
     const [first, second] = [...made!.root.querySelectorAll('li')]
     const [place, words] = [...first.querySelector('[data-slot=item-link]')!.children]
     const picture = place.querySelector('img')!
-    expect([place.getAttribute('aria-hidden'), picture.getAttribute('alt'), picture.getAttribute('src'), words.getAttribute('data-slot')]).toEqual(['true', '', `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(here(23, 8, 10))}`, 'item-content'])
+    expect([place.getAttribute('aria-hidden'), picture.getAttribute('alt'), picture.getAttribute('src'), words.getAttribute('data-slot')]).toEqual(['true', '', `/api/outputs/trips%2Fmap.png?version=${VERSIONED}`, 'item-content'])
     expect(second.querySelector('img, [aria-hidden]')).toBeNull()
     picture.dispatchEvent(new Event('error'))
     await nextTick()
@@ -253,12 +257,12 @@ describe('a block of an opened panel', () => {
   })
 
   it('has a question’s picture beside its file’s name, or a file’s icon, which stands in the picture’s place too where it could not be loaded', async () => {
-    await drawn(questions({ asks: 'review', file: 'trips/map.png', file_name: 'map.png', picture: 'trips/map.png', changed: here(23, 9) }, { asks: 'comment', file: 'list.md', file_name: 'list.md' }))
+    await drawn(questions({ asks: 'review', file: 'trips/map.png', file_name: 'map.png', picture: 'trips/map.png', ...VERSION }, { asks: 'comment', file: 'list.md', file_name: 'list.md' }))
     const parts = (row: Element) => [...row.querySelector('[data-slot=block-file]')!.children].map((part) => (part as HTMLElement).dataset.slot ?? part.localName)
     const [first, second] = [...made!.root.querySelectorAll('li')]
     expect([parts(first), parts(second)]).toEqual([['picture', 'bdi'], ['svg', 'bdi']])
     const picture = first.querySelector('img')!
-    expect([picture.getAttribute('src'), picture.getAttribute('alt'), picture.parentElement!.getAttribute('aria-hidden')]).toEqual([`/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(here(23, 9))}`, '', 'true'])
+    expect([picture.getAttribute('src'), picture.getAttribute('alt'), picture.parentElement!.getAttribute('aria-hidden')]).toEqual([`/api/outputs/trips%2Fmap.png?version=${VERSIONED}`, '', 'true'])
     picture.dispatchEvent(new Event('error'))
     await nextTick()
     expect([first.querySelector('img'), parts(first)[0], Boolean(first.querySelector('[data-slot=picture-lost]'))]).toEqual([null, 'picture', true])

@@ -283,14 +283,14 @@ describe('the reader in the App, opened from the file of a question quoted in th
     await flush()
     const seen = [shown(root), stopped, link.getAttribute('href'), files(root).length, root.querySelector('[data-testid=quoted-file-named]')?.textContent?.trim()]
     mounted.unmount()
-    expect(seen).toEqual([{ reader: false, conversation: true }, false, '/api/outputs/day-2.pdf?version=38', 1, 'day-2.md'])
+    expect(seen).toEqual([{ reader: false, conversation: true }, false, '/api/outputs/day-2.pdf', 1, 'day-2.md'])
   })
 
   it('is not opened for a picture, which the viewer shows over the conversation at the address it is drawn from', async () => {
     const showModal = vi.fn()
     Object.assign(HTMLDialogElement.prototype, { showModal })
     const { root, mounted } = await app()
-    const [changed, picture] = ['2026-12-23T01:12:44.123456788+00:00', '/api/outputs/map.png?version=2026-12-23T01%3A12%3A44.123456788%2B00%3A00']
+    const [changed, picture] = ['2026-12-23T01:12:44.123456788+00:00', '/api/outputs/map.png?version=38-1797988364123456788']
     held.fake!.store.quoted.quote(thing(1, { path: 'map.png', name: 'map.png', mediaType: 'image/png', changed, picture }))
     await flush()
     files(root)[0].click()

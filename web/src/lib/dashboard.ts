@@ -102,10 +102,11 @@ import { computed, reactive, shallowRef } from 'vue'
 import type { Result } from './api'
 import { askedAgain, askedFor, isArranged, leftOf, madeOf, type Asked } from './arrange'
 import { momentOf, type Moment } from './moments'
+import type { OutputFacts } from './outputs'
 import { kindOf, markOf, type Kind, type Mark } from './panel-mark'
-import { pathOf } from './paths'
+import { outputAddress } from './paths'
 import { idsOf } from './place'
-import { timeOf } from './when'
+import { nanosecondOf, timeOf } from './when'
 import { W } from './words'
 
 // How something stands: well; on its way, or not known yet; wanting
@@ -141,9 +142,9 @@ export type Asks = (typeof ASKS)[number]
 // asks; the answer the agent suggests, and why; the file it is about, by its
 // path under outputs/, and that file's name, which stands without the path
 // where the server gives none; the file's media type and its size, null where
-// it is gone or cannot be opened; its picture, by the address of its bytes, and
-// when that was last changed, as the server writes it, since no Date holds all
-// of it; when it was asked, which nothing here draws; and whether the user has
+// it is gone or cannot be opened, and when it was last changed, as the server
+// writes it, since no Date holds all of it; its picture, by the address of its
+// bytes; when it was asked, which nothing here draws; and whether the user has
 // answered it, though the agent has not settled it yet.
 export interface Question {
   number: number
@@ -263,32 +264,39 @@ const outputPathOf = (given: unknown): string | null => (isText(given) && OUTPUT
 const MEDIA_TYPE = /^[a-z]+\/[a-z0-9][a-z0-9.+-]*$/
 const mediaTypeOf = (given: unknown): string | null => (isText(given) && MEDIA_TYPE.test(given) ? given : null)
 
-// The address of an item's picture, by the one route that serves a file
-// under outputs/, and its version, by when the file was last changed, so
-// that a picture the agent has made again is not drawn as it was. That is
-// the time of a listed file, and of a question's a field of its own, since a
-// question keeps its time as its picture changes. Null for anything that is
-// no such path.
-function pictureOf(given: unknown, changed: unknown): string | null {
+// What is told of the file under outputs/ that a list's item is, or that a
+// question is about, each null where it is not told or not of its form: its
+// path there, its media type, its size and when it was last changed.
+function toldOf({ file, media_type: mediaType, bytes, changed }: Shaped): Omit<OutputFacts, 'name'> {
+  return { path: outputPathOf(file), mediaType: mediaTypeOf(mediaType), bytes: isSize(bytes) ? bytes : null, changed: momentOf(changed) && orNull(changed) }
+}
+
+// The address of its picture, by what is told of it (lib/paths.ts), so that one
+// that the agent has made again is not drawn as it was. Null for anything that
+// is no path under outputs/.
+function pictureOf(given: unknown, { bytes, changed }: Pick<OutputFacts, 'bytes' | 'changed'>): string | null {
   const path = outputPathOf(given)
-  if (path === null) return null
-  return isText(changed) ? pathOf`/api/outputs/${path}?version=${changed}` : pathOf`/api/outputs/${path}`
+  return path && outputAddress(path, bytes, nanosecondOf(changed))
 }
 
 // Each kind of block, shaped from an object of that kind, or null.
 const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
   text: ({ text }) => (isText(text) ? { kind: 'text', text } : null),
   list: (given) => {
-    const items = shapedOf(given.items, ({ title, note, detail, time, picture, tone }) => (isText(title) ? { title, note: orNull(note), detail: orNull(detail), time: momentOf(time), picture: pictureOf(picture, time), tone: toneOf(tone) } : null))
+    const items = shapedOf(given.items, (item) => {
+      const { title, note, detail, time, picture, tone } = item
+      return isText(title) ? { title, note: orNull(note), detail: orNull(detail), time: momentOf(time), picture: pictureOf(picture, toldOf(item)), tone: toneOf(tone) } : null
+    })
     return items.length ? { kind: 'list', items } : null
   },
   questions: (given) => {
-    const items = shapedOf(given.items, ({ number, revision, asks, question, suggestion, why, file, file_name: fileName, media_type: mediaType, bytes, picture, changed: changedAt, time, answered }) => {
+    const items = shapedOf(given.items, (item) => {
+      const { number, revision, asks, question, suggestion, why, file_name: fileName, picture, time, answered } = item
       if (!isNumber(number) || !isText(question)) return null
-      const changed = momentOf(changedAt) && orNull(changedAt)
+      const { path: file, ...facts } = toldOf(item)
       return {
         number, revision: isNumber(revision) ? revision : null, asks: ASKS.find((each) => each === asks) ?? 'answer', question, suggestion: orNull(suggestion), why: orNull(why),
-        file: outputPathOf(file), fileName: orNull(fileName), mediaType: mediaTypeOf(mediaType), bytes: isSize(bytes) ? bytes : null, changed, picture: pictureOf(picture, changed), time: momentOf(time), answered: answered === true,
+        file, fileName: orNull(fileName), ...facts, picture: pictureOf(picture, facts), time: momentOf(time), answered: answered === true,
       }
     })
     // One number is one question's alone.

@@ -38,6 +38,15 @@ export function timeOf(text: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
+// The same time whole, in nanoseconds since 1970, or null for what timeOf()
+// does not take. No Date and no number of JavaScript's holds as much.
+export function nanosecondOf(text: string | null | undefined): bigint | null {
+  const date = timeOf(text)
+  if (!date) return null
+  const [, , , , , , , fraction = ''] = ISO.exec(text!)!
+  return BigInt(date.getTime()) * 1_000_000n + BigInt(fraction.padEnd(9, '0').slice(3))
+}
+
 function partsOf(date: Date, options: Intl.DateTimeFormatOptions, timeZone?: string) {
   const found = new Intl.DateTimeFormat('en-GB', { ...options, timeZone }).formatToParts(date)
   return (type: Intl.DateTimeFormatPartTypes) => found.find((each) => each.type === type)?.value ?? ''

@@ -54,7 +54,7 @@ describe('what leads a panel at a glance', () => {
       after: [{ title: 'Flight to Florence', time: { day: 'Monday', hour: '07:10' } }, { title: 'Uffizi, timed entry', time: { day: 'Tuesday', hour: '08:15' } }],
     })
     expect(list('who', ...MAIL)).toMatchObject({ lead: { kind: 'item', by: 'who', title: 'Casa Lucerna', note: 'Your arrival on Monday', detail: 'Asks what time you arrive.', time: { day: 'Today', hour: '07:52' } }, after: [{ title: 'Nina Moreau', time: null }, { title: 'Elena Conti', time: null }] })
-    expect(list('picture', ...FILES).lead).toMatchObject({ kind: 'item', by: 'picture', title: 'map.png', picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(at(15, 8, 10))}` })
+    expect(list('picture', ...FILES).lead).toMatchObject({ kind: 'item', by: 'picture', title: 'map.png', picture: '/api/outputs/trips%2Fmap.png' })
     expect(list('title', ...FILES).lead).toMatchObject({ kind: 'item', by: 'title', title: 'map.png' })
   })
 

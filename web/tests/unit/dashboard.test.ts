@@ -14,11 +14,14 @@ import { describe, expect, it } from 'vitest'
 import { createApi, type Result } from '../../src/lib/api'
 import { createDashboard, drawnBlocks, inTurn, panelsOf, saidOf, type Panel } from '../../src/lib/dashboard'
 import { glanceOf } from '../../src/lib/glance'
+import { fileFrom, pageOf } from '../../src/lib/outputs'
+import { quotedOf } from '../../src/lib/quoted'
 import { W, sentenceFor } from '../../src/lib/words'
 import { settle } from './fake'
 
 const TIME = '2026-12-24T04:00:00+08:00'
 const CHANGED = '2026-12-23T19:31:07.123456789+00:00'
+const CHANGED_NS = '1798054267123456789'
 const panel = (id: string, given: Record<string, unknown> = {}) => ({ id, title: `The ${id}`, tool: null, state: null, shown: true, blocks: [{ kind: 'text', text: `What ${id} holds.` }], failure: null, ...given })
 const ok = (...panels: Record<string, unknown>[]): Result<unknown> => ({ ok: true, data: { panels } })
 const refused = (error: string, status = 500): Result<unknown> => ({ ok: false, kind: 'refused', status, error, message: '' })
@@ -98,7 +101,7 @@ describe('an answer', () => {
         {
           kind: 'questions',
           items: [
-            { number: 2, revision: 3, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', fileName: 'map.png', mediaType: 'image/png', bytes: 2048, changed: CHANGED, picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(CHANGED)}`, time, answered: false },
+            { number: 2, revision: 3, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', fileName: 'map.png', mediaType: 'image/png', bytes: 2048, changed: CHANGED, picture: `/api/outputs/trips%2Fmap.png?version=2048-${CHANGED_NS}`, time, answered: false },
             { number: 14, revision: null, asks: 'comment', question: 'What is missing?', suggestion: null, why: null, file: null, fileName: 'a list whose path no block takes.md', mediaType: null, bytes: null, changed: null, picture: null, time, answered: true },
           ],
         },
@@ -145,12 +148,13 @@ describe('an answer', () => {
     expect(asked.kind === 'questions' && asked.items.map(({ answered }) => answered)).toEqual([true, false, false, false, false])
   })
 
-  it('gives an item’s picture the address of the route that serves a file under outputs/, with its time as the version, and one of no such path none', () => {
+  it('gives an item’s picture the address of the route that serves a file under outputs/, with its version by its size and when it was changed, and with none where either is not told, whatever its time; and one of no such path none', () => {
     const pictures = (...items: Record<string, unknown>[]) => {
       const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'list', items: items.map((item) => ({ title: 'It', ...item })) }] })] })![0].blocks
       return block.kind === 'list' && block.items.map(({ picture }) => picture)
     }
-    expect(pictures({ picture: 'trips/map.png', time: '2026-12-23T08:10:00+08:00' }, { picture: 'a plan & one?.png' })).toEqual(['/api/outputs/trips%2Fmap.png?version=2026-12-23T08%3A10%3A00%2B08%3A00', '/api/outputs/a%20plan%20%26%20one%3F.png'])
+    const [at, map] = ['/api/outputs/trips%2Fmap.png', { picture: 'trips/map.png', time: '2026-12-23T08:10:00+08:00' }]
+    expect(pictures({ ...map, bytes: 2048, changed: CHANGED }, map, { ...map, bytes: 2048 }, { ...map, changed: CHANGED }, { ...map, bytes: 2048, changed: '2026-12-23' }, { picture: 'a plan & one?.png' })).toEqual([`${at}?version=2048-${CHANGED_NS}`, at, at, at, at, '/api/outputs/a%20plan%20%26%20one%3F.png'])
     const none = ['..', '../map.png', 'trips/../../map.png', '.hidden/map.png', 'trips/.map.png', '/etc/map.png', 'trips//map.png', 'trips/', 'https://example.com/map.png', '\ud800.png', '', 7, null]
     expect(pictures(...none.map((picture) => ({ picture })))).toEqual(none.map(() => null))
   })
@@ -216,13 +220,23 @@ describe('an answer', () => {
 
   it('has of a question’s picture another address once its file is changed, within one second too, and never by when it was asked', () => {
     const address = (given: object) => {
-      const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'questions', items: [{ number: 1, question: 'Is it ready?', picture: 'map.png', time: TIME, ...given }] }] })] })![0].blocks
+      const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'questions', items: [{ number: 1, question: 'Is it ready?', picture: 'map.png', bytes: 2048, time: TIME, ...given }] }] })] })![0].blocks
       return block.kind === 'questions' && block.items[0].picture
     }
     const [one, again] = ['2026-12-23T01:12:44.123456788+00:00', '2026-12-23T01:12:44.123456789+00:00'].map((changed) => address({ changed }))
-    expect([one, again]).toEqual(['788', '789'].map((last) => `/api/outputs/map.png?version=2026-12-23T01%3A12%3A44.123456${last}%2B00%3A00`))
+    expect([one, again]).toEqual(['788', '789'].map((last) => `/api/outputs/map.png?version=2048-1797988364123456${last}`))
     expect(address({ changed: '2026-12-23T01:12:44.123456788+00:00', time: '2026-12-24' })).toBe(one)
     expect([address({}), address({ changed: 'soon' })]).toEqual(['/api/outputs/map.png', '/api/outputs/map.png'])
+  })
+
+  it('has one address for one picture, listed, asked about, quoted and on a page of the Files view', () => {
+    const file = { file: 'trips/map.png', media_type: 'image/png', bytes: 2048, changed: CHANGED, picture: 'trips/map.png' }
+    const one = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'list', items: [{ title: 'map.png', time: TIME, ...file }] }, { kind: 'questions', items: [{ number: 1, question: 'Is it ready?', file_name: 'map.png', time: TIME, ...file }] }] })] })![0]
+    const [list, questions] = one.blocks
+    const quoted = quotedOf(one, 1)!.file!
+    const { outputs } = pageOf({ files: [{ id: 'a1b2', name: 'map.png', folder: 'trips', media_type: 'image/png', bytes: 2048, width: 9, height: 11, direction: 'presented', changed: '2026-12-23T19:31:07+00:00', cursor: `${CHANGED_NS}.a1b2`, refused: null }], before: null })!
+    const addresses = [list.kind === 'list' && list.items[0].picture, questions.kind === 'questions' && questions.items[0].picture, quoted.picture, fileFrom(quoted)!.address, outputs[0].file!.address]
+    expect(addresses).toEqual(Array(5).fill(`/api/outputs/trips%2Fmap.png?version=2048-${CHANGED_NS}`))
   })
 
   it('is no dashboard without a list of panels', () => {
