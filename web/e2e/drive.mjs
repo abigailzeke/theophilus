@@ -310,12 +310,25 @@ function measures() {
     return { problems, smallest }
   }
 
-  // A colour as { r, g, b, a }, or null.
+  // A colour as { r, g, b, a }, in whatever words the page computes it, a mixed
+  // one's among them, or null for what is none: read by one pixel, and kept by
+  // those words. It is painted whole for its red, green and blue, and as it is
+  // for its share, since a pixel keeps the less of a colour the less there is.
+  const pixel = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })
+  const known = new Map()
+  function paint(colour) {
+    pixel.clearRect(0, 0, 1, 1)
+    pixel.fillStyle = colour
+    pixel.fillRect(0, 0, 1, 1)
+    return pixel.getImageData(0, 0, 1, 1).data
+  }
   function parse(colour) {
-    const found = colour.match(/rgba?\(([^)]+)\)/)
-    if (!found) return null
-    const parts = found[1].split(/[ ,/]+/).filter(Boolean).map(Number)
-    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
+    if (!known.has(colour)) {
+      const isColour = CSS.supports('color', colour)
+      const [r, g, b] = isColour ? paint(`rgb(from ${colour} r g b / 1)`) : []
+      known.set(colour, isColour ? { r, g, b, a: paint(colour)[3] / 255 } : null)
+    }
+    return known.get(colour)
   }
   function luminance({ r, g, b }) {
     const linear = (v) => {
@@ -489,6 +502,10 @@ function measures() {
   // scroller reaches up beneath the top, so that what lies above this line
   // is under the top, and a part is in view only below it.
   const topEdge = () => document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+  // Where it ends: the foot's upper edge, beneath which the conversation passes
+  // on. In every other view the foot has no height, so that this is the screen's
+  // own end there, as it is where there is no foot.
+  const footEdge = () => document.querySelector('[data-testid=foot]')?.getBoundingClientRect().top ?? window.innerHeight
 
   // The screen as it stands: the page's width, the contrast of its text
   // and of its placeholders, the size of its controls, and what runs past
@@ -504,5 +521,5 @@ function measures() {
     return { problems, lowest: lowest.lowest, lowestWhere: lowest.lowestWhere, smallest: pressed.smallest }
   }
 
-  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, said, texts, stands, contrast, pastTheSide, hairline, themed, colour, mixed, topEdge, audit }) })
+  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, said, texts, stands, contrast, pastTheSide, hairline, parse, themed, colour, mixed, topEdge, footEdge, audit }) })
 }

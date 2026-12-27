@@ -11,13 +11,9 @@
 // each line of words, 4.5 to 1, and each icon, 3 to 1. An ink is [red,
 // green, blue, its share], as it is drawn. inksBack() puts them back.
 export const inksOff = (page, selector) => page.$eval(selector, (root) => {
-  const g = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })
   const inkOf = (element) => {
-    g.clearRect(0, 0, 1, 1)
-    g.fillStyle = getComputedStyle(element).color
-    g.fillRect(0, 0, 1, 1)
-    const [r, green, b, a] = g.getImageData(0, 0, 1, 1).data
-    return [r, green, b, a / 255]
+    const { r, g, b, a } = window.e2e.parse(getComputedStyle(element).color)
+    return [r, g, b, a]
   }
   const drawn = (element) => element && !window.e2e.unseen(element)
   // A box, less what a part that cuts its words short cuts off.
