@@ -37,10 +37,12 @@ watch(() => props.replying, begin, { flush: 'sync' })
 
 const MARK = 'col-start-1 row-start-1 transition-[opacity,scale] duration-fast motion-reduce:transition-none'
 const AWAY = 'scale-50 opacity-0'
-// Stop's face, at rest and under a press; held, its fill is the kit's own, with
-// the square and the ring in Stop's ink.
+// Stop's face, at rest and under a press. Its pale fill is too near the glass it
+// stands on, whatever passes, so its edge is what holds 3 to 1 there. Held, its
+// fill is the kit's own, with the square and the ring in Stop's ink, and the ring
+// is the edge.
 const STOP =
-  'text-primary-text aria-disabled:text-primary-text before:border-transparent before:bg-primary-subtle dark:before:border-primary-edge dark:aria-disabled:before:border-primary-edge hover:not-aria-disabled:before:bg-niche-bottom active:not-aria-disabled:before:bg-niche-bottom dark:hover:not-aria-disabled:before:bg-primary dark:active:not-aria-disabled:before:bg-primary-hover'
+  'text-primary-text aria-disabled:text-primary-text before:border-primary-text/65 before:bg-primary-subtle hover:not-aria-disabled:before:bg-niche-bottom active:not-aria-disabled:before:bg-niche-bottom dark:hover:not-aria-disabled:before:bg-primary dark:active:not-aria-disabled:before:bg-primary-hover'
 </script>
 
 <template>
@@ -59,7 +61,7 @@ const STOP =
   >
     <!-- The ring is the face's own edge. -->
     <span v-if="stopping" class="absolute inset-0"><Spinner class="size-target stroke-1 [--color-meter-track:transparent] [--color-meter:currentcolor]" /></span>
-    <ArrowUpIcon :class="[MARK, 'size-[calc(var(--spacing-target)*5/11)]', replying && AWAY]" />
+    <ArrowUpIcon :class="[MARK, 'size-mark', replying && AWAY]" />
     <SquareIcon :class="[MARK, 'size-[calc(var(--spacing-target)*7/22)] fill-current', !replying && AWAY]" />
     <span class="sr-only">{{ replying ? W.composer.stop : W.composer.send }}</span>
   </Button>

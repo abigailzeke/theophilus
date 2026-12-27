@@ -4,7 +4,8 @@
 // most 35% of the App's height, or as tall as its caller has room for
 // (--field-most), and scrolls past that. Its class goes to its place in the
 // box, and whatever else its caller gives it to the field itself, its name and
-// its placeholder among them, which has one line, cut with an ellipsis.
+// its placeholder among them, which has one line, cut with an ellipsis, and is
+// drawn as the quiet words on the box's glass are.
 // toPlace() gives it the focus with the caret where the user left it, or, where
 // its caller has put other words there since, at their end; and toEnd() with the
 // caret at its end.
@@ -22,7 +23,7 @@ const text = defineModel<string>({ default: '' })
 // same on the field and on its copy.
 const LINES =
   'col-start-1 row-start-1 min-h-target max-h-[min(var(--app-height,100dvh)*0.35,var(--field-most,100dvh))] min-w-0 px-4 pt-3 pb-1 text-field leading-6 whitespace-pre-wrap wrap-break-word'
-const FIELD = [LINES, 'resize-none overflow-y-auto bg-transparent outline-none placeholder:truncate placeholder:text-muted-foreground placeholder-shown:truncate']
+const FIELD = [LINES, 'resize-none overflow-y-auto bg-transparent outline-none placeholder:truncate placeholder:text-glass-quiet placeholder-shown:truncate']
 // A new line at the end of the text makes a line in the field, but in the
 // copy only when something follows it: the space after it is that.
 const COPY = [LINES, "invisible overflow-hidden after:content-['_']"]

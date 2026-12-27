@@ -122,7 +122,7 @@ const SUGGESTED =
             <bdi ref="said" :class="['wrap-anywhere', isWhole ? 'block' : 'line-clamp-2']">{{ item.words }}</bdi>
           </component>
         </blockquote>
-        <p v-if="item.file && !file" data-testid="quoted-file-named" class="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <p v-if="item.file && !file" data-testid="quoted-file-named" class="flex items-center gap-1.5 text-xs text-glass-quiet">
           <Picture v-if="item.file.picture" :src="item.file.picture" :of="item.file" marks-lost class="size-6 shrink-0 rounded-xs" />
           <FileTextIcon v-else class="size-icon-sm shrink-0" aria-hidden="true" />
           <bdi class="truncate">{{ item.file.name }}</bdi>

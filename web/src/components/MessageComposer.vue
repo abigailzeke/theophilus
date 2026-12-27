@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// MessageComposer: the message box, as one card. The message's own field
-// spans the card's width and grows with its text (GrowField). Above it stands
-// what the message quotes (QuotedItem), each thing over a field for its answer
-// where it asks something, and above that the tray of the files chosen for the
-// message (FileTray), with what the App has to say of either under it. Under
+// MessageComposer: the message box, as one card, a pane of the kit's glass that
+// the conversation passes beneath. The message's own field spans the card's width
+// and grows with its text (GrowField). Above it stands what the message quotes
+// (QuotedItem), each thing over a field for its answer where it asks something,
+// and above that the tray of the files chosen for the message (FileTray). Under
 // the field, a row holds the control that chooses files, a round button with a
 // plus; the one that opens the dashboard (DashboardButton), which says how many
 // things wait there, by `waiting`, and whose press is said by `openDashboard`;
@@ -18,9 +18,15 @@
 // While a reply can be stopped, whichever device sent its message, the control
 // is Stop, and only sending waits: the next message is written meanwhile, with
 // its files and what it quotes, and Enter then neither sends nor stops anything.
-// Which reply that is, is the store's to say, as is why one was not stopped. That
-// stands under all that is quoted, right over the message's own field, and comes
-// into view as it is said, as far as the line with the caret leaves it the room.
+// Which reply that is, is the store's to say.
+//
+// What went wrong is said on a red band (BoxAlert), where what it is about
+// stands: of the files in their tray, under them, and of what is quoted over all
+// of that. What went wrong with the box itself stands under all that is quoted,
+// right over the message's own field, so that the row never moves for it: a reply
+// that was not stopped, and under that a model that was not saved, each on a band
+// of its own. Why is the store's to say, and each comes into view as it is said,
+// as far as the line with the caret leaves it the room.
 //
 // What is quoted is held by the store (lib/quoted.ts), and is quoted elsewhere.
 // Where all of it asks something, and the user has written nothing of the
@@ -60,11 +66,12 @@ import { PlusIcon } from '@lucide/vue'
 import { unrefElement, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Button } from '@/components/ui/button'
-import { FieldError } from '@/components/ui/field'
+import { GlassPane } from '@/components/ui/glass'
 import { store } from '../app'
 import type { AttachedFile } from '../lib/files'
 import { isSameThing, type Quoted, type QuotedId } from '../lib/quoted'
 import { W } from '../lib/words'
+import BoxAlert from './BoxAlert.vue'
 import DashboardButton from './DashboardButton.vue'
 import FileTray from './FileTray.vue'
 import GrowField from './GrowField.vue'
@@ -75,7 +82,8 @@ withDefaults(defineProps<{ agent?: string; waiting?: number }>(), { agent: '', w
 const emit = defineEmits<{ openDashboard: []; takenOut: [stayed: HTMLElement]; view: [file: AttachedFile]; read: [file: AttachedFile, of: QuotedId] }>()
 
 const text = ref('')
-const card = ref<HTMLElement | null>(null)
+const pane = useTemplateRef<InstanceType<typeof GlassPane>>('pane')
+const card = computed(() => (pane.value?.$el as HTMLElement | undefined) ?? null)
 const chooser = ref<HTMLInputElement | null>(null)
 const tray = store.tray
 const quoted = store.quoted
@@ -148,12 +156,16 @@ const itemOf = (thing: QuotedId | undefined) => thing && drawn.get(keyOf(thing))
 // quoted. The message's own field is the last thing there.
 const above = useTemplateRef<HTMLElement>('above')
 const scroller = useTemplateRef<HTMLElement>('scroller')
-const notStopped = useTemplateRef<InstanceType<typeof FieldError>>('notStopped')
+// What went wrong with the box itself, each by its handle.
+const wrong = computed(() =>
+  [{ name: 'composer-not-stopped', sentence: store.stopSentence() }, { name: 'model-sentence', sentence: store.state.modelSentence }].flatMap(({ name, sentence }) => (sentence ? [{ name, sentences: [sentence] }] : [])),
+)
+const bands = useTemplateRef<InstanceType<typeof BoxAlert>[]>('bands')
 function keepInView() {
   drawn.forEach((item) => item.keepInView())
-  // What is said of a stop that failed too, as far as the field that has the
+  // What went wrong too, the last to come last, as far as the field that has the
   // caret leaves it the room.
-  unrefElement(notStopped)?.scrollIntoView?.({ block: 'nearest' })
+  bands.value?.forEach((band) => unrefElement(band)?.scrollIntoView?.({ block: 'nearest' }))
   const { activeElement: at } = document
   if (above.value && at?.id === OWN) above.value.scrollTop = above.value.scrollHeight
   else if (at instanceof HTMLTextAreaElement && above.value?.contains(at)) at.scrollIntoView?.({ block: 'nearest' })
@@ -176,7 +188,7 @@ function toAnswer(of: QuotedId) {
   if (thing?.asks) lead(() => itemOf(thing)?.toPlace())
   else toField()
 }
-watch(store.stopSentence, () => void nextTick(keepInView))
+watch(wrong, () => void nextTick(keepInView))
 const toFile = (of: QuotedId) => void nextTick(() => itemOf(of)?.toFile())
 
 // What the user wrote under a thing that is taken out goes on in the message's
@@ -217,11 +229,10 @@ defineExpose({ fill, toField: toFieldLeft, toAnswer, toFile })
 // The most that the card has with something quoted. It leaves a line of the
 // conversation under the App's top, unless that would take the room of the row, a
 // line of an answer and the end of its question, for which 30 is enough; and it
-// is never more than the foot has. Less the row and the card's edge, it is how
-// much of what is quoted is seen at once, which each thing quoted goes by
-// (--quoted-room).
+// is never more than the foot has. Less the row, it is how much of what is
+// quoted is seen at once, which each thing quoted goes by (--quoted-room).
 const CARD =
-  '[--card-most:min(var(--app-height,100dvh)-var(--top-height,0px)-max(0px,env(safe-area-inset-bottom)-var(--app-covered,0px))-var(--spacing)*3+1px,max(var(--spacing)*30,var(--app-height,100dvh)-var(--top-height,0px)-env(safe-area-inset-bottom)-var(--spacing)*16))] max-h-(--card-most) [--quoted-room:calc(var(--card-most)-var(--spacing-target)-var(--spacing)-2px)]'
+  '[--card-most:min(var(--app-height,100dvh)-var(--top-height,0px)-max(0px,env(safe-area-inset-bottom)-var(--app-covered,0px))-var(--spacing)*3+1px,max(var(--spacing)*30,var(--app-height,100dvh)-var(--top-height,0px)-env(safe-area-inset-bottom)-var(--spacing)*16))] max-h-(--card-most) [--quoted-room:calc(var(--card-most)-var(--spacing-target)-var(--spacing))]'
 
 // The card acts as one field: a press on it outside its fields, its
 // controls and the tray puts the caret at the end of the field that is written
@@ -270,10 +281,10 @@ function onKey(event: KeyboardEvent) {
 
 <template>
   <form data-testid="composer" class="flex min-h-0 w-full flex-col pt-1 pb-2 font-sans md:pointer-fine:pb-5" @submit.prevent="submit" @dragover="dragging" @drop="dropped">
-    <div
-      ref="card"
+    <GlassPane
+      ref="pane"
       data-testid="composer-card"
-      class="pointer-events-auto mx-auto flex min-h-0 w-full max-w-column cursor-text flex-col rounded-composer border border-input bg-card text-card-foreground shadow-composer transition-colors duration-base ease-standard has-[textarea:focus]:border-muted-foreground motion-reduce:transition-none"
+      class="pointer-events-auto mx-auto flex min-h-0 w-full max-w-column cursor-text flex-col rounded-composer"
       :class="quoted.state.things.length > 0 && CARD"
       @mousedown="pressCard"
       @click="tapCard"
@@ -285,7 +296,7 @@ function onKey(event: KeyboardEvent) {
            not past its end. -->
       <div ref="above" data-testid="composer-above" class="relative min-h-0 overflow-y-auto overscroll-contain rounded-t-composer">
         <FileTray ref="trayed" @emptied="unrefElement(attach)?.focus()" />
-        <FieldError v-if="quoted.state.sentences.length" data-testid="quoted-sentences" class="px-3 pt-2 pb-1 wrap-anywhere" :errors="quoted.state.sentences" />
+        <BoxAlert v-if="quoted.state.sentences.length" data-testid="quoted-sentences" class="mx-2 mt-2 w-auto" :sentences="quoted.state.sentences" />
         <div v-if="quoted.state.things.length" ref="scroller" data-testid="composer-quoted" class="relative max-h-[max(var(--app-height,100dvh)*0.5,var(--app-height,100dvh)-17rem)] overflow-y-auto">
           <QuotedItem
             v-for="thing in quoted.state.things"
@@ -301,22 +312,22 @@ function onKey(event: KeyboardEvent) {
             @unopened="(is) => quoted.say(is ? W.files.notOpened(thing.file!.name) : null)"
           />
         </div>
-        <FieldError v-if="store.stopSentence() !== null" ref="notStopped" data-testid="composer-not-stopped" class="px-4 pt-2 pb-1 wrap-anywhere">{{ store.stopSentence() }}</FieldError>
+        <BoxAlert v-for="{ name, sentences } in wrong" :key="name" ref="bands" :data-testid="name" class="mx-2 mt-2 w-auto" :sentences="sentences" />
         <template v-if="hasOwn">
           <label class="sr-only" :for="OWN">{{ W.composer.label }}</label>
           <GrowField :id="OWN" ref="own" v-model="text" data-testid="composer-text" :placeholder="W.composer.placeholder(agent)" />
         </template>
       </div>
-      <div ref="row" data-testid="composer-row" class="flex shrink-0 items-center gap-1 px-1 pb-1">
+      <div ref="row" data-testid="composer-row" class="flex shrink-0 items-center px-1 pb-1">
         <input ref="chooser" data-testid="composer-files" class="sr-only" type="file" multiple tabindex="-1" aria-hidden="true" @change="chosen" />
-        <Button ref="attach" data-testid="composer-attach" variant="outline" size="round" type="button" :title="W.composer.attach" @click="choose">
-          <PlusIcon />
+        <Button ref="attach" data-testid="composer-attach" variant="glass" size="round" type="button" :title="W.composer.attach" @click="choose">
+          <PlusIcon class="size-mark" />
           <span class="sr-only">{{ W.composer.attach }}</span>
         </Button>
         <DashboardButton id="open-dashboard" :waiting="waiting" @click="emit('openDashboard')" />
         <slot :card="card" />
         <SendOrStop class="ml-auto" :can-send="canSend" :replying="replying" :stopping="store.stopping() !== null" @stop="store.stop()" />
       </div>
-    </div>
+    </GlassPane>
   </form>
 </template>

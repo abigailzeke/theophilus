@@ -137,7 +137,7 @@ describe('Send', () => {
 })
 
 describe('the tray', () => {
-  it('marks a failed item by its state, its face a button named to retry it, which a click does, and says why under it', async () => {
+  it('marks a failed item by its state, its face a button named to retry it, which a click does, and says why under it, on a band', async () => {
     const { root, made, unmount } = await composer()
     made.world.uploads.push(() => ({ ok: false, kind: 'unreachable' }))
     made.store.tray.add([pdf()])
@@ -146,14 +146,14 @@ describe('the tray', () => {
     const failed = {
       state: root.querySelector('[data-testid=tray-item]')?.getAttribute('data-state'),
       face: [face.localName, face.getAttribute('aria-label')],
-      said: root.querySelector('[data-testid=tray-sentences]')?.textContent?.trim(),
+      said: [root.querySelector<HTMLElement>('[data-testid=tray-sentences]')].map((band) => [band?.dataset.slot, band?.textContent?.trim()]).flat(),
       held: isHeld(root),
     }
     face.click()
     await flush()
     const after = root.querySelector('[data-testid=tray-item]')?.getAttribute('data-state')
     unmount()
-    expect(failed).toEqual({ state: 'failed', face: ['button', W.files.retry('itinerary.pdf')], said: W.files.unreachable('itinerary.pdf'), held: true })
+    expect(failed).toEqual({ state: 'failed', face: ['button', W.files.retry('itinerary.pdf')], said: ['alert', W.files.unreachable('itinerary.pdf')], held: true })
     expect(after).toBe('arrived')
   })
 
