@@ -338,11 +338,13 @@ def test_one_that_hangs_costs_those_beside_it_nothing(tmp_path, adapter):
     made = MadeUp(tmp_path, panels=3).start()
     try:
         made.panels[0].late = True
-        server = adapter(made.module, host(made))
+        # A read has longer here than the module takes to answer the late one
+        # after all, so that whoever waited for that would find it answered.
+        server = adapter(made.module, host(made), within=PATIENCE * 10)
         hangs, *others = [server.read(offered(panel), DAY)
                           for panel in made.panels]
         assert [read() for read in others] == [Held(()), Held(())]
-        # It has as long as it has, which nobody here waits for.
+        # It is under way still, and nobody here waits for it.
         assert made.panels[0].let_go == 0
         server.close()
         assert unread(hangs) == (made.id, NO_ANSWER, None)
