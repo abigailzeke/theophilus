@@ -13,7 +13,10 @@
 // title could give up for it. One that could not be read has under that why,
 // whole, where there is room for all of it, and nothing of it where there is
 // not. The wall has one column where two would no longer hold a word. So it is
-// with a row and a gap of other sizes, each of which is said in one place.
+// with a row and a gap of other sizes, each of which is said in one place. In
+// larger text the page's title is whole too, on a line of its own where the
+// controls of the top leave it too little room on theirs, and no tile moves for
+// that as arranging begins.
 //
 // Then what a finger does on the phones, by real touch events, and the mouse
 // on the laptops: a swipe scrolls, a tap opens a tile or says a question's
@@ -227,6 +230,25 @@ export default async function dashboardPage(kit) {
       await bring(12)
     }
     await inText('')
+  }
+  // The title in the top, where larger text leaves it no room between the controls.
+  if (byTouch) {
+    const titled = []
+    for (const [width, size] of [[320, '150%'], [320, '200%'], [390, '200%'], [430, '200%']]) {
+      await page.setViewport({ ...mode.viewport, width })
+      await inText(size)
+      const tops = []
+      for (const [state, says, begin] of [['read', 'Dashboard', bring], ['arranged', 'Edit dashboard', edit]]) {
+        await begin(12)
+        const title = await page.$eval(root(12), titleNow)
+        tops.push(title.top)
+        if (title.says !== says || title.takes > title.room || title.aside > 1 || title.top !== tops[0] || title.under < 0) titled.push(`at ${width}, the text at ${size}, ${state}: ${JSON.stringify(title)}`)
+        if (width === 320 && size === '200%') await shoot(part(12, 'dashboard-top'), `kit-dashboard-title-${state}-at-320-twice-as-large`)
+      }
+    }
+    await bring(12)
+    await inText('')
+    check('in larger text the title is whole and in the middle, as the page is read and as it is arranged, in a top as high in both, of which the first tile stands clear', titled.length === 0, titled.join(' | '))
   }
   await page.setViewport(mode.viewport)
   await settle()
@@ -1195,6 +1217,25 @@ function arrangedNow(root) {
   const title = root.querySelector('[data-testid=arrange-bar] p')
   const isCut = title.clientWidth < 3 * parseFloat(getComputedStyle(title).fontSize)
   return [...(isCut ? [`the bar's title has ${title.clientWidth}`] : []), ...small.map(([button, { width, height }]) => `a control of ${width} by ${height}: ${button.getAttribute('aria-label')}`), ...window.e2e.pastTheSide(root.querySelectorAll('*'))]
+}
+
+// The title in the top: what it says, how wide it is and how wide what it says
+// is, and how far the middle of its words is from the top's; how high the top is;
+// and how far under it the first tile stands.
+function titleNow(root) {
+  const title = root.querySelector('[data-testid=dashboard-title]')
+  const words = document.createRange()
+  words.selectNodeContents(title)
+  const middleOf = ({ left, width }) => left + width / 2
+  const top = title.closest('header').getBoundingClientRect()
+  return {
+    says: title.textContent,
+    room: title.clientWidth,
+    takes: title.scrollWidth,
+    aside: Math.abs(middleOf(words.getBoundingClientRect()) - middleOf(top)),
+    top: top.height,
+    under: root.querySelector('[data-slot=wall-item]').getBoundingClientRect().top - top.bottom,
+  }
 }
 
 // What has the focus: the panel it is about, its handle, its name, whether it
