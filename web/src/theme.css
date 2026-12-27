@@ -185,6 +185,11 @@
      pointer. */
   --color-glass: var(--stone-50);
   --color-glass-hover: rgb(255 255 255 / 0.5);
+  /* The tint of a pane of glass that is written on, as the message box is. */
+  --color-glass-thick: var(--stone-0);
+  /* The quiet words on such a pane, a placeholder's among them: the ink let
+     through, which grows darker or lighter with what passes. */
+  --color-glass-quiet: --alpha(var(--color-foreground) / 75%);
   /* The light the dashboard stands in, from above, as the portrait's niche:
      the edge that its view draws under the top, and fades from there. */
   --color-lit: color-mix(in oklab, var(--bottle-200) 75%, var(--stone-50));
@@ -252,6 +257,9 @@
   /* Every control's target, and a round button's face inside it. */
   --spacing-target: 44px;
   --spacing-face: 36px;
+  /* The mark of a round button in the message box: 20 of its target's 44, and
+     so in its face in text of any size. */
+  --spacing-mark: calc(var(--spacing-target) * 5 / 11);
   --spacing-field: 3rem;
   --spacing-icon: 1.25rem;
   --spacing-icon-sm: 1rem;
@@ -271,6 +279,9 @@
      blurs what passes. */
   --opacity-glass: 60%;
   --blur-glass: 20px;
+  /* And how strong a pane that is written on is, thicker, so that a placeholder
+     and the other quiet words hold 4.5 to 1 on it too. */
+  --opacity-glass-thick: 78%;
 
   --container-column: 46rem;
   --container-column-form: 28rem;
@@ -308,7 +319,9 @@
   /* The tile's corner toward its speaker. */
   --radius-tile-tail: 6px;
   --radius-card: var(--radius-lg);
-  --radius-composer: var(--radius-2xl);
+  /* The message box's corner, round the discs of the controls that stand in
+     it: half a control's target, and the room between that and its edge. */
+  --radius-composer: calc(var(--spacing-target) / 2 + var(--spacing));
   --radius-dialog: var(--radius-xl);
   --radius-notice: var(--radius-md);
   --radius-well: var(--radius-sm);
@@ -422,6 +435,7 @@
   :root {
     @variant solid {
       --opacity-glass: 100%;
+      --opacity-glass-thick: 100%;
     }
   }
 
@@ -465,6 +479,8 @@
       --color-scrim: rgb(0 0 0 / 0.55);
       --color-glass: var(--night-raised);
       --opacity-glass: 74%;
+      --color-glass-thick: var(--night-raised);
+      --opacity-glass-thick: 86%;
       --color-glass-hover: rgb(230 236 233 / 0.05);
       --color-lit: #1b2c24;
 
@@ -477,6 +493,7 @@
 
       @variant solid {
         --opacity-glass: 100%;
+        --opacity-glass-thick: 100%;
       }
     }
   }
