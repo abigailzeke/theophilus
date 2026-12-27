@@ -1,6 +1,7 @@
-"""The blocks of a panel (theophilus.panel_blocks): the six kinds, their
-fields and their limits, and what fitted keeps and drops, whatever it is
-given. Every text is made up."""
+"""The blocks of a panel (theophilus.panel_blocks): the seven kinds, their
+fields and their limits, what a schedule and each of its groups have beside
+its things, and what fitted keeps and drops, whatever it is given. Every
+text is made up."""
 
 import json
 
@@ -11,9 +12,11 @@ from theophilus.panel_blocks import (
     KINDS,
     MOST_BLOCKS,
     MOST_ITEMS,
+    MOST_SCHEDULED,
     TONES,
     Fitted,
     fitted,
+    is_date,
     is_media_type,
     is_moment,
     is_number,
@@ -58,14 +61,32 @@ PAIRS = {"kind": "pairs", "pairs": [{"name": "Tools", "value": "4"},
 METER = {"kind": "meter", "label": "Week", "share": 0.42, "resets_at": AT}
 STATUS = {"kind": "status", "tone": "good", "text": "Updated",
           "note": "Next update", "time": AT}
-EACH = [TEXT, LIST, QUESTIONS, PAIRS, METER, STATUS]
+SCHEDULE = {"kind": "schedule", "day": "2026-12-23", "total": 12, "groups": [
+    {"items": [
+        {"number": 32, "title": "Boat show",
+         "time": "2026-12-21T10:00+08:00", "until": "2026-12-24T18:00+08:00"},
+        {"number": 7, "title": "Ferry to Naxos", "time": AT,
+         "until": "2026-12-23T13:00:00+08:00", "done": True}]},
+    {"title": "No time set", "items": [
+        {"number": 41, "title": "Post the sea chart", "time": "2026-12-23"},
+        {"number": 5, "title": "Pack"}]}]}
+EACH = [TEXT, LIST, QUESTIONS, PAIRS, METER, STATUS, SCHEDULE]
 
 
 def items(*given):
     return {"kind": "list", "items": list(given)}
 
 
-def test_there_are_six_kinds_of_block():
+def schedule(*groups, **changed):
+    return {**SCHEDULE, "groups": list(groups), **changed}
+
+
+def things(*numbers):
+    return [{"number": number, "title": f"Event {number}"}
+            for number in numbers]
+
+
+def test_there_are_seven_kinds_of_block():
     assert ALL == {
         "text": {"text"},
         "list": {"title", "note", "detail", "time", "until", "file",
@@ -76,13 +97,18 @@ def test_there_are_six_kinds_of_block():
                       "picture", "changed", "time", "answered"},
         "pairs": {"name", "value", "time"},
         "meter": {"label", "share", "resets_at"},
-        "status": {"tone", "text", "note", "time"}}
+        "status": {"tone", "text", "note", "time"},
+        "schedule": {"number", "title", "time", "until", "done"}}
     assert TONES == ("good", "waiting", "wrong")
     assert ASKS == ("answer", "review", "comment")
 
 
-def test_blocks_of_every_kind_that_fit_are_kept_as_they_are():
-    assert fitted(EACH, ALL) == Fitted(tuple(EACH), 0)
+# Of more than one panel, since there are more kinds than a panel has blocks.
+@pytest.mark.parametrize("given", [EACH[:MOST_BLOCKS], EACH[MOST_BLOCKS:]],
+                         ids=["the first", "the rest"])
+def test_blocks_of_every_kind_that_fit_are_kept_as_they_are(given):
+    assert {block["kind"] for block in EACH} == set(KINDS)
+    assert fitted(given, ALL) == Fitted(tuple(given), 0)
 
 
 @pytest.mark.parametrize("given", [None, "text", {"kind": "text"}, 3])
@@ -206,6 +232,11 @@ def test_a_number_too_large_for_a_float_drops_its_block_alone():
 def test_a_field_that_is_null_is_as_one_left_out():
     assert fitted([items({"title": "Ferry", "note": None, "time": AT})],
                   ALL) == Fitted((items({"title": "Ferry", "time": AT}),), 0)
+    # And so is a member of a block that holds several things, or of a group.
+    assert fitted([{**items({"title": "Ferry"}), "heading": None}], ALL) == \
+        Fitted((items({"title": "Ferry"}),), 0)
+    assert fitted([schedule({"title": None, "items": things(1)}, next=None)],
+                  ALL) == Fitted((schedule({"items": things(1)}),), 0)
 
 
 def test_a_list_with_nothing_in_it_is_left_out_and_not_counted():
@@ -245,6 +276,155 @@ def test_a_panel_takes_only_its_definitions_blocks_and_fields():
         Fitted((items({"title": "Ferry", "time": AT}),), 2)
 
 
+# A schedule: what it has of its own, its groups, and its things.
+
+
+def test_a_schedule_is_kept_whole_and_in_the_order_of_its_table():
+    turned = {**dict(reversed(SCHEDULE.items())), "groups": [
+        {**dict(reversed(group.items())), "items": [
+            dict(reversed(thing.items())) for thing in group["items"]]}
+        for group in SCHEDULE["groups"]]}
+    found = fitted([turned], ALL)
+    assert found == Fitted((SCHEDULE,), 0)
+    # As text, since the order of its members is no part of what an object is.
+    assert json.dumps(found.blocks[0]) == json.dumps(SCHEDULE)
+
+
+@pytest.mark.parametrize("changed", [
+    {"day": None}, {"day": AT}, {"day": "2026-02-30"}, {"day": "today"},
+    {"day": 20261223}, {"total": None}, {"total": 0}, {"total": "12"},
+    {"total": 12.0}, {"total": True}, {"groups": None}, {"groups": "one"},
+    {"groups": {"items": things(1)}}, {"items": things(1)},
+    {"title": "Wednesday"}, {"id": "day"}, {"next": "c1"}, {"now": 7}],
+    ids=repr)
+def test_a_schedule_with_a_member_that_does_not_fit_is_dropped_as_one(
+        changed):
+    assert fitted([TEXT, {**SCHEDULE, **changed}, SCHEDULE], ALL) == \
+        Fitted((TEXT, SCHEDULE), 1)
+
+
+@pytest.mark.parametrize("group", [
+    None, "No time set", things(2, 3), {}, {"title": "No time set"},
+    {"items": None}, {"items": "one"}, {"items": things(2)[0]},
+    *({"items": things(2, 3), **other} for other in (
+        {"title": ""}, {"title": "No\ntime"}, {"title": 3}, {"title": ["a"]},
+        {"note": "All day"}, {"total": 2}, {"day": "2026-12-23"},
+        {"number": 4}))], ids=repr)
+def test_a_group_that_does_not_fit_is_dropped_as_one_and_the_others_kept(
+        group):
+    # Its things have no number then, so that another's may be the same.
+    others = {"items": things(1)}, {"title": "Later", "items": things(2)}
+    assert fitted([schedule(others[0], group, others[1])], ALL) == \
+        Fitted((schedule(*others),), 1)
+
+
+@pytest.mark.parametrize("thing", [
+    None, "Ferry", 2, [], {}, {"title": "Ferry"}, {"number": 2},
+    *({"number": 2, "title": "Ferry", **other} for other in (
+        {"number": None}, {"number": 0}, {"number": "2"}, {"number": True},
+        {"title": None}, {"title": ""}, {"title": " Ferry"}, {"title": 3},
+        {"title": "x" * (LINE_LENGTH + 1)}, {"time": "09:30"},
+        {"time": "2026-12-23T09:30"}, {"until": "at one"}, {"until": 3},
+        {"done": False}, {"done": 1}, {"done": AT}, {"note": "Pier 7"},
+        {"tone": "good"}, {"now": True}))], ids=repr)
+def test_a_thing_that_does_not_fit_is_dropped_whole_and_the_others_kept(
+        thing):
+    kept = {"title": "Later", "items": things(1)}
+    given = {"title": "Later", "items": [thing, *things(1)]}
+    assert fitted([schedule(given)], ALL) == Fitted((schedule(kept),), 1)
+
+
+@pytest.mark.parametrize("without", ["time", "until", "done"])
+def test_a_thing_may_be_without_each_field_it_does_not_need(without):
+    # And with it null is as without it.
+    whole = SCHEDULE["groups"][0]["items"][1]
+    left = {key: value for key, value in whole.items() if key != without}
+    for given in (left, {**whole, without: None}):
+        assert fitted([schedule({"items": [given]})], ALL) == \
+            Fitted((schedule({"items": [left]}),), 0)
+
+
+def test_no_two_things_of_a_schedule_have_one_number():
+    first, second = {"number": 7, "title": "Ferry"}, \
+        {"number": 7, "title": "Museum day"}
+    one, two = things(1, 2)
+    # In one group, and in two.
+    assert fitted([schedule({"items": [one, first, second, two]})], ALL) == \
+        Fitted((schedule({"items": [one, first, two]}),), 1)
+    assert fitted([schedule({"items": [first]},
+                            {"title": "Later", "items": [second, two]})],
+                  ALL) == \
+        Fitted((schedule({"items": [first]},
+                         {"title": "Later", "items": [two]}),), 1)
+    # One that did not fit has no number, whichever group it stood in.
+    unfit = {**first, "time": "at nine"}
+    for given in (schedule({"items": [unfit, second]}),
+                  schedule({"items": [unfit]}, {"items": [second]})):
+        assert fitted([given], ALL) == \
+            Fitted((schedule({"items": [second]}),), 1)
+    # And another schedule's things are its own.
+    both = [schedule({"items": [first]}), schedule({"items": [second]})]
+    assert fitted(both, ALL) == Fitted(tuple(both), 0)
+
+
+def test_a_schedule_holds_at_most_fifty_things_over_all_its_groups():
+    assert MOST_SCHEDULED == 50
+    hours, evening = {"items": things(*range(1, 21))}, \
+        {"title": "Evening", "items": things(*range(21, 41))}
+    full = schedule(hours, evening, {"title": "No time set",
+                                     "items": things(*range(41, 51))})
+    assert fitted([full], ALL) == Fitted((full,), 0)
+    # The first that fit, so that one which does not takes no place.
+    more = schedule(hours, {**evening, "items": [{}, *evening["items"]]},
+                    {"title": "No time set",
+                     "items": things(*range(41, 52))})
+    assert fitted([more], ALL) == Fitted((full,), 2)
+    # And a group of which each is past the fiftieth goes.
+    assert fitted([schedule(*full["groups"], {"title": "Some day",
+                                              "items": things(51, 52)})],
+                  ALL) == Fitted((full,), 2)
+
+
+@pytest.mark.parametrize("total", [1, 2, 3, 5000])
+def test_how_many_a_day_has_is_the_sources_own_count(total):
+    given = schedule({"items": things(1, 2)}, total=total)
+    assert fitted([given], ALL) == Fitted((given,), 0)
+
+
+@pytest.mark.parametrize("time, until", [
+    ("2026-12-21T10:00+08:00", "2026-12-24T18:00+08:00"),
+    ("2026-12-21", "2026-12-23"), ("2026-12-24T00:30+14:00", None),
+    ("2031-01-01", "1999-12-31")])
+def test_when_a_thing_is_is_compared_with_nothing(time, until):
+    # One of several days began on another, and an hour has a day of its own
+    # at each offset.
+    thing = {"number": 1, "title": "Boat show", "time": time,
+             **({"until": until} if until else {})}
+    given = schedule({"items": [thing]})
+    assert fitted([given], ALL) == Fitted((given,), 0)
+
+
+def test_a_schedule_with_nothing_in_it_is_left_out_and_not_counted():
+    empty = {"title": "No time set", "items": []}
+    assert fitted([schedule(), schedule(empty),
+                   schedule({"items": []}, empty)], ALL) == Fitted((), 0)
+    # Nor is a group with none, beside one that has some.
+    assert fitted([schedule(empty, {"items": things(1)}, empty)], ALL) == \
+        Fitted((schedule({"items": things(1)}),), 0)
+    # And where none fits, its things alone are.
+    assert fitted([schedule({"items": [{}, {}]}, {"items": [None]})],
+                  ALL) == Fitted((), 3)
+
+
+def test_a_definition_takes_the_fields_of_a_schedules_things_alone():
+    # What a schedule has of its own comes with it.
+    allowed = {"schedule": frozenset({"number", "title"})}
+    assert fitted([schedule({"title": "Later", "items": [
+        *things(1), {"number": 2, "title": "Ferry", "time": AT}]})],
+        allowed) == \
+        Fitted((schedule({"title": "Later", "items": things(1)}),), 1)
+
+
 # The fields.
 
 
@@ -261,7 +441,8 @@ def test_a_panel_takes_only_its_definitions_blocks_and_fields():
 def test_a_time_has_its_offset_or_is_a_date_alone(time, fits):
     assert is_time(time) is fits
     # A date alone is a time, and is no moment.
-    assert is_moment(time) is (fits and time != "2026-12-23")
+    assert is_date(time) is (time == "2026-12-23")
+    assert is_moment(time) is (fits and not is_date(time))
 
 
 @pytest.mark.parametrize("share, fits", [
