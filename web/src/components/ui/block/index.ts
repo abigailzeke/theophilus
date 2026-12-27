@@ -30,6 +30,8 @@ export interface OpenPart {
 export const OPEN_PART: InjectionKey<Readonly<Ref<OpenPart | null>>> = Symbol('open part')
 
 export interface BlockItem {
+  // What tells it from the others of its list, where it has more than its place.
+  key?: string | null
   title: string
   // A line of its own, in the text's colour.
   note?: string | null
@@ -40,6 +42,14 @@ export interface BlockItem {
   // How it stands, as a mark, where it has a state of its own. The state's
   // words are among its facts.
   tone?: BlockTone | null
+  // The icon that stands for it where it has no picture, in a picture's place.
+  icon?: Component | null
+  // Where its row leads, as a link's address, for one that opens.
+  href?: string | null
+  // Whether it is there to be read alone, since what it would lead to is not.
+  lost?: boolean
+  // A sentence of its own under its row, of what a press on it could not do.
+  error?: string | null
 }
 
 export interface BlockQuestion {
@@ -83,6 +93,12 @@ export const BLOCK_TONES: Record<'good' | 'waiting' | 'wanting' | 'wrong', { var
   wrong: { variant: 'destructive', ink: 'text-destructive', icon: CircleAlertIcon },
 }
 export type BlockTone = keyof typeof BLOCK_TONES
+
+// What a row that can be pressed draws over the whole of it, by its control's
+// ::after, whose caller says how wide that is: a shade under a pointer and under
+// a press, and the theme's ring, inside its own edge, where the keyboard's focus
+// is on it.
+export const ROW_SHADE = 'after:absolute after:inset-y-0.5 after:rounded-xl after:transition-colors hover:after:bg-accent focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-ring active:after:bg-pressed motion-reduce:after:transition-none'
 
 // The lines of what a row in short says first, which has as many as its row
 // has room for (the theme's `line-clamp-room`), three at the most, over a

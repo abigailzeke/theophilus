@@ -4,13 +4,15 @@ import { ChevronRightIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { ItemGroup } from '@/components/ui/item'
 import { cn } from '@/lib/utils'
+import { ROW_SHADE } from '.'
 
 // The rows of a block that has several, split by hairlines from the start
 // of their words to their end: all of them, or, with `most`, the first of
 // them, and then one row more, a control, which says what is left out, by
 // `rest`, and says by `more` that it was pressed. Each row is its caller's,
-// in the slot, and known by what `keyOf` gives of its item, so that one that
-// leaves takes its own element with it and the focus stays where it was.
+// in the slot, with its item and its place, and known by what `keyOf` gives of
+// both, so that one that leaves takes its own element with it and the focus
+// stays where it was.
 // Rows given more height than they need share it, so that none is left
 // empty at the foot. With `short`, for a place that has a height of its own,
 // each row has an equal share of that height, whatever it holds, so that no
@@ -28,7 +30,7 @@ const props = withDefaults(defineProps<{
   as: 'ul',
 })
 const emit = defineEmits<{ more: [] }>()
-defineSlots<{ default: (given: { item: T }) => unknown }>()
+defineSlots<{ default: (given: { item: T, index: number }) => unknown }>()
 
 const shown = computed(() => props.items.slice(0, props.most))
 </script>
@@ -40,7 +42,7 @@ const shown = computed(() => props.items.slice(0, props.most))
   >
     <ItemGroup :as="as" :class="short ? 'min-h-0 flex-1 *:min-h-0 *:flex-1 *:[container-type:size]' : 'flex-auto *:flex-auto'">
       <template v-for="(item, index) in shown" :key="keyOf(item, index)">
-        <slot :item="item" />
+        <slot :item="item" :index="index" />
       </template>
     </ItemGroup>
     <!-- It stands over whatever covers the card the block is in, as a row
@@ -49,7 +51,8 @@ const shown = computed(() => props.items.slice(0, props.most))
       v-if="shown.length < items.length"
       data-slot="block-more"
       type="button"
-      class="relative z-2 flex min-h-11 w-full shrink-0 items-center justify-between gap-3 text-left text-control font-medium after:absolute after:inset-y-0.5 after:-inset-x-2.5 after:rounded-xl after:transition-colors hover:after:bg-accent focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-ring active:after:bg-pressed motion-reduce:after:transition-none"
+      class="relative z-2 flex min-h-11 w-full shrink-0 items-center justify-between gap-3 text-left text-control font-medium after:-inset-x-2.5"
+      :class="ROW_SHADE"
       @click="emit('more')"
     >
       {{ rest }}
