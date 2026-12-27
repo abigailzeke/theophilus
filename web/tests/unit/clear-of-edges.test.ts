@@ -1,5 +1,5 @@
 // A control the keyboard's Tab brings into a view, kept clear of the top
-// (lib/clear-of-top.ts): the scroll it asks for, and when it asks for one.
+// (lib/clear-of-edges.ts): the scroll it asks for, and when it asks for one.
 // jsdom lays nothing out, so the frame's boxes are the test's own: a top
 // whose lower edge is at 61, a view reaching up beneath it from 0, or the
 // permission request's dialog over the App, and a control whose box begins
@@ -7,7 +7,7 @@
 
 import { effectScope, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearOfTop, useTabClearOfTop } from '../../src/lib/clear-of-top'
+import { clearOfTop, useTabClearOfTop } from '../../src/lib/clear-of-edges'
 
 const box = (top: number, height = 40) => ({ top, bottom: top + height, left: 0, right: 390, width: 390, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
 

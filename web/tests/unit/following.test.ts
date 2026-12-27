@@ -1,7 +1,8 @@
 // Whether the conversation follows its end, and that what the user reads stays
 // where it stands as older messages are added above it, or those above it are
-// drawn anew by other elements (lib/following.ts), over a scroller whose sizes the test sets, padded by what lies under the
-// App's top, and whose place is clamped as a browser clamps it, on frames held
+// drawn anew by other elements (lib/following.ts), over a scroller whose sizes
+// the test sets, padded by what lies under the App's top and under its foot, and
+// whose place is clamped as a browser clamps it, on frames held
 // by fake timers, with a ResizeObserver that calls back when the test says
 // that a size changed.
 
@@ -36,12 +37,14 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-// A scroller that shows 600 of `content` below what of it lies under the
-// App's top, following from its end, as it does once mounted. scroll() moves
+// A scroller that shows 600 of `content` between what of it lies under the
+// App's top and what lies under its foot, following from its end, as it does once
+// mounted. scroll() moves
 // the view as the user does, and the browser has yet to say so; grow() adds
 // to what it holds, at its foot, and fit() gives the view another height;
-// under() is the App giving it its place under a top of another height,
-// which changes nothing it shows and is told by nobody; turn() is a phone
+// under() is the App giving it its place under a top of another height, and
+// over() over a foot of another, which changes nothing it shows and is told by
+// nobody; turn() is a phone
 // turned, which lays the view out at its new width and, for a moment, at the
 // height it is given besides, before its own; hide() takes the view off the
 // page's layout, where a browser gives it no size and no place, or puts it
@@ -57,6 +60,7 @@ function conversation(content: number) {
   let height = 600
   let width = 390
   let top = 0
+  let foot = 0
   let gone = false
   let read = 0
   const clamped = (value: number) => Math.max(0, Math.min(tall - height, value))
@@ -64,19 +68,24 @@ function conversation(content: number) {
     top = by
     element.style.paddingTop = `${by}px`
   }
+  const over = (by: number) => {
+    foot = by
+    element.style.paddingBottom = `${by}px`
+  }
   under(61)
+  over(142)
   Object.defineProperties(element, {
     clientWidth: { get: () => (gone ? 0 : width) },
-    clientHeight: { get: () => (gone ? 0 : height + top) },
+    clientHeight: { get: () => (gone ? 0 : height + top + foot) },
     scrollHeight: {
       get: () => {
         read += 1
-        return gone ? 0 : Math.round(Math.max(tall, height) + top)
+        return gone ? 0 : Math.round(Math.max(tall, height) + top + foot)
       },
     },
     scrollTop: { get: () => (gone ? 0 : place), set: (value: number) => (place = gone ? place : clamped(value)) },
   })
-  element.getBoundingClientRect = () => ({ top: 0, bottom: gone ? 0 : height + top }) as DOMRect
+  element.getBoundingClientRect = () => ({ top: 0, bottom: gone ? 0 : height + top + foot }) as DOMRect
   Object.defineProperty(column, 'clientHeight', { get: () => (gone ? 0 : Math.round(tall)) })
   column.getBoundingClientRect = () => ({ top: gone ? 0 : top - place }) as DOMRect
   const heard: Array<{ follows: boolean; arrived: boolean }> = []
@@ -98,6 +107,7 @@ function conversation(content: number) {
       if (!gone) place = clamped(place)
     },
     under,
+    over,
     hide: (away: boolean) => {
       gone = away
       if (!gone) place = clamped(place)
@@ -124,15 +134,15 @@ function conversation(content: number) {
 }
 
 // Each way the end can move that is not the content's: the box to type in
-// grows, and is emptied; a phone's keyboard rises, and falls; the App's top
-// grows by a banner, first pushing the view and then holding it beneath it,
-// and the banner goes; a phone is turned on its side, and back; and a window
+// grows, first pushing the view and then holding it beneath it, and is emptied; a
+// phone's keyboard rises, and falls; the App's top grows by a banner in the same
+// manner, and the banner goes; a phone is turned on its side, and back; and a window
 // is made larger, by way of one larger still, and small again.
 type View = ReturnType<typeof conversation>
 const SIDE = { width: 844, height: 220, tall: 3400 }
 const UPRIGHT = { width: 390, height: 600, tall: 5000 }
 const MOVES: Record<string, Array<(view: View) => void>> = {
-  box: [(view) => view.fit(480), (view) => view.fit(600)],
+  box: [(view) => view.fit(480), (view) => view.over(262), (view) => view.over(142), (view) => view.fit(600)],
   keyboard: [(view) => view.fit(300), (view) => view.fit(600)],
   top: [(view) => view.fit(530), (view) => view.under(131), (view) => view.under(61), (view) => view.fit(600)],
   turned: [(view) => view.turn(SIDE), (view) => view.turn(UPRIGHT)],
@@ -1115,6 +1125,31 @@ describe('what the user reads, as the messages above it are drawn anew', () => {
     })
     view.scope.stop()
     expect(view.top()).toBe(1850 - 120)
+  })
+
+  it('is the one that fills the view where the next begins under the App\'s foot, and stays though both are less high', async () => {
+    const view = conversation(5000)
+    // From 400 into the content, and the next 4 after it.
+    let [over, high] = [400, 2150]
+    const [long, next] = Array.from({ length: 2 }, (_, at) => {
+      const message = view.column.appendChild(document.createElement('p'))
+      message.dataset.place = NAMES[at]
+      return message
+    })
+    long!.getBoundingClientRect = () => ({ top: over - view.element.scrollTop, bottom: over + high - view.element.scrollTop }) as DOMRect
+    next!.getBoundingClientRect = () => ({ top: over + high + 4 - view.element.scrollTop, bottom: over + high + 200 - view.element.scrollTop }) as DOMRect
+    view.scroll(-2550)
+    view.scrolled()
+    view.rest()
+    // What is shown ends at 661, and the view itself at 803.
+    const begins = next!.getBoundingClientRect().top
+    await view.addAbove(async (adding) => {
+      adding()
+      over -= 120
+      high -= 300
+    })
+    view.scope.stop()
+    expect([begins, view.top()]).toEqual([704, 1850 - 120])
   })
 
   it('is not taken for the message that has its element by then', async () => {
