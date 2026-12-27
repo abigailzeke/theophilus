@@ -15,7 +15,11 @@
 // both, and one bound on it after `guard` finds a refused click prevented.
 //
 // What counts is when the press began, however late it ends. No key is held
-// back.
+// back, unless `keys` asks for it, as by a control that changes into another
+// under the keyboard's focus: a press by a key, Enter's or the space bar's, is
+// then held back as one by a pointer is, and a key that is held down presses
+// once, whatever the control changes into meanwhile. Every other key does what
+// it did.
 
 // How long the first moments last, in milliseconds: longer than the two taps
 // of a double tap are apart, and of their own, whatever time an entrance takes,
@@ -23,14 +27,17 @@
 const LAST_MS = 400
 
 // Keeps an event of a press from what it fell on, and from what it does by
-// itself: a mousedown moves the focus and begins a selection, and a click may
-// follow a link.
-function refuse(event: MouseEvent) {
+// itself: a mousedown moves the focus and begins a selection, a click may
+// follow a link, and a key makes a click of its own.
+function refuse(event: MouseEvent | KeyboardEvent) {
   event.stopPropagation()
   event.preventDefault()
 }
 
-export function useFirstMoments() {
+// The keys that press a control.
+const PRESS_KEYS = new Set(['Enter', ' '])
+
+export function useFirstMoments({ keys = false }: { keys?: boolean } = {}) {
   // When they last began, by the clock that stamps events.
   let begun = -Infinity
   // When the press now on its way began, by the event's own stamp, since a
@@ -39,7 +46,7 @@ export function useFirstMoments() {
   let pressedAt: number | null = null
   // The part that has stayed where it was, or null for none.
   let stayed: Element | null = null
-  const isEarly = (event: MouseEvent) => (pressedAt ?? event.timeStamp) - begun < LAST_MS && !stayed?.contains(event.target as Node)
+  const isEarly = (event: MouseEvent | KeyboardEvent) => (pressedAt ?? event.timeStamp) - begun < LAST_MS && !stayed?.contains(event.target as Node)
 
   function beginRound(part: Element | null) {
     stayed = part
@@ -56,10 +63,18 @@ export function useFirstMoments() {
       onMousedownCapture(event: MouseEvent) {
         if (isEarly(event)) refuse(event)
       },
+      onKeydownCapture(event: KeyboardEvent) {
+        if (!keys || !PRESS_KEYS.has(event.key)) return
+        if (event.repeat) return refuse(event)
+        // One that is refused makes no click, so that no press is on its way.
+        pressedAt = null
+        if (isEarly(event)) return refuse(event)
+        pressedAt = event.timeStamp
+      },
       // A click by a key or by a script is told by its `detail`, which counts
       // presses, and is 0 for both.
       onClickCapture(event: MouseEvent) {
-        if (event.detail > 0 && isEarly(event)) refuse(event)
+        if ((keys || event.detail > 0) && isEarly(event)) refuse(event)
         pressedAt = null
       },
     },

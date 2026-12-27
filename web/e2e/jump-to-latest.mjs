@@ -54,7 +54,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, listen, measure, pressSend, quiet, refuse } from './drive.mjs'
 import { glassLook } from './kit/glass.mjs'
 import { inksBack, inksOff, leastUnder, overColour, ringSeen } from './pixels.mjs'
 import { createStub } from './stub.mjs'
@@ -444,7 +444,7 @@ async function drawn(page, more) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.keyboard.type(text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 try {

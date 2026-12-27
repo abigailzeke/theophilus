@@ -12,7 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { waitBehind } from './behind.mjs'
-import { FREE, QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
+import { FREE, QUIET, goBack, heard, listen, measure, openSections, pressSend, quiet } from './drive.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 import { logEntries, serverTime } from './log-entries.mjs'
@@ -61,7 +61,7 @@ async function fresh(viewport = PHONE, { entries = true, zone } = {}) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 // Settings opens from the portrait at the top of the
 // conversation, and holds the log; the log goes back to where it was
@@ -76,8 +76,8 @@ async function openLog(page) {
 }
 
 async function toConversation(page) {
-  await page.click('#back-to-conversation')
-  if (await page.$('[data-testid=settings-panel]')) await page.click('#back-to-conversation')
+  await goBack(page)
+  if (await page.$('[data-testid=settings-panel]')) await goBack(page)
   await page.waitForSelector('[data-testid=conversation-top]')
 }
 

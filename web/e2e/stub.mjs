@@ -15,6 +15,14 @@
 // of the API, a 503 on the routes of the memory, and settings_unreadable on
 // the routes of the grants.
 //
+// A reply is stopped by POST /api/messages/<id>/stop, by the server's rule
+// (api_server.py, _stop_message): 202 with true for the message whose turn is
+// open, from the moment its request is read until its reply has ended, and 200
+// with false for any other, one that has ended and one it never heard of
+// alike. The turn's script is told so, by `stopped`, and ends as it says: at
+// once, later, or whole all the same. What each stop is answered may be
+// scripted by the test too, as a read of the dashboard is.
+//
 // The log's two routes are the server's: the entries are kept oldest
 // first, each with its ID, and read newest first by level, part, before
 // and after; one message's are
@@ -227,6 +235,7 @@ const ROUTES = [
   [/^\/api\/outputs$/, ['GET'], ANSWERED],
   [/^\/api\/outputs\/([^/]*)$/, ['GET', 'DELETE'], ANSWERED],
   [/^\/api\/dashboard$/, ['GET']],
+  [/^\/api\/messages\/([^/]*)\/stop$/, ['POST']],
   [/^\/api\/paced-bubbles$/, ['PUT']],
 ]
 
@@ -516,8 +525,9 @@ export function createStub({ root, fixtures }) {
   const readScripts = new Map()
   const listScripts = []
   const deleteScripts = []
-  // The scripts of the next reads of the dashboard.
+  // The scripts of the next reads of the dashboard, and of the next stops.
   const dashboardScripts = []
+  const stopScripts = []
   // The folder the uploads are kept in, made at the first.
   let folder = null
   const turns = []
@@ -621,8 +631,13 @@ export function createStub({ root, fixtures }) {
     }, Math.min(250, state.keepAlive))
     // The files the agent has presented in this turn, in order.
     const presented = []
+    let stop = () => {}
     const turn = {
       id: body.id,
+      // Resolves once the turn is asked to stop, by stop().
+      stopped: new Promise((resolve) => (stop = resolve)),
+      stop,
+      isOpen: () => !ended,
       text: body.text,
       files: body.files ?? [],
       // Her message, its words of white space alone, sent with files,
@@ -1103,6 +1118,23 @@ export function createStub({ root, fixtures }) {
     }, stub)
   }
 
+  // POST /api/messages/<id>/stop, or what the stop's script does.
+  async function stopMessage(req, res, id, body) {
+    const answer = () => {
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 0) return refuse(res, 400, 'bad_request', 'The body is an empty JSON object, {}.')
+      const stopping = state.turn?.id === id && state.turn.isOpen()
+      if (stopping) state.turn.stop()
+      return json(res, stopping ? 202 : 200, { id, stopping })
+    }
+    const script = stopScripts.shift()
+    if (!script) return answer()
+    await script({
+      answer,
+      refuse: (status, kind) => refuse(res, status, kind, 'Refused by the test.'),
+      drop: () => req.socket.destroy(),
+    }, stub)
+  }
+
   // The page of earlier messages from the one at from, newest first, with
   // where each of its sessions stands.
   function earlierPage(from) {
@@ -1283,6 +1315,8 @@ export function createStub({ root, fixtures }) {
         return watchFirstWords(req, res)
       case `POST ${ROUTES[1][0].source}`:
         return sendMessage(req, res, body)
+      case `POST ${ROUTES[21][0].source}`:
+        return stopMessage(req, res, id, body)
       case `POST ${ROUTES[2][0].source}`: {
         if (state.turn) return refuse(res, 409, 'busy', 'A reply is in progress. Use Update now after it finishes.')
         if (state.newSessionDelay) await new Promise((resolve) => setTimeout(resolve, state.newSessionDelay))
@@ -1494,6 +1528,10 @@ export function createStub({ root, fixtures }) {
     // The next read of the dashboard's script.
     readDashboard(script) {
       dashboardScripts.push(script)
+    },
+    // The next stop's script.
+    stopping(script) {
+      stopScripts.push(script)
     },
     // The next read of the file of this ID's script.
     read(id, script) {

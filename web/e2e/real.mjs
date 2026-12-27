@@ -12,7 +12,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, heard, listen, measure, openSections, quiet, tileSays } from './drive.mjs'
+import { FREE, QUIET, goBack, heard, listen, measure, openSections, pressSend, quiet, tileSays } from './drive.mjs'
 import { startReal } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
 
@@ -61,7 +61,7 @@ async function api(method, route, body) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 try {
@@ -160,7 +160,7 @@ try {
     const off = (await api('GET', '/api/grants')).body.every_shell_command
     if (on !== true || off !== false) throw new Error(`the server held ${on}, then ${off}`)
     await waitText(page, '[data-testid=shell-risk]', 'A command can read, change or send any data your account can access')
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#composer-text')
   })
 

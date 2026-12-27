@@ -17,8 +17,8 @@ import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
-import { FREE, heard, listen, measure, openSections, quiet, refuse, tileSays } from './drive.mjs'
-import { codeLinesLook, faceLook, failureLook, formattingLook, noteLook, repliesLook } from './messages-look.mjs'
+import { FREE, goBack, heard, listen, measure, openSections, pressSend, quiet, refuse, tileSays } from './drive.mjs'
+import { codeLinesLook, endedLook, faceLook, failureLook, formattingLook, noteLook, repliesLook } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -142,7 +142,7 @@ async function run(variant) {
       const width = window.innerWidth
       const found = []
       if (document.documentElement.scrollWidth > width) found.push(`the document is ${document.documentElement.scrollWidth} wide`)
-      const boxes = '[data-testid=top], [data-testid=message-text], [data-testid=note-line], [data-testid=session-says], [data-testid=newest-note], [data-testid=conversation-none], [data-testid=permission-request], [data-testid=composer], [data-testid=unsaved], [data-testid=session-unsaved], [data-testid=message-failure], [data-testid=grant], [role=switch], [data-testid=shell-risk], [data-testid=names-form] > form, [data-testid=settings-panel]'
+      const boxes = '[data-testid=top], [data-testid=message-text], [data-testid=note-line], [data-testid=session-says], [data-testid=newest-note], [data-testid=conversation-none], [data-testid=permission-request], [data-testid=composer], [data-testid=unsaved], [data-testid=session-unsaved], [data-testid=message-failure], [data-testid=reply-ended], [data-testid=grant], [role=switch], [data-testid=shell-risk], [data-testid=names-form] > form, [data-testid=settings-panel]'
       for (const element of document.querySelectorAll(boxes)) {
         const box = element.getBoundingClientRect()
         if (box.width && (box.right > width + 0.5 || box.left < -0.5)) {
@@ -522,8 +522,9 @@ async function run(variant) {
     await shot(page, '06-sent-again')
 
     // A message ended by each of its causes before it had a word of a reply,
-    // and one whose file cannot be kept: each said in the App's words, and
-    // sent again with the same ID.
+    // each said once, in the line as it is drawn, and one whose file cannot be
+    // kept, which is a failure: each in the App's words, and sent again with the
+    // same ID.
     const causes = {
       stopped: 'This message was stopped before a reply. Any changes the agent made remain.',
       silent: 'The agent stopped responding, so this message has no reply. Any changes it made remain.',
@@ -546,12 +547,16 @@ async function run(variant) {
       turn.reply('The file is written.', 260000, 1000000)
     })
     await send(page, 'Write the long file.')
-    for (const sentence of Object.values(causes)) {
-      await waitText(page, '[data-testid=message-failure]', sentence)
+    for (const [kind, sentence] of Object.entries(causes)) {
+      const isEnded = kind !== 'file_not_kept'
+      await waitText(page, isEnded ? '[data-testid=user-message] [data-testid=reply-ended]' : '[data-testid=message-failure]', sentence)
+      const said = await page.$$eval('[data-testid=message-failure] p, [data-testid=reply-ended]', (each) => each.map((line) => line.textContent.trim()))
+      assert.deepEqual(said, [sentence], `${variant.name}: why ${kind} left no reply is said once`)
+      assert.deepEqual(await page.evaluate(isEnded ? endedLook : failureLook), [], `${variant.name}: a message with no reply, ${kind}`)
       await clickButton(page, 'Resend')
     }
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The file is written.')
-    assert.equal(await page.$('[data-testid=message-failure]'), null)
+    assert.equal(await page.$('[data-testid=message-failure], [data-testid=reply-ended]'), null)
     assert.equal(endedIds.size, 1, 'an ended message is sent again with the same ID')
     await check(page, 'a message ended by each cause, and sent again')
 
@@ -568,11 +573,12 @@ async function run(variant) {
     await send(page, 'Write it once more.')
     await waitText(page, '[data-testid=reply-ended]', 'This reply was stopped. Any changes the agent made remain.')
     const kept = () => page.evaluate(() => {
-      const line = document.querySelector('[data-testid=reply-ended]')
-      const above = line.previousElementSibling
-      return { words: above.querySelector('[data-testid=reply-text]')?.textContent.trim(), under: line.getBoundingClientRect().top >= above.getBoundingClientRect().bottom, buttons: line.querySelectorAll('button').length }
+      const line = document.querySelector('[data-testid=agent-message] [data-testid=reply-ended]')
+      const words = line.closest('[data-testid=agent-message]').querySelector('[data-testid=reply-text]')
+      return { words: words.textContent.trim(), under: line.getBoundingClientRect().top >= words.getBoundingClientRect().bottom, buttons: line.querySelectorAll('button').length }
     })
     assert.deepEqual(await kept(), { words: 'The first part of', under: true, buttons: 0 }, 'what was read stays, with why it ended under it')
+    assert.deepEqual(await page.evaluate(endedLook), [], `${variant.name}: how a reply that was stopped is said`)
     await tileSays(page, 'context', '26%')
     assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: a reply that was stopped, where it stands`)
     await check(page, 'a reply that was stopped')
@@ -582,9 +588,10 @@ async function run(variant) {
       turn.reply('', null, null, 'server_stopped')
     })
     await send(page, 'And now?')
-    await waitText(page, '[data-testid=message-failure]', causes.server_stopped)
+    await waitText(page, '[data-testid=user-message] [data-testid=reply-ended]', causes.server_stopped)
     await page.reload({ waitUntil: 'networkidle0' })
-    await waitText(page, '[data-testid=message-failure]', causes.server_stopped)
+    await waitText(page, '[data-testid=user-message] [data-testid=reply-ended]', causes.server_stopped)
+    assert.deepEqual(await page.evaluate(endedLook), [], `${variant.name}: how two messages were ended, once the page is loaded again`)
     assert.equal(await page.$('[data-testid=message-failure] button'), null, 'there is nothing to press once the page is loaded again')
     assert.deepEqual(await kept(), { words: 'The first part of', under: true, buttons: 0 }, 'what was read is there once the page is loaded again')
     await check(page, 'two messages that were ended, once the page is loaded again')
@@ -732,7 +739,7 @@ async function run(variant) {
     await openSections(page, 'you')
     await waitText(page, '[data-testid=settings-panel] [role=alert]', 'Could not read the settings file.')
     await check(page, 'Settings unreadable')
-    await page.click('#back-to-conversation')
+    await goBack(page)
     stub.state.settingsUnreadable = false
 
     // Settings: a grant removed, and the switch turned on.
@@ -762,7 +769,7 @@ async function run(variant) {
     assert.equal(stub.state.everyShell, true)
     await check(page, 'Settings changed')
     await shot(page, '09-settings-changed')
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#composer-text')
     await check(page, 'back to the conversation')
     assert.deepEqual(quiet(), [], 'nothing heard, and every refusal the scenario provoked was logged')
@@ -786,7 +793,7 @@ async function answerWith(page, selector) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 async function waitText(page, selector, text, timeout = 10000) {

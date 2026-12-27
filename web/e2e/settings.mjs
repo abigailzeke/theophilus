@@ -43,7 +43,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { faceLook, focusByKeyboard } from './messages-look.mjs'
 import { selectLook, switchLook } from './kit/controls.mjs'
 import { alertLook, barLook } from './kit/display.mjs'
@@ -487,7 +487,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await screen('08-log', 'the Log of the memory’s calls')
     // Back from the Log: its section open, and it alone, and "View log" in
     // view with the focus on it.
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#open-log')
     await sleep(150)
     assert.deepEqual(
@@ -502,7 +502,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     assert.deepEqual(await opened(page), ['log'], 'back from the Log, the Log alone is open')
     await screen('08b-back-from-log', 'Settings, back from the Log')
     // Settings opened anew, once the user has left it from there.
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#open-settings')
     await page.click('#open-settings')
     await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
@@ -738,7 +738,7 @@ async function unkept(theme) {
     await page.waitForSelector('#appearance-unkept')
     assert.deepEqual(await seen(), { theme: other, checked: other, line: LINE })
     await screen('11-unkept', 'a choice not kept')
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await openSections(page, 'you')

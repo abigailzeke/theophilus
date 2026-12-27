@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, listen, measure, openSections, quiet } from './drive.mjs'
+import { FREE, QUIET, listen, measure, openSections, pressSend, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -85,8 +85,7 @@ async function send(page, text, touch = false) {
   if (touch) await page.tap('#composer-text')
   else await page.click('#composer-text')
   await page.type('#composer-text', text)
-  if (touch) await page.tap('[data-testid=composer-send]')
-  else await page.click('[data-testid=composer-send]')
+  await pressSend(page, (send) => (touch ? page.tap(send) : page.click(send)))
 }
 // Types in the box, and leaves its caret at 9.
 async function typeAndPlace(page, touch = false) {

@@ -8,12 +8,19 @@
 // plus; the one that opens the dashboard (DashboardButton), which says how many
 // things wait there, by `waiting`, and whose press is said by `openDashboard`;
 // the default slot's content (ConversationFacts, from App.vue), which is given
-// the card; then Send: a round button with an arrow, named by its text. Send
+// the card; then Send, or Stop in its place (SendOrStop). Send
 // is held until every file has arrived, and while there is no text, no answer
 // and no file. On a device with a keyboard and a pointer, Enter sends from any
 // of the fields and Shift+Enter starts a new line; on a phone, the return key
 // starts a new line. The placeholder names the agent on one line. fill() puts a
 // suggested first answer in the message's own field and never sends it.
+//
+// While a reply can be stopped, whichever device sent its message, the control
+// is Stop, and only sending waits: the next message is written meanwhile, with
+// its files and what it quotes, and Enter then neither sends nor stops anything.
+// Which reply that is, is the store's to say, as is why one was not stopped. That
+// stands under all that is quoted, right over the message's own field, and comes
+// into view as it is said, as far as the line with the caret leaves it the room.
 //
 // What is quoted is held by the store (lib/quoted.ts), and is quoted elsewhere.
 // Where all of it asks something, and the user has written nothing of the
@@ -49,7 +56,7 @@
 // since, its quotes among those that stand here, and its files in the tray. The
 // last item removed from the tray by the keyboard gives the focus to the
 // control that attaches files.
-import { ArrowUpIcon, PlusIcon } from '@lucide/vue'
+import { PlusIcon } from '@lucide/vue'
 import { unrefElement, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -62,6 +69,7 @@ import DashboardButton from './DashboardButton.vue'
 import FileTray from './FileTray.vue'
 import GrowField from './GrowField.vue'
 import QuotedItem from './QuotedItem.vue'
+import SendOrStop from './SendOrStop.vue'
 
 withDefaults(defineProps<{ agent?: string; waiting?: number }>(), { agent: '', waiting: 0 })
 const emit = defineEmits<{ openDashboard: []; takenOut: [stayed: HTMLElement]; view: [file: AttachedFile]; read: [file: AttachedFile, of: QuotedId] }>()
@@ -71,7 +79,8 @@ const card = ref<HTMLElement | null>(null)
 const chooser = ref<HTMLInputElement | null>(null)
 const tray = store.tray
 const quoted = store.quoted
-const canSend = computed(() => !store.state.streaming && (text.value.trim() !== '' || quoted.hasAnswer() || tray.state.items.length > 0) && tray.arrived())
+const replying = computed(() => store.stoppable() !== null)
+const canSend = computed(() => !store.state.streaming && !replying.value && (text.value.trim() !== '' || quoted.hasAnswer() || tray.state.items.length > 0) && tray.arrived())
 
 // The file input, never in the way: the control opens it, and what it
 // gives goes to the tray, the input emptied so that the same file can be
@@ -139,9 +148,15 @@ const itemOf = (thing: QuotedId | undefined) => thing && drawn.get(keyOf(thing))
 // quoted. The message's own field is the last thing there.
 const above = useTemplateRef<HTMLElement>('above')
 const scroller = useTemplateRef<HTMLElement>('scroller')
+const notStopped = useTemplateRef<InstanceType<typeof FieldError>>('notStopped')
 function keepInView() {
   drawn.forEach((item) => item.keepInView())
-  if (above.value && document.activeElement?.id === OWN) above.value.scrollTop = above.value.scrollHeight
+  // What is said of a stop that failed too, as far as the field that has the
+  // caret leaves it the room.
+  unrefElement(notStopped)?.scrollIntoView?.({ block: 'nearest' })
+  const { activeElement: at } = document
+  if (above.value && at?.id === OWN) above.value.scrollTop = above.value.scrollHeight
+  else if (at instanceof HTMLTextAreaElement && above.value?.contains(at)) at.scrollIntoView?.({ block: 'nearest' })
 }
 useResizeObserver(() => [above.value, scroller.value, own.value?.$el], keepInView)
 
@@ -161,6 +176,7 @@ function toAnswer(of: QuotedId) {
   if (thing?.asks) lead(() => itemOf(thing)?.toPlace())
   else toField()
 }
+watch(store.stopSentence, () => void nextTick(keepInView))
 const toFile = (of: QuotedId) => void nextTick(() => itemOf(of)?.toFile())
 
 // What the user wrote under a thing that is taken out goes on in the message's
@@ -285,6 +301,7 @@ function onKey(event: KeyboardEvent) {
             @unopened="(is) => quoted.say(is ? W.files.notOpened(thing.file!.name) : null)"
           />
         </div>
+        <FieldError v-if="store.stopSentence() !== null" ref="notStopped" data-testid="composer-not-stopped" class="px-4 pt-2 pb-1 wrap-anywhere">{{ store.stopSentence() }}</FieldError>
         <template v-if="hasOwn">
           <label class="sr-only" :for="OWN">{{ W.composer.label }}</label>
           <GrowField :id="OWN" ref="own" v-model="text" data-testid="composer-text" :placeholder="W.composer.placeholder(agent)" />
@@ -298,10 +315,7 @@ function onKey(event: KeyboardEvent) {
         </Button>
         <DashboardButton id="open-dashboard" :waiting="waiting" @click="emit('openDashboard')" />
         <slot :card="card" />
-        <Button type="submit" size="round" data-testid="composer-send" class="ml-auto" :title="W.composer.send" :disabled="!canSend">
-          <ArrowUpIcon />
-          <span class="sr-only">{{ W.composer.send }}</span>
-        </Button>
+        <SendOrStop class="ml-auto" :can-send="canSend" :replying="replying" :stopping="store.stopping() !== null" @stop="store.stop()" />
       </div>
     </div>
   </form>

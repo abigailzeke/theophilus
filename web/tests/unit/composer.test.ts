@@ -10,6 +10,9 @@
 // place; when the message's own field gives way to them, and when it does not;
 // what makes a message to send, and from where; where a press on the card and a
 // suggested first answer lead; and what a question that is taken out leaves.
+// While a reply can be stopped, Stop in Send's place: what Enter then does, that
+// the focus and the caret stay where they are, and where a stop that failed is
+// said.
 
 import { createApp, h, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -149,6 +152,7 @@ async function box(...things: Quoted[]) {
     answers,
     type,
     send: () => part<HTMLButtonElement>('[data-testid=composer-send]')!,
+    isHeld: () => part('[data-testid=composer-send]')!.getAttribute('aria-disabled') === 'true',
     press: async (element: Element, detail = 1) => {
       element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail }))
       element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }))
@@ -246,24 +250,24 @@ describe('the message’s own field', () => {
 
 describe('Send', () => {
   it('is there to be pressed for an answer, for words and for a file, and not for a question that has no answer', async () => {
-    const { send, answers, type, own } = await box(NIGHT)
-    const seen = [send().disabled]
+    const { isHeld, answers, type, own } = await box(NIGHT)
+    const seen = [isHeld()]
     await type(answers()[0], '  ')
-    seen.push(send().disabled)
+    seen.push(isHeld())
     await type(answers()[0], 'Tuesday')
-    seen.push(send().disabled)
+    seen.push(isHeld())
     await type(answers()[0], '')
-    seen.push(send().disabled)
+    seen.push(isHeld())
     held.fake!.store.tray.add([new File(['# Notes'], 'notes.md', { type: 'text/markdown' })])
     await settle()
-    seen.push(send().disabled)
+    seen.push(isHeld())
     held.fake!.store.tray.remove(held.fake!.store.tray.state.items[0].key)
     // What asks nothing is what the message is about, and nothing to send yet.
     held.fake!.store.quoted.quote(BOOK)
     await nextTick()
-    seen.push(send().disabled)
+    seen.push(isHeld())
     await type(own()!, 'I have read it.')
-    seen.push(send().disabled)
+    seen.push(isHeld())
     expect(seen).toEqual([true, true, false, true, false, true, false])
   })
 
@@ -287,7 +291,7 @@ describe('Send', () => {
   })
 
   it('waits while a reply is written, with an answer to go, and is back once that is whole', async () => {
-    const { answers, own, type, enter, send } = await box()
+    const { answers, own, type, enter, send, isHeld } = await box()
     let end: (outcome: Outcome) => void = () => {}
     held.fake!.world.steps.push((_id, _text, handlers) => {
       handlers.started?.()
@@ -299,12 +303,132 @@ describe('Send', () => {
     await nextTick()
     await type(answers()[0], 'Tuesday')
     await enter(answers()[0])
-    const during = [send().disabled, answers()[0].value]
+    const during = [send().dataset.state, answers()[0].value]
     end({ kind: 'reply', text: 'Fine.', contextTokens: 1, contextWindow: 10 })
     await settle()
-    const after = send().disabled
+    const after = [send().dataset.state, isHeld()]
     await enter(answers()[0])
-    expect([during, after, held.fake!.sent.at(-1)!.text]).toEqual([[true, 'Tuesday'], false, '> Which night?\nTuesday'])
+    expect([during, after, held.fake!.sent.at(-1)!.text]).toEqual([['stop', 'Tuesday'], ['send', false], '> Which night?\nTuesday'])
+  })
+})
+
+describe('while a reply can be stopped', () => {
+  // The box while a reply to a message of this device's is written, with a
+  // question quoted since; and what ends it.
+  async function replying(...things: Quoted[]) {
+    const it = await box()
+    let end: (outcome: Outcome) => void = () => {}
+    // The next message's turn, which end() ends.
+    const turn = () =>
+      held.fake!.world.steps.push((_id, _text, handlers) => {
+        handlers.started?.()
+        return new Promise((resolve) => (end = resolve))
+      })
+    turn()
+    await it.type(it.own()!, 'Hello')
+    await it.enter(it.own()!)
+    for (const each of things) held.fake!.store.quoted.quote(each)
+    await nextTick()
+    return {
+      ...it,
+      turn,
+      end: async (outcome: Partial<Extract<Outcome, { kind: 'reply' }>> = {}) => {
+        end({ kind: 'reply', text: 'Fine.', contextTokens: 1, contextWindow: 10, ...outcome })
+        await settle()
+      },
+    }
+  }
+
+  it('Enter sends nothing and stops nothing, from the message’s own field or from an answer’s, whichever device sent the message, and leaves what is written', async () => {
+    const { own, answers, type, enter, end } = await replying(NIGHT)
+    const { sent, stops, store, world } = held.fake!
+    const [before, stopped] = [sent.length, stops.length]
+    await type(answers()[0], 'Tuesday')
+    own() ?? store.quoted.quote(BOOK)
+    await nextTick()
+    await type(own()!, 'And the trains.')
+    const words = () => [answers()[0].value, own()!.value, store.tray.state.items.length]
+    store.tray.add([new File(['# Notes'], 'notes.md', { type: 'text/markdown' })])
+    await settle()
+    const seen: unknown[] = []
+    const enters = async () => {
+      for (const field of [own()!, answers()[0]]) await enter(field)
+      seen.push([words(), sent.length - before, stops.length - stopped])
+    }
+    await enters()
+    await end()
+    // And while the server answers a message of another device's.
+    world.messages = { session: 's1', messages: [{ id: 'b1', sender: 'user', text: 'Hi.', time: '2026-12-27T10:00:00.000+08:00' }], answering: 'b1' }
+    await store.readMessages()
+    await nextTick()
+    await enters()
+    world.messages = { session: 's1', messages: [] }
+    await store.readMessages()
+    const waiting = [['Tuesday', 'And the trains.', 1], 0, 0]
+    expect(seen).toEqual([waiting, waiting])
+    await enter(own()!)
+    expect(sent.at(-1)!.text).toBe('> Which night?\nTuesday\n\n> A made-up book\n\nAnd the trains.')
+  })
+
+  it('the focus stays on the control from Send to Stop to Send, and on a field with its caret', async () => {
+    const { own, type, send, caret, turn, end } = await replying()
+    const { store } = held.fake!
+    // Where the focus is through a reply that is sent for, stopped and ended.
+    const through = async (where: () => unknown) => {
+      const seen = [[send().dataset.state, where()]]
+      const look = async () => {
+        await nextTick()
+        seen.push([send().dataset.state, where()])
+      }
+      turn()
+      store.send('Once more')
+      await look()
+      await store.stop()
+      await look()
+      await end({ text: 'Fi', ended: 'stopped' })
+      await look()
+      return seen
+    }
+    await type(own()!, 'And the trains.')
+    own()!.setSelectionRange(4, 7)
+    await end()
+    const field = await through(caret)
+    send().focus()
+    const control = await through(() => document.activeElement === send())
+    const states = ['send', 'stop', 'stopping', 'send']
+    expect([field, control]).toEqual([states.map((state) => [state, ['composer-text', 4, 7]]), states.map((state) => [state, true])])
+  })
+
+  it.each([
+    ['nothing quoted', [], ['composer-not-stopped', 'grow-field']],
+    ['a question, where the message’s own field has given way', [NIGHT], ['composer-quoted', 'composer-not-stopped']],
+    ['a question and what asks nothing', [NIGHT, BOOK], ['composer-quoted', 'composer-not-stopped', 'grow-field']],
+  ])('a stop that failed is said in the box, heard as it comes, under all that is quoted and right over the message’s own field: with %s', async (_name, things, order) => {
+    const { root, own, end } = await replying()
+    const { store, world } = held.fake!
+    own()!.blur()
+    root.querySelector<HTMLElement>('#open-dashboard')!.focus()
+    // The field that the message was written in gives way once the caret is in
+    // another.
+    for (const each of things) store.quoted.quote(each)
+    await nextTick()
+    root.querySelector<HTMLTextAreaElement>('[data-testid=quoted-answer]')?.focus()
+    await nextTick()
+    const says = () => root.querySelector<HTMLElement>('[data-testid=composer-not-stopped]')
+    const seen = []
+    for (const [answer, sentence] of [
+      [{ ok: false, kind: 'refused', status: 500, error: 'failed', message: '' }, 'Could not stop the reply.'],
+      [{ ok: false, kind: 'unreachable' }, 'Could not stop the reply. The server is not responding.'],
+    ] as const) {
+      world.stopAnswers.push(answer)
+      await store.stop()
+      await nextTick()
+      expect([says()?.textContent?.trim(), says()?.getAttribute('role'), says()?.parentElement?.dataset.testid]).toEqual([sentence, 'alert', 'composer-above'])
+      seen.push([...says()!.parentElement!.children].map((each) => (each as HTMLElement).dataset.testid).filter((name) => name && name !== 'file-tray'))
+    }
+    expect(seen).toEqual([order, order])
+    await end()
+    expect(says()).toBeNull()
   })
 })
 
@@ -341,9 +465,9 @@ describe('a press on the card', () => {
   })
 
   it('on the answer’s control for what is suggested puts it there as the user’s own words, with the caret at its end', async () => {
-    const { root, press, answers, caret, send } = await box(NIGHT, TRAIN)
+    const { root, press, answers, caret, isHeld } = await box(NIGHT, TRAIN)
     await press(root.querySelector('[data-testid=quoted-suggestion]')!)
-    expect([answers()[0].value, caret(), send().disabled, root.querySelector('[data-testid=quoted-suggestion]')]).toEqual(['Tuesday at 20:00', [0, 16, 16], false, null])
+    expect([answers()[0].value, caret(), isHeld(), root.querySelector('[data-testid=quoted-suggestion]')]).toEqual(['Tuesday at 20:00', [0, 16, 16], false, null])
   })
 })
 

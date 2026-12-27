@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, heard, listen, measure, openSections, quiet, tileSays } from './drive.mjs'
+import { FREE, QUIET, goBack, heard, listen, measure, openSections, pressSend, quiet, tileSays } from './drive.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
@@ -301,7 +301,7 @@ async function run(theme) {
     await page.click('#open-settings')
     await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant]')
     await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
-    assert.equal(await page.$eval('#back-to-conversation', (button) => [button.textContent.trim(), button.getAttribute('aria-label')].join(' | ')), 'Conversation | Back to the conversation')
+    assert.deepEqual(await page.$eval('#back-to-conversation', (button) => [button.textContent.trim(), button.getAttribute('aria-label')]), ['', 'Back to the conversation'])
     await openSections(page, 'agent', 'session', 'you', 'log')
     assert.equal(await page.$eval('[data-testid=profile-name]', (name) => name.textContent.trim()), 'Rowan')
     assert.deepEqual(await page.$$eval('[data-testid=settings-user] dt, [data-testid=settings-user] dd', (each) => each.map((part) => part.textContent.trim())), ['Your name', 'Ines'])
@@ -330,14 +330,14 @@ async function run(theme) {
     assert.equal(await page.$eval('#open-log', (button) => button.textContent.trim()), 'View log')
     await page.click('#open-log')
     await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
-    assert.equal(await page.$eval('#back-to-conversation', (button) => button.textContent.trim()), 'Settings')
+    assert.deepEqual(await page.$eval('#back-to-conversation', (button) => [button.textContent.trim(), button.getAttribute('aria-label')]), ['', 'Back to Settings'])
     await screen('09-log', 'the log')
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('[data-testid=settings-panel]')
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'open-log', 'back from the log, the focus is where it was')
 
     // Back from Settings, the focus is on the gear.
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForFunction(() => document.activeElement?.id === 'open-settings')
 
     // "Update now" asks first; Cancel leaves the conversation as it is.
@@ -512,7 +512,7 @@ function sleep(milliseconds) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 // Presses an answer once it is free: past the inert time, and for Allow and

@@ -5,13 +5,14 @@ what the generic one does.
   queue    the open items of the work queue, in the order asked, each as a
            question: its number and its revision, what it asks of the user,
            the answer the agent recommends and why; the file it is about,
-           with its name, its type, its size and, where it is one, its
-           picture, with when that was last changed; when it was asked; and
-           whether the user has answered it, which stands while the message
-           that did is being answered and once that has a reply. Each that is
-           not answered waits for the user, so this panel alone says how many
-           things do: none once each is answered, though each is still open,
-           and one of the ten there can be, until the agent settles it
+           with its name, and, where it opens, its type, its size, when it
+           was last changed, to the nanosecond, and, where it is one, its
+           picture; when it was asked; and whether the user has answered it,
+           which stands while the message that did is being answered and once
+           that has a reply. Each that is not answered waits for the user, so
+           this panel alone says how many things do: none once each is
+           answered, though each is still open, and one of the ten there can
+           be, until the agent settles it
   memory   how the memory's latest update stands and when it next is, and
            then when the memory was last updated, as
            conversation.memory_update gives them
@@ -33,8 +34,10 @@ what the generic one does.
            last of those counts, where there is one more than a tile has room
            for; and how many are not listed, where there are more
   files    the newest files under outputs/, each by its name, when it was
-           last changed, its path, its type and its size, and its picture
-           where it is one
+           last changed, to the second, and its path; then, of one that
+           opens, its type, its size, that time to the nanosecond, and its
+           picture where it is one, and of any other why it does not, in one
+           word
 
 What each gives is one record, theophilus.panel_blocks.Given. The first
 block of a panel is the one a glance at it shows, and each gives its blocks
@@ -44,18 +47,19 @@ reading that was made before, and give the time it is of as they are handed
 it, or none where that is not known; the others are of now. Where the server
 has nothing yet, a panel says so: the memory's says that it has not been
 updated, with its next update; each of the others holds one line of text.
-What a file is, is asked of theophilus.outputs. A file whose name leaves
-nothing to read is left out of the files; one that is gone or cannot be
-opened is shown with no type, no size and no picture; and one that is no
-picture, or is larger than a panel's may be, with no picture. A path that no
-block takes is never given: its file is listed by its name and its time, and
-a question about it has its name alone. No model is called. Data that cannot
-be read raises NotFilled for a memory that is unavailable, for a
-conversation that is, with the reason its record gives, and for a queue that
-is unread, and whatever else was raised as it is. An unavailable memory
-fails its own panel alone: the context is the conversation's, which its
-record holds, and only when the memory is next updated is the memory's to
-say."""
+What a file is, and why it does not open, is asked of theophilus.outputs,
+whose word is given as it is. A file whose name leaves nothing to read is
+left out of the files; one that is gone or cannot be opened is listed with
+that word, and a question about it, which is given none, has its path and
+its name alone; and one that is no picture, or is larger than a panel's may
+be, has no picture. A path that no block takes is never given: its file is
+listed by its name and its time, and a question about it has its name alone.
+No model is called. Data that cannot be read raises NotFilled for a memory
+that is unavailable, for a conversation that is, with the reason its record
+gives, and for a queue that is unread, and whatever else was raised as it
+is. An unavailable memory fails its own panel alone: the context is the
+conversation's, which its record holds, and only when the memory is next
+updated is the memory's to say."""
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -222,8 +226,8 @@ class OwnData:
     file_at: given the path of a file under outputs/, relative to the
         Workspace, returns that file, or None when it is not there or cannot
         be opened.
-    found: given a file of either, returns what its bytes are, or None when
-        it is no longer there or cannot be opened."""
+    found: given a file of either, returns what its bytes are, or the word
+        for why it is not opened, as Outputs.found does."""
 
     def __init__(self, *, queue: Callable[[], Sequence[Item]],
                  update: Callable[[], Mapping[str, Any]],
@@ -235,7 +239,7 @@ class OwnData:
                                                Sequence[Subagent]]],
                  newest: Callable[[int], Sequence[Output]],
                  file_at: Callable[[str], Output | None],
-                 found: Callable[[Output], Found | None]) -> None:
+                 found: Callable[[Output], Found | str]) -> None:
         self._queue = queue
         self._update = update
         self._context = context
@@ -352,8 +356,8 @@ class OwnData:
     def _about(self, path: str | None) -> dict[str, Any]:
         """The file a question is about: its name, where that leaves
         something to read; and, where a block takes its path, that path under
-        outputs/, and what a press opens, with when its picture was last
-        changed. Nothing for a question about none."""
+        outputs/, and what a press opens, but never why it opens nothing.
+        Nothing for a question about none."""
         if path is None:
             return {}
         name, shown = _name_shown(path), _path_shown(path)
@@ -362,23 +366,23 @@ class OwnData:
             return named
         output = self._file_at(path)
         opened = {} if output is None else self._opened(output)
-        return {"file": shown, **named, **opened,
-                **({"changed": changed_exactly_at(output)}
-                   if "picture" in opened else {})}
+        opened.pop("refused", None)
+        return {"file": shown, **named, **opened}
 
     def _opened(self, output: Output) -> dict[str, Any]:
         """What a press on a file opens: its path under outputs/; and, where
-        it can be opened, its type, its size and its picture, that path
-        again, where it is one that a panel shows. Nothing for a file whose
-        path no block takes."""
+        it can be opened, its type, its size, when it was last changed, to
+        the nanosecond, and its picture, that path again, where it is one
+        that a panel shows; or, where it cannot, why, in one word. Nothing
+        for a file whose path no block takes."""
         path = _path_shown(output.path)
         if path is None:
             return {}
         found = self._found(output)
-        if found is None:
-            return {"file": path}
+        if isinstance(found, str):
+            return {"file": path, "refused": found}
         return {"file": path, "media_type": found.media_type,
-                "bytes": found.bytes,
+                "bytes": found.bytes, "changed": changed_exactly_at(output),
                 **({"picture": path} if _is_shown_small(found) else {})}
 
 

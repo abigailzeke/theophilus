@@ -23,6 +23,7 @@ const MINUTES = {
   'under-the-top': 10,
   'kit-wall': 8,
   'kit-panel-tile': 6.5,
+  stop: 5.5,
   files: 4.5,
   'jump-to-latest': 4.4,
   'files-view': 4.1,

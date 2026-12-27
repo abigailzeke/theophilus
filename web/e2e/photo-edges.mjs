@@ -24,7 +24,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
 import { SHOTS } from './shots.mjs'
 
@@ -207,7 +207,7 @@ async function main() {
         found = await page.evaluate(() => window.e2e.audit())
         check(`${width} ${theme}: Settings with a photo measures`, !found.problems.length, found)
         await page.screenshot({ path: path.join(SHOTS, `photo-edges-settings-${width}-${theme}.png`) })
-        await page.click('#back-to-conversation')
+        await goBack(page)
         await page.waitForSelector('#open-agent')
         await openAgent(page)
         found = await page.evaluate(() => window.e2e.audit())

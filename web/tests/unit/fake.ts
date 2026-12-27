@@ -1,7 +1,7 @@
 // A fake API server for the store's tests: each call answers from what the
 // test set, and is counted.
 
-import type { Answer, Api, EarlierPage, Messages, Names, NoticesOutcome, Outcome, PermissionRequest, Quote, Result, SessionState, StreamHandlers, UnsavedSession, Answered, WordsOutcome } from '../../src/lib/api'
+import type { Answer, Api, EarlierPage, Messages, Names, NoticesOutcome, Outcome, PermissionRequest, Quote, Result, SessionState, Stopped, StreamHandlers, UnsavedSession, Answered, WordsOutcome } from '../../src/lib/api'
 import type { AttachedFile } from '../../src/lib/files'
 import { createStore } from '../../src/lib/store'
 import { attached } from './attached'
@@ -56,6 +56,8 @@ export function fake() {
   const uploaded: string[] = []
   let uploads = 0
   const answered: Array<{ id: string; answer: Answer }> = []
+  // Each message asked to stop, by its ID, in order.
+  const stops: string[] = []
   const waits: number[] = []
   // The store's clock, and the calls it has asked for later, which advance
   // runs when their time comes.
@@ -77,6 +79,9 @@ export function fake() {
     // ID of its own.
     uploads: [] as UploadStep[],
     messages: { session: 's1', messages: [] } as GivenMessages,
+    // The answers to the next stops, in order; past them, each is told that
+    // the message is being stopped.
+    stopAnswers: [] as Array<Result<Stopped> | Promise<Result<Stopped>>>,
     permissions: [] as PermissionRequest[],
     unsaved: [] as UnsavedSession[],
     answers: [] as Array<Result<Answered>>,
@@ -151,6 +156,10 @@ export function fake() {
       if (step) return step(id, text, handlers)
       handlers.started?.()
       return { kind: 'reply', text: 'Fine.', contextTokens: 100, contextWindow: 1000 }
+    },
+    stop: async (id) => {
+      stops.push(id)
+      return world.stopAnswers.shift() ?? { ok: true, data: { id, stopping: true } }
     },
     upload: async (file, name, progress, signal) => {
       uploaded.push(name)
@@ -280,7 +289,7 @@ export function fake() {
       }
     },
   })
-  return { api, store, sent, uploaded, answered, waits, calls, world, clock, advance }
+  return { api, store, sent, uploaded, answered, stops, waits, calls, world, clock, advance }
 }
 
 // Lets every promise the store started run to its end.

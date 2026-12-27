@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { QUIET, heard, listen, measure, pressSend, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -328,7 +328,7 @@ try {
           paste.emptiedFromEnd < 1 && paste.furthestFromEnd < 1 && held && paste.caret, JSON.stringify(paste))
 
         const replies = await page.$$eval('[data-testid=agent-message]', (each) => each.length)
-        if (touch) await page.tap('[data-testid=composer-send]')
+        if (touch) await pressSend(page, (send) => page.tap(send))
         else await page.keyboard.press('Enter')
         await page.waitForFunction((n) => document.querySelectorAll('[data-testid=agent-message]').length > n, { timeout: 10000 }, replies)
         await sleep(500)

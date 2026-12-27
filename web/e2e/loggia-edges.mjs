@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { FREE, goBack, heard, listen, measure, openSections, pressSend, quiet, refuse } from './drive.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 import { logEntries } from './log-entries.mjs'
@@ -86,7 +86,7 @@ async function fresh(viewport, { theme = 'light', names = { confirmed: true, age
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 // Once the request has risen into place: it fades in as it rises, and is
@@ -171,9 +171,9 @@ for (const width of [320, 390, 430]) {
         await page.click('[data-testid=log-parts-button]')
         await sleep(200)
         await look('the log, its parts open')
-        await page.click('#back-to-conversation')
+        await goBack(page)
         await page.waitForSelector('[data-testid=settings-panel]')
-        await page.click('#back-to-conversation')
+        await goBack(page)
         await page.waitForSelector('[data-testid=conversation-top]')
         // A request with marks, the sandbox off, a long command, the
         // agent's words; inert, then live, then out of time.
@@ -245,7 +245,7 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     const profile = await page.$eval('[data-testid=profile-name]', (element) => ({ scroll: element.scrollWidth, client: element.clientWidth }))
     if (profile.scroll > profile.client + 1) seen.push(`the name in Settings is ${profile.scroll} wide in ${profile.client}`)
     await page.screenshot({ path: path.join(SHOTS, `loggia-edges-name-${agent.length}-settings.png`) })
-    await page.click('#back-to-conversation')
+    await goBack(page)
     stub.script(async (turn) => {
       turn.record()
       const request = turn.permission({ tool: 'Bash', input: { command: 'ls', description: 'List' }, grants: [], seconds_left: 570 })
@@ -463,9 +463,9 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
       opening: Boolean(document.querySelector('[data-testid=opening]')),
       none: document.querySelector('[data-testid=conversation-none]')?.textContent.trim() ?? null,
       bubbles: document.querySelectorAll('[data-testid=message-text]').length,
-      send: document.querySelector('[data-testid=composer-send]')?.disabled,
+      send: document.querySelector('[data-testid=composer-send][data-state=send]')?.getAttribute('aria-disabled') ?? 'ready',
     }))
-    record('after first words that fail, the opening, the App’s line and Send are there', seen.opening && seen.none === 'No messages yet.' && seen.bubbles === 0 && seen.send === false, JSON.stringify(seen))
+    record('after first words that fail, the opening, the App’s line and Send are there', seen.opening && seen.none === 'No messages yet.' && seen.bubbles === 0 && seen.send === 'ready', JSON.stringify(seen))
   } finally {
     await close()
   }

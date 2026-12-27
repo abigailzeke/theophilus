@@ -35,8 +35,9 @@
 // 8. The time from the press on the button to the first number on the page, at
 //    40 panels, on the real server: said, and not held.
 // 9. The stub's dashboard held to the real server's, over the same
-//    conversation, files, queue, run and subagents, but for the times; and what
-//    each refuses of what a message quotes, body by body.
+//    conversation, files, three of which do not open, queue, run and subagents, but
+//    for the times that are no file's; and what each refuses of what a message
+//    quotes, body by body.
 // 10. The subagents, in each way they can stand together: none, one at work,
 //    several at work beside some of each other kind, several of which one failed,
 //    one that was stopped, all of them finished, and more than are listed. Each
@@ -107,7 +108,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { launchChrome } from './chrome.mjs'
-import { FREE, QUIET, TAKES, listen, measure, openRefusals, quiet, refuse } from './drive.mjs'
+import { FREE, QUIET, TAKES, goBack, listen, measure, openRefusals, pressSend, quiet, refuse, tapTwice } from './drive.mjs'
 import { inksBack, inksOff, leastUnder } from './pixels.mjs'
 import { NAMES, SERVERS, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
@@ -233,16 +234,31 @@ const partsIn = (...states) => states.map((state, at) => {
 const sent = (url, body) => fetch(`${url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 const answered = async (url, id, text, quotes) => (await sent(url, { id, text, ...(quotes && { quotes }) })).text()
 
-// The stub's answers held to the real server's: just started; once a run has
-// reported and a reply is there; as the queue's items are asked, answered and
-// settled; with subagents in each of their states; once the window of the usage that a run reported has passed; as
-// panels are shown and hidden; and as the memory is lost and back.
+// Files of the next journey's own, among the five newest: one refused for its
+// kind, one that the server cannot read, and one whose path no block takes, with a
+// line break in its name; and what is asked about the first and the last.
+await writeFile(path.join(scratch, 'archive'), Buffer.from('504b0304ff', 'hex'))
+const SHUT = [
+  { path: 'harbour-photos.zip', at: path.join(scratch, 'archive'), changed: NOW - 3 * HOUR },
+  { path: 'locked-notes.md', at: path.join(scratch, 'words'), changed: NOW - 4 * HOUR, unreadable: true },
+  { path: 'Harbour/tide\ntimes.md', at: path.join(scratch, 'words'), changed: NOW - 5 * HOUR },
+]
+const OF_SHUT = [{ kind: 'review', question: 'Are these the photos to print?', file: SHUT[0].path }, { kind: 'review', question: 'Are these the tides?', file: SHUT[2].path }]
+
+// The stub's answers held to the real server's, with files that open and files
+// that do not: just started; once a run has reported and a reply is there; as the
+// queue's items are asked, answered and settled; with subagents in each of their
+// states; once the window of the usage that a run reported has passed; as panels
+// are shown and hidden; and as the memory is lost and back. A file's times are
+// the drive's, the same on both; any other is of each server's own, and is taken
+// out.
 const ANSWERS = []
 const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/
+const untimed = (panel) => JSON.parse(JSON.stringify(panel, (key, value) => (key !== 'changed' && typeof value === 'string' && TIME.test(value) ? 'a time' : value)))
 async function alike(server) {
-  const served = await server.begin({ ...said(), outputs: made(), updates: true })
+  const served = await server.begin({ ...said(), outputs: [...made(), ...SHUT], updates: true })
   const answers = {}
-  const read = async () => (await (await fetch(`${served.url}/api/dashboard`)).json()).panels
+  const read = async () => (await (await fetch(`${served.url}/api/dashboard`)).json()).panels.map((panel) => (panel.id === 'files' ? panel : untimed(panel)))
   try {
     answers.started = await read()
     await served.connected(TRAINS)
@@ -252,7 +268,7 @@ async function alike(server) {
     // The numbers that the real server's stand-in gives with its first reply.
     if (server.scripted) served.stub.state.context = { tokens: 183000, window: 1000000 }
     answers.ran = await read()
-    for (const change of [{ asked: ASKED }, { answered: [2] }, { settled: [1] }, { answered: [3] }, { settled: [2, 3] }]) answers[JSON.stringify(change)] = [await served.queue(change), await read()]
+    for (const change of [{ asked: [...ASKED, ...OF_SHUT] }, { answered: [2] }, { settled: [1] }, { answered: [3] }, { settled: [2, 3, 4, 5] }]) answers[JSON.stringify(change)] = [await served.queue(change), await read()]
     const untitled = partsIn('working').map((part) => ({ ...part, title: '', step: null }))
     for (const parts of [untitled, partsIn('working', 'working'), partsIn('done', 'working', 'stopped', 'failed', 'working'), partsIn('failed', 'done', 'stopped'), partsIn('stopped', 'stopped', 'done'), partsIn('done', 'done'), partsIn(...Array(9).fill('working'), 'done', 'failed'), partsIn(...Array(16).fill('stopped')), []]) {
       await served.subagents(parts)
@@ -270,14 +286,18 @@ async function alike(server) {
     answers.back = await read()
     await served.disconnected(TRAINS)
     answers.gone = await read()
+    // The next after the five, in a folder, is listed in its place.
+    await served.outputGone('florence-itinerary.md')
+    answers.fewer = await read()
   } finally {
     await served.end()
   }
-  ANSWERS.push(JSON.stringify(answers, (_, value) => (typeof value === 'string' && TIME.test(value) ? 'a time' : value), 1).split('\n'))
+  ANSWERS.push(JSON.stringify(answers, null, 1).split('\n'))
   if (ANSWERS.length < 2) return
   const [stub, real] = ANSWERS
   const at = real.findIndex((line, index) => line !== stub[index])
-  record('the stub\'s dashboard is the real server\'s, but for the times: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list', at < 0 && real.length === stub.length && real.length > 1000, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
+  const isEachListed = ['"refused": "unsupported_type"', '"refused": "not_read"', '"title": "tide times.md"'].every((words) => real.some((line) => line.includes(words)))
+  record('the stub\'s dashboard is the real server\'s, but for the times that are no file\'s, with a file listed that is refused for its kind, one that cannot be read and one whose path no block takes: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list and a file is gone', at < 0 && real.length === stub.length && real.length > 1000 && isEachListed, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
 }
 
 // A conversation longer than any screen, whose last reply the user has had.
@@ -405,14 +425,14 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
       return {
         quoted: [...document.querySelectorAll('[data-testid=quoted]')].map((each) => [each.getAttribute('aria-label'), each.querySelector('textarea')?.value ?? null]),
         own: document.querySelector('#composer-text')?.value ?? null,
-        sends: !document.querySelector('[data-testid=composer-send]').disabled,
+        sends: document.querySelector('[data-testid=composer-send][data-state=send]:not([aria-disabled=true])') !== null,
         caret: at instanceof HTMLTextAreaElement ? [at.id ? 'own' : answers.indexOf(at), at.selectionStart] : at.dataset.testid ?? at.localName,
       }
     }),
     // The message in the box sent, and answered.
     send: async () => {
       const before = await page.$$eval(SAID, (all) => all.length)
-      if (viewport.hasTouch) await press('[data-testid=composer-send]')
+      if (viewport.hasTouch) await pressSend(page, press)
       else await page.keyboard.press('Enter')
       await page.waitForFunction((said, count) => document.querySelectorAll(said).length >= count, {}, SAID, before + 2)
       await page.waitForFunction(() => !document.querySelector('[data-slot=typing-dots]'))
@@ -981,7 +1001,7 @@ async function workMeanwhile(server, mode) {
     const WORDS_SAID = 'Someone is counting them, and the rest of this waits for that.'
     const reply = await served.presenting({ words: WORDS_SAID, held: true })
     await page.type('#composer-text', 'How many steps are there?')
-    await app.press('[data-testid=composer-send]')
+    await pressSend(page, app.press)
     const written = () => page.$$eval('[data-testid=agent-message]', (all) => all.at(-1)?.textContent.replace(/[\u2068\u2069]/g, '').trim() ?? '')
     await page.waitForFunction((words) => [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)?.textContent.includes(words), {}, WORDS_SAID)
     await page.evaluate(() => (window.__reply = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)))
@@ -1244,7 +1264,7 @@ const BUBBLES = ['One moment', 'Then the second', 'And last the third'].map((fir
 async function whileReplying(server, mode) {
   await journey([server, mode, { ...asking, paced: true }, withAsked()], async (app) => {
     const { page, served } = app
-    const sends = async () => (mode.viewport.hasTouch ? app.press('[data-testid=composer-send]') : (await page.focus('[data-testid=composer] textarea'), page.keyboard.press('Enter')))
+    const sends = async () => (mode.viewport.hasTouch ? pressSend(page, app.press) : (await page.focus('[data-testid=composer] textarea'), page.keyboard.press('Enter')))
     // What the conversation says last, a bubble at a time, by how each begins.
     const drawn = () => page.$$eval(SAID, (all) => all.at(-1).closest('main').innerText.match(/One moment|Then the second|And last the third|Which night suits dinner\?/g))
     const reply = await served.presenting({ words: BUBBLES.join('\n\n'), held: true })
@@ -1468,12 +1488,12 @@ async function itsFile(server, mode) {
     await page.keyboard.press('Escape')
     await page.waitForFunction(() => !document.querySelector('[data-testid=picture-viewer][open]'))
     await app.comes('closed, the focus is on that file in the box, and the answers are as they were', () => stands(1), [true, last, true])
-    for (const [how, leave] of [['the way back', () => app.press('#back-to-conversation')], ['Escape', () => page.keyboard.press('Escape')]]) {
+    for (const [how, leave] of [['the way back', app.press], ['Escape', () => page.keyboard.press('Escape')]]) {
       await app.press(file(2))
       await page.waitForSelector('[data-testid=reader-view]')
       await page.waitForFunction(() => document.querySelector('[data-testid=reader-view]').textContent.includes('Made for the purpose.'))
       if (how === 'Escape') await app.looks('the file of a quoted question in the reader')
-      await leave()
+      await goBack(page, leave)
       await app.comes(`a text opens in the reader, and ${how} leads to the box, with the focus on that file and the answers as they were`, () => stands(2), [true, last, true])
     }
     const says = () => app.says('[data-testid=quoted-sentences]')
@@ -1520,13 +1540,13 @@ async function cameBack(server, mode) {
     // The server forgets a file that no message has named within a day.
     await served.later()
     refuse(400, '/api/messages')
-    await app.press('[data-testid=composer-send]')
+    await pressSend(page, app.press)
     await page.waitForFunction(() => document.querySelector('[data-testid=tray-sentences]')?.textContent.includes('had expired'))
     await page.waitForSelector('[data-testid=tray-item][data-state=arrived]')
     await app.comes('a message that the server refuses for a file it no longer has brings its quotes back as quotes, with their answers, before the one that had stayed, and no raw text', async () => ({ ...await app.box(), caret: null }), { quoted: [[NIGHT, 'Tuesday at 20:00'], [LIST, '']], own: null, sends: true, caret: null })
     await app.looks('a message that came back, its quotes with it')
     const before = await page.$$eval(SAID, (all) => all.length)
-    await app.press('[data-testid=composer-send]')
+    await pressSend(page, app.press)
     await page.waitForFunction((said, count) => document.querySelectorAll(said).length >= count, {}, SAID, before + 2)
     await app.holds('sent again, it is the message it was', await asSent(served), [`> ${NIGHT}\nTuesday at 20:00`, [quoteOf(1)]])
   })
@@ -1575,7 +1595,7 @@ async function onTwoPages(server, mode) {
       await app.quote('queue', NIGHT)
       await app.press('[data-testid=quoted-suggestion]')
       const reply = await served.presenting({ words: 'It is arranged.', held: true, thinking: true })
-      if (mode.viewport.hasTouch) await app.press('[data-testid=composer-send]')
+      if (mode.viewport.hasTouch) await pressSend(page, app.press)
       else await page.keyboard.press('Enter')
       const waiting = [[MAP, 'asked', null], [LIST, 'asked', null], [NIGHT, 'answered', WORDS.answered]]
       await other.comes('answered on one page, the question is answered on the other as soon as the message is heard, in the panel that is open there, whose title has the focus that the question had', async () => [await other.stand(DIALOG), await other.page.evaluate((dialog) => document.activeElement === document.querySelector(`${dialog} h2`), DIALOG)], [waiting, true])
@@ -1590,7 +1610,7 @@ async function onTwoPages(server, mode) {
       await served.unreachable()
       await app.quote('queue', LIST)
       await page.keyboard.type('A raincoat')
-      if (mode.viewport.hasTouch) await app.press('[data-testid=composer-send]')
+      if (mode.viewport.hasTouch) await pressSend(page, app.press)
       else await page.keyboard.press('Enter')
       await page.waitForFunction(() => [...document.querySelectorAll('button')].some((each) => each.textContent.trim() === 'Resend'))
       for (const on of [app, other]) await on.comes('a message that gets no reply leaves its question waiting again, on both pages', on.button, [WORDS.open(2), '2'])
@@ -1610,36 +1630,12 @@ async function onTwoPages(server, mode) {
 async function doubleTaps(server, mode) {
   await journey([server, mode, { ...asking, ...long() }, async (served, given) => (await filledFurther(served, given), await withAsked()(served))], async (app) => {
     const { page } = app
-    // Two taps at a place, or the second at another, so many ms apart; and what
-    // the second fell on, or null where the machine was late with it, so that it
-    // began past 400 ms.
-    const twice = async (selector, gap = 60, second = selector) => {
-      const [x, y] = await page.$eval(selector, (each) => {
-        if (!each.closest('[data-testid=top], [data-testid=foot]')) each.scrollIntoView({ block: 'center' })
-        window.__presses = []
-        for (const type of ['pointerdown', 'click']) window.addEventListener(type, ({ target, timeStamp }) => window.__presses.push({ type, at: timeStamp, on: [target.closest('button, a, textarea') ?? target].map(({ id, dataset, localName }) => id || dataset.testid || localName)[0] }), { capture: true, signal: (window.__hearing ??= new AbortController()).signal })
-        const box = each.getBoundingClientRect()
-        return [box.left + box.width / 2, box.top + box.height / 2]
-      })
-      const to = second === selector ? [x, y] : await page.$eval(second, (each) => { const box = each.getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2] })
-      await page.touchscreen.tap(x, y)
-      await sleep(gap)
-      await page.touchscreen.tap(...to)
-      await sleep(TAKES)
-      return page.evaluate(() => {
-        window.__hearing.abort()
-        window.__hearing = undefined
-        const first = window.__presses.find(({ type }) => type === 'click')
-        const second = window.__presses.filter(({ type }) => type === 'pointerdown').at(-1)
-        return second.at - first.at < 350 ? second.on : null
-      })
-    }
     const views = () => page.evaluate((conversation, dashboard, dialog) => ({ conversation: document.querySelector(conversation).checkVisibility(), dashboard: Boolean(document.querySelector(dashboard)), panel: Boolean(document.querySelector(dialog)), agent: Boolean(document.querySelector('[data-testid=agent-dialog][open]')) }), CONVERSATION, DASHBOARD, DIALOG)
     // Tried again where the machine was late with the second tap.
-    const inTime = async (selector, before, ...more) => {
+    const inTime = async (selector, before, how) => {
       for (let tries = 0; tries < 5; tries += 1) {
         await before()
-        const on = await twice(typeof selector === 'function' ? await selector() : selector, ...more)
+        const on = await tapTwice(page, selector, how)
         if (on !== null) return on
       }
       return null
@@ -1654,10 +1650,8 @@ async function doubleTaps(server, mode) {
     await app.holds('a double tap on the dashboard\'s button, with a tile under the thumb, brings the dashboard and opens no panel', [Boolean(onTile), await views()], [true, onDashboard])
     console.log(`${app.where}: the second tap on the button fell on ${onTile}`)
     await app.holds('a double tap on the circle, where the agent stands, brings the conversation and does not open the agent\'s dialog', [await inTime(BACK, toDashboard), await views()], ['open-agent', inConversation])
-    const on = await inTime(async () => {
-      await page.$eval(tileOf('queue'), (tile) => tile.scrollIntoView({ block: 'center' }))
-      return `${tileOf('queue')} [data-slot=block-question] button`
-    }, toDashboard)
+    const QUESTION = `${tileOf('queue')} [data-slot=block-question] button`
+    const on = await inTime(QUESTION, async () => (await toDashboard(), await page.$eval(QUESTION, (button) => button.scrollIntoView({ block: 'center' }))))
     await app.holds('a double tap on a question brings its answer once, and presses nothing there', [on !== null, await views(), (await app.box()).quoted], [true, inConversation, [[NIGHT, '']]])
     const LAST = '[data-testid=quoted]:last-child [data-testid=quoted-remove]'
     const bothAnswered = async () => {
@@ -1669,7 +1663,7 @@ async function doubleTaps(server, mode) {
     const crossed = await inTime(LAST, bothAnswered)
     await app.holds('a double tap on the last question\'s cross takes out that one alone, though the cross of the one above it comes under the finger', [crossed, (await app.box()).quoted], ['quoted-remove', [[NIGHT, 'Tuesday at 20:00']]])
     await app.served.presenting({ words: 'It is arranged.' })
-    const sends = await inTime(LAST, bothAnswered, 200, '[data-testid=composer-send]')
+    const sends = await inTime(LAST, bothAnswered, { gap: 200, second: '[data-testid=composer-send]' })
     await app.comes('Send pressed 200 ms after a cross, in the row, which stays where it was, sends the message with what is left', async () => [sends, (await app.box()).quoted, (await asSent(app.served))[0]], ['composer-send', [], `> ${NIGHT}\nTuesday at 20:00`])
   })
 }

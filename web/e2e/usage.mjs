@@ -30,7 +30,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
-import { FREE, QUIET, TAKES, listen, measure, openSections, quiet } from './drive.mjs'
+import { FREE, QUIET, TAKES, goBack, listen, measure, openSections, quiet } from './drive.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 import { frames } from './top-look.mjs'
@@ -167,7 +167,7 @@ async function opened(mode, state, reached) {
       const wrong = [bar === meant.bar ? null : `it is ${bar}`, ...inSettings.problems].filter(Boolean)
       record(`${mode.size}, ${mode.theme}: ${what}, in Settings: ${meant.bar}`, wrong.length === 0, wrong.join(' | '))
       await (await page.$('#settings-section-session')).screenshot({ path: path.join(SHOTS, `${what}, in Settings, ${mode.size}, ${mode.theme}.png`) })
-      await page.click('#back-to-conversation')
+      await goBack(page)
       await ready()
     },
     close: async () => {

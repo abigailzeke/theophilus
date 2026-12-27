@@ -1461,6 +1461,11 @@ export const W = {
     // "Message <agent>", or "Message" when the agent has no name.
     placeholder: (agent: string) => (agent ? `Message ${agent}` : 'Message'),
     send: 'Send',
+    // The control in Send's place while a reply can be stopped, and why one
+    // was not.
+    stop: 'Stop reply',
+    notStopped: 'Could not stop the reply.',
+    notStoppedUnreachable: 'Could not stop the reply. The server is not responding.',
     // The model menu's line under Fable, and its foot.
     fable: 'May be billed to usage credits, depending on your plan.',
     takesEffect: 'Takes effect from the next reply.',
@@ -1525,9 +1530,8 @@ export const W = {
   // no record of it or no longer its bytes, and when it is too large to
   // draw, with what the share control does in its place.
   reader: {
-    // The way back from the reader: its name, and its words.
+    // The name of the way back from the reader.
     back: 'Back to the conversation',
-    backShort: 'Conversation',
     loading: 'Loading…',
     missing: (name: string) => `${isolated(name)} could not be found on the server.`,
     gone: (name: string) => `${isolated(name)} is no longer on the server.`,
@@ -1542,12 +1546,10 @@ export const W = {
   // connection.
   outputs: {
     title: 'Files',
-    // The way back to the conversation: its name, and its words. And from
-    // a file opened out of the view, the way back to it.
+    // The name of the way back to the conversation, and, from a file opened
+    // out of the view, of the way back to it.
     back: 'Back to the conversation',
-    backShort: 'Conversation',
     backToFiles: 'Back to files',
-    backToFilesShort: 'Files',
     loading: 'Loading…',
     failed: 'Could not load the files.',
     empty: 'Files the agent makes for you appear here.',
@@ -1592,9 +1594,8 @@ export const W = {
     open: (waiting: number) => `Dashboard, ${figure(waiting)} for you`,
     // Of a panel that the dashboard no longer has, or no longer shows.
     gone: (title: string) => `${isolated(title)} is no longer on the dashboard.`,
-    // The way back to the conversation: its name, and its words.
+    // The name of the way back to the conversation.
     back: 'Back to the conversation',
-    backShort: 'Conversation',
     loading: 'Loading…',
     // One panel, being read for the first time, as a screen reader hears it.
     loadingOf: (title: string) => `${isolated(title)} is loading`,
@@ -1710,9 +1711,11 @@ export const W = {
     show: (title: string) => `Show ${isolated(title)}`,
   },
 
-  // Why a reply was ended before it was whole, by the server's word for it:
-  // under what was kept of it, or, where nothing was, under the message.
+  // A reply that is being stopped at the user's word; and why one was ended
+  // before it was whole, by the server's word for it: under what was kept of
+  // it, or, where nothing was, under the message.
   ended: {
+    stopping: 'Stopping…',
     kept: {
       stopped: 'This reply was stopped. Any changes the agent made remain.',
       silent: 'The agent stopped responding, so this reply is incomplete. Any changes it made remain.',
@@ -1889,10 +1892,10 @@ export const W = {
 
   settings: {
     title: 'Settings',
+    // The name of the way back to the conversation, and of the one from the log
+    // to Settings.
     back: 'Back to the conversation',
-    // The back control's visible text. Its accessible name is `back`,
-    // above.
-    backShort: 'Conversation',
+    backTo: 'Back to Settings',
     user: 'Your name',
     agent: 'Agent name',
     grants: 'Saved permissions',
