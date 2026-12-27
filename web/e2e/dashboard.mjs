@@ -35,7 +35,7 @@
 // 8. The time from the press on the button to the first number on the page, at
 //    40 panels, on the real server: said, and not held.
 // 9. The stub's dashboard held to the real server's, over the same
-//    conversation, files, two of which do not open, queue, run and subagents, but
+//    conversation, files, three of which do not open, queue, run and subagents, but
 //    for the times that are no file's; and what each refuses of what a message
 //    quotes, body by body.
 // 10. The subagents, in each way they can stand together: none, one at work,
@@ -235,13 +235,15 @@ const sent = (url, body) => fetch(`${url}/api/messages`, { method: 'POST', heade
 const answered = async (url, id, text, quotes) => (await sent(url, { id, text, ...(quotes && { quotes }) })).text()
 
 // Files of the next journey's own, among the five newest: one refused for its
-// kind, and one that the server cannot read; and what is asked about the first.
+// kind, one that the server cannot read, and one whose path no block takes, with a
+// line break in its name; and what is asked about the first and the last.
 await writeFile(path.join(scratch, 'archive'), Buffer.from('504b0304ff', 'hex'))
 const SHUT = [
   { path: 'harbour-photos.zip', at: path.join(scratch, 'archive'), changed: NOW - 3 * HOUR },
   { path: 'locked-notes.md', at: path.join(scratch, 'words'), changed: NOW - 4 * HOUR, unreadable: true },
+  { path: 'Harbour/tide\ntimes.md', at: path.join(scratch, 'words'), changed: NOW - 5 * HOUR },
 ]
-const OF_SHUT = { kind: 'review', question: 'Are these the photos to print?', file: SHUT[0].path }
+const OF_SHUT = [{ kind: 'review', question: 'Are these the photos to print?', file: SHUT[0].path }, { kind: 'review', question: 'Are these the tides?', file: SHUT[2].path }]
 
 // The stub's answers held to the real server's, with files that open and files
 // that do not: just started; once a run has reported and a reply is there; as the
@@ -266,7 +268,7 @@ async function alike(server) {
     // The numbers that the real server's stand-in gives with its first reply.
     if (server.scripted) served.stub.state.context = { tokens: 183000, window: 1000000 }
     answers.ran = await read()
-    for (const change of [{ asked: [...ASKED, OF_SHUT] }, { answered: [2] }, { settled: [1] }, { answered: [3] }, { settled: [2, 3, 4] }]) answers[JSON.stringify(change)] = [await served.queue(change), await read()]
+    for (const change of [{ asked: [...ASKED, ...OF_SHUT] }, { answered: [2] }, { settled: [1] }, { answered: [3] }, { settled: [2, 3, 4, 5] }]) answers[JSON.stringify(change)] = [await served.queue(change), await read()]
     const untitled = partsIn('working').map((part) => ({ ...part, title: '', step: null }))
     for (const parts of [untitled, partsIn('working', 'working'), partsIn('done', 'working', 'stopped', 'failed', 'working'), partsIn('failed', 'done', 'stopped'), partsIn('stopped', 'stopped', 'done'), partsIn('done', 'done'), partsIn(...Array(9).fill('working'), 'done', 'failed'), partsIn(...Array(16).fill('stopped')), []]) {
       await served.subagents(parts)
@@ -284,6 +286,9 @@ async function alike(server) {
     answers.back = await read()
     await served.disconnected(TRAINS)
     answers.gone = await read()
+    // The next after the five, in a folder, is listed in its place.
+    await served.outputGone('florence-itinerary.md')
+    answers.fewer = await read()
   } finally {
     await served.end()
   }
@@ -291,8 +296,8 @@ async function alike(server) {
   if (ANSWERS.length < 2) return
   const [stub, real] = ANSWERS
   const at = real.findIndex((line, index) => line !== stub[index])
-  const isEachListed = ['unsupported_type', 'not_read'].every((why) => real.some((line) => line.includes(`"refused": "${why}"`)))
-  record('the stub\'s dashboard is the real server\'s, but for the times that are no file\'s, with a file listed that is refused for its kind and one that cannot be read: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list', at < 0 && real.length === stub.length && real.length > 1000 && isEachListed, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
+  const isEachListed = ['"refused": "unsupported_type"', '"refused": "not_read"', '"title": "tide times.md"'].every((words) => real.some((line) => line.includes(words)))
+  record('the stub\'s dashboard is the real server\'s, but for the times that are no file\'s, with a file listed that is refused for its kind, one that cannot be read and one whose path no block takes: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list and a file is gone', at < 0 && real.length === stub.length && real.length > 1000 && isEachListed, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
 }
 
 // A conversation longer than any screen, whose last reply the user has had.

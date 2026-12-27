@@ -53,12 +53,20 @@ const FILES_SHOWN = 5
 // The largest picture a panel names: its bytes, and its pixels a side.
 const PICTURE_BYTES = 1024 * 1024
 const PICTURE_SIDE = 2048
+// The most characters of a line, and what none holds: a control character, a
+// line separator, a mark that turns the direction of text and half of a surrogate
+// pair (theophilus/plain_text.py).
+const LINE_LENGTH = 200
+const NOT_PLAIN = /[\p{Cc}\p{Cs}\u2028-\u202e\u2066-\u2069]/gu
 
 const text = (words) => [{ kind: 'text', text: words }]
 // An object without those of its members that say nothing, as the server leaves
 // them out.
 const said = (members) => Object.fromEntries(Object.entries(members).filter(([, value]) => value !== null && value !== undefined))
-const nameOf = (where) => where.split('/').at(-1)
+// The name of a file, made one line, and not cut as the server cuts a longer one;
+// and whether a block takes its path.
+const nameOf = (where) => where.split('/').at(-1).replace(NOT_PLAIN, ' ').trim().replace(/\s+/g, ' ')
+const isTaken = (where) => [...where].length <= LINE_LENGTH && where === where.trim() && where.search(NOT_PLAIN) < 0
 // When a file was last changed, given in milliseconds, to the second.
 const toSecond = (changed) => new Date(Math.floor(changed / 1000) * 1000).toISOString().replace('.000Z', '+00:00')
 
@@ -70,8 +78,8 @@ const OWN = {
     if (!queue.length) return { blocks: text('Nothing waiting.') }
     const items = []
     for (const { number, revision, asks, question, suggestion, why, file = null, time, answered } of queue) {
-      const { refused: _, ...about } = file === null ? {} : { file, file_name: nameOf(file), ...await openedOf(file, found) }
-      items.push(said({ number, revision, asks, question, suggestion, why, ...about, time, answered: answered || null }))
+      const { file: opens, refused: _, ...about } = file === null ? {} : { file_name: nameOf(file), ...await openedOf(file, found) }
+      items.push(said({ number, revision, asks, question, suggestion, why, file: opens, ...about, time, answered: answered || null }))
     }
     return { blocks: [{ kind: 'questions', items }], count: queue.filter(({ answered }) => !answered).length }
   },
@@ -120,8 +128,9 @@ const OWN = {
 
 // What a press on a file opens, with its picture, where it is one that a panel
 // shows, and when it was last changed, to the nanosecond; or why it opens
-// nothing.
+// nothing. Nothing for a file whose path no block takes.
 async function openedOf(file, found) {
+  if (!isTaken(file)) return {}
   const { shown, refused, exactly } = (await found(file)) ?? { refused: 'gone' }
   if (refused) return { file, refused }
   const { media_type, bytes, width, height } = shown
