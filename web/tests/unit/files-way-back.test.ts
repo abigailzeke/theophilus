@@ -1,6 +1,7 @@
 // The Files view in the App, as jsdom sees it: opened from the folder
 // control in the conversation's top, named Files, beside Settings; the
-// frame's way back in its top, named by the view's own words, and back,
+// frame's way back in its top, a circle with no word beside its arrow, named
+// for where it leads, and back,
 // by that control and by Escape, to the conversation, with the focus on
 // the folder control, the list let go; a Markdown file of it opened in the
 // reader, whose way back is named for the view, and back, by it and by
@@ -87,6 +88,8 @@ async function app() {
   return { root, mounted, made }
 }
 
+// What the way back is: its name, its title, the words it shows and its shape.
+const way = (root: Element) => [back(root).getAttribute('aria-label'), back(root).title, back(root).textContent?.trim(), back(root).dataset.size]
 const back = (root: Element) => root.querySelector('#back-to-conversation') as HTMLButtonElement
 const escape = () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
 const shown = (root: Element) => (root.querySelector('[data-testid=files-view]') ? 'files' : root.querySelector('[data-testid=reader-view]') ? 'reader' : root.querySelector('main[data-testid=conversation-view]') ? 'conversation' : null)
@@ -97,12 +100,12 @@ describe('the Files view in the App', () => {
     const folder = root.querySelector('#open-files') as HTMLButtonElement
     const controls = [...root.querySelectorAll('[data-testid=conversation-top] button')]
     const control = { name: folder.getAttribute('aria-label'), next: controls[controls.indexOf(folder) + 1]?.id }
-    const ways: Array<[string | null, string | null, string | null, boolean]> = []
+    const ways: unknown[] = []
     for (const how of ['control', 'escape'] as const) {
       ;(root.querySelector('#open-files') as HTMLButtonElement).click()
       await flush()
       const opened = shown(root)
-      const named = [back(root).getAttribute('aria-label'), back(root).textContent?.trim()].join(' / ')
+      const named = way(root)
       if (how === 'control') back(root).click()
       else escape()
       await flush()
@@ -112,8 +115,8 @@ describe('the Files view in the App', () => {
     expect({ control, ways, asked: made.world.outputsAsked }).toEqual({
       control: { name: W.header.openFiles, next: 'open-settings' },
       ways: [
-        ['files', `${W.outputs.back} / ${W.outputs.backShort}`, 'conversation', true],
-        ['files', `${W.outputs.back} / ${W.outputs.backShort}`, 'conversation', true],
+        ['files', ['Back to the conversation', 'Back to the conversation', '', 'round'], 'conversation', true],
+        ['files', ['Back to the conversation', 'Back to the conversation', '', 'round'], 'conversation', true],
       ],
       asked: ['', ''],
     })
@@ -123,12 +126,12 @@ describe('the Files view in the App', () => {
     const { root, mounted, made } = await app()
     ;(root.querySelector('#open-files') as HTMLButtonElement).click()
     await flush()
-    const ways: Array<[string | null, string, string | null, boolean, number]> = []
+    const ways: unknown[] = []
     for (const how of ['control', 'escape'] as const) {
       ;(root.querySelector(`[data-output="${idOf('plan.md')}"]`) as HTMLAnchorElement).click()
       await flush()
       const opened = shown(root)
-      const named = [back(root).getAttribute('aria-label'), back(root).textContent?.trim()].join(' / ')
+      const named = way(root)
       if (how === 'control') back(root).click()
       else escape()
       await flush()
@@ -136,8 +139,8 @@ describe('the Files view in the App', () => {
     }
     mounted.unmount()
     expect(ways).toEqual([
-      ['reader', `${W.outputs.backToFiles} / ${W.outputs.backToFilesShort}`, 'files', true, 1],
-      ['reader', `${W.outputs.backToFiles} / ${W.outputs.backToFilesShort}`, 'files', true, 1],
+      ['reader', ['Back to files', 'Back to files', '', 'round'], 'files', true, 1],
+      ['reader', ['Back to files', 'Back to files', '', 'round'], 'files', true, 1],
     ])
   })
 

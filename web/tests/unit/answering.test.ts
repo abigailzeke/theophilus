@@ -4,9 +4,10 @@
 // answer, a panel that was open closed by it; a second one, while the first is
 // half answered; one that is in the message already; an eleventh; and one while a
 // reply is being written. Then the first moments of the dashboard and of the
-// conversation it leads back to, and those of whatever comes down as a question
-// is taken out of the box, in which the second tap of a double tap presses
-// nothing. e2e/dashboard.mjs does each by touch, in a browser.
+// conversation it leads back to, those of whatever comes down as a question
+// is taken out of the box, and those of the view that any other's way back leads
+// to, in which the second tap of a double tap presses nothing. e2e/dashboard.mjs
+// does each of the first by touch, in a browser, and e2e/reader.mjs the last.
 
 import { createApp, nextTick, type App } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -207,12 +208,56 @@ describe('the first moments of a view', () => {
     expect([await press('#open-dashboard', 200), Boolean(part('[data-testid=dashboard-view]'))]).toEqual([false, false])
   })
 
-  it('are of no other view', async () => {
-    const { press, part } = await app()
-    const seen = []
-    for (const [there, back] of [['#open-settings', '#back-to-conversation'], ['#open-files', '#back-to-conversation']]) {
-      seen.push(await press(there, 0), await press(back, 0))
+  // The other views, each by the presses that open it from the conversation, and
+  // the one its way back leads to.
+  const PLAN = '[data-testid=files-view] [data-output]'
+  const VIEW_LOG = '[data-testid=settings-panel] #open-log'
+  const WAYS: Array<[string, string[], string]> = [
+    ['Settings', ['#open-settings'], 'conversation'],
+    ['Files', ['#open-files'], 'conversation'],
+    ['the reader, out of Files', ['#open-files', PLAN], 'files'],
+    ['the log, out of Settings', ['#open-settings', '#settings-log', VIEW_LOG], 'settings'],
+    ['the log of a message', ['[data-testid=message-more]', '[data-testid=message-menu] button'], 'conversation'],
+  ]
+  async function apart() {
+    vi.stubGlobal('fetch', async () => new Response('# The week\n'))
+    held.fake!.world.outputs[''] = { files: [{ id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 11, width: null, height: null, direction: 'presented', folder: '', changed: '2026-12-21T09:01:00+08:00', cursor: '1797814860000000000.a1b2c3d4e5f60718', refused: null }], before: null }
+    const it = await app()
+    const VIEWS = { conversation: '#open-agent', settings: '[data-testid=settings-panel]', files: '[data-testid=files-view]', reader: '[data-testid=reader-view]', log: '[data-testid=log-screen]' }
+    return {
+      ...it,
+      go: async (ways: string[]) => {
+        // Each view's own opening takes the next press at once.
+        for (const way of ways) expect([way, await it.press(way, 0)]).toEqual([way, true])
+      },
+      now: () => Object.entries(VIEWS).flatMap(([view, selector]) => (it.part(selector) ? [view] : [])).join(' and '),
+      dialog: () => document.querySelector('[data-testid=agent-dialog][open]') !== null,
     }
-    expect([seen, Boolean(part('#open-settings'))]).toEqual([[true, true, true, true], true])
+  }
+  const BACK_CIRCLE = '#back-to-conversation'
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each(WAYS)('of the view that the way back leads to take no press on what came there, nor on the way back where that stays, and any later one: from %s', async (_from, ways, to) => {
+    const { go, press, now, dialog, part } = await apart()
+    await go(ways)
+    // Past those of a view that a way back led to before.
+    expect(await press(BACK_CIRCLE)).toBe(true)
+    const there = to === 'conversation' ? ['#open-agent', '#open-settings', '#open-agent'] : [BACK_CIRCLE, BACK_CIRCLE, BACK_CIRCLE]
+    const early = [await press(there[0], 0), await press(there[1], 200), await press(there[2], 199), now(), dialog()]
+    expect(early).toEqual([false, false, false, to, false])
+    expect([await press(there[1], 1), now()]).toEqual([true, to === 'conversation' ? 'settings' : 'conversation'])
+    expect(part(BACK_CIRCLE) === null).toBe(to !== 'conversation')
+  })
+
+  it.each(WAYS.filter(([from]) => /Files|reader/.test(from)))('of the view that Escape leads back to take none either, and hold no key back: from %s', async (_from, ways, to) => {
+    const { go, press, now } = await apart()
+    await go(ways)
+    const escape = () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    vi.advanceTimersByTime(1000)
+    escape()
+    await flush()
+    const next = to === 'conversation' ? '#open-settings' : BACK_CIRCLE
+    expect([now(), await press(next, 399), now()]).toEqual([to, false, to])
+    expect([await press(next, null), now()]).toEqual([true, to === 'conversation' ? 'settings' : 'conversation'])
   })
 })

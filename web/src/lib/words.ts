@@ -1476,9 +1476,8 @@ export const W = {
   // no record of it or no longer its bytes, and when it is too large to
   // draw, with what the share control does in its place.
   reader: {
-    // The way back from the reader: its name, and its words.
+    // The name of the way back from the reader.
     back: 'Back to the conversation',
-    backShort: 'Conversation',
     loading: 'Loading…',
     missing: (name: string) => `${isolated(name)} could not be found on the server.`,
     gone: (name: string) => `${isolated(name)} is no longer on the server.`,
@@ -1493,12 +1492,10 @@ export const W = {
   // connection.
   outputs: {
     title: 'Files',
-    // The way back to the conversation: its name, and its words. And from
-    // a file opened out of the view, the way back to it.
+    // The name of the way back to the conversation, and, from a file opened
+    // out of the view, of the way back to it.
     back: 'Back to the conversation',
-    backShort: 'Conversation',
     backToFiles: 'Back to files',
-    backToFilesShort: 'Files',
     loading: 'Loading…',
     failed: 'Could not load the files.',
     empty: 'Files the agent makes for you appear here.',
@@ -1543,9 +1540,8 @@ export const W = {
     open: (waiting: number) => `Dashboard, ${figure(waiting)} for you`,
     // Of a panel that the dashboard no longer has, or no longer shows.
     gone: (title: string) => `${isolated(title)} is no longer on the dashboard.`,
-    // The way back to the conversation: its name, and its words.
+    // The name of the way back to the conversation.
     back: 'Back to the conversation',
-    backShort: 'Conversation',
     loading: 'Loading…',
     // One panel, being read for the first time, as a screen reader hears it.
     loadingOf: (title: string) => `${isolated(title)} is loading`,
@@ -1842,10 +1838,10 @@ export const W = {
 
   settings: {
     title: 'Settings',
+    // The name of the way back to the conversation, and of the one from the log
+    // to Settings.
     back: 'Back to the conversation',
-    // The back control's visible text. Its accessible name is `back`,
-    // above.
-    backShort: 'Conversation',
+    backTo: 'Back to Settings',
     user: 'Your name',
     agent: 'Agent name',
     grants: 'Saved permissions',

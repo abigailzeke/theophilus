@@ -42,12 +42,15 @@
 //   with the caret in its answer in the message box. The conversation stays on
 //   the page meanwhile, not drawn, and so is where the user left it. What
 //   passes beneath the top there gives way into the light the view stands in.
-//   As the dashboard comes, as the conversation comes back from it, and as a
-//   question is taken out of the message box, by which what stood above it
-//   comes down, the frame takes no press in its first moments
+// - The way back of every other view is one circle in the top, with an arrow
+//   alone, named by where it leads.
+// - As the dashboard comes, as any view is left by its way back, by Escape too,
+//   and as a question is taken out of the message box, by which what stood above
+//   it comes down, the frame takes no press in its first moments
 //   (ui/first-moments), so that the second tap of a double tap presses nothing
-//   of what came under the finger. What stays where it was then, which the box
-//   says, takes every press.
+//   of what came under the finger, the way back of the view that came among it.
+//   What stays where it was as a question is taken out, which the box says,
+//   takes every press.
 // - Files dropped anywhere outside the conversation and the box are
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
@@ -192,21 +195,18 @@ function readFromBox(file: AttachedFile, of: QuotedId) {
   view.value = 'reader'
 }
 
-// The dashboard and the conversation take each other's place, and what stood
-// above a thing taken out of the message box takes that one's: in the first
-// moments of each the frame takes no press, but, of the last, on the box's row,
-// which stays where it was.
+// The dashboard takes the conversation's place, a way back leads to another view
+// than the one it stands in, and what stood above a thing taken out of the
+// message box takes that one's: in the first moments of each the frame takes no
+// press, but, of the last, on the box's row, which stays where it was.
 const { begin: beginFirstMoments, beginRound: beginFirstMomentsRound, guard: firstMoments } = useFirstMoments()
 function openDashboard() {
   view.value = 'dashboard'
   beginFirstMoments()
 }
-function leaveDashboard() {
+function toAnswer(question: QuotedId) {
   view.value = 'conversation'
   beginFirstMoments()
-}
-function toAnswer(question: QuotedId) {
-  leaveDashboard()
   composer.value?.toAnswer(question)
 }
 // Whether the share control stands in the top: a question of the reading's
@@ -214,6 +214,7 @@ function toAnswer(question: QuotedId) {
 const topShares = computed(() => reader.state.file !== null && shareStands(reader.reading.value, reader.state.sharing) === 'top')
 
 function back() {
+  beginFirstMoments()
   if (view.value === 'reader' && readerFrom.value === 'files') {
     const stood = rowStood
     rowStood = null
@@ -234,7 +235,7 @@ function back() {
     return
   }
   if (view.value === 'dashboard') {
-    leaveDashboard()
+    view.value = 'conversation'
     focusOn('open-dashboard')
     return
   }
@@ -271,25 +272,14 @@ function back() {
       conversation.value?.backTo(from.control, { message: from, edge: () => header.value?.getBoundingClientRect().bottom ?? 0 })
     })
 }
-// From a log opened in Settings, back goes to Settings, and its label
-// says so; and from a file opened out of the Files view, back goes to it.
-const backToSettings = computed(() => view.value === 'log' && logFrom.value === 'settings')
-const backToFiles = computed(() => view.value === 'reader' && readerFrom.value === 'files')
-// The way back's name and its words, by where it goes.
+// The way back's name, by where it leads: from a log opened in Settings to
+// Settings, from a file opened out of the Files view to that, and from any other
+// to the conversation.
 const backNamed = computed(() => {
-  if (backToSettings.value) return undefined
-  if (backToFiles.value) return W.outputs.backToFiles
-  if (view.value === 'log') return W.log.back
-  if (view.value === 'reader') return W.reader.back
+  if (view.value === 'log') return logFrom.value === 'settings' ? W.settings.backTo : W.log.back
+  if (view.value === 'reader') return readerFrom.value === 'files' ? W.outputs.backToFiles : W.reader.back
   if (view.value === 'files') return W.outputs.back
   return W.settings.back
-})
-const backWords = computed(() => {
-  if (backToSettings.value) return W.settings.title
-  if (backToFiles.value) return W.outputs.backToFilesShort
-  if (view.value === 'reader') return W.reader.backShort
-  if (view.value === 'files') return W.outputs.backShort
-  return W.settings.backShort
 })
 const now = ref(performance.now())
 const shown = computed(() => state.requests[0] ?? null)
@@ -529,9 +519,7 @@ onBeforeUnmount(() => {
                end. -->
           <div v-else data-testid="top-row" class="flex items-center justify-between gap-2">
             <Glass>
-              <Button id="back-to-conversation" class="gap-1 pr-4 pl-2 text-base font-semibold" :aria-label="backNamed" @click="back">
-                <ChevronLeftIcon class="size-icon" />{{ backWords }}
-              </Button>
+              <Button id="back-to-conversation" size="round" :title="backNamed" :aria-label="backNamed" @click="back"><ChevronLeftIcon /></Button>
             </Glass>
             <Glass v-if="view === 'reader' && topShares">
               <ReaderShare data-testid="reader-share" :reader="reader" />

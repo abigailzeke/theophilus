@@ -597,7 +597,6 @@ describe('the box to type in', () => {
 describe('the top of the conversation', () => {
   it('names the gear Settings, whatever the agent is called, and the way back the conversation', () => {
     expect(W.header.openSettings).toBe('Settings')
-    expect(W.settings.backShort).toBe('Conversation')
     expect(W.settings.back).toBe('Back to the conversation')
   })
 })
