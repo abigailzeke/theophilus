@@ -151,6 +151,12 @@ const LISTED: Array<[string, string]> = [
   ['dashboard', 'panel_filled'],
   ['dashboard', 'order_ignored'],
   ['dashboard', 'answers_unchecked'],
+  ['dashboard', 'panels_listed'],
+  ['dashboard', 'panels_lost'],
+  ['dashboard', 'panel_left_out'],
+  ['dashboard', 'panel_icon_refused'],
+  ['dashboard', 'saved_panels_unread'],
+  ['dashboard', 'saved_panels_unkept'],
   ['dashboard', 'dashboard.show'],
   ['dashboard', 'dashboard.read'],
   ['dashboard', 'dashboard.arrange'],
@@ -400,6 +406,38 @@ describe('a sentence for every entry of the design', () => {
     // What is beside any other reason is not said.
     expect(unfilled({ reason: 'conversation_unavailable', cause: 'key_missing' })).toBe('Could not fill the dashboard panel almanac.tides: the conversation cannot be opened.')
     expect(says('dashboard', 'panel_filled', { reason: 'service_unavailable', cause: 'no_answer' }, 'NotFilled')).toBe('Could not fill the dashboard panel: its service did not respond.')
+  })
+
+  it('says how the panels of a service installed with Theophilus are followed, by its name, and why they are no longer', () => {
+    const listed = (fields: Record<string, LogValue>) => says('dashboard', 'panels_listed', fields)
+    expect(listed({ server: 'almanac', count: 2 })).toBe('Read which dashboard panels the service almanac has: 2 panels.')
+    expect(listed({ server: 'almanac', count: 1 })).toBe('Read which dashboard panels the service almanac has: 1 panel.')
+    expect(listed({ server: 'almanac', count: 0 })).toBe('Read which dashboard panels the service almanac has: 0 panels.')
+    expect(listed({ server: 'almanac' })).toBe('Read which dashboard panels the service almanac has.')
+    expect(listed({ count: 2 })).toBe('Read which dashboard panels a service installed with Theophilus has: 2 panels.')
+    const lost = (fields: Record<string, LogValue>) => says('dashboard', 'panels_lost', fields)
+    expect(['no_answer', 'key_missing', 'key_refused', 'not_understood', 'failed', 'odd'].map((reason) => lost({ server: 'almanac', reason }))).toEqual([
+      'The service almanac no longer tells of changes to its dashboard panels: it did not respond.',
+      'The service almanac no longer tells of changes to its dashboard panels: its key is missing.',
+      'The service almanac no longer tells of changes to its dashboard panels: its key was refused.',
+      'The service almanac no longer tells of changes to its dashboard panels: its response could not be read.',
+      'The service almanac no longer tells of changes to its dashboard panels: it reported an error.',
+      'The service almanac no longer tells of changes to its dashboard panels: odd.',
+    ])
+    expect(lost({ server: 'almanac' })).toBe('The service almanac no longer tells of changes to its dashboard panels.')
+    expect(lost({ reason: 'no_answer' })).toBe('A service installed with Theophilus no longer tells of changes to its dashboard panels: it did not respond.')
+  })
+
+  it('says what of such a panel could not be used, by the panel’s ID', () => {
+    const panel = 'almanac.tides'
+    expect(says('dashboard', 'panel_left_out', { panel })).toBe('Left out the dashboard panel almanac.tides: its definition could not be used.')
+    expect(says('dashboard', 'panel_left_out')).toBe('Left out the dashboard panel: its definition could not be used.')
+    expect(says('dashboard', 'panel_icon_refused', { panel })).toBe('The dashboard panel almanac.tides has no icon of its own: the file could not be used.')
+    expect(says('dashboard', 'panel_icon_refused')).toBe('The dashboard panel has no icon of its own: the file could not be used.')
+    // Whatever the reason, which an opened entry shows.
+    for (const reason of ['cannot_read', 'not_a_file', 'too_large', 'not_panels', 'newer_version', 'odd']) expect(says('dashboard', 'saved_panels_unread', { reason })).toBe('The saved panels of the services could not be read.')
+    expect(says('dashboard', 'saved_panels_unread')).toBe('The saved panels of the services could not be read.')
+    expect(says('dashboard', 'saved_panels_unkept', { errno: 'ENOSPC' })).toBe('The panels of the services could not be saved.')
   })
 
   it('says what a subagent did as the agent’s own, and that a subagent did it', () => {

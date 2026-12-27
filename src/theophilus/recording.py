@@ -1323,6 +1323,51 @@ class Recorder:
         self.record("theophilus", "modules_unused", "warning",
                     fields={"reason": _word(reason)})
 
+    # The panels that the modules offer.
+
+    def panels_listed(self, id: str, count: int) -> None:
+        """Record that a module's panels were listed, as the stream of their
+        changes was opened, as dashboard · panels_listed, by the module's ID
+        and how many it offers."""
+        self.record("dashboard", "panels_listed",
+                    fields={**_server_named({"name": id}), "count": count})
+
+    def panels_lost(self, id: str, reason: str) -> None:
+        """Record that a stream of the changes of a module's panels, which was
+        open, is no more, as dashboard · panels_lost, a warning, by the
+        module's ID and why. That it cannot be opened again is not recorded:
+        panels_listed says once it is."""
+        self.record("dashboard", "panels_lost", "warning",
+                    fields={**_server_named({"name": id}),
+                            "reason": _word(reason)})
+
+    def panel_left_out(self, panel: str) -> None:
+        """Record that a panel which a module offers is left out, since what
+        the module says of it is no definition, as dashboard · panel_left_out,
+        a warning, by the ID that it would have on the dashboard."""
+        self.record("dashboard", "panel_left_out", "warning",
+                    fields={"panel": _panel(panel)})
+
+    def panel_icon_refused(self, panel: str) -> None:
+        """Record that a panel stands without the icon that its module gave,
+        which is refused, as dashboard · panel_icon_refused, a warning, by the
+        panel's ID."""
+        self.record("dashboard", "panel_icon_refused", "warning",
+                    fields={"panel": _panel(panel)})
+
+    def saved_panels_unread(self, reason: str) -> None:
+        """Record that the file of the panels which the modules last offered
+        could not be read and counts as none, as dashboard ·
+        saved_panels_unread, a warning, with why in a word."""
+        self.record("dashboard", "saved_panels_unread", "warning",
+                    fields={"reason": _word(reason)})
+
+    def saved_panels_unkept(self, error: OSError) -> None:
+        """Record that that file could not be written, as dashboard ·
+        saved_panels_unkept, a warning, by the system's name for why."""
+        self.record("dashboard", "saved_panels_unkept", "warning",
+                    fields={"errno": errno.errorcode.get(error.errno)})
+
     # The dashboard.
 
     def order_ignored(self) -> None:

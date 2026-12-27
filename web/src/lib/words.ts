@@ -487,6 +487,7 @@ const MODULE_MISSED: Record<string, string> = {
   key_missing: 'its key is missing',
   key_refused: 'its key was refused',
   not_understood: 'its response could not be read',
+  failed: 'it reported an error',
 }
 
 // Entry sentences by component, then by entry name.
@@ -559,6 +560,29 @@ const BY_PART: Record<string, Record<string, Say>> = {
     // A panel could not be looked through for what a message with no reply
     // had answered, as a message ends or is heard, or as the server starts.
     answers_unchecked: (f) => [t('Could not check the dashboard panel'), ...panelOf(f), t(' for answers whose message has no reply'), ...(f.outcome !== null ? [t(': '), failure(f.outcome)] : []), t('.')],
+    // The panels of a service installed with Theophilus: which it has, as a
+    // stream of their changes is opened, and that such a stream is over.
+    panels_listed: (f) => {
+      const server = f.text('server')
+      const count = f.count('count')
+      return [
+        t('Read which dashboard panels '), ...(server !== null ? [t('the service '), s(server)] : [t('a service installed with Theophilus')]),
+        t(` has${count !== null ? `: ${counted(count, 'panel', 'panels')}` : ''}.`),
+      ]
+    },
+    panels_lost: (f) => {
+      const server = f.text('server')
+      return [
+        ...(server !== null ? [t('The service '), s(server)] : [t('A service installed with Theophilus')]), t(' no longer tells of changes to its dashboard panels'),
+        ...(f.text('reason') !== null ? [t(': '), why(f, MODULE_MISSED)] : []), t('.'),
+      ]
+    },
+    // What such a service says of a panel, or its icon, could not be used.
+    panel_left_out: (f) => [t('Left out the dashboard panel'), ...panelOf(f), t(': its definition could not be used.')],
+    panel_icon_refused: (f) => [t('The dashboard panel'), ...panelOf(f), t(' has no icon of its own: the file could not be used.')],
+    // What each service last had is kept, for a start at which it is down.
+    saved_panels_unread: () => [t('The saved panels of the services could not be read.')],
+    saved_panels_unkept: () => [t('The panels of the services could not be saved.')],
   },
   tool_server: {
     request: (f) => {

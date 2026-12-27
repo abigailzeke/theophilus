@@ -46,6 +46,7 @@ from concurrent.futures import CancelledError, Future
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
+from functools import partial
 from itertools import chain, repeat
 from typing import Any
 
@@ -183,19 +184,16 @@ class McpPanels:
                  broke: Callable[[str], None]) -> None:
         self._module = module
         self._key = key
-        self._within = within
-        self._again = again
         self._changed = changed
         self._tell_listed = listed
         self._tell_broke = broke
         self._loop = _Loop(f"panels-{module.id}")
-        self._unread = _Unread(self._read, self._waits, changed)
+        self._connection = partial(_of_the_host, module.address, key)
+        self._waits = partial(_waits, again)
+        self._reads = _Reads(self._connection, within, self._waits, changed)
         self._listed: tuple[Offered, ...] | None = None
         # Why there is no stream, as the last try to open one found it.
         self._reason = NO_ANSWER
-        # Whether the module, as it was last found, has no panels that are
-        # known here.
-        self._foreign = False
 
     def begin(self) -> None:
         """Follow the module from now on, until close."""
@@ -218,7 +216,7 @@ class McpPanels:
 
     def read(self, panel: Offered, day: date) -> Held:
         try:
-            found = self._loop.begun(self._read(panel, day)).result()
+            found = self._loop.begun(self._reads.read(panel, day)).result()
         except CancelledError:
             # It was closed meanwhile.
             raise self._unavailable(_Missed(NO_ANSWER)) from None
@@ -228,47 +226,6 @@ class McpPanels:
 
     def _unavailable(self, missed: _Missed) -> PanelsUnavailable:
         return PanelsUnavailable(self._module.id, missed.reason, missed.why)
-
-    def _waits(self) -> Iterator[float]:
-        """The seconds to wait before each time that a thing is tried again."""
-        return chain(self._again, repeat(self._again[-1]))
-
-    def _connection(self, **more: Any) -> "_Connection":
-        """A connection that is not open yet, by the key as it is now."""
-        return _Connection(self._module.address, self._key().value,
-                           extensions=[advertise(
-                               EXTENSION, {"revision": REVISION})], **more)
-
-    async def _read(self, panel: Offered, day: date) -> Held | _Missed:
-        """Find what a panel holds of a day, or why that cannot be told, by
-        the time that a read has."""
-        asking = asyncio.ensure_future(self._asked(panel, day))
-        await asyncio.wait([asking], timeout=self._within)
-        if asking.done():
-            found = asking.result()
-        else:
-            asking.cancel()
-            found = _Missed(NO_ANSWER)
-        self._unread.came_to(panel, day, found)
-        return found
-
-    async def _asked(self, panel: Offered, day: date) -> Held | _Missed:
-        """Ask the module for what a panel holds of a day. It raises nothing,
-        since nobody is left to hear it of a read whose time is up."""
-        if self._foreign:
-            return _Missed(NOT_UNDERSTOOD)
-        try:
-            # With the revision known, nothing is asked for before the read.
-            connection = self._connection(mode=LATEST_MODERN_VERSION)
-        except ClientKeyUnavailable as error:
-            return _Missed(_of_the_key(error))
-        try:
-            address = UriTemplate.parse(panel.says["day"]).expand(
-                {"day": day.isoformat()})
-            async with connection.opened() as client:
-                return _held(await client.read_resource(address))
-        except Exception as error:
-            return _missed(connection, error)
 
     async def _follow(self) -> None:
         """Hold the stream open, and open it again whenever it is over. That
@@ -293,8 +250,8 @@ class McpPanels:
             return False
         try:
             async with connection.opened() as client:
-                self._foreign = not _has_panels(client)
-                if self._foreign:
+                self._reads.known = _has_panels(client)
+                if not self._reads.known:
                     raise ValueError("no extension that is known")
                 panels = tuple([_offered(each) async for page in
                                 _pages(client.list_resources)
@@ -303,7 +260,7 @@ class McpPanels:
                 async with client.listen(resource_subscriptions=[
                         panel.uri for panel in panels]) as changes:
                     was_open, self._listed = True, panels
-                    self._unread.begin()
+                    self._reads.begin()
                     self._tell_listed(len(panels))
                     self._changed()
                     async for _ in changes:
@@ -311,7 +268,7 @@ class McpPanels:
         except Exception as error:
             reason = _missed(connection, error).reason
         if was_open:
-            self._unread.end()
+            self._reads.end()
             self._tell_broke(reason)
         self._reason = reason
         return was_open
@@ -326,43 +283,78 @@ class _Failing:
     again: asyncio.TimerHandle
 
 
-class _Unread:
-    """The panels that could not be read while the stream is open, each read
-    again by itself until that comes to something else, which is then said;
-    and for as long as it still cannot be read, from there on. While there is
-    no stream there are none, since its opening is said too. All of it is on
-    the event loop.
+class _Reads:
+    """What the panels of one module hold, asked of it a day at a time, each
+    ask with within seconds. All of it is on the event loop.
 
-    read finds what a panel holds of a day and has it told here, came_to;
-    waits gives the pace anew; and changed says that something is other."""
+    A panel that could not be read while the stream is open, from begin until
+    end, is read again by itself until that comes to something else, which is
+    then said; and for as long as it still cannot be, from there on. While
+    there is no stream nothing is, since its opening is said too.
 
-    def __init__(self, read: Callable[[Offered, date], Awaitable[Any]],
-                 waits: Callable[[], Iterator[float]],
+    connection makes one to the module, which is not open yet; waits gives the
+    seconds to wait before each of those reads; and changed says that
+    something is other than it was."""
+
+    def __init__(self, connection: Callable[..., "_Connection"],
+                 within: float, waits: Callable[[], Iterator[float]],
                  changed: Callable[[], None]) -> None:
-        self._read = read
+        self._connection = connection
+        self._within = within
         self._waits = waits
         self._changed = changed
+        # Whether the module has panels that are known here, as it was last
+        # found: one of another revision is not asked for what they hold.
+        self.known = True
         self._open = False
         self._failing: dict[str, _Failing] = {}
         # The loop itself holds a task no more than weakly.
-        self._reading: set[asyncio.Task[Any]] = set()
+        self._under_way: set[asyncio.Task[Any]] = set()
 
     def begin(self) -> None:
-        """Take in what comes from now on."""
         self._open = True
 
     def end(self) -> None:
-        """Read none again, and take in nothing."""
         self._open = False
         for failing in self._failing.values():
             failing.again.cancel()
         self._failing.clear()
 
-    def came_to(self, panel: Offered, day: date,
-                found: Held | _Missed) -> None:
+    async def read(self, panel: Offered, day: date) -> Held | _Missed:
+        """Find what a panel holds of a day, or why that cannot be told, by
+        the time that an ask has."""
+        asking = asyncio.ensure_future(self._asked(panel, day))
+        await asyncio.wait([asking], timeout=self._within)
+        if asking.done():
+            found = asking.result()
+        else:
+            asking.cancel()
+            found = _Missed(NO_ANSWER)
+        if self._open:
+            self._came_to(panel, day, found)
+        return found
+
+    async def _asked(self, panel: Offered, day: date) -> Held | _Missed:
+        """Ask the module for what a panel holds of a day. It raises nothing,
+        since nobody is left to hear it of an ask whose time is up."""
+        if not self.known:
+            return _Missed(NOT_UNDERSTOOD)
+        try:
+            # With the revision known, nothing is asked for before the read.
+            connection = self._connection(mode=LATEST_MODERN_VERSION)
+        except ClientKeyUnavailable as error:
+            return _Missed(_of_the_key(error))
+        try:
+            address = UriTemplate.parse(panel.says["day"]).expand(
+                {"day": day.isoformat()})
+            async with connection.opened() as client:
+                return _held(await client.read_resource(address))
+        except Exception as error:
+            return _missed(connection, error)
+
+    def _came_to(self, panel: Offered, day: date,
+                 found: Held | _Missed) -> None:
         """Take in what a read of a panel came to, whoever asked for it."""
-        if not self._open:
-            return
         before = self._failing.pop(panel.uri, None)
         same = before is not None and before.missed == found
         if before is not None:
@@ -376,9 +368,9 @@ class _Unread:
                     next(waits), self._again, panel, day))
 
     def _again(self, panel: Offered, day: date) -> None:
-        reading = asyncio.ensure_future(self._read(panel, day))
-        self._reading.add(reading)
-        reading.add_done_callback(self._reading.discard)
+        reading = asyncio.ensure_future(self.read(panel, day))
+        self._under_way.add(reading)
+        reading.add_done_callback(self._under_way.discard)
 
 
 class _Connection:
@@ -470,6 +462,19 @@ def _operation(tool: Tool) -> Operation:
         tool.name,
         reads=declared is not None and declared.read_only_hint is True,
         closed=declared is not None and declared.open_world_hint is False)
+
+
+def _of_the_host(address: str, key: Callable[[], ClientKey],
+                 **more: Any) -> _Connection:
+    """A connection of Theophilus's own to a module, by the key as it is now,
+    which says that it knows the module's panels. It is not open yet."""
+    return _Connection(address, key().value, extensions=[advertise(
+        EXTENSION, {"revision": REVISION})], **more)
+
+
+def _waits(again: Sequence[float]) -> Iterator[float]:
+    """The seconds to wait before each time that a thing is tried again."""
+    return chain(again, repeat(again[-1]))
 
 
 def _of_the_key(error: ClientKeyUnavailable) -> str:

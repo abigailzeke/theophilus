@@ -5,10 +5,10 @@ size, its rows, where its tool comes from, how many things in it wait for
 the user, the time it is of, and its blocks, of every kind between two such
 panels, since there are more kinds than one panel has blocks; a tool with no
 definition has the generic one; and a module nobody has heard of has the
-panels that it offers, each beside one that ships, which is as it was. And no part of the dashboard names a
-panel that ships, nor does what reads and hears a message's quotes of their
-things, nor what passes those on, the route of a message and the Chat turn;
-and the join passes on a panel's mark, its lead, its size and its rows and
+panels that it offers, beside those that ship, which are as they were. And no
+part of the dashboard names a panel that ships, nor does what reads and hears
+a message's quotes of their things, nor what passes those on, the route of a
+message and the Chat turn; and the join passes on a panel's mark, its lead, its size and its rows and
 reads none of them, so that none is drawn, filled or ordered by a case of
 its own."""
 

@@ -4,7 +4,7 @@ object by object, through attributes, a partial's function and arguments, a
 function's closure, a bound method's object, and lists, tuples, sets and
 dicts, and no Mind Palace adapter, conversation record's adapter, Claude
 Code adapter, key file adapter, Files adapter, usage file adapter, module's
-adapter or User settings is reached by any edge but a proxy's own inner.
+adapter, adapter of its panels or User settings is reached by any edge but a proxy's own inner.
 KeptMemory stands between a proxy and the Mind Palace adapter: it is guarded
 as an adapter is, and alone may hold what it stands in front of. Every
 function given to the API server, the Scheduler and the Worker is a recording
@@ -147,8 +147,8 @@ def test_no_adapter_is_reached_but_through_its_proxy(theophilus):
     assert leaks == []
     assert through == {"KeptMemory", "MindPalaceMemory",
                        "SqliteConversation", "ClaudeCodeProvider",
-                       "KeyFileSecretStore", "McpModule", "UsageFile",
-                       "UserSettings", "WorkspaceFiles"}
+                       "KeyFileSecretStore", "McpModule", "McpPanels",
+                       "UsageFile", "UserSettings", "WorkspaceFiles"}
 
 
 def test_a_raw_adapter_kept_anywhere_is_found(theophilus):
@@ -202,8 +202,8 @@ def test_an_attribute_set_on_a_proxy_reaches_its_adapter(theophilus):
 def test_the_adapters_guarded_are_read_from_the_composition_root():
     assert {kind.__name__ for kind in GUARDED} == {
         "ClaudeCodeProvider", "KeptMemory", "KeyFileSecretStore",
-        "McpModule", "MindPalaceMemory", "SqliteConversation", "UsageFile",
-        "UserSettings", "WorkspaceFiles"}
+        "McpModule", "McpPanels", "MindPalaceMemory", "SqliteConversation",
+        "UsageFile", "UserSettings", "WorkspaceFiles"}
 
 
 def test_the_adapter_of_a_port_added_later_is_guarded():
