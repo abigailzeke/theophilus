@@ -568,20 +568,23 @@ def test_a_read_that_raises_costs_its_own_panel_alone(
 # How long each took.
 
 
-def test_each_is_logged_with_the_time_that_it_took_itself(almanac, tmp_path):
+@pytest.mark.parametrize("fails", [STORE_UNAVAILABLE, FAILED])
+def test_each_is_logged_with_the_time_that_it_took_itself(
+        almanac, tmp_path, fails):
     """As its server says it, and not with how much longer the dashboard
     waited for it once the one before it was done."""
-    five = [(0.5, None), (2.0, NO_ANSWER), (0.0, STORE_UNAVAILABLE),
-            (2.0004, NO_ANSWER), (1.0, None)]
+    five = [(0.5, None), (2.0, NO_ANSWER), (0.0, fails), (2.0004, NO_ANSWER),
+            (1.0, None)]
     almanac.offers = [Shown() for _ in five]
     each = dict(zip((panel.id for panel in almanac.offers), five))
     almanac.took = {id: took for id, (took, _) in each.items()}
     almanac.takes = lambda panel: lambda: each[panel.id][1]
     _, logged = whole(Board(tmp_path, almanac), tmp_path)
-    assert [(entry.duration_ms, entry.fields.get("cause")) for entry in (
-        logged[almanac.board_id(panel)] for panel in almanac.offers)] == [
-        (500, None), (2000, NO_ANSWER), (0, STORE_UNAVAILABLE),
-        (2000, NO_ANSWER), (1000, None)]
+    entries = [logged[almanac.board_id(panel)] for panel in almanac.offers]
+    assert [(entry.duration_ms, entry.fields.get(
+        "cause", entry.fields.get("reason"))) for entry in entries] == [
+        (500, None), (2000, NO_ANSWER), (0, fails), (2000, NO_ANSWER),
+        (1000, None)]
 
 
 def test_one_that_was_not_asked_for_is_logged_with_no_time(

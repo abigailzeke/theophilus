@@ -567,6 +567,14 @@ def test_each_is_given_with_the_time_that_it_took_itself(timed):
         (None, 1)]
 
 
+@pytest.mark.parametrize("after, comes_to", [
+    (1.75, (None, 1.75)), (2.25, (NO_ANSWER, 2))])
+def test_a_read_has_the_seconds_that_it_is_given_and_no_more(
+        timed, after, comes_to):
+    [read] = timed((after, Held(())))
+    assert came_to(read) == comes_to
+
+
 # How it follows the module.
 
 
