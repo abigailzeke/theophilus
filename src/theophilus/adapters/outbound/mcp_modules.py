@@ -7,8 +7,9 @@ on the protocol's revision, and tools/list, page by page, each with the
 agent's key as it is at that look. It has the seconds that it is given,
 whatever takes them. A read of a panel is one connection too, and one request.
 Several are under way side by side, each with the whole time of a read, so that
-one which hangs costs no other anything. A key goes to the module's address and
-to no proxy of the environment's.
+one which hangs costs no other anything; and each is timed by itself, from the
+moment that the module is asked. A key goes to the module's address and to no
+proxy of the environment's.
 
 A module is another program, and nothing that it sends is trusted: no message
 of it is taken that is larger than MOST_ANSWER bytes, none is read whole to
@@ -48,6 +49,7 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Coroutine,
     Iterable,
     Iterator,
     Mapping,
@@ -55,7 +57,7 @@ from collections.abc import (
 )
 from concurrent.futures import CancelledError, Future
 from contextlib import aclosing, asynccontextmanager, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import partial
 from itertools import chain, repeat
@@ -186,9 +188,11 @@ class McpModule:
 @dataclass(frozen=True)
 class _Missed:
     """What was met in the place of panels, or of what one holds: the port's
-    word for it, and the module's own sentence, or None."""
+    word for it, and the module's own sentence, or None; and how long that
+    took, by which no two are told apart."""
     reason: str
     why: str | None = None
+    took: float | None = field(default=None, compare=False)
 
 
 class McpPanels:
@@ -263,7 +267,8 @@ class McpPanels:
         return found
 
     def _unavailable(self, missed: _Missed) -> PanelsUnavailable:
-        return PanelsUnavailable(self._module.id, missed.reason, missed.why)
+        return PanelsUnavailable(self._module.id, missed.reason, missed.why,
+                                 missed.took)
 
     async def _follow(self) -> None:
         """Hold the stream open, and open it again whenever it is over. That
@@ -410,29 +415,43 @@ class _Reads:
 
     async def read(self, panel: Offered, day: date,
                    at_a_step: bool = False) -> Held | _Missed:
-        """Find what a panel holds of a day, or why that cannot be told, by
-        the time that an ask has: for whoever asks, or at a step of the
-        pace."""
-        asking = asyncio.ensure_future(self._asked(panel, day))
+        """Find what a panel holds of a day, or why that cannot be told, for
+        whoever asks, or at a step of the pace."""
+        found = self._to_ask_by()
+        if not isinstance(found, _Missed):
+            found = await self._timed(self._asked(found, panel, day))
+        self._came_to(panel, day, found, at_a_step)
+        return found
+
+    def _to_ask_by(self) -> "_Connection | _Missed":
+        """A connection to ask the module by, or why it is not asked."""
+        if not self.known:
+            return _Missed(NOT_UNDERSTOOD)
+        try:
+            # With the revision known, nothing is asked for before the read.
+            return self._connection(mode=LATEST_MODERN_VERSION)
+        except ClientKeyUnavailable as error:
+            return _Missed(_of_the_key(error))
+
+    async def _timed(self, ask: Coroutine[Any, Any, Held | _Missed]
+                     ) -> Held | _Missed:
+        """What an ask comes to by the time that one has, and how long that
+        took."""
+        clock = asyncio.get_running_loop().time
+        began = clock()
+        asking = asyncio.ensure_future(ask)
         await asyncio.wait([asking], timeout=self._within)
         if asking.done():
             found = asking.result()
         else:
             asking.cancel()
             found = _Missed(NO_ANSWER)
-        self._came_to(panel, day, found, at_a_step)
-        return found
+        return replace(found, took=clock() - began)
 
-    async def _asked(self, panel: Offered, day: date) -> Held | _Missed:
+    async def _asked(self, connection: "_Connection", panel: Offered,
+                     day: date) -> Held | _Missed:
         """Ask the module for what a panel holds of a day. It raises nothing,
         since nobody is left to hear it of an ask whose time is up."""
-        if not self.known:
-            return _Missed(NOT_UNDERSTOOD)
-        try:
-            # With the revision known, nothing is asked for before the read.
-            connection = self._connection(mode=LATEST_MODERN_VERSION)
-        except ClientKeyUnavailable as error:
-            return _Missed(_of_the_key(error))
         try:
             address = UriTemplate.parse(panel.says["day"]).expand(
                 {"day": day.isoformat()})

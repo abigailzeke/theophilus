@@ -1389,24 +1389,36 @@ class Recorder:
 
     def filling(self, fill: Callable[..., Any]) -> Callable[..., Any]:
         """Wrap the filling of a panel: record each as dashboard ·
-        panel_filled, by the panel's ID, how long it was waited for, and how
-        many blocks, groups, things, items and pairs of it did not fit and
-        were dropped, the count of what waits for the user and the time it is
-        of among them where either was, at warning when any was. One that
-        could not be filled is recorded by the error's class, with the reason
-        of a NotFilled and that one's cause, each a word, and where any other
+        panel_filled, by the panel's ID, how long it took, and how many
+        blocks, groups, things, items and pairs of it did not fit and were
+        dropped, the count of what waits for the user and the time it is of
+        among them where either was, at warning when any was. One that could
+        not be filled is recorded by the error's class, with the reason of a
+        NotFilled and that one's cause, each a word, and where any other
         happened. Never a word of a panel, nor the sentence that whoever was
-        read gave for why."""
-        def recorded_filling(definition: Any, *given: Any) -> Any:
+        read gave for why.
+
+        A panel whose source is asked as it is filled took as long as that. A
+        source of this one read of the dashboard was asked before any panel
+        was filled, so how long a panel of it took is what it says, and none
+        where it says nothing of it."""
+        def recorded_filling(definition: Any, tool: Any,
+                             of_this_read: Mapping[str, Any]) -> Any:
             began = time.monotonic()
             panel = _panel(definition.id)
+
+            def took(came_to: Any) -> int | None:
+                if definition.source not in of_this_read:
+                    return _milliseconds(began)
+                said = getattr(came_to, "took", None)
+                return None if said is None else _of_seconds(said)
             try:
-                filled = fill(definition, *given)
+                filled = fill(definition, tool, of_this_read)
             except BaseException as error:
                 expected = isinstance(error, NotFilled)
                 self.record("dashboard", "panel_filled",
                             "warning" if expected else "error",
-                            duration_ms=_milliseconds(began),
+                            duration_ms=took(error),
                             outcome=_class(error), stamp="context",
                             fields={"panel": panel,
                                     **({"reason": _word(error.reason),
@@ -1416,7 +1428,7 @@ class Recorder:
                 raise
             self.record("dashboard", "panel_filled",
                         "warning" if filled.dropped else "debug",
-                        duration_ms=_milliseconds(began), outcome="ok",
+                        duration_ms=took(filled), outcome="ok",
                         stamp="context",
                         fields={"panel": panel, "dropped": filled.dropped})
             return filled
@@ -2605,7 +2617,11 @@ def host(url: Any) -> str | None:
 
 
 def _milliseconds(began: float) -> int:
-    return max(0, round((time.monotonic() - began) * 1000))
+    return _of_seconds(time.monotonic() - began)
+
+
+def _of_seconds(seconds: float) -> int:
+    return max(0, round(seconds * 1000))
 
 
 def _class(error: BaseException) -> str:

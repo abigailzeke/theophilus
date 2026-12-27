@@ -110,7 +110,8 @@ def fill(sources: Mapping[str, Source], definition: Definition,
          tool: Entry | None, of_this_read: Mapping[str, Source]) -> Fitted:
     """Fill the panel of definition from its source, one of sources or of
     those of_this_read by its name, and return what fits the definition: the
-    blocks, how many things wait for the user, and the time all this is of.
+    blocks, how many things wait for the user, and the time all this is of;
+    and, of one of_this_read, which was asked before this, how long it took.
 
     That number is dropped, and counted, as a field that does not fit is,
     where the definition does not ask for it or it is no whole number.
@@ -128,7 +129,7 @@ def fill(sources: Mapping[str, Source], definition: Definition,
     count, miscounted = _waiting(given.count, definition.count)
     as_of, misdated = _moment(given.as_of)
     return replace(found, dropped=found.dropped + miscounted + misdated,
-                   count=count, as_of=as_of)
+                   count=count, as_of=as_of, took=given.took)
 
 
 def _waiting(given: object, asked: bool) -> tuple[int | None, int]:

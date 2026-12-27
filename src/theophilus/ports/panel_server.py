@@ -5,7 +5,15 @@ A module says what each of its panels is, and gives what one holds of one day
 at a time. What it says is given on as it came, and held to nothing here but
 how many panels there are and how long the address of one is: what a panel may
 be, and what it may hold, is the dashboard's to say. Nothing is ever changed in
-a module through this port."""
+a module through this port.
+
+With what a panel holds, and with why that cannot be read, comes took: how
+many seconds passed from the moment that the module was asked for it until its
+answer had come, or until the time of a read was over where none did. It is
+that panel's own, however many are asked for beside it, and only what asks the
+module knows it: whoever has a use for it takes it from here, and nobody works
+it out again. It is None where the module was not asked, as with no key to it,
+and where nothing can tell, as of a read that was under way at the end."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -56,22 +64,26 @@ class Offered:
 
 @dataclass(frozen=True)
 class Held:
-    """What a panel holds of a day: its blocks, none for a day with nothing."""
+    """What a panel holds of a day: its blocks, none for a day with nothing;
+    and how long it took, by which no two are told apart."""
     blocks: Sequence[Any]
+    took: float | None = field(default=None, compare=False)
 
 
 class PanelsUnavailable(Exception):
     """A module's panels, or what one holds, cannot be read. module is its ID,
     reason one of REASONS, and why the module's own sentence for it, as it
-    gave it, beside STORE_UNAVAILABLE alone, or None. The message is the
-    reason, and holds nothing of what the module answered."""
+    gave it, beside STORE_UNAVAILABLE alone, or None; and took is how long it
+    took to find that of what one holds. The message is the reason, and holds
+    nothing of what the module answered."""
 
-    def __init__(self, module: str, reason: str,
-                 why: str | None = None) -> None:
+    def __init__(self, module: str, reason: str, why: str | None = None,
+                 took: float | None = None) -> None:
         super().__init__(reason)
         self.module = module
         self.reason = reason
         self.why = why
+        self.took = took
 
 
 @runtime_checkable

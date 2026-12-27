@@ -151,15 +151,17 @@ class StandIn:
     listed them where listed is true, and raises missed, a reason, where that
     is given: for its panels while they were never listed, and for a read of
     one, beside why. Each read that is begun is kept in asked, by the panel's
-    name and the day; and takes, where a test gives it, is called with the
-    panel as one is begun, and what that returns as its answer is waited
-    for."""
+    name and the day; takes, where a test gives it, is called with the panel
+    as one is begun, and what that returns as its answer is waited for; and
+    took holds how many seconds it is to say that a panel took, by its name,
+    for those of which a test has it say so."""
 
     def __init__(self, *panels, listed=True):
         self.module = Module(drawn(), f"The {drawn()}", "", "")
         self.offers, self.listed = list(panels), listed
         self.missed = self.why = None
         self.asked, self.takes = [], None
+        self.took = {}
 
     def board_id(self, panel):
         """The ID of one of its panels on the dashboard."""
@@ -177,9 +179,11 @@ class StandIn:
 
         def answer():
             missed = waited_for() or self.missed
+            took = self.took.get(panel.name)
             if missed is not None:
-                raise PanelsUnavailable(self.module.id, missed, self.why)
-            return Held(tuple(shown.of(day)))
+                raise PanelsUnavailable(self.module.id, missed, self.why,
+                                        took)
+            return Held(tuple(shown.of(day)), took)
         return answer
 
 

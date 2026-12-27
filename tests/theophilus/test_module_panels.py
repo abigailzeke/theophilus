@@ -538,6 +538,8 @@ def test_a_read_that_raises_costs_its_own_panel_alone(
     assert "reason" not in failed
     assert (entry.level, entry.outcome) == ("error", "RuntimeError")
     assert entry.fields["trace"].endswith(" in raises")
+    # How long it took nobody has said.
+    assert entry.duration_ms is None
     # The others are the server's own and the two that are well.
     assert {id: panel["blocks"] for id, panel in panels.items()} == {
         **{each.id: [] for each in shipped(kind_and_name).panels},
@@ -545,3 +547,34 @@ def test_a_read_that_raises_costs_its_own_panel_alone(
         beside.board_id(beside.offers[0]): beside.offers[0].of(DAY)}
     assert {panel["failure"] for panel in panels.values()} == {None}
     assert {entry.outcome for entry in logged.values()} == {"ok"}
+
+
+# How long each took.
+
+
+def test_each_is_logged_with_the_time_that_it_took_itself(almanac, tmp_path):
+    """As its server says it, and not with how much longer the dashboard
+    waited for it once the one before it was done."""
+    five = [(0.5, None), (2.0, NO_ANSWER), (0.0, STORE_UNAVAILABLE),
+            (2.0004, NO_ANSWER), (1.0, None)]
+    almanac.offers = [Shown() for _ in five]
+    each = dict(zip((panel.id for panel in almanac.offers), five))
+    almanac.took = {id: took for id, (took, _) in each.items()}
+    almanac.takes = lambda panel: lambda: each[panel.id][1]
+    _, logged = whole(Board(tmp_path, almanac), tmp_path)
+    assert [(entry.duration_ms, entry.fields.get("cause")) for entry in (
+        logged[almanac.board_id(panel)] for panel in almanac.offers)] == [
+        (500, None), (2000, NO_ANSWER), (0, STORE_UNAVAILABLE),
+        (2000, NO_ANSWER), (1000, None)]
+
+
+def test_one_that_was_not_asked_for_is_logged_with_no_time(
+        almanac, tmp_path):
+    """As the one that says why of a module that was never reached; while one
+    of the server's own is asked for as it is filled, and has that."""
+    almanac.listed = False
+    _, logged = whole(Board(tmp_path, almanac), tmp_path)
+    entry = logged.pop(f"module:{almanac.module.id}")
+    assert (entry.fields["cause"], entry.duration_ms) == (NO_ANSWER, None)
+    assert logged and all(entry.duration_ms is not None
+                          for entry in logged.values())

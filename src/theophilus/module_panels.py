@@ -22,7 +22,8 @@ side, each for the day that it is by the clock as the read begins, and each
 with the whole time of a read, before any of them is waited for. So the read is
 held up by no more than that time, however many panels there are and however
 many modules, and one that hangs, or whose read raises whatever it may, costs
-no other anything. What a panel holds is given on and kept nowhere."""
+no other anything. What a panel holds is given on, with how long it took as
+its server says that, and kept nowhere."""
 
 import threading
 from collections.abc import Callable, Collection, Mapping
@@ -210,10 +211,13 @@ class _Read:
         try:
             if definition.id in self._missed:
                 raise self._missed[definition.id]
-            return Given(self._asked[definition.id]().blocks)
+            held = self._asked[definition.id]()
+            return Given(held.blocks, took=held.took)
         except PanelsUnavailable as error:
-            raise NotFilled(FAILED) if error.reason == FAILED else NotFilled(
-                SERVICE_UNAVAILABLE, error.reason, error.why) from None
+            raise (NotFilled(FAILED, took=error.took)
+                   if error.reason == FAILED else
+                   NotFilled(SERVICE_UNAVAILABLE, error.reason, error.why,
+                             error.took)) from None
 
 
 def _raise(error: Exception) -> NoReturn:

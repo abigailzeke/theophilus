@@ -811,6 +811,28 @@ def test_each_panel_that_was_slow_is_told_of_as_it_is_back(
         app.until(lambda: how(theophilus, almanac) == filled(almanac))
 
 
+def test_two_that_hang_are_each_logged_with_the_whole_time_of_a_read(
+        house, almanac, monkeypatch):
+    """So that neither looks like one of a service that is stopped."""
+    monkeypatch.setattr(composition, "PANEL_WITHIN", 1)
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    for panel in almanac.panels:
+        panel.late = True
+    assert how(theophilus, almanac) == missed(almanac, "no_answer")
+
+    theirs = {f"{almanac.id}.{panel.id}" for panel in almanac.panels}
+
+    def took():
+        return [each.entry.duration_ms for each in theophilus.log.read(
+            level="debug", limit=200).entries
+            if each.entry.fields.get("cause") == "no_answer" and
+            each.entry.fields["panel"] in theirs]
+    eventually(lambda: len(took()) == 2)
+    assert min(took()) >= 1000
+
+
 def test_a_read_of_the_hosts_key_is_not_said_beside_what_it_is_for(
         house, almanac):
     house.write(almanac.entry)

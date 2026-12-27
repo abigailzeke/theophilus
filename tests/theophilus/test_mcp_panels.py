@@ -4,7 +4,8 @@ a day, and by which word it says why that could not be read; and how it
 follows the module, over a stream that is held open: what it tells of a
 change, of a stream that ends, breaks or falls silent, and of a panel that
 could not be read and then can, each by how often it says that something has
-changed. Every pace is the test's own."""
+changed. Every pace is the test's own, and how long a read has, and how long
+one took, is by a clock of the test's."""
 
 import asyncio
 import contextlib
@@ -12,10 +13,12 @@ import gc
 import gzip
 import http.server
 import json
+import selectors
 import socket
 import threading
 import time
 from datetime import date
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
@@ -69,6 +72,10 @@ DAY, NEXT = date(2027, 4, 15), date(2027, 4, 16)
 
 # A pace that no test waits for, and one that every test can.
 NEVER, AT_ONCE = (PATIENCE * 10,), (0.01,)
+
+# What a read comes to of a module that cannot use what it keeps.
+FULL = "Its disk is full. Make room."
+CANNOT = mcp_modules._Missed(STORE_UNAVAILABLE, FULL)
 
 
 @pytest.fixture
@@ -213,6 +220,14 @@ def unread(asked, *given):
     return error.value.module, error.value.reason, error.value.why
 
 
+def came_to(read):
+    """Why a panel could not be read, or None, and how long that took."""
+    try:
+        return None, read().took
+    except PanelsUnavailable as error:
+        return error.reason, error.took
+
+
 # What a panel holds of a day.
 
 
@@ -252,9 +267,11 @@ def test_a_key_that_cannot_be_read_is_told_and_the_module_is_not_asked(
     def key():
         raise ClientKeyUnavailable("where it lies", reason=reason)
     server = adapter(made.module, key)
-    assert unread(server.read(offered(made.panels[0]), DAY)) == (
-        made.id, reason, None)
+    read = server.read(offered(made.panels[0]), DAY)
+    assert unread(read) == (made.id, reason, None)
     assert made.asked_by_host == []
+    # So there is no time that it took.
+    assert came_to(read) == (reason, None)
 
 
 def test_a_module_that_is_stopped_does_not_answer_until_it_is_started_again(
@@ -485,6 +502,66 @@ def test_an_answer_that_is_packed_is_not_unpacked(flowing, adapter):
     assert unread(adapter(module).read(offered(Shown()), DAY)) == (
         "flowing", NOT_UNDERSTOOD, None)
     assert sent.asked[0]["Accept-Encoding"] == "identity"
+
+
+# How long a read took, by a clock that no machine is slow by.
+
+
+class Leaps(selectors.DefaultSelector):
+    """What an event loop waits in, and its clock with it: while anything is
+    to be done that stands still, and once nothing is, it is at whatever comes
+    next at once."""
+    now = 0.0
+
+    def select(self, timeout=None):
+        ready = super().select(timeout and 0)
+        if not ready:
+            self.now += timeout or 0
+        return ready
+
+
+class ByItsClock(asyncio.SelectorEventLoop):
+    """An event loop on which each wait is as long as it was to be, and takes
+    none of the machine's time."""
+
+    def __init__(self):
+        self._leaps = Leaps()
+        super().__init__(self._leaps)
+
+    def time(self):
+        return self._leaps.now
+
+
+@pytest.fixture
+def timed(adapter, monkeypatch):
+    """Gives, of an adapter by whose clock a read has two seconds, a read of
+    each of as many panels as it is called with, all begun together: each
+    panel is answered after how many seconds, and with what."""
+    monkeypatch.setattr(asyncio, "run",
+                        partial(asyncio.run, loop_factory=ByItsClock))
+    server = adapter(Module("timed", "Timed", "http://127.0.0.1:1/mcp",
+                            "/nowhere"), within=2)
+
+    def reads(*answers):
+        panels = [offered(Shown()) for _ in answers]
+        by_uri = dict(zip((panel.uri for panel in panels), answers))
+
+        async def asked(connection, panel, day):
+            after, found = by_uri[panel.uri]
+            await asyncio.sleep(after)
+            return found
+        monkeypatch.setattr(server._reads, "_asked", asked)
+        return [server.read(panel, DAY) for panel in panels]
+    return reads
+
+
+def test_each_is_given_with_the_time_that_it_took_itself(timed):
+    """However many are under way with it, and in whatever order they end."""
+    hangs = PATIENCE, Held(())
+    reads = timed((0.5, Held(())), hangs, (0, CANNOT), hangs, (1, Held(())))
+    assert [came_to(read) for read in reads] == [
+        (None, 0.5), (NO_ANSWER, 2), (STORE_UNAVAILABLE, 0), (NO_ANSWER, 2),
+        (None, 1)]
 
 
 # How it follows the module.
@@ -794,9 +871,10 @@ def test_a_module_whose_panels_are_of_no_known_revision_is_not_understood(
     made.asked_by_host.clear()
     made.start()
     eventually(lambda: made.asked_by_host.count("server/discover") > 1)
-    assert unread(server.read(panel, DAY)) == (
-        made.id, NOT_UNDERSTOOD, None)
+    read = server.read(panel, DAY)
+    assert unread(read) == (made.id, NOT_UNDERSTOOD, None)
     assert "resources/read" not in made.asked_by_host
+    assert came_to(read) == (NOT_UNDERSTOOD, None)
     other = adapter(made.module, host(made))
     other.begin()
     eventually(lambda: other.told.changed)
@@ -854,10 +932,6 @@ def test_a_reason_that_changes_is_told_and_what_comes_after_it(
     assert server.told.changed == 2
     panel.fails = None
     assert eventually(lambda: server.told.changed == 3)
-
-
-FULL = "Its disk is full. Make room."
-CANNOT = mcp_modules._Missed(STORE_UNAVAILABLE, FULL)
 
 
 @pytest.mark.parametrize("by_turns", [
@@ -920,6 +994,9 @@ class Clock:
     def __init__(self):
         self.now, self.due = 0, []
 
+    def time(self):
+        return self.now
+
     def call_later(self, wait, do, *given):
         step = SimpleNamespace(
             at=self.now + wait, do=lambda: do(*given),
@@ -950,10 +1027,10 @@ def kept(monkeypatch):
     monkeypatch.setattr(asyncio, "get_running_loop", lambda: clock)
     kept = SimpleNamespace(clock=clock, at=[], finds=None)
     kept.reads = mcp_modules._Reads(
-        None, PATIENCE, lambda: iter((1, 2, 4, 8, 16, 30)),
+        lambda **given: None, PATIENCE, lambda: iter((1, 2, 4, 8, 16, 30)),
         lambda: kept.at.append(clock.now))
 
-    async def asked(panel, day):
+    async def asked(connection, panel, day):
         found = kept.finds(panel)
         return await found if asyncio.isfuture(found) else found
     kept.reads._asked = asked
