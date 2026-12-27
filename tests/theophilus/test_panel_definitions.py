@@ -93,7 +93,8 @@ def test_what_the_agent_asks_is_a_block_of_questions_and_no_list():
 def test_the_recent_files_are_a_list_of_files_that_a_press_opens():
     [files] = [panel for panel in shipped().panels if panel.id == "files"]
     assert files.blocks == {"text": {"text"}, "list": {
-        "title", "time", "file", "media_type", "bytes", "picture"}}
+        "title", "time", "file", "media_type", "bytes", "picture",
+        "changed", "refused"}}
 
 
 def test_the_subagents_are_a_status_and_a_list_that_opens_nothing():
@@ -332,9 +333,11 @@ def test_a_count_that_is_not_true_or_false_is_refused(count):
 @pytest.mark.parametrize("fields, said", [
     (["picture"], "picture"), (["file"], "file"),
     (["media_type"], "media_type"), (["bytes"], "bytes"),
-    (["note", "file", "media_type", "bytes", "picture"],
-     "bytes, file, media_type, picture")], ids=lambda given: "+".join(given)
-    if isinstance(given, list) else "")
+    (["changed"], "changed"), (["refused"], "refused"),
+    (["note", "file", "media_type", "bytes", "picture", "changed",
+      "refused"],
+     "bytes, changed, file, media_type, picture, refused")],
+    ids=lambda given: "+".join(given) if isinstance(given, list) else "")
 def test_a_panel_the_provider_fills_takes_no_file_and_no_picture(fields,
                                                                  said):
     # What fills it can be a stranger's mail.

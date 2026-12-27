@@ -75,7 +75,8 @@
       "source": "own",
       "shown": true,
       "blocks": {
-        "list": ["title", "time", "file", "media_type", "bytes", "picture"],
+        "list": ["title", "time", "file", "media_type", "bytes", "picture",
+                 "changed", "refused"],
         "text": ["text"]
       },
       "lead": "picture"

@@ -4,7 +4,8 @@ cursor of the next; each as a presented file's object, its type found from
 its bytes by the rules a presented file is held to, with its folder under
 outputs/, when it changed, and the kind of refusal of one that cannot be
 opened; a listed file opened by its path, for its bytes to be served; and
-what the bytes of one of the newest, or of the one at a path, are.
+what the bytes of one of the newest, or of the one at a path, are, or why it
+is not opened.
 Over the fake of the Files port, and the adapter where a file system is
 what is held. Every file is made here, and none is of anybody."""
 
@@ -16,7 +17,12 @@ import pytest
 from fakes import FakeFiles
 from files_support import CSV, MARKDOWN, PDF, png, png_of
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
-from theophilus.file_types import MOST_BYTES, PICTURE_BYTES, Found
+from theophilus.file_types import (
+    MOST_BYTES,
+    PICTURE_BYTES,
+    PICTURE_SIDE,
+    Found,
+)
 from theophilus import outputs
 from theophilus.outputs import OUTPUTS_PAGE, Outputs, UnknownPage, output_id
 from theophilus.ports.files import (
@@ -458,7 +464,8 @@ def test_what_a_file_is_is_told_by_its_bytes_read_once_for_each_version(
         assert [made.found(each) for each in newest] == [
             Found("image/png", len(png(9, 11)), 9, 11),
             Found("text/plain", len(MARKDOWN)),
-            Found("application/pdf", len(PDF)), None, None, None]
+            Found("application/pdf", len(PDF)),
+            "too_large", "unreadable", "unsupported_type"]
         assert len(opened) == 6
     # Another version of it is another file.
     put(files, "pier.md", MARKDOWN, minutes=10)
@@ -494,7 +501,7 @@ def test_a_file_written_since_it_was_listed_is_told_as_it_is_now(files):
     assert made.found(newest).bytes == 501
 
 
-def test_a_file_that_cannot_be_read_is_not_told_for_now(files):
+def test_a_file_that_cannot_be_read_is_told_as_not_read_for_now(files):
     put(files, "map.png", png())
     opening, streams = files.open_output, []
 
@@ -509,7 +516,7 @@ def test_a_file_that_cannot_be_read_is_not_told_for_now(files):
     files.open_output = failing
     made = Outputs(files)
     newest, = made.newest(1)
-    assert made.found(newest) is None
+    assert made.found(newest) == NOT_READ
     assert [stream.closed for stream in streams] == [True]
     files.open_output = opening
     assert made.found(newest).media_type == "image/png"
@@ -558,12 +565,46 @@ def test_the_file_at_a_path_is_closed_and_a_link_is_none(tmp_path):
     assert [stream.closed for stream in streams] == [True]
 
 
-def test_a_file_gone_since_it_was_listed_is_not_told(files):
+def test_a_file_gone_since_it_was_listed_is_told_as_gone(files):
     put(files, "pier.png", png(9, 11))
     made = Outputs(files)
     newest, = made.newest(1)
     files.remove_output(newest.path)
-    assert made.found(newest) is None
+    assert made.found(newest) == GONE
+
+
+def test_a_link_put_where_a_file_was_listed_is_told_as_no_file(tmp_path):
+    (tmp_path / OUTPUTS).mkdir()
+    (tmp_path / OUTPUTS / "map.png").write_bytes(png(9, 11))
+    made = Outputs(WorkspaceFiles(tmp_path))
+    newest, = made.newest(1)
+    (tmp_path / OUTPUTS / "map.png").rename(tmp_path / "map.png")
+    (tmp_path / OUTPUTS / "map.png").symlink_to(tmp_path / "map.png")
+    assert made.found(newest) == NOT_A_FILE
+
+
+@pytest.mark.parametrize("name, data, why, reads", [
+    ("plan\x07.md", MARKDOWN, "bad_name", 0),
+    ("film.txt", b"x" * (MOST_BYTES + 1), "too_large", 0),
+    ("map.png", png_of(PICTURE_BYTES + 1), "too_large", 1),
+    ("map.png", png(PICTURE_SIDE + 1, 1), "too_many_pixels", 1),
+    ("map.png", png(9, 11)[:-20], "unreadable", 1),
+    ("map.png", b"PK\x03\x04\x00", "unsupported_type", 1),
+    ("locked.png", png(9, 11), NOT_READ, 3)], ids=[
+        "name", "size", "picture's size", "sides", "cut short", "kind",
+        "locked"])
+def test_why_a_file_is_not_opened_is_told_by_the_word_a_page_has_for_it(
+        files, name, data, why, reads):
+    put(files, name, data)
+    files.unreadable.add(f"{OUTPUTS}/locked.png")
+    made, opened = Outputs(files), opened_of(files)
+    newest, = made.newest(1)
+    assert made.found(newest) == why
+    assert made.page()["files"][0]["refused"] == why
+    assert made.found(newest) == why
+    # Only what may be otherwise the next time is looked for again.
+    assert len(opened) == reads
+    assert made.open(newest.path) == why
 
 
 def test_when_a_file_changed_is_said_to_the_second_in_utc():
