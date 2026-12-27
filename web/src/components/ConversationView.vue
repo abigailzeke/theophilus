@@ -469,9 +469,9 @@ const last = computed(() => {
   const said = !entry
     ? ''
     : entry.type === 'user'
-      ? `${entry.text.length}:${entry.status}:${entry.failure?.sentence ?? ''}:${entry.stopping}:${entry.ended ?? ''}`
+      ? `${entry.text.length}:${entry.status}:${entry.failure?.sentence ?? ''}`
       : entry.type === 'agent'
-        ? `${entry.text.length}:${entry.sure ?? ''}:${entry.files?.length ?? 0}:${entry.streaming}:${pace.drawn(entry.about?.id)}:${entry.stopping}:${entry.ended ?? ''}`
+        ? `${entry.text.length}:${entry.sure ?? ''}:${entry.files?.length ?? 0}:${entry.streaming}:${pace.drawn(entry.about?.id)}:${entry.ended ?? ''}`
         : ''
   // Includes the newest earlier message and its session's state. Older
   // pages are inserted above, so they change neither and never move the
