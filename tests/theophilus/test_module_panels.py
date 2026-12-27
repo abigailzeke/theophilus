@@ -23,15 +23,17 @@ from theophilus.ports.panel_server import (
 
 AT = datetime(2027, 4, 15, 9, 30, tzinfo=timezone(timedelta(hours=8)))
 DAY = AT.date()
+WITHIN = 2.0
 
 
 class Board:
-    """The panels of some modules, whose file is in a folder, by a clock and
-    an agent's name that a test sets; and what was told of them."""
+    """The panels of some modules, whose file is in a folder, by a clock, a
+    count of seconds and an agent's name that a test sets; and what was told
+    of them. A module has WITHIN seconds in one read."""
 
     def __init__(self, folder, *servers):
         self.now, self.agent, self.told = AT, "Lark", []
-        self.names_read = 0
+        self.names_read, self.seconds = 0, 100.0
 
         def tell(what):
             return lambda told: self.told.append((what, told))
@@ -40,7 +42,8 @@ class Board:
             OfferedFile(folder, unread=tell("unread"),
                         unkept=lambda error: self.told.append(
                             ("unkept", error.errno))),
-            clock=lambda: self.now, agent=self.name,
+            clock=lambda: self.now, seconds=lambda: self.seconds,
+            within=WITHIN, agent=self.name,
             left_out=tell("left out"), icon_refused=tell("no icon"))
 
     def name(self):
@@ -363,3 +366,36 @@ def test_a_file_that_cannot_be_written_is_told_and_stops_nothing(
     finally:
         tmp_path.chmod(0o700)
     assert board.told == [("unkept", 13)]
+
+
+# How long a module may take of one read.
+
+
+def test_a_module_has_its_seconds_for_all_of_its_panels_together(
+        almanac, tmp_path):
+    almanac.offers = [Shown() for _ in range(4)]
+    other = StandIn(Shown())
+    board = Board(tmp_path, almanac, other)
+
+    def takes():
+        board.seconds += 0.75
+    almanac.takes = takes
+    for read in (1, 2):
+        _, found = board.read()
+        # The fourth is not asked for, and no other module has any less.
+        assert almanac.had == [2.0, 1.25, 0.5] * read
+        assert other.had == [2.0] * read
+        assert [isinstance(each, Given) for each in found.values()] == [
+            True, True, True, False, True]
+        assert list(found.values())[3] == (SERVICE_UNAVAILABLE, NO_ANSWER,
+                                           None)
+
+
+def test_what_others_take_between_its_panels_is_not_a_modules_own(
+        almanac, tmp_path):
+    board = Board(tmp_path, almanac)
+    definitions, sources = board.panels.offered()
+    for definition in definitions:
+        assert isinstance(sources[SERVER](definition, None), Given)
+        board.seconds += 60
+    assert almanac.had == [2.0, 2.0]

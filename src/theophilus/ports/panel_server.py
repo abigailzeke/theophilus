@@ -26,6 +26,9 @@ FAILED = "failed"
 REASONS = (NO_ANSWER, KEY_MISSING, KEY_REFUSED, NOT_UNDERSTOOD,
            STORE_UNAVAILABLE, FAILED)
 
+# The most panels that a module has: any past them are not taken.
+MOST_PANELS = 20
+
 
 @dataclass(frozen=True)
 class Offered:
@@ -67,12 +70,14 @@ class PanelServer(Protocol):
     """The Panel server port, of one module."""
 
     def panels(self) -> tuple[Offered, ...]:
-        """Return the panels that the module offers, in its order, as it last
-        listed them, though it cannot be reached now. The module is not asked
-        for it. Raises PanelsUnavailable while it never listed any."""
+        """Return the panels that the module offers, in its order and
+        MOST_PANELS of them at the most, as it last listed them, though it
+        cannot be reached now. The module is not asked for it. Raises
+        PanelsUnavailable while it never listed any."""
         ...
 
-    def read(self, panel: Offered, day: date) -> Held:
+    def read(self, panel: Offered, day: date, within: float) -> Held:
         """Ask the module now, with Theophilus's key to it as it is now, for
-        what a panel holds of a day. Raises PanelsUnavailable."""
+        what a panel holds of a day, and wait for it no longer than within
+        seconds. Raises PanelsUnavailable."""
         ...

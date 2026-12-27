@@ -200,7 +200,8 @@ def test_a_panel_of_a_module_nobody_has_heard_of_is_read_off_the_wire_whole(
     modules = ModulePanels(
         {almanac.module: almanac} if offers else {},
         OfferedFile(tmp_path, unread=pytest.fail, unkept=pytest.fail),
-        clock=lambda: at, agent=lambda: "Lark", left_out=pytest.fail,
+        clock=lambda: at, seconds=lambda: 0.0, within=2.0,
+        agent=lambda: "Lark", left_out=pytest.fail,
         icon_refused=pytest.fail)
     entry = Entry(f"module:{almanac.module.id}", MODULE,
                   almanac.module.title, CONNECTED, ())

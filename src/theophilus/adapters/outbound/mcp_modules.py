@@ -9,22 +9,30 @@ whatever takes them. A read of a panel is one connection too, and one request,
 with as many seconds as it is given.
 A key goes to the module's address and to no proxy of the environment's.
 
+A module is another program, and nothing that it sends is trusted: no message
+of it is taken that is larger than MOST_ANSWER bytes, none is read whole to
+find that out, and none is unpacked. One that is, is an answer that is not
+understood.
+
 The panels of a module are its resources that say so, by an extension of the
 protocol, EXTENSION, in the one revision that is known here. McpPanels follows
-them from begin until close: it lists them, opens a stream on which the module
-tells of each that has changed, and says that something has. A stream that is
-over, in whatever way, or that says nothing for SILENCE seconds, where a module
-says that it is there every fifteen, is opened again at the pace that is
-given, and the panels are listed again with it, since nothing of what was
-missed is told later. Nothing tells either that a panel which could not be read
-can be: so one that could not, while the stream is open, is read again by
-itself, at the same pace.
+them from begin until close: it lists them, the port's MOST_PANELS at the
+most, opens a stream on which the module tells of each that has changed, and
+says that something has. All of that before the stream is open has LISTING
+seconds, and each request of it as many as a read has. A stream that cannot be
+opened within that, that is over, in whatever way, or that says nothing for
+SILENCE seconds, where a module says that it is there every fifteen, is opened
+again at the pace that is given, and the panels are listed again with it, since
+nothing of what was missed is told later. Nothing tells either that a panel
+which could not be read can be: so one that could not, while the stream is
+open, is read again by itself, at the same pace.
 
 The SDK's client is asynchronous. It runs on one event loop, in a thread of
 each adapter's own, which starts with its first use and stays until close.
 The caller waits for what it asked and no longer than its time, and what is
 left of a look or a read that was missed ends by itself: so a system that
-takes long to say that a name is not there holds nobody up.
+takes long to say that a name is not there holds nobody up. Once an adapter is
+closed a call is answered by its port's own error, and starts nothing.
 
 Nothing of what a module answered is in an error's message or in a log. What
 the SDK logs of an answer it could not read quotes the answer, so it is heard
@@ -33,6 +41,7 @@ by nobody, and why a module was missed is said by the port's word."""
 import asyncio
 import json
 import logging
+import math
 import threading
 from collections.abc import (
     AsyncIterator,
@@ -43,13 +52,14 @@ from collections.abc import (
     Sequence,
 )
 from concurrent.futures import CancelledError, Future
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import date
 from functools import partial
 from itertools import chain, repeat
 from typing import Any
 
+import anyio
 import httpx2
 from mcp import Client
 from mcp.client.extension import advertise
@@ -81,6 +91,7 @@ from theophilus.ports.module_server import (
 )
 from theophilus.ports.panel_server import (
     FAILED,
+    MOST_PANELS,
     STORE_UNAVAILABLE,
     Held,
     Offered,
@@ -93,8 +104,13 @@ from theophilus.ports.secret_store import ClientKey, ClientKeyUnavailable
 CLOSE_WAIT = 2.0
 ENDED_AGAIN = 0.05
 
-# The seconds for which a stream says nothing before it is taken for broken.
+# The seconds for which a stream says nothing before it is taken for broken;
+# and those that all has together by which one is opened.
 SILENCE = 45.0
+LISTING = 10.0
+
+# The most bytes of one message of a module's: 1 MiB.
+MOST_ANSWER = 1024 * 1024
 
 # The extension of the protocol that a module's panels are, and the revision
 # of it that is known here; where a resource says what it is as a panel; and
@@ -103,6 +119,10 @@ EXTENSION = "io.github.abigailzeke/panels"
 REVISION = "1"
 PANEL = "io.github.abigailzeke/panel"
 STORE = "io.github.abigailzeke/store"
+
+# What an answer is that is not packed, and one that is a stream of events.
+_AS_IT_IS = "identity"
+_EVENTS = "text/event-stream"
 
 # The codes of the errors that the SDK's client makes of an answer that came
 # and is none of the protocol's, or that did not come whole.
@@ -127,11 +147,14 @@ class McpModule:
             key = self._key().value
         except ClientKeyUnavailable as error:
             raise self._missed(_of_the_key(error)) from None
-        looking = self._loop.begun(self._look(key))
         try:
+            looking = self._loop.begun(self._look(key))
             found = looking.result(self._within)
         except TimeoutError:
             looking.cancel()
+            raise self._missed(NO_ANSWER) from None
+        except CancelledError:
+            # It is closed, or was meanwhile.
             raise self._missed(NO_ANSWER) from None
         if isinstance(found, str):
             raise self._missed(found)
@@ -169,25 +192,29 @@ class _Missed:
 class McpPanels:
     """The panels of one module, behind the Panel server port.
 
-    key reads Theophilus's key to it; within is how many seconds a read has;
-    and again holds the seconds after which what failed is tried again, once
-    and once more, the last of them from there on.
+    key reads Theophilus's key to it; within is how many seconds a read has at
+    the most, and each request by which the stream is opened; and again holds
+    the seconds after which what failed is tried again, once and once more,
+    the last of them from there on.
 
     Each of the others is told on the thread that follows the module, and is
     to hold it up by nothing: changed, that what the panels are, or what one
     holds, may have changed; listed, how many there are, as the stream is
-    opened; and broke, the port's word for why one that was open is no
-    more."""
+    opened; cut, how many are taken, where it lists more; and broke, the
+    port's word for why a stream that was open is no more."""
 
     def __init__(self, module: Module, key: Callable[[], ClientKey],
                  within: float, again: Sequence[float],
                  changed: Callable[[], None], *,
                  listed: Callable[[int], None],
+                 cut: Callable[[int], None],
                  broke: Callable[[str], None]) -> None:
         self._module = module
         self._key = key
+        self._within = within
         self._changed = changed
         self._tell_listed = listed
+        self._tell_cut = cut
         self._tell_broke = broke
         self._loop = _Loop(f"panels-{module.id}")
         self._connection = partial(_of_the_host, module.address, key)
@@ -198,8 +225,12 @@ class McpPanels:
         self._reason = NO_ANSWER
 
     def begin(self) -> None:
-        """Follow the module from now on, until close."""
-        self._loop.begun(self._follow())
+        """Follow the module from now on, until close. Raises
+        PanelsUnavailable after it."""
+        try:
+            self._loop.begun(self._follow())
+        except CancelledError:
+            raise self._unavailable(_Missed(NO_ANSWER)) from None
 
     def close(self) -> None:
         """End the event loop, with whatever is left on it."""
@@ -216,11 +247,12 @@ class McpPanels:
             raise self._unavailable(_Missed(self._reason))
         return self._listed
 
-    def read(self, panel: Offered, day: date) -> Held:
+    def read(self, panel: Offered, day: date, within: float) -> Held:
         try:
-            found = self._loop.begun(self._reads.read(panel, day)).result()
+            found = self._loop.begun(
+                self._reads.read(panel, day, within)).result()
         except CancelledError:
-            # It was closed meanwhile.
+            # It is closed, or was meanwhile.
             raise self._unavailable(_Missed(NO_ANSWER)) from None
         if isinstance(found, _Missed):
             raise self._unavailable(found)
@@ -254,48 +286,86 @@ class McpPanels:
         except ClientKeyUnavailable as error:
             return False, _of_the_key(error)
         try:
-            async with connection.opened() as client:
-                self._reads.known = _has_panels(client)
-                if not self._reads.known:
-                    raise ValueError("no extension that is known")
-                panels = tuple([_offered(each) async for page in
-                                _pages(client.list_resources)
-                                for each in page.resources
-                                if PANEL in (each.meta or {})])
-                async with client.listen(resource_subscriptions=[
-                        panel.uri for panel in panels]) as changes:
-                    was_open, self._listed = True, panels
-                    self._reads.begin()
-                    self._tell_listed(len(panels))
-                    self._changed()
-                    async for _ in changes:
+            with _limited(self._within) as limits:
+                async with connection.opened() as client:
+                    self._reads.known = _has_panels(client)
+                    if not self._reads.known:
+                        raise ValueError("no extension that is known")
+                    limits.next()
+                    panels, more = await _listed(client, limits)
+                    async with client.listen(resource_subscriptions=[
+                            panel.uri for panel in panels]) as changes:
+                        limits.lift()
+                        was_open, self._listed = True, panels
+                        self._reads.begin()
+                        self._tell_listed(len(panels))
+                        if more:
+                            self._tell_cut(MOST_PANELS)
                         self._changed()
+                        async for _ in changes:
+                            self._changed()
         except Exception as error:
             reason = _missed(connection, error).reason
         return was_open, reason
 
 
 @dataclass(frozen=True)
+class _Limits:
+    """The time that there is to open a stream in: each seconds for each
+    request, and all of them by ends."""
+    scope: anyio.CancelScope
+    each: float
+    ends: float
+
+    def next(self) -> None:
+        """The next request begins."""
+        self.scope.deadline = min(anyio.current_time() + self.each, self.ends)
+
+    def lift(self) -> None:
+        """The stream is open, and is so for as long as it is."""
+        self.scope.deadline = math.inf
+
+
+@contextmanager
+def _limited(each: float) -> Iterator[_Limits]:
+    """Hold what is done within to each seconds for each request, the first
+    from now on, and to LISTING for all of them together. Past either it raises
+    TimeoutError, whatever is under way. The scope is of the library that the
+    SDK's client is written over, so that this ends in its own order."""
+    with anyio.fail_after(None) as scope:
+        limits = _Limits(scope, each, anyio.current_time() + LISTING)
+        limits.next()
+        yield limits
+
+
+@dataclass
 class _Failing:
-    """A panel that could not be read: why, the waits that are left before it
-    is read again, and what does that once the next of them is over."""
+    """A panel that cannot be read: the day that it was last asked for, what
+    was last found, and whether anything found since it was last told of was
+    other than what was found before; the waits that are left before it is
+    read again; and what does that once the next of them is over."""
+    panel: Offered
+    day: date
     missed: _Missed
     waits: Iterator[float]
-    again: asyncio.TimerHandle
+    other: bool = False
+    again: asyncio.TimerHandle | None = None
 
 
 class _Reads:
     """What the panels of one module hold, asked of it a day at a time, each
-    ask with within seconds. All of it is on the event loop.
+    ask with within seconds at the most. All of it is on the event loop.
 
     A panel that could not be read while the stream is open, from begin until
-    end, is read again by itself until that comes to something else, which is
-    then said; and for as long as it still cannot be, from there on. While
-    there is no stream nothing is, since its opening is said too.
+    end, is read again by itself at each step of the pace, until it can be,
+    which is said at once. That it cannot be for another reason is said at a
+    step alone, whoever found it, and once at each: whoever hears of it reads
+    the panel, and would hear of what that finds. While there is no stream
+    nothing is read again, since its opening is said too.
 
     connection makes one to the module, which is not open yet; waits gives the
-    seconds to wait before each of those reads; and changed says that
-    something is other than it was."""
+    pace, the seconds to wait before each of those reads; and changed says
+    that something is other than it was."""
 
     def __init__(self, connection: Callable[..., "_Connection"],
                  within: float, waits: Callable[[], Iterator[float]],
@@ -321,19 +391,32 @@ class _Reads:
             failing.again.cancel()
         self._failing.clear()
 
-    async def read(self, panel: Offered, day: date) -> Held | _Missed:
-        """Find what a panel holds of a day, or why that cannot be told, by
-        the time that an ask has."""
+    async def read(self, panel: Offered, day: date,
+                   within: float) -> Held | _Missed:
+        """Find what a panel holds of a day, or why that cannot be told, for
+        whoever asks, by within seconds."""
+        found = await self._found(panel, day, min(within, self._within))
+        # One that was missed by less than the time of a read says nothing of
+        # the panel, which might have been read in the whole of it.
+        if found is not None or within >= self._within:
+            self._came_to(panel, day, found or _Missed(NO_ANSWER))
+        return found or _Missed(NO_ANSWER)
+
+    async def _read_again(self, failing: _Failing) -> None:
+        """Take a step of the pace."""
+        found = await self._found(failing.panel, failing.day, self._within)
+        self._came_to(failing.panel, failing.day,
+                      found or _Missed(NO_ANSWER), at_a_step=True)
+
+    async def _found(self, panel: Offered, day: date,
+                     within: float) -> Held | _Missed | None:
+        """Ask, and return what was found, or None once its time is up."""
         asking = asyncio.ensure_future(self._asked(panel, day))
-        await asyncio.wait([asking], timeout=self._within)
+        await asyncio.wait([asking], timeout=within)
         if asking.done():
-            found = asking.result()
-        else:
-            asking.cancel()
-            found = _Missed(NO_ANSWER)
-        if self._open:
-            self._came_to(panel, day, found)
-        return found
+            return asking.result()
+        asking.cancel()
+        return None
 
     async def _asked(self, panel: Offered, day: date) -> Held | _Missed:
         """Ask the module for what a panel holds of a day. It raises nothing,
@@ -353,25 +436,43 @@ class _Reads:
         except Exception as error:
             return _missed(connection, error)
 
-    def _came_to(self, panel: Offered, day: date,
-                 found: Held | _Missed) -> None:
-        """Take in what a read of a panel came to, whoever asked for it."""
-        before = self._failing.pop(panel.uri, None)
-        same = before is not None and before.missed == found
-        if before is not None:
-            before.again.cancel()
-            if not same:
+    def _came_to(self, panel: Offered, day: date, found: Held | _Missed,
+                 at_a_step: bool = False) -> None:
+        """Take in what a read of a panel came to, whoever asked for it. One
+        that found what the one before it did counts as a step."""
+        if not self._open:
+            return
+        failing = self._failing.get(panel.uri)
+        if isinstance(found, Held):
+            if failing is not None:
+                self._failing.pop(panel.uri).again.cancel()
                 self._changed()
-        if isinstance(found, _Missed):
-            waits = before.waits if same else self._waits()
-            self._failing[panel.uri] = _Failing(
-                found, waits, asyncio.get_running_loop().call_later(
-                    next(waits), self._again, panel, day))
+            return
+        if failing is None:
+            failing = self._failing[panel.uri] = _Failing(
+                panel, day, found, self._waits())
+        failing.day = day
+        failing.other = failing.other or failing.missed != found
+        failing.missed = found
+        if at_a_step and failing.other:
+            failing.other = False
+            self._changed()
+        # What is still to be told is told at the step that is to come.
+        if not failing.other:
+            self._wait(failing)
 
-    def _again(self, panel: Offered, day: date) -> None:
-        reading = asyncio.ensure_future(self.read(panel, day))
-        self._under_way.add(reading)
-        reading.add_done_callback(self._under_way.discard)
+    def _wait(self, failing: _Failing) -> None:
+        """Have the panel read again once the next wait is over, in place of
+        what was to do that."""
+        if failing.again is not None:
+            failing.again.cancel()
+
+        def again() -> None:
+            reading = asyncio.ensure_future(self._read_again(failing))
+            self._under_way.add(reading)
+            reading.add_done_callback(self._under_way.discard)
+        failing.again = asyncio.get_running_loop().call_later(
+            next(failing.waits), again)
 
 
 class _Connection:
@@ -393,12 +494,15 @@ class _Connection:
     async def opened(self) -> AsyncIterator[Client]:
         """Open it, for as long as the client that is given is used."""
         async with httpx2.AsyncClient(
-                headers={"Authorization": f"Bearer {self._key}"},
+                headers={"Authorization": f"Bearer {self._key}",
+                         "Accept-Encoding": _AS_IT_IS},
                 event_hooks={"response": [self._answered]},
                 timeout=httpx2.Timeout(None, read=self._silence),
-                trust_env=False) as http, \
+                transport=_Bounded(trust_env=False), trust_env=False
+                ) as http, \
                 Client(streamable_http_client(
-                    self._address, http_client=http), **self._client
+                    self._address, http_client=http,
+                    max_sse_event_size=MOST_ANSWER), **self._client
                 ) as client:
             yield client
 
@@ -406,17 +510,55 @@ class _Connection:
         """The ports' word for what ended it, of one that is no error of the
         module's own."""
         return KEY_REFUSED if self._refused else NO_ANSWER \
-            if _among(error, httpx2.TransportError, ConnectionClosedError) \
-            else NOT_UNDERSTOOD
+            if _among(error, httpx2.TransportError, ConnectionClosedError,
+                      TimeoutError) else NOT_UNDERSTOOD
 
     async def _answered(self, response: httpx2.Response) -> None:
         self.status = response.status_code
         self._refused = self._refused or response.status_code == 401
 
 
+class _Bounded(httpx2.AsyncHTTPTransport):
+    """The way to a module, by which no answer is taken that is packed, since
+    none was asked for so, nor one that is larger than MOST_ANSWER. A stream
+    of events has no end, and the SDK's client holds each event of it to as
+    much."""
+
+    async def handle_async_request(self, request: httpx2.Request
+                                   ) -> httpx2.Response:
+        response = await super().handle_async_request(request)
+        if response.headers.get("Content-Encoding", _AS_IT_IS) != _AS_IT_IS:
+            await response.aclose()
+            raise ValueError("an answer that is packed")
+        if response.headers.get("Content-Type", "").startswith(_EVENTS):
+            return response
+        return httpx2.Response(
+            response.status_code, headers=response.headers,
+            stream=_BoundedStream(response.stream),
+            extensions=response.extensions)
+
+
+class _BoundedStream(httpx2.AsyncByteStream):
+    """The body of an answer, of MOST_ANSWER bytes at the most."""
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        taken = 0
+        async for piece in self._stream:
+            taken += len(piece)
+            if taken > MOST_ANSWER:
+                raise ValueError("an answer that is too large")
+            yield piece
+
+    async def aclose(self) -> None:
+        await self._stream.aclose()
+
+
 class _Loop:
     """One event loop in a thread of its own, from its first use until it is
-    ended."""
+    ended, and never again after that."""
 
     def __init__(self, name: str) -> None:
         self._name = name
@@ -424,16 +566,22 @@ class _Loop:
         self._thread: threading.Thread | None = None
         self._running: asyncio.AbstractEventLoop | None = None
         self._ended: asyncio.Event | None = None
+        self._over = False
 
     def begun(self, coroutine) -> Future:
-        """Run a coroutine on the loop, and return what it comes to."""
+        """Run a coroutine on the loop, and return what it comes to. Raises
+        CancelledError once the loop was ended, as what is on it then does."""
         with self._lock:
+            if self._over:
+                coroutine.close()
+                raise CancelledError
             if self._thread is None:
                 self._start()
             return asyncio.run_coroutine_threadsafe(coroutine, self._running)
 
     def end(self, wait: float) -> None:
         with self._lock:
+            self._over = True
             thread, self._thread = self._thread, None
             if thread is not None:
                 self._running.call_soon_threadsafe(self._ended.set)
@@ -498,6 +646,22 @@ async def _pages(listed: Callable[..., Awaitable[Any]]) -> AsyncIterator[Any]:
     while page.next_cursor is not None:
         page = await listed(cursor=page.next_cursor)
         yield page
+
+
+async def _listed(client: Client, limits: _Limits
+                  ) -> tuple[tuple[Offered, ...], bool]:
+    """The panels that a module lists, up to MOST_PANELS, and whether it has
+    more to list. Nothing is asked for past the page of the last of them."""
+    panels: list[Offered] = []
+    async with aclosing(_pages(client.list_resources)) as pages:
+        async for page in pages:
+            limits.next()
+            panels += [_offered(each) for each in page.resources
+                       if PANEL in (each.meta or {})]
+            if len(panels) > MOST_PANELS or len(panels) == MOST_PANELS and \
+                    page.next_cursor is not None:
+                return tuple(panels[:MOST_PANELS]), True
+    return tuple(panels), False
 
 
 def _has_panels(client: Client) -> bool:

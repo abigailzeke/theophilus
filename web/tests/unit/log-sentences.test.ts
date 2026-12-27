@@ -152,6 +152,7 @@ const LISTED: Array<[string, string]> = [
   ['dashboard', 'order_ignored'],
   ['dashboard', 'answers_unchecked'],
   ['dashboard', 'panels_listed'],
+  ['dashboard', 'panels_cut'],
   ['dashboard', 'panels_lost'],
   ['dashboard', 'panel_left_out'],
   ['dashboard', 'panel_icon_refused'],
@@ -415,6 +416,10 @@ describe('a sentence for every entry of the design', () => {
     expect(listed({ server: 'almanac', count: 0 })).toBe('Read which dashboard panels the service almanac has: 0 panels.')
     expect(listed({ server: 'almanac' })).toBe('Read which dashboard panels the service almanac has.')
     expect(listed({ count: 2 })).toBe('Read which dashboard panels a service installed with Theophilus has: 2 panels.')
+    const cut = (fields: Record<string, LogValue>) => says('dashboard', 'panels_cut', fields)
+    expect(cut({ server: 'almanac', count: 20 })).toBe('The service almanac offers more dashboard panels than are taken: the first 20 are used.')
+    expect(cut({ server: 'almanac' })).toBe('The service almanac offers more dashboard panels than are taken.')
+    expect(cut({ count: 20 })).toBe('A service installed with Theophilus offers more dashboard panels than are taken: the first 20 are used.')
     const lost = (fields: Record<string, LogValue>) => says('dashboard', 'panels_lost', fields)
     expect(['no_answer', 'key_missing', 'key_refused', 'not_understood', 'failed', 'odd'].map((reason) => lost({ server: 'almanac', reason }))).toEqual([
       'The service almanac no longer tells of changes to its dashboard panels: it did not respond.',
@@ -504,6 +509,7 @@ describe('a sentence for every entry of the design', () => {
       'Started following the dashboard panels of a service installed with Theophilus.',
       'Stopped following the dashboard panels of a service installed with Theophilus.',
     ])
+    expect(says('dashboard', 'panel_server.close', {}, 'OSError')).toBe('Ending the connection to the dashboard panels of a service installed with Theophilus failed: the system reported an error.')
     expect(says('dashboard', 'panel_server.read', { reason: 'no_answer' }, 'PanelsUnavailable')).toBe('Reading a dashboard panel of a service installed with Theophilus failed: the dashboard panels of an installed service cannot be read.')
     for (const name of ['read_client_key', 'read_host_key']) expect(said(`secret_store.${name}`)).toBe('Read the key to a service installed with Theophilus.')
   })

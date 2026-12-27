@@ -497,10 +497,11 @@ AGENT_KEY = "agent.key"
 LOOK_WITHIN = 1.0
 NO_RUN_DIR = "no_run_dir"
 
-# The file of Theophilus's own key to a module, among the same; the seconds a
-# read of one of its panels has, which a read of the dashboard waits for where
-# the module does not answer; and those after which what follows a module
-# tries again what failed, once and once more, the last of them from there on.
+# The file of Theophilus's own key to a module, among the same; the seconds
+# that a module has in one read of the dashboard for all of its panels, which
+# are also the most that any one request of what follows it has; and those
+# after which that tries again what failed, once and once more, the last of
+# them from there on.
 HOST_KEY = "host.key"
 PANEL_WITHIN = 2.0
 AGAIN = (1.0, 2.0, 4.0, 8.0, 16.0, 30.0)
@@ -805,6 +806,7 @@ class Theophilus:
             module, partial(host_keys.read_host_key, module.id),
             PANEL_WITHIN, AGAIN, panels_changed,
             listed=partial(recorder.panels_listed, module.id),
+            cut=partial(recorder.panels_cut, module.id),
             broke=partial(recorder.panels_lost, module.id)),
             "dashboard", "panel_server") for module in installed}
 
@@ -1508,7 +1510,8 @@ class Theophilus:
             OfferedFile(self.configuration.settings_dir,
                         recorder.saved_panels_unread,
                         recorder.saved_panels_unkept),
-            clock=self._clock, agent=agent,
+            clock=self._clock, seconds=self._seconds, within=PANEL_WITHIN,
+            agent=agent,
             left_out=recorder.panel_left_out,
             icon_refused=recorder.panel_icon_refused)
         sources = {

@@ -16,10 +16,13 @@ panel, which says why, where it gave Theophilus a key to it at all: with none,
 it has panels for nobody, and is a tool as any other.
 
 offered gives all of this for one read of the dashboard, with the source that
-fills these panels in that read: each for the day that it is by the clock as
-the read begins, and none of a module that gave no answer in it once, so that
-one that is silent holds the read up for the time of one ask. What a panel
-holds is given on and kept nowhere."""
+fills these panels in that read, each for the day that it is by the clock as
+the read begins. A module has the same few seconds in it for all of its panels
+together: what one takes, those after it do not have, and once a module has
+taken all of it, or gave no answer, no other panel of it is asked for. So
+however slow one is, and however many panels it offers, it holds the read up
+by no more than that, and no other module has any less. What a panel holds is
+given on and kept nowhere."""
 
 import threading
 from collections.abc import Callable, Mapping
@@ -59,17 +62,22 @@ class ModulePanels:
 
     file: keeps what each module last listed.
     clock: the time, whose date is today.
+    seconds: a monotonic clock, for how long a module takes; and within, how
+        many seconds one has in a read of the dashboard, for all its panels.
     agent: returns the agent's name, or None while it has none.
     left_out, icon_refused: told of a panel, by its ID on the dashboard."""
 
     def __init__(self, servers: Mapping[Module, PanelServer],
                  file: OfferedFile, *, clock: Callable[[], datetime],
+                 seconds: Callable[[], float], within: float,
                  agent: Callable[[], str | None],
                  left_out: Callable[[str], None],
                  icon_refused: Callable[[str], None]) -> None:
         self._servers = dict(servers)
         self._file = file
         self._clock = clock
+        self._seconds = seconds
+        self._within = within
         self._agent = agent
         self._left_out = left_out
         self._icon_refused = icon_refused
@@ -110,7 +118,7 @@ class ModulePanels:
         in that read, by its name."""
         missed = self.take_in()
         made = self._made
-        read = _Read(self._clock().date(), made)
+        read = _Read(self._clock().date(), made, self._seconds, self._within)
         definitions = []
         for module in self._servers:
             definitions += [definition for definition, *_ in made.values()
@@ -153,14 +161,18 @@ class ModulePanels:
 
 class _Read:
     """What fills the modules' panels in one read of the dashboard, for the
-    day day."""
+    day day. Each module has within seconds in it, by the clock seconds."""
 
-    def __init__(self, day: date, made: _Made) -> None:
+    def __init__(self, day: date, made: _Made, seconds: Callable[[], float],
+                 within: float) -> None:
         self._day = day
         self._made = made
+        self._seconds = seconds
+        self._within = within
         # Why a panel of which nothing is known holds nothing, by its ID.
         self._missed: dict[str, PanelsUnavailable] = {}
-        self._silent: dict[PanelServer, PanelsUnavailable] = {}
+        # What is left of its seconds to each module that was asked.
+        self._left: dict[PanelServer, float] = {}
 
     def missed(self, module: Module, error: PanelsUnavailable) -> Definition:
         """Return the one panel of a module of which none is known, which is
@@ -179,17 +191,23 @@ class _Read:
                 SERVICE_UNAVAILABLE, error.reason, error.why) from None
 
     def _held(self, id: str) -> Held:
+        """Return what a panel holds, in what is left to its module, or raise
+        PanelsUnavailable, or NotFilled where nothing is."""
         if id in self._missed:
             raise self._missed[id]
         _, server, panel = self._made[id]
-        if server in self._silent:
-            raise self._silent[server]
+        left = self._left.get(server, self._within)
+        if left <= 0:
+            raise NotFilled(SERVICE_UNAVAILABLE, NO_ANSWER)
+        began = self._seconds()
         try:
-            return server.read(panel, self._day)
+            return server.read(panel, self._day, left)
         except PanelsUnavailable as error:
             if error.reason == NO_ANSWER:
-                self._silent[server] = error
+                left = 0
             raise
+        finally:
+            self._left[server] = left - (self._seconds() - began)
 
 
 def _tool(module: Module) -> str:

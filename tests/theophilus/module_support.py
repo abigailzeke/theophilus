@@ -151,13 +151,14 @@ class StandIn:
     listed them where listed is true, and raises missed, a reason, where that
     is given: for its panels while they were never listed, and for a read of
     one, beside why. Each read is kept in asked, by the panel's name and the
-    day."""
+    day, and the seconds that it was given in had; and takes is called in
+    each, for a test in which one takes its time."""
 
     def __init__(self, *panels, listed=True):
         self.module = Module(drawn(), f"The {drawn()}", "", "")
         self.offers, self.listed = list(panels), listed
         self.missed = self.why = None
-        self.asked = []
+        self.asked, self.had, self.takes = [], [], lambda: None
 
     def board_id(self, panel):
         """The ID of one of its panels on the dashboard."""
@@ -168,8 +169,10 @@ class StandIn:
             raise PanelsUnavailable(self.module.id, self.missed or NO_ANSWER)
         return tuple(offered(panel) for panel in self.offers)
 
-    def read(self, panel, day):
+    def read(self, panel, day, within):
         self.asked.append((panel.name, day))
+        self.had.append(within)
+        self.takes()
         if self.missed is not None:
             raise PanelsUnavailable(self.module.id, self.missed, self.why)
         [shown] = [each for each in self.offers if each.uri == panel.uri]
@@ -204,11 +207,14 @@ class MadeUp:
     arguments and the caller's ID of it, and answered with said.
 
     With panels, a number, it has as many, each a Shown, and a key of the
-    host's, by which it lists them, one a page, answers a read of one, and
-    holds a stream of their changes open. Each request that had that key is
-    kept in asked_by_host, by its method in the protocol. revision is the
-    extension's, None for a server that has no such extension; and refuses is
-    raised at each stream that is asked for."""
+    host's, by which it lists them, a_page of them a page, answers a read of
+    one, and holds a stream of their changes open. Each request that had that
+    key is kept in asked_by_host, by its method in the protocol. revision is
+    the extension's, None for a server that has no such extension; refuses is
+    raised at each stream that is asked for; hangs holds the methods that are
+    taken and never answered; slow is how many seconds a page of its list
+    takes; and with endless that has always one page more, with nothing on
+    it."""
 
     def __init__(self, folder, panels=0):
         self.id, self.title, self.said = drawn(), f"The {drawn()}", drawn("s")
@@ -224,6 +230,8 @@ class MadeUp:
         self._server = self._thread = self._loop = None
         self.panels = [Shown() for _ in range(panels)]
         self.revision, self.refuses = REVISION, None
+        self.a_page, self.hangs = 1, set()
+        self.slow, self.endless = 0, False
         self.asked_by_host = []
         self.host_key = self.new_host_key() if panels else None
 
@@ -329,8 +337,10 @@ class MadeUp:
                 self.asked.append(scope["method"])
                 return await app(scope, receive, send)
             if self.host_key and given == f"Bearer {self.host_key}".encode():
-                self.asked_by_host.append(
-                    headers.get(b"mcp-method", b"").decode())
+                method = headers.get(b"mcp-method", b"").decode()
+                self.asked_by_host.append(method)
+                if method in self.hangs:
+                    await anyio.sleep(PATIENCE)
                 return await host_app(scope, receive, send)
             await send({"type": "http.response.start", "status": 401,
                         "headers": [(b"www-authenticate", b"Bearer")]})
@@ -356,11 +366,14 @@ class MadeUp:
                                                    text=self.said)])
 
     async def _offered(self, ctx, params):
-        """Its panels, one a page."""
+        """Its panels, a_page of them a page."""
+        await anyio.sleep(self.slow)
         at = int(params.cursor) if params and params.cursor else 0
+        after = at + self.a_page
         return ListResourcesResult(
-            resources=[each.resource for each in self.panels[at:at + 1]],
-            next_cursor=str(at + 1) if at + 1 < len(self.panels) else None)
+            resources=[each.resource for each in self.panels[at:after]],
+            next_cursor=str(after) if self.endless or
+            after < len(self.panels) else None)
 
     async def _read(self, ctx, params):
         for panel in self.panels:

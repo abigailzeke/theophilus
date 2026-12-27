@@ -1334,6 +1334,13 @@ class Recorder:
         self.record("dashboard", "panels_listed",
                     fields={**_server_named({"name": id}), "count": count})
 
+    def panels_cut(self, id: str, most: int) -> None:
+        """Record that a module lists more panels than are taken, as dashboard
+        · panels_cut, a warning, by the module's ID and how many are, which
+        are the first of them. It is said once for each listing."""
+        self.record("dashboard", "panels_cut", "warning",
+                    fields={**_server_named({"name": id}), "count": most})
+
     def panels_lost(self, id: str, reason: str) -> None:
         """Record that a stream of the changes of a module's panels, which was
         open, is no more, as dashboard · panels_lost, a warning, by the

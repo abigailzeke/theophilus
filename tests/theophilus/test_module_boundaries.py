@@ -22,7 +22,7 @@ from hudson.core.schedule import HAS, KIND, MOST
 from hudson.names import CODE as CODE_NAME
 from hudson.names import PRODUCT
 
-from test_boundaries import KNOWN, imports, is_standard
+from test_boundaries import KNOWN, SDK, imports, is_standard
 from theophilus.panel_blocks import KINDS
 
 REPO = Path(__file__).resolve().parents[2]
@@ -42,7 +42,8 @@ MAY_KNOW = {
     LIST: {NAMES, PLAIN_TEXT},
     PORT: set(),
     PANELS: {PORT},
-    ADAPTER: {LIST, PORT, PANELS, KEYS, "mcp", "mcp_types", "httpx2"},
+    # The SDK, with what it brings: test_boundaries.py has those.
+    ADAPTER: {LIST, PORT, PANELS, KEYS, *SDK},
     ADDED: set(),
     MODULES: {ADDED, LIST, PORT, NAMES},
 }

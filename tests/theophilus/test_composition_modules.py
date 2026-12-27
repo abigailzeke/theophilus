@@ -501,7 +501,8 @@ DAY = date(2027, 4, 15)
 
 # How long a read of one has, and the pace at which what failed is tried
 # again, as an install has them.
-RULED = composition.PANEL_WITHIN, composition.AGAIN, mcp_modules.SILENCE
+RULED = (composition.PANEL_WITHIN, composition.AGAIN, mcp_modules.SILENCE,
+         mcp_modules.LISTING)
 
 
 @pytest.fixture
@@ -773,6 +774,29 @@ def test_what_was_kept_and_cannot_be_read_or_written_is_said_and_no_more(
         ("saved_panels_unkept", "warning", {"errno": "EISDIR"})]
 
 
+def test_a_module_that_offers_too_much_is_taken_in_part_and_that_is_said(
+        house, tmp_path, today):
+    made = MadeUp(tmp_path, panels=21)
+    made.start()
+    try:
+        house.write(made.entry)
+        theophilus = house.start()
+        eventually(lambda: len(its_own(theophilus, made)) == 20)
+        assert eventually(lambda: house.logged("panels_cut")) == [
+            ("panels_cut", "warning", {"server": made.id, "count": 20})]
+    finally:
+        made.stop()
+
+
+def test_a_read_of_the_hosts_key_is_not_said_beside_what_it_is_for(
+        house, almanac):
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    assert eventually(lambda: house.logged("panel_server.read"))
+    assert house.logged("secret_store.read_host_key") == []
+
+
 def test_no_word_of_a_panel_is_in_the_log_nor_the_hosts_key(
         house, almanac, capfd):
     first, other = almanac.panels
@@ -829,7 +853,7 @@ def test_a_module_that_offers_no_panel_has_the_generic_one(
 
 
 def test_a_read_has_two_seconds_and_a_module_is_tried_again_at_this_pace():
-    assert RULED == (2.0, (1.0, 2.0, 4.0, 8.0, 16.0, 30.0), 45.0)
+    assert RULED == (2.0, (1.0, 2.0, 4.0, 8.0, 16.0, 30.0), 45.0, 10.0)
 
 
 def test_what_follows_a_module_begins_with_the_start_and_ends_with_the_stop(

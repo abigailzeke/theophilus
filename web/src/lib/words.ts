@@ -561,13 +561,22 @@ const BY_PART: Record<string, Record<string, Say>> = {
     // had answered, as a message ends or is heard, or as the server starts.
     answers_unchecked: (f) => [t('Could not check the dashboard panel'), ...panelOf(f), t(' for answers whose message has no reply'), ...(f.outcome !== null ? [t(': '), failure(f.outcome)] : []), t('.')],
     // The panels of a service installed with Theophilus: which it has, as a
-    // stream of their changes is opened, and that such a stream is over.
+    // stream of their changes is opened, that it has more than are taken, and
+    // that such a stream is over.
     panels_listed: (f) => {
       const server = f.text('server')
       const count = f.count('count')
       return [
         t('Read which dashboard panels '), ...(server !== null ? [t('the service '), s(server)] : [t('a service installed with Theophilus')]),
         t(` has${count !== null ? `: ${counted(count, 'panel', 'panels')}` : ''}.`),
+      ]
+    },
+    panels_cut: (f) => {
+      const server = f.text('server')
+      const count = f.count('count')
+      return [
+        ...(server !== null ? [t('The service '), s(server)] : [t('A service installed with Theophilus')]),
+        t(` offers more dashboard panels than are taken${count !== null ? `: the first ${figure(count)} are used` : ''}.`),
       ]
     },
     panels_lost: (f) => {
@@ -1175,7 +1184,7 @@ const CALLS: Record<string, Call> = {
   'panel_server.panels': plainCall('Listed the dashboard panels of a service installed with Theophilus', 'Listing the dashboard panels of a service installed with Theophilus'),
   'panel_server.read': plainCall('Read a dashboard panel of a service installed with Theophilus', 'Reading a dashboard panel of a service installed with Theophilus'),
   'panel_server.begin': plainCall('Started following the dashboard panels of a service installed with Theophilus', 'Starting to follow the dashboard panels of a service installed with Theophilus'),
-  'panel_server.close': plainCall('Stopped following the dashboard panels of a service installed with Theophilus', 'Ceasing to follow the dashboard panels of a service installed with Theophilus'),
+  'panel_server.close': plainCall('Stopped following the dashboard panels of a service installed with Theophilus', 'Ending the connection to the dashboard panels of a service installed with Theophilus'),
   // The conversation's own record. All but the first two are logged only
   // when they fail.
   'conversation.fill': {
