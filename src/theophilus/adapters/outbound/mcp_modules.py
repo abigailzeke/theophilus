@@ -339,17 +339,20 @@ def _limited(each: float) -> Iterator[_Limits]:
 
 
 @dataclass
-class _Failing:
-    """A panel that cannot be read: the day that it was last asked for, what
-    was last found, and whether anything found since it was last told of was
-    other than what was found before; the waits that are left before it is
-    read again; and what does that once the next of them is over."""
+class _Unsettled:
+    """A panel that could not be read, until it has been for a whole step of
+    the pace: the day that it was last asked for, why it could not be read as
+    it was last found, or None where it was, and whether anything found since
+    it was last told of was other than what was found before; whether it was
+    told of as one that can be read; the waits that are left before the steps
+    to come; and what takes the next of these once its wait is over."""
     panel: Offered
     day: date
-    missed: _Missed
+    missed: _Missed | None
     waits: Iterator[float]
     other: bool = False
-    again: asyncio.TimerHandle | None = None
+    was_read: bool = False
+    step: asyncio.TimerHandle | None = None
 
 
 class _Reads:
@@ -357,11 +360,13 @@ class _Reads:
     ask with within seconds at the most. All of it is on the event loop.
 
     A panel that could not be read while the stream is open, from begin until
-    end, is read again by itself at each step of the pace, until it can be,
-    which is said at once. That it cannot be for another reason is said at a
-    step alone, whoever found it, and once at each: whoever hears of it reads
-    the panel, and would hear of what that finds. While there is no stream
-    nothing is read again, since its opening is said too.
+    end, is read again by itself at each step of the pace, until it can be.
+    That it can is said at once, the first time. Whatever is other after that,
+    and that it cannot be read for another reason, is said at a step alone,
+    whoever found it, and once at each: whoever hears of it reads the panel,
+    and would hear of what that finds. A step at which there is nothing to say
+    of a panel that can be read ends this, and what comes later is new. While
+    there is no stream nothing is read again, since its opening is said too.
 
     connection makes one to the module, which is not open yet; waits gives the
     pace, the seconds to wait before each of those reads; and changed says
@@ -378,7 +383,7 @@ class _Reads:
         # found: one of another revision is not asked for what they hold.
         self.known = True
         self._open = False
-        self._failing: dict[str, _Failing] = {}
+        self._unsettled: dict[str, _Unsettled] = {}
         # The loop itself holds a task no more than weakly.
         self._under_way: set[asyncio.Task[Any]] = set()
 
@@ -387,9 +392,9 @@ class _Reads:
 
     def end(self) -> None:
         self._open = False
-        for failing in self._failing.values():
-            failing.again.cancel()
-        self._failing.clear()
+        for unsettled in self._unsettled.values():
+            unsettled.step.cancel()
+        self._unsettled.clear()
 
     async def read(self, panel: Offered, day: date,
                    within: float) -> Held | _Missed:
@@ -402,11 +407,11 @@ class _Reads:
             self._came_to(panel, day, found or _Missed(NO_ANSWER))
         return found or _Missed(NO_ANSWER)
 
-    async def _read_again(self, failing: _Failing) -> None:
-        """Take a step of the pace."""
-        found = await self._found(failing.panel, failing.day, self._within)
-        self._came_to(failing.panel, failing.day,
-                      found or _Missed(NO_ANSWER), at_a_step=True)
+    async def _read_again(self, unsettled: _Unsettled) -> None:
+        """Read a panel at a step of the pace."""
+        panel, day = unsettled.panel, unsettled.day
+        found = await self._found(panel, day, self._within)
+        self._came_to(panel, day, found or _Missed(NO_ANSWER), at_a_step=True)
 
     async def _found(self, panel: Offered, day: date,
                      within: float) -> Held | _Missed | None:
@@ -439,40 +444,47 @@ class _Reads:
     def _came_to(self, panel: Offered, day: date, found: Held | _Missed,
                  at_a_step: bool = False) -> None:
         """Take in what a read of a panel came to, whoever asked for it. One
-        that found what the one before it did counts as a step."""
+        that could not be read for the same reason as before counts as a
+        step."""
         if not self._open:
             return
-        failing = self._failing.get(panel.uri)
-        if isinstance(found, Held):
-            if failing is not None:
-                self._failing.pop(panel.uri).again.cancel()
-                self._changed()
-            return
-        if failing is None:
-            failing = self._failing[panel.uri] = _Failing(
-                panel, day, found, self._waits())
-        failing.day = day
-        failing.other = failing.other or failing.missed != found
-        failing.missed = found
-        if at_a_step and failing.other:
-            failing.other = False
+        missed = found if isinstance(found, _Missed) else None
+        unsettled = self._unsettled.get(panel.uri)
+        if unsettled is None:
+            if missed is None:
+                return
+            unsettled = self._unsettled[panel.uri] = _Unsettled(
+                panel, day, missed, self._waits())
+        unsettled.day = day
+        unsettled.other = unsettled.other or unsettled.missed != missed
+        unsettled.missed = missed
+        told = unsettled.other and (
+            at_a_step or missed is None and not unsettled.was_read)
+        if told:
+            unsettled.other = False
+            unsettled.was_read = unsettled.was_read or missed is None
             self._changed()
         # What is still to be told is told at the step that is to come.
-        if not failing.other:
-            self._wait(failing)
+        if told or missed is not None and not unsettled.other:
+            self._wait(unsettled)
 
-    def _wait(self, failing: _Failing) -> None:
-        """Have the panel read again once the next wait is over, in place of
-        what was to do that."""
-        if failing.again is not None:
-            failing.again.cancel()
+    def _wait(self, unsettled: _Unsettled) -> None:
+        """Have the next step taken once the next wait is over, in place of
+        the one that was to come."""
+        if unsettled.step is not None:
+            unsettled.step.cancel()
+        unsettled.step = asyncio.get_running_loop().call_later(
+            next(unsettled.waits), self._take_step, unsettled)
 
-        def again() -> None:
-            reading = asyncio.ensure_future(self._read_again(failing))
-            self._under_way.add(reading)
-            reading.add_done_callback(self._under_way.discard)
-        failing.again = asyncio.get_running_loop().call_later(
-            next(failing.waits), again)
+    def _take_step(self, unsettled: _Unsettled) -> None:
+        """Read the panel again, or have done with it where it can be read and
+        nothing is to be told of it."""
+        if unsettled.missed is None and not unsettled.other:
+            del self._unsettled[unsettled.panel.uri]
+            return
+        reading = asyncio.ensure_future(self._read_again(unsettled))
+        self._under_way.add(reading)
+        reading.add_done_callback(self._under_way.discard)
 
 
 class _Connection:

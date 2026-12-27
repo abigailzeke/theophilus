@@ -6,6 +6,7 @@ change, of a stream that ends, breaks or falls silent, and of a panel that
 could not be read and then can, each by how often it says that something has
 changed. Every pace is the test's own."""
 
+import asyncio
 import gc
 import gzip
 import http.server
@@ -590,6 +591,8 @@ def is_cut(made):
 def test_a_stream_that_ends_or_is_cut_is_opened_again_and_told_once(
         made, adapter, breaks):
     server = followed(adapter, made, again=(0.5, *NEVER))
+    # One that is read, as each is whenever the dashboard is, changes nothing.
+    assert server.read(offered(made.panels[0]), DAY, LONG) == Held(())
     breaks(made)
     # It was not waited for: the first try found it back.
     assert eventually(lambda: server.told.changed == 2)
@@ -787,6 +790,158 @@ def test_one_that_fails_in_another_way_each_time_costs_a_read_at_each_step(
         unread(server.read, offered(panel), DAY, LONG)
         eventually(lambda: server.told.changed > seen)
         assert server.told.changed - 1 <= len(reads) - by_the_app
+
+
+class Clock:
+    """A clock that a test moves, in the event loop's place where the pace is
+    kept: what is to be done after a wait is done as the clock comes to it."""
+
+    def __init__(self):
+        self.now, self._due = 0, []
+
+    def call_later(self, wait, do, *given):
+        step = SimpleNamespace(
+            at=self.now + wait, do=lambda: do(*given),
+            cancel=lambda: step in self._due and self._due.remove(step))
+        self._due.append(step)
+        return step
+
+    async def comes_to(self, end, then):
+        """Move to end by way of each step before it, and do then after
+        each, once what the step began is done."""
+        while steps := [step for step in self._due if step.at <= end]:
+            step = min(steps, key=lambda step: step.at)
+            self.now = step.at
+            step.cancel()
+            step.do()
+            for left in asyncio.all_tasks() - {asyncio.current_task()}:
+                await left
+            await then()
+        self.now = end
+
+
+@pytest.fixture
+def flapping(monkeypatch):
+    """What the panels of a module hold, by a clock of the test's and the pace
+    of 1, 2, 4 and 8 seconds: of one that can be read and cannot, by turns at
+    each read, until it is said to hold; with three Apps that each read it at
+    each notice, one after another, and when each notice came."""
+    clock = Clock()
+    monkeypatch.setattr(asyncio, "get_running_loop", lambda: clock)
+    told = SimpleNamespace(at=[], reads=0, seen=0, holds=False)
+    reads = mcp_modules._Reads(
+        None, 2, lambda: iter((1, 2, 4, 8, 16, 30)),
+        lambda: told.at.append(clock.now))
+
+    async def by_turns(panel, day):
+        told.reads += 1
+        return Held(()) if told.holds or told.reads % 2 == 0 else \
+            mcp_modules._Missed(STORE_UNAVAILABLE, FULL)
+    reads._asked = by_turns
+    reads.begin()
+    panel = Shown()
+
+    async def read(times=1):
+        for _ in range(times):
+            await reads.read(offered(panel), DAY, LONG)
+
+    async def apps_read():
+        # A loop would have no end.
+        while told.seen < len(told.at) and told.reads < 1000:
+            told.seen = len(told.at)
+            await read(3)
+    return SimpleNamespace(clock=clock, told=told, read=read,
+                           apps_read=apps_read)
+
+
+def test_one_that_can_be_read_and_cannot_by_turns_is_told_of_at_the_pace(
+        flapping):
+    """Whichever way it turns, and however many Apps are open."""
+    clock, told = flapping.clock, flapping.told
+
+    async def for_ten_seconds():
+        await flapping.read(3)
+        await flapping.apps_read()
+        await clock.comes_to(10, flapping.apps_read)
+    asyncio.run(for_ten_seconds())
+    # At once the first time, and then at each step alone.
+    assert told.at == [0, 2, 6]
+    assert told.reads == 3 + 3 * len(told.at) + 2
+
+
+def test_one_that_has_held_for_a_step_is_told_at_once_again(flapping):
+    clock, told = flapping.clock, flapping.told
+
+    async def nobody_reads():
+        pass
+
+    async def twice():
+        await flapping.read(2)
+        assert told.at == [0]
+        told.holds = True
+        await clock.comes_to(20, nobody_reads)
+        # It is read no more by itself.
+        assert (told.at, told.reads) == ([0], 2)
+        told.holds = False
+        await flapping.read(2)
+    asyncio.run(twice())
+    assert told.at == [0, 20]
+
+
+def test_one_that_is_read_meanwhile_has_held_as_soon(flapping):
+    """However often an App reads it, that puts off nothing."""
+    clock, told = flapping.clock, flapping.told
+
+    async def read_often():
+        await flapping.read(2)
+        told.holds = True
+        for at in (0.5, 1, 1.5, 2, 2.5):
+            await clock.comes_to(at, flapping.apps_read)
+            await flapping.read()
+        told.holds = False
+        # It cannot be read, and then can.
+        told.reads = 2
+        await flapping.read(2)
+    asyncio.run(read_often())
+    assert told.at == [0, 2.5]
+
+
+def test_that_it_cannot_be_read_again_is_told_at_the_step_as_well(flapping):
+    """Of one that was just told of as read, since who reads at that is not
+    who finds this."""
+    clock, told = flapping.clock, flapping.told
+
+    async def once_more():
+        await flapping.read(3)
+        assert told.at == [0]
+        await clock.comes_to(1.9, flapping.read)
+        assert told.at == [0]
+        await clock.comes_to(2, flapping.read)
+    asyncio.run(once_more())
+    assert told.at == [0, 2]
+
+
+def test_so_it_is_over_the_wire(made, adapter):
+    """With three readers at each notice, and no step of the pace to come."""
+    panel, reads = made.panels[0], []
+
+    async def by_turns(uri):
+        reads.append(uri)
+        if len(reads) % 2:
+            raise store_lost()
+        return text('{"blocks": []}')
+    panel.read = by_turns
+    server = followed(adapter, made)
+    seen = 0
+    while seen < server.told.changed and len(reads) < 60:
+        seen = server.told.changed
+        for _ in range(3):
+            try:
+                server.read(offered(panel), DAY, LONG)
+            except PanelsUnavailable:
+                pass
+    # The stream was opened, and the panel was read again once.
+    assert (server.told.changed, len(reads)) == (2, 6)
 
 
 def test_a_read_that_had_a_part_of_its_time_says_nothing_of_the_panel(
