@@ -8,9 +8,9 @@ definition has the generic one; and a module nobody has heard of has the
 panels that it offers, beside those that ship, which are as they were. And no
 part of the dashboard names a panel that ships, nor does what reads and hears
 a message's quotes of their things, nor what passes those on, the route of a
-message and the Chat turn; and the join passes on a panel's mark, its lead, its size and its rows and
-reads none of them, so that none is drawn, filled or ordered by a case of
-its own."""
+message and the Chat turn; and the join passes on a panel's mark, its lead,
+its size and its rows and reads none of them, so that none is drawn, filled or
+ordered by a case of its own."""
 
 import ast
 import re

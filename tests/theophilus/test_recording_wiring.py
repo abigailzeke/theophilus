@@ -4,8 +4,8 @@ object by object, through attributes, a partial's function and arguments, a
 function's closure, a bound method's object, and lists, tuples, sets and
 dicts, and no Mind Palace adapter, conversation record's adapter, Claude
 Code adapter, key file adapter, Files adapter, usage file adapter, module's
-adapter, adapter of its panels or User settings is reached by any edge but a proxy's own inner.
-KeptMemory stands between a proxy and the Mind Palace adapter: it is guarded
+adapter, adapter of its panels or User settings is reached by any edge but a
+proxy's own inner. KeptMemory stands between a proxy and the Mind Palace adapter: it is guarded
 as an adapter is, and alone may hold what it stands in front of. Every
 function given to the API server, the Scheduler and the Worker is a recording
 wrapper, and the Tool server's permissions is the wrapper of Guardrails'

@@ -140,9 +140,10 @@ What the parts share:
   Guardrails and to the Chat turn's provider from that one constant.
 - The dashboard: the panels' definitions, the tool registry, the server's
   own data, what the modules offer and the user's choices, joined by
-  Dashboard, which the API server reads. The registry's sources are the Tool server's table without
-  the permission tool, which is not the agent's; the modules; the user's
-  connections; the servers seen; and the Chat turn's built-in tools. The Tool
+  Dashboard, which the API server reads. The registry's sources are the Tool
+  server's table without the permission tool, which is not the agent's; the
+  modules; the user's connections; the servers seen; and the Chat turn's
+  built-in tools. The Tool
   server's table comes before the servers seen, so that the agent's tools of
   it are the table's, whatever a run lists. The own data is read through proxies
   of the dashboard's own, so the log has what it reads under "dashboard",
