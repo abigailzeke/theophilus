@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet, tileSays } from './drive.mjs'
+import { QUIET, heard, listen, measure, pressSend, quiet, tileSays } from './drive.mjs'
 import { answersLook, faceLook, focusByKeyboard, marksLook, noteLook, repliesLook, replyRingLook, tilesLook } from './messages-look.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
@@ -159,7 +159,7 @@ async function run(variant) {
     assert.equal(await page.$('[data-testid=conversation-none]'), null, 'the line for an empty session is gone while they are written')
     assert.equal(await page.$('[data-testid=user-message] [data-testid=message-text]'), null, 'no message of the user’s comes before them')
     await page.type('#composer-text', 'Calm and brief, please.')
-    assert.equal(await page.$eval('[data-testid=composer-send]', (button) => button.disabled), true, 'Send is held while they are written')
+    assert.deepEqual(await page.$eval('[data-testid=composer-send]', (button) => [button.dataset.state, button.getAttribute('aria-disabled')]), ['send', 'true'], 'Send is held while they are written, and no Stop stands there')
     // "Update now", at the top, is not offered while they are written: not
     // drawn, since there is nothing of the user's to update the memory
     // from, or else held.
@@ -225,8 +225,7 @@ async function run(variant) {
     await shot(page, '02-written')
 
     // The user writes, and is answered after them.
-    await page.waitForFunction(() => !document.querySelector('[data-testid=composer-send]').disabled)
-    await page.click('[data-testid=composer-send]')
+    await pressSend(page)
     await waitText(page, '[data-testid=user-message] [data-testid=message-text]', 'Calm and brief, please.')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Noted. That is all.')
     const order = await page.$$eval('[data-testid=message-text]', (bubbles) => bubbles.map((bubble) => (bubble.closest('[data-testid=user-message]') ? 'user' : 'agent')))
@@ -251,8 +250,7 @@ async function run(variant) {
       turn.reply(TILED, 14000, 200000)
     })
     await page.type('#composer-text', 'How will you work?')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=composer-send]').disabled)
-    await page.click('[data-testid=composer-send]')
+    await pressSend(page)
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'That is how I will work.')
     const tiled = await page.$$eval('[data-testid=agent-message]', (replies) => {
       const last = replies.at(-1)
@@ -325,8 +323,7 @@ async function run(variant) {
     assert.deepEqual(await second.page.evaluate(noteLook, '[data-testid=conversation-none]', 'muted-foreground'), [], `${variant.name}: the note of an empty conversation`)
     assert.equal(await second.page.$('[data-testid=agent-message] [data-testid=message-text]'), null, 'nothing of the failed first words is shown')
     await second.page.type('#composer-text', 'Hello?')
-    await second.page.waitForFunction(() => !document.querySelector('[data-testid=composer-send]').disabled)
-    await second.page.click('[data-testid=composer-send]')
+    await pressSend(second.page)
     await waitText(second.page, '[data-testid=agent-message] [data-testid=message-text]', 'Noted. That is all.')
     assert.deepEqual(
       failing.state.messages.map((message) => message.sender),

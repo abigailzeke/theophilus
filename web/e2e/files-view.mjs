@@ -82,7 +82,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { launchChrome } from './chrome.mjs'
-import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, listen, measure, quiet, refuse } from './drive.mjs'
 import { fromNoon } from './noon.mjs'
 import { DOZEN, daysHeld } from './outputs-dozen.mjs'
 import { SERVERS, fileObject, runJourneys, whereOf } from './servers.mjs'
@@ -114,9 +114,7 @@ const WORDS = {
   open: 'Files',
   title: 'Files',
   back: 'Back to the conversation',
-  backShort: 'Conversation',
   backToFiles: 'Back to files',
-  backToFilesShort: 'Files',
   loading: 'Loading…',
   failed: 'Could not load the files.',
   empty: 'Files the agent makes for you appear here.',
@@ -461,8 +459,7 @@ const readerIs = (page, part) => page.waitForSelector(`${READER} [data-testid=${
 
 // The way back from the reader, or Escape, and the row where it stood.
 async function backToRow(app, id, how) {
-  if (how === 'escape') await app.page.keyboard.press('Escape')
-  else await app.press('#back-to-conversation')
+  await goBack(app.page, how === 'escape' ? () => app.page.keyboard.press('Escape') : app.press)
   await app.page.waitForSelector(FILES)
   await sleep(SETTLED)
   return app.page.evaluate(linkAt, id)
@@ -491,7 +488,7 @@ async function walk(server, mode, samples) {
     const meant = DOZEN.map(([path]) => nameOf(path))
     const folders = Object.fromEntries(DOZEN.filter(([path]) => path.includes('/')).map(([path]) => [nameOf(path), WORDS.folder(path.split('/').slice(0, -1).join('/'))]))
     record(`${where}: the folder control opens the Files view, a view of the frame of its own with the way back in its top, its title focused, each file a row under the day it was last changed on, newest first, its folder where it lies in one`,
-      held.shown && !held.conversation && held.title === WORDS.title && held.focus === 'files-title' && held.back.join(' / ') === `${WORDS.back} / ${WORDS.backShort}` &&
+      held.shown && !held.conversation && held.title === WORDS.title && held.focus === 'files-title' && held.back.join() === `${WORDS.back},` &&
         JSON.stringify(held.rows.map((row) => row.name)) === JSON.stringify(meant) && daysHeld(held.days) &&
         held.rows.every((row) => row.folder === (folders[row.name] ?? null)),
       JSON.stringify(held))
@@ -559,7 +556,7 @@ async function walk(server, mode, samples) {
         }))
         const back = await backToRow(app, id, how)
         record(`${where}: ${file}'s row opens it in the reader, whose way back is named for the view, and ${how === 'escape' ? 'Escape' : 'the way back'} returns to the view, the row where it stood with the focus on its link`,
-          reader.title === file && reader.back.join(' / ') === `${WORDS.backToFiles} / ${WORDS.backToFilesShort}` && !reader.files && back && Math.abs(back.top - stood.top) <= 1 && back.focused,
+          reader.title === file && reader.back.join() === `${WORDS.backToFiles},` && !reader.files && back && Math.abs(back.top - stood.top) <= 1 && back.focused,
           JSON.stringify({ reader, stood, back }))
       }
     }
@@ -605,10 +602,8 @@ async function walk(server, mode, samples) {
 
     // Back to the conversation, the focus on the folder control.
     for (const how of phone ? ['control'] : ['control', 'escape']) {
-      if (how === 'escape') {
-        await app.files()
-        await page.keyboard.press('Escape')
-      } else await app.press('#back-to-conversation')
+      if (how === 'escape') await app.files()
+      await goBack(page, how === 'escape' ? () => page.keyboard.press('Escape') : app.press)
       await page.waitForSelector(CONVERSATION)
       await sleep(SETTLED)
       const back = await page.evaluate(() => ({ focused: document.activeElement?.id, files: Boolean(document.querySelector('main[data-testid=files-view]')) }))
@@ -698,7 +693,7 @@ async function states(server, mode, samples) {
     record(`${where}: once the held list is let go, its rows are drawn and the loading's sentence is gone`, (await page.evaluate(viewHolds)).loading === null, '')
 
     for (const how of ['fail', 'drop']) {
-      await app.press('#back-to-conversation')
+      await goBack(page, app.press)
       await page.waitForSelector(CONVERSATION)
       // Chrome sends a request again on a dropped connection it kept alive,
       // so the drop is scripted for every read until the failure is shown,
@@ -789,7 +784,7 @@ async function rewritten(server, mode, samples) {
     // tells the two apart.
     const again = (await outputsOf(samples, [['invoice.pdf', 'invoice.pdf', 0], ['map.png', 'small.png', 0]])).map((each) => ({ ...each, changed: app.changed[each.path] + 7 }))
     await served.outputsWritten(again)
-    await app.press('#back-to-conversation')
+    await goBack(page, app.press)
     await app.files()
     const after = await opened()
     const [older, newer] = await Promise.all(['tickets.pdf', 'invoice.pdf'].map(async (name) => (await readFile(samples.at(name))).length))
@@ -1016,7 +1011,7 @@ async function deleteFails(server, mode, samples) {
         await page.waitForFunction(() => ![...document.querySelectorAll('[data-testid=file-row-name]')].some((each) => each.textContent.trim() === 'plan.md'), { timeout: 15000 })
         record(`${where}: Retry deletes it, and the row leaves`, !(await app.listed()).includes('plan.md'), '')
         served.stub.state.outputs.push(...(await outputsOf(samples, [DOZEN[0]])))
-        await app.press('#back-to-conversation')
+        await goBack(page, app.press)
         await app.files()
       } else {
         await app.press(`${FILES} [data-testid=file-cancel]`)
@@ -1051,7 +1046,7 @@ async function cardGone(server, mode, samples) {
     await sleep(SETTLED)
     await app.press(`${FILES} [data-testid=file-confirm]`)
     await viewIs(page, 'files-empty')
-    await app.press('#back-to-conversation')
+    await goBack(page, app.press)
     await page.waitForSelector(CONVERSATION)
     await sleep(SETTLED)
     refuse(410, `/api/files/${week.id}`)

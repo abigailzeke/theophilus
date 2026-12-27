@@ -494,7 +494,9 @@ export function faceLook(selector, state) {
     words: style.color,
     corner: style.borderTopLeftRadius,
   }
-  const ring = `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}`
+  // A round button draws its ring on its face.
+  const face = button.matches('[data-size^=round]') ? getComputedStyle(button, '::before') : style
+  const ring = `${face.outlineWidth} ${face.outlineStyle} ${face.outlineColor}`
   const control = colour('input')
   const wanted = {
     rest: { fill: colour('card'), edge: `1px solid ${control}`, words: colour('foreground'), corner: themed('border-top-left-radius', '--radius-control') },
@@ -532,14 +534,66 @@ export function answersLook() {
   return problems
 }
 
-// A message's failure, as A draws it: the App's sentence under her tile,
-// on her side, its right edge on her tile's, in the small words, red with
-// its icon at the small icon's size before it, or in the warning's amber
-// while the message waits; and its button, if any, at the right under it.
+// How a reply was ended, or that it is being stopped, as the designer draws it:
+// one line in the small words, in no tile, in the element of what it is of, and
+// under all else there but Resend: under his reply at its left, no wider than a
+// reply reaches, or under her message at its right, its words 4 in from that
+// one's edge, as a time's are. It begins with a mark at the small icon's size, in
+// the line's own ink: grey, and no heavier than a time, for one that was stopped
+// or is being; the warning's amber at the time limit and as the server was
+// stopped; and a failure's red where the agent left. Under hers, Resend stands 8
+// below it, its right edge on her tile's.
+export function endedLook() {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const lines = [...document.querySelectorAll('[data-testid=reply-ended]')]
+  if (!lines.length) problems.push('no line that says how a reply ended')
+  const LOOKS = { stopping: ['muted-foreground', '400'], stopped: ['muted-foreground', '400'], timed_out: ['warning', '500'], server_stopped: ['warning', '500'], silent: ['destructive', '500'] }
+  const step = parseFloat(themed('width', '--spacing'))
+  for (const line of lines) {
+    const where = `the line "${line.textContent.trim().slice(0, 40)}"`
+    const near = (what, found, wanted) => {
+      if (Math.abs(found - wanted) > 0.5) problems.push(`${where}, ${what}: ${found.toFixed(2)}, where the drawing gives ${wanted.toFixed(2)}`)
+    }
+    const message = line.closest('[data-testid=user-message], [data-testid=agent-message]')
+    const [ink, weight] = LOOKS[line.dataset.state] ?? []
+    const style = getComputedStyle(line)
+    const mark = line.querySelector('svg')
+    const found = [style.color, style.fontWeight, style.fontSize, mark && getComputedStyle(mark).color]
+    const wanted = [colour(ink), weight, themed('font-size', '--text-sm'), colour(ink)]
+    if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${where}: ${JSON.stringify(found)}, where the drawing gives ${JSON.stringify(wanted)}`)
+    if (!message || line.closest('[data-testid=message-text]') || line.hasAttribute('data-place') || line.hasAttribute('role')) problems.push(`${where} stands in no message's own element, in a tile, as a place of its own or with a role`)
+    if (!message || !mark) continue
+    near('its mark', mark.getBoundingClientRect().width, parseFloat(themed('width', '--spacing-icon-sm')))
+    const box = line.getBoundingClientRect()
+    const tile = message.querySelector('[data-testid=message-text]')
+    const of = (tile.querySelector('[data-testid=reply-tile]') ?? tile).getBoundingClientRect()
+    const isHers = message.matches('[data-testid=user-message]')
+    const words = document.createRange()
+    words.selectNodeContents(line)
+    const row = message.parentElement.getBoundingClientRect()
+    if (isHers) near('the right of its words, from her tile', of.right - words.getBoundingClientRect().right, step)
+    else near('the left of its mark, from his tile', mark.getBoundingClientRect().left - of.left, step)
+    if (box.width > (isHers ? 0.82 : 0.9) * row.width + 0.5) problems.push(`${where} is ${box.width.toFixed(1)} wide in ${row.width.toFixed(1)}`)
+    for (const above of message.querySelectorAll('[data-testid=message-row], [data-testid=stamp], [data-testid=message-menu]')) if (above.getBoundingClientRect().bottom > box.top + 0.5) problems.push(`${where} stands over ${above.dataset.testid}`)
+    const button = message.querySelector('[data-testid=message-failure] button')?.getBoundingClientRect()
+    if (button) {
+      near('the room to its button', button.top - box.bottom, 2 * step)
+      near('the right of its button, from her tile', of.right - button.right, 0)
+    }
+  }
+  return problems
+}
+
+// A message's failure that says why, as A draws it: the App's sentence under
+// her tile, on her side, its right edge on her tile's, in the small words, red
+// with its icon at the small icon's size before it, or in the warning's amber
+// while the message waits; and its button, if any, at the right under it. One
+// whose run was ended says how it was in a line of its own (endedLook).
 export function failureLook() {
   const { colour, themed } = window.e2e
   const problems = []
-  const failures = document.querySelectorAll('[data-testid=message-failure]')
+  const failures = document.querySelectorAll('[data-testid=message-failure]:has(p)')
   if (!failures.length) problems.push('no failure')
   for (const failure of failures) {
     const sentence = failure.querySelector('p')

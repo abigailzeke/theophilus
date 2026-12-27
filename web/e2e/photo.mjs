@@ -38,7 +38,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
 import { SHOTS } from './shots.mjs'
 
@@ -379,7 +379,7 @@ async function run(theme, pictures) {
     assert.deepEqual(await buttons(page, '[data-testid=profile]'), [])
     assert.equal(await page.$('[data-testid=settings-panel] :is([data-testid=photo-control], input[type=file])'), null, 'nothing in Settings changes the photo')
     await screen(page, '03-settings', 'Settings, with the photo')
-    await page.click('#back-to-conversation')
+    await goBack(page)
 
     // The agent's dialog: the photo, and its controls, reached by the
     // keyboard and named for a screen reader.

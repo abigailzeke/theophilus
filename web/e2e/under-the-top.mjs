@@ -60,7 +60,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { logEntries } from './log-entries.mjs'
 import { inksBack, inksOff, leastUnder, overColour, pictureOf, ringSeen } from './pixels.mjs'
 import { fileObject } from './servers.mjs'
@@ -371,7 +371,7 @@ async function followsAfterTheWayBack({ size, viewport, theme }) {
     await page.click('[data-testid=message-menu] button')
     await page.waitForSelector('[data-testid=log-screen]')
     await sleep(SETTLED)
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector(CONVERSATION)
     await sleep(SETTLED)
     release()
@@ -529,9 +529,9 @@ async function beneathTheStatusArea({ size, viewport, theme }) {
     await page.click('[data-testid=file-link]')
     await page.waitForSelector(`${TOP} [data-testid=reader-share]`)
     await read('the reader')
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('[data-testid=file-link]')
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#open-settings')
     await page.click('#open-settings')
     await openSections(page, 'log')
@@ -539,9 +539,9 @@ async function beneathTheStatusArea({ size, viewport, theme }) {
     await page.click('#open-log')
     await page.waitForSelector(LOG)
     await read('the log')
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector(SETTINGS)
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector(CONVERSATION)
     const answered = await bannerShown(page)
     await read('the banner')
@@ -734,9 +734,9 @@ try {
       // 4. Back from the log opened from a message far up the
       // conversation: that message is in view again, its start at the top's
       // lower edge, with the focus on its control.
-      await page.click('#back-to-conversation')
+      await goBack(page)
       await page.waitForSelector('[data-testid=settings-panel]')
-      await page.click('#back-to-conversation')
+      await goBack(page)
       await page.waitForSelector('#composer-text')
       await sleep(SETTLED)
       // The message's control, by its id, which outlives the view.
@@ -752,7 +752,7 @@ try {
       await page.click('[data-testid=message-menu] button')
       await page.waitForSelector('[data-testid=log-screen]')
       await sleep(SETTLED)
-      await page.click('#back-to-conversation')
+      await goBack(page)
       await page.waitForSelector(CONVERSATION)
       await sleep(SETTLED)
       const cameBack = await page.evaluate((id) => {

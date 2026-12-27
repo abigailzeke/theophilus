@@ -81,7 +81,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { launchChrome } from './chrome.mjs'
-import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, listen, measure, openSections, pressSend, quiet, refuse } from './drive.mjs'
 import { SERVERS, exchanged, exchanges, fileObject, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
 import { FILE_ID } from './stub.mjs'
@@ -436,7 +436,7 @@ const trayHolds = (page) =>
     said: [...document.querySelectorAll('[data-testid=tray-sentences] li')].map((line) => line.textContent.trim()).concat(
       document.querySelector('[data-testid=tray-sentences] li') ? [] : [document.querySelector('[data-testid=tray-sentences]')?.textContent.trim()].filter(Boolean),
     ),
-    held: document.querySelector('[data-testid=composer-send]').disabled,
+    held: document.querySelector('[data-testid=composer-send]').getAttribute('aria-disabled') === 'true',
   }))
 
 // What stands on the page while a message is on its way: that it is being
@@ -449,7 +449,7 @@ async function send(app, words) {
     await app.page.$eval('#composer-text', (box) => box.focus())
     await app.page.keyboard.type(words)
   }
-  await app.press('[data-testid=composer-send]')
+  await pressSend(app.page, app.press)
   await app.page.waitForFunction((standing) => !document.querySelector(standing), { timeout: 15000 }, ON_ITS_WAY)
   await sleep(SETTLED)
 }
@@ -1062,7 +1062,7 @@ async function reloaded(server, mode, samples) {
     const drawn = await page.evaluate(() => ({ title: document.querySelector('[data-testid=reader-title]')?.textContent.trim(), heading: document.querySelector('[data-testid=reader-document] h1')?.textContent.trim(), items: [...document.querySelectorAll('[data-testid=reader-document] li')].map((item) => item.textContent.trim()) }))
     record(`${where}: her Markdown, opened from its card after the reload, is drawn in the reader from the bytes the server keeps`,
       drawn.title === 'plan.md' && drawn.heading === 'The week' && JSON.stringify(drawn.items) === JSON.stringify(['Monday: the Uffizi at 8:15.', 'Tuesday: the train to Pisa.']), JSON.stringify(drawn))
-    await app.press('#back-to-conversation')
+    await goBack(page, app.press)
     await page.waitForSelector(CONVERSATION)
   } catch (error) {
     record(`${where}: sent and reloaded, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
@@ -1127,7 +1127,7 @@ async function presented(server, mode, samples) {
     await app.press('[data-chosen=plan]')
     await page.waitForSelector('[data-testid=reader-document]', { timeout: 5000 })
     const tabs = context.targets().filter((target) => target.url().includes('/api/files/')).length
-    await app.press('#back-to-conversation')
+    await goBack(page, app.press)
     await page.waitForSelector(CONVERSATION)
     refuse(405, `/api/files/${plan.id}`)
     const served = await page.evaluate(async (id) => {
@@ -1322,7 +1322,7 @@ async function expired(server, mode, samples) {
     refuse(400, '/api/messages')
     await page.$eval('#composer-text', (box) => box.focus())
     await page.keyboard.type('The itinerary.')
-    await app.press('[data-testid=composer-send]')
+    await pressSend(page, app.press)
     await page.waitForFunction(() => document.querySelector('#composer-text').value === 'The itinerary.' || document.querySelector('[data-testid=message-failure]'), { timeout: 15000 })
     await traySettled(page)
     const back = await page.evaluate(() => ({
@@ -1362,7 +1362,7 @@ async function resends(server, mode, samples) {
     await trayIs(page, 'arrived', 'arrived')
     await page.$eval('#composer-text', (box) => box.focus())
     await page.keyboard.type('The hill and the plan.')
-    await app.press('[data-testid=composer-send]')
+    await pressSend(page, app.press)
     await page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), {}, WORDS.sendAgain)
     // Its request reaches the server a while after it is made, so that the
     // App says that it is being sent for longer than sentAgain() takes to
@@ -1410,7 +1410,7 @@ async function resends(server, mode, samples) {
     }
     await page.setRequestInterception(true)
     page.on('request', another)
-    await app.press('[data-testid=composer-send]')
+    await pressSend(page, app.press)
     await Promise.race([failing, page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), { timeout: 15000 }, WORDS.sendAsNew)])
     // The conversation read again, as the App reads it on coming back
     // online, and as the real server's notices have it read: the other

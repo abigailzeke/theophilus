@@ -29,7 +29,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, heard, listen, measure, openSections, pressSend, quiet, refuse } from './drive.mjs'
 import { fieldErrorLook, selectLook } from './kit/controls.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
@@ -168,7 +168,7 @@ async function run({ name, viewport, theme }) {
     await openSections(page, 'agent')
   }
   async function back() {
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#composer-text')
   }
 
@@ -372,7 +372,7 @@ function sleep(milliseconds) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 async function waitText(page, selector, text, timeout = 10000) {

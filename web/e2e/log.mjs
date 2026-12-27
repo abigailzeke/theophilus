@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
-import { FREE, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { FREE, goBack, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { HOSTILE, ODD_ID, logEntries, serverTime } from './log-entries.mjs'
 import { selectLook } from './kit/controls.mjs'
 import { alertLook } from './kit/display.mjs'
@@ -796,8 +796,8 @@ async function logReads(page) {
 }
 
 async function toConversation(page) {
-  await page.click('#back-to-conversation')
-  if (await page.$('[data-testid=settings-panel]')) await page.click('#back-to-conversation')
+  await goBack(page)
+  if (await page.$('[data-testid=settings-panel]')) await goBack(page)
   await page.waitForSelector('[data-testid=conversation-top]')
 }
 

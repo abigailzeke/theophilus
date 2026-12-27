@@ -41,7 +41,7 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
-import { QUIET, heard, listen, measure, openSections, quiet, refuse, tileSays } from './drive.mjs'
+import { QUIET, goBack, heard, listen, measure, openSections, pressSend, quiet, refuse, tileSays } from './drive.mjs'
 import { glassLook } from './kit/glass.mjs'
 import { inSanFrancisco } from './unasked.mjs'
 
@@ -1013,7 +1013,7 @@ async function amberBar(tab) {
     const [high, low] = [lum(fill), lum(track)].sort((one, other) => other - one)
     return { ratio: (high + 0.05) / (low + 0.05), themed: fill === window.e2e.colour('warning') }
   })
-  await tab.click('#back-to-conversation')
+  await goBack(tab)
   await tab.waitForSelector('#update-now')
   return measured
 }
@@ -1214,7 +1214,7 @@ async function send(tab, text) {
     box.dispatchEvent(new Event('input'))
   })
   await tab.type('#composer-text', text)
-  await tab.click('[data-testid=composer-send]')
+  await pressSend(tab)
 }
 
 async function clickText(tab, selector, text) {

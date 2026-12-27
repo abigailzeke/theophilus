@@ -107,7 +107,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { launchChrome } from './chrome.mjs'
-import { FREE, QUIET, TAKES, listen, measure, openRefusals, quiet, refuse } from './drive.mjs'
+import { FREE, QUIET, TAKES, goBack, listen, measure, openRefusals, pressSend, quiet, refuse } from './drive.mjs'
 import { inksBack, inksOff, leastUnder } from './pixels.mjs'
 import { NAMES, SERVERS, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
@@ -405,14 +405,14 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
       return {
         quoted: [...document.querySelectorAll('[data-testid=quoted]')].map((each) => [each.getAttribute('aria-label'), each.querySelector('textarea')?.value ?? null]),
         own: document.querySelector('#composer-text')?.value ?? null,
-        sends: !document.querySelector('[data-testid=composer-send]').disabled,
+        sends: document.querySelector('[data-testid=composer-send][data-state=send]:not([aria-disabled=true])') !== null,
         caret: at instanceof HTMLTextAreaElement ? [at.id ? 'own' : answers.indexOf(at), at.selectionStart] : at.dataset.testid ?? at.localName,
       }
     }),
     // The message in the box sent, and answered.
     send: async () => {
       const before = await page.$$eval(SAID, (all) => all.length)
-      if (viewport.hasTouch) await press('[data-testid=composer-send]')
+      if (viewport.hasTouch) await pressSend(page, press)
       else await page.keyboard.press('Enter')
       await page.waitForFunction((said, count) => document.querySelectorAll(said).length >= count, {}, SAID, before + 2)
       await page.waitForFunction(() => !document.querySelector('[data-slot=typing-dots]'))
@@ -981,7 +981,7 @@ async function workMeanwhile(server, mode) {
     const WORDS_SAID = 'Someone is counting them, and the rest of this waits for that.'
     const reply = await served.presenting({ words: WORDS_SAID, held: true })
     await page.type('#composer-text', 'How many steps are there?')
-    await app.press('[data-testid=composer-send]')
+    await pressSend(page, app.press)
     const written = () => page.$$eval('[data-testid=agent-message]', (all) => all.at(-1)?.textContent.replace(/[\u2068\u2069]/g, '').trim() ?? '')
     await page.waitForFunction((words) => [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)?.textContent.includes(words), {}, WORDS_SAID)
     await page.evaluate(() => (window.__reply = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)))
@@ -1244,7 +1244,7 @@ const BUBBLES = ['One moment', 'Then the second', 'And last the third'].map((fir
 async function whileReplying(server, mode) {
   await journey([server, mode, { ...asking, paced: true }, withAsked()], async (app) => {
     const { page, served } = app
-    const sends = async () => (mode.viewport.hasTouch ? app.press('[data-testid=composer-send]') : (await page.focus('[data-testid=composer] textarea'), page.keyboard.press('Enter')))
+    const sends = async () => (mode.viewport.hasTouch ? pressSend(page, app.press) : (await page.focus('[data-testid=composer] textarea'), page.keyboard.press('Enter')))
     // What the conversation says last, a bubble at a time, by how each begins.
     const drawn = () => page.$$eval(SAID, (all) => all.at(-1).closest('main').innerText.match(/One moment|Then the second|And last the third|Which night suits dinner\?/g))
     const reply = await served.presenting({ words: BUBBLES.join('\n\n'), held: true })
@@ -1468,12 +1468,12 @@ async function itsFile(server, mode) {
     await page.keyboard.press('Escape')
     await page.waitForFunction(() => !document.querySelector('[data-testid=picture-viewer][open]'))
     await app.comes('closed, the focus is on that file in the box, and the answers are as they were', () => stands(1), [true, last, true])
-    for (const [how, leave] of [['the way back', () => app.press('#back-to-conversation')], ['Escape', () => page.keyboard.press('Escape')]]) {
+    for (const [how, leave] of [['the way back', app.press], ['Escape', () => page.keyboard.press('Escape')]]) {
       await app.press(file(2))
       await page.waitForSelector('[data-testid=reader-view]')
       await page.waitForFunction(() => document.querySelector('[data-testid=reader-view]').textContent.includes('Made for the purpose.'))
       if (how === 'Escape') await app.looks('the file of a quoted question in the reader')
-      await leave()
+      await goBack(page, leave)
       await app.comes(`a text opens in the reader, and ${how} leads to the box, with the focus on that file and the answers as they were`, () => stands(2), [true, last, true])
     }
     const says = () => app.says('[data-testid=quoted-sentences]')
@@ -1520,13 +1520,13 @@ async function cameBack(server, mode) {
     // The server forgets a file that no message has named within a day.
     await served.later()
     refuse(400, '/api/messages')
-    await app.press('[data-testid=composer-send]')
+    await pressSend(page, app.press)
     await page.waitForFunction(() => document.querySelector('[data-testid=tray-sentences]')?.textContent.includes('had expired'))
     await page.waitForSelector('[data-testid=tray-item][data-state=arrived]')
     await app.comes('a message that the server refuses for a file it no longer has brings its quotes back as quotes, with their answers, before the one that had stayed, and no raw text', async () => ({ ...await app.box(), caret: null }), { quoted: [[NIGHT, 'Tuesday at 20:00'], [LIST, '']], own: null, sends: true, caret: null })
     await app.looks('a message that came back, its quotes with it')
     const before = await page.$$eval(SAID, (all) => all.length)
-    await app.press('[data-testid=composer-send]')
+    await pressSend(page, app.press)
     await page.waitForFunction((said, count) => document.querySelectorAll(said).length >= count, {}, SAID, before + 2)
     await app.holds('sent again, it is the message it was', await asSent(served), [`> ${NIGHT}\nTuesday at 20:00`, [quoteOf(1)]])
   })
@@ -1575,7 +1575,7 @@ async function onTwoPages(server, mode) {
       await app.quote('queue', NIGHT)
       await app.press('[data-testid=quoted-suggestion]')
       const reply = await served.presenting({ words: 'It is arranged.', held: true, thinking: true })
-      if (mode.viewport.hasTouch) await app.press('[data-testid=composer-send]')
+      if (mode.viewport.hasTouch) await pressSend(page, app.press)
       else await page.keyboard.press('Enter')
       const waiting = [[MAP, 'asked', null], [LIST, 'asked', null], [NIGHT, 'answered', WORDS.answered]]
       await other.comes('answered on one page, the question is answered on the other as soon as the message is heard, in the panel that is open there, whose title has the focus that the question had', async () => [await other.stand(DIALOG), await other.page.evaluate((dialog) => document.activeElement === document.querySelector(`${dialog} h2`), DIALOG)], [waiting, true])
@@ -1590,7 +1590,7 @@ async function onTwoPages(server, mode) {
       await served.unreachable()
       await app.quote('queue', LIST)
       await page.keyboard.type('A raincoat')
-      if (mode.viewport.hasTouch) await app.press('[data-testid=composer-send]')
+      if (mode.viewport.hasTouch) await pressSend(page, app.press)
       else await page.keyboard.press('Enter')
       await page.waitForFunction(() => [...document.querySelectorAll('button')].some((each) => each.textContent.trim() === 'Resend'))
       for (const on of [app, other]) await on.comes('a message that gets no reply leaves its question waiting again, on both pages', on.button, [WORDS.open(2), '2'])

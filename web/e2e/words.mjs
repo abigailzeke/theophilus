@@ -26,7 +26,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, heard, listen, measure, openSections, quiet, tileSays } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, openSections, pressSend, quiet, tileSays } from './drive.mjs'
 import { TOO_LONG, TURNED, TYPED, codeLinesLook, herWidthLook, hostsLook, typedLook } from './messages-look.mjs'
 import { fileObject } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
@@ -696,7 +696,7 @@ function sleep(milliseconds) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 async function waitText(page, selector, text, timeout = 10000) {

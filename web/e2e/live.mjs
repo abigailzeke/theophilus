@@ -25,7 +25,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, listen, measure, openRefusals, openSections, quiet } from './drive.mjs'
+import { FREE, goBack, listen, measure, openRefusals, openSections, pressSend, quiet } from './drive.mjs'
 import { python } from './python.mjs'
 import { SHOTS } from './shots.mjs'
 
@@ -184,7 +184,7 @@ async function weekSpent(page) {
   await page.$eval('#open-settings', (button) => button.click())
   await openSections(page, 'session')
   const says = await page.$eval('[data-testid=usage-bar] [data-testid=meter-bar-says]', (words) => words.textContent)
-  await page.$eval('#back-to-conversation', (button) => button.click())
+  await goBack(page, (back) => page.$eval(back, (button) => button.click()))
   await page.waitForSelector('#composer-text', { visible: true })
   return parseInt(says)
 }
@@ -222,7 +222,7 @@ async function answered(page, text, timeout = 6000) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 let a
@@ -366,7 +366,7 @@ try {
     await notReloaded(b)
     return `the phone shows the session among the earlier messages: "${plaques[1]}"`
   }, async () => {
-    if (await a.page.$('#back-to-conversation')) await a.page.click('#back-to-conversation')
+    if (await a.page.$('#back-to-conversation')) await goBack(a.page)
   })
 
   // While the phone is offline, its stream of notices stays open, and the

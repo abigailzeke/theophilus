@@ -94,9 +94,61 @@ export function openRefusals(page, what, under) {
 export const FREE = ':not([disabled], [aria-disabled=true])'
 
 // Past the first moments in which what has only just come takes no press, as a
-// dialog of the kit's, the dashboard, and the conversation as it comes back from
-// that, in milliseconds.
+// dialog of the kit's, the dashboard, the view that a way back leads to, and Send
+// as it takes Stop's place, in milliseconds.
 export const TAKES = 500
+const pastFirstMoments = () => new Promise((resolve) => setTimeout(resolve, TAKES))
+
+// Presses Send in the message box, as `press` presses what a selector finds, once
+// it takes a press: once it is there and can be pressed, and past the first
+// moments after it has taken Stop's place, as straight after a reply.
+export async function pressSend(page, press = (send) => page.click(send)) {
+  const send = `[data-testid=composer-send][data-state=send]${FREE}`
+  await page.waitForSelector(send)
+  await pastFirstMoments()
+  await press(send)
+}
+
+// Presses the way back of the view that is shown, the one in the frame's top, as
+// `press` presses what a selector finds, or by whatever else `press` does, as
+// Escape, and waits until the view that it leads to takes a press.
+export async function goBack(page, press = (back) => page.click(back)) {
+  await press('#back-to-conversation')
+  await pastFirstMoments()
+}
+
+// Two taps on what `selector` finds, or the second on what `second` does, `gap` ms
+// apart, as the two of a double tap are; and what the second one fell on, by its
+// ID, its handle or its element. Null where the machine was late with it, so that
+// it began past the first moments of what the first one brought.
+export async function tapTwice(page, selector, { gap = 60, second = selector } = {}) {
+  const middleOf = (where) =>
+    page.$eval(where, (each) => {
+      const box = each.getBoundingClientRect()
+      return [box.left + box.width / 2, box.top + box.height / 2]
+    })
+  await page.evaluate(() => {
+    window.__taps = []
+    if (window.__hearsTaps) return
+    window.__hearsTaps = true
+    for (const type of ['pointerdown', 'click']) {
+      window.addEventListener(type, ({ target, timeStamp }) => {
+        const on = target.closest('button, a, textarea') ?? target
+        window.__taps.push({ type, at: timeStamp, on: on.id || on.dataset.testid || on.localName })
+      }, true)
+    }
+  })
+  const [first, then] = [await middleOf(selector), await middleOf(second)]
+  await page.touchscreen.tap(...first)
+  await new Promise((resolve) => setTimeout(resolve, gap))
+  await page.touchscreen.tap(...then)
+  await pastFirstMoments()
+  return page.evaluate(() => {
+    const click = window.__taps.find(({ type }) => type === 'click')
+    const second = window.__taps.filter(({ type }) => type === 'pointerdown').at(-1)
+    return second.at - click.at < 350 ? second.on : null
+  })
+}
 
 // Opens each section of Settings named by its key, agent, session, you or
 // log, all of which stand closed as Settings opens, and waits until it has
@@ -139,7 +191,7 @@ export async function tileSays(page, id, words = null, timeout = 10000, look = n
   await page.$eval('[data-testid=dashboard-back]', (button) => button.click())
   await page.waitForFunction(() => document.activeElement?.id === 'open-dashboard')
   await had.evaluate((element) => (element === document.body ? document.activeElement.blur() : element.focus({ preventScroll: true })))
-  await new Promise((resolve) => setTimeout(resolve, TAKES))
+  await pastFirstMoments()
   return found
 }
 
