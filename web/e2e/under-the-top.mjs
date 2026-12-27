@@ -516,7 +516,8 @@ async function beneathTheStatusArea({ size, viewport, theme }) {
     record(`${mode}: with the page beneath the phone's status area, the clock and the signs that the phone draws there, in ${colour}, hold 4.5 to 1 over the least favourable that can pass beneath them, a view all ${colour}`, clock >= 4.5, `${clock.toFixed(2)} to 1`)
 
     // Every view, by way of one another, and last the conversation with the
-    // banner under its row.
+    // banner under its row: the least that a top holds is the way back alone, a
+    // glass and its control.
     const held = {}
     const read = async (view) => {
       await sleep(SETTLED)
@@ -547,7 +548,7 @@ async function beneathTheStatusArea({ size, viewport, theme }) {
     await read('the banner')
     await answered()
     record(`${mode}: with the page beneath the phone's status area, no word, control, glass or band of the top's own stands in that area, over every view and with the banner`,
-      Object.values(held).every(({ parts, above }) => parts >= 3 && above.length === 0), JSON.stringify(held))
+      Object.values(held).every(({ parts, above }) => parts >= 2 && above.length === 0), JSON.stringify(held))
 
     // A picture opened, which fills the room it has, and then zoomed by a
     // trackpad's pinch until it is larger than that on every side.
