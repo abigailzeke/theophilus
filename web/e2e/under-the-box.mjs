@@ -868,9 +868,6 @@ async function theBands(mode) {
   const { page } = app
   const isPhone = mode.size === 'phone'
   try {
-    const reply = await app.reply()
-    await app.choose('packing-list.md')
-    await page.waitForSelector('[data-testid=tray-item][data-state=arrived]')
     // Each with where it must stand: what is right before it and right after it, by
     // their handles, less what is kept from the eye.
     const beside = (name) => page.$eval(band(name), (each) => {
@@ -887,19 +884,22 @@ async function theBands(mode) {
       looks.push(...(await page.$eval(band(name), bandLook)))
       rows.push(await rowOf(page))
     }
-    await comes('tray')
     await comes('model')
     if (isPhone) {
       await page.$eval(CONVERSATION, (view) => (view.scrollTop -= 90))
       await sleep(SETTLED)
       await app.shoot('a model that was not saved')
     }
+    const reply = await app.reply()
+    await app.choose('packing-list.md')
+    await page.waitForSelector('[data-testid=tray-item][data-state=arrived]')
+    await comes('tray')
     await comes('stop')
     await app.quote(TICKETS)
     await comes('quoted')
     places.stop = await beside('stop')
     app.holds('each band stands where what it is about does: of the files under them in their tray; of what is quoted over all of it; and of a stop and then of a model right over the message\'s own field, or, where that has given way, last of all',
-      JSON.stringify(places) === JSON.stringify({ tray: ['file-tray', 'ul', null], model: ['composer-above', 'file-tray', 'grow-field'], stop: ['composer-above', 'composer-quoted', 'model-sentence'], quoted: ['composer-above', 'file-tray', 'composer-quoted'] }), places)
+      JSON.stringify(places) === JSON.stringify({ model: ['composer-above', null, 'grow-field'], tray: ['file-tray', 'ul', null], stop: ['composer-above', 'composer-quoted', 'model-sentence'], quoted: ['composer-above', 'file-tray', 'composer-quoted'] }), places)
     app.holds('each is the red band, its mark red and its words in the ink, an alert, its corner in line with the box\'s', looks.length === 0, looks.join(' | '))
     app.holds('the row is where it was before each of them came', new Set(rows).size === 1, rows)
     const audit = await page.evaluate(() => window.e2e.audit().problems)
