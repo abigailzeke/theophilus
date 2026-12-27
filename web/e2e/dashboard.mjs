@@ -35,8 +35,8 @@
 // 8. The time from the press on the button to the first number on the page, at
 //    40 panels, on the real server: said, and not held.
 // 9. The stub's dashboard held to the real server's, over the same
-//    conversation, files, queue, run and subagents, but for the times; and what
-//    each refuses of what a message quotes, body by body.
+//    conversation, files, two of which do not open, queue, run and subagents, but
+//    for the times; and what each refuses of what a message quotes, body by body.
 // 10. The subagents, in each way they can stand together: none, one at work,
 //    several at work beside some of each other kind, several of which one failed,
 //    one that was stopped, all of them finished, and more than are listed. Each
@@ -233,14 +233,24 @@ const partsIn = (...states) => states.map((state, at) => {
 const sent = (url, body) => fetch(`${url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 const answered = async (url, id, text, quotes) => (await sent(url, { id, text, ...(quotes && { quotes }) })).text()
 
-// The stub's answers held to the real server's: just started; once a run has
-// reported and a reply is there; as the queue's items are asked, answered and
-// settled; with subagents in each of their states; once the window of the usage that a run reported has passed; as
-// panels are shown and hidden; and as the memory is lost and back.
+// Files of the next journey's own, among the five newest: one refused for its
+// kind, and one that the server cannot read; and what is asked about the first.
+await writeFile(path.join(scratch, 'archive'), Buffer.from('504b0304ff', 'hex'))
+const SHUT = [
+  { path: 'harbour-photos.zip', at: path.join(scratch, 'archive'), changed: NOW - 3 * HOUR },
+  { path: 'locked-notes.md', at: path.join(scratch, 'words'), changed: NOW - 4 * HOUR, unreadable: true },
+]
+const OF_SHUT = { kind: 'review', question: 'Are these the photos to print?', file: SHUT[0].path }
+
+// The stub's answers held to the real server's, with files that open and files
+// that do not: just started; once a run has reported and a reply is there; as the
+// queue's items are asked, answered and settled; with subagents in each of their
+// states; once the window of the usage that a run reported has passed; as panels
+// are shown and hidden; and as the memory is lost and back.
 const ANSWERS = []
 const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/
 async function alike(server) {
-  const served = await server.begin({ ...said(), outputs: made(), updates: true })
+  const served = await server.begin({ ...said(), outputs: [...made(), ...SHUT], updates: true })
   const answers = {}
   const read = async () => (await (await fetch(`${served.url}/api/dashboard`)).json()).panels
   try {
@@ -252,7 +262,7 @@ async function alike(server) {
     // The numbers that the real server's stand-in gives with its first reply.
     if (server.scripted) served.stub.state.context = { tokens: 183000, window: 1000000 }
     answers.ran = await read()
-    for (const change of [{ asked: ASKED }, { answered: [2] }, { settled: [1] }, { answered: [3] }, { settled: [2, 3] }]) answers[JSON.stringify(change)] = [await served.queue(change), await read()]
+    for (const change of [{ asked: [...ASKED, OF_SHUT] }, { answered: [2] }, { settled: [1] }, { answered: [3] }, { settled: [2, 3, 4] }]) answers[JSON.stringify(change)] = [await served.queue(change), await read()]
     const untitled = partsIn('working').map((part) => ({ ...part, title: '', step: null }))
     for (const parts of [untitled, partsIn('working', 'working'), partsIn('done', 'working', 'stopped', 'failed', 'working'), partsIn('failed', 'done', 'stopped'), partsIn('stopped', 'stopped', 'done'), partsIn('done', 'done'), partsIn(...Array(9).fill('working'), 'done', 'failed'), partsIn(...Array(16).fill('stopped')), []]) {
       await served.subagents(parts)
@@ -277,7 +287,8 @@ async function alike(server) {
   if (ANSWERS.length < 2) return
   const [stub, real] = ANSWERS
   const at = real.findIndex((line, index) => line !== stub[index])
-  record('the stub\'s dashboard is the real server\'s, but for the times: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list', at < 0 && real.length === stub.length && real.length > 1000, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
+  const isEachListed = ['unsupported_type', 'not_read'].every((why) => real.some((line) => line.includes(`"refused": "${why}"`)))
+  record('the stub\'s dashboard is the real server\'s, but for the times, with a file listed that is refused for its kind and one that cannot be read: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list', at < 0 && real.length === stub.length && real.length > 1000 && isEachListed, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
 }
 
 // A conversation longer than any screen, whose last reply the user has had.

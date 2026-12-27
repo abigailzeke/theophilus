@@ -59,17 +59,19 @@ const text = (words) => [{ kind: 'text', text: words }]
 // them out.
 const said = (members) => Object.fromEntries(Object.entries(members).filter(([, value]) => value !== null && value !== undefined))
 const nameOf = (where) => where.split('/').at(-1)
+// When a file was last changed, given in milliseconds, to the second.
+const toSecond = (changed) => new Date(Math.floor(changed / 1000) * 1000).toISOString().replace('.000Z', '+00:00')
 
 // What each of the server's own panels holds: its blocks; how many things in it
 // wait for the user; and the time that they are of. `found` gives a file under
-// outputs/ as the server lists it, or null.
+// outputs/ as the server lists it, or null for one that is gone.
 const OWN = {
   queue: async ({ queue }, found) => {
     if (!queue.length) return { blocks: text('Nothing waiting.') }
     const items = []
     for (const { number, revision, asks, question, suggestion, why, file = null, time, answered } of queue) {
-      const about = file === null ? {} : { file, file_name: nameOf(file), ...await openedOf(file, found) }
-      items.push(said({ number, revision, asks, question, suggestion, why, ...about, changed: about.picture ? about.changed : null, time, answered: answered || null }))
+      const { refused: _, ...about } = file === null ? {} : { file, file_name: nameOf(file), ...await openedOf(file, found) }
+      items.push(said({ number, revision, asks, question, suggestion, why, ...about, time, answered: answered || null }))
     }
     return { blocks: [{ kind: 'questions', items }], count: queue.filter(({ answered }) => !answered).length }
   },
@@ -111,22 +113,20 @@ const OWN = {
     const newest = outputs.toSorted((one, other) => other.changed - one.changed).slice(0, FILES_SHOWN)
     if (!newest.length) return { blocks: text('No files yet.') }
     const items = []
-    for (const { path } of newest) {
-      const { changed: _, ...opened } = await openedOf(path, found)
-      items.push(said({ title: nameOf(path), time: (await found(path))?.shown.changed, ...opened }))
-    }
+    for (const { path, changed } of newest) items.push({ title: nameOf(path), time: toSecond(changed), ...await openedOf(path, found) })
     return { blocks: [{ kind: 'list', items }] }
   },
 }
 
-// What a press on a file opens, and its picture, where it is one that a panel
-// shows, with when that was last changed.
+// What a press on a file opens, with its picture, where it is one that a panel
+// shows, and when it was last changed, to the nanosecond; or why it opens
+// nothing.
 async function openedOf(file, found) {
-  const { shown, refused, exactly } = (await found(file)) ?? {}
-  if (!shown || refused) return { file }
+  const { shown, refused, exactly } = (await found(file)) ?? { refused: 'gone' }
+  if (refused) return { file, refused }
   const { media_type, bytes, width, height } = shown
   const isShown = width !== null && bytes <= PICTURE_BYTES && Math.max(width, height) <= PICTURE_SIDE
-  return { file, media_type, bytes, ...(isShown && { picture: file, changed: exactly }) }
+  return { file, media_type, bytes, ...(isShown && { picture: file }), changed: exactly }
 }
 
 // Why a panel could not be filled, or null.
