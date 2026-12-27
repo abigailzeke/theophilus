@@ -8,7 +8,7 @@ import { vi } from 'vitest'
 import DashboardPage from '../../src/components/DashboardPage.vue'
 import type { HeldPanel, NotKept, PanelSize } from '../../src/lib/dashboard'
 import { heldPanel } from './held-panel'
-import { mount, settle } from './kit-mount'
+import { mount, pastTheMountingMillisecond, settle } from './kit-mount'
 import { madeUp, NOW, type Given } from './made-up-panels'
 
 const COLUMN = { one: 240, two: 358 }
@@ -91,8 +91,12 @@ export async function stand(given: Partial<PageProps> & { panels: readonly HeldP
   const tile = (id: string) => all('dashboard-tile').find((each) => each.dataset.panel === id)!
   const pick = (id: string) => tile(id).querySelector<HTMLElement>('[data-testid=tile-pick]')!
   // A press by a pointer, or, with none, by a key, which gives the focus to
-  // what it presses.
+  // what it presses. It comes later than the millisecond in which that may have
+  // been drawn, in which Vue passes over the second of the two listeners that the
+  // kit's button has for it; a clock that a test holds stands still, and is not
+  // waited for.
   const press = async (element: HTMLElement, by: 'pointer' | 'key' = 'pointer') => {
+    if (!vi.isFakeTimers()) await pastTheMountingMillisecond()
     if (by === 'key') element.focus()
     element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: by === 'key' ? 0 : 1 }))
     await nextTick()
