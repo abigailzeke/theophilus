@@ -226,9 +226,10 @@ describe('a press on Stop', () => {
       const next = await writing(first)
       late.give(answer)
       await settle()
+      const drawn = [next.pending.reply, next.pending.sure]
       next.turn.text?.(' on Friday')
       next.advance(100)
-      expect([next.now(), stops, next.pending.reply]).toEqual([['id2', null, null], ['id1'], 'The dome is free on Friday'])
+      expect([next.now(), stops, drawn, next.pending.reply]).toEqual([['id2', null, null], ['id1'], ['The dome is free', 0], 'The dome is free on Friday'])
     }
   })
 })
@@ -365,9 +366,21 @@ describe('how the reply ended', () => {
       [['user', 'Plan my Friday.', 'stopped', [null, 'send_again']]],
       [null, null, null],
     ])
-    // Sent again, it is a message like any other, that nobody has stopped.
+  })
+
+  it('is not known where the messages cannot be read either; and sent again, it is a message like any other, that nobody has stopped', async () => {
+    const it = await writing()
+    void it.store.stop()
+    await settle()
+    it.api.messages = async () => UNREACHABLE
+    await it.end({ kind: 'broken' })
+    const unknown = [lines(it), it.now()]
     it.world.steps.push(() => new Promise(() => {}))
     it.store.sendAgain(it.pending)
-    expect([it.now(), lines(it)]).toEqual([['id1', null, null], [['user', 'Plan my Friday.', null, null]]])
+    expect([unknown, it.now(), lines(it)]).toEqual([
+      [[['user', 'Plan my Friday.', null, [W.failure.broken, 'send_again']]], [null, null, null]],
+      ['id1', null, null],
+      [['user', 'Plan my Friday.', null, null]],
+    ])
   })
 })

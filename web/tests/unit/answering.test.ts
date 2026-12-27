@@ -208,16 +208,17 @@ describe('the first moments of a view', () => {
     expect([await press('#open-dashboard', 200), Boolean(part('[data-testid=dashboard-view]'))]).toEqual([false, false])
   })
 
-  // The other views, each by the presses that open it from the conversation, and
-  // the one its way back leads to.
+  // The other views, each by the presses that open it from the conversation, the
+  // one its way back leads to, and what that is named.
   const PLAN = '[data-testid=files-view] [data-output]'
   const VIEW_LOG = '[data-testid=settings-panel] #open-log'
-  const WAYS: Array<[string, string[], string]> = [
-    ['Settings', ['#open-settings'], 'conversation'],
-    ['Files', ['#open-files'], 'conversation'],
-    ['the reader, out of Files', ['#open-files', PLAN], 'files'],
-    ['the log, out of Settings', ['#open-settings', '#settings-log', VIEW_LOG], 'settings'],
-    ['the log of a message', ['[data-testid=message-more]', '[data-testid=message-menu] button'], 'conversation'],
+  const HOME = 'Back to the conversation'
+  const WAYS: Array<[string, string[], string, string]> = [
+    ['Settings', ['#open-settings'], 'conversation', HOME],
+    ['Files', ['#open-files'], 'conversation', HOME],
+    ['the reader, out of Files', ['#open-files', PLAN], 'files', 'Back to files'],
+    ['the log, out of Settings', ['#open-settings', '#settings-log', VIEW_LOG], 'settings', 'Back to Settings'],
+    ['the log of a message', ['[data-testid=message-more]', '[data-testid=message-menu] button'], 'conversation', HOME],
   ]
   async function apart() {
     vi.stubGlobal('fetch', async () => new Response('# The week\n'))
@@ -237,9 +238,10 @@ describe('the first moments of a view', () => {
   const BACK_CIRCLE = '#back-to-conversation'
   afterEach(() => vi.unstubAllGlobals())
 
-  it.each(WAYS)('of the view that the way back leads to take no press on what came there, nor on the way back where that stays, and any later one: from %s', async (_from, ways, to) => {
+  it.each(WAYS)('of the view that the way back leads to take no press on what came there, nor on the way back where that stays, and any later one: from %s', async (_from, ways, to, name) => {
     const { go, press, now, dialog, part } = await apart()
     await go(ways)
+    expect([part(BACK_CIRCLE)!.getAttribute('aria-label'), part(BACK_CIRCLE)!.title, part(BACK_CIRCLE)!.textContent]).toEqual([name, name, ''])
     // Past those of a view that a way back led to before.
     expect(await press(BACK_CIRCLE)).toBe(true)
     const there = to === 'conversation' ? ['#open-agent', '#open-settings', '#open-agent'] : [BACK_CIRCLE, BACK_CIRCLE, BACK_CIRCLE]
