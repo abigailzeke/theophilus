@@ -154,14 +154,17 @@ _WORD = re.compile(r"[a-z]+(?:_[a-z]+)*", re.ASCII)
 
 class NotFilled(Exception):
     """What a panel holds could not be read. reason is a word for why, and
-    cause a word for why that is, or None where whoever was read gave none.
-    The App is given both in place of the blocks; the message holds nothing
-    of what was read."""
+    cause a word for why that is, or None where whoever was read gave none;
+    and why is the sentence that it gave for it, or None where it gave none
+    that is a line. The App is given all three in place of the blocks; the
+    message holds nothing of what was read."""
 
-    def __init__(self, reason: str, cause: str | None = None) -> None:
+    def __init__(self, reason: str, cause: str | None = None,
+                 why: object = None) -> None:
         super().__init__(reason)
         self.reason = reason
         self.cause = cause
+        self.why = why if is_line(why) else None
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,365 @@
+"""The modules' panels as the dashboard has them (theophilus.module_panels):
+their definitions, from what each module lists, from what it listed before
+this start, or from neither; and what fills them in one read of the
+dashboard. The port is stood in for, and every name is made up."""
+
+import json
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+from module_support import Shown, StandIn, drawn, store_lost
+from theophilus import dashboard
+from theophilus.module_panels import SERVICE_UNAVAILABLE, ModulePanels
+from theophilus.offered_file import FILE_NAME, NOT_PANELS, OfferedFile
+from theophilus.panel_blocks import Given, NotFilled
+from theophilus.panel_definitions import SERVER
+from theophilus.ports.module_server import KEY_MISSING, NO_ANSWER
+from theophilus.ports.panel_server import (
+    FAILED,
+    REASONS,
+    STORE_UNAVAILABLE,
+)
+
+AT = datetime(2027, 4, 15, 9, 30, tzinfo=timezone(timedelta(hours=8)))
+DAY = AT.date()
+
+
+class Board:
+    """The panels of some modules, whose file is in a folder, by a clock and
+    an agent's name that a test sets; and what was told of them."""
+
+    def __init__(self, folder, *servers):
+        self.now, self.agent, self.told = AT, "Lark", []
+        self.names_read = 0
+
+        def tell(what):
+            return lambda told: self.told.append((what, told))
+        self.panels = ModulePanels(
+            {server.module: server for server in servers},
+            OfferedFile(folder, unread=tell("unread"),
+                        unkept=lambda error: self.told.append(
+                            ("unkept", error.errno))),
+            clock=lambda: self.now, agent=self.name,
+            left_out=tell("left out"), icon_refused=tell("no icon"))
+
+    def name(self):
+        self.names_read += 1
+        return self.agent
+
+    def read(self):
+        """One read of the dashboard: what each panel is, and holds, by its
+        ID, or why it could not be filled."""
+        definitions, sources = self.panels.offered()
+        found = {}
+        for definition in definitions:
+            try:
+                found[definition.id] = sources[definition.source](
+                    definition, None)
+            except NotFilled as error:
+                found[definition.id] = (error.reason, error.cause, error.why)
+        return definitions, found
+
+
+@pytest.fixture
+def almanac():
+    """A module with two panels, each with a thing on the day."""
+    made = StandIn(Shown(), Shown())
+    for panel in made.offers:
+        panel.holds(DAY, f"High {drawn()}")
+    return made
+
+
+def test_a_modules_panels_are_what_it_lists_filled_for_today(
+        almanac, tmp_path):
+    board = Board(tmp_path, almanac)
+    definitions, found = board.read()
+    first, other = almanac.offers
+    assert [(each.id, each.title, each.tool, each.service, each.source)
+            for each in definitions] == [
+        (almanac.board_id(panel), panel.title, f"module:{almanac.module.id}",
+         almanac.module.title, SERVER) for panel in (first, other)]
+    assert found == {almanac.board_id(panel): Given(tuple(panel.of(DAY)))
+                     for panel in (first, other)}
+    assert almanac.asked == [(first.id, DAY), (other.id, DAY)]
+    assert board.told == []
+
+
+def test_a_list_that_is_another_is_taken_at_the_next_read(almanac, tmp_path):
+    board = Board(tmp_path, almanac)
+    board.read()
+    almanac.offers = [almanac.offers[1], Shown()]
+    assert [each.id for each in board.read()[0]] == [
+        almanac.board_id(panel) for panel in almanac.offers]
+    almanac.offers = []
+    assert board.read() == ((), {})
+
+
+def test_after_a_restart_with_the_module_down_its_panels_stand_and_say_why(
+        almanac, tmp_path):
+    before, _ = Board(tmp_path, almanac).read()
+    almanac.listed, almanac.missed = False, NO_ANSWER
+    board = Board(tmp_path, almanac)
+    after, found = board.read()
+    assert after == before
+    assert found == {each.id: (SERVICE_UNAVAILABLE, NO_ANSWER, None)
+                     for each in before}
+    # What it lists once it is back takes their place.
+    almanac.listed, almanac.missed = True, None
+    almanac.offers = almanac.offers[:1]
+    assert [each.id for each in board.read()[0]] == [before[0].id]
+
+
+def test_what_is_kept_is_what_was_offered_and_nothing_of_what_one_holds(
+        almanac, tmp_path):
+    board = Board(tmp_path, almanac)
+    board.read()
+    text = (tmp_path / FILE_NAME).read_text()
+    first, other = almanac.offers
+    assert json.loads(text)["modules"] == {almanac.module.id: [
+        {"uri": panel.uri, "name": panel.id, "title": panel.title,
+         "icon": panel.icon, "says": panel.says}
+        for panel in (first, other)]}
+    held = [block["groups"][0]["items"][0]["title"]
+            for panel in (first, other) for block in panel.of(DAY)]
+    assert len(held) == 2 and not any(title in text for title in held)
+    assert board.agent not in text
+
+
+def test_a_list_is_kept_as_it_is_taken_in_with_no_read_of_the_dashboard(
+        almanac, tmp_path):
+    board = Board(tmp_path, almanac)
+    assert not (tmp_path / FILE_NAME).exists()
+    board.panels.take_in()
+    almanac.listed = False
+    assert len(Board(tmp_path, almanac).read()[0]) == 2
+    assert almanac.asked == [(panel.id, DAY) for panel in almanac.offers]
+
+
+def test_a_module_that_is_no_longer_listed_leaves_the_file(
+        almanac, tmp_path):
+    other = StandIn(Shown())
+    Board(tmp_path, almanac, other).read()
+    almanac.listed = False
+    Board(tmp_path, almanac)
+    assert json.loads((tmp_path / FILE_NAME).read_text())["modules"].keys() \
+        == {almanac.module.id}
+    Board(tmp_path)
+    assert json.loads((tmp_path / FILE_NAME).read_text())["modules"] == {}
+
+
+def test_with_no_module_there_is_no_panel_and_no_file(tmp_path):
+    board = Board(tmp_path)
+    assert board.read() == ((), {})
+    assert list(tmp_path.iterdir()) == []
+    assert (board.told, board.names_read) == ([], 0)
+
+
+def test_a_file_that_cannot_be_read_counts_as_none_and_is_told_once(
+        almanac, tmp_path):
+    (tmp_path / FILE_NAME).write_text("{")
+    almanac.listed, almanac.missed = False, NO_ANSWER
+    board = Board(tmp_path, almanac)
+    [definition] = board.read()[0]
+    assert definition.id == f"module:{almanac.module.id}"
+    board.read()
+    assert board.told == [("unread", NOT_PANELS)]
+
+
+@pytest.mark.parametrize("missed", [reason for reason in REASONS
+                                    if reason != KEY_MISSING])
+def test_a_module_never_reached_has_one_panel_which_says_why(
+        almanac, tmp_path, missed):
+    almanac.listed, almanac.missed = False, missed
+    board = Board(tmp_path, almanac)
+    [definition], found = board.read()
+    id = f"module:{almanac.module.id}"
+    assert (definition.id, definition.tool, definition.title,
+            definition.size, definition.shown) == (
+        id, id, almanac.module.title, "small", True)
+    assert found == {id: (FAILED, None, None) if missed == FAILED else
+                     (SERVICE_UNAVAILABLE, missed, None)}
+    # Nothing was asked for it, and it goes with the first list.
+    assert almanac.asked == []
+    almanac.listed, almanac.missed = True, None
+    assert id not in [each.id for each in board.read()[0]]
+
+
+def test_one_that_gave_no_key_of_the_hosts_has_none(almanac, tmp_path):
+    almanac.listed, almanac.missed = False, KEY_MISSING
+    assert Board(tmp_path, almanac).read() == ((), {})
+
+
+def test_of_two_modules_the_one_that_is_down_stands_in_its_own_place(
+        almanac, tmp_path):
+    down = StandIn(Shown(), listed=False)
+    definitions, found = Board(tmp_path, down, almanac).read()
+    assert [each.id for each in definitions] == [
+        f"module:{down.module.id}",
+        *(almanac.board_id(panel) for panel in almanac.offers)]
+    reasons = list(found.values())
+    assert reasons[0] == (SERVICE_UNAVAILABLE, NO_ANSWER, None)
+    assert all(isinstance(each, Given) for each in reasons[1:])
+
+
+def test_one_that_gives_no_answer_is_asked_once_in_each_read(
+        almanac, tmp_path):
+    other = StandIn(Shown())
+    board = Board(tmp_path, almanac, other)
+    almanac.missed = NO_ANSWER
+    for reads in (1, 2):
+        _, found = board.read()
+        assert list(found.values())[:2] == [
+            (SERVICE_UNAVAILABLE, NO_ANSWER, None)] * 2
+        assert (len(almanac.asked), len(other.asked)) == (reads, reads)
+
+
+@pytest.mark.parametrize("missed", [reason for reason in REASONS
+                                    if reason != NO_ANSWER])
+def test_one_that_answers_that_it_cannot_is_asked_for_each_of_its_panels(
+        almanac, tmp_path, missed):
+    almanac.missed = missed
+    _, found = Board(tmp_path, almanac).read()
+    assert set(found.values()) == {
+        (FAILED, None, None) if missed == FAILED else
+        (SERVICE_UNAVAILABLE, missed, None)}
+    assert len(almanac.asked) == 2
+
+
+def test_why_a_store_cannot_be_used_is_said_in_the_modules_own_words(
+        almanac, tmp_path):
+    almanac.missed = STORE_UNAVAILABLE
+    almanac.why = store_lost().message
+    _, found = Board(tmp_path, almanac).read()
+    assert set(found.values()) == {(
+        SERVICE_UNAVAILABLE, STORE_UNAVAILABLE,
+        "Its key file is missing. Put it back.")}
+
+
+def test_a_fault_of_a_modules_is_any_panels_own_failure():
+    assert FAILED == dashboard.FAILED
+
+
+@pytest.mark.parametrize("hour, minute, day", [
+    (23, 59, date(2027, 4, 15)), (0, 0, date(2027, 4, 15))])
+def test_today_is_by_the_clock_that_is_given(almanac, tmp_path, hour, minute,
+                                             day):
+    board = Board(tmp_path, almanac)
+    board.now = AT.replace(hour=hour, minute=minute)
+    board.read()
+    board.now += timedelta(minutes=1) if hour else -timedelta(minutes=1)
+    board.read()
+    other = date(2027, 4, 16 if hour else 14)
+    assert [asked for _, asked in almanac.asked] == [day] * 2 + [other] * 2
+
+
+def test_one_read_of_the_dashboard_is_of_one_day(almanac, tmp_path):
+    board = Board(tmp_path, almanac)
+    board.now = AT.replace(hour=23, minute=59)
+    definitions, sources = board.panels.offered()
+    for definition in definitions:
+        sources[SERVER](definition, None)
+        board.now += timedelta(minutes=5)
+    assert [asked for _, asked in almanac.asked] == [DAY, DAY]
+
+
+@pytest.mark.parametrize("agent, said", [
+    ("Lark", "Lark"), (None, "the agent"), ("Two\nlines", "Two lines")])
+def test_the_agents_name_is_in_what_a_panel_says_while_it_holds_nothing(
+        almanac, tmp_path, agent, said):
+    board = Board(tmp_path, almanac)
+    board.agent = agent
+    definitions, _ = board.read()
+    assert [each.empty for each in definitions] == [
+        tuple(line.replace("{agent}", said) for line in panel.says["empty"])
+        for panel in almanac.offers]
+    # It is read once for each read, and one that is changed is said.
+    board.agent = "Wren"
+    assert "Wren" in board.read()[0][0].empty[1]
+    assert board.names_read == 2
+
+
+def test_a_name_that_is_too_long_for_the_line_is_cut_with_it(
+        almanac, tmp_path):
+    board = Board(tmp_path, almanac)
+    board.agent = "x" * 300
+    line = board.read()[0][0].empty[1]
+    assert (len(line), line[-1]) == (200, "…")
+
+
+# What is left out.
+
+
+def test_a_definition_that_is_none_is_left_out_by_itself_and_told_once(
+        almanac, tmp_path):
+    first, other = almanac.offers
+    del first.says["day"]
+    board = Board(tmp_path, almanac)
+    for _ in range(3):
+        definitions, found = board.read()
+        assert [each.id for each in definitions] == [almanac.board_id(other)]
+    assert board.told == [("left out", almanac.board_id(first))]
+    # It is told again only of another list.
+    other.title = "Another"
+    board.read()
+    assert board.told == [("left out", almanac.board_id(first))] * 2
+
+
+def test_a_module_of_which_every_one_is_left_out_offers_none(
+        almanac, tmp_path):
+    for panel in almanac.offers:
+        panel.says["count"] = True
+    assert Board(tmp_path, almanac).read() == ((), {})
+
+
+def test_the_second_of_two_of_one_id_is_left_out(almanac, tmp_path):
+    first, other = almanac.offers
+    other.id = first.id
+    board = Board(tmp_path, almanac)
+    [definition], found = board.read()
+    assert definition.title == first.title
+    assert found == {definition.id: Given(tuple(first.of(DAY)))}
+    assert board.told == [("left out", definition.id)]
+
+
+def test_so_it_is_of_two_modules(almanac, tmp_path):
+    first, other = StandIn(Shown()), StandIn(Shown())
+    first.module = type(first.module)("a", "A", "", "")
+    first.offers[0].id = "b.c"
+    other.module = type(first.module)("a.b", "B", "", "")
+    other.offers[0].id = "c"
+    board = Board(tmp_path, first, other)
+    [definition], _ = board.read()
+    assert (definition.id, definition.service) == ("a.b.c", "A")
+    assert board.told == [("left out", "a.b.c")]
+
+
+def test_an_icon_that_is_refused_is_told_and_its_panel_stands_without(
+        almanac, tmp_path):
+    first, other = almanac.offers
+    first.icon = "https://x.example/tides.svg"
+    board = Board(tmp_path, almanac)
+    for _ in range(2):
+        definitions, _ = board.read()
+        assert [each.icon is None for each in definitions] == [True, False]
+    assert board.told == [("no icon", almanac.board_id(first))]
+
+
+def test_one_with_no_icon_is_told_nothing_of(almanac, tmp_path):
+    for panel in almanac.offers:
+        panel.icon = None
+    board = Board(tmp_path, almanac)
+    assert [each.icon for each in board.read()[0]] == [None, None]
+    assert board.told == []
+
+
+def test_a_file_that_cannot_be_written_is_told_and_stops_nothing(
+        almanac, tmp_path):
+    tmp_path.chmod(0o500)
+    try:
+        board = Board(tmp_path, almanac)
+        for _ in range(3):
+            assert len(board.read()[1]) == 2
+    finally:
+        tmp_path.chmod(0o700)
+    assert board.told == [("unkept", 13)]

@@ -1339,12 +1339,14 @@ class Recorder:
         dropped, the count of what waits for the user and the time it is of
         among them where either was, at warning when any was. One that could
         not be filled is recorded by the error's class, with the reason of a
-        NotFilled, and where any other happened. Never a word of a panel."""
-        def recorded_filling(definition: Any, tool: Any) -> Any:
+        NotFilled and that one's cause, each a word, and where any other
+        happened. Never a word of a panel, nor the sentence that whoever was
+        read gave for why."""
+        def recorded_filling(definition: Any, *given: Any) -> Any:
             began = time.monotonic()
             panel = _panel(definition.id)
             try:
-                filled = fill(definition, tool)
+                filled = fill(definition, *given)
             except BaseException as error:
                 expected = isinstance(error, NotFilled)
                 self.record("dashboard", "panel_filled",
@@ -1352,7 +1354,8 @@ class Recorder:
                             duration_ms=_milliseconds(began),
                             outcome=_class(error), stamp="context",
                             fields={"panel": panel,
-                                    **({"reason": _word(error.reason)}
+                                    **({"reason": _word(error.reason),
+                                        "cause": _word(error.cause)}
                                        if expected else
                                        {"trace": trace_of(error)})})
                 raise

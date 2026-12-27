@@ -379,7 +379,7 @@ from theophilus.conversation_record import (
     Levelling,
     ShownConversation,
 )
-from theophilus.dashboard import Dashboard, fill
+from theophilus.dashboard import Dashboard, fill, no_modules
 from theophilus.dashboard_file import DashboardFile
 from theophilus.file_board import FileBoard
 from theophilus.guardrails import Guardrails
@@ -1464,7 +1464,7 @@ class Theophilus:
                 DashboardFile(self.configuration.settings_dir,
                               recorder.order_ignored), "api_server",
                 "dashboard"),
-            fill=recorder.filling(partial(fill, sources)))
+            modules=no_modules, fill=recorder.filling(partial(fill, sources)))
 
     def _next_day_start(self, hour: int) -> datetime:
         """The next start of a day after now, for the hour a day starts, as

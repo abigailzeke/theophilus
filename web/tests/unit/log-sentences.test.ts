@@ -383,6 +383,25 @@ describe('a sentence for every entry of the design', () => {
     expect(components.filter((name) => !Object.hasOwn(W.log.components, name))).toEqual([])
   })
 
+  it('says why a panel of a service installed with Theophilus could not be filled, by the word for why it is unavailable', () => {
+    const unfilled = (fields: Record<string, string>) => says('dashboard', 'panel_filled', { panel: 'almanac.tides', ...fields }, 'NotFilled')
+    const because = (cause: string) => unfilled({ reason: 'service_unavailable', cause })
+    expect(['no_answer', 'key_missing', 'key_refused', 'not_understood', 'store_unavailable', 'odd', 'constructor'].map(because)).toEqual([
+      'Could not fill the dashboard panel almanac.tides: its service did not respond.',
+      'Could not fill the dashboard panel almanac.tides: the key to its service is missing.',
+      'Could not fill the dashboard panel almanac.tides: its service refused the key.',
+      'Could not fill the dashboard panel almanac.tides: the response of its service could not be read.',
+      'Could not fill the dashboard panel almanac.tides: its service cannot use its data.',
+      'Could not fill the dashboard panel almanac.tides: odd.',
+      'Could not fill the dashboard panel almanac.tides: constructor.',
+    ])
+    expect(unfilled({ reason: 'failed' })).toBe('Could not fill the dashboard panel almanac.tides: its service reported an error.')
+    expect(unfilled({ reason: 'service_unavailable' })).toBe('Could not fill the dashboard panel almanac.tides: its service is unavailable.')
+    // What is beside any other reason is not said.
+    expect(unfilled({ reason: 'conversation_unavailable', cause: 'key_missing' })).toBe('Could not fill the dashboard panel almanac.tides: the conversation cannot be opened.')
+    expect(says('dashboard', 'panel_filled', { reason: 'service_unavailable', cause: 'no_answer' }, 'NotFilled')).toBe('Could not fill the dashboard panel: its service did not respond.')
+  })
+
   it('says what a subagent did as the agent’s own, and that a subagent did it', () => {
     const subagent = 'a017d18d857cef832'
     expect(says('agent', 'tool_called', { tool: 'Bash', call: 'toolu_1', subagent, command: 'git status' })).toBe('A subagent started to run the shell command git status.')

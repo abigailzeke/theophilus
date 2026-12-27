@@ -28,6 +28,7 @@ from module_support import (
     MadeUp,
     Shown,
     eventually,
+    offered,
     store_lost,
 )
 from test_mcp_modules import KEY, SHORT, answering, silent  # noqa: F401
@@ -55,11 +56,6 @@ DAY, NEXT = date(2027, 4, 15), date(2027, 4, 16)
 
 # A pace that no test waits for, and one that every test can.
 NEVER, AT_ONCE = (PATIENCE * 10,), (0.01,)
-
-
-def offered(panel):
-    """A panel of a made-up module, as the port has it."""
-    return Offered(panel.uri, panel.id, panel.title, panel.icon, panel.says)
 
 
 @pytest.fixture

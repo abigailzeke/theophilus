@@ -455,8 +455,23 @@ const DASHBOARD_REFUSED: Record<string, string> = {
   too_large: 'the dashboard’s file is too large',
   not_choices: 'the dashboard’s file is damaged',
   newer_version: 'the dashboard’s file was saved by a newer version of Theophilus',
+  // A panel of a service installed with Theophilus: one whose service is
+  // unavailable has a cause beside that, which says why.
+  service_unavailable: 'its service is unavailable',
+  failed: 'its service reported an error',
 }
-const dashboardRefused = (f: Facts): Said => [t(': '), why(f, DASHBOARD_REFUSED), t('.')]
+const SERVICE_UNAVAILABLE: Record<string, string> = {
+  no_answer: 'its service did not respond',
+  key_missing: 'the key to its service is missing',
+  key_refused: 'its service refused the key',
+  not_understood: 'the response of its service could not be read',
+  store_unavailable: 'its service cannot use its data',
+}
+const dashboardRefused = (f: Facts): Said => {
+  const cause = f.text('reason') === 'service_unavailable' ? f.text('cause') : null
+  if (cause === null) return [t(': '), why(f, DASHBOARD_REFUSED), t('.')]
+  return [t(': '), Object.hasOwn(SERVICE_UNAVAILABLE, cause) ? t(SERVICE_UNAVAILABLE[cause]) : raw(cause), t('.')]
+}
 
 // Why the services installed with Theophilus are not used, and why the agent
 // goes without one of them for a reply.

@@ -12,6 +12,7 @@ import secrets
 import socket
 import threading
 import time
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -40,6 +41,8 @@ from mcp_types import (
 )
 
 from theophilus.module_list import Module
+from theophilus.ports.module_server import NO_ANSWER
+from theophilus.ports.panel_server import Held, Offered, PanelsUnavailable
 
 # Seconds that whatever is to come is waited for, on however slow a machine:
 # a test that waits as long has failed.
@@ -113,6 +116,10 @@ class Shown:
             if things else []
         return blocks
 
+    def of(self, day):
+        """The blocks that it has on a day."""
+        return self._days.get(day.isoformat(), [])
+
     @property
     def resource(self):
         return Resource(
@@ -129,17 +136,54 @@ class Shown:
             raise self.fails
         if self.answers is not None:
             return self.answers
-        day = uri.removeprefix(f"{self.uri}?day=")
+        day = date.fromisoformat(uri.removeprefix(f"{self.uri}?day="))
         return TextResourceContents(uri=uri, text=json.dumps(
-            {"blocks": self._days.get(day, [])}))
+            {"blocks": self.of(day)}))
+
+
+class StandIn:
+    """Stands in for the port of a module's panels, with a module of its own,
+    whose ID and title are drawn at random, and panels, each a Shown. It has
+    listed them where listed is true, and raises missed, a reason, where that
+    is given: for its panels while they were never listed, and for a read of
+    one, beside why. Each read is kept in asked, by the panel's name and the
+    day."""
+
+    def __init__(self, *panels, listed=True):
+        self.module = Module(drawn(), f"The {drawn()}", "", "")
+        self.offers, self.listed = list(panels), listed
+        self.missed = self.why = None
+        self.asked = []
+
+    def board_id(self, panel):
+        """The ID of one of its panels on the dashboard."""
+        return f"{self.module.id}.{panel.id}"
+
+    def panels(self):
+        if not self.listed:
+            raise PanelsUnavailable(self.module.id, self.missed or NO_ANSWER)
+        return tuple(offered(panel) for panel in self.offers)
+
+    def read(self, panel, day):
+        self.asked.append((panel.name, day))
+        if self.missed is not None:
+            raise PanelsUnavailable(self.module.id, self.missed, self.why)
+        [shown] = [each for each in self.offers if each.uri == panel.uri]
+        return Held(tuple(shown.of(day)))
+
+
+def offered(panel):
+    """A panel of a made-up module, as the port has it."""
+    return Offered(panel.uri, panel.id, panel.title, panel.icon,
+                   dict(panel.says))
 
 
 def icon_of(shapes, **root):
     """An icon as a module offers one: a picture of these shapes, whole in its
     address."""
     given = {"xmlns": "http://www.w3.org/2000/svg", "viewBox": "0 0 24 24",
-             "stroke": "#4a7", **root}
-    said = " ".join(f"{name}={value!r}" for name, value in given.items())
+             **(root or {"stroke": "#4a7"})}
+    said = " ".join(f'{name}="{value}"' for name, value in given.items())
     return "data:image/svg+xml;base64," + base64.b64encode(
         f"<svg {said}>{shapes}</svg>".encode()).decode()
 
