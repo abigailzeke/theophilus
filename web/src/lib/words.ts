@@ -1506,8 +1506,9 @@ export const W = {
     yesterday: 'Yesterday',
     // The folder a file lies in under outputs/.
     folder: (folder: string) => `In ${isolated(folder)}`,
-    // A file's type, its size and the time it was last changed, in a row.
-    facts: (type: string, size: string, time: string) => `${type} · ${size} · ${time}`,
+    // A file's type and its size, as any row says them, and the time it was last
+    // changed, in a row.
+    facts: (typeAndSize: string, time: string) => `${typeAndSize} · ${time}`,
     // Why a file cannot be opened here, by the server's word for it: one that
     // is gone since it was listed among them, which a panel's list may have.
     refused: {

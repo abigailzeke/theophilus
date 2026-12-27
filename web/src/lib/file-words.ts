@@ -6,7 +6,8 @@
 import type { AttachedFile } from './files'
 import { W } from './words'
 
-export const factsOf = (file: AttachedFile): string => W.files.facts(W.files.type(file.media_type), W.files.size(file.bytes))
+// A file's kind and its size, by its media type, which is "" where none is told.
+export const factsOf = ({ media_type: type, bytes }: Pick<AttachedFile, 'media_type' | 'bytes'>): string => W.files.facts(W.files.type(type), W.files.size(bytes))
 
 // Why a file cannot be opened here, by the server's word for it. A word that
 // there is no sentence for is never drawn: it may be a stranger's.
