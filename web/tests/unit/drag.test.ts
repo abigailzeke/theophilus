@@ -276,6 +276,30 @@ describe('a thing that is carried', () => {
     expect([still, come.at(-1)]).toEqual([0, { x: 0, y: 5 }])
   })
 
+  it.each([['right', 1], ['left', -1]])('is carried by a finger that has gone more than ten points to the %s alone, and none up or down', async (_side, way) => {
+    byFinger()
+    vi.advanceTimersByTime(500)
+    pointer('pointermove', 60 + way * 10, 300)
+    await frames(2)
+    const still = come.length
+    pointer('pointermove', 60 + way * 11, 300)
+    await frames(1)
+    expect([still, come.length]).toEqual([0, 1])
+  })
+
+  it('is carried once the finger has gone from where it lifted it, however far from there it came down', async () => {
+    byFinger()
+    vi.advanceTimersByTime(300)
+    pointer('pointermove', 60, 308)
+    vi.advanceTimersByTime(200)
+    pointer('pointermove', 60, 313)
+    await frames(2)
+    const still = [...said, come.length]
+    pointer('pointermove', 60, 319)
+    await frames(1)
+    expect([still, come.length]).toEqual([['lift a', 0], 1])
+  })
+
   it('stays on the wall, a little past its edge at the most', async () => {
     byFinger()
     vi.advanceTimersByTime(500)
