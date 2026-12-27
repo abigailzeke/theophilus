@@ -261,6 +261,22 @@ async function open(server, { size, theme, viewport }, { served: begun = null, p
         record(`${where}: ${what}: every word at 4.5 to 1, every control 44 by 44, nothing past the side, and each line as it is drawn`, problems.length === 0, problems.join(' | '))
         await page.screenshot({ path: path.join(SHOTS, server.pictures, `stop, ${what}, ${size}, ${theme}.png`) })
       },
+      // The state at every width, and in text of 200%.
+      everywhere: async (what) => {
+        const widths = size === 'phone' ? [320, 360, 390, 430] : [viewport.width]
+        for (const text of ['', '200%']) {
+          await page.evaluate((size) => (document.documentElement.style.fontSize = size), text)
+          for (const width of widths) {
+            await page.setViewport({ ...viewport, width })
+            await sleep(SETTLED)
+            app.holds(`${what}, at ${width}${text && `, in text of ${text}`}: each mark in its disc, the ring in the button, each control 44 by 44 and nothing past the side`, await page.evaluate(outOfPlace, CONTROL), [])
+            if (text && width === widths[0]) await page.screenshot({ path: path.join(SHOTS, server.pictures, `stop, ${what} at ${width} in text of 200 per cent, ${theme}.png`) })
+          }
+        }
+        await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+        await page.setViewport(viewport)
+        await sleep(SETTLED)
+      },
     }
     return app
   } catch (error) {
@@ -348,6 +364,29 @@ async function markSeen(app, what) {
   const said = least.map((each) => each.toFixed(2)).join(', and its ring ')
   record(`${app.where}: ${what}: the mark of the control${ring ? ', and its ring,' : ''} at 3 to 1 on what is beneath and beside it`, marks.length > 0 && least.every((each) => each >= 3), said)
   console.log(`  ${app.where}: ${what}: ${said} to 1`)
+}
+
+// Runs in the page: each mark of the control that is not in its disc, its ring
+// where that is not in the button, each control of the box under 44 by 44 points,
+// and all that runs past the window's side.
+function outOfPlace(control) {
+  const button = document.querySelector(control)
+  const box = button.getBoundingClientRect()
+  const inset = parseFloat(getComputedStyle(button, '::before').top)
+  const [middle, disc] = [[box.left + box.width / 2, box.top + box.height / 2], box.width / 2 - inset]
+  const found = []
+  // The arrow, and the square after it, each as far as it is drawn in the 24
+  // of its box.
+  const marks = button.querySelectorAll(':scope > svg')
+  for (const [at, [name, share]] of [['arrow', 14 / 24], ['square', 18 / 24]].entries()) {
+    const mark = marks[at].getBoundingClientRect()
+    const reach = Math.hypot(mark.width, mark.height) / 2 * share
+    const off = Math.hypot(mark.left + mark.width / 2 - middle[0], mark.top + mark.height / 2 - middle[1])
+    if (reach + off > disc) found.push(`the ${name} reaches ${(reach + off).toFixed(1)} from the middle of a disc of ${disc.toFixed(1)}`)
+  }
+  const ring = button.querySelector('[data-slot=spinner]')?.getBoundingClientRect()
+  if (ring && (ring.left < box.left - 0.5 || ring.right > box.right + 0.5 || ring.top < box.top - 0.5 || ring.bottom > box.bottom + 0.5)) found.push('the ring outside the button')
+  return [...found, ...window.e2e.controls(button.parentElement).problems, ...window.e2e.pastTheSide()]
 }
 
 // 3 and 4. A reply stopped in the middle, before its first word, and after a file.
@@ -581,6 +620,7 @@ async function eachEnding(server, mode) {
     app.holds('each ending of the open session and of an earlier one says why, under the reply where something was kept, and else under the message, once each', all, [...meant, ...meant])
     app.holds('with nothing to press', await page.$$eval('[data-testid=message-failure]', (each) => each.length), 0)
     await app.looks('the four endings, in the open session')
+    await app.everywhere('the four endings')
     if (mode.size === 'phone') {
       // In a window as tall as all of them.
       await page.setViewport({ ...mode.viewport, height: 1640 })
@@ -605,6 +645,7 @@ async function eachEnding(server, mode) {
       }
     }
     await app.looks('a message that got no response')
+    await app.everywhere('a message that got no response')
   } finally {
     await app.close()
   }
@@ -658,6 +699,7 @@ async function notStopped(server, mode) {
     await app.stop()
     await app.comes('and one that it does not answer says that it is not responding', { ...going, failed: NO_ANSWER })
     await app.looks('a stop with no answer')
+    await app.everywhere('a stop with no answer')
     if (mode.size === 'phone') {
       for (const { question } of QUESTIONS) await quote(app, question)
       const [first, last, own] = [['the first answer', '[data-testid=quoted]:nth-child(1) textarea'], ['the last answer', '[data-testid=quoted]:nth-child(3) textarea'], ['the message\'s own field', '#composer-text']]
@@ -785,43 +827,7 @@ async function byTheKeyboard(server, mode) {
     app.holds('held, it takes no shade under the pointer', await face(), rest)
     await markSeen(app, 'Stop, stopping')
     await app.looks('a reply that is being stopped')
-    // At every width and in text of 200%, each mark in its disc and the ring in the
-    // button.
-    const inside = () => page.evaluate((control) => {
-      const button = document.querySelector(control)
-      const box = button.getBoundingClientRect()
-      const inset = parseFloat(getComputedStyle(button, '::before').top)
-      const [middle, disc] = [[box.left + box.width / 2, box.top + box.height / 2], box.width / 2 - inset]
-      const found = []
-      // The arrow, and the square after it, each as far as it is drawn in the 24
-      // of its box.
-      const marks = button.querySelectorAll(':scope > svg')
-      for (const [at, [name, share]] of [['arrow', 14 / 24], ['square', 18 / 24]].entries()) {
-        const mark = marks[at].getBoundingClientRect()
-        const reach = Math.hypot(mark.width, mark.height) / 2 * share
-        const off = Math.hypot(mark.left + mark.width / 2 - middle[0], mark.top + mark.height / 2 - middle[1])
-        if (reach + off > disc) found.push(`the ${name} reaches ${(reach + off).toFixed(1)} from the middle of a disc of ${disc.toFixed(1)}`)
-      }
-      const ring = button.querySelector('[data-slot=spinner]')?.getBoundingClientRect()
-      if (ring && (ring.left < box.left - 0.5 || ring.right > box.right + 0.5 || ring.top < box.top - 0.5 || ring.bottom > box.bottom + 0.5)) found.push('the ring outside the button')
-      return [...found, ...window.e2e.controls(button.parentElement).problems, ...window.e2e.pastTheSide()]
-    }, CONTROL)
-    const widths = mode.size === 'phone' ? [320, 360, 390, 430] : [1280]
-    const everywhere = async (what) => {
-      for (const text of ['', '200%']) {
-        await page.evaluate((size) => (document.documentElement.style.fontSize = size), text)
-        for (const width of widths) {
-          await page.setViewport({ ...mode.viewport, width })
-          await sleep(SETTLED)
-          app.holds(`${what}, at ${width}${text && `, in text of ${text}`}: each mark in its disc, the ring in the button, each control 44 by 44 and nothing past the side`, await inside(), [])
-          if (text && width === widths[0]) await page.screenshot({ path: path.join(SHOTS, `stop, ${what} at ${width} in text of 200 per cent, ${mode.theme}.png`) })
-        }
-      }
-      await page.evaluate(() => (document.documentElement.style.fontSize = ''))
-      await page.setViewport(mode.viewport)
-      await sleep(SETTLED)
-    }
-    await everywhere('a reply that is being stopped')
+    await app.everywhere('a reply that is being stopped')
     await page.focus(CONTROL)
     end()
     await page.waitForSelector(`${LINE}[data-state=stopped]`)
@@ -830,7 +836,7 @@ async function byTheKeyboard(server, mode) {
     await page.mouse.move(x, y)
     await sleep(SETTLED)
     app.holds('held as Send, it takes no shade under the pointer either', await face(), await page.evaluate(() => window.e2e.colour('muted')))
-    await everywhere('a reply that was stopped')
+    await app.everywhere('a reply that was stopped')
     await app.type('And Saturday?')
     await sleep(TAKES)
     await markSeen(app, 'Send ready')
