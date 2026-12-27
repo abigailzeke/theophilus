@@ -1,10 +1,13 @@
 // The App's one dashboard (src/dashboard.ts), over the fake API: read once as
 // the App is ready and not before, again at each notice of what a panel shows
 // and by no clock, and held through every other view; so that the number on
-// the message box is never a number of its own.
+// the message box is never a number of its own. And what its view has said of a
+// change that was not kept, or of a panel that has gone, is let go of as that
+// view closes, though the App holds the dashboard still.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Result } from '../../src/lib/api'
 import { READS_FOR } from '../../src/lib/live'
 import { desktop, media } from './media'
 import { named } from './named'
@@ -30,6 +33,8 @@ let mounted: ReturnType<typeof createApp> | null = null
 beforeEach(() => {
   vi.useFakeTimers()
   media(desktop)
+  // Which a browser gives a tile's wall, and jsdom does not.
+  Object.assign(Element.prototype, { getAnimations: () => [] })
 })
 afterEach(async () => {
   mounted?.unmount()
@@ -54,14 +59,29 @@ async function begun({ confirmed = true } = {}) {
   mounted = createApp(App)
   mounted.mount(root)
   await flush()
-  return { root, world, store, state: dashboard.state, press: async (id: string) => {
+  const click = async (what: string) => {
     // Later than what is pressed was drawn, or Vue takes it for the press that
-    // drew it.
-    await vi.advanceTimersByTimeAsync(10)
-    root.querySelector<HTMLElement>(`#${id}`)!.click()
+    // drew it; and past the first moments of a view.
+    await vi.advanceTimersByTimeAsync(500)
+    root.querySelector<HTMLElement>(what)!.click()
     await flush()
-  } }
+  }
+  // What the dashboard's view says at its foot, from its opening to the way
+  // back, once `meanwhile` is done in it.
+  const visit = async (meanwhile = async () => {}) => {
+    await click('#open-dashboard')
+    const says = () => root.querySelector('[data-testid=dashboard-refused] [role=alert]')?.textContent?.replace(/[\u2068\u2069]/g, '') ?? null
+    const before = says()
+    await meanwhile()
+    await flush()
+    const said = [before, says()]
+    await click('[data-testid=dashboard-back]')
+    return said
+  }
+  return { root, world, store, dashboard, state: dashboard.state, press: (id: string) => click(`#${id}`), visit }
 }
+const REFUSED: Result<unknown> = { ok: false, kind: 'refused', status: 409, error: 'newer_version', message: '' }
+const NEWER = 'The dashboard was saved by a newer version of Theophilus, and this version cannot change it.'
 
 describe('the App’s one dashboard', () => {
   it('is not read before the names are confirmed, once as the App is ready, and let go of as it is so no more', async () => {
@@ -100,5 +120,32 @@ describe('the App’s one dashboard', () => {
     const inSettings = [state.panels === panels, state.waiting]
     await press('back-to-conversation')
     expect([inSettings, state.panels === panels, state.waiting, world.dashboardRead]).toEqual([[true, 3], true, 3, read])
+  })
+
+  it('says of a change that is refused while its view is open that it was not kept, there, and not at the next opening', async () => {
+    const { world, dashboard, visit } = await begun()
+    world.dashboardWrites.push(REFUSED)
+    const seen = [await visit(() => dashboard.choose('xone', false)), await visit()]
+    expect([seen, dashboard.state.notKept, dashboard.state.phase]).toEqual([[[null, NEWER], [null, null]], null, 'shown'])
+  })
+
+  it('says of one that is refused with no view open that it was not kept at the next opening, and not at the one after', async () => {
+    const { world, dashboard, visit } = await begun()
+    world.dashboardWrites.push(REFUSED)
+    // Asked for in a view that was left before the answer.
+    void dashboard.resize('xone', 'tall')
+    await flush()
+    expect([await visit(), await visit(), dashboard.state.notKept]).toEqual([[NEWER, NEWER], [null, null], null])
+  })
+
+  it('says of a panel that had gone on the way back that it has, until its view closes', async () => {
+    const { world, store, dashboard, visit } = await begun()
+    const said = await visit(async () => {
+      world.dashboard = { panels: [] }
+      store.state.dashboardNoticed += 1
+      await flush()
+      dashboard.tellGone('xone')
+    })
+    expect([said, await visit()]).toEqual([[null, 'Trains is no longer on the dashboard.'], [null, null]])
   })
 })

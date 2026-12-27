@@ -1504,6 +1504,129 @@ describe('one dashboard held by two views', () => {
   })
 })
 
+// By what shows nothing of it, and says nothing.
+describe('a dashboard that is only kept', () => {
+  const [ONE, TWO] = [panel('one'), panel('two')]
+  const kept = async (...panels: Record<string, unknown>[]) => {
+    const one = made()
+    const letGo = one.dashboard.hold()
+    await one.read(ok(...panels))
+    return { ...one, letGo }
+  }
+  const NOT_KEPT = { of: 'panel', id: 'one', title: 'The one', failure: 'failed' }
+  const refuseOne = async (one: Awaited<ReturnType<typeof kept>>) => {
+    void one.dashboard.choose('one', false)
+    await settle()
+    await one.chose(refused('failed'))
+    await one.read(ok(ONE, TWO))
+  }
+
+  it('is read as it is first held, again as it is asked to be and as a view opens it, and let go of once neither holds it, whichever is the last', async () => {
+    const seen = []
+    for (const isHolderLast of [true, false]) {
+      const one = await kept(ONE)
+      one.dashboard.refresh()
+      seen.push([one.state.phase, one.asked()])
+      await one.read(ok(ONE))
+      const closes = [one.letGo, one.dashboard.open()]
+      seen.push([one.state.phase, one.asked()])
+      await one.read(ok(ONE, TWO))
+      if (isHolderLast) closes.reverse()
+      for (const close of closes) {
+        close()
+        close()
+        await settle()
+        seen.push([one.state.phase, ids(one.state.panels)])
+      }
+      one.dashboard.refresh()
+      seen.push(one.asked())
+    }
+    const EACH = [['shown', 1], ['shown', 1], ['shown', ['one', 'two']], ['reading', []], 0]
+    expect(seen).toEqual([...EACH, ...EACH])
+  })
+
+  it('lets go of what a view has said as that one closes, and of nothing that none has', async () => {
+    const one = await kept(ONE, TWO)
+    await refuseOne(one)
+    const seen = [one.state.notKept]
+    for (let time = 0; time < 2; time += 1) {
+      const close = one.dashboard.open()
+      await one.read(ok(ONE, TWO))
+      seen.push(one.state.notKept)
+      close()
+      await settle()
+      seen.push(one.state.notKept)
+    }
+    expect([seen, one.state.phase]).toEqual([[NOT_KEPT, NOT_KEPT, null, null, null], 'shown'])
+  })
+
+  it('lets go of it only with the last of two views, and not where one opens as the other closes', async () => {
+    const one = await kept(ONE, TWO)
+    const views = [one.dashboard.open(), one.dashboard.open()]
+    await one.read(ok(ONE, TWO))
+    await one.read(ok(ONE, TWO))
+    await refuseOne(one)
+    const seen = [one.state.notKept]
+    views[0]!()
+    await settle()
+    seen.push(one.state.notKept)
+    views[1]!()
+    const next = one.dashboard.open()
+    await settle()
+    seen.push(one.state.notKept)
+    next()
+    await settle()
+    expect([...seen, one.state.notKept]).toEqual([NOT_KEPT, NOT_KEPT, NOT_KEPT, null])
+  })
+
+  it('lets go of nothing as it is itself let go of, which the next view then says', async () => {
+    const one = await kept(ONE, TWO)
+    await refuseOne(one)
+    one.letGo()
+    await settle()
+    const letGo = one.dashboard.hold()
+    await one.read(ok(ONE, TWO))
+    const seen = [one.state.notKept]
+    one.dashboard.open()
+    letGo()
+    await settle()
+    expect([...seen, one.state.notKept]).toEqual([NOT_KEPT, NOT_KEPT])
+  })
+
+  it('says to the next view of one that comes as the last view closes', async () => {
+    const one = await kept(ONE, TWO)
+    const close = one.dashboard.open()
+    await one.read(ok(ONE, TWO))
+    void one.dashboard.choose('one', false)
+    await settle()
+    close()
+    // In the tick before what was said is let go of.
+    await one.chose(refused('failed'))
+    await settle()
+    expect(one.state.notKept).toEqual(NOT_KEPT)
+  })
+
+  it('lets go of a panel that has gone with the view that said so, and not while the server is not reached', async () => {
+    const one = await kept(ONE, TWO)
+    const seen = []
+    for (const answer of [UNREACHABLE, ok(TWO), ok(TWO)]) {
+      const close = one.dashboard.open()
+      await one.read(answer)
+      if (answer === UNREACHABLE) {
+        one.dashboard.refresh()
+        await one.read(ok(TWO))
+        one.dashboard.tellGone('one')
+        one.dashboard.refresh()
+        await one.read(UNREACHABLE)
+      }
+      seen.push(saidOf(one.state.notKept, one.state.panels)?.title ?? null)
+      close()
+      await settle()
+    }
+    expect(seen).toEqual([null, 'The one', null])
+  })
+})
+
 describe('a dashboard held by no view', () => {
   it('holds nothing, reads nothing and passes over what was asked before', async () => {
     const one = await opened(panel('memory'))

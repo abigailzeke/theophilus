@@ -17,15 +17,18 @@
 // through three functions given it, one that reads the dashboard, one that
 // changes a panel, whether it is shown or its size, and one that puts the
 // panels in an order, and nothing else of the App:
-// - open() holds the dashboard for whoever calls it, a view that shows it or
-//   what keeps it while none does, and returns the function that lets go of
-//   it. The first to open it has it read afresh, and says so while it is read
-//   (`reading`), or that it could not be (`failed`, by the kind in
-//   `failure`). One that opens it while another holds it has the panels there
-//   are, which are read again behind them. A tick after none holds it, every
-//   panel is let go of, and any read in flight, so that a view that closes as
-//   the next one opens in its place loses nothing; nothing is asked for while
+// - hold() keeps the dashboard for whoever shows nothing of it, and returns the
+//   function that lets go of it. The first to hold it has it read afresh, and
+//   says so while it is read (`reading`), or that it could not be (`failed`, by
+//   the kind in `failure`). One that holds it while another does has the panels
+//   there are, which are read again behind them. A tick after none holds it,
+//   every panel is let go of, and any read in flight, so that a view that closes
+//   as the next one opens in its place loses nothing; nothing is asked for while
 //   nothing is held;
+// - open() is for a view that shows it, which holds it the same, and says what
+//   there is to say of the changes that were not kept. A tick after the last
+//   view has closed, whoever holds the dashboard still, what it said is let go
+//   of;
 // - retry() reads all of it again, as the user asks where it could not be
 //   read: one that never came, which is then read as for the first time, or
 //   one that is shown, which is `refreshing` until the answer, or until none
@@ -78,9 +81,10 @@
 // No other change takes it away: of an order, what was moved is asked for
 // again, and never the whole of it, so that nothing kept since is undone. Where
 // a later change of the same thing about the same panel, or a later order, has
-// yet to be answered, that says how it ended, as it was made of it. Only a view that has the
-// dashboard to show can say what was not kept, and only what one has said is let
-// go of as the last of them closes. Any other is said to the next.
+// yet to be answered, that says how it ended, as it was made of it. Only a view
+// that has the dashboard to show can say what was not kept, and only what one
+// has said is let go of as the last view closes, whoever holds the dashboard
+// still. Any other is said to the next.
 //
 // Of a panel that has gone nothing can be kept. That it has gone is then all
 // that is said, by the title it had, whatever was asked of it, until that is
@@ -566,12 +570,13 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
     const said = saidOf(held.notKept, held.panels)
     return said !== null && isOfGone(said) && said.id === sought.value
   }
-  // How many views hold the dashboard, and whether it is held, which it is
-  // still for a tick after the last of them has closed; the number of the
-  // one held, which begins again as it is first opened and as it is let go
-  // of; whether it is being read, and whether it is to be read once more
+  // How many hold the dashboard, and how many of those are views; whether it is
+  // held, which it is still for a tick after the last of them has let go; the
+  // number of the one held, which begins again as it is first held and as it is
+  // let go of; whether it is being read, and whether it is to be read once more
   // after that; how many changes the server has answered; the one it is asked
   // for now; and the last of them all, once it is answered.
+  let holders = 0
   let views = 0
   let isHeld = false
   let dashboard = 0
@@ -581,9 +586,9 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
   let sent: Change | null = null
   let sending: Promise<void> = Promise.resolve()
 
-  function begin(isOpened: boolean) {
+  function begin(isFirst: boolean) {
     dashboard += 1
-    isHeld = isOpened
+    isHeld = isFirst
     isReading = false
     isDue = false
     confirmed.value = []
@@ -625,14 +630,14 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
   }
 
   function refresh(id?: string) {
-    if (!views) return
+    if (!holders) return
     if (id !== undefined) confirmed.value = confirmed.value.map((panel) => (panel.id === id ? { ...panel, refreshing: true } : panel))
     if (isReading) isDue = true
     else void readNow()
   }
 
   function retry() {
-    if (!views) return
+    if (!holders) return
     if (held.phase === 'shown') held.refreshing = true
     else Object.assign(held, nothingRead())
     refresh()
@@ -681,31 +686,51 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
   // The same of one panel, but for one that is not there, or has it already.
   const choice = (change: Choice): Promise<void> => (!held.panels.some(({ id }) => id === change.id) || isIn(held.panels, change) ? sending : ask(change))
 
+  // What lets go, once, however often it is called: `letGo` as it is called, and
+  // what that returns a task later, past whatever this one still has to open.
+  function lettingGo(letGo: () => () => void): () => void {
+    let holds = true
+    return () => {
+      if (!holds) return
+      holds = false
+      setTimeout(letGo())
+    }
+  }
+
+  function hold(): () => void {
+    holders += 1
+    if (!isHeld) {
+      begin(true)
+      void readNow()
+    } else if (held.phase === 'failed') retry()
+    else refresh()
+    return lettingGo(() => {
+      holders -= 1
+      return () => {
+        if (!holders && isHeld) begin(false)
+      }
+    })
+  }
+
+  function open(): () => void {
+    views += 1
+    const letGo = hold()
+    return lettingGo(() => {
+      views -= 1
+      const [said, wasSought] = [saidNow(), saysSought()]
+      letGo()
+      return () => {
+        if (views) return
+        letGoOf(said)
+        if (wasSought) sought.value = null
+      }
+    })
+  }
+
   return {
     state: held,
-    open(): () => void {
-      views += 1
-      if (!isHeld) {
-        begin(true)
-        void readNow()
-      } else if (held.phase === 'failed') retry()
-      else refresh()
-      // Lets go once, however often it is called.
-      let holds = true
-      return () => {
-        if (!holds) return
-        holds = false
-        views -= 1
-        const [said, wasSought] = [saidNow(), saysSought()]
-        // A task later, past whatever this one still has to open.
-        setTimeout(() => {
-          if (views || !isHeld) return
-          begin(false)
-          letGoOf(said)
-          if (wasSought) sought.value = null
-        })
-      }
-    },
+    hold,
+    open,
     retry,
     refresh,
     choose: (id: string, shown: boolean): Promise<void> => choice({ of: 'panel', id, sets: { shown } }),
