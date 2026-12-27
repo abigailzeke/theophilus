@@ -34,6 +34,9 @@
 // 12. All of it by the keyboard, the focus on the control from Send to Send, with
 //    a second Enter at once, which stops nothing; with less motion, in which the
 //    ring stands still; and in text of 200%.
+// 13. What is typed on after a press on Send, and after one on Stop, by a pointer
+//    or a finger: the focus is where it was, in the field with its caret, so that
+//    a space goes there, stops nothing and sends nothing.
 //
 // Each new state is measured by audit(): the contrast of every word, every
 // control 44 by 44 points at the least, and nothing past the window's side, at
@@ -519,7 +522,7 @@ async function writtenMeanwhile(server, mode) {
     await app.looks('the next message written meanwhile')
     await app.stop()
     await page.waitForSelector(`${LINE}[data-state=stopped]`)
-    app.holds('once it is stopped the message is there as it was written, and Send with it', (await box()).slice(0, 3), ['Friday', 1, 'send'])
+    app.holds('once it is stopped the message is there as it was written, with the caret in it, and Send with it', await box(), ['Friday', 1, 'send', 'quoted-answer'])
     await app.served.presenting({ words: 'It is arranged.' })
     await pressSend(page, app.press)
     await page.waitForFunction(() => document.querySelector('main').innerText.includes('It is arranged.'))
@@ -709,10 +712,7 @@ async function notStopped(server, mode) {
           await page.focus(field)
           await sleep(SETTLED)
           refusing()
-          // By a script, which leaves the focus where it is, as a finger does.
-          await stopStands(app)
-          await sleep(TAKES)
-          await page.$eval(CONTROL, (control) => control.click())
+          await app.stop()
           await page.waitForSelector('[data-testid=composer-not-stopped]')
           await sleep(100)
           const found = await page.evaluate(outOfView)
@@ -850,6 +850,36 @@ async function byTheKeyboard(server, mode) {
   }
 }
 
+// 13. The words that are typed on after a press on the control. A space presses
+// whatever has the focus, so each is typed once the control takes a press.
+async function typedOn(server, mode) {
+  const app = await open(server, mode)
+  const { page, served } = app
+  try {
+    const stands = async () => [
+      await page.$eval('#composer-text', (field) => [field.value, field.selectionStart]),
+      await page.evaluate(() => document.activeElement.id || document.activeElement.dataset.testid || document.activeElement.localName),
+      await page.$eval(CONTROL, (control) => control.dataset.state),
+      app.asked.length,
+      (await served.read()).messages.filter(({ sender }) => sender === 'user').length - 1,
+    ]
+    await served.presenting({ words: REPLY[0], held: true })
+    await app.send('And Friday?')
+    await stopStands(app)
+    await sleep(TAKES)
+    await page.keyboard.type('And the train')
+    app.holds('what is typed after a press on Send goes into the field, and the reply goes on', await stands(), [['And the train', 13], 'composer-text', 'stop', 0, 1])
+    for (let back = 0; back < ' train'.length; back += 1) await page.keyboard.press('ArrowLeft')
+    await app.press(CONTROL)
+    await page.waitForSelector(`${LINE}[data-state=stopped]`)
+    await sleep(TAKES)
+    await page.keyboard.type(' night')
+    app.holds('what is typed after a press on Stop goes on where the caret stood, and nothing is sent', await stands(), [['And the night train', 13], 'composer-text', 'send', 1, 1])
+  } finally {
+    await app.close()
+  }
+}
+
 const JOURNEYS = [
   { run: asEachServerSaysIt, once: true },
   { run: behindTheFirstWords, once: true, realAlone: 'the stub refuses a message that comes while the first words are written' },
@@ -863,6 +893,7 @@ const JOURNEYS = [
   { run: notStopped, stubAlone: 'the real server refuses no stop of the App\'s, and answers each' },
   { run: wholeAfterThePress, stubAlone: 'the real server\'s stand-in ends as it is asked' },
   { run: byTheKeyboard, stubAlone: 'what stands while a reply is being stopped is measured there for as long as the drive holds its end' },
+  { run: typedOn },
 ]
 
 const names = process.argv.slice(2)

@@ -1,6 +1,7 @@
 // The one control at the end of the message box's row, Send or Stop, as jsdom
 // sees it, on a clock held by fake timers: its two names and its states, one
-// button throughout; what a press on it says in each; that it takes none within
+// button throughout; what a press on it says in each, and that one by a pointer
+// takes no focus; that it takes none within
 // 400 ms of a change, by a pointer or by a key pressed anew, and one from then
 // on; and that a key which is held down presses it once, whatever it changes into
 // under the focus. e2e/stop.mjs drives it in a browser.
@@ -55,6 +56,9 @@ async function control(given: State) {
         event(MouseEvent, 'mousedown', { detail: 1 })
         event(MouseEvent, 'click', { detail: 1 })
       }),
+    // Whether the first half of a pointer's press, or a finger's, would do what a
+    // browser has it do by itself, which is to give the focus to what is pressed.
+    takesFocus: () => event(MouseEvent, 'mousedown', { detail: 1 }),
     // Enter presses as it goes down, and the space bar as it comes up, each by a
     // click that counts no press, unless the key was refused.
     enter: (more: KeyboardEventInit = {}) => hears(() => event(KeyboardEvent, 'keydown', { key: 'Enter', ...more }) && event(MouseEvent, 'click', { detail: 0 })),
@@ -96,6 +100,14 @@ describe('the control at the end of the row', () => {
       kept.push(document.activeElement === button)
     }
     expect(kept).toEqual([true, true, true, true])
+  })
+
+  it('takes no focus from where it is by a press of a pointer or a finger, in any of its states', async () => {
+    for (const given of [SEND, STOP, { ...SEND, canSend: false }, { ...STOP, stopping: true }]) {
+      const { takesFocus } = await control(given)
+      expect([given, takesFocus()]).toEqual([given, false])
+      made!.unmount()
+    }
   })
 
   it('sends by the form as Send, says stop as Stop, by a pointer and by a key, and held says nothing to anybody', async () => {

@@ -14,6 +14,12 @@
 // second press of a double one on Send stops no reply, and a press on Stop as
 // the reply ends by itself sends no draft.
 //
+// The keyboard gives it the focus as it does any control. A press by a pointer or
+// a finger leaves that where it was, so that whoever was writing writes on where
+// the caret stood: here, the next space would press what the control has become.
+// What moves the focus is the mousedown, which a browser makes of a tap too, as
+// the finger is lifted.
+//
 // Its marks are measured by its own target and not by the text, so that each
 // stays in its disc, and the ring in the button, in text of any size.
 import { ArrowUpIcon, SquareIcon } from '@lucide/vue'
@@ -48,6 +54,7 @@ const STOP =
     :title="replying ? W.composer.stop : W.composer.send"
     :aria-disabled="(replying ? stopping : !canSend) ? 'true' : undefined"
     :aria-busy="stopping ? 'true' : undefined"
+    @mousedown.prevent
     @click="replying && emit('stop')"
   >
     <!-- The ring is the face's own edge. -->
