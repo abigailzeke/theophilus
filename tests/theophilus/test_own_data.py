@@ -41,6 +41,7 @@ from theophilus.panel_blocks import (
 from theophilus.panel_definitions import OWN, shipped
 from theophilus.plain_text import LINE_LENGTH
 from theophilus.ports.conversation import ConversationUnavailable
+from theophilus.ports.files import GONE, NOT_A_FILE, NOT_READ
 from theophilus.ports.memory import MemoryUnavailable, Parties
 from theophilus.ports.provider import (
     DONE,
@@ -341,25 +342,30 @@ def test_a_question_has_its_files_picture_told_by_its_bytes_read_once(
     assert picture_asked(own) is None
 
 
-def test_a_picture_made_again_is_told_from_the_one_before_by_when_it_changed(
+def test_a_file_made_again_is_told_from_the_one_before_by_when_it_changed(
         own, queue, files):
     path, asked = "outputs/trips/map.png", []
     queue.add(Asked("review", "Ready?", file=path), AT_FOUR)
     for data, past in ((png(), timedelta(0)), (png(), timedelta(0)),
                        (png(3, 4), timedelta(microseconds=1)),
-                       (b"# No picture", timedelta(seconds=1))):
+                       (b"# No picture", timedelta(seconds=1)),
+                       (b"# No pasture", timedelta(seconds=2))):
         files.put(path, data, changed=RESETS + past)
         [block] = own.read("queue").blocks
         asked += block["items"]
     # Within one second too, and with nothing else of the question changed
-    # but its size; and a file that is no picture has no such time.
+    # but its size; and a file that is no picture at the same size too.
     assert [item.pop("changed", None) for item in asked] == [
         "2026-12-21T01:00:00.000000000+00:00",
         "2026-12-21T01:00:00.000000000+00:00",
-        "2026-12-21T01:00:00.000001000+00:00", None]
+        "2026-12-21T01:00:00.000001000+00:00",
+        "2026-12-21T01:00:01.000000000+00:00",
+        "2026-12-21T01:00:02.000000000+00:00"]
     assert [(item.pop("media_type"), item.pop("bytes")) for item in asked] \
         == [("image/png", len(png())), ("image/png", len(png())),
-            ("image/png", len(png(3, 4))), ("text/plain", 12)]
+            ("image/png", len(png(3, 4))), ("text/plain", 12),
+            ("text/plain", 12)]
+    assert asked[3] == asked[4]
     assert asked[0] == asked[1] == asked[2] == {**asked[3], "picture":
                                                 "trips/map.png"}
 
@@ -371,23 +377,32 @@ def test_a_picture_made_again_is_told_from_the_one_before_by_when_it_changed(
     ("large.png", png_of(1024 * 1024 + 1), "image/png"),
     # Named for what it is not: its bytes tell.
     ("notes.png", b"# No picture", "text/plain")])
-def test_a_file_that_a_press_opens_has_its_type_and_its_size(
+def test_a_file_that_a_press_opens_has_its_type_its_size_and_when_it_changed(
         own, queue, files, name, data, media_type):
-    files.put(f"outputs/trips/{name}", data, changed=RESETS)
+    files.put(f"outputs/trips/{name}", data,
+              changed=RESETS + timedelta(microseconds=250999))
     queue.add(Asked("review", "Ready?", file=f"outputs/trips/{name}"),
               AT_FOUR)
     [asked], [listed] = [read_fitted(own, panel)[0]["items"]
                          for panel in ("queue", "files")]
+    # The same in a list as in a question, whatever the file is.
     for item in (asked, listed):
-        assert (item["file"], item["media_type"], item["bytes"]) == (
-            f"trips/{name}", media_type, len(data))
+        assert (item["file"], item["media_type"], item["bytes"],
+                item["changed"]) == (
+            f"trips/{name}", media_type, len(data),
+            "2026-12-21T01:00:00.250999000+00:00")
+        assert "refused" not in item
 
 
-@pytest.mark.parametrize("name, data", [
-    ("archive.zip", b"PK\x03\x04\xff"), ("film.png", png()[:-20]),
-    ("scan.png", png_of(8 * 1024 * 1024 + 1)), ("locked.md", b"# Plan")])
-def test_a_file_that_cannot_be_opened_has_neither_and_is_still_there(
-        own, queue, files, name, data):
+@pytest.mark.parametrize("name, data, why", [
+    ("archive.zip", b"PK\x03\x04\xff", "unsupported_type"),
+    ("film.png", png()[:-20], "unreadable"),
+    ("scan.png", png_of(8 * 1024 * 1024 + 1), "too_large"),
+    ("long.png", png(4097, 1), "too_many_pixels"),
+    ("back\\slash.md", b"# Plan", "bad_name"),
+    ("locked.md", b"# Plan", "not_read")])
+def test_a_file_that_cannot_be_opened_is_still_there_and_a_list_says_why(
+        own, queue, files, name, data, why):
     files.put(f"outputs/trips/{name}", data, changed=RESETS)
     if name == "locked.md":
         files.unreadable.add(f"outputs/trips/{name}")
@@ -396,14 +411,31 @@ def test_a_file_that_cannot_be_opened_has_neither_and_is_still_there(
     [asked], [listed] = [read_fitted(own, panel)[0]["items"]
                          for panel in ("queue", "files")]
     assert listed == {"title": name, "time": "2026-12-21T01:00:00+00:00",
-                      "file": f"trips/{name}"}
-    assert (asked["file"], asked["file_name"]) == (f"trips/{name}", name)
+                      "file": f"trips/{name}", "refused": why}
+    assert asked == {
+        "number": 1, "revision": 1, "asks": "review", "question": "Ready?",
+        "file": f"trips/{name}", "file_name": name,
+        "time": "2026-12-13T04:00:00+08:00"}
     # Gone, its question has it still, and nothing to press.
     files.remove_output(f"outputs/trips/{name}")
     [[gone]] = [read_fitted(own, "queue")[0]["items"]]
     assert gone == asked
-    for item in (asked, listed):
-        assert not {"media_type", "bytes", "picture"} & set(item)
+
+
+@pytest.mark.parametrize("why", [GONE, NOT_A_FILE, NOT_READ])
+def test_a_question_whose_file_went_as_it_was_read_has_its_path_and_its_name(
+        own, queue, files, why):
+    path = "outputs/trips/map.png"
+    files.put(path, png())
+    queue.add(Asked("review", "Ready?", file=path), AT_FOUR)
+    # It is there as it is looked for, and no longer as its bytes are read.
+    answers = [files.open_output(path), why]
+    files.open_output = lambda path: answers.pop(0)
+    [block] = read_fitted(own, "queue")
+    assert answers == [] and block["items"] == [
+        {"number": 1, "revision": 1, "asks": "review", "question": "Ready?",
+         "file": "trips/map.png", "file_name": "map.png",
+         "time": "2026-12-13T04:00:00+08:00"}]
 
 
 @pytest.mark.parametrize("data, shown", [
@@ -759,7 +791,8 @@ def test_the_newest_files_are_listed_by_their_names(own, files):
     assert block["kind"] == "list"
     assert block["items"][0] == {
         "title": "day-6.md", "time": "2026-12-21T01:06:00+00:00",
-        "file": "week/day-6.md", "media_type": "text/markdown", "bytes": 5}
+        "file": "week/day-6.md", "media_type": "text/markdown", "bytes": 5,
+        "changed": "2026-12-21T01:06:00.000000000+00:00"}
     assert [item["title"] for item in block["items"]] == [
         f"day-{at}.md" for at in (6, 5, 4, 3, 2)]
 
@@ -829,13 +862,27 @@ def test_a_picture_too_large_for_a_list_is_listed_without_it(own, files):
         "full", "heavy", "square", "wide", "high")]
 
 
-def test_a_picture_that_cannot_be_opened_now_is_listed_without_it(own,
-                                                                  files):
+@pytest.mark.parametrize("why", [GONE, NOT_A_FILE, NOT_READ])
+def test_a_file_that_went_since_it_was_listed_stands_there_with_why(
+        own, files, why):
     files.put("outputs/map.png", png(), changed=RESETS)
-    files.open_output = lambda path: "not_read"
+    files.open_output = lambda path: why
     assert read(own, "files") == [{"kind": "list", "items": [
         {"title": "map.png", "time": "2026-12-21T01:00:00+00:00",
-         "file": "map.png"}]}]
+         "file": "map.png", "refused": why}]}]
+
+
+def test_a_file_written_since_it_was_listed_has_the_size_it_was_read_at(
+        own, files):
+    files.put("outputs/plan.md", b"# Plan", changed=RESETS)
+    opening = files.open_output
+
+    def written(path):
+        files.put(path, b"# The whole plan", changed=RESETS)
+        return opening(path)
+    files.open_output = written
+    [block] = read(own, "files")
+    assert [item["bytes"] for item in block["items"]] == [16]
 
 
 def test_a_files_name_is_made_one_line(own, files):

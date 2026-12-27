@@ -43,6 +43,7 @@ from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.composition import PERMISSION_TOOL
 from theophilus.file_types import found_in
 from theophilus.guardrails import Waiting
+from theophilus.ports.files import Output
 from theophilus.ports.log import COMPONENTS, FIELDS
 from theophilus.ports.memory import MemoryUnavailable
 from theophilus.quotes import Row
@@ -187,6 +188,7 @@ def kinds(stream):
 
 
 def test_what_the_agent_asks_is_in_the_first_panel_and_is_announced(world):
+    changed = (world.places.workspace / MAP["file"]).stat().st_mtime_ns
     stream = world.theophilus.notices.listen()
     said = world.message(("queue_item", DINNER), ("queue_item", MAP))
     assert [error for _, error in said] == [False, False]
@@ -206,7 +208,8 @@ def test_what_the_agent_asks_is_in_the_first_panel_and_is_announced(world):
         {"number": 2, "revision": 1, "asks": "review",
          "question": MAP["question"], "file": "oltrarno-map.md",
          "file_name": "oltrarno-map.md", "media_type": "text/markdown",
-         "bytes": 9}]
+         "bytes": 9, "changed": outputs.changed_exactly_at(
+             Output(MAP["file"], 9, changed))}]
     # Answered in the conversation, and settled in the reply to it.
     [(_, error)] = world.message(
         ("settle_item", {"item": 1, "outcome": "Booked for Thursday."}),
