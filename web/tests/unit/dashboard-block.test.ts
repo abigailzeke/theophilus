@@ -427,7 +427,9 @@ describe('an item that is a file, in a list of a tool that nobody has heard of',
     const answers = [new Response('', { status: 500 }), new Response('', { status: 500 }), new Response('%PDF-1.4')]
     const asked = vi.fn(async (_input: string) => answers.shift()!)
     vi.stubGlobal('fetch', asked)
-    const { said, press, sentence } = await list([FARES, MAP, file('rooms.pdf', 'application/pdf', { title: 'roo…' })])
+    const { said, press, sentence, link } = await list([FARES, MAP, file('rooms.pdf', 'application/pdf', { title: 'roo…' })])
+    for (const at of [1, 0]) link(at)!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect([asked.mock.calls.length, shared.mock.calls.length]).toEqual([1, 0])
     const seen = []
     for (const at of [0, 1, 2, 2]) seen.push([await press(at), sentence(0), sentence(1), sentence(2)])
     expect(seen).toEqual([[true, 'Could not open fares.pdf.', null, null], [true, null, null, null], [true, null, null, 'Could not open rooms.pdf.'], [true, null, null, null]])

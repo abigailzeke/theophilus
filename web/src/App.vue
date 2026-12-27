@@ -29,9 +29,9 @@
 //   the file. Opened from the file of a question quoted in the message box,
 //   it leads back to that file there, and from a file in an opened panel of the
 //   dashboard to that panel, open again where it stood, which the dashboard's
-//   view says as the file is opened and is given back. Nothing here holds a reading's bytes or
-//   text: the top asks only where the control stands, and the control reads
-//   the bytes at the press.
+//   view says as the file is opened and is given back. Nothing here holds a
+//   reading's bytes or text: the top asks only where the control stands, and
+//   the control reads the bytes at the press.
 // - The Files view's list is held here (lib/outputs.ts), read as the view
 //   opens and again at each notice that the files may have changed, through
 //   the API's reads alone. A file of it opens as a card's does, in the viewer
@@ -44,7 +44,8 @@
 //   on the control that opened it, or, from a question that was pressed there,
 //   with the caret in its answer in the message box. The conversation stays on
 //   the page beneath it, not drawn, and beneath the reader where that was opened
-//   from it, and so is where the user left it. What passes beneath the top there gives way into the light the view stands in.
+//   from it, and so is where the user left it. What passes beneath the top there
+//   gives way into the light the view stands in.
 // - The way back of every other view is one circle in the top, with an arrow
 //   alone, named by where it leads.
 // - As the dashboard comes, as any view is left by its way back, or by Escape,

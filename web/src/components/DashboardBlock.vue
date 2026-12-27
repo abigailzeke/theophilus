@@ -62,10 +62,13 @@ function plainRow({ title, note, detail, time, picture, tone, file }: ListedItem
   return { key: file?.path, title, picture, tone, note: detail === null ? null : note, facts: time && last !== null ? [when(time), isolated(last)].join(W.dashboard.between) : time ? when(time) : last }
 }
 
+// The file whose bytes could not be read to be shared at the last press, by its
+// path, or null.
+const unopened = ref<string | null>(null)
+
 // The row of a file that opens, or that the server says does not, or null for
 // any other item. Its last line is the file's own, so that a note and a detail
 // share the one above, each isolated from the other.
-const unopened = ref<string | null>(null)
 function fileRow({ title, note, detail, picture, tone, file, refused }: ListedItem): Row | null {
   const besides = [note, detail].filter((words) => words !== null)
   const said = { key: file?.path, title, tone, note: besides.length > 1 ? besides.map(isolated).join(W.dashboard.between) : besides[0] }

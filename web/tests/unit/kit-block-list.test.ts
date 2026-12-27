@@ -10,7 +10,7 @@
 
 import { FileIcon, FileXIcon } from '@lucide/vue'
 import { defineComponent, h, nextTick, provide, shallowRef } from 'vue'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BlockList, OPEN_PART, type BlockItem, type OpenPart } from '../../src/components/ui/block'
 import { classes, mount } from './kit-mount'
 import { lineBoxes } from './line-boxes'
@@ -21,6 +21,7 @@ afterEach(() => {
   made?.unmount()
   boxes?.end()
   made = boxes = null
+  vi.restoreAllMocks()
 })
 
 const leading = (title: string, more: Partial<BlockItem> = {}): BlockItem => ({ title, facts: 'Its facts', href: `/to/${title}`, ...more })
@@ -122,7 +123,7 @@ describe('a row of a list', () => {
     expect([named(), links()[0] === row]).toEqual(['Two', true])
   })
 
-  it('is known by its place where its item has no key, and where two have the same', async () => {
+  it('is known by its place where its item has no key, and where two have the same, so that none is taken for another', async () => {
     for (const key of [undefined, 'same']) {
       const [one, two, three] = ['One', 'Two', 'Three'].map((title) => leading(title, { key }))
       const { links, becomes } = await drawn([one, two])
@@ -130,6 +131,12 @@ describe('a row of a list', () => {
       await becomes([three, one, two])
       expect([key, links().length, links()[1] === row]).toEqual([key, 3, true])
     }
+    // Two that have the same, among others that have their own.
+    const warned = vi.spyOn(console, 'warn')
+    const [one, two, three] = [['One', 'own'], ['Two', 'same'], ['Three', 'same']].map(([title, key]) => leading(title, { key }))
+    const { links, becomes } = await drawn([one, two, three])
+    await becomes([two, three, one])
+    expect([links().map((link) => link.querySelector('bdi')!.textContent), warned.mock.calls]).toEqual([['Two', 'Three', 'One'], []])
   })
 })
 
