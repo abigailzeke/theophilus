@@ -100,6 +100,11 @@ const FAILURES: Record<string, string> = {
   NotFilled: 'what it shows cannot be read',
   QueueRefused: 'the work queue did not accept the change',
   QueueUnread: 'the work queue cannot be read',
+  // The services installed with Theophilus.
+  ModulesRefused: 'the list of the installed services cannot be read',
+  ModuleUnavailable: 'the installed service cannot be reached',
+  ClientKeyUnavailable: 'the key to an installed service cannot be read',
+  ClientKeyFileRefused: 'the key to an installed service cannot be read',
   // Theophilus itself.
   StartRefused: 'another Theophilus is using its memory, or its memory key is missing',
   Stopping: 'Theophilus is stopping',
@@ -766,6 +771,16 @@ const BY_PART: Record<string, Record<string, Say>> = {
         t(reason !== null && Object.hasOwn(SKIPPED_FOR, reason) ? SKIPPED_FOR[reason] : '.'),
       ]
     },
+    // Tools of one service that a run would call by one full name.
+    module_operations_left_out: (f) => {
+      const server = f.text('server')
+      const tool = f.text('tool')
+      return [
+        t('Left out the tools of '), server !== null ? s(server) : t('a service installed with Theophilus'),
+        ...(tool !== null ? [t(' that share the name '), s(mcpParts(tool)?.tool ?? tool)] : [t(' that share a name')]),
+        t('.'),
+      ]
+    },
   },
   agent: {
     model_call: (f) => {
@@ -1113,7 +1128,7 @@ const CALLS: Record<string, Call> = {
       return [t('The agent has no tools of '), ...(server !== null ? [t('the service '), s(server)] : [t('a service installed with Theophilus')]), t(' for this reply: '), why(f, MODULE_MISSED), t('.')]
     },
   },
-  'module_server.close': plainCall('Stopped looking for a service installed with Theophilus', 'Stopping the look for a service installed with Theophilus'),
+  'module_server.close': plainCall('Stopped looking for a service installed with Theophilus', 'Ending the search for a service installed with Theophilus'),
   // The conversation's own record. All but the first two are logged only
   // when they fail.
   'conversation.fill': {

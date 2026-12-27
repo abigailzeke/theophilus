@@ -184,6 +184,7 @@ const LISTED: Array<[string, string]> = [
   ['provider', 'run_started'],
   ['provider', 'conversation_started'],
   ['provider', 'run_ended'],
+  ['provider', 'module_operations_left_out'],
   ['provider', 'user_settings.read'],
   ['agent', 'model_call'],
   ['agent', 'tool_called'],
@@ -445,6 +446,13 @@ describe('a sentence for every entry of the design', () => {
     ])
     expect(says('theophilus', 'module_left_out', { server: 'q__w', reason: 'named_with_two_underscores' })).toBe('Left out the service q__w, installed with Theophilus: a name with two underscores in a row can give its tools another server’s names.')
     expect(says('theophilus', 'module_left_out', { reason: 'no_name' })).toBe('Left out a service installed with Theophilus: its name is missing or invalid.')
+  })
+
+  it('says which tools of such a service are left out, by the name that they share', () => {
+    const left = (fields: Record<string, string>) => says('provider', 'module_operations_left_out', { ...fields, reason: 'named_twice' })
+    expect(left({ server: 'lamp', tool: 'mcp__lamp__read_oil' })).toBe('Left out the tools of lamp that share the name read_oil.')
+    expect(left({ server: 'lamp', tool: 'read_oil' })).toBe('Left out the tools of lamp that share the name read_oil.')
+    expect(left({})).toBe('Left out the tools of a service installed with Theophilus that share a name.')
   })
 
   it('says a call of a subagent whose ID could not be kept as a subagent’s', () => {

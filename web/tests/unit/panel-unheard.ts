@@ -40,7 +40,7 @@ const AGENT = 'Lark'
 // question, what it asks for, an answer where the App does not know, whose a
 // suggestion or a reason is, that it is answered, and that a press on it is a
 // reply; and, of a tile's rows, what there is more of.
-const OPENED_ITS_OWN = ['Status', ...['Account', 'connector', 'Connection', 'Built', 'in', 'tool', 'Theophilus'], 'Refresh', 'Close', 'To', 'answer', AGENT, 'suggests', 'says', 'Answered', 'Waiting']
+const OPENED_ITS_OWN = ['Status', ...['Installed', 'service', 'Account', 'connector', 'Connection', 'Built', 'in', 'tool', 'Theophilus'], 'Refresh', 'Close', 'To', 'answer', AGENT, 'suggests', 'says', 'Answered', 'Waiting']
 const TILES_ITS_OWN = ['To', 'answer', AGENT, 'suggests', 'Answered', 'Waiting', 'Reply', 'item', 'items', 'question', 'questions']
 
 // What leads the panel, as its rule has it, in the words that must be drawn
