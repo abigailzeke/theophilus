@@ -12,7 +12,8 @@
 // suggested first answer lead; and what a question that is taken out leaves.
 // While a reply can be stopped, Stop in Send's place: what Enter then does, and
 // that the focus and the caret stay where they are. And where the box says what
-// went wrong with it, a stop that failed and a model that was not saved.
+// went wrong with it, a stop that failed and a model that was not saved, and that
+// it is scrolled for that, and not as a reply begins or ends.
 
 import { createApp, h, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -466,28 +467,68 @@ describe('while a reply can be stopped', () => {
     expect([says(), band(saysModel())[0]]).toEqual([null, 'Could not change the model.'])
   })
 
-  it('each of the two is brought into view as it comes, and then the field that has the caret', async () => {
-    const { root, type, answers } = await replying(NIGHT)
-    const { store, world } = held.fake!
-    await type(answers()[0], 'Tuesday')
-    const shown: string[] = []
+  // What of the box is scrolled as something happens, in turn, each by its handle:
+  // a part that is brought into view, and what scrolls in the card where a place is
+  // set there.
+  async function scrolled(root: Element, happens: () => unknown) {
+    await settle()
+    const seen: string[] = []
     const native = Element.prototype.scrollIntoView
     Element.prototype.scrollIntoView = function (this: HTMLElement) {
-      if (root.contains(this) && this.dataset.testid) shown.push(this.dataset.testid)
+      if (root.contains(this) && this.dataset.testid) seen.push(this.dataset.testid)
     }
-    const seen = []
+    const above = root.querySelector<HTMLElement>('[data-testid=composer-above]')!
+    Object.defineProperty(above, 'scrollTop', { configurable: true, get: () => 0, set: () => seen.push('composer-above') })
     try {
-      for (const fail of [() => (world.stopAnswers.push({ ok: false, kind: 'unreachable' }), store.stop()), () => (world.modelWrites.push({ ok: false, kind: 'unreachable' }), store.chooseModel('haiku'))]) {
-        await settle()
-        shown.length = 0
-        await fail()
-        await settle()
-        seen.push(shown.filter((name) => ['composer-not-stopped', 'model-sentence'].includes(name)), shown.at(-1))
-      }
+      await happens()
+      await settle()
     } finally {
       Element.prototype.scrollIntoView = native
+      Reflect.deleteProperty(above, 'scrollTop')
     }
+    return seen
+  }
+
+  it('each of the two is brought into view as it comes, and then the field that has the caret', async () => {
+    const { root, type, answers, end } = await replying(NIGHT)
+    const { store, world } = held.fake!
+    await type(answers()[0], 'Tuesday')
+    const seen = []
+    for (const fail of [() => (world.stopAnswers.push({ ok: false, kind: 'unreachable' }), store.stop()), () => (world.modelWrites.push({ ok: false, kind: 'unreachable' }), store.chooseModel('haiku'))]) {
+      const shown = await scrolled(root, fail)
+      seen.push(shown.filter((name) => ['composer-not-stopped', 'model-sentence'].includes(name)), shown.at(-1))
+    }
+    await end()
     expect(seen).toEqual([['composer-not-stopped'], 'quoted-answer', ['composer-not-stopped', 'model-sentence'], 'quoted-answer'])
+  })
+
+  it('and again as its words change, however often, and nothing of it once it has gone', async () => {
+    const { root, type, answers, end } = await replying(NIGHT)
+    const { store } = held.fake!
+    await type(answers()[0], 'Tuesday')
+    const seen = []
+    for (const sentence of ['It was not saved.', 'It was not saved. The server is not responding.', 'It was not saved.', null]) {
+      const shown = await scrolled(root, () => (store.state.modelSentence = sentence))
+      seen.push([root.querySelector('[data-testid=model-sentence]')?.textContent?.trim() ?? null, shown.filter((name) => name === 'model-sentence').length])
+    }
+    await end()
+    expect(seen).toEqual([['It was not saved.', 1], ['It was not saved. The server is not responding.', 1], ['It was not saved.', 1], [null, 0]])
+  })
+
+  it.each([
+    ['an answer', [NIGHT], 'quoted-answer'],
+    ['the message’s own field', [NIGHT, BOOK], 'composer-text'],
+  ])('with nothing wrong nothing in the box is scrolled as a reply ends, nor as another device’s begins and ends, with the caret in %s', async (_where, things, field) => {
+    const { root, type, end, send } = await replying(...things)
+    const { store, world } = held.fake!
+    await type(root.querySelector<HTMLTextAreaElement>(`[data-testid=${field}]`)!, 'Tuesday')
+    const theirs = (answering: string | null) => () => {
+      world.messages = { session: 's1', messages: answering ? [{ id: answering, sender: 'user', text: 'Hi.', time: '2026-12-27T10:00:00.000+08:00' }] : [], answering }
+      return store.readMessages()
+    }
+    const seen = []
+    for (const happens of [end, theirs('b1'), theirs(null)]) seen.push([await scrolled(root, happens), send().dataset.state])
+    expect(seen).toEqual([[[], 'send'], [[], 'stop'], [[], 'send']])
   })
 })
 

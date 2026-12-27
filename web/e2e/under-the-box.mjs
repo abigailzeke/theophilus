@@ -33,6 +33,8 @@
 // 10. Every width of a phone, in text of 100, 150 and 200%, with 3 and with 128
 //    waiting, with the longest name of a model and a short one.
 // 11. Forced colours, at rest and with the focus.
+// 12. The box itself, over a keyboard, scrolled up to the first of six things
+//    quoted: it stays there as a reply ends, wherever in it the caret is.
 //
 // Each check is named by the mode, and a check that fails says what it found. The
 // pictures go to E2E_SHOTS, or to e2e/shots. Run after `npm run build`:
@@ -193,10 +195,15 @@ async function open({ size, theme, viewport }, { messages = conversation(), file
       },
       // Files, given to the input that the control for them opens.
       choose: async (...names) => (await page.$('[data-testid=composer-files]')).uploadFile(...names.map(at)),
-      // A question of the queue, pressed on the dashboard, and so quoted in the box.
-      quote: async (question) => {
+      // A question of the queue, pressed on the dashboard, and so quoted in the box:
+      // on its tile, which shows the first few, or, `opened`, in its panel.
+      quote: async (question, opened = false) => {
         await press(DASHBOARD)
-        const control = await page.waitForFunction((words) => [...document.querySelectorAll('[data-testid=dashboard-view] [data-slot=block-question] button')].find((each) => each.getAttribute('aria-label').includes(words)), {}, question)
+        if (opened) {
+          await (await page.waitForSelector('[data-testid=dashboard-view] [data-panel=queue] [data-testid=tile-title]')).evaluate((title) => title.click())
+          await page.waitForSelector('[data-testid=panel-dialog]')
+        }
+        const control = await page.waitForFunction((words, within) => [...document.querySelectorAll(`${within} [data-slot=block-question] button`)].find((each) => each.getAttribute('aria-label').includes(words)), {}, question, opened ? '[data-testid=panel-dialog]' : '[data-testid=dashboard-view]')
         await sleep(TAKES)
         await control.evaluate((button) => button.click())
         await page.waitForFunction((words) => [...document.querySelectorAll('[data-testid=quoted]')].some((each) => each.getAttribute('aria-label') === words), {}, question)
@@ -1029,6 +1036,39 @@ async function forcedColours(mode) {
   }
 }
 
+// 12. The box, scrolled up over a keyboard to read the first of six questions again
+// while a reply is written. Of that question, how far down the window it stands and
+// how much of it is in view: where the caret leads the box, once it is scrolled up,
+// and when the reply has ended.
+const SIX = [...QUESTIONS.slice(0, 2), 'Which train back?', 'Is the late lunch booked?', 'Who has the keys?', 'And which one is first?']
+async function theBoxScrolledUp(mode) {
+  for (const { where, words, field } of [{ where: 'the last answer', field: '[data-testid=quoted]:nth-child(6) textarea' }, { where: "the message's own field", words: 'Then the 09:10.', field: FIELD }]) {
+    const app = await open(mode, { waiting: SIX })
+    const { page } = app
+    try {
+      const reply = await app.reply()
+      if (words) await app.type(words)
+      for (const question of SIX) await app.quote(question, true)
+      await page.focus(field)
+      await app.tall(PHONE.height - KEYBOARD)
+      const first = () => page.evaluate(() => {
+        const [above, question] = ['composer-above', 'quoted'].map((name) => document.querySelector(`[data-testid=${name}]`).getBoundingClientRect())
+        return { top: question.top, seen: Math.min(question.bottom, above.bottom) - Math.max(question.top, above.top) }
+      })
+      const led = await first()
+      await page.$$eval('[data-testid=composer-above], [data-testid=composer-quoted]', (all) => all.forEach((each) => (each.scrollTop = 0)))
+      await sleep(SETTLED)
+      const stood = await first()
+      await reply.land()
+      const stands = await first()
+      const at = await page.evaluate((field) => document.activeElement === document.querySelector(field), field)
+      app.holds(`over a keyboard with six quoted, the box scrolled up to the first of them stays there as a reply ends, with the caret in ${where}`, at && led.top < stood.top - 30 && stood.seen > 60 && stands.top === stood.top, { at, led, stood, stands })
+    } finally {
+      await app.close()
+    }
+  }
+}
+
 const JOURNEYS = [
   { run: thePlace },
   { run: theEnd },
@@ -1043,6 +1083,7 @@ const JOURNEYS = [
   { run: theBandsOverAKeyboard, sizes: ['phone'] },
   { run: everyWidth, sizes: ['phone'] },
   { run: forcedColours },
+  { run: theBoxScrolledUp, sizes: ['phone'] },
 ]
 
 const names = process.argv.slice(2)

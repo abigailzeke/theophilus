@@ -188,7 +188,9 @@ function toAnswer(of: QuotedId) {
   if (thing?.asks) lead(() => itemOf(thing)?.toPlace())
   else toField()
 }
-watch(wrong, () => void nextTick(keepInView))
+// By what it says, and not by the list itself, which is made anew as a reply
+// begins and as one ends too: the box then stays where the user has scrolled it.
+watch(() => JSON.stringify(wrong.value), () => void nextTick(keepInView))
 const toFile = (of: QuotedId) => void nextTick(() => itemOf(of)?.toFile())
 
 // What the user wrote under a thing that is taken out goes on in the message's
