@@ -808,26 +808,35 @@ async function whereNothingIsBlurred(mode) {
         none.replaceSync('* { backdrop-filter: none !important }')
         document.adoptedStyleSheets = [none]
       })
-      // Two places of the foot in which it holds nothing: the field, its words taken
-      // off, and the room under the box; and as much of what is shown over it, where
-      // the same letters are whole.
+      // Two places of the foot in which it holds nothing: the box down to its
+      // controls, with the words of its field taken off, from its very edge, where
+      // the ground under it has given way; and the room under the box. And as much
+      // of what is shown over it, where the same letters are whole.
       await inksOff(page, CARD)
-      const [field, card, foot] = [await boxOf(page, FIELD), await boxOf(page, CARD), await page.evaluate(() => window.e2e.footEdge())]
-      const [x, width] = [field.left + 20, Math.min(field.width - 40, 300)]
+      const [card, foot] = [await boxOf(page, CARD), await page.evaluate(() => window.e2e.footEdge())]
+      const [x, width] = [card.left + 30, Math.min(card.width - 60, 300)]
       const under = { x, width, y: card.bottom + 3, height: mode.viewport.height - card.bottom - 3 }
-      const places = [{ x, width, y: field.top + 4, height: field.height - 8 }, under, { x, width, y: foot - 60, height: 44 }]
+      const places = [{ x, width, y: card.top + 1, height: 36 }, under, { x, width, y: foot - 60, height: 44 }]
       const letters = []
+      // Whether the message lies there now, beneath the box or under it, as the
+      // browser finds it: letters that never pass could not be read.
+      const lies = ({ x, y, width, height }) => page.evaluate((left, down) => document.elementsFromPoint(left, down).some((each) => each.closest('[data-passing=yes]')), x + width / 2, y + height / 2)
       for (const [items, from] of [['[data-testid=agent-message] [data-testid=message-text]', -5], ['[data-testid=user-message] [data-testid=message-text]', -5]]) {
+        await page.$eval(CONVERSATION, (view, items, from) => [...view.querySelectorAll('[data-passing]')].concat([...view.querySelectorAll(items)].at(from)).forEach((each, at, all) => (each.dataset.passing = at === all.length - 1 ? 'yes' : 'no')), items, from)
         const most = places.map(() => 0)
+        const passed = places.map(() => 0)
         for (let top = foot - 70; top < mode.viewport.height; top += 3) {
           await page.$eval(CONVERSATION, (view, items, from, top) => (view.scrollTop += [...view.querySelectorAll(items)].at(from).getBoundingClientRect().top - top), items, from, top)
           await frames(page)
-          for (const [index, place] of places.entries()) most[index] = Math.max(most[index], await sharpest(page, place))
+          for (const [index, place] of places.entries()) {
+            most[index] = Math.max(most[index], await sharpest(page, place))
+            passed[index] += (await lies(place)) ? 1 : 0
+          }
         }
-        letters.push({ through: most[0], under: most[1], over: most[2] })
+        letters.push({ through: most[0], under: most[1], over: most[2], passed })
       }
       await inksBack(page, CARD)
-      app.holds(`${why}: as his text and her tile pass beneath the box, nothing of a letter of either is read through it or under it, each less than a fiftieth as sharp there as over it`, letters.every(({ through, under: below, over }) => over > 60 && Math.max(through, below) * 50 <= over), letters)
+      app.holds(`${why}: as his text and her tile pass beneath the box, nothing of a letter of either is read through it or under it, each less than a fiftieth as sharp there as over it`, letters.every(({ through, under: below, over, passed }) => over > 60 && passed.every((times) => times > 3) && Math.max(through, below) * 50 <= over), letters)
       await app.shoot(why)
     } finally {
       await app.close()
