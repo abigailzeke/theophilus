@@ -622,7 +622,8 @@ def test_one_that_says_anything_else_of_itself_is_refused(says):
     {"blocks": {"list": ["title", "picture"]}, "lead": "picture"},
     {"blocks": {"questions": ["number", "revision", "asks", "question",
                               "time"]}},
-    {"day": 3}, {"day": ""}, {"empty": "Nothing."}, {"empty": []},
+    {"day": 3}, {"day": ""}, {"day": "made:up{?day}\n"},
+    {"day": "x" * 201}, {"empty": "Nothing."}, {"empty": []},
     {"empty": ["Nothing."]}, {"empty": ["Nothing.", ""]},
     {"empty": ["Nothing.", "Tell\n{agent}."]}, {"empty": ["Nothing.", 3]},
     {"empty": ["Nothing.", "Tell.", "More."]},
@@ -666,6 +667,24 @@ def test_an_icon_that_is_refused_leaves_its_panel_without_one(icon):
     panel = Shown()
     made = offered(panel, icon or " ")
     assert (made.icon, made.title) == (None, panel.title)
+
+
+def test_an_icon_is_refused_by_its_length_before_it_is_decoded(monkeypatch):
+    room = panel_icon.MOST - len(base64.b64decode(AS_IT_IS))
+
+    def most(more):
+        """The address of an icon of as many bytes as one may have, or of
+        that many more."""
+        return icon_of("<line/>" + " " * (room + more))
+    decoded, decode = [], base64.b64decode
+    monkeypatch.setattr(base64, "b64decode", lambda given, **more: (
+        decoded.append(len(given)), decode(given, **more))[1])
+    assert offered(Shown(), most(0)).icon is not None
+    del decoded[:]
+    # Three bytes more are four characters more.
+    assert offered(Shown(), most(3)).icon is None
+    assert offered(Shown(), most(3_000_000)).icon is None
+    assert decoded == []
 
 
 def test_the_words_of_a_panel_that_holds_nothing_have_the_agents_name():

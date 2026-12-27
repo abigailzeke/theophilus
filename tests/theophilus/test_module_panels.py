@@ -11,7 +11,13 @@ import pytest
 from module_support import Shown, StandIn, drawn, store_lost
 from theophilus import dashboard
 from theophilus.module_panels import SERVICE_UNAVAILABLE, ModulePanels
-from theophilus.offered_file import FILE_NAME, NOT_PANELS, OfferedFile
+from theophilus.offered_file import (
+    CANNOT_WRITE,
+    FILE_NAME,
+    LIMIT,
+    NOT_PANELS,
+    OfferedFile,
+)
 from theophilus.panel_blocks import Given, NotFilled
 from theophilus.panel_definitions import SERVER
 from theophilus.ports.module_server import KEY_MISSING, NO_ANSWER
@@ -20,6 +26,7 @@ from theophilus.ports.panel_server import (
     REASONS,
     STORE_UNAVAILABLE,
 )
+from theophilus.whole_file import TOO_LARGE
 
 AT = datetime(2027, 4, 15, 9, 30, tzinfo=timezone(timedelta(hours=8)))
 DAY = AT.date()
@@ -40,8 +47,8 @@ class Board:
         self.panels = ModulePanels(
             {server.module: server for server in servers},
             OfferedFile(folder, unread=tell("unread"),
-                        unkept=lambda error: self.told.append(
-                            ("unkept", error.errno))),
+                        unkept=lambda reason, error: self.told.append(
+                            ("unkept", reason, error and error.errno))),
             clock=lambda: self.now, seconds=lambda: self.seconds,
             within=WITHIN, agent=self.name,
             left_out=tell("left out"), icon_refused=tell("no icon"))
@@ -62,6 +69,12 @@ class Board:
             except NotFilled as error:
                 found[definition.id] = (error.reason, error.cause, error.why)
         return definitions, found
+
+
+def kept(folder, module):
+    """What the file holds of a module, by each panel's name."""
+    held = json.loads((folder / FILE_NAME).read_text())["modules"]
+    return {panel["name"]: panel for panel in held[module.id]}
 
 
 @pytest.fixture
@@ -143,6 +156,10 @@ def test_a_module_that_is_no_longer_listed_leaves_the_file(
         almanac, tmp_path):
     other = StandIn(Shown())
     Board(tmp_path, almanac, other).read()
+    # Each has its own there.
+    for each in (almanac, other):
+        assert kept(tmp_path, each.module).keys() == {
+            panel.id for panel in each.offers}
     almanac.listed = False
     Board(tmp_path, almanac)
     assert json.loads((tmp_path / FILE_NAME).read_text())["modules"].keys() \
@@ -365,7 +382,41 @@ def test_a_file_that_cannot_be_written_is_told_and_stops_nothing(
             assert len(board.read()[1]) == 2
     finally:
         tmp_path.chmod(0o700)
-    assert board.told == [("unkept", 13)]
+    assert board.told == [("unkept", CANNOT_WRITE, 13)]
+
+
+# What of an offer is kept.
+
+
+def test_what_is_refused_takes_no_room_in_the_file(almanac, tmp_path):
+    """So that a panel that is none costs the others nothing after a
+    restart."""
+    first, other = almanac.offers
+    first.says["day"] = "x" * 3_000_000
+    other.icon = "data:image/svg+xml;base64," + "A" * 3_000_000
+    board = Board(tmp_path, almanac)
+    assert [each.id for each in board.read()[0]] == [almanac.board_id(other)]
+    assert board.told == [("left out", almanac.board_id(first)),
+                          ("no icon", almanac.board_id(other))]
+    assert kept(tmp_path, almanac.module) == {other.id: {
+        "uri": other.uri, "name": other.id, "title": other.title,
+        "icon": None, "says": other.says}}
+    almanac.listed = False
+    again = Board(tmp_path, almanac)
+    assert [each.id for each in again.read()[0]] == [almanac.board_id(other)]
+    assert again.told == []
+
+
+def test_one_whose_panels_take_more_than_the_file_may_is_told_of(
+        almanac, tmp_path):
+    first, other = almanac.offers
+    board = Board(tmp_path, almanac)
+    board.read()
+    before = (tmp_path / FILE_NAME).read_text()
+    first.uri += "x" * LIMIT
+    assert len(board.read()[1]) == 2
+    assert board.told == [("unkept", TOO_LARGE, None)]
+    assert (tmp_path / FILE_NAME).read_text() == before
 
 
 # How long a module may take of one read.

@@ -1371,11 +1371,14 @@ class Recorder:
         self.record("dashboard", "saved_panels_unread", "warning",
                     fields={"reason": _word(reason)})
 
-    def saved_panels_unkept(self, error: OSError) -> None:
+    def saved_panels_unkept(self, reason: str, error: OSError | None) -> None:
         """Record that that file could not be written, as dashboard ·
-        saved_panels_unkept, a warning, by the system's name for why."""
+        saved_panels_unkept, a warning, with why in a word, and the system's
+        name for it where the system did not do it."""
         self.record("dashboard", "saved_panels_unkept", "warning",
-                    fields={"errno": errno.errorcode.get(error.errno)})
+                    fields={"reason": _word(reason),
+                            "errno": None if error is None else
+                            errno.errorcode.get(error.errno)})
 
     # The dashboard.
 

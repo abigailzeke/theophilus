@@ -80,6 +80,7 @@ says what is wrong with it."""
 
 import base64
 import json
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from importlib import resources
@@ -94,6 +95,7 @@ from theophilus.panel_blocks import (
     SCHEDULE,
     is_number,
 )
+from theophilus.panel_icon import MOST as MOST_OF_AN_ICON
 from theophilus.panel_icon import icon_of
 from theophilus.plain_text import is_line, one_line
 
@@ -146,8 +148,10 @@ _OFFERED_OPTIONAL = _GENERIC_OPTIONAL | {"empty"}
 AGENT = "{agent}"
 NAMELESS = "the agent"
 
-# How an icon that is whole in its own address begins.
+# How an icon that is whole in its own address begins, and how long such an
+# address is at the most: four characters for every three bytes.
 _ICON = "data:image/svg+xml;base64,"
+_LONGEST_ICON = len(_ICON) + 4 * math.ceil(MOST_OF_AN_ICON / 3)
 
 # What reads a tool's ID: given one, returns the tool's kind and its name, or
 # None for an ID that is no tool's; and what such an ID looks like, for
@@ -290,8 +294,9 @@ def offered(says: Mapping[str, Any], *, id: str, title: Any, icon: Any,
     held = {key: value for key, value in says.items() if value is not None}
     _held(id, held, _OFFERED, _OFFERED_OPTIONAL)
     day, empty = held.pop("day"), held.pop("empty", None)
-    if not isinstance(day, str) or not day:
-        raise DefinitionRefused(f"{id}: day is a template of addresses")
+    if not is_line(day):
+        raise DefinitionRefused(f"{id}: day is a template of addresses, one "
+                                f"line")
     if empty is not None and not (isinstance(empty, (list, tuple)) and
                                   len(empty) == 2 and
                                   all(map(is_line, empty))):
@@ -324,7 +329,8 @@ def unreached(tool: str, service: str) -> Definition:
 def _icon(given: Any) -> str | None:
     """Return the address of an icon made anew of the one at the address
     given, each whole in its address, or None for one that is refused."""
-    if not isinstance(given, str) or not given.startswith(_ICON):
+    if not isinstance(given, str) or not given.startswith(_ICON) or \
+            len(given) > _LONGEST_ICON:
         return None
     try:
         made = icon_of(base64.b64decode(given.removeprefix(_ICON),

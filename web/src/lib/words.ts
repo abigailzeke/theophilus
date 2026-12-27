@@ -591,7 +591,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
     panel_icon_refused: (f) => [t('The dashboard panel'), ...panelOf(f), t(' has no icon of its own: the file could not be used.')],
     // What each service last had is kept, for a start at which it is down.
     saved_panels_unread: () => [t('The saved panels of the services could not be read.')],
-    saved_panels_unkept: () => [t('The panels of the services could not be saved.')],
+    saved_panels_unkept: (f) => [t(`The panels of the services could not be saved${f.text('reason') === 'too_large' ? ': their file would be too large' : ''}.`)],
   },
   tool_server: {
     request: (f) => {

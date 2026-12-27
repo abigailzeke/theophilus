@@ -442,7 +442,9 @@ describe('a sentence for every entry of the design', () => {
     // Whatever the reason, which an opened entry shows.
     for (const reason of ['cannot_read', 'not_a_file', 'too_large', 'not_panels', 'newer_version', 'odd']) expect(says('dashboard', 'saved_panels_unread', { reason })).toBe('The saved panels of the services could not be read.')
     expect(says('dashboard', 'saved_panels_unread')).toBe('The saved panels of the services could not be read.')
-    expect(says('dashboard', 'saved_panels_unkept', { errno: 'ENOSPC' })).toBe('The panels of the services could not be saved.')
+    expect(says('dashboard', 'saved_panels_unkept', { reason: 'cannot_write', errno: 'ENOSPC' })).toBe('The panels of the services could not be saved.')
+    expect(says('dashboard', 'saved_panels_unkept')).toBe('The panels of the services could not be saved.')
+    expect(says('dashboard', 'saved_panels_unkept', { reason: 'too_large' })).toBe('The panels of the services could not be saved: their file would be too large.')
   })
 
   it('says what a subagent did as the agent’s own, and that a subagent did it', () => {

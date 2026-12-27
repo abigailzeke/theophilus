@@ -9,9 +9,10 @@ the second of two of one ID, and left_out is told of it; and icon_refused is
 told of one whose icon is refused, which stands without it. Both are told as a
 list is taken in that is other than the one before, and at no other time.
 
-The list last taken in is kept (theophilus.offered_file), so that a module
-that cannot be reached at a start has its panels in their places, each of
-which then says why it is empty. A module of which no list is known has one
+What stands of the list last taken in is kept (theophilus.offered_file), so
+that a module that cannot be reached at a start has its panels in their
+places, each of which then says why it is empty. What is refused of it takes
+no room there, however large it is. A module of which no list is known has one
 panel, which says why, where it gave Theophilus a key to it at all: with none,
 it has panels for nobody, and is a tool as any other.
 
@@ -26,7 +27,7 @@ given on and kept nowhere."""
 
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date, datetime
 
 from theophilus import panel_definitions
@@ -155,8 +156,13 @@ class ModulePanels:
         return made
 
     def _keep(self) -> None:
-        self._file.keep({id: [asdict(panel) for panel in panels]
-                         for id, panels in self._offered.items()})
+        """Keep what stands of what each module offered."""
+        self._file.keep({module.id: [
+            asdict(panel if definition.icon is not None else
+                   replace(panel, icon=None))
+            for definition, _, panel in self._made.values()
+            if definition.tool == _tool(module)]
+            for module in self._servers if module.id in self._offered})
 
 
 class _Read:

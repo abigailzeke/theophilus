@@ -771,12 +771,15 @@ def test_what_was_kept_and_cannot_be_read_or_written_is_said_and_no_more(
     assert house.logged("saved_panels_unread") == [
         ("saved_panels_unread", "warning", {"reason": "not_a_file"})]
     assert house.logged("saved_panels_unkept") == [
-        ("saved_panels_unkept", "warning", {"errno": "EISDIR"})]
+        ("saved_panels_unkept", "warning", {"reason": "cannot_write",
+                                            "errno": "EISDIR"})]
 
 
 def test_a_module_that_offers_too_much_is_taken_in_part_and_that_is_said(
         house, tmp_path, today):
     made = MadeUp(tmp_path, panels=21)
+    for panel in made.panels:
+        panel.says["blocks"]["schedule"] += ["done"] * 5_000
     made.start()
     try:
         house.write(made.entry)
@@ -784,6 +787,10 @@ def test_a_module_that_offers_too_much_is_taken_in_part_and_that_is_said(
         eventually(lambda: len(its_own(theophilus, made)) == 20)
         assert eventually(lambda: house.logged("panels_cut")) == [
             ("panels_cut", "warning", {"server": made.id, "count": 20})]
+        assert house.logged("saved_panels_unkept") == [
+            ("saved_panels_unkept", "warning", {"reason": "too_large"})]
+        settings = theophilus.configuration.settings_dir
+        assert not (settings / OFFERED).exists()
     finally:
         made.stop()
 

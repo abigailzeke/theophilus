@@ -13,8 +13,9 @@ the rest. No word of what a panel holds is in it.
 A file that cannot be read counts as none, whatever the reason, which unread
 is told; and the next that is to be kept replaces it, since all that is in it
 is told again by whoever offers it. One that cannot be written stays as it
-was, which unkept is told: what was to be kept is known in the process alone,
-and stops nothing."""
+was, which unkept is told, and so it does where what is to be kept would take
+more than LIMIT bytes, which no start would read: that is known in the process
+alone, and stops nothing."""
 
 import contextlib
 import json
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from theophilus.whole_file import (
+    TOO_LARGE,
     NotFlushed,
     NotRead,
     read_whole,
@@ -34,12 +36,14 @@ from theophilus.whole_file import (
 FILE_NAME = "module_panels.json"
 VERSION = 1
 
-# The most bytes read of it: room for a hundred panels, each with an icon.
+# The most bytes of it, as it is read and as it is written: room for four
+# modules, each with as many panels as one may have and an icon to each.
 LIMIT = 1024 * 1024
 
-# Why a file counts as none, each a word the log keeps, beside those a file is
-# not read by.
+# Why a file counts as none, or is not written, each a word the log keeps,
+# beside those a file is not read by.
 CANNOT_READ = "cannot_read"
+CANNOT_WRITE = "cannot_write"
 NOT_PANELS = "not_panels"
 NEWER_VERSION = "newer_version"
 
@@ -56,10 +60,11 @@ class OfferedFile:
     """The file, FILE_NAME in directory. One caller at a time uses it.
 
     unread: told why the file could not be read, in a word.
-    unkept: told the error by which it could not be written."""
+    unkept: told why it could not be written, in a word, and the system's
+        error, or None where that is no fault of the system's."""
 
     def __init__(self, directory: Path, unread: Callable[[str], None],
-                 unkept: Callable[[OSError], None]) -> None:
+                 unkept: Callable[[str, OSError | None], None]) -> None:
         self.path = Path(directory) / FILE_NAME
         self._unread = unread
         self._unkept = unkept
@@ -86,14 +91,17 @@ class OfferedFile:
         it holds anything else."""
         if offered == self._held:
             return
-        text = json.dumps({"version": VERSION, "modules": offered},
-                          indent=2) + "\n"
+        data = (json.dumps({"version": VERSION, "modules": offered},
+                           indent=2) + "\n").encode("utf-8")
+        if len(data) > LIMIT:
+            self._unkept(TOO_LARGE, None)
+            return
         try:
             # It is in its place, where only the folder could not be flushed.
             with contextlib.suppress(NotFlushed):
-                write_whole(self.path, text.encode("utf-8"))
+                write_whole(self.path, data)
         except OSError as error:
-            self._unkept(error)
+            self._unkept(CANNOT_WRITE, error)
         else:
             self._held = offered
 

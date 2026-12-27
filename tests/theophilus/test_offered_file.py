@@ -11,6 +11,7 @@ import pytest
 
 from theophilus.offered_file import (
     CANNOT_READ,
+    CANNOT_WRITE,
     FILE_NAME,
     LIMIT,
     NEWER_VERSION,
@@ -32,8 +33,10 @@ class Kept(OfferedFile):
 
     def __init__(self, folder):
         self.told = []
-        super().__init__(folder, unread=self.told.append,
-                         unkept=lambda error: self.told.append(error.errno))
+        super().__init__(
+            folder, unread=self.told.append,
+            unkept=lambda reason, error: self.told.append(
+                (reason, error and error.errno)))
 
 
 @pytest.fixture
@@ -109,7 +112,9 @@ def of(text):
     (a_link, NOT_A_FILE), (os.mkdir, NOT_A_FILE), (a_fifo, NOT_A_FILE),
     (of(b" " * (LIMIT + 1)), TOO_LARGE), (of(b""), NOT_PANELS),
     (of(b'{"version": 1, "mod'), NOT_PANELS), (of(b"\xff"), NOT_PANELS),
-    (of(b"[" * 100_000), NOT_PANELS), (of([]), NOT_PANELS),
+    # Nested too deep, and cut short as deep as that.
+    (of(b"[" * 500_000 + b"]" * 500_000), NOT_PANELS),
+    (of(b"[" * 1_000_000), NOT_PANELS), (of([]), NOT_PANELS),
     (of({"modules": OFFERED}), NOT_PANELS),
     (of({"version": "1", "modules": OFFERED}), NOT_PANELS),
     (of({"version": True, "modules": OFFERED}), NOT_PANELS),
@@ -158,10 +163,29 @@ def test_a_write_that_fails_leaves_the_file_as_it_was_and_is_told(
     monkeypatch.setattr(os, "replace", full)
     kept.keep({"almanac": []})
     monkeypatch.undo()
-    assert (Kept(tmp_path).read(), kept.told) == (OFFERED, [28])
+    assert (Kept(tmp_path).read(), kept.told) == (OFFERED, [
+        (CANNOT_WRITE, 28)])
     # And the same is written once it can be.
     kept.keep({"almanac": []})
     assert Kept(tmp_path).read() == {"almanac": []}
+
+
+def test_it_is_never_written_larger_than_it_is_read(kept, tmp_path):
+    kept.read()
+
+    def of_size(room):
+        return {"almanac": [{**TIDES, "title": "x" * room}]}
+    kept.keep(of_size(0))
+    room = LIMIT - os.path.getsize(kept.path)
+    kept.keep(of_size(room))
+    assert os.path.getsize(kept.path) == LIMIT
+    first = written(kept.path)
+    kept.keep(of_size(room + 1))
+    assert (written(kept.path), kept.told) == (first, [(TOO_LARGE, None)])
+    # What is there is what a start reads.
+    assert Kept(tmp_path).read() == of_size(room)
+    kept.keep(OFFERED)
+    assert Kept(tmp_path).read() == OFFERED
 
 
 def test_a_folder_that_cannot_be_flushed_after_it_fails_no_write(
