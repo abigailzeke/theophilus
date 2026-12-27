@@ -1,8 +1,8 @@
 """The dashboard's panel definitions (theophilus.panel_definitions): those
 that ship, as data in the package; the form of one, and what it refuses;
-what its mark, its lead, its size, its rows, its count and its tool may be;
-and that the form takes a definition the provider would fill, of which none
-ships."""
+what its mark, its lead, its size, its rows, its count and its tool may be,
+and what it takes of a schedule; and that the form takes a definition the
+provider would fill, of which none ships."""
 
 import json
 from functools import partial
@@ -291,7 +291,13 @@ ASKING = {**{key: value for key, value in ROWS.items() if key != "lead"},
               "number", "revision", "asks", "question", "time"]}}
 
 
-@pytest.mark.parametrize("given", [ROWS, ASKING], ids=["list", "questions"])
+# A panel that holds a day in rows, with every field a thing of it has.
+DAY = {**ASKING, "blocks": {"schedule": ["number", "title", "time", "until",
+                                         "done"]}}
+
+
+@pytest.mark.parametrize("given", [ROWS, ASKING, DAY],
+                         ids=["list", "questions", "schedule"])
 def test_a_definition_that_may_hold_rows_may_say_how_many_are_shown(given):
     for rows in (1, MOST_ITEMS):
         assert definition_of({**given, "rows": rows}).rows == rows
@@ -301,17 +307,62 @@ def test_a_definition_that_may_hold_rows_may_say_how_many_are_shown(given):
 @pytest.mark.parametrize("rows", [0, -1, MOST_ITEMS + 1, 2.0, "3", True,
                                   None, [3]], ids=repr)
 def test_rows_that_are_no_number_a_block_can_hold_are_refused(rows):
-    with pytest.raises(DefinitionRefused) as raised:
-        definition_of({**ROWS, "rows": rows})
-    assert str(raised.value) == "rows: rows is a whole number from 1 to 10"
+    # Of a schedule too, though a block of that holds more.
+    for given in (ROWS, DAY):
+        with pytest.raises(DefinitionRefused) as raised:
+            definition_of({**given, "rows": rows})
+        assert str(raised.value) == \
+            "rows: rows is a whole number from 1 to 10"
 
 
-def test_rows_are_refused_where_there_is_no_list_and_no_questions():
+def test_rows_are_refused_where_no_block_has_any():
     with pytest.raises(DefinitionRefused) as raised:
         definition_of({**ASKING, "rows": 3, "blocks": {
             "text": ["text"], "pairs": ["name", "value"]}})
     assert str(raised.value) == \
-        "rows: rows is of a definition that may hold a list or questions"
+        "rows: rows is of a definition that may hold a list, questions or a " \
+        "schedule"
+
+
+# A day in rows.
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_a_definition_of_any_source_may_hold_a_schedule(source):
+    # Nothing in one is of a file, and none of it asks the user for anything.
+    made = definition_of({**DAY, "source": source, "shown": False})
+    assert (made.source, made.lead, made.blocks) == (source, None, {
+        "schedule": {"number", "title", "time", "until", "done"}})
+
+
+@pytest.mark.parametrize("fields", [
+    ["number", "title"], ["title", "number", "time"],
+    ["number", "title", "done"]], ids="+".join)
+def test_a_schedule_takes_a_number_a_title_and_any_of_the_rest(fields):
+    made = definition_of({**DAY, "blocks": {"schedule": fields}})
+    assert made.blocks == {"schedule": set(fields)}
+
+
+@pytest.mark.parametrize("fields", [
+    [], ["number"], ["title"], ["title", "time", "until", "done"],
+    ["number", "title", "day"], ["number", "title", "total"],
+    ["number", "title", "groups"], ["number", "title", "items"],
+    ["number", "title", "note"], ["number", "title", "file"]],
+    ids=lambda fields: "+".join(fields) or "none")
+def test_a_schedule_takes_no_field_that_its_things_do_not_have(fields):
+    # What the block has of its own comes with it, and no definition names it.
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**DAY, "blocks": {"schedule": fields}})
+    assert str(raised.value) == ("rows: schedule takes fields it does not "
+                                 "have, or not those it needs")
+
+
+@pytest.mark.parametrize("lead", LEADS)
+def test_a_schedule_has_no_lead(lead):
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**DAY, "lead": lead})
+    assert str(raised.value) == \
+        "rows: lead is of a definition that may hold a list"
 
 
 @pytest.mark.parametrize("source", SOURCES)

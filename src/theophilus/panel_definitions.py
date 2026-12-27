@@ -33,7 +33,9 @@ Each needs a field of the item, which the definition takes.
 The size is one of SIZES: how large the panel's tile is until the user
 chooses otherwise. A wide tile shows as many rows of the panel's first
 block as rows says, where a definition that may hold a list or questions
-gives it, and only counts the rest. And count is true where the source
+gives it, and only counts the rest. One that may hold a schedule may give it
+too: that is then how many rows the tile asks for, and how many things it
+shows in their room is the App's to say. And count is true where the source
 counts how many things in the panel wait for the user, a number that is the
 source's to give (theophilus.panel_blocks.Given). The sources:
 
@@ -73,6 +75,7 @@ from theophilus.panel_blocks import (
     MOST_ITEMS,
     OF_A_FILE,
     QUESTIONS,
+    SCHEDULE,
     is_number,
 )
 from theophilus.plain_text import is_line, one_line
@@ -122,7 +125,7 @@ class Definition:
     """One panel's definition. mark is one of MARKS, and size one of SIZES;
     blocks holds the kinds of block it may hold, each with the fields taken
     of it; lead, one of LEADS, or None for one that may hold no list; rows,
-    how many rows of its first block a wide tile shows, or None where it
+    how many rows of its first block a wide tile asks for, or None where it
     does not say; count, whether its source counts what waits for the user;
     tool, the ID of the tool it shows, or None; and asks, what its source
     is asked for, or None."""
@@ -279,13 +282,13 @@ def _lead(id: str, given: Any,
 def _rows(id: str, data: Mapping[str, Any],
           blocks: Mapping[str, frozenset[str]]) -> int | None:
     """Return how many rows of its first block a definition has a wide tile
-    show, as data gives it, or None for a definition that does not say."""
+    ask for, as data gives it, or None for one that does not say."""
     if "rows" not in data:
         return None
     rows = data["rows"]
-    if blocks.keys().isdisjoint((LIST, QUESTIONS)):
+    if blocks.keys().isdisjoint((LIST, QUESTIONS, SCHEDULE)):
         raise DefinitionRefused(f"{id}: rows is of a definition that may "
-                                f"hold a {LIST} or {QUESTIONS}")
+                                f"hold a {LIST}, {QUESTIONS} or a {SCHEDULE}")
     if not is_number(rows) or rows > MOST_ITEMS:
         raise DefinitionRefused(f"{id}: rows is a whole number from 1 to "
                                 f"{MOST_ITEMS}")
