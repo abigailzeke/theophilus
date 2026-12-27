@@ -15,6 +15,7 @@ from theophilus.panel_blocks import (
     MOST_SCHEDULED,
     TONES,
     Fitted,
+    Kind,
     fitted,
     is_date,
     is_media_type,
@@ -26,7 +27,7 @@ from theophilus.panel_blocks import (
     is_time,
     is_word,
 )
-from theophilus.plain_text import LINE_LENGTH
+from theophilus.plain_text import LINE_LENGTH, is_line
 
 # Every kind, with every field it has.
 ALL = {name: frozenset(kind.fields) for name, kind in KINDS.items()}
@@ -258,6 +259,10 @@ def test_a_list_holds_at_most_ten_items_the_first_that_fit():
              for at in range(1, MOST_ITEMS + 3)]
     assert fitted([{"kind": "questions", "items": asked}], ALL) == \
         Fitted(({"kind": "questions", "items": asked[:MOST_ITEMS]},), 2)
+    pairs = [{"name": f"Gate {at}", "value": "open"}
+             for at in range(MOST_ITEMS + 1)]
+    assert fitted([{"kind": "pairs", "pairs": pairs}], ALL) == \
+        Fitted(({"kind": "pairs", "pairs": pairs[:MOST_ITEMS]},), 1)
 
 
 def test_a_panel_holds_at_most_six_blocks_the_first_that_fit():
@@ -356,6 +361,15 @@ def test_no_two_things_of_a_schedule_have_one_number():
                   ALL) == \
         Fitted((schedule({"items": [first]},
                          {"title": "Later", "items": [two]}),), 1)
+    # And however many stand between them.
+    [eight] = things(8)
+    assert fitted([schedule({"items": [first, eight, second]})], ALL) == \
+        Fitted((schedule({"items": [first, eight]}),), 1)
+    assert fitted([schedule({"items": [first]},
+                            {"title": "Later", "items": [eight, second]})],
+                  ALL) == \
+        Fitted((schedule({"items": [first]},
+                         {"title": "Later", "items": [eight]}),), 1)
     # One that did not fit has no number, whichever group it stood in.
     unfit = {**first, "time": "at nine"}
     for given in (schedule({"items": [unfit, second]}),
@@ -365,6 +379,16 @@ def test_no_two_things_of_a_schedule_have_one_number():
     # And another schedule's things are its own.
     both = [schedule({"items": [first]}), schedule({"items": [second]})]
     assert fitted(both, ALL) == Fitted(tuple(both), 0)
+
+
+def test_what_no_two_things_of_a_kind_have_alike_is_what_each_needs():
+    # Or two that had none of it could not be told apart.
+    fields = {"number": is_number, "title": is_line}
+    number, both = frozenset({"number"}), frozenset({"number", "title"})
+    assert Kind(fields, both, unlike=number).unlike == number
+    for needs, unlike in ((frozenset({"title"}), number), (number, both)):
+        with pytest.raises(ValueError):
+            Kind(fields, needs, unlike=unlike)
 
 
 def test_a_schedule_holds_at_most_fifty_things_over_all_its_groups():

@@ -292,11 +292,16 @@ class Kind(Form):
     each group, for one whose things stand in groups. What a block or a group
     has of its own is said there, and no definition names it. most is how
     many things a block holds at the most, over all its groups; and unlike,
-    the fields, each one that it needs, of which no two of its things have
-    the same."""
+    the fields of which no two of its things have the same: a kind is not
+    made with one there that it does not need."""
     within: tuple[Holder, ...] = ()
     most: int = MOST_ITEMS
     unlike: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        if others := self.unlike - self.needs:
+            raise ValueError(f"no two things are told apart by what they may "
+                             f"be without: {', '.join(sorted(others))}")
 
 
 KINDS: Mapping[str, Kind] = {
