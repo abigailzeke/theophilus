@@ -189,29 +189,25 @@ def test_a_plan_is_on_the_panel_as_a_message_keeps_moves_ends_and_removes_it(
     house.start()
     planner(house)
     app, title = told(), f"Lunch with {drawn()}"
+
+    def is_told(day):
+        """That the panel has this at a notice, and nothing else."""
+        app.until(lambda: things(planner(house)) == day)
     number = saved(house, title, when="2027-04-15T12:30+08:00")
-    app.panels()
-    assert things(planner(house)) == {
-        None: [(title, "2027-04-15T12:30+08:00", None, False)]}
+    is_told({None: [(title, "2027-04-15T12:30+08:00", None, False)]})
     changed(house, number, fields={"when": "2027-04-15T13:00+08:00",
                                    "until": "2027-04-15T14:00+08:00"})
-    app.panels()
     moved = (title, "2027-04-15T13:00+08:00", "2027-04-15T14:00+08:00")
-    assert things(planner(house)) == {None: [(*moved, False)]}
+    is_told({None: [(*moved, False)]})
     changed(house, number, status="done")
-    app.panels()
-    assert things(planner(house)) == {None: [(*moved, True)]}
+    is_told({None: [(*moved, True)]})
     changed(house, number, fields={"when": "2027-04-16", "until": None})
-    app.panels()
-    assert planner(house)["blocks"] == []
+    is_told({})
     changed(house, number, fields={"when": "2027-04-15"})
-    app.panels()
-    assert things(planner(house)) == {
-        "No time set": [(title, "2027-04-15", None, True)]}
+    is_told({"No time set": [(title, "2027-04-15", None, True)]})
     house.send(call("remove_from_collection", collection="planner",
                     number=number))
-    app.panels()
-    assert planner(house)["blocks"] == []
+    is_told({})
 
 
 def test_a_whole_day_of_hudsons_passes_the_check_with_nothing_dropped(
@@ -254,5 +250,5 @@ def test_a_store_without_its_key_says_so_in_hudsons_own_sentence(
     # Once it is put back the panel is read again with nothing pressed.
     app = told()
     away.rename(key)
-    app.panels()
-    assert planner(house)["blocks"] == []
+    app.until(lambda: board(house.theophilus)["hudson.planner"][
+        "failure"] is None)

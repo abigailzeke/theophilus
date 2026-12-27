@@ -32,6 +32,7 @@ from test_api_server_notices import Listening
 from test_composition import http as plain
 from test_composition import placed, request
 from theophilus import composition
+from theophilus.adapters.outbound import mcp_modules
 from theophilus.added import ADDED
 from theophilus.composition import Theophilus
 from theophilus.guardrails import Waiting
@@ -498,6 +499,10 @@ def test_what_looks_for_a_module_ends_as_theophilus_stops(house, lamp):
 
 DAY = date(2027, 4, 15)
 
+# How long a read of one has, and the pace at which what failed is tried
+# again, as an install has them.
+RULED = composition.PANEL_WITHIN, composition.AGAIN, mcp_modules.SILENCE
+
 
 @pytest.fixture
 def today(monkeypatch):
@@ -567,10 +572,13 @@ class Told:
         self._stream.head()
         self._stream.events(1, PATIENCE)
 
-    def panels(self):
-        """Wait for the next notice of the dashboard's panels."""
-        while self._stream.events(1, PATIENCE)[0][1]["kind"] != "panels":
-            pass
+    def until(self, is_so):
+        """Read the dashboard at each notice of its panels, as an App does and
+        at no other time, until what it then finds is so."""
+        while True:
+            [(_, notice)] = self._stream.events(1, PATIENCE)
+            if notice["kind"] == "panels" and is_so():
+                return
 
     def close(self):
         self._stream.close()
@@ -623,8 +631,7 @@ def test_a_change_is_told_to_every_open_app_which_then_reads_it(
     almanac.panels[0].holds(DAY, "Moved")
     almanac.tell(almanac.panels[0])
     for app in apps:
-        app.panels()
-        assert how(theophilus, almanac) == filled(almanac)
+        app.until(lambda: how(theophilus, almanac) == filled(almanac))
     assert how(theophilus, almanac)[almanac.panels[0].id][0]["total"] == 1
 
 
@@ -636,11 +643,10 @@ def test_a_module_that_stops_says_why_and_is_back_with_nothing_pressed(
     for back in (1, 2):
         app = told()
         almanac.stop()
-        app.panels()
-        assert how(theophilus, almanac) == missed(almanac, "no_answer")
+        app.until(lambda: how(theophilus, almanac) ==
+                  missed(almanac, "no_answer"))
         almanac.start()
-        app.panels()
-        eventually(lambda: how(theophilus, almanac) == filled(almanac))
+        app.until(lambda: how(theophilus, almanac) == filled(almanac))
         # A break is said once, and not at each try, and what it has is said
         # each time that it is back.
         assert eventually(lambda: [
@@ -669,8 +675,17 @@ def test_after_a_restart_with_the_module_down_its_panels_stand_and_say_why(
     assert list(after) == [panel.id for panel in almanac.panels[::-1]]
     app = told()
     almanac.start()
-    app.panels()
-    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    app.until(lambda: how(theophilus, almanac) == filled(almanac))
+
+
+def test_what_a_module_offers_is_kept_though_nobody_opened_the_dashboard(
+        house, almanac):
+    house.write(almanac.entry)
+    settings = house.start().configuration.settings_dir
+    eventually((settings / OFFERED).exists)
+    house.stop()
+    almanac.stop()
+    assert how(house.start(), almanac) == missed(almanac, "no_answer")
 
 
 def test_one_that_was_never_reached_has_one_panel_until_it_is(
@@ -685,8 +700,7 @@ def test_one_that_was_never_reached_has_one_panel_until_it_is(
         "no_answer", almanac.title)
     app = told()
     almanac.start()
-    app.panels()
-    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    app.until(lambda: how(theophilus, almanac) == filled(almanac))
 
 
 def test_a_key_that_is_taken_away_and_put_back_is_found_with_nothing_pressed(
@@ -699,11 +713,10 @@ def test_a_key_that_is_taken_away_and_put_back_is_found_with_nothing_pressed(
     almanac.host_key_file.unlink()
     assert how(theophilus, almanac) == missed(almanac, "key_missing")
     almanac.host_key_file.touch(0o600)
-    app.panels()
-    assert how(theophilus, almanac) == missed(almanac, "key_refused")
+    app.until(lambda: how(theophilus, almanac) ==
+              missed(almanac, "key_refused"))
     almanac.host_key_file.write_text(key)
-    app.panels()
-    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    app.until(lambda: how(theophilus, almanac) == filled(almanac))
     # The agent's key to it is another, and is not what was missed.
     assert house.logged("panels_lost") == []
 
@@ -721,11 +734,9 @@ def test_a_store_that_cannot_be_used_says_why_in_the_modules_own_words(
             "Its disk is full. Make room.")}
     app = told()
     first.fails = ValueError("a fault of the code")
-    app.panels()
-    assert how(theophilus, almanac)[first.id] == ("failed",)
+    app.until(lambda: how(theophilus, almanac)[first.id] == ("failed",))
     first.fails = None
-    app.panels()
-    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    app.until(lambda: how(theophilus, almanac) == filled(almanac))
 
 
 def test_what_is_refused_of_a_panel_is_said_in_the_log_and_the_others_stand(
@@ -815,6 +826,10 @@ def test_a_module_that_offers_no_panel_has_the_generic_one(
             made.panels[0].id])
     finally:
         made.stop()
+
+
+def test_a_read_has_two_seconds_and_a_module_is_tried_again_at_this_pace():
+    assert RULED == (2.0, (1.0, 2.0, 4.0, 8.0, 16.0, 30.0), 45.0)
 
 
 def test_what_follows_a_module_begins_with_the_start_and_ends_with_the_stop(

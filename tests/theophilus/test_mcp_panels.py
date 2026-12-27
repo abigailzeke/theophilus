@@ -186,6 +186,8 @@ def test_an_answer_that_is_later_than_its_time_is_none(made, adapter):
     late.late = True
     assert unread(adapter(made.module, host(made), within=SHORT).read,
                   offered(late), DAY) == (made.id, NO_ANSWER, None)
+    # What is left of it is given up, and holds no connection.
+    assert eventually(lambda: late.let_go) == 1
     assert adapter(made.module, host(made)).read(offered(other), DAY) == \
         Held(())
 
@@ -576,6 +578,21 @@ def test_while_the_stream_is_broken_nothing_is_read_again(made, adapter):
     panel.fails = None
     assert server.read(offered(panel), DAY) == Held(())
     assert (server.told.changed, server.told.broke) == (2, [NO_ANSWER])
+
+
+def test_what_could_not_be_read_before_a_break_is_nothing_after_it(
+        made, adapter):
+    """The opening was said, and what a read then finds is no news."""
+    panel = made.panels[0]
+    panel.fails = store_lost()
+    server = followed(adapter, made, again=(0.05, *NEVER))
+    unread(server.read, offered(panel), DAY)
+    eventually(lambda: made.asked_by_host.count("resources/read") == 2)
+    made.cut()
+    assert eventually(lambda: server.told.changed == 2)
+    panel.fails = None
+    assert server.read(offered(panel), DAY) == Held(())
+    assert server.told.changed == 2
 
 
 def test_a_key_that_is_put_back_is_found_with_nothing_asked(made, adapter):

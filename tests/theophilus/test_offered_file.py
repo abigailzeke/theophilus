@@ -144,6 +144,7 @@ def test_one_that_could_not_be_read_is_replaced_by_the_next(
     kept.path.write_text("{")
     kept.read()
     kept.keep(offered)
+    assert json.loads(kept.path.read_text())["modules"] == offered
     assert Kept(tmp_path).read() == offered
     assert kept.told == [NOT_PANELS]
 

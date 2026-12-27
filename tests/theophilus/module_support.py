@@ -85,8 +85,8 @@ class Shown:
     at a time, wide and shown. Whatever it says of itself is said, and may be
     changed by a test, and so is what it holds, by the day, as it is given to
     holds. fails is raised at each read of it, late is that none is answered,
-    and answers, where a test gives it, is what a read is answered with in
-    place of its day."""
+    of which let_go is how many whoever asked gave up, and answers, where a
+    test gives it, is what a read is answered with in place of its day."""
 
     def __init__(self):
         self.id, self.title = drawn("p"), f"The {drawn()}"
@@ -101,7 +101,7 @@ class Shown:
             "empty": [f"No {drawn()} on this day.",
                       f"Tell {{agent}} of a {drawn()}."]}
         self.fails = self.answers = None
-        self.late = False
+        self.late, self.let_go = False, 0
         self._days = {}
 
     def holds(self, day, *things):
@@ -131,7 +131,11 @@ class Shown:
     async def read(self, uri):
         """What a read of one of its addresses is answered with."""
         if self.late:
-            await anyio.sleep(PATIENCE)
+            try:
+                await anyio.sleep(PATIENCE)
+            except asyncio.CancelledError:
+                self.let_go += 1
+                raise
         if self.fails is not None:
             raise self.fails
         if self.answers is not None:
