@@ -12,15 +12,16 @@
 // - whether the provider reports the account's usage (`reportsUsage`),
 //   that usage, as the server last reported it (`usage`), and the one to
 //   draw (drawnUsage()), with its share in percent (drawnPercent()).
+// Beside `state`, `tray` holds the files chosen for the next message
+// (lib/tray.ts), and `quoted` what that message quotes (lib/quoted.ts), both
+// of which send() takes with the message's words.
+//
 // Which message's reply can be stopped now is stoppable(), the one owner of
 // it: whoever draws the control that stops one, or what is said meanwhile,
 // asks there. stop() asks the server for it; stopping() is the message it was
 // asked for, until its reply has ended; and stopSentence() says that it is not
 // being stopped after all. Whether a reply was stopped is the server's word
 // alone.
-// Beside `state`, `tray` holds the files chosen for the next message
-// (lib/tray.ts), and `quoted` what that message quotes (lib/quoted.ts), both
-// of which send() takes with the message's words.
 //
 // The server is reached through `deps.api`, and time through `deps.now`,
 // `deps.wait` and `deps.later`, so tests can run the store on a fake

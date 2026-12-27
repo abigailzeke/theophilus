@@ -284,7 +284,8 @@ function readBeforeTheFirstWords() {
 // Runs in the page: what is drawn of the newest message of the user's and of the
 // reply to it: the bubbles, the cards, the dots, whether each has its time,
 // "Sending…", each line that says how the reply ended, by whose it stands under,
-// and the buttons of the message; and the control at the end of the box's row,
+// the buttons of the message, and whether the conversation stands at its end; and
+// the control at the end of the box's row,
 // what the box says, and what the conversation's one status does.
 function drawn() {
   const hers = [...document.querySelectorAll('main [data-testid=user-message]')].at(-1)
@@ -293,6 +294,7 @@ function drawn() {
   const words = (element) => element.textContent.trim()
   const all = (within, selector) => [...(within?.querySelectorAll(selector) ?? [])]
   const control = document.querySelector('[data-testid=composer-send]')
+  const view = document.querySelector('[data-testid=conversation-view]')
   return {
     bubbles: all(his, '[data-testid=reply-tile]').map(words),
     cards: all(his, '[data-testid=file-card]').length,
@@ -302,13 +304,14 @@ function drawn() {
     sending: all(hers, '[data-testid=message-status]').map(words),
     lines: [...all(hers, '[data-testid=reply-ended]').map((line) => ['hers', words(line)]), ...all(his, '[data-testid=reply-ended]').map((line) => ['his', words(line)])],
     resend: all(hers, 'button:not([data-testid=message-more])').map(words),
+    atEnd: view.scrollHeight - view.scrollTop - view.clientHeight < 2,
     control: [control.dataset.state, control.getAttribute('aria-disabled') === 'true', control.querySelectorAll('[data-slot=spinner]').length],
     failed: document.querySelector('[data-testid=composer-not-stopped]')?.textContent.trim() ?? null,
     status: document.querySelector('[data-testid=conversation-status]').textContent,
   }
 }
 const [HELD, READY, STANDS, STOPPING] = [['send', true, 0], ['send', false, 0], ['stop', false, 0], ['stopping', true, 1]]
-const NOTHING = { bubbles: [], cards: 0, dots: 0, timed: false, sent: true, sending: [], lines: [], resend: [], failed: null }
+const NOTHING = { bubbles: [], cards: 0, dots: 0, timed: false, sent: true, sending: [], lines: [], resend: [], atEnd: true, failed: null }
 const stopStands = ({ page }) => page.waitForSelector(`${CONTROL}[data-state=stop]${FREE}`)
 
 // Runs in the page: hears the next press on the control, and says how long after
@@ -628,23 +631,25 @@ async function notStopped(server, mode) {
     const reply = await served.presenting({ words: REPLY[0], held: true })
     await app.send('And Friday?')
     const going = { ...NOTHING, bubbles: [REPLY[0]], dots: 1, control: STANDS, status: 'Rowan is replying' }
-    let isDropping = true
+    // What the server does with every stop from now on.
+    let does = (stop) => stop.answer()
+    for (let times = 0; times < 100; times += 1) stub.stopping((stop) => does(stop))
+    const messageId = (await served.read()).messages[0].id
     const refusing = () => {
       refuse(500, `/api/messages/${messageId}/stop`)
-      stub.stopping((stop) => stop.refuse(500, 'failed'))
+      does = (stop) => stop.refuse(500, 'failed')
     }
-    const messageId = (await served.read()).messages[0].id
     refusing()
     await app.stop()
     await app.comes('a stop that the server refuses is said in the box, and the reply goes on, with Stop there to be pressed again', { ...going, failed: NOT_STOPPED })
     await app.looks('a stop that was refused')
-    // Chrome asks again on a connection that was kept and is then dropped.
+    // Chrome asks again, as often as it likes, on a connection that was kept and is
+    // then dropped, and says so once.
     refuse('net::ERR_EMPTY_RESPONSE', `/api/messages/${messageId}/stop`)
-    for (let times = 0; times < 6; times += 1) stub.stopping((stop) => (isDropping ? stop.drop() : stop.answer()))
+    does = (stop) => stop.drop()
     await app.stop()
     await app.comes('and one that it does not answer says that it is not responding', { ...going, failed: NO_ANSWER })
     await app.looks('a stop with no answer')
-    isDropping = false
     if (mode.size === 'phone') {
       for (const { question } of QUESTIONS) await quote(app, question)
       const [first, last, own] = [['the first answer', '[data-testid=quoted]:nth-child(1) textarea'], ['the last answer', '[data-testid=quoted]:nth-child(3) textarea'], ['the message\'s own field', '#composer-text']]
@@ -677,6 +682,7 @@ async function notStopped(server, mode) {
       for (const field of [first, last, own]) await refusedOver('with four lines of the user\'s own', field)
       await page.setViewport(mode.viewport)
     }
+    does = (stop) => stop.answer()
     await app.stop()
     await page.waitForSelector(`${LINE}[data-state=stopped]`)
     app.holds('pressed again it is stopped, and the sentence goes', (await page.evaluate(drawn)).failed, null)
@@ -812,6 +818,10 @@ async function byTheKeyboard(server, mode) {
     end()
     await page.waitForSelector(`${LINE}[data-state=stopped]`)
     app.holds('and as the reply ends it is Send, with the focus on it', await focused(), [true, HELD, 1])
+    await page.mouse.move(x - 200, y - 200)
+    await page.mouse.move(x, y)
+    await sleep(SETTLED)
+    app.holds('held as Send, it takes no shade under the pointer either', await face(), await page.evaluate(() => window.e2e.colour('muted')))
     await everywhere('a reply that was stopped')
     await app.type('And Saturday?')
     await sleep(TAKES)
