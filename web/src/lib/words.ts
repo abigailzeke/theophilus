@@ -1669,6 +1669,7 @@ export const W = {
     hide: 'Hide',
     place: (at: number, of: number) => `${figure(at)} of ${figure(of)}`,
     notShown: 'Not shown',
+    whileHidden: (agent: string) => `While a panel with questions for you is hidden, ${agent ? isolated(agent) : 'the agent'} asks new ones in the conversation.`,
     kinds: { 'account': 'Account connectors', 'connection': 'Connections', 'built-in': 'Built-in tools', 'own': 'Theophilus', 'other': 'Other tools' },
     show: (title: string) => `Show ${isolated(title)}`,
   },

@@ -420,7 +420,7 @@ useKeptFocus(page, (had): Heir => {
         <Button v-if="arranges && !arranging" variant="ghost" type="button" class="bg-agent-tile" :aria-label="D.editNamed" @click="emit('edit')">{{ D.edit }}</Button>
       </div>
 
-      <DashboardNotShown v-if="isArranging && hidden.length" ref="notShown" :panels="hidden" class="mt-5 [&_button]:scroll-mt-1.75 [&_button]:scroll-mb-[var(--foot-height)]" @show="show" />
+      <DashboardNotShown v-if="isArranging && hidden.length" ref="notShown" :panels="hidden" :agent="agent" class="mt-5 [&_button]:scroll-mt-1.75 [&_button]:scroll-mb-[var(--foot-height)]" @show="show" />
       <!-- What the page has at its foot, past the room of what stands there,
            for as long as it is kept higher than what it holds. -->
       <div class="relative flex-1" aria-hidden="true"><div ref="empty" class="absolute inset-x-0 top-[var(--foot-height)] bottom-[calc(-1*var(--foot-height))]" /></div>

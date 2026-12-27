@@ -245,6 +245,25 @@ describe('what is not shown', () => {
     expect(groups(it)).toEqual([['Account connectors 2', 'xa', 'xz'], ['Connections 1', 'xf'], ['Built-in tools 1', 'xb'], ['Theophilus 2', 'xc', 'xd'], ['Other tools 1', 'xe']])
   })
 
+  // Which is so of every panel, so that none is asked which it is.
+  it('says right under its heading, once, where new questions are asked while a panel of them is hidden, by the agent’s name or without one, and nothing of it as the page is read or where nothing is hidden', async () => {
+    const [shown, one, two] = [...board('small'), ...away(board('small', 'small'))]
+    const says = (it: Stand) => {
+      const heading = it.one('not-shown')?.querySelector('h2')
+      const words = [...it.root.querySelectorAll('p')].filter((each) => heard(each)!.startsWith('While a panel'))
+      return [words.map(heard), words.length > 0 && heading?.nextElementSibling === words[0]]
+    }
+    const seen = []
+    for (const [agent, arranging, panels] of [['Lark', true, [shown!, one!, two!]], ['', true, [one!]], ['Lark', false, [shown!, one!, two!]], ['Lark', true, [shown!]]] as const) {
+      const it = await given({ panels, agent, arranging })
+      seen.push(says(it))
+      it.unmount()
+    }
+    page = null
+    const sentence = (who: string) => [[`While a panel with questions for you is hidden, ${who} asks new ones in the conversation.`], true]
+    expect(seen).toEqual([sentence('Lark'), sentence('the agent'), [[], false], [[], false]])
+  })
+
   it('is closed to its heading past twelve of a kind, and open at twelve', async () => {
     const many = (kind: string, count: number) => Array.from({ length: count }, () => unheard({ kind, shown: false }))
     const it = await given({ panels: [...many('account', 13), ...many('connection', 12)], arranging: true })
