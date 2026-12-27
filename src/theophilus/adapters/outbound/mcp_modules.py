@@ -88,8 +88,10 @@ from theophilus.ports.panel_server import (
 )
 from theophilus.ports.secret_store import ClientKey, ClientKeyUnavailable
 
-# Seconds that close waits for the thread to end.
+# Seconds that close waits for the thread to end, and those after which what
+# is left on its loop is ended again.
 CLOSE_WAIT = 2.0
+ENDED_AGAIN = 0.05
 
 # The seconds for which a stream says nothing before it is taken for broken.
 SILENCE = 45.0
@@ -232,22 +234,25 @@ class McpPanels:
         it cannot be is said once, as the first try fails."""
         waits, told = self._waits(), False
         while True:
-            if await self._stream():
+            was_open, self._reason = await self._stream()
+            if was_open:
+                self._reads.end()
+                self._tell_broke(self._reason)
                 waits, told = self._waits(), False
             elif not told:
                 told = True
                 self._changed()
             await asyncio.sleep(next(waits))
 
-    async def _stream(self) -> bool:
+    async def _stream(self) -> tuple[bool, str]:
         """List the panels, open the stream of their changes, and say each,
-        until it is over. Return whether it was ever open."""
+        until it is over. Return whether it was ever open, and why it is
+        not."""
         was_open, reason = False, NO_ANSWER
         try:
             connection = self._connection(silence=SILENCE)
         except ClientKeyUnavailable as error:
-            self._reason = _of_the_key(error)
-            return False
+            return False, _of_the_key(error)
         try:
             async with connection.opened() as client:
                 self._reads.known = _has_panels(client)
@@ -267,11 +272,7 @@ class McpPanels:
                         self._changed()
         except Exception as error:
             reason = _missed(connection, error).reason
-        if was_open:
-            self._reads.end()
-            self._tell_broke(reason)
-        self._reason = reason
-        return was_open
+        return was_open, reason
 
 
 @dataclass(frozen=True)
@@ -447,6 +448,14 @@ class _Loop:
             self._ended = ended = asyncio.Event()
             started.set()
             await ended.wait()
+            # The SDK's client can give an end that comes as it connects as a
+            # connection that failed, after which whoever asked goes on, and
+            # can wait for a task of its own that has ended before it. So what
+            # is left is ended again, until nothing is.
+            while left := asyncio.all_tasks() - {asyncio.current_task()}:
+                for task in left:
+                    task.cancel()
+                await asyncio.wait(left, timeout=ENDED_AGAIN)
         # It keeps no process from ending.
         self._thread = threading.Thread(
             target=lambda: asyncio.run(stay()), name=self._name, daemon=True)

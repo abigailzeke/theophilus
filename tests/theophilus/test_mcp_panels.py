@@ -10,6 +10,7 @@ import gc
 import json
 import socket
 import threading
+import time
 from datetime import date
 
 import pytest
@@ -642,6 +643,21 @@ def test_nothing_is_left_once_it_is_closed(made, adapter, caplog):
     assert (server.told.changed, server.told.broke) == (told, [])
     assert caplog.records == []
     server.close()
+
+
+def test_it_ends_at_whatever_moment_it_is_closed(made, adapter):
+    """The SDK's client can give an end that comes as it connects as a
+    connection that failed, which is not to be tried again."""
+    made.stop()
+    for moment in range(60):
+        server = adapter(made.module, host(made), again=(0.001,))
+        server.begin()
+        [thread] = [each for each in threading.enumerate()
+                    if each.name == f"panels-{made.id}"]
+        time.sleep(moment / 1000)
+        server.close()
+        assert not thread.is_alive(), moment
+        assert server.told.broke == []
 
 
 def test_a_read_that_is_under_way_as_it_is_closed_is_answered(
