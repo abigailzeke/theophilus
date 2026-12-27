@@ -94,8 +94,9 @@ export function openRefusals(page, what, under) {
 export const FREE = ':not([disabled], [aria-disabled=true])'
 
 // Past the first moments in which what has only just come takes no press, as a
-// dialog of the kit's, the dashboard, the view that a way back leads to, and Send
-// as it takes Stop's place, in milliseconds.
+// dialog of the kit's, the dashboard, the view that a way back leads to, Send as
+// it takes Stop's place, and the dashboard's Edit and Done as each becomes the
+// other, in milliseconds.
 export const TAKES = 500
 const pastFirstMoments = () => new Promise((resolve) => setTimeout(resolve, TAKES))
 
