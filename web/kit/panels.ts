@@ -41,6 +41,28 @@ export const picture = held({
   title: 'Recent files', mark: 'files', lead: 'picture',
   blocks: [list({ title: 'oltrarno-map.png', time: at(15, 8, 10), picture: PICTURE }, { title: 'florence-itinerary.md', time: at(14, 19, 48) }, { title: 'trip-budget.csv', time: at(12, 20, 15) })],
 })
+// Files, whosever tool they are of, each as the server tells one: those that
+// open, by their kinds, one a picture that is too large to be shown small and one
+// with a note and a detail besides; and those that do not, each for its own
+// reason, one of them in a word that the App does not know. More than an opened
+// panel has room for, and one of the longest name.
+const made = (name: string, type: string, bytes: number, more: Given = {}) => ({ title: name, file: name, media_type: type, bytes, changed: '2027-04-15T07:10:00.123456789+00:00', time: at(15, 8, 10), ...more })
+const refused = (name: string, word: string) => ({ title: name, file: name, refused: word, time: at(14, 19, 48) })
+export const files = held({
+  title: 'Sailing papers', mark: 'files', tool: 'connection:harbour', kind: 'connection', state: 'connected',
+  blocks: [list(
+    made(PICTURE, 'image/png', 214_016, { title: 'harbour-plan.png', picture: PICTURE }),
+    made('ferry-times.md', 'text/markdown', 6_100, { note: 'Checked against the board on the quay', detail: 'Winter only' }),
+    refused('hull-scan.blend', 'unsupported_type'),
+    made('sail-costs.csv', 'text/csv', 2_048),
+    refused('old-chart.md', 'gone'),
+    made('coast-at-dawn.png', 'image/png', 6_291_456),
+    refused('night-crossing.tif', 'too_large'),
+    refused('crew-list.md', 'a_word_of_a_later_version'),
+    made(`${'every-mooring-between-the-two-lighthouses-and-what-each-of-them-costs-'.repeat(2)}.txt`, 'text/plain', 900),
+    made('mooring-fees.pdf', 'application/pdf', 1_363_149),
+  )],
+})
 export const title = held({
   title: 'Reading list', mark: 'tool', lead: 'title',
   blocks: [list({ title: 'The Stones of Florence', note: 'Mary McCarthy', time: at(14, 21) }, { title: 'A Room with a View' }, { title: 'Brunelleschi’s Dome' })],

@@ -87,6 +87,21 @@
 // 19. An update of the memory that ends while the user writes under the first of
 //    two questions, and once the user has pressed outside the box in the middle of
 //    a sentence: the rest of what is written goes where the caret was.
+// 20. A file of each kind, pressed in an opened panel: a picture in the viewer,
+//    over the panel, closed by its control and by Escape; Markdown and text in the
+//    reader, and back by the circle and by Escape; a PDF, to the share sheet or in
+//    a new tab, and one that cannot be read to be shared; and one that does not
+//    open, and one that the server cannot read, each with why and no link, with
+//    one that is gone, on the stub alone. The words and the marks of a row from
+//    pixels, at rest, pressed and with the keyboard's focus.
+// 21. The way back from the reader to an opened panel: the page, the panel and
+//    the row where they stood, from a long page and the panel's end, and the
+//    conversation where it was left; a double tap on the circle, which presses
+//    nothing in the panel; a file that has gone meanwhile; and, on the real server
+//    alone, a panel hidden on another device meanwhile.
+// 22. A picture that is listed and asked about, wherever it is drawn and opened:
+//    one address for all of them, and one new one once it is written again.
+// 23. Files in a panel of a random name, on the stub alone, opened the same way.
 //
 // Each new state is measured by audit(): the contrast of every word against
 // what is behind it, 4.5 to 1 at the least, every control 44 by 44 points at
@@ -104,7 +119,7 @@
 // runs the journeys that are named, or all of them.
 
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { launchChrome } from './chrome.mjs'
@@ -1706,6 +1721,392 @@ async function whileUpdating(server, mode) {
   }, 'all ', 'the update ends once the user has pressed outside the box in the middle of a sentence, and what is typed next goes where the caret stood', { quoted: [], own: 'We all leave on Monday.', sends: true, caret: ['own', 7] })
 }
 
+// 20. A file in an opened panel. Five of them, as many as the server's own list
+// holds, the newest first; what each panel's row says, a line at a time, and
+// whether it is a link; and what is over the page.
+const READER = '[data-testid=reader-view]'
+const VIEWER = '[data-testid=picture-viewer][open]'
+const [CHART, TIMES, COSTS, FEES, PHOTOS] = ['harbour-plan.png', 'ferry-times.md', 'papers/sail-costs.csv', 'mooring-fees.pdf', 'harbour-photos.zip']
+const drawing = await chrome.browser.newPage()
+await drawing.setViewport({ width: 900, height: 540 })
+for (const [name, turn] of [['chart', 0], ['chart again', 120]]) {
+  await drawing.setContent(`<style>body{margin:0}svg{display:block;width:900px;height:540px;filter:hue-rotate(${turn}deg)}</style>${await readFile(new URL('./kit/block-picture.svg', import.meta.url), 'utf8')}`)
+  await writeFile(path.join(scratch, name), await drawing.screenshot({ type: 'png' }))
+}
+await drawing.close()
+await writeFile(path.join(scratch, 'times'), `# The ferries\n\n${Array.from({ length: 12 }, (_, at) => `- The ${at + 7}:15, from the ${at % 2 ? 'old' : 'new'} quay.`).join('\n')}\n`)
+await writeFile(path.join(scratch, 'costs'), 'what,cost\nsail,120\nrope,14\n')
+const KINDS = [[CHART, 1, 'chart'], [FEES, 2, 'pdf'], [PHOTOS, 3, 'archive'], [COSTS, 4, 'costs'], [TIMES, 5, 'times']]
+const listed = (files) => files.map(([where, hours, bytes, more]) => ({ path: where, at: path.join(scratch, bytes), changed: NOW - hours * HOUR, ...more }))
+const linkOf = (where) => `${DIALOG} a[data-key="${where}"]`
+const nameOf = (where) => where.split('/').at(-1)
+const sizeOf = async (bytes) => {
+  const { size } = await stat(path.join(scratch, bytes))
+  return size < 1024 ? `${size} bytes` : `${Math.round(size / 1024)} KB`
+}
+const ONLY_KINDS = 'Only JPEG, PNG and WebP images, PDFs and UTF-8 text files can be opened here.'
+const [NOT_READ, GONE_FILE] = ['The server cannot read this file, so it cannot be opened here.', 'No longer on the server']
+
+// What an App does with the files of an opened panel.
+function filesOf(app, { size, viewport }) {
+  const { page } = app
+  const it = {
+    rows: () => page.$$eval(`${DIALOG} [data-slot=block-list] li`, (rows) => rows.map((row) => [row.querySelector('a') ? 'link' : row.dataset.state ?? 'words', ...[...row.querySelector('[data-slot=item-content]').children, ...row.querySelectorAll('[role=alert]')].map((line) => line.textContent.replace(/[\u2068\u2069]/g, '').trim())])),
+    // Whether the panel is open; how far it and the page are scrolled; and what
+    // has the focus: a file's row, by its path, the panel's title or anything
+    // else.
+    stands: () => page.evaluate((dialog, dashboard) => {
+      const [panel, at] = [document.querySelector(dialog), document.activeElement]
+      return { open: Boolean(panel?.open), page: Math.round(document.querySelector(dashboard)?.scrollTop ?? -1), panel: Math.round(panel?.querySelector('[data-testid=panel-body]').scrollTop ?? -1), focus: at === panel?.querySelector('h2') ? 'its title' : at.dataset.key ?? at.dataset.testid ?? at.localName }
+    }, DIALOG, DASHBOARD),
+    over: () => page.evaluate((viewer, reader) => [document.querySelector(viewer) && 'the viewer', document.querySelector(reader) && 'the reader'].filter(Boolean), VIEWER, READER),
+    view: async (where) => {
+      await app.press(linkOf(where))
+      await page.waitForSelector(VIEWER)
+    },
+    read: async (where, words) => {
+      await app.press(linkOf(where))
+      await page.waitForFunction((reader, words) => document.querySelector(reader)?.textContent.includes(words), {}, READER, words)
+      await sleep(SETTLED)
+    },
+    // The two ways out of the reader, and of the viewer.
+    WAYS: [['the circle', () => goBack(page, app.press)], ['Escape', () => goBack(page, () => page.keyboard.press('Escape'))]],
+    CLOSES: [['its control', () => app.press(`${VIEWER} [data-testid=viewer-close]`)], ['Escape', () => page.keyboard.press('Escape')]],
+    viewed: () => page.waitForFunction((viewer) => !document.querySelector(viewer), {}, VIEWER),
+    // A share sheet, which headless Chrome has not, where a phone has one.
+    shares: () => page.evaluate((isPhone) => {
+      window.__shared = []
+      if (!isPhone) return
+      Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ files }) => void window.__shared.push(...files.map(({ name, type, size }) => [name, type, size > 0])) })
+    }, size === 'phone'),
+    // What of a row is too faint on what is drawn behind it, from pixels: a row
+    // that is pressed is shaded over its words too, and so is each ink of it.
+    faint: async (row) => {
+      const shade = await page.$$eval(`${row} a`, (links) => links.map((link) => getComputedStyle(link, '::after').backgroundColor.match(/[\d.]+/g).map(Number)).find(([, , , share = 1]) => share > 0) ?? [0, 0, 0, 0])
+      const shaded = ({ ink, ...each }) => ({ ...each, ink: [...[0, 1, 2].map((at) => ink[at] * (1 - shade[3]) + shade[at] * shade[3]), ink[3]] })
+      const inks = await leastUnder(page, (await inksOff(page, row)).map(shaded))
+      await inksBack(page, row)
+      return inks.length ? inks.filter(({ ratio, held }) => !(ratio >= held)).map(({ name, ratio }) => `${name} at ${ratio.toFixed(2)}`) : ['nothing was read']
+    },
+    // What is wrong at each width a phone may have, and in larger text, or at
+    // this width alone.
+    sides: async () => {
+      const found = []
+      for (const [width, text] of size === 'phone' ? [[320], [360], [390], [430], [320, '200%'], [390, '200%']] : [[viewport.width], [viewport.width, '200%']]) {
+        await page.evaluate((text) => (document.documentElement.style.fontSize = text), text ?? '')
+        await page.setViewport({ ...viewport, width })
+        await sleep(SETTLED)
+        found.push(...await page.evaluate((dialog, where) => {
+          const root = document.querySelector(dialog)
+          const links = [...root.querySelectorAll('a')].map((link) => link.getBoundingClientRect())
+          return [...window.e2e.audit().problems, ...window.e2e.pastTheSide(root.querySelectorAll('*')), ...links.filter(({ width, height }) => width < 44 || height < 44).map(({ width, height }) => `a file ${width} by ${height}`)].map((what) => `${where}: ${what}`)
+        }, DIALOG, `at ${width}${text ? `, in text of ${text}` : ''}`))
+      }
+      await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+      await page.setViewport(viewport)
+      await sleep(SETTLED)
+      return found
+    },
+  }
+  return it
+}
+
+async function eachKind(server, mode) {
+  await journey([server, mode, { ...FILLED, outputs: listed(KINDS) }, filled], async (app) => {
+    const { page } = app
+    const files = filesOf(app, mode)
+    await files.shares()
+    await app.dashboard()
+    await app.holds('on its tile a file is no link', await page.$$eval(`${tileOf('files')} a`, (links) => links.length), 0)
+    await app.opened('files')
+    await app.comes('opened, each file says its kind and its size and is a link, and one that does not open says why and is none', files.rows, [
+      ['link', CHART, `PNG image · ${await sizeOf('chart')}`],
+      ['link', FEES, `PDF · ${await sizeOf('pdf')}`],
+      ['lost', PHOTOS, ONLY_KINDS],
+      ['link', nameOf(COSTS), `CSV · ${await sizeOf('costs')}`],
+      ['link', TIMES, `Markdown · ${await sizeOf('times')}`],
+    ])
+    await page.waitForFunction((link) => document.querySelector(`${link} img`)?.naturalWidth > 0, {}, linkOf(CHART))
+    await app.looks('files in an opened panel')
+    await app.holds('its files at the widths of phones and in text twice as large: every word at 4.5 to 1, every control 44 by 44, nothing past the side', await files.sides(), [])
+
+    // Each row's words and marks, as it stands, pressed, and with the focus of
+    // the keyboard; and its shade and its ring are seen.
+    const row = `${DIALOG} li:has(${linkOf(TIMES).replace(`${DIALOG} `, '')})`
+    const drawn = () => page.$eval(linkOf(TIMES), (link) => { const { backgroundColor, outlineStyle } = getComputedStyle(link, '::after'); return [backgroundColor !== 'rgba(0, 0, 0, 0)', outlineStyle === 'solid'] })
+    const faint = await files.faint(`${DIALOG} [data-slot=block-list]`)
+    const seen = [await drawn()]
+    await page.hover(linkOf(TIMES))
+    await page.mouse.down()
+    await sleep(SETTLED)
+    seen.push(await drawn())
+    faint.push(...(await files.faint(row)).map((what) => `pressed, ${what}`))
+    await app.looks('a file of an opened panel pressed')
+    // Let go of elsewhere it opens nothing.
+    await page.mouse.move(0, 0)
+    await page.mouse.up()
+    await page.$eval(linkOf(TIMES), (link) => (link.blur(), link.focus({ focusVisible: true })))
+    await sleep(SETTLED)
+    seen.push(await drawn())
+    faint.push(...(await files.faint(row)).map((what) => `in focus, ${what}`))
+    await app.looks('a file of an opened panel with the focus of the keyboard')
+    await app.holds('its files, from pixels, at rest, pressed and in focus; a press shades the whole of a row, and the focus of a key rings it', [faint, seen, await files.over()], [[], [[false, false], [true, false], [false, true]], []])
+
+    for (const [how, close] of files.CLOSES) {
+      await files.view(CHART)
+      await app.holds('a picture opens in the viewer over the panel, at the address that it is drawn from and its row leads to', await page.evaluate((viewer, link) => [document.querySelector(`${viewer} [data-testid=viewer-picture]`).getAttribute('src') === document.querySelector(link).getAttribute('href'), document.querySelector(`${link} img`).getAttribute('src') === document.querySelector(link).getAttribute('href')], VIEWER, linkOf(CHART)), [true, true])
+      if (how === 'Escape') await app.looks('a picture of an opened panel in the viewer')
+      await close()
+      await files.viewed()
+      await app.comes(`the viewer closed by ${how}, the panel is open still, with the focus on the picture's row`, files.stands, { open: true, page: 0, panel: 0, focus: CHART })
+    }
+    await page.keyboard.press('Escape')
+    await app.comes('and the next Escape closes the panel, with the focus on its tile', async () => [Boolean(await page.$(DIALOG)), await app.focused(), Boolean(await page.$(DASHBOARD))], [false, 'files', true])
+    await app.opened('files')
+
+    for (const [where, words] of [[TIMES, 'from the new quay'], [COSTS, 'rope']]) {
+      for (const [how, leave] of files.WAYS) {
+        await files.read(where, words)
+        const way = await page.$eval('#back-to-conversation', (circle) => [circle.getAttribute('aria-label'), circle.textContent.trim()])
+        if (where === TIMES && how === 'Escape') await app.looks('a file of an opened panel in the reader')
+        await leave()
+        await app.comes(`${nameOf(where)} opens in the reader, whose way back is named for the dashboard, and ${how} leads to its row in the panel, open again`, async () => [way, await files.over(), await files.stands()], [['Back to the dashboard', ''], [], { open: true, page: 0, panel: 0, focus: where }])
+      }
+    }
+    await app.looks('the panel as the way back leaves it')
+
+    if (mode.size === 'desktop') {
+      const tab = page.browserContext().waitForTarget((target) => target.url().includes(`/api/outputs/${FEES}?version=`), { timeout: 5000 })
+      await app.press(linkOf(FEES))
+      await (await (await tab).page())?.close()
+      await app.holds('a PDF opens in a new tab, where the device shares none, with the panel still open', [await files.stands(), await files.over()], [{ open: true, page: 0, panel: 0, focus: FEES }, []])
+    } else {
+      await app.press(linkOf(FEES))
+      await app.comes('a PDF goes to the share sheet, where the device has one, with the panel still open', async () => [await page.evaluate(() => window.__shared), await files.stands()], [[[FEES, 'application/pdf', true]], { open: true, page: 0, panel: 0, focus: FEES }])
+    }
+    await app.press(`${DIALOG} li:nth-child(3)`)
+    await app.holds('a press on a file that does not open does nothing', [await files.over(), (await files.stands()).open], [[], true])
+    await app.closed()
+    await app.back()
+  })
+}
+
+// Those that do not open, with one that is gone where the server is the stub,
+// whose list keeps it; and one that cannot be read to be shared.
+async function notOpened(server, mode) {
+  const lost = path.join(scratch, `lost-${randomUUID()}`)
+  await copyFile(path.join(scratch, 'words'), lost)
+  const outputs = [...listed([[FEES, 1, 'pdf'], ['old-fees.pdf', 2, 'pdf'], [PHOTOS, 3, 'archive'], ['locked-notes.md', 4, 'words', { unreadable: true }]]), ...(server.scripted ? [{ path: 'lost-notes.md', at: lost, changed: NOW - 5 * HOUR }] : [])]
+  await journey([server, mode, { ...FILLED, outputs }, filled], async (app) => {
+    const { page, served } = app
+    const files = filesOf(app, mode)
+    await files.shares()
+    await rm(lost)
+    await app.dashboard()
+    await app.opened('files')
+    const shut = [['lost', PHOTOS, ONLY_KINDS], ['lost', 'locked-notes.md', NOT_READ], ...(server.scripted ? [['lost', 'lost-notes.md', GONE_FILE]] : [])]
+    await app.comes(`a file refused for its kind, one that the server cannot read${server.scripted ? ' and one that is gone' : ''} each say why, and are no link`, async () => (await files.rows()).slice(2), shut)
+    await app.looks('files that do not open')
+    await app.holds('their words and marks from pixels, and their sides', [await files.faint(`${DIALOG} [data-slot=block-list]`), await files.sides()], [[], []])
+    if (mode.size === 'phone') {
+      const said = async () => (await files.rows()).slice(0, 2).map((row) => row.slice(3))
+      await served.outputGone('old-fees.pdf')
+      refuse(410, '/api/outputs/old-fees.pdf')
+      await app.press(linkOf('old-fees.pdf'))
+      await app.comes('one that cannot be read to be shared says so under its own row', said, [[], ['Could not open old-fees.pdf.']])
+      await app.looks('a file of an opened panel that could not be read to be shared')
+      await app.holds('that sentence from pixels, and its sides', [await files.faint(`${DIALOG} li:nth-child(2)`), await files.sides()], [[], []])
+      await app.press(linkOf(FEES))
+      await app.comes('until the next press, which shares another', async () => [await said(), await page.evaluate(() => window.__shared)], [[[], []], [[FEES, 'application/pdf', true]]])
+    }
+    await app.closed()
+    await app.back()
+  })
+}
+
+// 21. The way back, in a window so low that the panel scrolls, from a page that
+// is long.
+async function backWhereItStood(server, mode) {
+  const low = { ...mode, viewport: { ...mode.viewport, height: 420 } }
+  await journey([server, low, { ...FILLED, ...long(), outputs: listed(KINDS) }, filledFurther], async (app) => {
+    const { page } = app
+    const files = filesOf(app, low)
+    await page.$eval(CONVERSATION, (view) => (view.scrollTop = view.scrollHeight / 2))
+    await sleep(SETTLED)
+    const conversation = () => page.$eval(CONVERSATION, (view) => [view.checkVisibility(), Math.round(view.scrollTop), Math.round(view.querySelectorAll('[data-testid=message-text]')[20]?.getBoundingClientRect().top)])
+    const left = await conversation()
+    await app.dashboard()
+    // Its tile just under the top.
+    await page.$eval(tileOf('files'), (tile) => (tile.closest('main').scrollTop += tile.getBoundingClientRect().top - window.e2e.topEdge() - 8))
+    await sleep(SETTLED)
+    await app.opened('files')
+    await page.$eval(`${DIALOG} [data-testid=panel-body]`, (body) => (body.scrollTop = body.scrollHeight))
+    await sleep(SETTLED)
+    const topOf = () => page.$eval(linkOf(TIMES), (link) => Math.round(link.getBoundingClientRect().top)).catch(() => null)
+    const stood = { ...await files.stands(), focus: TIMES }
+    const top = await topOf()
+    await app.holds('a long page, scrolled, with a panel over it that is scrolled to its end', [stood.page > 40, stood.panel > 40], [true, true])
+    for (const [how, leave] of files.WAYS) {
+      await files.read(TIMES, 'from the new quay')
+      await app.holds('the conversation is on the page beneath the reader, not drawn', await page.$eval(CONVERSATION, (view) => view.checkVisibility()), false)
+      await leave()
+      await sleep(SETTLED)
+      await app.comes(`${how} leads to the panel where it stood: the page, the panel and the row, which has the focus`, async () => [await files.stands(), await topOf()], [stood, top])
+    }
+    await app.looks('the way back to the end of an opened panel')
+    if (mode.size === 'phone') {
+      // Tried again where the machine was late with the second tap.
+      let on = null
+      for (let tries = 0; tries < 5 && on === null; tries += 1) {
+        if (!(await page.$(READER))) await files.read(TIMES, 'from the new quay')
+        await sleep(TAKES)
+        on = await tapTwice(page, '#back-to-conversation')
+      }
+      await app.comes('a double tap on the circle leads there too, and its second tap presses nothing in the panel', async () => [on !== null, await files.over(), await files.stands()], [true, [], stood])
+      console.log(`${app.where}: the second tap on the circle fell on ${on}`)
+    }
+    await page.keyboard.press('Escape')
+    await app.comes('the panel closed, the focus is on its tile', async () => [Boolean(await page.$(DIALOG)), await app.focused()], [false, 'files'])
+    await page.keyboard.press('Escape')
+    await sleep(TAKES)
+    await app.comes('and the conversation stands where it was left, its end far below', conversation, left)
+  })
+}
+
+// A file that goes, once its panel has been read, and before it is.
+async function goneMeanwhile(server, mode) {
+  await journey([server, mode, { ...FILLED, outputs: listed(KINDS) }, filled], async (app) => {
+    const { page, served } = app
+    const files = filesOf(app, mode)
+    await app.dashboard()
+    await app.opened('files')
+    await page.waitForSelector(linkOf(TIMES))
+    await served.outputGone(TIMES)
+    refuse(410, `/api/outputs/${TIMES}`)
+    await app.press(linkOf(TIMES))
+    await app.comes('a file that is gone since its panel was read is said to be by the reader', () => app.says('[data-testid=reader-gone] [data-slot=alert-description]'), `${TIMES} is no longer on the server.`)
+    await goBack(page, app.press)
+    await app.comes('and the way back leads to its panel, which has it no more, with the focus on the panel\'s title', async () => [(await files.rows()).map(([, name]) => name), (await files.stands()).open, (await files.stands()).focus], [[CHART, FEES, PHOTOS, nameOf(COSTS)], true, 'its title'])
+    await app.closed()
+    await app.back()
+  })
+}
+
+// A panel that another device hides while a file of it is read.
+async function hiddenMeanwhile(server, mode) {
+  await journey([server, mode, { ...FILLED, outputs: listed(KINDS) }, filled], async (app) => {
+    const { page, served } = app
+    const files = filesOf(app, mode)
+    await app.dashboard()
+    await app.opened('files')
+    await files.read(TIMES, 'from the new quay')
+    const before = app.reads()
+    await served.shows('files', false)
+    for (const until = Date.now() + 5000; app.reads() === before && Date.now() < until; ) await sleep(40)
+    await sleep(SETTLED)
+    await goBack(page, app.press)
+    const now = async () => [(await files.stands()).open, await app.focused(), await app.says('[data-testid=dashboard-refused] [role=alert]')]
+    await app.comes('a panel hidden on another device while a file of it is read is not opened again: the focus is on the page\'s title, and the page says by its title that it has gone', now, [false, 'dashboard-title', WORDS.gone('Recent files')])
+    await app.looks('a panel that was hidden while a file of it was read')
+    await app.opened('memory')
+    await app.holds('which goes as the user goes on', await page.$('[data-testid=dashboard-refused]'), null)
+    await app.closed()
+    await app.back()
+  })
+}
+
+// 22. One picture, wherever it is.
+async function onePicture(server) {
+  const ASKS = { ...ASKED[1], question: 'Is this the plan to print?', file: CHART }
+  await journey([server, MODES[0], { ...FILLED, outputs: listed(KINDS) }, async (served) => (await filled(served, server), await served.queue({ asked: [ASKS] }))], async (app) => {
+    const { page, served } = app
+    const files = filesOf(app, MODES[0])
+    const asked = new Set()
+    page.on('request', (request) => {
+      const { pathname, search } = new URL(request.url())
+      if (pathname.startsWith('/api/outputs/')) asked.add(pathname + search)
+    })
+    const drawn = []
+    const drawnIn = async (where) => {
+      await page.waitForFunction((where) => [...document.querySelectorAll(`${where} img`)].some((img) => img.naturalWidth > 0), {}, where)
+      drawn.push(...await page.$$eval(`${where} img`, (all) => all.map((img) => img.getAttribute('src'))))
+    }
+    const viewed = async () => {
+      await page.waitForSelector(VIEWER)
+      await drawnIn(VIEWER)
+      await page.keyboard.press('Escape')
+      await files.viewed()
+    }
+    const everywhere = async (isQuoted) => {
+      await app.dashboard()
+      await drawnIn(tileOf('files'))
+      await app.opened('files')
+      await drawnIn(DIALOG)
+      await app.press(linkOf(CHART))
+      await viewed()
+      await app.closed()
+      await app.opened('queue')
+      await drawnIn(DIALOG)
+      if (isQuoted) {
+        await app.press(await app.asked(ASKS.question, DIALOG))
+        await page.waitForSelector('[data-testid=quoted-file]')
+        await sleep(TAKES)
+        await drawnIn('[data-testid=quoted-file]')
+        await app.press('[data-testid=quoted-file]')
+        await viewed()
+      } else {
+        await app.closed()
+        await app.back()
+      }
+      await app.press('#open-files')
+      await app.press(await page.waitForFunction((name) => [...document.querySelectorAll('[data-testid=file-link]')].find((each) => each.textContent.includes(name)), {}, CHART))
+      await viewed()
+      await goBack(page, app.press)
+    }
+    await everywhere(true)
+    const [one] = asked
+    await app.holds('a picture that is listed and asked about is asked for at one address, on the tile, in both panels, quoted in the message box, in the viewer and out of the Files view', [[...asked], [...new Set(drawn)], drawn.length >= 7], [[one], [one], true])
+    // A question that stands in the box is drawn in its panel without its file.
+    await app.press('[data-testid=quoted-remove]')
+    await sleep(TAKES)
+    await served.outputsWritten([{ path: CHART, at: path.join(scratch, 'chart again'), changed: NOW }])
+    asked.clear()
+    drawn.length = 0
+    await everywhere(false)
+    const [again, ...more] = [...asked].filter((address) => address !== one)
+    await app.holds('written again at its path it is asked for at one new one', [again !== undefined, more, [...new Set(drawn)]], [true, [], [again]])
+  })
+}
+
+// 23. Files of a panel that no server has.
+async function filesOfAnyPanel(server, mode) {
+  const { id, title } = strangeOf(0)
+  const outputs = listed(KINDS)
+  const NOTES = { [TIMES]: { note: 'Checked against the board on the quay' }, [COSTS]: { note: 'So far', detail: 'Two bills are to come' } }
+  await journey([server, mode, { ...FILLED, outputs }, async (served) => {
+    await filled(served, server)
+    served.stub.state.listing = [{ id, title, files: outputs.map(({ path: where, changed }) => ({ path: where, changed, ...NOTES[where] })) }]
+  }], async (app) => {
+    const { page } = app
+    const files = filesOf(app, mode)
+    await app.dashboard()
+    await app.opened(id)
+    await app.comes('in a panel of a random name each file opens as in any other, with a note or a detail that it has besides on the line above its kind', async () => (await files.rows()).map((row) => row.slice(0, -1)), [['link', CHART], ['link', FEES], ['lost', PHOTOS], ['link', nameOf(COSTS), 'So far · Two bills are to come'], ['link', TIMES, 'Checked against the board on the quay']])
+    await app.looks('files of a panel of a random name, two with a note')
+    await files.view(CHART)
+    await page.keyboard.press('Escape')
+    await files.viewed()
+    for (const [how, leave] of files.WAYS) {
+      await files.read(TIMES, 'from the new quay')
+      await leave()
+      await app.comes(`and ${how} leads from the reader to that panel and that row`, async () => [await app.says(`${DIALOG} h2`), await files.stands()], [title, { open: true, page: (await files.stands()).page, panel: 0, focus: TIMES }])
+    }
+    await app.closed()
+    await app.back()
+  })
+}
+
 const ANNOUNCES = 'the stub keeps no stream of notices, by which an App hears of a change'
 const JOURNEYS = [
   { run: alike, once: true },
@@ -1736,6 +2137,13 @@ const JOURNEYS = [
   { run: onTwoPages, realAlone: ANNOUNCES },
   { run: doubleTaps, sizes: ['phone'] },
   { run: whileUpdating, sizes: ['desktop'] },
+  { run: eachKind },
+  { run: notOpened },
+  { run: backWhereItStood },
+  { run: goneMeanwhile, sizes: ['phone'] },
+  { run: hiddenMeanwhile, realAlone: ANNOUNCES },
+  { run: onePicture, once: true },
+  { run: filesOfAnyPanel, stubAlone: 'no server has another panel that lists files' },
   { run: unread, once: true, realAlone: ANNOUNCES },
   { run: forty, once: true, realAlone: 'what is timed is the server\'s own answer' },
 ]

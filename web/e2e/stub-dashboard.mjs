@@ -13,9 +13,13 @@
 //
 // Beside those, state.asking holds panels that no server has, each {id, title,
 // items}, which ask as the work queue's does: each is drawn by that one's
-// definition, under its own ID and title, and its items are as that one's.
+// definition, under its own ID and title, and its items are as that one's. And
+// state.listing holds more, each {id, title, files}, which list files as the
+// server's own list of the newest does: each file there is by its path and when
+// it was changed, with a note and a detail where it has them.
 
 import { readFileSync } from 'node:fs'
+import { toSecond } from './stub.mjs'
 
 const { panels: DEFINED, tool: GENERIC } = JSON.parse(readFileSync(new URL('../../src/theophilus/panel_definitions.json', import.meta.url), 'utf8'))
 
@@ -67,8 +71,6 @@ const said = (members) => Object.fromEntries(Object.entries(members).filter(([, 
 // and whether a block takes its path.
 const nameOf = (where) => where.split('/').at(-1).replace(NOT_PLAIN, ' ').trim().replace(/\s+/g, ' ')
 const isTaken = (where) => [...where].length <= LINE_LENGTH && where === where.trim() && where.search(NOT_PLAIN) < 0
-// When a file was last changed, given in milliseconds, to the second.
-const toSecond = (changed) => new Date(Math.floor(changed / 1000) * 1000).toISOString().replace('.000Z', '+00:00')
 
 // What each of the server's own panels holds: its blocks; how many things in it
 // wait for the user; and the time that they are of. `found` gives a file under
@@ -120,10 +122,15 @@ const OWN = {
   files: async ({ outputs }, found) => {
     const newest = outputs.toSorted((one, other) => other.changed - one.changed).slice(0, FILES_SHOWN)
     if (!newest.length) return { blocks: text('No files yet.') }
-    const items = []
-    for (const { path, changed } of newest) items.push({ title: nameOf(path), time: toSecond(changed), ...await openedOf(path, found) })
-    return { blocks: [{ kind: 'list', items }] }
+    return { blocks: [await listOf(newest, found)] }
   },
+}
+
+// Files as a list of a panel holds them.
+async function listOf(files, found) {
+  const items = []
+  for (const { path, changed, note, detail } of files) items.push(said({ title: nameOf(path), note, detail, time: toSecond(changed), ...await openedOf(path, found) }))
+  return { kind: 'list', items }
 }
 
 // What a press on a file opens, with its picture, where it is one that a panel
@@ -154,8 +161,9 @@ export async function dashboardOf(state, found) {
     return { id, title, mark, lead, size, rows, tool: tool?.id ?? null, kind: tool?.kind ?? null, state: tool?.state ?? null, shown, failure: null, ...failure, count: count || null, as_of, blocks }
   }
   const panels = []
-  const queue = DEFINED.find(({ id }) => id === 'queue')
-  for (const { id, title, items } of state.asking) panels.push(await panel({ ...queue, id, title }, null, () => OWN.queue({ queue: items }, found)))
+  const like = (given) => DEFINED.find(({ id }) => id === given)
+  for (const { id, title, items } of state.asking) panels.push(await panel({ ...like('queue'), id, title }, null, () => OWN.queue({ queue: items }, found)))
+  for (const { id, title, files } of state.listing) panels.push(await panel({ ...like('files'), id, title }, null, async () => ({ blocks: [await listOf(files, found)] })))
   for (const definition of DEFINED) panels.push(await panel(definition, null, () => OWN[definition.id](state, found)))
   for (const tool of toolsOf(state)) panels.push(await panel({ ...GENERIC, id: tool.id, title: tool.title }, tool, async () => ({ blocks: tool.count === null ? [] : text(tool.count === 1 ? '1 tool' : `${tool.count} tools`) })))
   return { panels }

@@ -3,12 +3,12 @@
 // and how high it is, as high as what it holds and never so high that the page
 // goes out of sight above it; what leads it, large; its words and its marks
 // against what is behind them, from pixels, at rest, under the pointer,
-// pressed and in focus; and, on a phone, its controls and its sides at each
-// width. The three ways to close it, each with the focus back on what opened
+// pressed and in focus, its files among them; and, on a phone, its controls and
+// its sides at each width. The three ways to close it, each with the focus back on what opened
 // it, none of which is the second press of a double tap on that, nor is that
 // an answer; and, with an iPhone's own insets, its cross in one place at any
-// height. How that cross is drawn while it is pressed. That each question a key
-// comes to stands whole in the open, in windows of each size. What passes under
+// height. How that cross is drawn while it is pressed. That each question and
+// each file a key comes to stands whole in the open, in windows of each size. What passes under
 // the row at its head and the one at its foot, at every width: no letter is
 // read there or cut by the panel's edge, none is any less seen beside them, a
 // press there answers no question that has passed out of sight, though a drag
@@ -53,6 +53,8 @@ const SAYS = {
   'tool-over-blocks': ['Needs sign-in', 'Connection', 'wanting'],
   'tool-with-status': ['On time', 'Checked today at 07:50', 'plain'],
 }
+// What of a panel's own can be pressed: each question, and each file that opens.
+const ROW_CONTROLS = ':is(ol button, ul a)'
 // Of the rest, those that say it large, in words as long as the server lets
 // any be.
 const LONG_SAYS = /^(long-(status|wanting|well|line|brief)|gone-long)$/
@@ -270,7 +272,7 @@ export default async function panelDialog(kit) {
   }
 
   // Under the pointer, pressed and in focus: the cross, the control that asks
-  // again, and a question. Let go of elsewhere, a press is none.
+  // again, a question and a file. Let go of elsewhere, a press is none.
   const held = (control) => async (selector) => {
     await page.hover(control)
     await page.mouse.down()
@@ -296,18 +298,20 @@ export default async function panelDialog(kit) {
   const hasPointer = await page.evaluate(() => matchMedia('(hover: hover)').matches)
   const HOWS = { ...(hasPointer && { 'under the pointer': over }), 'pressed': held, 'in focus': focused }
   const QUESTION = `${DIALOG} li:nth-child(2) button`
+  const FILE = `${DIALOG} li:nth-child(2) a`
   for (const [how, at] of Object.entries(HOWS)) {
     const found = []
-    for (const [name, control, root] of [['kept-long', REFRESH, BODY], ['asked', QUESTION, BODY], ['kept-long', CLOSE, GLASS]]) {
+    for (const [name, control, root] of [['kept-long', REFRESH, BODY], ['asked', QUESTION, BODY], ['files', FILE, BODY], ['kept-long', CLOSE, GLASS]]) {
       await open(name)
       found.push(root === BODY ? await contrastNow(at(control)) : await lowestOf(page, [root], { at: at(control) }))
       if (name === 'kept-long' && how !== 'pressed') await shoot(DIALOG, `kit-panel-dialog-${control === CLOSE ? 'cross' : 'refresh'}-${how.split(' ').at(-1)}`, { captureBeyondViewport: false })
+      if (name === 'files' && how === 'in focus') await shoot(DIALOG, 'kit-panel-dialog-file-focus', { captureBeyondViewport: false })
       await page.mouse.move(0, 0)
       await shut()
     }
     const [words, marks] = ['words', 'marks'].map((which) => Math.min(...found.map((one) => one[which])))
     console.log(`  panel-dialog, ${mode.name}: from pixels, a control ${how}, the lowest words ${words.toFixed(2)} to 1, the lowest marks ${marks.toFixed(2)} to 1`)
-    check(`from pixels, with its cross, the control that asks again and a question each ${how}, every word keeps 4.5 to 1 and every mark 3 to 1`, found.every((one) => one.problems.length === 0) && marks < Infinity, found.flatMap((one) => one.problems).join(' | '))
+    check(`from pixels, with its cross, the control that asks again, a question and a file each ${how}, every word keeps 4.5 to 1 and every mark 3 to 1`, found.every((one) => one.problems.length === 0) && marks < Infinity, found.flatMap((one) => one.problems).join(' | '))
   }
 
   // The cross while it is pressed: its face, beside its mark, in lightness of
@@ -347,16 +351,16 @@ export default async function panelDialog(kit) {
   }
   check('Tab goes from its title to the control that asks again, and last to its cross, each with the theme\'s ring, 3 to 1 or more against what is round it, and scrolls nothing for them', rings.length === 0, rings.join(' | '))
 
-  // Each question, as a key comes to it from the one before it and from the one
-  // after it, stands clear of both rows whole: its words, its circle, and the
-  // ring that goes round all of them.
+  // Each question and each file, as a key comes to it from the one before it and
+  // from the one after it, stands clear of both rows whole: its words, its circle
+  // or its picture, and the ring that goes round all of them.
   const reached = []
   for (const [width, height] of isPhone ? [[390, 844], [390, 800], [320, 568], [667, 375], [844, 390]] : [[1280, 800], [768, 1024], [844, 390]]) {
     await page.setViewport({ ...mode.viewport, width, height })
     await settle()
-    for (const name of ['asked', 'kept-asked']) {
+    for (const name of ['asked', 'kept-asked', 'files']) {
       await open(name)
-      const questions = await page.$$eval(`${DIALOG} ol button`, (each) => each.length)
+      const questions = await page.$$eval(`${DIALOG} ${ROW_CONTROLS}`, (each) => each.length)
       const found = { forwards: 0, backwards: 0 }
       for (const way of Object.keys(found)) {
         if (way === 'backwards') await page.keyboard.down('Shift')
@@ -369,14 +373,14 @@ export default async function panelDialog(kit) {
           if (clear.length) reached.push(`${name} at ${width} by ${height}, ${way}: ${clear.join(' | ')}`)
         }
         if (way === 'backwards') await page.keyboard.up('Shift')
-        if (found[way] !== questions) reached.push(`${name} at ${width} by ${height}, ${way}: ${found[way]} questions of ${questions}`)
+        if (found[way] !== questions) reached.push(`${name} at ${width} by ${height}, ${way}: ${found[way]} of ${questions}`)
       }
       await shut()
     }
   }
   await page.setViewport(mode.viewport)
   await settle()
-  check('a question that a key comes to, from the one before it or the one after, stands whole between the rows at the head and at the foot, with what is suggested, its file, its circle and its ring, in a window of each size', reached.length === 0, reached.join(' | '))
+  check('a question or a file that a key comes to, from the one before it or the one after, stands whole between the rows at the head and at the foot, with what is suggested, its file, its circle or its picture and its ring, in a window of each size', reached.length === 0, reached.join(' | '))
 
   // What passes under the control at its head, and under its cross at a
   // phone's foot: the control stays, the title, the reason and the age pass
@@ -450,26 +454,26 @@ export default async function panelDialog(kit) {
     bare === null && fade?.top === 0 && fade.height === 74 && cut > 60 && under * 50 <= cut && next >= whole * 0.98, JSON.stringify({ bare, fade, under, cut, next, whole }))
 
   // A tap on the blank beside either control, or at a head that has none,
-  // where all that a question says has passed under the row, answers nothing, in
-  // a low window; one in the open is answered; and a drag begun on that blank,
-  // or a wheel over it, scrolls what passes there.
+  // where all that a question says, or a file, has passed under the row, presses
+  // nothing, in a low window; one in the open is pressed; and a drag begun on that
+  // blank, or a wheel over it, scrolls what passes there.
   const strays = []
   await page.setViewport({ ...mode.viewport, height: isPhone ? 800 : 500 })
   await settle()
-  for (const [name, where] of [['kept-asked', 'head'], ['asked', 'head'], ...(isPhone ? [['kept-asked', 'foot']] : [])]) {
+  for (const [name, where] of [['kept-asked', 'head'], ['asked', 'head'], ['files', 'head'], ...(isPhone ? [['kept-asked', 'foot'], ['files', 'foot']] : [])]) {
     await open(name)
     const { left, top, bottom } = await boxOf(DIALOG)
     const [x, y] = [left + 100, where === 'head' ? top + 14 + 22 : (await boxOf(CLOSE)).top + 22]
     // Scrolls a question's row to a height in the window, by a place further
     // from its upper edge, or its lower, than half a target, so that a finger
     // there is on no other; and gives whether one came there.
-    const bring = (to, edge) => page.$eval(BODY, (body, { to, edge }) => {
+    const bring = (to, edge) => page.$eval(BODY, (body, { to, edge, controls }) => {
       const placeOf = (question) => question.closest('li').getBoundingClientRect()[edge] + (edge === 'top' ? 24 : -24)
-      return [...body.querySelectorAll('ol button')].some((question) => {
+      return [...body.querySelectorAll(controls)].some((question) => {
         body.scrollTop += placeOf(question) - to
         return Math.abs(placeOf(question) - to) <= 1
       })
-    }, { to, edge })
+    }, { to, edge, controls: ROW_CONTROLS })
     const said = {}
     await past()
     for (const [how, at] of [['open', (top + bottom) / 2], ['hidden', y]]) {
@@ -495,12 +499,12 @@ export default async function panelDialog(kit) {
     }
     await settle()
     const to = await scrolled()
-    if (!said.open[0] || !/^reply-\d+$/.test(said.open[1]) || !said.hidden[0] || said.hidden[1] !== '' || (from - to) * by < 30) strays.push(`${name}, at its ${where}: ${JSON.stringify({ said, from, to })}`)
+    if (!said.open[0] || !/^(reply-\d+|(view|read)-\S+)$/.test(said.open[1]) || !said.hidden[0] || said.hidden[1] !== '' || (from - to) * by < 30) strays.push(`${name}, at its ${where}: ${JSON.stringify({ said, from, to })}`)
     await shut()
   }
   await page.setViewport(mode.viewport)
   await settle()
-  check(`at its head, with a control there or without${isPhone ? ', and beside its cross at the foot' : ''}, a press where all that a question says has passed out of sight answers nothing, and one on a question in the open does; and what is scrolled from there scrolls what passes`, strays.length === 0, strays.join(' | '))
+  check(`at its head, with a control there or without${isPhone ? ', and beside its cross at the foot' : ''}, a press where all that a question or a file says has passed out of sight does nothing, and one on either in the open does; and what is scrolled from there scrolls what passes`, strays.length === 0, strays.join(' | '))
 
   // Wherever two long panels are scrolled to, a question of which no word can
   // be seen takes a press nowhere on its row, and one of which some can takes it
@@ -974,7 +978,7 @@ function clearWhole(dialog) {
   const ring = getComputedStyle(document.activeElement, '::after')
   const { top } = row.getBoundingClientRect()
   const parts = { 'its ring': { top: top + parseFloat(ring.top), bottom: top + parseFloat(ring.top) + parseFloat(ring.height) } }
-  for (const part of row.querySelectorAll('h3 bdi, p, [data-slot=block-reply], [data-slot=picture]')) parts[`"${part.textContent.trim().slice(0, 24) || part.dataset.slot}"`] = part.getBoundingClientRect()
+  for (const part of row.querySelectorAll('h3 bdi, p, [data-slot=item-title], [data-slot=block-reply], [data-slot=picture], [data-slot=block-icon]')) parts[`"${part.textContent.trim().slice(0, 24) || part.dataset.slot}"`] = part.getBoundingClientRect()
   return Object.entries(parts).filter(([, part]) => part.top < from - 0.5 || part.bottom > to + 0.5).map(([what, part]) => `${what} from ${Math.round(part.top)} to ${Math.round(part.bottom)}, between ${Math.round(from)} and ${Math.round(to)}`)
 }
 

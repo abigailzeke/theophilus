@@ -81,9 +81,9 @@
 // step and when it ended null where there is none; state.panelsShown whether
 // a panel is shown, by its ID, where that is not as it ships;
 // state.panelFailures a word for why a panel could not be filled, by its ID;
-// and state.asking more panels that ask, which no server has. What each read
-// of it does may be scripted by the test, as a read of the files under
-// outputs/ is, or refused by a word of the test's.
+// state.asking more panels that ask, and state.listing more that list files,
+// which no server has. What each read of it does may be scripted by the test, as
+// a read of the files under outputs/ is, or refused by a word of the test's.
 //
 // What a message quotes: POST /api/messages takes quotes by the server's own
 // rule (src/theophilus/quotes.py), and hears them once the message is recorded:
@@ -189,6 +189,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { serverTime } from './log-entries.mjs'
 import { dashboardOf } from './stub-dashboard.mjs'
+
+// When a file was last changed, given in milliseconds, as the server writes it to
+// the second.
+export const toSecond = (changed) => new Date(Math.floor(changed / 1000) * 1000).toISOString().replace('.000Z', '+00:00')
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -507,6 +511,10 @@ export function createStub({ root, fixtures }) {
     // and what was read of the last message that quoted anything, or null.
     asking: [],
     quoted: null,
+    // More panels that list files, each {id, title, files}, each file by its
+    // path under outputs/ and when it was changed, {path, changed}, with a note
+    // and a detail where it has them.
+    listing: [],
     panelsShown: {},
     panelFailures: {},
   }
@@ -1014,7 +1022,7 @@ export function createStub({ root, fixtures }) {
       height: found.height ?? null,
       direction: 'presented',
       folder: where.split('/').slice(0, -1).join('/'),
-      changed: new Date(Math.floor(changed / 1000) * 1000).toISOString().replace('.000Z', '+00:00'),
+      changed: toSecond(changed),
       cursor: cursorOf({ path: where, changed }),
       refused: found.refused ?? null,
     }
