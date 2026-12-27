@@ -1542,8 +1542,10 @@ export const W = {
     open: (waiting: number) => `Dashboard, ${figure(waiting)} for you`,
     // Of a panel that the dashboard no longer has, or no longer shows.
     gone: (title: string) => `${isolated(title)} is no longer on the dashboard.`,
-    // The name of the way back to the conversation.
+    // The name of the way back to the conversation, and, from a file opened
+    // out of a panel, of the way back to it.
     back: 'Back to the conversation',
+    backTo: 'Back to the dashboard',
     loading: 'Loading…',
     // One panel, being read for the first time, as a screen reader hears it.
     loadingOf: (title: string) => `${isolated(title)} is loading`,

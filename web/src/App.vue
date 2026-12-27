@@ -17,8 +17,9 @@
 //   replaces MessageComposer, with the model under it.
 // - The waiting permission request is shown by PermissionDialog, over
 //   whatever view is shown; no view knows of it.
-// - A picture of the conversation opens full screen in PictureViewer,
-//   over the App, until it is closed.
+// - A picture, of the conversation or of any file listed or quoted, opens full
+//   screen in PictureViewer, over the App and over an opened panel of the
+//   dashboard, which stays open, until it is closed.
 // - The agent at the top opens AgentDialog, the agent's photo and what
 //   changes it, over the conversation, until it is closed.
 // - The reader opens from a document's card, and its top holds the way
@@ -26,7 +27,9 @@
 //   (ReaderShare). The way back, and Escape, return to the conversation
 //   where it stood, with the focus on the card, and the reader lets go of
 //   the file. Opened from the file of a question quoted in the message box,
-//   it leads back to that file there. Nothing here holds a reading's bytes or
+//   it leads back to that file there, and from a file in an opened panel of the
+//   dashboard to that panel, open again where it stood, which the dashboard's
+//   view says as the file is opened and is given back. Nothing here holds a reading's bytes or
 //   text: the top asks only where the control stands, and the control reads
 //   the bytes at the press.
 // - The Files view's list is held here (lib/outputs.ts), read as the view
@@ -40,8 +43,8 @@
 //   holds is the view's to know. It leads to the conversation, with the focus
 //   on the control that opened it, or, from a question that was pressed there,
 //   with the caret in its answer in the message box. The conversation stays on
-//   the page meanwhile, not drawn, and so is where the user left it. What
-//   passes beneath the top there gives way into the light the view stands in.
+//   the page beneath it, not drawn, and beneath the reader where that was opened
+//   from it, and so is where the user left it. What passes beneath the top there gives way into the light the view stands in.
 // - The way back of every other view is one circle in the top, with an arrow
 //   alone, named by where it leads.
 // - As the dashboard comes, as any view is left by its way back, or by Escape,
@@ -97,6 +100,7 @@ import { useTabClearOfTop } from './lib/clear-of-top'
 import { refuseStrayDrops } from './lib/drop'
 import { createReader, shareStands } from './lib/reader'
 import { createOutputs, type RowStanding } from './lib/outputs'
+import type { PanelStanding } from './lib/panel-standing'
 import AgentDialog from './components/AgentDialog.vue'
 import ConversationFacts from './components/ConversationFacts.vue'
 import ConversationTop from './components/ConversationTop.vue'
@@ -154,12 +158,14 @@ function openSettings() {
 const backFromLog = ref(false)
 
 // The reader, and where the card it was opened from stood, or the row of
-// the Files view, or the question in the message box whose file it is.
+// the Files view, or the question in the message box whose file it is, or the
+// row of an opened panel of the dashboard.
 const reader = createReader()
 let cardStood: CardStanding | null = null
 let rowStood: RowStanding | null = null
 let quotedOpen: QuotedId | null = null
-const readerFrom = ref<'conversation' | 'files' | 'box'>('conversation')
+let panelStood: PanelStanding | null = null
+const readerFrom = ref<'conversation' | 'files' | 'box' | 'dashboard'>('conversation')
 function openReader(file: AttachedFile, card: HTMLElement) {
   cardStood = conversation.value?.standingOf(card) ?? null
   readerFrom.value = 'conversation'
@@ -195,6 +201,15 @@ function readFromBox(file: AttachedFile, of: QuotedId) {
   reader.open(file)
   view.value = 'reader'
 }
+const dashboardView = ref<InstanceType<typeof DashboardView> | null>(null)
+function readFromDashboard(file: AttachedFile, stood: PanelStanding) {
+  panelStood = stood
+  readerFrom.value = 'dashboard'
+  reader.open(file)
+  view.value = 'reader'
+}
+// Whether the conversation is on the page beneath another view, with no height.
+const isBeneath = computed(() => view.value === 'dashboard' || (view.value === 'reader' && readerFrom.value === 'dashboard'))
 
 // The dashboard takes the conversation's place, a way back leads to another view
 // than the one it stands in, and what stood above a thing taken out of the
@@ -233,6 +248,17 @@ function back() {
     reader.close()
     view.value = 'conversation'
     if (of) composer.value?.toFile(of)
+    return
+  }
+  if (view.value === 'reader' && readerFrom.value === 'dashboard') {
+    const stood = panelStood
+    panelStood = null
+    reader.close()
+    view.value = 'dashboard'
+    void nextTick(() => {
+      holdTopHeight()
+      if (stood) void dashboardView.value?.backToPanel(stood)
+    })
     return
   }
   if (view.value === 'dashboard') {
@@ -274,11 +300,11 @@ function back() {
     })
 }
 // The way back's name, by where it leads: from a log opened in Settings to
-// Settings, from a file opened out of the Files view to that, and from any other
-// to the conversation.
+// Settings, from a file opened out of the Files view or out of a panel of the
+// dashboard to that, and from any other to the conversation.
 const backNamed = computed(() => {
   if (view.value === 'log') return logFrom.value === 'settings' ? W.settings.backTo : W.log.back
-  if (view.value === 'reader') return readerFrom.value === 'files' ? W.outputs.backToFiles : W.reader.back
+  if (view.value === 'reader') return readerFrom.value === 'files' ? W.outputs.backToFiles : readerFrom.value === 'dashboard' ? W.dashboard.backTo : W.reader.back
   if (view.value === 'files') return W.outputs.back
   return W.settings.back
 })
@@ -529,9 +555,8 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <!-- Beneath the dashboard it is on the page still, with no height. -->
       <ConversationView
-        v-if="view === 'conversation' || view === 'dashboard'"
+        v-if="view === 'conversation' || isBeneath"
         v-show="view === 'conversation'"
         ref="conversation"
         :class="UNDER_TOP"
@@ -541,7 +566,7 @@ onBeforeUnmount(() => {
         @view="(file) => (viewing = file)"
         @read="openReader"
       />
-      <LogScreen v-else-if="view === 'log'" :class="UNDER_TOP" :about="about" @whole="openLog(null)" />
+      <LogScreen v-if="view === 'log'" :class="UNDER_TOP" :about="about" @whole="openLog(null)" />
       <ReaderView v-else-if="view === 'reader'" :class="UNDER_TOP" :reader="reader" />
       <FilesView
         v-else-if="view === 'files'"
@@ -553,10 +578,10 @@ onBeforeUnmount(() => {
       />
       <!-- Settings' scroller: what is kept from the eye in it is placed in
            it, never in the frame. -->
-      <div v-else data-testid="settings-page" class="relative min-h-0 flex-1 overflow-y-auto" :class="UNDER_TOP">
+      <div v-else-if="view === 'settings'" data-testid="settings-page" class="relative min-h-0 flex-1 overflow-y-auto" :class="UNDER_TOP">
         <SettingsPanel :back-from-log="backFromLog" :names="state.names" :noticed="state.settingsNoticed" :context="state.context" @open-log="openLog(null)" />
       </div>
-      <DashboardView v-if="view === 'dashboard'" :class="UNDER_TOP" :agent="agent" :top="`#${VIEWS_ROW}`" @back="back" @reply="toAnswer" />
+      <DashboardView v-if="view === 'dashboard'" ref="dashboardView" :class="UNDER_TOP" :agent="agent" :top="`#${VIEWS_ROW}`" @back="back" @reply="toAnswer" @view="(file) => (viewing = file)" @read="readFromDashboard" />
 
       <!-- At its tallest it has all the room under the top, and a pixel more, for
            the part of one that a share of the height may leave. -->
