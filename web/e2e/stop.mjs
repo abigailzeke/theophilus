@@ -581,6 +581,14 @@ async function eachEnding(server, mode) {
     app.holds('each ending of the open session and of an earlier one says why, under the reply where something was kept, and else under the message, once each', all, [...meant, ...meant])
     app.holds('with nothing to press', await page.$$eval('[data-testid=message-failure]', (each) => each.length), 0)
     await app.looks('the four endings, in the open session')
+    if (mode.size === 'phone') {
+      // In a window as tall as all of them.
+      await page.setViewport({ ...mode.viewport, height: 1640 })
+      await sleep(SETTLED)
+      await page.screenshot({ path: path.join(SHOTS, `stop, the four endings in one picture, ${mode.theme}.png`) })
+      await page.setViewport(mode.viewport)
+      await sleep(SETTLED)
+    }
     await page.$eval('[data-testid=earlier]', (earlier) => earlier.querySelector('[data-testid=reply-ended]').scrollIntoView({ block: 'center' }))
     await app.looks('the four endings, in an earlier session')
     for (const cause of causes) {

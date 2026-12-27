@@ -155,7 +155,7 @@ function keepInView() {
   // caret leaves it the room.
   unrefElement(notStopped)?.scrollIntoView?.({ block: 'nearest' })
   const { activeElement: at } = document
-  if (at?.id === OWN) above.value!.scrollTop = above.value!.scrollHeight
+  if (above.value && at?.id === OWN) above.value.scrollTop = above.value.scrollHeight
   else if (at instanceof HTMLTextAreaElement && above.value?.contains(at)) at.scrollIntoView?.({ block: 'nearest' })
 }
 useResizeObserver(() => [above.value, scroller.value, own.value?.$el], keepInView)
