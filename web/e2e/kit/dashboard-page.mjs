@@ -400,8 +400,9 @@ export default async function dashboardPage(kit) {
   for (const name of COUNTS) for (const [what, within] of [['title', TITLE], ['question', QUESTION]]) await carried(`at ${name}`, name, ID, what, within)
 
   // On a wall of one column, as large text makes it: a laptop's is one in a
-  // window that is narrower.
-  if (!byTouch) await page.setViewport({ ...mode.viewport, width: 500 })
+  // window that is narrower, though wide enough for the top to stay one row, since
+  // under two no other place is in reach without the page being moved.
+  if (!byTouch) await page.setViewport({ ...mode.viewport, width: 540 })
   await inText('200%')
   const { columns: one } = await look(12)
   await carried(`at 12, of ${one} column`, 12, SMALL, 'title', TITLE)
