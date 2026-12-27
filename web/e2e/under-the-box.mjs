@@ -29,7 +29,9 @@
 //    between the top and the box, and none placed there by the App.
 // 9. The four bands of what went wrong, each in its place, with the row where it
 //    was before each came, over a keyboard too; and in a low window with three
-//    things quoted.
+//    things quoted. The last of them clear of the dashboard's badge, with one thing
+//    quoted, and where it is scrolled into view, with three over a keyboard and
+//    with ten without one.
 // 10. Every width of a phone, in text of 100, 150 and 200%, with 3 and with 128
 //    waiting, with the longest name of a model and a short one.
 // 11. Forced colours, at rest and with the focus.
@@ -868,6 +870,10 @@ async function byTab(mode) {
   }
 }
 
+// Runs in the page: how far over the dashboard's badge, which begins above the row,
+// a band ends. Under 0 the badge lies on it.
+const overTheBadge = (band) => document.querySelector('#open-dashboard [data-slot=count-badge]').getBoundingClientRect().top - band.getBoundingClientRect().bottom
+
 // 9. The four bands. A quoted file is shared where the pointer is a finger's, so
 // that its band is read on the wide page by touch too.
 async function theBands(mode) {
@@ -909,9 +915,46 @@ async function theBands(mode) {
       JSON.stringify(places) === JSON.stringify({ model: ['composer-above', null, 'grow-field'], tray: ['file-tray', 'ul', null], stop: ['composer-above', 'composer-quoted', 'model-sentence'], quoted: ['composer-above', 'file-tray', 'composer-quoted'] }), places)
     app.holds('each is the red band, its mark red and its words in the ink, an alert, its corner in line with the box\'s', looks.length === 0, looks.join(' | '))
     app.holds('the row is where it was before each of them came', new Set(rows).size === 1, rows)
+    const over = await page.$eval(band('model'), overTheBadge)
+    app.holds('the last of them, with one thing quoted, is clear of the dashboard\'s badge', over >= 0, over)
     const audit = await page.evaluate(() => window.e2e.audit().problems)
     app.holds('with all four, every word and control is as it is held to, and nothing is past the side', audit.length === 0, audit.join(' | '))
     await app.shoot('the four bands')
+    await reply.land()
+  } finally {
+    await app.close()
+  }
+}
+
+// The last band where what is quoted leaves it no room, so that it is scrolled into
+// view, as a keyboard rises or as more is quoted: with words of the user's own under
+// it, which are then out of view, and where their field has given way.
+const TEN = Array.from({ length: 10 }, (_, at) => `${at + 1}. Which night suits dinner?`)
+async function clearOfTheBadge(mode) {
+  const app = await open(mode, { waiting: TEN })
+  const { page } = app
+  try {
+    const found = []
+    const read = async (what) => found.push({ what, over: await page.$eval(band('stop'), overTheBadge), out: await page.evaluate(outOfView, [BANDS.stop]) })
+    const overAKeyboard = async (what) => {
+      await app.tall(PHONE.height - KEYBOARD)
+      await read(`three over a keyboard, ${what}`)
+      await app.shoot(`a stop that failed, three quoted over a keyboard, ${what}`)
+      await app.tall(PHONE.height)
+    }
+    const reply = await app.reply()
+    await app.goesWrong('stop')
+    await app.type('Then the 09:10.')
+    for (const question of TEN.slice(0, 3)) await app.quote(question, true)
+    await overAKeyboard('words under it')
+    await app.empty()
+    await page.focus('[data-testid=quoted]:nth-child(3) textarea')
+    await page.waitForFunction((field) => !document.querySelector(field), {}, FIELD)
+    await overAKeyboard('nothing under it')
+    for (const question of TEN.slice(3)) await app.quote(question, true)
+    await read('ten')
+    await app.shoot('a stop that failed, ten quoted')
+    app.holds('the last band, scrolled into view, is whole there and clear of the dashboard\'s badge: with three quoted over a keyboard, with words under it and with none, and with ten without a keyboard', found.every(({ over, out }) => over >= 0 && out.length === 0), found)
     await reply.land()
   } finally {
     await app.close()
@@ -1080,6 +1123,7 @@ const JOURNEYS = [
   { run: whereNothingIsBlurred, sizes: ['phone'] },
   { run: byTab },
   { run: theBands },
+  { run: clearOfTheBadge, sizes: ['phone'] },
   { run: theBandsOverAKeyboard, sizes: ['phone'] },
   { run: everyWidth, sizes: ['phone'] },
   { run: forcedColours },

@@ -314,8 +314,10 @@ function onKey(event: KeyboardEvent) {
             @unopened="(is) => quoted.say(is ? W.files.notOpened(thing.file!.name) : null)"
           />
         </div>
-        <!-- Where no field follows it the last keeps clear of the dashboard's badge. -->
-        <BoxAlert v-for="{ name, sentences } in wrong" :key="name" ref="bands" :data-testid="name" class="mx-2 mt-2 w-auto last:mb-1" :sentences="sentences" />
+        <!-- Each stands clear of the dashboard's badge, which begins over the row: by its
+             scroll margin where it is scrolled into view, and by a margin where it is
+             the last, with no field under it. -->
+        <BoxAlert v-for="{ name, sentences } in wrong" :key="name" ref="bands" :data-testid="name" class="mx-2 mt-2 w-auto scroll-mb-1 last:mb-1" :sentences="sentences" />
         <template v-if="hasOwn">
           <label class="sr-only" :for="OWN">{{ W.composer.label }}</label>
           <GrowField :id="OWN" ref="own" v-model="text" data-testid="composer-text" :placeholder="W.composer.placeholder(agent)" />
