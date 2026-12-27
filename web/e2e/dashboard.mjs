@@ -107,7 +107,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { launchChrome } from './chrome.mjs'
-import { FREE, QUIET, TAKES, goBack, listen, measure, openRefusals, pressSend, quiet, refuse } from './drive.mjs'
+import { FREE, QUIET, TAKES, goBack, listen, measure, openRefusals, pressSend, quiet, refuse, tapTwice } from './drive.mjs'
 import { inksBack, inksOff, leastUnder } from './pixels.mjs'
 import { NAMES, SERVERS, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
@@ -1610,36 +1610,12 @@ async function onTwoPages(server, mode) {
 async function doubleTaps(server, mode) {
   await journey([server, mode, { ...asking, ...long() }, async (served, given) => (await filledFurther(served, given), await withAsked()(served))], async (app) => {
     const { page } = app
-    // Two taps at a place, or the second at another, so many ms apart; and what
-    // the second fell on, or null where the machine was late with it, so that it
-    // began past 400 ms.
-    const twice = async (selector, gap = 60, second = selector) => {
-      const [x, y] = await page.$eval(selector, (each) => {
-        if (!each.closest('[data-testid=top], [data-testid=foot]')) each.scrollIntoView({ block: 'center' })
-        window.__presses = []
-        for (const type of ['pointerdown', 'click']) window.addEventListener(type, ({ target, timeStamp }) => window.__presses.push({ type, at: timeStamp, on: [target.closest('button, a, textarea') ?? target].map(({ id, dataset, localName }) => id || dataset.testid || localName)[0] }), { capture: true, signal: (window.__hearing ??= new AbortController()).signal })
-        const box = each.getBoundingClientRect()
-        return [box.left + box.width / 2, box.top + box.height / 2]
-      })
-      const to = second === selector ? [x, y] : await page.$eval(second, (each) => { const box = each.getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2] })
-      await page.touchscreen.tap(x, y)
-      await sleep(gap)
-      await page.touchscreen.tap(...to)
-      await sleep(TAKES)
-      return page.evaluate(() => {
-        window.__hearing.abort()
-        window.__hearing = undefined
-        const first = window.__presses.find(({ type }) => type === 'click')
-        const second = window.__presses.filter(({ type }) => type === 'pointerdown').at(-1)
-        return second.at - first.at < 350 ? second.on : null
-      })
-    }
     const views = () => page.evaluate((conversation, dashboard, dialog) => ({ conversation: document.querySelector(conversation).checkVisibility(), dashboard: Boolean(document.querySelector(dashboard)), panel: Boolean(document.querySelector(dialog)), agent: Boolean(document.querySelector('[data-testid=agent-dialog][open]')) }), CONVERSATION, DASHBOARD, DIALOG)
     // Tried again where the machine was late with the second tap.
-    const inTime = async (selector, before, ...more) => {
+    const inTime = async (selector, before, how) => {
       for (let tries = 0; tries < 5; tries += 1) {
         await before()
-        const on = await twice(typeof selector === 'function' ? await selector() : selector, ...more)
+        const on = await tapTwice(page, selector, how)
         if (on !== null) return on
       }
       return null
@@ -1654,10 +1630,8 @@ async function doubleTaps(server, mode) {
     await app.holds('a double tap on the dashboard\'s button, with a tile under the thumb, brings the dashboard and opens no panel', [Boolean(onTile), await views()], [true, onDashboard])
     console.log(`${app.where}: the second tap on the button fell on ${onTile}`)
     await app.holds('a double tap on the circle, where the agent stands, brings the conversation and does not open the agent\'s dialog', [await inTime(BACK, toDashboard), await views()], ['open-agent', inConversation])
-    const on = await inTime(async () => {
-      await page.$eval(tileOf('queue'), (tile) => tile.scrollIntoView({ block: 'center' }))
-      return `${tileOf('queue')} [data-slot=block-question] button`
-    }, toDashboard)
+    const QUESTION = `${tileOf('queue')} [data-slot=block-question] button`
+    const on = await inTime(QUESTION, async () => (await toDashboard(), await page.$eval(QUESTION, (button) => button.scrollIntoView({ block: 'center' }))))
     await app.holds('a double tap on a question brings its answer once, and presses nothing there', [on !== null, await views(), (await app.box()).quoted], [true, inConversation, [[NIGHT, '']]])
     const LAST = '[data-testid=quoted]:last-child [data-testid=quoted-remove]'
     const bothAnswered = async () => {
@@ -1669,7 +1643,7 @@ async function doubleTaps(server, mode) {
     const crossed = await inTime(LAST, bothAnswered)
     await app.holds('a double tap on the last question\'s cross takes out that one alone, though the cross of the one above it comes under the finger', [crossed, (await app.box()).quoted], ['quoted-remove', [[NIGHT, 'Tuesday at 20:00']]])
     await app.served.presenting({ words: 'It is arranged.' })
-    const sends = await inTime(LAST, bothAnswered, 200, '[data-testid=composer-send]')
+    const sends = await inTime(LAST, bothAnswered, { gap: 200, second: '[data-testid=composer-send]' })
     await app.comes('Send pressed 200 ms after a cross, in the row, which stays where it was, sends the message with what is left', async () => [sends, (await app.box()).quoted, (await asSent(app.served))[0]], ['composer-send', [], `> ${NIGHT}\nTuesday at 20:00`])
   })
 }
