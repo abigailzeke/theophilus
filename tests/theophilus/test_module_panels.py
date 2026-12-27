@@ -1,15 +1,20 @@
 """The modules' panels as the dashboard has them (theophilus.module_panels):
 their definitions, from what each module lists, from what it listed before
-this start, or from neither; and what fills them in one read of the
-dashboard. The port is stood in for, and every name is made up."""
+this start, or from neither; what fills them in one read of the dashboard;
+and what a whole dashboard then has of each, and its log. The port is stood in
+for, and every name is made up."""
 
 import json
 from datetime import date, datetime, timedelta, timezone
+from functools import partial
 
 import pytest
 
+from fakes import FakeLog
 from module_support import Shown, StandIn, drawn, store_lost
 from theophilus import dashboard
+from theophilus.dashboard import Dashboard, fill
+from theophilus.dashboard_file import DashboardFile
 from theophilus.module_panels import SERVICE_UNAVAILABLE, ModulePanels
 from theophilus.offered_file import (
     CANNOT_WRITE,
@@ -19,7 +24,7 @@ from theophilus.offered_file import (
     OfferedFile,
 )
 from theophilus.panel_blocks import Given, NotFilled
-from theophilus.panel_definitions import SERVER
+from theophilus.panel_definitions import OWN, SERVER, shipped
 from theophilus.ports.module_server import KEY_MISSING, NO_ANSWER
 from theophilus.ports.panel_server import (
     FAILED,
@@ -27,6 +32,8 @@ from theophilus.ports.panel_server import (
     REASONS,
     STORE_UNAVAILABLE,
 )
+from theophilus.recording import Recorder
+from theophilus.tool_registry import kind_and_name
 from theophilus.whole_file import TOO_LARGE
 
 AT = datetime(2027, 4, 15, 9, 30, tzinfo=timezone(timedelta(hours=8)))
@@ -69,6 +76,21 @@ class Board:
             except NotFilled as error:
                 found[definition.id] = (error.reason, error.cause, error.why)
         return definitions, found
+
+
+def whole(board, folder):
+    """One read of a whole dashboard, the server's own panels and then those
+    of a board: each panel, and what the log has of its filling, by its ID."""
+    log = FakeLog()
+    panels = Dashboard(
+        shipped(kind_and_name), registry=lambda: (), unseen=lambda id: None,
+        choices=DashboardFile(folder), modules=board.panels.offered,
+        fill=Recorder(log).filling(partial(fill, {
+            OWN: lambda definition, tool: Given([])}))).read()["panels"]
+    logged = log.named("dashboard", "panel_filled")
+    assert log.refused == [] and len(logged) == len(panels)
+    return {panel["id"]: panel for panel in panels}, {
+        entry.fields["panel"]: entry for entry in logged}
 
 
 def kept(folder, module):
@@ -489,3 +511,37 @@ def test_one_that_is_hidden_is_not_asked_for(almanac, tmp_path):
     board.hidden = {almanac.board_id(first)}
     assert board.read()[1].keys() == {almanac.board_id(other)}
     assert almanac.asked == [(other.id, DAY)]
+
+
+@pytest.mark.parametrize("as_it_begins", [True, False],
+                         ids=["as it begins", "as its answer is taken"])
+def test_a_read_that_raises_costs_its_own_panel_alone(
+        almanac, tmp_path, as_it_begins):
+    """Whatever it raises, and whenever: the server's own panels, the other
+    of its module and another module's are filled as if it had not."""
+    first, other = almanac.offers
+    beside = StandIn(Shown())
+    beside.offers[0].holds(DAY, "High tide")
+
+    def raises():
+        raise RuntimeError("a fault of the code")
+
+    def takes(panel):
+        if panel is first:
+            return raises() if as_it_begins else raises
+        return lambda: None
+    almanac.takes = takes
+    panels, logged = whole(Board(tmp_path, almanac, beside), tmp_path)
+    broken = almanac.board_id(first)
+    failed, entry = panels.pop(broken), logged.pop(broken)
+    assert (failed["failure"], failed["blocks"]) == (FAILED, [])
+    assert "reason" not in failed
+    assert (entry.level, entry.outcome) == ("error", "RuntimeError")
+    assert entry.fields["trace"].endswith(" in raises")
+    # The others are the server's own and the two that are well.
+    assert {id: panel["blocks"] for id, panel in panels.items()} == {
+        **{each.id: [] for each in shipped(kind_and_name).panels},
+        almanac.board_id(other): other.of(DAY),
+        beside.board_id(beside.offers[0]): beside.offers[0].of(DAY)}
+    assert {panel["failure"] for panel in panels.values()} == {None}
+    assert {entry.outcome for entry in logged.values()} == {"ok"}

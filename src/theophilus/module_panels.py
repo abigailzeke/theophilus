@@ -21,13 +21,15 @@ read of them. All of the panels that are shown are then asked for side by
 side, each for the day that it is by the clock as the read begins, and each
 with the whole time of a read, before any of them is waited for. So the read is
 held up by no more than that time, however many panels there are and however
-many modules, and one that hangs costs no other anything. What a panel holds is
-given on and kept nowhere."""
+many modules, and one that hangs, or whose read raises whatever it may, costs
+no other anything. What a panel holds is given on and kept nowhere."""
 
 import threading
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, replace
 from datetime import date, datetime
+from functools import partial
+from typing import NoReturn
 
 from theophilus import panel_definitions
 from theophilus.module_list import Module
@@ -187,10 +189,20 @@ class _Read:
         """Ask for each of these panels whose ID is among shown, all of them
         before any is waited for, and return the source that gives what each
         holds, by its name."""
-        self._asked = {id: server.read(panel, self._day)
+        self._asked = {id: self._ask(server, panel)
                        for id, (_, server, panel) in self._made.items()
                        if id in shown}
         return {SERVER: self._given}
+
+    def _ask(self, server: PanelServer, panel: Offered
+             ) -> Callable[[], Held]:
+        """Begin to ask for one panel, and return what gives the answer. What
+        that raises as it begins is raised as the answer is taken, where it is
+        this panel's alone, as whatever is raised later is."""
+        try:
+            return server.read(panel, self._day)
+        except Exception as error:
+            return partial(_raise, error)
 
     def _given(self, definition: Definition, tool: Entry | None) -> Given:
         """The source of these panels: return what one holds, or raise
@@ -202,6 +214,10 @@ class _Read:
         except PanelsUnavailable as error:
             raise NotFilled(FAILED) if error.reason == FAILED else NotFilled(
                 SERVICE_UNAVAILABLE, error.reason, error.why) from None
+
+
+def _raise(error: Exception) -> NoReturn:
+    raise error
 
 
 def _tool(module: Module) -> str:
