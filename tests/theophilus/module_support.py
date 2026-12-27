@@ -88,7 +88,7 @@ class Shown:
     def __init__(self):
         self.id, self.title = drawn("p"), f"The {drawn()}"
         self.uri = f"{drawn()}://{drawn()}/{self.id}"
-        self.shape = f'<circle cx="12" cy="12" r="{os.urandom(1)[0] / 25}"/>'
+        self.shape = f'<circle r="{os.urandom(1)[0] / 25}" cx="12" cy="12"/>'
         self.icon = icon_of(self.shape)
         self.says = {
             "size": "wide", "shown": True, "rows": 3,

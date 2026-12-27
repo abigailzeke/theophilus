@@ -1,6 +1,7 @@
-"""The definitions of the dashboard's panels: the form of one, and the
-reading of those that ship with the package, in DEFINITIONS, which is data
-and holds no code.
+"""The definitions of the dashboard's panels: the form of one; the reading of
+those that ship with the package, in DEFINITIONS, which is data and holds no
+code; and the making of one of what a module, a service installed with
+Theophilus, says of a panel that it offers.
 
 A definition says what a panel is, once: its ID, its title, its mark, the
 size of its tile, the source that fills it, whether it is shown until the
@@ -46,6 +47,8 @@ source's to give (theophilus.panel_blocks.Given). The sources:
             definition that says otherwise is refused. What fills it can
             be a stranger's words, so it takes no picture of a file, nor a
             file that a press would open
+  server    the module that offers the panel. It knows no file of the
+            Workspace's, so it takes none either
 
 Only a definition whose source is own takes questions: a tool's server can
 be a stranger's too, and nothing but the agent asks the user for anything.
@@ -58,11 +61,24 @@ source. None ships yet.
 Definitions holds the panels defined one by one, in the order they are
 shown, and the generic definition, which gives every other tool a panel:
 of_tool makes one, with the tool's ID as its own and as its tool, and the
-tool's title.
+tool's title. No two of them show one tool.
+
+A panel that a module offers is held to the same rules, by offered: it says
+its size, whether it is shown, its rows, its lead and its blocks, and the rest
+is made here, since its mark is "tool", its tool the module and its source
+"server", and it counts nothing. A module may offer several, which all show
+that one tool. Such a definition has three things more: service, the module's
+title; icon, a picture of its own, where the module gives one that is not
+refused, whose shapes alone are used (theophilus.panel_icon); and empty, what
+it says while it holds nothing and what the user can do then, where the module
+says so. said_by puts the agent's name in those two lines, in the place of
+AGENT. And unreached makes the one panel of a module of which none is known
+yet: it holds nothing, and is there to say why.
 
 A file or a definition of another form raises DefinitionRefused, which
 says what is wrong with it."""
 
+import base64
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -78,6 +94,7 @@ from theophilus.panel_blocks import (
     SCHEDULE,
     is_number,
 )
+from theophilus.panel_icon import icon_of
 from theophilus.plain_text import is_line, one_line
 
 # The file of the definitions, beside this module.
@@ -87,7 +104,11 @@ DEFINITIONS = "panel_definitions.json"
 OWN = "own"
 TOOL = "tool"
 PROVIDER = "provider"
-SOURCES = (OWN, TOOL, PROVIDER)
+SERVER = "server"
+SOURCES = (OWN, TOOL, PROVIDER, SERVER)
+
+# The sources that take nothing of a file, each as a refusal names it.
+_NO_FILE = {PROVIDER: "the provider", SERVER: "a service"}
 
 # What a panel is about, for the App's icon of it.
 MARKS = ("queue", "memory", "context", "usage", "files", "calendar", "mail",
@@ -95,6 +116,11 @@ MARKS = ("queue", "memory", "context", "usage", "files", "calendar", "mail",
 
 # How large a panel's tile is.
 SIZES = ("small", "wide", "tall")
+
+# The mark of a panel that a module offers, and of one of a module of which
+# none is known, with the size of that.
+_OF_A_MODULE = "tool"
+_OF_ONE_UNREACHED = "small"
 
 # What of a list's first item is drawn large, each with the field of an
 # item that it needs.
@@ -108,6 +134,20 @@ _GENERIC = frozenset({"mark", "size", "source", "shown", "blocks"})
 _GENERIC_OPTIONAL = frozenset({"lead", "rows"})
 _NEEDED = _GENERIC | {"id", "title"}
 _OPTIONAL = _GENERIC_OPTIONAL | {"count", "tool", "asks"}
+
+# What a module says of a panel that it offers, beside its title and its icon:
+# the template of the addresses of its days, which its source reads it by, and
+# what it says while it holds nothing among it.
+_OFFERED = frozenset({"size", "shown", "blocks", "day"})
+_OFFERED_OPTIONAL = _GENERIC_OPTIONAL | {"empty"}
+
+# What stands for the agent's name in a module's words; and what is said while
+# the agent has none.
+AGENT = "{agent}"
+NAMELESS = "the agent"
+
+# How an icon that is whole in its own address begins.
+_ICON = "data:image/svg+xml;base64,"
 
 # What reads a tool's ID: given one, returns the tool's kind and its name, or
 # None for an ID that is no tool's; and what such an ID looks like, for
@@ -128,7 +168,10 @@ class Definition:
     how many rows of its first block a wide tile asks for, or None where it
     does not say; count, whether its source counts what waits for the user;
     tool, the ID of the tool it shows, or None; and asks, what its source
-    is asked for, or None."""
+    is asked for, or None. icon, empty and service are of a panel that a
+    module offers, and None for any other: the address of a picture of its
+    own, whole in it, or None; what it says while it holds nothing, two lines,
+    or None; and the module's title."""
     id: str
     title: str
     mark: str
@@ -141,6 +184,9 @@ class Definition:
     count: bool = False
     tool: str | None = None
     asks: Mapping[str, Any] | None = None
+    icon: str | None = None
+    empty: tuple[str, ...] | None = None
+    service: str | None = None
 
 
 @dataclass(frozen=True)
@@ -227,12 +273,66 @@ def definition_of(data: Any, read_tool: ReadTool) -> Definition:
                                 f"stranger's words can fill its panel, and "
                                 f"only the agent asks the user for anything")
     of_a_file = OF_A_FILE & frozenset().union(*blocks.values())
-    if source == PROVIDER and of_a_file:
-        raise DefinitionRefused(f"{id}: a panel the provider fills takes no "
-                                f"{', '.join(sorted(of_a_file))}")
+    if source in _NO_FILE and of_a_file:
+        raise DefinitionRefused(f"{id}: a panel {_NO_FILE[source]} fills "
+                                f"takes no {', '.join(sorted(of_a_file))}")
     return Definition(id, data["title"], mark, size, source, shown, blocks,
                       _lead(id, data.get("lead"), blocks),
                       _rows(id, data, blocks), count, tool, asks)
+
+
+def offered(says: Mapping[str, Any], *, id: str, title: Any, icon: Any,
+            tool: str, service: str, read_tool: ReadTool) -> Definition:
+    """Return the definition of a panel that a module offers, by the name id
+    on the dashboard, titled title. says holds what the module says of it, and
+    icon the address of its icon, or None; tool is the module's ID as a tool,
+    and service its title. Where the icon is refused the panel has none."""
+    held = {key: value for key, value in says.items() if value is not None}
+    _held(id, held, _OFFERED, _OFFERED_OPTIONAL)
+    day, empty = held.pop("day"), held.pop("empty", None)
+    if not isinstance(day, str) or not day:
+        raise DefinitionRefused(f"{id}: day is a template of addresses")
+    if empty is not None and not (isinstance(empty, (list, tuple)) and
+                                  len(empty) == 2 and
+                                  all(map(is_line, empty))):
+        raise DefinitionRefused(f"{id}: empty is two lines")
+    return replace(
+        definition_of({**held, "id": id, "title": title,
+                       "mark": _OF_A_MODULE, "source": SERVER, "tool": tool},
+                      read_tool),
+        icon=_icon(icon), empty=None if empty is None else tuple(empty),
+        service=service)
+
+
+def said_by(definition: Definition, agent: str | None) -> Definition:
+    """Return definition with the agent's name in what it says while it holds
+    nothing, or with NAMELESS there for None, each line a line still."""
+    if definition.empty is None:
+        return definition
+    return replace(definition, empty=tuple(
+        one_line(line.replace(AGENT, agent or NAMELESS))
+        for line in definition.empty))
+
+
+def unreached(tool: str, service: str) -> Definition:
+    """Return the panel of a module of which none is known yet, whose ID as a
+    tool is tool, and whose title is service."""
+    return Definition(tool, service, _OF_A_MODULE, _OF_ONE_UNREACHED, SERVER,
+                      True, {}, tool=tool, service=service)
+
+
+def _icon(given: Any) -> str | None:
+    """Return the address of an icon made anew of the one at the address
+    given, each whole in its address, or None for one that is refused."""
+    if not isinstance(given, str) or not given.startswith(_ICON):
+        return None
+    try:
+        made = icon_of(base64.b64decode(given.removeprefix(_ICON),
+                                        validate=True))
+    except ValueError:
+        return None
+    return None if made is None else \
+        _ICON + base64.b64encode(made).decode("ascii")
 
 
 def _named(data: Any) -> str:
