@@ -80,10 +80,10 @@
 //    falls, with no reload, and in a panel that is open there the focus goes from
 //    the question to the title; and it waits again on both once the message that
 //    answered it has failed.
-// 18. A double tap on the dashboard's button, on the circle and on a question:
-//    the view comes, and nothing in it is pressed; and one on a question's cross,
-//    which takes out that one alone, with one on Send 200 ms after a cross, which
-//    sends what is left.
+// 18. A double tap on the dashboard's button, on the circle, on that of the
+//    reader, on the real server alone, and on a question: the view comes, and
+//    nothing in it is pressed; and one on a question's cross, which takes out that
+//    one alone, with one on Send 200 ms after a cross, which sends what is left.
 // 19. An update of the memory that ends while the user writes under the first of
 //    two questions, and once the user has pressed outside the box in the middle of
 //    a sentence: the rest of what is written goes where the caret was.
@@ -96,9 +96,8 @@
 //    pixels, at rest, pressed and with the keyboard's focus.
 // 21. The way back from the reader to an opened panel: the page, the panel and
 //    the row where they stood, from a long page and the panel's end, and the
-//    conversation where it was left; a double tap on the circle, which presses
-//    nothing in the panel; a file that has gone meanwhile; and, on the real server
-//    alone, a panel hidden on another device meanwhile.
+//    conversation where it was left; a file that has gone meanwhile; and, on the
+//    real server alone, a panel hidden on another device meanwhile.
 // 22. A picture that is listed and asked about, wherever it is drawn and opened:
 //    one address for all of them, and one new one once it is written again.
 // 23. Files in a panel of a random name, on the stub alone, opened the same way.
@@ -1665,6 +1664,24 @@ async function doubleTaps(server, mode) {
     await app.holds('a double tap on the dashboard\'s button, with a tile under the thumb, brings the dashboard and opens no panel', [Boolean(onTile), await views()], [true, onDashboard])
     console.log(`${app.where}: the second tap on the button fell on ${onTile}`)
     await app.holds('a double tap on the circle, where the agent stands, brings the conversation and does not open the agent\'s dialog', [await inTime(BACK, toDashboard), await views()], ['open-agent', inConversation])
+    if (!server.scripted) {
+      // Where the panel that was left is shown no more. Over one that opens again
+      // the second tap is for the guard of the kit's own dialog to take.
+      const left = '#back-to-conversation'
+      const toReader = async () => {
+        await app.served.shows('files', true)
+        await toDashboard()
+        await app.opened('files')
+        await app.press(linkOf('florence-itinerary.md'))
+        await page.waitForSelector(left)
+        await sleep(TAKES)
+        const before = app.reads()
+        await app.served.shows('files', false)
+        for (const until = Date.now() + 5000; app.reads() === before && Date.now() < until; ) await sleep(40)
+        await sleep(SETTLED)
+      }
+      await app.holds('a double tap on the reader\'s circle, where the dashboard\'s own comes under the finger, brings the dashboard and does not leave it', [await inTime(left, toReader), await views()], ['dashboard-back', onDashboard])
+    }
     const QUESTION = `${tileOf('queue')} [data-slot=block-question] button`
     const on = await inTime(QUESTION, async () => (await toDashboard(), await page.$eval(QUESTION, (button) => button.scrollIntoView({ block: 'center' }))))
     await app.holds('a double tap on a question brings its answer once, and presses nothing there', [on !== null, await views(), (await app.box()).quoted], [true, inConversation, [[NIGHT, '']]])
@@ -1955,17 +1972,6 @@ async function backWhereItStood(server, mode) {
       await app.comes(`${how} leads to the panel where it stood: the page, the panel and the row, which has the focus`, async () => [await files.stands(), await topOf()], [stood, top])
     }
     await app.looks('the way back to the end of an opened panel')
-    if (mode.size === 'phone') {
-      // Tried again where the machine was late with the second tap.
-      let on = null
-      for (let tries = 0; tries < 5 && on === null; tries += 1) {
-        if (!(await page.$(READER))) await files.read(TIMES, 'from the new quay')
-        await sleep(TAKES)
-        on = await tapTwice(page, '#back-to-conversation')
-      }
-      await app.comes('a double tap on the circle leads there too, and its second tap presses nothing in the panel', async () => [on !== null, await files.over(), await files.stands()], [true, [], stood])
-      console.log(`${app.where}: the second tap on the circle fell on ${on}`)
-    }
     await page.keyboard.press('Escape')
     await app.comes('the panel closed, the focus is on its tile', async () => [Boolean(await page.$(DIALOG)), await app.focused()], [false, 'files'])
     await page.keyboard.press('Escape')
