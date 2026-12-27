@@ -150,15 +150,16 @@ class StandIn:
     whose ID and title are drawn at random, and panels, each a Shown. It has
     listed them where listed is true, and raises missed, a reason, where that
     is given: for its panels while they were never listed, and for a read of
-    one, beside why. Each read is kept in asked, by the panel's name and the
-    day, and the seconds that it was given in had; and takes is called in
-    each, for a test in which one takes its time."""
+    one, beside why. Each read that is begun is kept in asked, by the panel's
+    name and the day; and takes, where a test gives it, is called with the
+    panel as one is begun, and what that returns as its answer is waited
+    for."""
 
     def __init__(self, *panels, listed=True):
         self.module = Module(drawn(), f"The {drawn()}", "", "")
         self.offers, self.listed = list(panels), listed
         self.missed = self.why = None
-        self.asked, self.had, self.takes = [], [], lambda: None
+        self.asked, self.takes = [], None
 
     def board_id(self, panel):
         """The ID of one of its panels on the dashboard."""
@@ -169,14 +170,17 @@ class StandIn:
             raise PanelsUnavailable(self.module.id, self.missed or NO_ANSWER)
         return tuple(offered(panel) for panel in self.offers)
 
-    def read(self, panel, day, within):
+    def read(self, panel, day):
         self.asked.append((panel.name, day))
-        self.had.append(within)
-        self.takes()
-        if self.missed is not None:
-            raise PanelsUnavailable(self.module.id, self.missed, self.why)
         [shown] = [each for each in self.offers if each.uri == panel.uri]
-        return Held(tuple(shown.of(day)))
+        waited_for = self.takes(shown) if self.takes else lambda: None
+
+        def answer():
+            missed = waited_for() or self.missed
+            if missed is not None:
+                raise PanelsUnavailable(self.module.id, missed, self.why)
+            return Held(tuple(shown.of(day)))
+        return answer
 
 
 def offered(panel):

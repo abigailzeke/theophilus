@@ -16,17 +16,16 @@ no room there, however large it is. A module of which no list is known has one
 panel, which says why, where it gave Theophilus a key to it at all: with none,
 it has panels for nobody, and is a tool as any other.
 
-offered gives all of this for one read of the dashboard, with the source that
-fills these panels in that read, each for the day that it is by the clock as
-the read begins. A module has the same few seconds in it for all of its panels
-together: what one takes, those after it do not have, and once a module has
-taken all of it, or gave no answer, no other panel of it is asked for. So
-however slow one is, and however many panels it offers, it holds the read up
-by no more than that, and no other module has any less. What a panel holds is
+offered gives all of this for one read of the dashboard, with what begins that
+read of them. All of the panels that are shown are then asked for side by
+side, each for the day that it is by the clock as the read begins, and each
+with the whole time of a read, before any of them is waited for. So the read is
+held up by no more than that time, however many panels there are and however
+many modules, and one that hangs costs no other anything. What a panel holds is
 given on and kept nowhere."""
 
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, replace
 from datetime import date, datetime
 
@@ -39,7 +38,7 @@ from theophilus.panel_definitions import (
     Definition,
     DefinitionRefused,
 )
-from theophilus.ports.module_server import KEY_MISSING, NO_ANSWER
+from theophilus.ports.module_server import KEY_MISSING
 from theophilus.ports.panel_server import (
     FAILED,
     Held,
@@ -63,22 +62,17 @@ class ModulePanels:
 
     file: keeps what each module last listed.
     clock: the time, whose date is today.
-    seconds: a monotonic clock, for how long a module takes; and within, how
-        many seconds one has in a read of the dashboard, for all its panels.
     agent: returns the agent's name, or None while it has none.
     left_out, icon_refused: told of a panel, by its ID on the dashboard."""
 
     def __init__(self, servers: Mapping[Module, PanelServer],
                  file: OfferedFile, *, clock: Callable[[], datetime],
-                 seconds: Callable[[], float], within: float,
                  agent: Callable[[], str | None],
                  left_out: Callable[[str], None],
                  icon_refused: Callable[[str], None]) -> None:
         self._servers = dict(servers)
         self._file = file
         self._clock = clock
-        self._seconds = seconds
-        self._within = within
         self._agent = agent
         self._left_out = left_out
         self._icon_refused = icon_refused
@@ -112,14 +106,15 @@ class ModulePanels:
             return {id: error for id, error in missed.items()
                     if id not in offered}
 
-    def offered(self) -> tuple[tuple[Definition, ...],
-                               Mapping[str, Callable[..., Given]]]:
+    def offered(self) -> tuple[tuple[Definition, ...], Callable[
+            [Collection[str]], Mapping[str, Callable[..., Given]]]]:
         """Return what the modules offer now, for one read of the dashboard:
-        the definition of each of their panels, and the source that fills them
-        in that read, by its name."""
+        the definition of each of their panels, and what begins that read,
+        given the IDs of the panels that are shown, and returns the source
+        that fills them in it, by its name."""
         missed = self.take_in()
         made = self._made
-        read = _Read(self._clock().date(), made, self._seconds, self._within)
+        read = _Read(self._clock().date(), made)
         definitions = []
         for module in self._servers:
             definitions += [definition for definition, *_ in made.values()
@@ -131,7 +126,7 @@ class ModulePanels:
             agent = self._agent()
             definitions = [panel_definitions.said_by(definition, agent)
                            for definition in definitions]
-        return tuple(definitions), {SERVER: read.given}
+        return tuple(definitions), read.begun
 
     def _definitions(self) -> _Made:
         """Make the definitions of what each module offered, and tell of what
@@ -167,18 +162,15 @@ class ModulePanels:
 
 class _Read:
     """What fills the modules' panels in one read of the dashboard, for the
-    day day. Each module has within seconds in it, by the clock seconds."""
+    day day."""
 
-    def __init__(self, day: date, made: _Made, seconds: Callable[[], float],
-                 within: float) -> None:
+    def __init__(self, day: date, made: _Made) -> None:
         self._day = day
         self._made = made
-        self._seconds = seconds
-        self._within = within
         # Why a panel of which nothing is known holds nothing, by its ID.
         self._missed: dict[str, PanelsUnavailable] = {}
-        # What is left of its seconds to each module that was asked.
-        self._left: dict[PanelServer, float] = {}
+        # What gives what each panel that was asked for holds, by its ID.
+        self._asked: dict[str, Callable[[], Held]] = {}
 
     def missed(self, module: Module, error: PanelsUnavailable) -> Definition:
         """Return the one panel of a module of which none is known, which is
@@ -187,33 +179,26 @@ class _Read:
         self._missed[definition.id] = error
         return definition
 
-    def given(self, definition: Definition, tool: Entry | None) -> Given:
+    def begun(self, shown: Collection[str]
+              ) -> Mapping[str, Callable[..., Given]]:
+        """Ask for each of these panels whose ID is among shown, all of them
+        before any is waited for, and return the source that gives what each
+        holds, by its name."""
+        self._asked = {id: server.read(panel, self._day)
+                       for id, (_, server, panel) in self._made.items()
+                       if id in shown}
+        return {SERVER: self._given}
+
+    def _given(self, definition: Definition, tool: Entry | None) -> Given:
         """The source of these panels: return what one holds, or raise
         NotFilled."""
         try:
-            return Given(self._held(definition.id).blocks)
+            if definition.id in self._missed:
+                raise self._missed[definition.id]
+            return Given(self._asked[definition.id]().blocks)
         except PanelsUnavailable as error:
             raise NotFilled(FAILED) if error.reason == FAILED else NotFilled(
                 SERVICE_UNAVAILABLE, error.reason, error.why) from None
-
-    def _held(self, id: str) -> Held:
-        """Return what a panel holds, in what is left to its module, or raise
-        PanelsUnavailable, or NotFilled where nothing is."""
-        if id in self._missed:
-            raise self._missed[id]
-        _, server, panel = self._made[id]
-        left = self._left.get(server, self._within)
-        if left <= 0:
-            raise NotFilled(SERVICE_UNAVAILABLE, NO_ANSWER)
-        began = self._seconds()
-        try:
-            return server.read(panel, self._day, left)
-        except PanelsUnavailable as error:
-            if error.reason == NO_ANSWER:
-                left = 0
-            raise
-        finally:
-            self._left[server] = left - (self._seconds() - began)
 
 
 def _tool(module: Module) -> str:

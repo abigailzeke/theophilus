@@ -3285,11 +3285,12 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
                waits again, and the "queue" notice says so before the
                message's stream ends
 
-    A service holds this answer up by two seconds at the most, however many
-    panels it offers and however slowly it answers: those that it had no time
-    left for say "no_answer". One that cannot be read is asked again by
-    itself, with a "panels" notice at once when it can be, the first time, and
-    at growing intervals for whatever it turns to until that holds. A service
+    The services hold this answer up by two seconds at the most, however many
+    there are and however many panels each offers: every panel of theirs that
+    is shown is asked for side by side, with two seconds of its own. One that
+    cannot be read, whichever of them it is, is asked for again by itself,
+    with a "panels" notice at once when it can be, the first time, and at
+    growing intervals for whatever it turns to until that holds. A service
     has twenty panels at the most; and one of which none is known has one,
     under the ID of its tool, which says why.
 

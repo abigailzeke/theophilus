@@ -6,7 +6,7 @@ at a time. What it says is given on as it came, and held to nothing here: what
 a panel may be, and what it may hold, is the dashboard's to say. Nothing is
 ever changed in a module through this port."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Protocol, runtime_checkable
@@ -76,8 +76,10 @@ class PanelServer(Protocol):
         PanelsUnavailable while it never listed any."""
         ...
 
-    def read(self, panel: Offered, day: date, within: float) -> Held:
-        """Ask the module now, with Theophilus's key to it as it is now, for
-        what a panel holds of a day, and wait for it no longer than within
-        seconds. Raises PanelsUnavailable."""
+    def read(self, panel: Offered, day: date) -> Callable[[], Held]:
+        """Begin to ask the module, with Theophilus's key to it as it is now,
+        for what a panel holds of a day, and return at once what gives the
+        answer. That waits for it no longer than a read may take from this
+        call on, and raises PanelsUnavailable where there is none. So several
+        panels are asked for side by side, each with the whole of its time."""
         ...

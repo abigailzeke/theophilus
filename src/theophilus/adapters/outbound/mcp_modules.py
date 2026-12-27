@@ -5,9 +5,10 @@ the Panel server port, by Theophilus's own.
 A look at a module is one connection: server/discover, by which the two agree
 on the protocol's revision, and tools/list, page by page, each with the
 agent's key as it is at that look. It has the seconds that it is given,
-whatever takes them. A read of a panel is one connection too, and one request,
-with as many seconds as it is given.
-A key goes to the module's address and to no proxy of the environment's.
+whatever takes them. A read of a panel is one connection too, and one request.
+Several are under way side by side, each with the whole time of a read, so that
+one which hangs costs no other anything. A key goes to the module's address and
+to no proxy of the environment's.
 
 A module is another program, and nothing that it sends is trusted: no message
 of it is taken that is larger than MOST_ANSWER bytes, none is read whole to
@@ -24,8 +25,8 @@ opened within that, that is over, in whatever way, or that says nothing for
 SILENCE seconds, where a module says that it is there every fifteen, is opened
 again at the pace that is given, and the panels are listed again with it, since
 nothing of what was missed is told later. Nothing tells either that a panel
-which could not be read can be: so one that could not, while the stream is
-open, is read again by itself, at the same pace.
+which could not be read can be: so one that could not, while the stream is open
+and for as long as it is listed, is read again by itself, at the same pace.
 
 The SDK's client is asynchronous. It runs on one event loop, in a thread of
 each adapter's own, which starts with its first use and stays until close.
@@ -47,6 +48,7 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Iterable,
     Iterator,
     Mapping,
     Sequence,
@@ -192,10 +194,10 @@ class _Missed:
 class McpPanels:
     """The panels of one module, behind the Panel server port.
 
-    key reads Theophilus's key to it; within is how many seconds a read has at
-    the most, and each request by which the stream is opened; and again holds
-    the seconds after which what failed is tried again, once and once more,
-    the last of them from there on.
+    key reads Theophilus's key to it; within is how many seconds a read has,
+    and each request by which the stream is opened; and again holds the
+    seconds after which what failed is tried again, once and once more, the
+    last of them from there on.
 
     Each of the others is told on the thread that follows the module, and is
     to hold it up by nothing: changed, that what the panels are, or what one
@@ -227,10 +229,8 @@ class McpPanels:
     def begin(self) -> None:
         """Follow the module from now on, until close. Raises
         PanelsUnavailable after it."""
-        try:
-            self._loop.begun(self._follow())
-        except CancelledError:
-            raise self._unavailable(_Missed(NO_ANSWER)) from None
+        if self._loop.begun(self._follow()).cancelled():
+            raise self._unavailable(_Missed(NO_ANSWER))
 
     def close(self) -> None:
         """End the event loop, with whatever is left on it."""
@@ -247,10 +247,14 @@ class McpPanels:
             raise self._unavailable(_Missed(self._reason))
         return self._listed
 
-    def read(self, panel: Offered, day: date, within: float) -> Held:
+    def read(self, panel: Offered, day: date) -> Callable[[], Held]:
+        return partial(self._answer,
+                       self._loop.begun(self._reads.read(panel, day)))
+
+    def _answer(self, reading: Future) -> Held:
+        """Wait for what a read comes to, which is no longer than one has."""
         try:
-            found = self._loop.begun(
-                self._reads.read(panel, day, within)).result()
+            found = reading.result()
         except CancelledError:
             # It is closed, or was meanwhile.
             raise self._unavailable(_Missed(NO_ANSWER)) from None
@@ -268,7 +272,6 @@ class McpPanels:
         while True:
             was_open, self._reason = await self._stream()
             if was_open:
-                self._reads.end()
                 self._tell_broke(self._reason)
                 waits, told = self._waits(), False
             elif not told:
@@ -293,17 +296,18 @@ class McpPanels:
                         raise ValueError("no extension that is known")
                     limits.next()
                     panels, more = await _listed(client, limits)
-                    async with client.listen(resource_subscriptions=[
-                            panel.uri for panel in panels]) as changes:
+                    uris = [panel.uri for panel in panels]
+                    async with client.listen(
+                            resource_subscriptions=uris) as changes:
                         limits.lift()
                         was_open, self._listed = True, panels
-                        self._reads.begin()
-                        self._tell_listed(len(panels))
-                        if more:
-                            self._tell_cut(MOST_PANELS)
-                        self._changed()
-                        async for _ in changes:
+                        with self._reads.followed(uris):
+                            self._tell_listed(len(panels))
+                            if more:
+                                self._tell_cut(MOST_PANELS)
                             self._changed()
+                            async for _ in changes:
+                                self._changed()
         except Exception as error:
             reason = _missed(connection, error).reason
         return was_open, reason
@@ -357,16 +361,19 @@ class _Unsettled:
 
 class _Reads:
     """What the panels of one module hold, asked of it a day at a time, each
-    ask with within seconds at the most. All of it is on the event loop.
+    ask with within seconds, however many are under way. All of it is on the
+    event loop.
 
-    A panel that could not be read while the stream is open, from begin until
-    end, is read again by itself at each step of the pace, until it can be.
-    That it can is said at once, the first time. Whatever is other after that,
-    and that it cannot be read for another reason, is said at a step alone,
-    whoever found it, and once at each: whoever hears of it reads the panel,
-    and would hear of what that finds. A step at which there is nothing to say
-    of a panel that can be read ends this, and what comes later is new. While
-    there is no stream nothing is read again, since its opening is said too.
+    A panel that is followed and could not be read is read again by itself at
+    each step of the pace, until it can be. Those that were listed are
+    followed while the stream is open, and no other: nobody asks for one that
+    has gone from the list, and while there is no stream its opening is said.
+    That one can be read is said at once, the first time. Whatever is other
+    after that, and that it cannot be read for another reason, is said at a
+    step alone, whoever found it, and once at each: whoever hears of it reads
+    the panel, and would hear of what that finds. A step at which there is
+    nothing to say of a panel that can be read ends this, and what comes later
+    is new.
 
     connection makes one to the module, which is not open yet; waits gives the
     pace, the seconds to wait before each of those reads; and changed says
@@ -382,46 +389,39 @@ class _Reads:
         # Whether the module has panels that are known here, as it was last
         # found: one of another revision is not asked for what they hold.
         self.known = True
-        self._open = False
+        # Those that are followed, by their addresses.
+        self._followed: frozenset[str] = frozenset()
         self._unsettled: dict[str, _Unsettled] = {}
         # The loop itself holds a task no more than weakly.
         self._under_way: set[asyncio.Task[Any]] = set()
 
-    def begin(self) -> None:
-        self._open = True
-
-    def end(self) -> None:
-        self._open = False
-        for unsettled in self._unsettled.values():
-            unsettled.step.cancel()
-        self._unsettled.clear()
+    @contextmanager
+    def followed(self, uris: Iterable[str]) -> Iterator[None]:
+        """Follow the panels at these addresses, and no other, until this is
+        left, in whatever way that is: no step is to come after it."""
+        self._followed = frozenset(uris)
+        try:
+            yield
+        finally:
+            self._followed = frozenset()
+            for unsettled in self._unsettled.values():
+                unsettled.step.cancel()
+            self._unsettled.clear()
 
     async def read(self, panel: Offered, day: date,
-                   within: float) -> Held | _Missed:
-        """Find what a panel holds of a day, or why that cannot be told, for
-        whoever asks, by within seconds."""
-        found = await self._found(panel, day, min(within, self._within))
-        # One that was missed by less than the time of a read says nothing of
-        # the panel, which might have been read in the whole of it.
-        if found is not None or within >= self._within:
-            self._came_to(panel, day, found or _Missed(NO_ANSWER))
-        return found or _Missed(NO_ANSWER)
-
-    async def _read_again(self, unsettled: _Unsettled) -> None:
-        """Read a panel at a step of the pace."""
-        panel, day = unsettled.panel, unsettled.day
-        found = await self._found(panel, day, self._within)
-        self._came_to(panel, day, found or _Missed(NO_ANSWER), at_a_step=True)
-
-    async def _found(self, panel: Offered, day: date,
-                     within: float) -> Held | _Missed | None:
-        """Ask, and return what was found, or None once its time is up."""
+                   at_a_step: bool = False) -> Held | _Missed:
+        """Find what a panel holds of a day, or why that cannot be told, by
+        the time that an ask has: for whoever asks, or at a step of the
+        pace."""
         asking = asyncio.ensure_future(self._asked(panel, day))
-        await asyncio.wait([asking], timeout=within)
+        await asyncio.wait([asking], timeout=self._within)
         if asking.done():
-            return asking.result()
-        asking.cancel()
-        return None
+            found = asking.result()
+        else:
+            asking.cancel()
+            found = _Missed(NO_ANSWER)
+        self._came_to(panel, day, found, at_a_step)
+        return found
 
     async def _asked(self, panel: Offered, day: date) -> Held | _Missed:
         """Ask the module for what a panel holds of a day. It raises nothing,
@@ -442,11 +442,11 @@ class _Reads:
             return _missed(connection, error)
 
     def _came_to(self, panel: Offered, day: date, found: Held | _Missed,
-                 at_a_step: bool = False) -> None:
+                 at_a_step: bool) -> None:
         """Take in what a read of a panel came to, whoever asked for it. One
         that could not be read for the same reason as before counts as a
         step."""
-        if not self._open:
+        if panel.uri not in self._followed:
             return
         missed = found if isinstance(found, _Missed) else None
         unsettled = self._unsettled.get(panel.uri)
@@ -482,7 +482,8 @@ class _Reads:
         if unsettled.missed is None and not unsettled.other:
             del self._unsettled[unsettled.panel.uri]
             return
-        reading = asyncio.ensure_future(self._read_again(unsettled))
+        reading = asyncio.ensure_future(self.read(
+            unsettled.panel, unsettled.day, at_a_step=True))
         self._under_way.add(reading)
         reading.add_done_callback(self._under_way.discard)
 
@@ -581,12 +582,14 @@ class _Loop:
         self._over = False
 
     def begun(self, coroutine) -> Future:
-        """Run a coroutine on the loop, and return what it comes to. Raises
-        CancelledError once the loop was ended, as what is on it then does."""
+        """Run a coroutine on the loop, and return what it comes to. Once the
+        loop was ended that is cancelled, as what is on it then is."""
         with self._lock:
             if self._over:
                 coroutine.close()
-                raise CancelledError
+                never = Future()
+                never.cancel()
+                return never
             if self._thread is None:
                 self._start()
             return asyncio.run_coroutine_threadsafe(coroutine, self._running)

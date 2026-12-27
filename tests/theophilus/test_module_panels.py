@@ -30,17 +30,16 @@ from theophilus.whole_file import TOO_LARGE
 
 AT = datetime(2027, 4, 15, 9, 30, tzinfo=timezone(timedelta(hours=8)))
 DAY = AT.date()
-WITHIN = 2.0
 
 
 class Board:
-    """The panels of some modules, whose file is in a folder, by a clock, a
-    count of seconds and an agent's name that a test sets; and what was told
-    of them. A module has WITHIN seconds in one read."""
+    """The panels of some modules, whose file is in a folder, by a clock and
+    an agent's name that a test sets; what was told of them; and the IDs of
+    those that the user has hidden."""
 
     def __init__(self, folder, *servers):
         self.now, self.agent, self.told = AT, "Lark", []
-        self.names_read, self.seconds = 0, 100.0
+        self.names_read, self.hidden = 0, set()
 
         def tell(what):
             return lambda told: self.told.append((what, told))
@@ -49,8 +48,7 @@ class Board:
             OfferedFile(folder, unread=tell("unread"),
                         unkept=lambda reason, error: self.told.append(
                             ("unkept", reason, error and error.errno))),
-            clock=lambda: self.now, seconds=lambda: self.seconds,
-            within=WITHIN, agent=self.name,
+            clock=lambda: self.now, agent=self.name,
             left_out=tell("left out"), icon_refused=tell("no icon"))
 
     def name(self):
@@ -60,9 +58,10 @@ class Board:
     def read(self):
         """One read of the dashboard: what each panel is, and holds, by its
         ID, or why it could not be filled."""
-        definitions, sources = self.panels.offered()
-        found = {}
-        for definition in definitions:
+        definitions, begun = self.panels.offered()
+        shown = [each for each in definitions if each.id not in self.hidden]
+        sources, found = begun({each.id for each in shown}), {}
+        for definition in shown:
             try:
                 found[definition.id] = sources[definition.source](
                     definition, None)
@@ -222,22 +221,10 @@ def test_of_two_modules_the_one_that_is_down_stands_in_its_own_place(
     assert all(isinstance(each, Given) for each in reasons[1:])
 
 
-def test_one_that_gives_no_answer_is_asked_once_in_each_read(
-        almanac, tmp_path):
-    other = StandIn(Shown())
-    board = Board(tmp_path, almanac, other)
-    almanac.missed = NO_ANSWER
-    for reads in (1, 2):
-        _, found = board.read()
-        assert list(found.values())[:2] == [
-            (SERVICE_UNAVAILABLE, NO_ANSWER, None)] * 2
-        assert (len(almanac.asked), len(other.asked)) == (reads, reads)
-
-
-@pytest.mark.parametrize("missed", [reason for reason in REASONS
-                                    if reason != NO_ANSWER])
-def test_one_that_answers_that_it_cannot_is_asked_for_each_of_its_panels(
+@pytest.mark.parametrize("missed", REASONS)
+def test_one_that_cannot_be_read_is_asked_for_each_of_its_panels(
         almanac, tmp_path, missed):
+    """So that each of them is known to be so, and is read again by itself."""
     almanac.missed = missed
     _, found = Board(tmp_path, almanac).read()
     assert set(found.values()) == {
@@ -276,10 +263,11 @@ def test_today_is_by_the_clock_that_is_given(almanac, tmp_path, hour, minute,
 def test_one_read_of_the_dashboard_is_of_one_day(almanac, tmp_path):
     board = Board(tmp_path, almanac)
     board.now = AT.replace(hour=23, minute=59)
-    definitions, sources = board.panels.offered()
+    definitions, begun = board.panels.offered()
+    board.now += timedelta(minutes=5)
+    sources = begun({definition.id for definition in definitions})
     for definition in definitions:
         sources[SERVER](definition, None)
-        board.now += timedelta(minutes=5)
     assert [asked for _, asked in almanac.asked] == [DAY, DAY]
 
 
@@ -419,34 +407,63 @@ def test_one_whose_panels_take_more_than_the_file_may_is_told_of(
     assert (tmp_path / FILE_NAME).read_text() == before
 
 
-# How long a module may take of one read.
+# Side by side.
 
 
-def test_a_module_has_its_seconds_for_all_of_its_panels_together(
+class Seconds:
+    """A clock that only a wait moves: takes gives how a panel is waited for
+    that answers so many seconds after it was asked for, with a reason or with
+    none."""
+
+    def __init__(self):
+        self.now = 0
+
+    def takes(self, seconds, missed=None):
+        ends = self.now + seconds
+
+        def waited_for():
+            self.now = max(self.now, ends)
+            return missed
+        return waited_for
+
+
+def test_five_of_half_a_second_each_take_half_a_second(almanac, tmp_path):
+    almanac.offers, clock = [Shown() for _ in range(5)], Seconds()
+    almanac.takes = lambda panel: clock.takes(0.5)
+    _, found = Board(tmp_path, almanac).read()
+    assert len(found) == 5
+    assert all(isinstance(each, Given) for each in found.values())
+    assert clock.now == 0.5
+
+
+@pytest.mark.parametrize("at", [0, 1, 2])
+def test_one_that_hangs_costs_those_beside_it_nothing(
+        almanac, tmp_path, at):
+    almanac.offers, clock = [Shown() for _ in range(3)], Seconds()
+    hangs = almanac.offers[at]
+    almanac.takes = lambda panel: clock.takes(2, NO_ANSWER) \
+        if panel is hangs else clock.takes(0.1)
+    _, found = Board(tmp_path, almanac).read()
+    assert {id: isinstance(each, Given) for id, each in found.items()} == {
+        almanac.board_id(panel): panel is not hangs
+        for panel in almanac.offers}
+    assert found[almanac.board_id(hangs)] == (
+        SERVICE_UNAVAILABLE, NO_ANSWER, None)
+    assert clock.now == 2
+
+
+def test_two_modules_that_hang_hold_a_read_up_as_long_as_one(
         almanac, tmp_path):
-    almanac.offers = [Shown() for _ in range(4)]
-    other = StandIn(Shown())
-    board = Board(tmp_path, almanac, other)
-
-    def takes():
-        board.seconds += 0.75
-    almanac.takes = takes
-    for read in (1, 2):
-        _, found = board.read()
-        # The fourth is not asked for, and no other module has any less.
-        assert almanac.had == [2.0, 1.25, 0.5] * read
-        assert other.had == [2.0] * read
-        assert [isinstance(each, Given) for each in found.values()] == [
-            True, True, True, False, True]
-        assert list(found.values())[3] == (SERVICE_UNAVAILABLE, NO_ANSWER,
-                                           None)
+    other, clock = StandIn(Shown()), Seconds()
+    almanac.takes = other.takes = lambda panel: clock.takes(2, NO_ANSWER)
+    _, found = Board(tmp_path, almanac, other).read()
+    assert set(found.values()) == {(SERVICE_UNAVAILABLE, NO_ANSWER, None)}
+    assert (len(found), clock.now) == (3, 2)
 
 
-def test_what_others_take_between_its_panels_is_not_a_modules_own(
-        almanac, tmp_path):
+def test_one_that_is_hidden_is_not_asked_for(almanac, tmp_path):
+    first, other = almanac.offers
     board = Board(tmp_path, almanac)
-    definitions, sources = board.panels.offered()
-    for definition in definitions:
-        assert isinstance(sources[SERVER](definition, None), Given)
-        board.seconds += 60
-    assert almanac.had == [2.0, 2.0]
+    board.hidden = {almanac.board_id(first)}
+    assert board.read()[1].keys() == {almanac.board_id(other)}
+    assert almanac.asked == [(other.id, DAY)]

@@ -795,12 +795,28 @@ def test_a_module_that_offers_too_much_is_taken_in_part_and_that_is_said(
         made.stop()
 
 
+def test_each_panel_that_was_slow_is_told_of_as_it_is_back(
+        house, almanac, told, monkeypatch):
+    """Whichever of them it was, the second of a read as well as the first."""
+    monkeypatch.setattr(composition, "PANEL_WITHIN", 1)
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    for slow in almanac.panels[::-1]:
+        app = told()
+        slow.late = True
+        assert how(theophilus, almanac)[slow.id] == (
+            "service_unavailable", "no_answer")
+        slow.late = False
+        app.until(lambda: how(theophilus, almanac) == filled(almanac))
+
+
 def test_a_read_of_the_hosts_key_is_not_said_beside_what_it_is_for(
         house, almanac):
     house.write(almanac.entry)
     theophilus = house.start()
     eventually(lambda: how(theophilus, almanac) == filled(almanac))
-    assert eventually(lambda: house.logged("panel_server.read"))
+    assert eventually(lambda: house.logged("panel_filled"))
     assert house.logged("secret_store.read_host_key") == []
 
 

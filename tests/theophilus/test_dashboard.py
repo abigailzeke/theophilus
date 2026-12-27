@@ -557,11 +557,16 @@ def test_a_panel_hidden_or_not_filled_is_of_no_time(world):
 # The panels that the modules offer.
 
 
+def offering(world, *definitions):
+    """A module that offers these, filled as any panel of world's is."""
+    return lambda: (definitions, lambda shown: {SERVER: world.given})
+
+
 @pytest.fixture
 def almanac(world):
     """A module that offers one panel, whose tool is registered."""
     world.tools = [FARES, ALMANAC]
-    world.modules = lambda: ((TIDES,), {SERVER: world.given})
+    world.modules = offering(world, TIDES)
     return world
 
 
@@ -581,7 +586,7 @@ def test_a_modules_panel_stands_after_the_servers_own_and_says_its_own(
 
 def test_what_a_modules_panel_does_not_say_is_absent_and_never_null(almanac):
     without = replace(TIDES, icon=None, empty=None)
-    almanac.modules = lambda: ((without,), {SERVER: almanac.given})
+    almanac.modules = offering(almanac, without)
     panel = almanac.panel(TIDES.id)
     assert "icon" not in panel and "empty" not in panel
     assert panel["service"] == "The Almanac"
@@ -621,7 +626,7 @@ def test_the_modules_are_asked_once_for_each_read_and_what_fills_is_its_own(
 
     def modules():
         reads.append(at := len(reads))
-        return (TIDES, replace(TIDES, id="almanac.moon")), {
+        return (TIDES, replace(TIDES, id="almanac.moon")), lambda shown: {
             SERVER: lambda definition, tool: Given(
                 [{"kind": "text", "text": f"Read {at}."}])}
     almanac.modules = modules
@@ -662,6 +667,31 @@ def test_why_is_said_only_where_it_is_a_line(almanac, why):
 def test_no_modules_panel_asks_the_user(almanac):
     asking = replace(TIDES, blocks={"text": {"text"}, "questions": {
         "number", "revision", "asks", "question", "time"}})
-    almanac.modules = lambda: ((asking,), {SERVER: almanac.given})
+    almanac.modules = offering(almanac, asking)
     almanac.blocks[TIDES.id] = [ASKED, LINE]
     assert almanac.panel(TIDES.id)["blocks"] == [LINE]
+
+
+def test_a_modules_read_is_begun_with_what_is_shown_before_any_is_filled(
+        almanac):
+    """So that all of those are asked for side by side, and no other."""
+    begun, moon = [], replace(TIDES, id="almanac.moon")
+
+    def modules():
+        def begins(shown):
+            begun.append((shown, list(almanac.filled)))
+            return {SERVER: almanac.given}
+        return (TIDES, moon, replace(TIDES, id="almanac.sun", shown=False)), \
+            begins
+    almanac.modules = modules
+    almanac.kept.shown[TIDES.id] = False
+    panels = {panel["id"]: panel["shown"] for panel in almanac.panels()}
+    [(shown, filled)] = begun
+    assert shown == {id for id, is_shown in panels.items() if is_shown} == {
+        "weather", moon.id}
+    assert filled == []
+    # Neither a choice nor a question of one's own begins any.
+    almanac.dashboard.show(moon.id, True)
+    almanac.dashboard.arrange([moon.id])
+    almanac.dashboard.shown("weather")
+    assert len(begun) == 1

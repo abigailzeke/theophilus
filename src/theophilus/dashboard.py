@@ -23,10 +23,17 @@ This module joins, and knows none of what it joins from the inside: how a
 tool is found, where a panel's data comes from, how a choice is kept, or what
 a module is reached by. fill is handed to the class with its sources bound, so
 that a source added later changes nothing here. What the modules offer is
-asked for at each read, with a source that is for that one read alone, so that
-what it learns of a module on the way holds for no other."""
+asked for at each read, with what begins that one read of them: it is told
+which panels are shown before any is filled, so that all of these can be asked
+for side by side, and gives the sources that are for that read alone."""
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from dataclasses import replace
 from typing import Any, Protocol
 
@@ -58,13 +65,15 @@ NOTHING = Fitted((), 0)
 Source = Callable[[Definition, Entry | None], Given]
 
 # What the modules offer, for one read of the dashboard: the definitions of
-# their panels, in order; and the sources of that read, by their names.
-Offer = tuple[Sequence[Definition], Mapping[str, Source]]
+# their panels, in order; and what begins that read, given the IDs of the
+# panels that are shown, and returns the sources of it, by their names.
+Offer = tuple[Sequence[Definition],
+              Callable[[Collection[str]], Mapping[str, Source]]]
 
 
 def no_modules() -> Offer:
     """What is offered where there is no module."""
-    return (), {}
+    return (), lambda shown: {}
 
 
 class ChoiceRefused(Exception):
@@ -198,13 +207,16 @@ class Dashboard:
         a source outside the server may not count until that has a word of
         its own."""
         chosen = self._choices.read()
-        offered, sources = self._modules()
+        offered, begun = self._modules()
         places = {id: at for at, id in enumerate(chosen.order)}
         # Those with no place stay last, and as they are listed.
         listed = sorted(self._listed(chosen.shown, offered), key=lambda pair:
                         places.get(pair[0].id, len(places)))
-        return {"panels": [self._panel(definition, tool, chosen.shown,
-                                       sources)
+        shown = {definition.id for definition, _ in listed
+                 if chosen.shown.get(definition.id, definition.shown)}
+        sources = begun(shown)
+        return {"panels": [self._panel(definition, tool,
+                                       definition.id in shown, sources)
                            for definition, tool in listed]}
 
     def show(self, panel: str, shown: bool) -> bool:
@@ -278,10 +290,8 @@ class Dashboard:
                 *((self._definitions.of_tool(entry.id, entry.title), entry)
                   for entry in tools)]
 
-    def _panel(self, definition: Definition, tool: Entry | None,
-               chosen: Mapping[str, bool],
+    def _panel(self, definition: Definition, tool: Entry | None, shown: bool,
                sources: Mapping[str, Source]) -> dict[str, Any]:
-        shown = chosen.get(definition.id, definition.shown)
         kind, state = _kind_and_state(definition, tool)
         return {"id": definition.id, "title": definition.title,
                 "mark": definition.mark, "lead": definition.lead,

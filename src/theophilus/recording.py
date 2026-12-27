@@ -577,16 +577,14 @@ MODULE_SERVER = Table(ModuleServer, "module_server", (ModuleUnavailable,), {
     "close": Member("debug"),
 })
 
-# A module's panels, as the dashboard reads one: that it was read, and never
-# a word of what it holds or of what it is. One that could not be is a panel
-# that was not filled, which has an entry of its own, with why; and what was
-# last listed is no call to the module, so it is recorded only where it fails
-# for no reason of the port's.
+# A module's panels, as the dashboard has them. A read is only begun by its
+# call, and what came of it is the panel's own entry, filled or not, with why;
+# and what was last listed is no call to the module. So either is recorded only
+# where it fails for no reason of the port's.
 PANEL_SERVER = Table(PanelServer, "panel_server", (PanelsUnavailable,), {
-    "panels": Member(recorded=lambda call: not _ok(call) and
-                     not isinstance(call.error, PanelsUnavailable)),
-    "read": Member("debug", recorded=lambda call: not isinstance(
-        call.error, PanelsUnavailable)),
+    **{name: Member(recorded=lambda call: not _ok(call) and
+                    not isinstance(call.error, PanelsUnavailable))
+       for name in ("panels", "read")},
     # The adapter's own, beside the port's.
     "begin": Member("debug"),
     "close": Member("debug"),
@@ -1391,12 +1389,12 @@ class Recorder:
 
     def filling(self, fill: Callable[..., Any]) -> Callable[..., Any]:
         """Wrap the filling of a panel: record each as dashboard ·
-        panel_filled, by the panel's ID, how long it took, and how many
-        blocks, groups, things, items and pairs of it did not fit and were
-        dropped, the count of what waits for the user and the time it is of
-        among them where either was, at warning when any was. One that could
-        not be filled is recorded by the error's class, with the reason of a
-        NotFilled and that one's cause, each a word, and where any other
+        panel_filled, by the panel's ID, how long it was waited for, and how
+        many blocks, groups, things, items and pairs of it did not fit and
+        were dropped, the count of what waits for the user and the time it is
+        of among them where either was, at warning when any was. One that
+        could not be filled is recorded by the error's class, with the reason
+        of a NotFilled and that one's cause, each a word, and where any other
         happened. Never a word of a panel, nor the sentence that whoever was
         read gave for why."""
         def recorded_filling(definition: Any, *given: Any) -> Any:

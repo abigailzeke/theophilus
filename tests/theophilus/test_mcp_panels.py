@@ -65,10 +65,8 @@ from theophilus.ports.secret_store import ClientKey, ClientKeyUnavailable
 
 DAY, NEXT = date(2027, 4, 15), date(2027, 4, 16)
 
-# A pace that no test waits for, and one that every test can; and the seconds
-# that the dashboard gives a read, where it has given the module none before.
+# A pace that no test waits for, and one that every test can.
 NEVER, AT_ONCE = (PATIENCE * 10,), (0.01,)
-LONG = PATIENCE
 
 
 @pytest.fixture
@@ -190,10 +188,10 @@ def test_a_day_is_read_by_the_panels_own_template_in_one_request(
     blocks = first.holds(DAY, "High tide", {
         "title": "Low tide", "time": "2027-04-15T08:00+02:00", "done": True})
     other.holds(DAY, "Paint the hull")
-    assert server.read(offered(first), DAY, LONG) == Held(tuple(blocks))
+    assert server.read(offered(first), DAY)() == Held(tuple(blocks))
     assert made.asked_by_host == ["resources/read"]
     # A day with nothing holds no block.
-    assert server.read(offered(first), NEXT, LONG) == Held(())
+    assert server.read(offered(first), NEXT)() == Held(())
     # Nothing was told of it, and the agent's key was not used.
     assert (server.told.changed, made.asked) == (0, [])
 
@@ -201,14 +199,14 @@ def test_a_day_is_read_by_the_panels_own_template_in_one_request(
 def test_the_hosts_key_is_asked_for_at_each_read(made, adapter):
     panel = offered(made.panels[0])
     server = adapter(made.module, host(made))
-    assert server.read(panel, DAY, LONG) == Held(())
+    assert server.read(panel, DAY)() == Held(())
     made.new_host_key()
-    assert server.read(panel, DAY, LONG) == Held(())
+    assert server.read(panel, DAY)() == Held(())
 
 
 def test_a_key_that_the_module_refuses_is_refused(made, adapter):
     server = adapter(made.module, lambda: ClientKey(KEY))
-    assert unread(server.read, offered(made.panels[0]), DAY, LONG) == (
+    assert unread(server.read(offered(made.panels[0]), DAY)) == (
         made.id, KEY_REFUSED, None)
 
 
@@ -217,8 +215,9 @@ def test_a_key_that_cannot_be_read_is_told_and_the_module_is_not_asked(
         made, adapter, reason):
     def key():
         raise ClientKeyUnavailable("where it lies", reason=reason)
-    assert unread(adapter(made.module, key).read, offered(made.panels[0]),
-                  DAY, LONG) == (made.id, reason, None)
+    server = adapter(made.module, key)
+    assert unread(server.read(offered(made.panels[0]), DAY)) == (
+        made.id, reason, None)
     assert made.asked_by_host == []
 
 
@@ -227,16 +226,16 @@ def test_a_module_that_is_stopped_does_not_answer_until_it_is_started_again(
     panel = offered(made.panels[0])
     server = adapter(made.module, host(made))
     made.stop()
-    assert unread(server.read, panel, DAY, LONG) == (made.id, NO_ANSWER, None)
+    assert unread(server.read(panel, DAY)) == (made.id, NO_ANSWER, None)
     made.start()
-    assert server.read(panel, DAY, LONG) == Held(())
+    assert server.read(panel, DAY)() == Held(())
 
 
 def test_a_module_that_says_nothing_is_missed_by_its_time(
         silent, adapter, caplog):  # noqa: F811
     server = adapter(silent, within=SHORT)
     for _ in range(3):
-        assert unread(server.read, offered(Shown()), DAY, LONG) == (
+        assert unread(server.read(offered(Shown()), DAY)) == (
             "silent", NO_ANSWER, None)
     server.close()
     gc.collect()
@@ -246,30 +245,74 @@ def test_a_module_that_says_nothing_is_missed_by_its_time(
 def test_an_answer_that_is_later_than_its_time_is_none(made, adapter):
     late, other = made.panels
     late.late = True
-    assert unread(adapter(made.module, host(made), within=SHORT).read,
-                  offered(late), DAY, LONG) == (made.id, NO_ANSWER, None)
+    server = adapter(made.module, host(made), within=SHORT)
+    assert unread(server.read(offered(late), DAY)) == (
+        made.id, NO_ANSWER, None)
     # What is left of it is given up, and holds no connection.
     assert eventually(lambda: late.let_go) == 1
     assert adapter(made.module, host(made)).read(
-        offered(other), DAY, LONG) == Held(())
+        offered(other), DAY)() == Held(())
+
+
+def test_several_are_asked_for_side_by_side(tmp_path, adapter):
+    """Each answers only once all of them are asked for."""
+    made = MadeUp(tmp_path, panels=5)
+    asked, all_are = [], threading.Event()
+
+    def together(panel, read):
+        async def reading(uri):
+            asked.append(panel.id)
+            if len(asked) == 5:
+                all_are.set()
+            while not all_are.is_set():
+                await asyncio.sleep(0.001)
+            return await read(uri)
+        return reading
+    for panel in made.panels:
+        panel.holds(DAY, panel.title)
+        panel.read = together(panel, panel.read)
+    made.start()
+    try:
+        server = adapter(made.module, host(made))
+        reads = [server.read(offered(panel), DAY) for panel in made.panels]
+        assert [read() for read in reads] == [
+            Held(tuple(panel.of(DAY))) for panel in made.panels]
+    finally:
+        made.stop()
+
+
+def test_one_that_hangs_costs_those_beside_it_nothing(tmp_path, adapter):
+    made = MadeUp(tmp_path, panels=3).start()
+    try:
+        made.panels[0].late = True
+        server = adapter(made.module, host(made))
+        hangs, *others = [server.read(offered(panel), DAY)
+                          for panel in made.panels]
+        assert [read() for read in others] == [Held(()), Held(())]
+        # It has as long as it has, which nobody here waits for.
+        assert made.panels[0].let_go == 0
+        server.close()
+        assert unread(hangs) == (made.id, NO_ANSWER, None)
+    finally:
+        made.stop()
 
 
 def test_a_store_that_cannot_be_used_is_told_with_the_modules_own_sentence(
         made, adapter):
     panel = made.panels[0]
     panel.fails = store_lost("Its disk is full. Make room.", "disk_full")
-    assert unread(adapter(made.module, host(made)).read, offered(panel),
-                  DAY, LONG) == (made.id, STORE_UNAVAILABLE,
-                           "Its disk is full. Make room.")
+    server = adapter(made.module, host(made))
+    assert unread(server.read(offered(panel), DAY)) == (
+        made.id, STORE_UNAVAILABLE, "Its disk is full. Make room.")
 
 
 def test_the_sentence_is_given_on_as_it_came_and_is_held_to_a_line_elsewhere(
         made, adapter):
     panel = made.panels[0]
     panel.fails = store_lost("Its disk is full.\nMake room.")
-    assert unread(adapter(made.module, host(made)).read, offered(panel),
-                  DAY, LONG) == (made.id, STORE_UNAVAILABLE,
-                           "Its disk is full.\nMake room.")
+    server = adapter(made.module, host(made))
+    assert unread(server.read(offered(panel), DAY)) == (
+        made.id, STORE_UNAVAILABLE, "Its disk is full.\nMake room.")
 
 
 @pytest.mark.parametrize("fails", [
@@ -289,8 +332,9 @@ def test_any_other_error_of_the_modules_is_a_fault_of_its_own(
     word, and is no reason."""
     panel = made.panels[0]
     panel.fails = fails
-    assert unread(adapter(made.module, host(made)).read, offered(panel),
-                  DAY, LONG) == (made.id, FAILED, None)
+    server = adapter(made.module, host(made))
+    assert unread(server.read(offered(panel), DAY)) == (
+        made.id, FAILED, None)
 
 
 def text(held):
@@ -306,16 +350,18 @@ def test_an_answer_that_is_no_json_of_the_form_is_not_understood(
         made, adapter, answers):
     panel = made.panels[0]
     panel.answers = answers
-    assert unread(adapter(made.module, host(made)).read, offered(panel),
-                  DAY, LONG) == (made.id, NOT_UNDERSTOOD, None)
+    server = adapter(made.module, host(made))
+    assert unread(server.read(offered(panel), DAY)) == (
+        made.id, NOT_UNDERSTOOD, None)
 
 
 @pytest.mark.parametrize("day", [None, 3, "{", "made:up{+day,day}"], ids=repr)
 def test_a_template_that_no_day_fills_is_not_understood(made, adapter, day):
     panel = made.panels[0]
     panel.says["day"] = day
-    assert unread(adapter(made.module, host(made)).read, offered(panel),
-                  DAY, LONG) == (made.id, NOT_UNDERSTOOD, None)
+    server = adapter(made.module, host(made))
+    assert unread(server.read(offered(panel), DAY)) == (
+        made.id, NOT_UNDERSTOOD, None)
 
 
 @pytest.mark.parametrize("status, kind, body", [
@@ -334,7 +380,7 @@ def test_what_is_no_answer_of_a_module_is_not_understood_and_not_told(
     """What was answered, which here holds the key, stands in no error and in
     no log."""
     server = adapter(answering(status, kind, body))
-    assert unread(server.read, offered(Shown()), DAY, LONG) == (
+    assert unread(server.read(offered(Shown()), DAY)) == (
         "other", NOT_UNDERSTOOD, None)
     assert caplog.records == []
 
@@ -346,7 +392,7 @@ def test_the_key_goes_to_the_module_and_to_no_proxy_of_the_environments(
     for name in ("NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
     assert adapter(made.module, host(made)).read(
-        offered(made.panels[0]), DAY, LONG) == Held(())
+        offered(made.panels[0]), DAY)() == Held(())
 
 
 @pytest.mark.parametrize("kind, before, after", [
@@ -357,7 +403,7 @@ def test_an_answer_of_more_than_its_most_is_not_understood_and_not_read_whole(
     """It is let go of once it has passed what is taken, however much of it
     there is to come."""
     module, sent = flowing(kind, before, b"x" * 65536, after)
-    assert unread(adapter(module).read, offered(Shown()), DAY, LONG) == (
+    assert unread(adapter(module).read(offered(Shown()), DAY)) == (
         "flowing", NOT_UNDERSTOOD, None)
     # What the system holds of it on the way is beside that.
     assert eventually(lambda: sent.ended)
@@ -368,7 +414,7 @@ def test_an_answer_that_is_within_its_most_is_read(made, adapter):
     panel = made.panels[0]
     panel.answers = text(json.dumps({"blocks": ["x" * (MOST_ANSWER // 2)]}))
     assert adapter(made.module, host(made)).read(
-        offered(panel), DAY, LONG) == Held(("x" * (MOST_ANSWER // 2),))
+        offered(panel), DAY)() == Held(("x" * (MOST_ANSWER // 2),))
 
 
 def test_nor_is_one_to_a_look_of_the_agents(flowing):
@@ -387,7 +433,7 @@ def test_an_answer_that_is_packed_is_not_unpacked(flowing, adapter):
         json.dumps({"jsonrpc": "2.0", "id": "listen-1", "result": {
             "contents": [], "resultType": "complete"}}).encode()), b"",
         **{"Content-Encoding": "gzip"})
-    assert unread(adapter(module).read, offered(Shown()), DAY, LONG) == (
+    assert unread(adapter(module).read(offered(Shown()), DAY)) == (
         "flowing", NOT_UNDERSTOOD, None)
     assert sent.asked[0]["Accept-Encoding"] == "identity"
 
@@ -592,7 +638,7 @@ def test_a_stream_that_ends_or_is_cut_is_opened_again_and_told_once(
         made, adapter, breaks):
     server = followed(adapter, made, again=(0.5, *NEVER))
     # One that is read, as each is whenever the dashboard is, changes nothing.
-    assert server.read(offered(made.panels[0]), DAY, LONG) == Held(())
+    assert server.read(offered(made.panels[0]), DAY)() == Held(())
     breaks(made)
     # It was not waited for: the first try found it back.
     assert eventually(lambda: server.told.changed == 2)
@@ -674,7 +720,7 @@ def test_a_module_whose_panels_are_of_no_known_revision_is_not_understood(
     made.asked_by_host.clear()
     made.start()
     eventually(lambda: made.asked_by_host.count("server/discover") > 1)
-    assert unread(server.read, panel, DAY, LONG) == (
+    assert unread(server.read(panel, DAY)) == (
         made.id, NOT_UNDERSTOOD, None)
     assert "resources/read" not in made.asked_by_host
     other = adapter(made.module, host(made))
@@ -685,7 +731,7 @@ def test_a_module_whose_panels_are_of_no_known_revision_is_not_understood(
     made.revision = "1"
     made.start()
     eventually(lambda: len(server.told.listed) == 2)
-    assert server.read(panel, DAY, LONG) == Held(())
+    assert server.read(panel, DAY)() == Held(())
 
 
 def test_what_is_no_mcp_is_not_understood(
@@ -706,7 +752,7 @@ def test_a_store_that_can_be_used_again_is_found_with_nothing_asked(
     panel = made.panels[0]
     panel.fails = store_lost()
     server = followed(adapter, made, again=AT_ONCE)
-    assert unread(server.read, offered(panel), DAY, LONG)[1] == \
+    assert unread(server.read(offered(panel), DAY))[1] == \
         STORE_UNAVAILABLE
     # For as long as it is so nothing is told of it.
     eventually(lambda: made.asked_by_host.count("resources/read") > 3)
@@ -725,7 +771,7 @@ def test_a_reason_that_changes_is_told_and_what_comes_after_it(
     panel = made.panels[0]
     panel.fails = store_lost()
     server = followed(adapter, made, again=AT_ONCE)
-    unread(server.read, offered(panel), DAY, LONG)
+    unread(server.read(offered(panel), DAY))
     panel.fails = store_lost("Its disk is full. Make room.", "disk_full")
     assert eventually(lambda: server.told.changed == 2)
     # For as long as that is so nothing more is told.
@@ -737,6 +783,7 @@ def test_a_reason_that_changes_is_told_and_what_comes_after_it(
 
 
 FULL = "Its disk is full. Make room."
+CANNOT = mcp_modules._Missed(STORE_UNAVAILABLE, FULL)
 
 
 @pytest.mark.parametrize("by_turns", [
@@ -751,11 +798,11 @@ def test_a_reason_that_the_dashboard_finds_is_told_at_the_paces_next_step(
     server = followed(adapter, made)
     for at in range(20):
         panel.fails = by_turns[at % 2]
-        unread(server.read, offered(panel), DAY, LONG)
+        unread(server.read(offered(panel), DAY))
     assert server.told.changed == 1
     # That it can be read is told at once.
     panel.fails = None
-    server.read(offered(panel), DAY, LONG)
+    server.read(offered(panel), DAY)()
     assert server.told.changed == 2
 
 
@@ -764,13 +811,13 @@ def test_at_that_step_it_is_told_once_though_it_is_what_was_found_last(
     panel = made.panels[0]
     panel.fails = store_lost()
     server = followed(adapter, made, again=(0.5, *NEVER))
-    unread(server.read, offered(panel), DAY, LONG)
+    unread(server.read(offered(panel), DAY))
     # Another App has found this, and whoever read before it has not.
     panel.fails = store_lost(FULL, "disk_full")
-    unread(server.read, offered(panel), DAY, LONG)
+    unread(server.read(offered(panel), DAY))
     assert eventually(lambda: server.told.changed == 2)
     assert made.asked_by_host.count("resources/read") == 3
-    unread(server.read, offered(panel), DAY, LONG)
+    unread(server.read(offered(panel), DAY))
     assert server.told.changed == 2
 
 
@@ -787,7 +834,7 @@ def test_one_that_fails_in_another_way_each_time_costs_a_read_at_each_step(
     server = followed(adapter, made, again=(0.05,))
     for by_the_app in range(1, 11):
         seen = server.told.changed
-        unread(server.read, offered(panel), DAY, LONG)
+        unread(server.read(offered(panel), DAY))
         eventually(lambda: server.told.changed > seen)
         assert server.told.changed - 1 <= len(reads) - by_the_app
 
@@ -797,19 +844,19 @@ class Clock:
     kept: what is to be done after a wait is done as the clock comes to it."""
 
     def __init__(self):
-        self.now, self._due = 0, []
+        self.now, self.due = 0, []
 
     def call_later(self, wait, do, *given):
         step = SimpleNamespace(
             at=self.now + wait, do=lambda: do(*given),
-            cancel=lambda: step in self._due and self._due.remove(step))
-        self._due.append(step)
+            cancel=lambda: step in self.due and self.due.remove(step))
+        self.due.append(step)
         return step
 
     async def comes_to(self, end, then):
         """Move to end by way of each step before it, and do then after
         each, once what the step began is done."""
-        while steps := [step for step in self._due if step.at <= end]:
+        while steps := [step for step in self.due if step.at <= end]:
             step = min(steps, key=lambda step: step.at)
             self.now = step.at
             step.cancel()
@@ -821,37 +868,81 @@ class Clock:
 
 
 @pytest.fixture
-def flapping(monkeypatch):
+def kept(monkeypatch):
     """What the panels of a module hold, by a clock of the test's and the pace
-    of 1, 2, 4 and 8 seconds: of one that can be read and cannot, by turns at
-    each read, until it is said to hold; with three Apps that each read it at
-    each notice, one after another, and when each notice came."""
+    of 1, 2, 4 and 8 seconds, and when each notice of them came. Each read of
+    one comes to what the test has finds return, or to what that awaits."""
     clock = Clock()
     monkeypatch.setattr(asyncio, "get_running_loop", lambda: clock)
-    told = SimpleNamespace(at=[], reads=0, seen=0, holds=False)
-    reads = mcp_modules._Reads(
-        None, 2, lambda: iter((1, 2, 4, 8, 16, 30)),
-        lambda: told.at.append(clock.now))
+    kept = SimpleNamespace(clock=clock, at=[], finds=None)
+    kept.reads = mcp_modules._Reads(
+        None, PATIENCE, lambda: iter((1, 2, 4, 8, 16, 30)),
+        lambda: kept.at.append(clock.now))
 
-    async def by_turns(panel, day):
+    async def asked(panel, day):
+        found = kept.finds(panel)
+        return await found if asyncio.isfuture(found) else found
+    kept.reads._asked = asked
+    return kept
+
+
+@pytest.fixture
+def flapping(kept):
+    """A panel that can be read and cannot, by turns at each read, until it is
+    said to hold; with three Apps that each read it at each notice, one after
+    another."""
+    told = SimpleNamespace(at=kept.at, reads=0, seen=0, holds=False)
+    panel = offered(Shown())
+
+    def by_turns(panel):
         told.reads += 1
-        return Held(()) if told.holds or told.reads % 2 == 0 else \
-            mcp_modules._Missed(STORE_UNAVAILABLE, FULL)
-    reads._asked = by_turns
-    reads.begin()
-    panel = Shown()
+        return Held(()) if told.holds or told.reads % 2 == 0 else CANNOT
+    kept.finds = by_turns
 
     async def read(times=1):
         for _ in range(times):
-            await reads.read(offered(panel), DAY, LONG)
+            await kept.reads.read(panel, DAY)
 
     async def apps_read():
         # A loop would have no end.
         while told.seen < len(told.at) and told.reads < 1000:
             told.seen = len(told.at)
             await read(3)
-    return SimpleNamespace(clock=clock, told=told, read=read,
-                           apps_read=apps_read)
+    with kept.reads.followed([panel.uri]):
+        yield SimpleNamespace(clock=kept.clock, told=told, read=read,
+                              apps_read=apps_read)
+
+
+def test_no_step_is_left_to_come_as_a_stream_ends(kept):
+    panel = offered(Shown())
+    kept.finds = lambda panel: CANNOT
+
+    async def ends():
+        with kept.reads.followed([panel.uri]):
+            await kept.reads.read(panel, DAY)
+            assert len(kept.clock.due) == 1
+        assert kept.clock.due == []
+    asyncio.run(ends())
+
+
+def test_a_panel_that_has_gone_from_the_list_is_followed_no_longer(kept):
+    """Though it was being read as the stream was opened with another list."""
+    gone, other = offered(Shown()), offered(Shown())
+
+    async def reopened():
+        comes = asyncio.Future()
+        kept.finds = lambda panel: comes
+        with kept.reads.followed([gone.uri, other.uri]):
+            reads = [asyncio.create_task(kept.reads.read(panel, DAY))
+                     for panel in (gone, other)]
+            await asyncio.sleep(0)
+        with kept.reads.followed([other.uri]):
+            comes.set_result(CANNOT)
+            assert await asyncio.gather(*reads) == [CANNOT, CANNOT]
+            # The one that is there still is read again.
+            [step] = kept.clock.due
+            assert kept.reads._unsettled.keys() == {other.uri}
+    asyncio.run(reopened())
 
 
 def test_one_that_can_be_read_and_cannot_by_turns_is_told_of_at_the_pace(
@@ -937,29 +1028,11 @@ def test_so_it_is_over_the_wire(made, adapter):
         seen = server.told.changed
         for _ in range(3):
             try:
-                server.read(offered(panel), DAY, LONG)
+                server.read(offered(panel), DAY)()
             except PanelsUnavailable:
                 pass
     # The stream was opened, and the panel was read again once.
     assert (server.told.changed, len(reads)) == (2, 6)
-
-
-def test_a_read_that_had_a_part_of_its_time_says_nothing_of_the_panel(
-        made, adapter):
-    """It was missed since the module's others had taken the rest, and it is
-    not read again for that, nor told of."""
-    late = made.panels[0]
-    late.late = True
-    server = followed(adapter, made, again=AT_ONCE)
-    assert unread(server.read, offered(late), DAY, SHORT) == (
-        made.id, NO_ANSWER, None)
-    late.late = False
-    asked = made.asked_by_host.count("resources/read")
-    # Whatever were to be read again would have been before this is told.
-    made.panels[1].fails = store_lost()
-    unread(server.read, offered(made.panels[1]), DAY, LONG)
-    eventually(lambda: made.asked_by_host.count("resources/read") > asked + 5)
-    assert late.let_go == 1 and server.told.changed == 1
 
 
 def test_it_is_read_again_for_the_day_last_asked_for(made, adapter):
@@ -972,8 +1045,8 @@ def test_it_is_read_again_for_the_day_last_asked_for(made, adapter):
     panel.read = kept
     panel.fails = store_lost()
     server = followed(adapter, made, again=(0.2,))
-    unread(server.read, offered(panel), DAY, LONG)
-    unread(server.read, offered(panel), NEXT, LONG)
+    unread(server.read(offered(panel), DAY))
+    unread(server.read(offered(panel), NEXT))
     eventually(lambda: len(asked) > 3)
     assert asked[:2] == [DAY.isoformat(), NEXT.isoformat()]
     assert set(asked[2:]) == {NEXT.isoformat()}
@@ -984,13 +1057,13 @@ def test_a_read_in_between_counts_as_one_of_these(made, adapter):
     panel = made.panels[0]
     panel.fails = store_lost()
     server = followed(adapter, made)
-    unread(server.read, offered(panel), DAY, LONG)
-    unread(server.read, offered(panel), DAY, LONG)
+    unread(server.read(offered(panel), DAY))
+    unread(server.read(offered(panel), DAY))
     assert server.told.changed == 1
     panel.fails = None
-    assert server.read(offered(panel), DAY, LONG) == Held(())
+    assert server.read(offered(panel), DAY)() == Held(())
     assert eventually(lambda: server.told.changed) == 2
-    assert server.read(offered(panel), DAY, LONG) == Held(())
+    assert server.read(offered(panel), DAY)() == Held(())
     assert server.told.changed == 2
 
 
@@ -998,9 +1071,9 @@ def test_each_read_of_it_takes_the_next_wait(made, adapter):
     panel = made.panels[0]
     panel.fails = store_lost()
     server = followed(adapter, made, again=(PATIENCE * 10, 0.01, *NEVER))
-    unread(server.read, offered(panel), DAY, LONG)
+    unread(server.read(offered(panel), DAY))
     # The first wait is past any patience, and the second read ends it.
-    unread(server.read, offered(panel), DAY, LONG)
+    unread(server.read(offered(panel), DAY))
     assert eventually(
         lambda: made.asked_by_host.count("resources/read") == 3)
     assert server.told.changed == 1
@@ -1011,14 +1084,14 @@ def test_while_the_stream_is_broken_nothing_is_read_again(made, adapter):
     panel = made.panels[0]
     panel.fails = store_lost()
     server = followed(adapter, made, again=(0.3, *NEVER))
-    unread(server.read, offered(panel), DAY, LONG)
+    unread(server.read(offered(panel), DAY))
     made.stop()
     assert eventually(lambda: server.told.changed == 2)
     made.start()
-    assert unread(server.read, offered(panel), DAY, LONG)[1] == \
+    assert unread(server.read(offered(panel), DAY))[1] == \
         STORE_UNAVAILABLE
     panel.fails = None
-    assert server.read(offered(panel), DAY, LONG) == Held(())
+    assert server.read(offered(panel), DAY)() == Held(())
     assert (server.told.changed, server.told.broke) == (2, [NO_ANSWER])
 
 
@@ -1028,12 +1101,12 @@ def test_what_could_not_be_read_before_a_break_is_nothing_after_it(
     panel = made.panels[0]
     panel.fails = store_lost()
     server = followed(adapter, made, again=(0.05, *NEVER))
-    unread(server.read, offered(panel), DAY, LONG)
+    unread(server.read(offered(panel), DAY))
     eventually(lambda: made.asked_by_host.count("resources/read") == 2)
     made.cut()
     assert eventually(lambda: server.told.changed == 2)
     panel.fails = None
-    assert server.read(offered(panel), DAY, LONG) == Held(())
+    assert server.read(offered(panel), DAY)() == Held(())
     assert server.told.changed == 2
 
 
@@ -1049,8 +1122,7 @@ def test_a_key_that_is_put_back_is_found_with_nothing_asked(made, adapter):
     server.begin()
     eventually(lambda: server.told.changed)
     made.host_key_file.unlink()
-    assert unread(server.read, offered(made.panels[0]), DAY,
-                  LONG)[1] == KEY_MISSING
+    assert unread(server.read(offered(made.panels[0]), DAY))[1] == KEY_MISSING
     made.host_key_file.write_text(key)
     assert eventually(lambda: server.told.changed == 2)
     assert server.told.broke == []
@@ -1073,8 +1145,8 @@ def test_nothing_is_left_once_it_is_closed(made, adapter, caplog):
     eventually(lambda: server.told.changed)
     [thread] = of_its_own()
     # One panel is being read again, and one was never answered.
-    unread(server.read, offered(panel), DAY, LONG)
-    unread(server.read, offered(late), DAY, LONG)
+    unread(server.read(offered(panel), DAY))
+    unread(server.read(offered(late), DAY))
     assert of_its_own() == [thread]
     server.close()
     assert not thread.is_alive()
@@ -1085,6 +1157,19 @@ def test_nothing_is_left_once_it_is_closed(made, adapter, caplog):
     assert (server.told.changed, server.told.broke) == (told, [])
     assert caplog.records == []
     server.close()
+
+
+def test_the_close_cancels_the_steps_that_were_to_come(made, adapter):
+    """A loop that takes a while to end, as one does that waits for the system
+    to find a name, would else take them meanwhile."""
+    panel = made.panels[0]
+    panel.fails = store_lost()
+    server = followed(adapter, made)
+    unread(server.read(offered(panel), DAY))
+    step = server._reads._unsettled[panel.uri].step
+    assert not step.cancelled()
+    server.close()
+    assert step.cancelled()
 
 
 def test_it_ends_at_whatever_moment_it_is_closed(made, adapter):
@@ -1109,7 +1194,7 @@ def test_a_read_that_is_under_way_as_it_is_closed_is_answered(
     server = adapter(made.module, host(made))
     found = []
     reading = threading.Thread(target=lambda: found.append(
-        unread(server.read, offered(panel), DAY, LONG)))
+        unread(server.read(offered(panel), DAY))))
     reading.start()
     eventually(lambda: made.asked_by_host)
     server.close()
@@ -1128,7 +1213,7 @@ def test_once_it_is_closed_nothing_starts_it_again(made, adapter):
     before = set(threading.enumerate())
     panel = offered(made.panels[0])
     for each in (server, never):
-        assert unread(each.read, panel, DAY, LONG) == (
+        assert unread(each.read(panel, DAY)) == (
             made.id, NO_ANSWER, None)
         assert unread(each.begin) == (made.id, NO_ANSWER, None)
     with pytest.raises(ModuleUnavailable) as error:
