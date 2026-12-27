@@ -909,32 +909,39 @@ async function theBands(mode) {
   } finally {
     await app.close()
   }
-  if (isPhone) await theBandsInALowWindow(mode)
 }
 
 // Over a keyboard, and in the low window of a phone of 375 with one up, which has no
-// safe areas: three things quoted, with the caret in the last answer.
-async function theBandsInALowWindow(mode) {
-  for (const [what, names, low] of [['a stop that failed', ['stop'], true], ['a model that was not saved', ['model'], true], ['both', ['stop', 'model'], true], ['a stop that failed and a model that was not saved', ['stop', 'model'], false]]) {
-    const app = await open({ ...mode, viewport: { ...PHONE, width: low ? 375 : PHONE.width } }, { areas: low ? NO_AREAS : AREAS })
+// safe areas: three things quoted, with the caret in the last answer. Both of those
+// that are the box's own are there more than such a window has the room for.
+const [LAST, ANSWER] = ['[data-testid=quoted]:nth-child(3) textarea', '[data-testid=quoted-answer]']
+const OVER_A_KEYBOARD = [
+  { what: 'a file that was refused', names: ['tray'], field: FIELD },
+  { what: 'a quoted file that did not open', names: ['quoted'], quotes: [TICKETS], field: ANSWER },
+  { what: 'a stop that failed and a model that was not saved', names: ['stop', 'model'], field: FIELD },
+  { what: 'a stop that failed', names: ['stop'], quotes: QUESTIONS, field: LAST, isLow: true },
+  { what: 'a model that was not saved', names: ['model'], quotes: QUESTIONS, field: LAST, isLow: true },
+  { what: 'both', names: ['stop', 'model'], quotes: QUESTIONS, field: LAST, isLow: true },
+]
+async function theBandsOverAKeyboard(mode) {
+  for (const { what, names, quotes = [], field, isLow = false } of OVER_A_KEYBOARD) {
+    const app = await open({ ...mode, viewport: { ...PHONE, width: isLow ? 375 : PHONE.width } }, { areas: isLow ? NO_AREAS : AREAS })
     const { page } = app
     try {
       const reply = await app.reply()
-      for (const question of low ? QUESTIONS : []) await app.quote(question)
-      const field = low ? '[data-testid=quoted]:nth-child(3) textarea' : FIELD
+      for (const question of quotes) await app.quote(question)
       await page.focus(field)
-      await app.tall(low ? 407 : PHONE.height - KEYBOARD)
+      await app.tall(isLow ? 407 : PHONE.height - KEYBOARD)
       const before = await rowOf(page)
       for (const name of names) {
         await app.goesWrong(name)
         await page.focus(field)
         await sleep(SETTLED)
       }
-      const [row, out] = [await rowOf(page), await page.evaluate(outOfView, low && names.length > 1 ? [] : names.map((name) => BANDS[name]))]
-      app.holds(low
-        ? `at 375 by 407 with three quoted, ${what}: ${names.length > 1 ? '' : 'the sentence, '}the row, where it was, and the line with the caret are in view`
-        : `over a keyboard, ${what}: both sentences, the row, where it was, and the line with the caret are in view`, row === before && out.length === 0, { before, row, out })
-      await app.shoot(`${what}, ${low ? 'at 375 by 407 with three quoted' : 'over a keyboard'}`)
+      const isMore = isLow && names.length > 1
+      const [row, out] = [await rowOf(page), await page.evaluate(outOfView, isMore ? [] : names.map((name) => BANDS[name]))]
+      app.holds(`${isLow ? 'at 375 by 407 with three quoted' : 'over a keyboard'}, ${what}: ${isMore ? '' : 'what is said of it, '}the row, where it was, and the line with the caret are in view`, row === before && out.length === 0, { before, row, out })
+      await app.shoot(`${what}, ${isLow ? 'at 375 by 407 with three quoted' : 'over a keyboard'}`)
       await reply.land()
     } finally {
       await app.close()
@@ -1033,6 +1040,7 @@ const JOURNEYS = [
   { run: whereNothingIsBlurred, sizes: ['phone'] },
   { run: byTab },
   { run: theBands },
+  { run: theBandsOverAKeyboard, sizes: ['phone'] },
   { run: everyWidth, sizes: ['phone'] },
   { run: forcedColours },
 ]
