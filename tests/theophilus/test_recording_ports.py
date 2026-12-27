@@ -24,6 +24,7 @@ from theophilus.ports.module_server import (
     Operation,
     Reached,
 )
+from theophilus.ports.panel_server import Held, Offered, PanelsUnavailable
 from theophilus.ports.secret_store import ClientKeyUnavailable
 from theophilus.recording import TABLES, Recorded, Recorder, Table
 from theophilus.user_settings import UserSettings
@@ -171,7 +172,7 @@ CASES = [(part, member) for part, interface in sorted(ALL.items())
 
 # What is recorded only when it fails: each goes with a call of the
 # memory's, or with a read of the App's, that has an entry of its own.
-SILENT = {f"conversation.{member}" for member in (
+SILENT = {"panel_server.panels"} | {f"conversation.{member}" for member in (
     "add_messages", "add_waiting", "close", "count", "count_at", "filled",
     "exchange", "forget_attachment", "holds", "latest_updates",
     "save_update", "unfinished", "unreplied", "waiting")}
@@ -270,4 +271,31 @@ def test_a_clients_key_that_cannot_be_read_is_told_by_the_module_it_misses(
         "provider", "secret_store")
     with pytest.raises(ClientKeyUnavailable):
         getattr(proxy, read)("lamp")
+    assert fake_log.entries == []
+
+
+def test_a_panel_of_a_modules_that_was_read_is_kept_by_no_word_of_it(
+        fake_log):
+    held = Held(({"SENTINEL": "SENTINEL"},))
+
+    class Module:
+        def read(self, panel, day):
+            return held
+
+    assert Recorder(fake_log).proxy(
+        Module(), "dashboard", "panel_server").read(
+        Offered("SENTINEL", "SENTINEL"), "SENTINEL") is held
+    [entry] = fake_log.entries
+    assert (entry.component, entry.name, entry.level, entry.fields) == (
+        "dashboard", "panel_server.read", "debug", {})
+
+
+@pytest.mark.parametrize("member", ["panels", "read"])
+def test_a_modules_panels_that_cannot_be_read_are_told_by_the_panel_it_leaves(
+        fake_log, member):
+    proxy = Recorder(fake_log).proxy(
+        Spy(PanelsUnavailable("lamp", "store_unavailable", "SENTINEL")),
+        "dashboard", "panel_server")
+    with pytest.raises(PanelsUnavailable):
+        getattr(proxy, member)()
     assert fake_log.entries == []

@@ -105,6 +105,7 @@ const FAILURES: Record<string, string> = {
   ModuleUnavailable: 'the installed service cannot be reached',
   ClientKeyUnavailable: 'the key to an installed service cannot be read',
   ClientKeyFileRefused: 'the key to an installed service cannot be read',
+  PanelsUnavailable: 'the dashboard panels of an installed service cannot be read',
   // Theophilus itself.
   StartRefused: 'another Theophilus is using its memory, or its memory key is missing',
   Stopping: 'Theophilus is stopping',
@@ -1130,6 +1131,12 @@ const CALLS: Record<string, Call> = {
     },
   },
   'module_server.close': plainCall('Stopped looking for a service installed with Theophilus', 'Ending the search for a service installed with Theophilus'),
+  // Its panels, as the dashboard reads one. One that could not be read is a
+  // panel that was not filled, which is said there, with why.
+  'panel_server.panels': plainCall('Listed the dashboard panels of a service installed with Theophilus', 'Listing the dashboard panels of a service installed with Theophilus'),
+  'panel_server.read': plainCall('Read a dashboard panel of a service installed with Theophilus', 'Reading a dashboard panel of a service installed with Theophilus'),
+  'panel_server.begin': plainCall('Started following the dashboard panels of a service installed with Theophilus', 'Starting to follow the dashboard panels of a service installed with Theophilus'),
+  'panel_server.close': plainCall('Stopped following the dashboard panels of a service installed with Theophilus', 'Ceasing to follow the dashboard panels of a service installed with Theophilus'),
   // The conversation's own record. All but the first two are logged only
   // when they fail.
   'conversation.fill': {

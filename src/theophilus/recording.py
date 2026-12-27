@@ -100,6 +100,7 @@ from theophilus.ports.memory import (
 )
 from theophilus.ports.module_server import ModuleServer, ModuleUnavailable
 from theophilus.ports.notices import Notices
+from theophilus.ports.panel_server import PanelServer, PanelsUnavailable
 from theophilus.ports.provider import (
     ASKED_FOR,
     CallFailed,
@@ -574,6 +575,21 @@ MODULE_SERVER = Table(ModuleServer, "module_server", (ModuleUnavailable,), {
     "close": Member("debug"),
 })
 
+# A module's panels, as the dashboard reads one: that it was read, and never
+# a word of what it holds or of what it is. One that could not be is a panel
+# that was not filled, which has an entry of its own, with why; and what was
+# last listed is no call to the module, so it is recorded only where it fails
+# for no reason of the port's.
+PANEL_SERVER = Table(PanelServer, "panel_server", (PanelsUnavailable,), {
+    "panels": Member(recorded=lambda call: not _ok(call) and
+                     not isinstance(call.error, PanelsUnavailable)),
+    "read": Member("debug", recorded=lambda call: not isinstance(
+        call.error, PanelsUnavailable)),
+    # The adapter's own, beside the port's.
+    "begin": Member("debug"),
+    "close": Member("debug"),
+})
+
 
 def _grants_saved(call: Call) -> list[Mapping[str, Value]]:
     saved = tuple(call.result)
@@ -809,7 +825,8 @@ USAGE_STORE = Table(UsageStore, "usage_store", (UsageUnavailable,), {
 # Every table, by the part's name.
 TABLES: Mapping[str, Table] = {table.part: table for table in (
     MEMORY, CONVERSATION, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO,
-    DASHBOARD, WORK_QUEUE, NOTICES, FILES, USAGE_STORE, MODULE_SERVER)}
+    DASHBOARD, WORK_QUEUE, NOTICES, FILES, USAGE_STORE, MODULE_SERVER,
+    PANEL_SERVER)}
 
 # What last_reply reads: the entry a reply's provider call leaves, under the
 # part that made the reply, with the context bar's two numbers in its

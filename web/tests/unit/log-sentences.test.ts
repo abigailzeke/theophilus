@@ -195,6 +195,10 @@ const LISTED: Array<[string, string]> = [
   ['provider', 'module_server.reached'],
   ['provider', 'module_server.close'],
   ['dashboard', 'secret_store.read_host_key'],
+  ['dashboard', 'panel_server.panels'],
+  ['dashboard', 'panel_server.read'],
+  ['dashboard', 'panel_server.begin'],
+  ['dashboard', 'panel_server.close'],
   ['memory', 'conversation.fill'],
   ['memory', 'conversation.add_messages'],
   ['memory', 'conversation.holds'],
@@ -433,6 +437,18 @@ describe('a sentence for every entry of the design', () => {
       'The agent has no tools of the service lamp for this reply: odd.',
     ])
     expect(says('provider', 'module_server.reached', { count: 5 }, 'ok')).toBe('Reached a service installed with Theophilus: 5 tools.')
+  })
+
+  it('says what was done with the panels of a service installed with Theophilus, and with its two keys, and never which panel', () => {
+    const said = (name: string) => says('dashboard', name, {}, 'ok')
+    expect(['panels', 'read', 'begin', 'close'].map((name) => said(`panel_server.${name}`))).toEqual([
+      'Listed the dashboard panels of a service installed with Theophilus.',
+      'Read a dashboard panel of a service installed with Theophilus.',
+      'Started following the dashboard panels of a service installed with Theophilus.',
+      'Stopped following the dashboard panels of a service installed with Theophilus.',
+    ])
+    expect(says('dashboard', 'panel_server.read', { reason: 'no_answer' }, 'PanelsUnavailable')).toBe('Reading a dashboard panel of a service installed with Theophilus failed: the dashboard panels of an installed service cannot be read.')
+    for (const name of ['read_client_key', 'read_host_key']) expect(said(`secret_store.${name}`)).toBe('Read the key to a service installed with Theophilus.')
   })
 
   it('says why the services installed with Theophilus are not used, or one of them', () => {
