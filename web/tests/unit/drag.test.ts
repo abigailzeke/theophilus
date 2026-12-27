@@ -235,15 +235,24 @@ describe('a thing that is carried', () => {
     expect([carried, come.at(-1)]).toEqual([{ x: 40, y: 100 }, { x: 40, y: 150 }])
   })
 
-  it('has come nowhere while the finger is where it came down, in a place stretched beyond it, made smaller, or held back from the wall\'s edge; and by a mouse as far as that pulled it', async () => {
+  it('is carried nowhere, and nothing is said of it, until the finger has gone from where it lifted it, however that trembles; and has come nowhere once that is back there, in a place stretched beyond it, made smaller, or held back from the wall\'s edge, or by a mouse as far as that pulled it', async () => {
     const held = async (x: number, y: number) => {
+      come.length = 0
       byFinger(x, y)
       vi.advanceTimersByTime(500)
       await frames(2)
+      pointer('pointermove', x - 6, y + 8)
+      await frames(2)
+      const still = come.length
       const { scale } = part.style
+      pointer('pointermove', x, y + 11)
+      await frames(1)
+      const gone = come.length
+      pointer('pointermove', x, y)
+      await frames(2)
       pointer('pointerup', x, y)
       await frames(1)
-      return [scale, come.at(-1)]
+      return [still, gone, scale, come.at(-1)]
     }
     const nowhere = { x: 0, y: 0 }
     const stretched = await held(60, 390)
@@ -253,12 +262,18 @@ describe('a thing that is carried', () => {
     // than 8 points past the near one.
     high = 100
     place.getBoundingClientRect = () => box(16, 270, 358, 132)
-    expect([stretched, smaller, await held(370, 300)]).toEqual([['1.03', nowhere], ['0.6', nowhere], ['1.03', nowhere]])
+    expect([stretched, smaller, await held(370, 300)]).toEqual([[0, 1, '1.03', nowhere], [0, 1, '0.6', nowhere], [0, 1, '1.03', nowhere]])
     byMouse = true
+    come.length = 0
     pointer('pointerdown', 60, 300, aMouse)
     pointer('pointermove', 60, 305, aMouse)
     await frames(2)
-    expect(come.at(-1)).toEqual({ x: 0, y: 5 })
+    const still = come.length
+    for (const y of [330, 305]) {
+      pointer('pointermove', 60, y, aMouse)
+      await frames(2)
+    }
+    expect([still, come.at(-1)]).toEqual([0, { x: 0, y: 5 }])
   })
 
   it('stays on the wall, a little past its edge at the most', async () => {
@@ -384,6 +399,7 @@ describe('how it is let go', () => {
   it('is carried no more once the wall has left the page', async () => {
     byFinger()
     vi.advanceTimersByTime(500)
+    pointer('pointermove', 60, 340)
     await frames(2)
     unmount()
     const before = come.length

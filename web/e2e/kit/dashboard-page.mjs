@@ -44,7 +44,8 @@
 // to, refuses, or is not reached (kit/made-up-server.ts), fast presses on one
 // control each count, a second tile moved leaves the first where it was put,
 // and an answer moves nothing, also under a tile in the hand and after Done, and
-// where it brings what a panel just shown holds. A change that was not kept is
+// where it brings what a panel just shown holds. A tile that is held still has
+// moved nothing, whatever comes under it, and asks for no order. A change that was not kept is
 // said, whatever is done meanwhile and kept after it, until its Retry has it
 // made again where the tiles are by then, or the server says that it has it. The
 // page follows that tile wherever it goes, after Done too. So it is of a size,
@@ -829,6 +830,34 @@ export default async function dashboardPage(kit) {
     }
     if (held.held !== '30' || come.after.held !== '30' || !isStill(come) || without(come.after.given, '30') !== without(wanted, '30') || without(dropped.given, '30') !== without(wanted, '30') || dropped.given === wanted || end.given !== dropped.given || order !== dropped.given) beneath.push(`${fate}: ${JSON.stringify([held.held, come.after.held, come.after.given, dropped.given, order])}, ${movedBy(come)}`)
   }
+  // One that is held still as an earlier step is lost, near the head and near the
+  // foot of what is seen, where that step had moved every tile: it stands where it
+  // did before, and asks for nothing.
+  const FAR = '30'
+  const unstill = []
+  let stills = 0
+  for (const fate of ['refused', 'lost']) for (const isAtHead of [true, false]) for (const isLeft of [true, false]) {
+    const { given: whole, order: drawnWhole } = await edit(40)
+    await give(40, { served: true })
+    await pick(FAR)
+    await tap(part(40, 'arrange-first'))
+    await page.$eval(part(40, 'view'), (view) => (view.scrollTop = 300))
+    await settle()
+    // The lowest that a tile can be pressed is over the bar.
+    const { tiles, seen, foot, said } = await look(40)
+    const y = isAtHead ? seen.from + 20 : foot - 12
+    const tile = tiles.filter(({ x }) => (x < tiles[0].x + 1) === isLeft).find((each) => each.id !== FAR && each.y < y - 2 && each.y + each.height > y + 2)
+    if (!tile) continue
+    stills += 1
+    await hand.lift(tile.x + tile.width / 2, y)
+    const held = await look(40)
+    const come = await watched(40, () => answer(fate))
+    const dropped = await letGo(40)
+    await answerAll('kept')
+    const { order } = await ofServer()
+    if (held.held !== tile.id || come.after.held !== tile.id || come.after.order !== drawnWhole || !isStill(come) || dropped.given !== whole || dropped.said !== said || order !== whole) unstill.push(`${tile.id}, ${fate}, at the ${isAtHead ? 'head' : 'foot'}: ${JSON.stringify([held.held, come.after.held, come.after.order === drawnWhole, dropped.given, dropped.said.slice(said.length)])}, ${movedBy(come)}`)
+  }
+  check('and a tile that is held still as an earlier step is lost, near the head or the foot of what is seen, stands where it did before that step, with the page where it was, and is let go with no order asked for', stills > 4 && unstill.length === 0, `${stills}: ${unstill.join(' | ')}`)
   // Done at the page's very end, before a step that costs the wall a row is
   // answered, or one that gave it a row and is refused, or never answered.
   for (const [handle, fate, rows] of [[COSTS, 'kept', 0], [GIVES, 'refused', -BY], [GIVES, 'lost', -BY]]) {
