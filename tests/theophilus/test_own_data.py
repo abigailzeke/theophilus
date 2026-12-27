@@ -872,6 +872,19 @@ def test_a_file_that_went_since_it_was_listed_stands_there_with_why(
          "file": "map.png", "refused": why}]}]
 
 
+def test_a_file_written_since_it_was_listed_has_the_size_it_was_read_at(
+        own, files):
+    files.put("outputs/plan.md", b"# Plan", changed=RESETS)
+    opening = files.open_output
+
+    def written(path):
+        files.put(path, b"# The whole plan", changed=RESETS)
+        return opening(path)
+    files.open_output = written
+    [block] = read(own, "files")
+    assert [item["bytes"] for item in block["items"]] == [16]
+
+
 def test_a_files_name_is_made_one_line(own, files):
     files.put("outputs/two\nlines.md", b"# Plan", changed=RESETS)
     files.put(f"outputs/{'x' * 251}.md", b"# Plan",
