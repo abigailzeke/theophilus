@@ -146,7 +146,7 @@ def test_every_member_of_the_dashboards_file_has_its_describer():
     table = TABLES["dashboard"]
     assert table.interface is DashboardFile and table.own
     assert members(DashboardFile) == sorted(table.members) == \
-        ["arrange", "read", "show"]
+        ["arrange", "read", "resize", "show"]
 
 
 def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
