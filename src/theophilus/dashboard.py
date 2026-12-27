@@ -1,6 +1,6 @@
 """The dashboard: its panels, each as the App reads one, joined from the
-panel definitions, the tool registry, what the user has chosen, and what
-fills each panel's source.
+panel definitions, what the modules offer, the tool registry, what the user
+has chosen, and what fills each panel's source.
 
 The panels are, in their default order: each one defined; then those that the
 modules offer, each service installed with Theophilus by itself; then one for
