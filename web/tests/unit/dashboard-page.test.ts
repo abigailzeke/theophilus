@@ -410,6 +410,32 @@ describe('a tile that is lifted', () => {
     expect([carried.at(-1), ended, it.said, it.all('tile-pick').map((pick) => pick.getAttribute('aria-pressed')), it.all('arrange-bar').length]).toEqual([id, [null, idsOf(panels), `tile-title of ${id}`], [], ['false', 'false', 'false'], 0])
   })
 
+  // As where a change asked for before is lost while another tile is in the hand.
+  it('that is held still stands where every order that comes meanwhile has it, and asks for nothing as it is let go, or put back', async () => {
+    const panels = board('small', 'small', 'small', 'small')
+    const [one, two, three, four] = panels
+    const orders = [[two!, one!, three!, four!], [four!, two!, three!, one!], panels]
+    for (const by of ['up', 'cancel']) {
+      const it = await given({ panels: [three!, one!, two!, four!], arranging: true })
+      vi.useFakeTimers()
+      await rest(it, it.pick(one!.id), SHORT + 10)
+      const seen = []
+      for (const order of orders) {
+        it.props.panels = order
+        await vi.advanceTimersByTimeAsync(80)
+        // A hand trembles.
+        await carry(it, 25, 26)
+        seen.push([isHeld(it), drawn(it)])
+      }
+      it.point(window, `pointer${by}`)
+      await vi.advanceTimersByTimeAsync(80)
+      expect([seen, it.said, drawn(it), it.pick(one!.id).getAttribute('aria-pressed'), words(it.one('dashboard-said'))]).toEqual([orders.map((order) => [one!.id, idsOf(order)]), [], idsOf(panels), 'true', ''])
+      vi.useRealTimers()
+      it.unmount()
+    }
+    page = null
+  })
+
   // What a second finger does on a phone.
   it('is the one that is moved and picked though another is pressed while it is in the hand', async () => {
     const panels = board('small', 'small', 'small')

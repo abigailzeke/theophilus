@@ -125,7 +125,7 @@ const SHORT = 250
 const TOLD_ONCE = 2
 // Why a change was not kept, in words, by what it was of; but for a server that
 // was not reached, which the panels say for as long as that is so.
-const NOT_KEPT = { panel: D.notSavedFor, order: D.notArrangedFor }
+const NOT_KEPT = { panel: D.notSavedFor, size: D.notSavedFor, order: D.notArrangedFor }
 
 const page = useTemplateRef<HTMLElement>('page')
 const wall = useTemplateRef<InstanceType<typeof Wall>>('wall')
@@ -261,12 +261,12 @@ function show(id: string) {
   emit('choose', id, true)
   void follow(() => tiles.value.has(id), () => bringClear(id))
 }
-// Of a change that is asked for again, the tile is followed that is moved, or is
-// not there yet, since it is to be shown. One that is to be hidden, or was moved
-// and is hidden by now, leaves none to follow.
+// Of a change that is asked for again, the tile is followed that is moved or
+// sized, or is not there yet, since it is to be shown. One that is to be hidden,
+// or was moved or sized and is hidden by now, leaves none to follow.
 function again(asked: NotKept) {
   const { of, id } = asked
-  const isFollowed = tiles.value.has(id) === (of === 'order')
+  const isFollowed = tiles.value.has(id) === (of !== 'panel')
   if (isFollowed && isArranging.value) picked.value = id
   emit('again')
   if (isFollowed) void follow(() => props.notKept !== asked && tiles.value.has(id), () => {
@@ -420,7 +420,7 @@ useKeptFocus(page, (had): Heir => {
         <Button v-if="arranges && !arranging" variant="ghost" type="button" class="bg-agent-tile" :aria-label="D.editNamed" @click="emit('edit')">{{ D.edit }}</Button>
       </div>
 
-      <DashboardNotShown v-if="isArranging && hidden.length" ref="notShown" :panels="hidden" class="mt-5 [&_button]:scroll-mt-1.75 [&_button]:scroll-mb-[var(--foot-height)]" @show="show" />
+      <DashboardNotShown v-if="isArranging && hidden.length" ref="notShown" :panels="hidden" :agent="agent" class="mt-5 [&_button]:scroll-mt-1.75 [&_button]:scroll-mb-[var(--foot-height)]" @show="show" />
       <!-- What the page has at its foot, past the room of what stands there,
            for as long as it is kept higher than what it holds. -->
       <div class="relative flex-1" aria-hidden="true"><div ref="empty" class="absolute inset-x-0 top-[var(--foot-height)] bottom-[calc(-1*var(--foot-height))]" /></div>

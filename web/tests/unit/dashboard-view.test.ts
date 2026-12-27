@@ -2,8 +2,9 @@
 // one dashboard and the fake API: its row in the place that the frame gives
 // it, and the way back that says; that it has the dashboard read as it opens,
 // and once more as a share's window starts again; each of the states given
-// through to its page, and Retry held until the answer; and that nothing on it
-// can be pressed but a tile, a question, Retry and the way back. How it stands
+// through to its page, and Retry held until the answer; that nothing on it can
+// be pressed but a tile, a question, Retry, the way back and Edit; and arranging,
+// from Edit to Done, with each change asked of the server once. How it stands
 // in the App is held by frame-under-the-top.test.ts, what the App does with a
 // question that was pressed, by answering.test.ts, and how it looks, by
 // e2e/dashboard.mjs. Then a panel opened from its tile, whose modal dialog is a
@@ -18,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Result } from '../../src/lib/api'
 import type { AttachedFile } from '../../src/lib/files'
 import type { PanelStanding } from '../../src/lib/panel-standing'
+import { layOut } from './dashboard-stand'
 import { settle } from './fake'
 import { mount, pastTheMountingMillisecond } from './kit-mount'
 import { desktop, media } from './media'
@@ -225,12 +227,127 @@ describe('what its page is given', () => {
     expect([seen, view.tiles()]).toEqual([[[true, null], [true, 'true'], [true, null], [true, 'true'], [null, null]], ['one', 'two']])
   })
 
-  it('offers nothing to press but a tile, a question, Retry and the way back: neither arranging, nor a control that would do nothing', async () => {
+  it('offers nothing to press but a tile, a question, Retry, the way back and Edit: no control that would do nothing', async () => {
     await ready(panel('one', { failure: 'failed', blocks: [] }), panel('two', { failure: 'failed', blocks: [] }), panel('asked', QUESTIONS), panel('away', { shown: false, blocks: [] }))
     const view = await opened()
     const controls = [...view.root.querySelectorAll<HTMLElement>('button, a, input, select, textarea')]
-    expect(controls.map((control) => control.dataset.testid ?? control.dataset.slot ?? control.getAttribute('aria-label')?.replace(/[\u2068\u2069]/g, '')).toSorted()).toEqual(['Reply: Which night?', 'block-more', 'button', 'dashboard-back', 'tile-title', 'tile-title', 'tile-title'])
-    expect(view.part('dashboard-edit')).toBeNull()
+    expect(controls.map((control) => control.dataset.testid ?? control.dataset.slot ?? control.getAttribute('aria-label')?.replace(/[\u2068\u2069]/g, '')).toSorted()).toEqual(['Reply: Which night?', 'block-more', 'button', 'dashboard-back', 'dashboard-edit', 'tile-title', 'tile-title', 'tile-title'])
+  })
+})
+
+describe('arranging', () => {
+  type View = Awaited<ReturnType<typeof opened>>
+  beforeEach(() => layOut())
+  afterEach(() => void vi.restoreAllMocks())
+  // Edit or Done pressed, once its first moments are over.
+  const turn = async (view: View) => {
+    const press = new MouseEvent('click', { bubbles: true, cancelable: true })
+    Object.defineProperty(press, 'timeStamp', { value: performance.now() + 1000 })
+    view.part('dashboard-edit')!.dispatchEvent(press)
+    await nextTick()
+    await nextTick()
+  }
+  const control = (view: View) => view.words('dashboard-edit')
+  const pick = async (view: View, id: string) => view.press([...view.root.querySelectorAll<HTMLElement>('[data-testid=tile-pick]')].find((each) => each.closest<HTMLElement>('[data-panel]')!.dataset.panel === id)!)
+  const isSaving = (view: View) => view.part('dashboard-edit')!.querySelector('[data-slot=spinner]') !== null
+  const PANELS = [panel('one', { size: 'small' }), panel('two', QUESTIONS), panel('three'), panel('away', { shown: false, blocks: [] })]
+
+  it('begins by Edit, while a press on a tile or on a question of it picks the tile, and opens and quotes nothing, with no way back; and ends by Done', async () => {
+    await ready(...PANELS)
+    const view = await opened()
+    const seen = [[control(view), Boolean(view.part('dashboard-back')), Boolean(view.part('arrange-hint'))]]
+    await turn(view)
+    seen.push([control(view), Boolean(view.part('dashboard-back')), Boolean(view.part('arrange-hint'))])
+    const answers = [...view.root.querySelectorAll<HTMLElement>('[data-testid=dashboard-tile] :is(button, a)')].filter((each) => !each.closest('[inert]')).map((each) => each.dataset.testid)
+    await pick(view, 'two')
+    const picked = view.part('arrange-bar')!.querySelector('bdi')!.textContent
+    await turn(view)
+    seen.push([control(view), Boolean(view.part('dashboard-back')), Boolean(view.part('arrange-bar'))])
+    expect([seen, answers, picked, view.said, view.part('panel-dialog')]).toEqual([[['Edit', true, false], ['Done', false, true], ['Edit', true, false]], Array(3).fill('tile-pick'), 'The two', [], null])
+  })
+
+  it('asks the server once for an order, a size, a hide and a show, each in its turn, with what was asked for there at once and still as each is answered; and Done has a spinner until the last answer', async () => {
+    // Each small, so that they are drawn in their order.
+    const SMALL = PANELS.map((each) => ({ ...each, size: 'small' }))
+    await ready(...SMALL)
+    const { world } = held.fake!
+    const gives: ((answer: Result<unknown>) => void)[] = []
+    Object.assign(world, { chosen: [], arranged: [], dashboardWrites: Array.from({ length: 4 }, () => new Promise<Result<unknown>>((resolve) => gives.push(resolve))) })
+    const view = await opened()
+    await turn(view)
+    await pick(view, 'one')
+    const now = () => [view.tiles().join(' '), dashboard.state.panels.find(({ id }) => id === 'one')!.size, isSaving(view)]
+    const [seen, asked] = [[now()], [] as string[][]]
+    for (const press of ['arrange-later', 'arrange-tall', 'arrange-hide']) {
+      await view.press(view.part(press))
+      seen.push(now())
+    }
+    await view.press(view.part('not-shown')!.querySelector('[data-panel=away]'))
+    const last = now()
+    const [ONE, TWO, THREE, AWAY] = SMALL
+    const [SIZED, HIDDEN] = [{ ...ONE!, size: 'tall' }, { ...ONE!, size: 'tall', shown: false, blocks: [] }]
+    const answers = [[TWO, ONE, THREE, AWAY], [TWO, SIZED, THREE, AWAY], [TWO, HIDDEN, THREE, AWAY], [TWO, HIDDEN, THREE, panel('away')]]
+    for (const [at, panels] of answers.entries()) {
+      await settle()
+      asked.push([...world.arranged.map((order) => order.join(' ')), ...world.chosen.map(({ id, ...sets }) => `${id} ${Object.values(sets)[0]}`)])
+      expect(now()).toEqual(last)
+      // Any reading made meanwhile has what the server had by then.
+      world.dashboard = { panels: panels as Given[] }
+      gives[at]!(answerNow())
+    }
+    await settle()
+    expect(seen).toEqual([['one two three', 'small', false], ['two one three', 'small', true], ['two one three', 'tall', true], ['two three', 'tall', true]])
+    expect([last, now()]).toEqual([['two three away', 'tall', true], ['two three away', 'tall', false]])
+    const ALL = ['two one three away', 'one tall', 'one false', 'away true']
+    expect(asked).toEqual([1, 2, 3, 4].map((count) => ALL.slice(0, count)))
+  })
+
+  it('has a change that the server refuses gone, with why over the bar, and asked for again by its Retry', async () => {
+    await ready(...PANELS)
+    const { world } = held.fake!
+    Object.assign(world, { chosen: [], dashboardWrites: [refused('failed')] })
+    const view = await opened()
+    await turn(view)
+    await pick(view, 'one')
+    await view.press(view.part('arrange-wide'))
+    await settle()
+    const sizeNow = () => [view.part('arrange-bar')!.querySelector('[aria-pressed=true]')!.getAttribute('aria-label'), view.part('dashboard-refused')?.querySelector('[role=alert]')?.textContent ?? null]
+    const gone = sizeNow()
+    await pastTheMountingMillisecond()
+    await view.press(view.part('dashboard-refused')!.querySelector('button'))
+    await settle()
+    expect([gone, sizeNow(), world.chosen]).toEqual([['Small', 'Could not save the change.'], ['Wide', null], Array(2).fill({ id: 'one', size: 'wide' })])
+  })
+
+  it('is offered by no control before there is a dashboard, nor where that could not be loaded, and is as soon as it is', async () => {
+    held.fake!.world.dashboardReads = []
+    const give = later()
+    held.fake!.store.state.phase = 'ready'
+    await settle()
+    held.fake!.world.dashboard = { panels: PANELS }
+    const next = later()
+    const view = await opened()
+    const seen = [[Boolean(view.part('dashboard-loading')), control(view)]]
+    await give(UNREACHABLE)
+    await next(UNREACHABLE)
+    seen.push([Boolean(view.part('dashboard-failed')), control(view)])
+    await view.press(view.part('dashboard-failed')!.querySelector('button'))
+    await settle()
+    seen.push([view.tiles().length === 3, control(view)])
+    expect(seen).toEqual([[true, null], [true, null], [true, 'Edit']])
+  })
+
+  it('is over once the view is left, which opens again to be read, with what was asked for', async () => {
+    await ready(...PANELS)
+    held.fake!.world.dashboardWrites = []
+    const first = await opened()
+    await turn(first)
+    await pick(first, 'one')
+    await first.press(first.part('arrange-later'))
+    await first.close()
+    made!.unmount()
+    const view = await opened()
+    expect([control(view), view.part('arrange-bar'), view.tiles(), view.part('dashboard-back') !== null]).toEqual(['Edit', null, ['two', 'one', 'three'], true])
   })
 })
 

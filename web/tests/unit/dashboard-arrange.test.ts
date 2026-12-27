@@ -1,8 +1,8 @@
 // The dashboard's page while it is arranged, as jsdom sees it, over panels of
 // tools nobody has heard of: the bar's controls (DashboardArrange.vue), what
 // each asks for and when each is off; what is not shown (DashboardNotShown.vue),
-// by where it comes from; what begins arranging and ends it (DashboardTop.vue);
-// and where the focus is after each. How they look, and where they stand, is
+// by where it comes from; what begins arranging and ends it (DashboardTop.vue),
+// whose second press of a double one is none; and where the focus is after each. How they look, and where they stand, is
 // held by e2e/kit/dashboard-page.mjs.
 
 import { h, nextTick, reactive } from 'vue'
@@ -138,6 +138,26 @@ describe('the bar', () => {
     await it.press(refusal.querySelector('button')!)
     expect([heard(refusal.querySelector('[role=alert]')), Boolean(refusal.compareDocumentPosition(it.one('arrange-bar')!) & Node.DOCUMENT_POSITION_FOLLOWING), it.said]).toEqual(['Could not save the change.', true, [['again']]])
   })
+
+  it('has why a size was not kept over it, in the words that a panel shown or hidden has, and still after Done, with its Retry', async () => {
+    const [panel] = board('small')
+    const seen = []
+    for (const failure of ['xfailure', 'newer_version', 'settings_unreadable']) for (const of of ['size', 'panel'] as const) {
+      const it = await given({ panels: [panel], arranging: true, notKept: lost(panel, { of, failure }) })
+      const says = () => heard(it.one('dashboard-refused')!.querySelector('[role=alert]'))
+      const arranged = says()
+      it.props.arranging = false
+      await nextTick()
+      await it.press(it.one('dashboard-refused')!.querySelector('button')!)
+      seen.push([arranged, says(), it.said])
+      it.unmount()
+    }
+    page = null
+    expect([seen[0], seen[2], seen[4]]).toEqual([seen[1], seen[3], seen[5]])
+    expect(seen.map(([one, other]) => [one !== '', one === other])).toEqual(Array(6).fill([true, true]))
+    expect(new Set(seen.map(([one]) => one)).size).toBe(3)
+    expect(seen.every(([, , said]) => JSON.stringify(said) === '[["again"]]')).toBe(true)
+  })
 })
 
 describe('what was not kept, asked for again', () => {
@@ -161,6 +181,20 @@ describe('what was not kept, asked for again', () => {
     const shown = await pressed({ panels, notKept: lost(hidden!) }, () => ({ panels: SHOWN, notKept: null }), 'key')
     seen.push([...shown.now, focus()])
     expect(seen).toEqual([[[a!.id], a!.title, `${a!.title}: 3 of 3`, `arrange-first of ${a!.id}`], [[hidden!.id], hidden!.title, '', `arrange-first of ${hidden!.id}`]])
+  })
+
+  it('is followed of a size as well: its tile, which is there, is brought clear and picked, or after Done brought clear alone, and nothing is heard', async () => {
+    const panels = [a!, b!, c!, hidden!]
+    const sized = [{ ...a!, size: 'tall' as const }, b!, c!, hidden!]
+    const seen = []
+    for (const arranging of [true, false]) {
+      const { it, now } = await pressed({ panels, arranging, notKept: lost(a!, { of: 'size' }) }, () => ({ panels: sized, notKept: null }), 'key')
+      seen.push([...now, focus()])
+      it.unmount()
+    }
+    // One whose panel is hidden by now leaves none to follow.
+    const { now } = await pressed({ panels, notKept: lost(hidden!, { of: 'size' }) }, () => ({ panels: [a!, b!, c!, { ...hidden!, size: 'tall' }], notKept: null }))
+    expect([...seen, now]).toEqual([[[a!.id], a!.title, '', `arrange-later of ${a!.id}`], [[a!.id], null, '', 'dashboard'], [[], b!.title, '']])
   })
 
   it('is followed after Done too, where it is said still, and leaves no tile picked as Edit begins again', async () => {
@@ -209,6 +243,25 @@ describe('what is not shown', () => {
     const of = (kind: string | null, title: string, tool: string | null = 'xtool') => unheard({ kind, title, tool, shown: false })
     const it = await given({ panels: [of('xkind', 'xe'), of('own', 'xd'), of(null, 'xc', null), of('built-in', 'xb'), of('account', 'xz'), of('account', 'xa'), of('connection', 'xf')], arranging: true })
     expect(groups(it)).toEqual([['Account connectors 2', 'xa', 'xz'], ['Connections 1', 'xf'], ['Built-in tools 1', 'xb'], ['Theophilus 2', 'xc', 'xd'], ['Other tools 1', 'xe']])
+  })
+
+  // Which is so of every panel, so that none is asked which it is.
+  it('says right under its heading, once, where new questions are asked while a panel of them is hidden, by the agent’s name or without one, and nothing of it as the page is read or where nothing is hidden', async () => {
+    const [shown, one, two] = [...board('small'), ...away(board('small', 'small'))]
+    const says = (it: Stand) => {
+      const heading = it.one('not-shown')?.querySelector('h2')
+      const words = [...it.root.querySelectorAll('p')].filter((each) => heard(each)!.startsWith('While a panel'))
+      return [words.map(heard), words.length > 0 && heading?.nextElementSibling === words[0]]
+    }
+    const seen = []
+    for (const [agent, arranging, panels] of [['Lark', true, [shown!, one!, two!]], ['', true, [one!]], ['Lark', false, [shown!, one!, two!]], ['Lark', true, [shown!]]] as const) {
+      const it = await given({ panels, agent, arranging })
+      seen.push(says(it))
+      it.unmount()
+    }
+    page = null
+    const sentence = (who: string) => [[`While a panel with questions for you is hidden, ${who} asks new ones in the conversation.`], true]
+    expect(seen).toEqual([sentence('Lark'), sentence('the agent'), [[], false], [[], false]])
   })
 
   it('is closed to its heading past twelve of a kind, and open at twelve', async () => {
@@ -343,7 +396,24 @@ describe('the focus', () => {
   })
 })
 
+// A press as a browser makes one, at this moment: a pointer's, or Enter's, whose
+// click comes of the key unless that is refused.
+function press(element: HTMLElement, by: 'pointer' | 'key' = 'pointer', more: KeyboardEventInit = {}) {
+  const send = (event: Event) => {
+    Object.defineProperty(event, 'timeStamp', { value: performance.now() })
+    return element.dispatchEvent(event)
+  }
+  const of = { bubbles: true, cancelable: true }
+  if (by === 'pointer') {
+    send(new PointerEvent('pointerdown', of))
+    send(new MouseEvent('mousedown', { ...of, detail: 1 }))
+    send(new MouseEvent('click', { ...of, detail: 1 }))
+  } else if (send(new KeyboardEvent('keydown', { ...of, key: 'Enter', ...more }))) send(new MouseEvent('click', of))
+}
+
 describe('the top', () => {
+  // By the clock that the first moments are counted by.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['performance'] }))
   it('has the way back, the page’s name as its one heading, and Edit, whose place and focus Done takes', async () => {
     const props = reactive({ arranges: true, arranging: false, saving: false, passing: false })
     const said: string[] = []
@@ -354,12 +424,13 @@ describe('the top', () => {
     const edit = control()!
     root.querySelector<HTMLElement>('[data-testid=dashboard-back]')!.click()
     edit.focus()
-    edit.click()
+    press(edit)
     Object.assign(props, { arranging: true, saving: true })
     await nextTick()
     seen.push(now())
     const isOne = [control() === edit, document.activeElement === edit]
-    edit.click()
+    vi.advanceTimersByTime(400)
+    press(edit)
     // From the way back, which is away while the page is arranged.
     Object.assign(props, { arranging: false, saving: false })
     await nextTick()
@@ -373,5 +444,37 @@ describe('the top', () => {
     unmount()
     expect(seen).toEqual([[['Dashboard'], 'Edit dashboard', 'Back to the conversation', false, ''], [['Edit dashboard'], 'Done', null, true, 'Saving…']])
     expect([said, isOne, none]).toEqual([['back', 'edit', 'done'], [true, true, true], null])
+  })
+
+  // A double tap on either would undo itself.
+  it.each([['a pointer', 'pointer'], ['a key', 'key']] as const)('takes no press by %s in the first moments of Edit as it becomes Done, nor of Done as it becomes Edit, and one from then on', async (_by, by) => {
+    const props = reactive({ arranges: true, arranging: false })
+    const said: string[] = []
+    const { root, unmount } = await mount(() => h(DashboardTop, { ...props, onEdit: () => (said.push('edit'), (props.arranging = true)), onDone: () => (said.push('done'), (props.arranging = false)) }))
+    const control = root.querySelector<HTMLElement>('[data-testid=dashboard-edit]')!
+    const seen = []
+    for (const after of [0, 200, 199, 1, 399, 1]) {
+      vi.advanceTimersByTime(after)
+      press(control, by)
+      await nextTick()
+      seen.push(said.length)
+    }
+    unmount()
+    expect([seen, said]).toEqual([[1, 1, 1, 2, 2, 3], ['edit', 'done', 'edit']])
+  })
+
+  it('is pressed once by a key that is held down, whatever it becomes meanwhile', async () => {
+    const props = reactive({ arranges: true, arranging: false })
+    const said: string[] = []
+    const { root, unmount } = await mount(() => h(DashboardTop, { ...props, onEdit: () => (said.push('edit'), (props.arranging = true)), onDone: () => (said.push('done'), (props.arranging = false)) }))
+    const control = root.querySelector<HTMLElement>('[data-testid=dashboard-edit]')!
+    press(control, 'key')
+    for (let time = 0; time < 20; time += 1) {
+      vi.advanceTimersByTime(60)
+      press(control, 'key', { repeat: true })
+      await nextTick()
+    }
+    unmount()
+    expect([said, props.arranging]).toEqual([['edit'], true])
   })
 })

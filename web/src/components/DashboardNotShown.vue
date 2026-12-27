@@ -4,7 +4,9 @@
 // order the registry has them, with what is the server's own under
 // Theophilus's, and last, under one of their own, tools of a kind that this
 // App does not know. Each group is in the order of its titles, and one of
-// many is closed to its heading at first. A press on one says `show`.
+// many is closed to its heading at first. A press on one says `show`. Over them
+// stands what hiding a panel does to what the `agent` asks, which is so of every
+// panel, whichever of these it is of.
 import { PlusIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -13,7 +15,7 @@ import type { HeldPanel } from '../lib/dashboard'
 import { KINDS, type Kind } from '../lib/panel-mark'
 import { W } from '../lib/words'
 
-const props = defineProps<{ panels: readonly HeldPanel[] }>()
+const props = defineProps<{ panels: readonly HeldPanel[]; agent: string }>()
 const emit = defineEmits<{ show: [id: string] }>()
 
 const D = W.dashboard
@@ -31,6 +33,7 @@ const groups = computed(() => {
 <template>
   <section data-testid="not-shown" :aria-label="D.notShown">
     <h2 class="px-1 font-heading text-xl font-semibold">{{ D.notShown }}</h2>
+    <p class="mt-1 px-1 text-sm text-muted-foreground">{{ D.whileHidden(agent) }}</p>
     <Collapsible v-for="{ group, panels: away } in groups" :key="group" data-testid="not-shown-group" :default-open="away.length <= CLOSES_PAST" class="mt-2">
       <h3 class="px-1"><CollapsibleTrigger class="w-full text-sm font-medium">{{ D.kinds[group] }} <span class="mr-auto font-normal text-muted-foreground tabular-nums">{{ away.length }}</span></CollapsibleTrigger></h3>
       <CollapsibleContent>

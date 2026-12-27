@@ -411,6 +411,11 @@ const panelOf = (f: Facts): Said => {
   const panel = f.text('panel')
   return panel !== null ? [t(' '), s(panel)] : []
 }
+// The size it was given, as the words after the panel.
+const sizeOf = (f: Facts): Said => {
+  const size = f.text('size')
+  return size !== null ? [t(' to '), s(size)] : []
+}
 
 // An item of the work queue, by its number, which is all the log keeps of
 // one; and why a change of the queue, or a read of it, came to nothing, by
@@ -507,6 +512,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
       return [t('Filled the dashboard panel'), ...panelOf(f), ...(dropped ? [t(`, leaving out ${counted(dropped, 'item', 'items')} that did not fit`)] : []), t('.')]
     },
     order_ignored: () => [t('The saved order of the dashboard panels could not be read, so the default order is used.')],
+    size_ignored: () => [t('The saved sizes of the dashboard panels could not be read, so the default sizes are used.')],
     // A panel could not be looked through for what a message with no reply
     // had answered, as a message ends or is heard, or as the server starts.
     answers_unchecked: (f) => [t('Could not check the dashboard panel'), ...panelOf(f), t(' for answers whose message has no reply'), ...(f.outcome !== null ? [t(': '), failure(f.outcome)] : []), t('.')],
@@ -1172,12 +1178,17 @@ const CALLS: Record<string, Call> = {
   // Recorded only where the choices kept could not be read, and count as
   // none made.
   'dashboard.read': {
-    done: (f) => [t('Could not read the saved dashboard choices'), ...(f.text('reason') !== null ? [t(' ('), why(f, DASHBOARD_REFUSED), t(')')] : []), t(', so the default panels and order are shown')],
+    done: (f) => [t('Could not read the saved dashboard choices'), ...(f.text('reason') !== null ? [t(' ('), why(f, DASHBOARD_REFUSED), t(')')] : []), t(', so the default panels, order and sizes are used')],
     doing: () => [t('Reading the saved dashboard choices')],
   },
   'dashboard.arrange': {
     ...plainCall('Changed the order of the dashboard panels', 'Changing the order of the dashboard panels'),
     failed: (f) => [t('Could not change the order of the dashboard panels'), ...dashboardRefused(f)],
+  },
+  'dashboard.resize': {
+    done: (f) => [t('Changed the size of the dashboard panel'), ...panelOf(f), ...sizeOf(f)],
+    doing: (f) => [t('Changing the size of the dashboard panel'), ...panelOf(f), ...sizeOf(f)],
+    failed: (f) => [t('Could not change the size of the dashboard panel'), ...panelOf(f), ...dashboardRefused(f)],
   },
   // An item by its number alone. An item added has a reason where the queue
   // before it could not be read and was set aside.
@@ -1658,6 +1669,7 @@ export const W = {
     hide: 'Hide',
     place: (at: number, of: number) => `${figure(at)} of ${figure(of)}`,
     notShown: 'Not shown',
+    whileHidden: (agent: string) => `While a panel with questions for you is hidden, ${agent ? isolated(agent) : 'the agent'} asks new ones in the conversation.`,
     kinds: { 'account': 'Account connectors', 'connection': 'Connections', 'built-in': 'Built-in tools', 'own': 'Theophilus', 'other': 'Other tools' },
     show: (title: string) => `Show ${isolated(title)}`,
   },

@@ -121,6 +121,14 @@ def show(theophilus, panel, shown):
     return {each["id"]: each for each in body["panels"]}
 
 
+def resize(theophilus, panel, size):
+    status, body = request(theophilus, "PUT",
+                           f"/api/dashboard/{quote(panel, safe='')}",
+                           {"size": size})
+    assert status == 200, body
+    return {each["id"]: each for each in body["panels"]}
+
+
 def added(theophilus, name):
     assert request(theophilus, "POST", "/api/connections", {
         "name": name, "command": "/opt/hidden-place/uvx",
@@ -146,7 +154,7 @@ def test_every_member_of_the_dashboards_file_has_its_describer():
     table = TABLES["dashboard"]
     assert table.interface is DashboardFile and table.own
     assert members(DashboardFile) == sorted(table.members) == \
-        ["arrange", "read", "show"]
+        ["arrange", "read", "resize", "show"]
 
 
 def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
@@ -284,6 +292,30 @@ def arrange(theophilus, *order):
     return [panel["id"] for panel in body["panels"]]
 
 
+def test_a_restart_keeps_every_size_that_was_chosen(tmp_path, started):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    added(theophilus, "fares")
+    answered(theophilus)
+    show(theophilus, "connection:fares", True)
+    # One defined, one of a connection, and one that is hidden and that no
+    # run has named after the restart.
+    chosen = {"usage": "tall", "connection:fares": "wide", BOARD: "tall"}
+    for panel, size in chosen.items():
+        assert resize(theophilus, panel, size)[panel]["size"] == size
+    theophilus.stop()
+    again, _ = begun(tmp_path, started, a_run())
+    given = panels(again)
+    assert BOARD not in given
+    assert {id: given[id]["size"] for id in (
+        "queue", "usage", "connection:fares", "own:theophilus")} == {
+        "queue": "wide", "usage": "tall", "connection:fares": "wide",
+        "own:theophilus": "small"}
+    status, stream = request(again, "POST", "/api/messages",
+                             {"id": "m-2", "text": FIRST})
+    assert (status, stream[-1][0]) == (200, "reply")
+    assert panels(again)[BOARD]["size"] == "tall"
+
+
 def test_a_connectors_place_waits_for_the_run_that_names_it_again(tmp_path,
                                                                   started):
     theophilus, _ = begun(tmp_path, started, a_run())
@@ -326,6 +358,30 @@ def test_an_order_of_another_shape_leaves_one_entry_and_no_failed_read(
     assert (entry.level, entry.outcome, dict(entry.fields)) == (
         "warning", None, {})
     assert named(theophilus, "dashboard", "dashboard.read") == []
+
+
+def test_sizes_of_another_shape_leave_one_entry_and_no_failed_read(
+        tmp_path, started):
+    theophilus, _ = begun(tmp_path, started)
+    file = theophilus.configuration.settings_dir / FILE_NAME
+    file.write_text('{"version": 1, "shown": {"usage": false}, '
+                    '"order": ["files"], "size": {"usage": "Zanzibar", '
+                    '"files": 3}}')
+    for _ in range(3):
+        given = panels(theophilus)
+        assert next(iter(given)) == "files"
+        assert given["usage"]["shown"] is False
+        assert (given["usage"]["size"], given["files"]["size"]) == \
+            ("small", "wide")
+    # Shown or hidden, a panel leaves the sizes as they are, and they are
+    # met again.
+    show(theophilus, "memory", False)
+    eventually(lambda: named(theophilus, "dashboard", "dashboard.show"))
+    [entry] = named(theophilus, "dashboard", "size_ignored")
+    assert (entry.level, entry.outcome, dict(entry.fields)) == (
+        "warning", None, {})
+    assert named(theophilus, "dashboard", "dashboard.read") == []
+    assert named(theophilus, "dashboard", "order_ignored") == []
 
 
 def test_a_connector_away_as_the_order_is_reset_comes_back_to_its_default(

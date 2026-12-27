@@ -103,6 +103,34 @@
 // 22. A picture that is listed and asked about, wherever it is drawn and opened:
 //    one address for all of them, and one new one once it is written again.
 // 23. Files in a panel of a random name, on the stub alone, opened the same way.
+// 24. Arranged by presses: Edit, the last tile made first in two presses, then
+//    later and earlier, each size, one hidden and one shown, and Done; and the
+//    same after a reload, on a second device, on the real server with no reload
+//    there, and after a restart of it. And two quick taps on Edit, which leave the
+//    page arranged.
+// 25. The same by keys alone, on a desktop, with the focus told at each step.
+// 26. Arranged by a drag: a finger that rests on a question as the page is read,
+//    or a mouse in Edit, carries its tile over two others, and nothing is quoted;
+//    and Escape, which puts a tile back, then ends arranging, then leaves.
+// 27. At 40 panels, on the real server: the last made first in two presses, and by
+//    a finger that carries it up the whole page; with the time from a press to the
+//    server's answer, said and not held.
+// 28. Changes on their way: an order asked for while another has no answer, and a
+//    size and a hide behind both, drawn at once and then as the server has them.
+// 29. An order, a size and a hide that are not kept: refused, and refused as of a
+//    newer version, on the stub alone, and the server not reached. Each goes back,
+//    says why and is made by Retry. On the stub alone too: one that the server kept
+//    though its answer was lost, of which nothing is said; an order that names a
+//    panel gone meanwhile, whose Retry keeps the rest; one that was said, and is
+//    not at the next opening; and one lost while the dashboard was closed, which is
+//    said once.
+// 30. On the real server alone, a server taken out of the list on another device
+//    while its tile is in the hand.
+// 31. A permission request that opens while a tile is in the hand, and one while
+//    the page is arranged, answered there.
+// 32. The number on the button, as the panel that counts is hidden and shown again,
+//    with what is said there of hiding one.
+// 33. A server under a random name, shown, sized and moved, and its place kept.
 //
 // Each new state is measured by audit(): the contrast of every word against
 // what is behind it, 4.5 to 1 at the least, every control 44 by 44 points at
@@ -125,6 +153,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { launchChrome } from './chrome.mjs'
 import { FREE, QUIET, TAKES, goBack, listen, measure, openRefusals, pressSend, quiet, refuse, tapTwice } from './drive.mjs'
+import { handOf } from './kit/wall-look.mjs'
 import { inksBack, inksOff, leastUnder } from './pixels.mjs'
 import { NAMES, SERVERS, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
@@ -171,6 +200,10 @@ const WORDS = {
   answered: `Answered · Waiting for ${NAMES.agent}`,
   suggests: (words) => `${NAMES.agent} suggests: ${words}`,
   tooMany: 'A message can quote at most 10 items.',
+  hiding: `While a panel with questions for you is hidden, ${NAMES.agent} asks new ones in the conversation.`,
+  notSaved: 'Could not save the change.',
+  notArranged: 'The panels have changed. Try again.',
+  newer: 'The dashboard was saved by a newer version of Theophilus, and this version cannot change it.',
 }
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-dashboard-e2e-'))
@@ -265,16 +298,24 @@ const OF_SHUT = [{ kind: 'review', question: 'Are these the photos to print?', f
 // that do not: just started; once a run has reported and a reply is there; as the
 // queue's items are asked, answered and settled; with subagents in each of their
 // states; once the window of the usage that a run reported has passed; as panels
-// are shown and hidden; and as the memory is lost and back. A file's times are
-// the drive's, the same on both; any other is of each server's own, and is taken
-// out.
+// are shown and hidden; as the memory is lost and back; as panels are given a
+// size and put in an order, by this device and by another, of all of them, of
+// some alone and of none, a server among them that is taken out of the list and
+// comes back; and as each of those is refused. A file's times are the drive's,
+// the same on both; any other is of each server's own, and is taken out.
 const ANSWERS = []
 const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/
 const untimed = (panel) => JSON.parse(JSON.stringify(panel, (key, value) => (key !== 'changed' && typeof value === 'string' && TIME.test(value) ? 'a time' : value)))
 async function alike(server) {
   const served = await server.begin({ ...said(), outputs: [...made(), ...SHUT], updates: true })
   const answers = {}
-  const read = async () => (await (await fetch(`${served.url}/api/dashboard`)).json()).panels.map((panel) => (panel.id === 'files' ? panel : untimed(panel)))
+  const told = ({ panels, ...refused }) => panels?.map((panel) => (panel.id === 'files' ? panel : untimed(panel))) ?? refused
+  const read = async () => told(await (await fetch(`${served.url}/api/dashboard`)).json())
+  // A change as the App asks for one: what it was answered.
+  const changed = async (route, body) => {
+    const answer = await fetch(`${served.url}/api/dashboard${route}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    answers[`${route} ${JSON.stringify(body)} ${Object.keys(answers).length}`] = [answer.status, told(await answer.json())]
+  }
   try {
     answers.started = await read()
     await served.connected(TRAINS)
@@ -300,8 +341,33 @@ async function alike(server) {
     answers.lost = await read()
     await served.memoryLost(false)
     answers.back = await read()
+    const trains = `/${encodeURIComponent(`connection:${TRAINS}`)}`
+    for (const size of ['small', 'wide', 'tall']) for (const route of ['/usage', '/files', trains]) await changed(route, { size })
+    await changed('/usage', { shown: true })
+    const ids = answers.back.map(({ id }) => id)
+    await changed('', { order: ids.toReversed() })
+    await changed('', { order: ['files', `connection:${TRAINS}`, 'usage'] })
+    await served.resizes('files', 'small')
+    await served.arranges(['usage', `connection:${TRAINS}`, 'files', 'queue'])
+    answers.elsewhere = await read()
+    for (const body of [null, true, [], {}, { shown: 1 }, { size: 'Wide' }, { size: null }, { shown: true, size: 'wide' }, { on: true }]) await changed('/usage', body)
+    for (const route of ['/Usage', '/', '/%FF', '/usage%00']) for (const body of [{ shown: true }, { size: 'wide' }]) await changed(route, body)
+    for (const body of [null, {}, { order: 'usage' }, { order: ['usage', 1] }, { order: ['usage', 'files', 'usage'] }, { order: ['usage'], size: 'wide' }, { order: ['usage', 'Usage'] }]) await changed('', body)
+    answers.refused = await read()
     await served.disconnected(TRAINS)
     answers.gone = await read()
+    // It has its place again after the one it followed, and its size.
+    await changed('', { order: ['files', 'memory', 'usage'] })
+    await served.connected(TRAINS)
+    answers.again = await read()
+    await changed('', { order: [] })
+    // An order of none, put while it has gone, keeps it no place to come back to.
+    await changed('', { order: [`connection:${TRAINS}`, 'files'] })
+    await served.disconnected(TRAINS)
+    await changed('', { order: [] })
+    await served.connected(TRAINS)
+    answers.anew = await read()
+    await served.disconnected(TRAINS)
     // The next after the five, in a folder, is listed in its place.
     await served.outputGone('florence-itinerary.md')
     answers.fewer = await read()
@@ -313,7 +379,7 @@ async function alike(server) {
   const [stub, real] = ANSWERS
   const at = real.findIndex((line, index) => line !== stub[index])
   const isEachListed = ['"refused": "unsupported_type"', '"refused": "not_read"', '"title": "tide times.md"'].every((words) => real.some((line) => line.includes(words)))
-  record('the stub\'s dashboard is the real server\'s, but for the times that are no file\'s, with a file listed that is refused for its kind, one that cannot be read and one whose path no block takes: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list and a file is gone', at < 0 && real.length === stub.length && real.length > 1000 && isEachListed, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
+  record('the stub\'s dashboard is the real server\'s, but for the times that are no file\'s, with a file listed that is refused for its kind, one that cannot be read and one whose path no block takes: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, as panels are given a size and put in an order, here and on another device, and each of those is refused, and once a server is taken out of the user\'s list and a file is gone', at < 0 && real.length === stub.length && real.length > 1000 && isEachListed, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
 }
 
 // A conversation longer than any screen, whose last reply the user has had.
@@ -333,6 +399,21 @@ async function filled(served, server) {
   await served.queue({ asked: ASKED })
   await served.subagents(partsIn('working', 'working', 'failed'))
   await served.shows(`connection:${TRAINS}`, true)
+}
+
+const PATH = '/api/dashboard'
+// Every read of the dashboard and every change of it out of the App's reach, until
+// the function that it gives is called: a server that does not answer.
+async function outOfReach(page) {
+  const refusals = openRefusals(page, 'net::ERR_FAILED', PATH)
+  const drop = (request) => (new URL(request.url()).pathname.startsWith(PATH) ? request.abort() : request.continue())
+  await page.setRequestInterception(true)
+  page.on('request', drop)
+  return async () => {
+    page.off('request', drop)
+    await page.setRequestInterception(false)
+    refusals.close()
+  }
 }
 
 // The App over a server begun as `begun` says, once `before` has been done to
@@ -398,10 +479,14 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
     page, where, press, says, holds, comes, focused,
     reads: () => reads,
     button: () => page.$eval(BUTTON, (button) => [button.getAttribute('aria-label'), button.querySelector('[data-slot=count-badge]')?.textContent.trim() ?? null]),
-    // The state measured, and its picture.
+    // The state measured, and its picture. What is inert, as all that a tile holds
+    // while the page is arranged, takes no press, and is no control.
     looks: async (what) => {
       await sleep(SETTLED)
-      const { problems } = await page.evaluate(() => window.e2e.audit())
+      const problems = await page.evaluate(() => {
+        const inert = [...document.querySelectorAll('[inert]')].flatMap((each) => window.e2e.controls(each).problems)
+        return window.e2e.audit().problems.filter((problem) => !inert.includes(problem))
+      })
       record(`${where}: ${what}: every word at 4.5 to 1, every control 44 by 44, nothing past the side`, problems.length === 0, problems.join(' | '))
       await page.screenshot({ path: path.join(SHOTS, server.pictures, `dashboard, ${what}, ${size}, ${theme}.png`) })
     },
@@ -512,7 +597,7 @@ async function wayThere(server, mode) {
     await sleep(SETTLED)
     await app.looks('as it first opens')
     const controls = await page.evaluate(() => [...document.querySelectorAll('[data-testid=app] :is(button, a, input, textarea, [tabindex="0"])')].filter((each) => each.checkVisibility()).map((each) => each.dataset.testid ?? (each.matches('[data-slot=block-question] button') ? null : each.outerHTML)))
-    await app.holds('nothing on it can be pressed but a tile, a question of one and the way back', [...new Set(controls)], ['dashboard-back', 'tile-title', null])
+    await app.holds('nothing on it can be pressed but a tile, a question of one, the way back and Edit', [...new Set(controls)], ['dashboard-back', 'dashboard-edit', 'tile-title', null])
     const start = await page.evaluate(atStart, DASHBOARD)
     record(`${where}: the view reaches up beneath the top, and its first content stands below it`, start.reach === 0 && start.gap >= -0.5, JSON.stringify(start))
     if (mode.size === 'phone') {
@@ -536,7 +621,7 @@ async function wayThere(server, mode) {
     const count = await page.$$eval(`${DASHBOARD} button`, (all) => all.length)
     await page.$eval(DASHBOARD, (view) => (view.scrollTop = view.scrollHeight))
     const walked = await tabBack(page, DASHBOARD, `${tileOf((await app.tiles()).at(-1))} button`)
-    record(`${where}: Tab backwards from the last tile leaves every one of ${count} tiles and questions wholly below the top, with no view moved by the App, and goes on to the way back`, walked.stops === count - 1 && walked.hidden.length === 0 && walked.moved === 0 && walked.left === 'dashboard-back', JSON.stringify(walked))
+    record(`${where}: Tab backwards from the last tile leaves every one of ${count} tiles and questions wholly below the top, with no view moved by the App, and goes on to Edit`, walked.stops === count - 1 && walked.hidden.length === 0 && walked.moved === 0 && walked.left === 'dashboard-edit', JSON.stringify(walked))
   })
 }
 
@@ -671,7 +756,6 @@ async function unread(server) {
 
 // 5. The page's states.
 async function states(server, mode) {
-  const PATH = '/api/dashboard'
   await journey([server, mode, FILLED, filled], async (app) => {
     const { page, served } = app
     const { stub } = served
@@ -690,19 +774,7 @@ async function states(server, mode) {
     go()
     await page.waitForSelector(tileOf('queue'))
 
-    // Every read of the dashboard out of the App's reach, until the function that
-    // it gives is called: a server that does not answer.
-    const unreached = async () => {
-      const refusals = openRefusals(page, 'net::ERR_FAILED', PATH)
-      const drop = (request) => (new URL(request.url()).pathname === PATH ? request.abort() : request.continue())
-      await page.setRequestInterception(true)
-      page.on('request', drop)
-      return async () => {
-        page.off('request', drop)
-        await page.setRequestInterception(false)
-        refusals.close()
-      }
-    }
+    const unreached = () => outOfReach(page)
     // The App reads it as it opens, and the view as it opens.
     const refused = (kind) => async () => {
       for (let each = 0; each < 2; each += 1) {
@@ -844,13 +916,7 @@ async function askedAgain(server, mode) {
 
 // 8. At 40 panels, on the real server.
 async function forty(server) {
-  await journey([server, MODES[0], FILLED, async (served) => {
-    await filled(served, server)
-    for (let at = 0; at < 35; at += 1) {
-      await served.connected(`made-up-${at}`)
-      await served.shows(`connection:made-up-${at}`, true)
-    }
-  }], async (app) => {
+  await journey([server, MODES[0], FILLED, filledForty], async (app) => {
     const { page } = app
     const times = []
     for (let round = 0; round < 5; round += 1) {
@@ -2061,6 +2127,22 @@ async function hiddenMeanwhile(server, mode) {
     await app.holds('which goes as the user goes on', await page.$('[data-testid=dashboard-refused]'), null)
     await app.closed()
     await app.back()
+
+    // And where the user goes back at once, with nothing done there.
+    await served.shows('files', true)
+    await app.dashboard()
+    await app.opened('files')
+    await files.read(TIMES, 'from the new quay')
+    const again = app.reads()
+    await served.shows('files', false)
+    for (const until = Date.now() + 5000; app.reads() === again && Date.now() < until; ) await sleep(40)
+    await sleep(SETTLED)
+    await goBack(page, app.press)
+    await app.comes('said once more of another way back', now, [false, 'dashboard-title', WORDS.gone('Recent files')])
+    await app.back()
+    await app.dashboard()
+    await app.holds('it is not said again at the next opening', await page.$('[data-testid=dashboard-refused]'), null)
+    await app.back()
   })
 }
 
@@ -2155,6 +2237,588 @@ async function filesOfAnyPanel(server, mode) {
   })
 }
 
+// ----- Arranging.
+
+const EDIT = '[data-testid=dashboard-edit]'
+const BAR = '[data-testid=arrange-bar]'
+const REFUSED = '[data-testid=dashboard-refused]'
+const pickOf = (id) => `${tileOf(id)} [data-testid=tile-pick]`
+const controlOf = (name) => `[data-testid=arrange-${name}]`
+const showOf = (id) => `[data-testid=not-shown] [data-panel="${id}"]`
+const MAIL = 'account:claude.ai Example Mail'
+// How long a finger rests to lift a tile as the page is read, and a little more.
+const RESTS = 580
+
+// What an App's page is arranged by, and how it then stands.
+function arrangingOf(app, server, { size, viewport }) {
+  const { page, served } = app
+  const it = {
+    // Edit or Done, once it takes a press.
+    turn: async () => {
+      await sleep(TAKES)
+      await app.press(EDIT)
+      await sleep(SETTLED)
+    },
+    // A tile picked, where it is not yet, brought midway in the view, clear of the
+    // bar.
+    pick: async (id) => {
+      if ((await it.picked()) === id) return
+      await it.inView(id)
+      await app.press(pickOf(id))
+      await sleep(SETTLED)
+    },
+    inView: async (id) => {
+      await page.$eval(tileOf(id), (tile) => tile.scrollIntoView({ block: 'center' }))
+      await sleep(SETTLED)
+    },
+    // A control of the bar's, by its name, and one that shows a panel.
+    act: async (name) => {
+      await app.press(controlOf(name))
+      await sleep(SETTLED)
+    },
+    show: async (id) => {
+      await app.press(showOf(id))
+      await sleep(SETTLED)
+    },
+    isArranging: () => page.$eval(EDIT, (button) => button.textContent.trim() === 'Done').catch(() => null),
+    isSaving: () => page.$eval(EDIT, (button) => button.querySelector('[data-slot=spinner]') !== null).catch(() => null),
+    picked: () => page.$eval(BAR, (bar) => bar.closest('[data-panel]').dataset.panel).catch(() => null),
+    held: () => page.$eval(`${DASHBOARD} [data-slot=wall-place]`, (place) => place.parentElement.querySelector('[data-panel]').dataset.panel).catch(() => null),
+    // The tiles as they are drawn, in their order, each by its ID and its size.
+    stands: () => page.$$eval(`${DASHBOARD} [data-testid=dashboard-tile]`, (tiles) => tiles.map((tile) => `${tile.dataset.panel}, ${tile.querySelector('[data-testid=panel-tile]').dataset.size}`)),
+    sizeOf: async (id) => (await it.stands()).find((each) => each.startsWith(`${id}, `))?.split(', ')[1] ?? null,
+    // What the server has: every panel in its order, by its ID and its size, those
+    // that are not shown in brackets.
+    kept: async () => (await (await fetch(`${served.url}${PATH}`)).json()).panels.map(({ id, shown, size }) => `${shown ? id : `(${id})`}, ${size}`),
+    // Once every change has its answer.
+    settled: () => page.waitForFunction((edit) => !document.querySelector(`${edit} [data-slot=spinner]`), { timeout: 5000 }, EDIT),
+    refusal: () => app.says(`${REFUSED} [role=alert]`),
+    // The App loaded anew, on its dashboard.
+    reload: async () => {
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForSelector(BUTTON, { visible: true })
+      await sleep(SETTLED)
+      await app.dashboard()
+      await page.waitForSelector(`${DASHBOARD} [data-testid=dashboard-tile]`)
+    },
+    // A state measured at the phone's own width and at the narrowest there is.
+    looks: async (what) => {
+      await app.looks(what)
+      if (size !== 'phone') return
+      await page.setViewport({ ...viewport, width: 320 })
+      await app.looks(`${what}, at 320`)
+      await page.setViewport(viewport)
+      await sleep(SETTLED)
+    },
+  }
+  return it
+}
+
+// 24. By presses.
+async function arrangedByPresses(server, mode) {
+  await journey([server, mode, FILLED, filledFurther], async (app) => {
+    const { page, served } = app
+    const page1 = arrangingOf(app, server, mode)
+    const context = await chrome.browser.createBrowserContext()
+    try {
+      // On the real server a second device has the page open all the while.
+      const elsewhere = async () => {
+        const other = await openedIn(context, served, server, mode)
+        await other.dashboard()
+        await other.page.waitForSelector(`${DASHBOARD} [data-testid=dashboard-tile]`)
+        await other.page.evaluate(() => (window.__same = true))
+        return other
+      }
+      const there = server.scripted ? null : await elsewhere()
+      await app.dashboard()
+      await page.waitForSelector(tileOf('queue'))
+      const last = (await app.tiles()).at(-1)
+      if (mode.viewport.hasTouch) {
+        await app.holds('two quick taps on Edit leave the page arranged', [await tapTwice(page, EDIT), await page1.isArranging()], ['dashboard-edit', true])
+        await page1.turn()
+      }
+      await page1.turn()
+      await app.holds('Edit begins arranging, with no way back until Done', [await page1.isArranging(), await page.$(BACK)], [true, null])
+      await page1.looks('arranging, with no tile picked')
+      await page1.pick(last)
+      await page1.act('first')
+      await app.holds('the last tile is first in two presses, and still picked', [(await app.tiles())[0], await page1.picked()], [last, last])
+      await page1.looks('arranging, with a tile picked')
+      const places = []
+      for (const step of ['later', 'earlier']) {
+        await page1.act(step)
+        places.push((await app.tiles()).indexOf(last))
+      }
+      await app.holds('later takes it from the first place, and earlier back there', [places[0] > 0, places[1]], [true, 0])
+      for (const size of ['wide', 'tall', 'small', 'tall']) {
+        await page1.act(size)
+        await app.holds(`and its size is ${size} as that is pressed`, [await page1.sizeOf(last), await page.$eval(`${BAR} [aria-pressed=true]`, (on) => on.dataset.testid)], [size, `arrange-${size}`])
+        await app.looks(`arranging, a tile made ${size}`)
+      }
+      await page1.pick('memory')
+      await page1.act('hide')
+      await app.holds('a tile that is hidden is under the others, by its title, with none picked', [(await app.tiles()).includes('memory'), await app.says(showOf('memory')), await page1.picked()], [false, 'Memory', null])
+      await page.$eval('[data-testid=not-shown]', (section) => section.scrollIntoView({ block: 'center' }))
+      await page1.looks('what is not shown, under the tiles')
+      await page1.show(MAIL)
+      await app.holds('one that is shown again stands among the tiles, and is picked', [(await app.tiles()).includes(MAIL), await page.$(showOf(MAIL)), await page1.picked()], [true, null, MAIL])
+      await page1.settled()
+      await page1.turn()
+      await app.holds('Done ends arranging, with the way back there again', [await page1.isArranging(), Boolean(await page.$(BACK)), await page.$('[data-testid=dashboard-foot]')], [false, true, null])
+      await page.$eval(DASHBOARD, (view) => (view.scrollTop = 0))
+      await app.looks('arranged, and read again')
+      const [stands, kept] = [await page1.stands(), await page1.kept()]
+      await app.holds('the server has it: that tile first and tall, the one hidden and the one shown', [kept[0], kept.includes('(memory), small'), kept.includes(`${MAIL}, small`)], [`${last}, tall`, true, true])
+      await page1.reload()
+      await app.comes('the same stands there after a reload', page1.stands, stands)
+      const other = there ?? await elsewhere()
+      await other.comes(`and on a second device${there ? ', with no reload there' : ''}`, async () => [await arrangingOf(other, server, mode).stands(), await other.page.evaluate(() => window.__same)], [stands, true])
+      await other.looks('the page as a second device has it')
+      if (!served.restart) return
+      await served.restart()
+      await page1.reload()
+      await app.comes('and after a restart of the server', page1.stands, stands)
+    } finally {
+      await context.close()
+    }
+  })
+}
+
+// 25. By keys alone.
+async function arrangedByKeys(server, mode) {
+  await journey([server, mode, FILLED, filledFurther], async (app) => {
+    const { page } = app
+    const it = arrangingOf(app, server, mode)
+    const focus = () => page.evaluate(() => [document.activeElement.dataset.testid ?? document.activeElement.id, document.activeElement.closest('[data-panel]')?.dataset.panel ?? null])
+    const wrong = []
+    // Keys pressed, one after another; and what has the focus after, and what else
+    // is then so.
+    const step = async (keys, meant, isSo = () => true) => {
+      for (const key of keys) await page.keyboard.press(key)
+      await sleep(SETTLED)
+      const [found, so] = [await focus(), await isSo()]
+      if (JSON.stringify(found) !== JSON.stringify(meant) || !so) wrong.push(`${keys.slice(0, 3)} gives the focus to ${found}, where ${meant} is meant, and what was asked for is ${so ? '' : 'not '}so`)
+    }
+    const until = async (key, isThere, most = 80) => {
+      for (let press = 0; press < most; press += 1) {
+        await page.keyboard.press(key)
+        if (isThere(await focus())) return
+      }
+    }
+    const back = async (isThere) => {
+      await page.keyboard.down('Shift')
+      await until('Tab', isThere)
+      await page.keyboard.up('Shift')
+    }
+    await app.dashboard()
+    await page.waitForSelector(tileOf('queue'))
+    const tiles = await app.tiles()
+    const last = tiles.at(-1)
+    const isFirst = async () => (await app.tiles())[0] === last
+    await step(['Tab'], ['dashboard-edit', null])
+    await step(['Enter'], ['dashboard-edit', null], it.isArranging)
+    await step(['Tab'], ['tile-pick', tiles[0]])
+    await until('Tab', ([, panel]) => panel === last)
+    await step(['Enter'], ['arrange-first', last], async () => (await it.picked()) === last)
+    await step(['Enter'], ['arrange-first', last], isFirst)
+    await step(['ArrowRight', 'ArrowRight', 'Enter'], ['arrange-later', last], async () => !(await isFirst()))
+    await step(['ArrowLeft', 'Enter'], ['arrange-earlier', last], isFirst)
+    await step(['ArrowRight', 'ArrowRight', 'ArrowRight', 'Enter'], ['arrange-wide', last], async () => (await it.sizeOf(last)) === 'wide')
+    await step(['ArrowRight', 'Space'], ['arrange-tall', last], async () => (await it.sizeOf(last)) === 'tall')
+    await app.looks('arranged by keys, with the focus in the bar')
+    await step(['Escape'], ['tile-pick', last], it.isArranging)
+    await step(['Enter'], ['tile-pick', last], async () => (await it.picked()) === null)
+    await step(['Enter'], ['arrange-later', last])
+    await until('ArrowLeft', ([handle]) => handle === 'arrange-hide', 8)
+    const next = (await app.tiles())[1]
+    await step(['Enter'], ['tile-pick', next], async () => !(await app.tiles()).includes(last))
+    await until('Tab', ([, panel]) => panel === last)
+    await step(['Enter'], ['tile-pick', last], async () => (await app.tiles()).includes(last) && (await it.picked()) === last)
+    await it.settled()
+    await back(([handle]) => handle === 'dashboard-edit')
+    await step(['Enter'], ['dashboard-edit', null], async () => (await it.isArranging()) === false)
+    await app.holds('every arrangement is made by keys alone, from Edit to Done: the last tile first, later and earlier, wide and tall, hidden and shown again, with the focus where it is meant after each step', wrong, [])
+    await app.holds('and the server has it', (await it.kept())[0], `${last}, tall`)
+    await step(['Escape'], ['open-dashboard', null])
+    await app.holds('and the next Escape leaves for the conversation', wrong, [])
+  })
+}
+
+// 26. By a drag.
+async function arrangedByDrag(server, mode) {
+  await journey([server, mode, FILLED, filledFurther], async (app) => {
+    const { page } = app
+    const it = arrangingOf(app, server, mode)
+    const byTouch = mode.viewport.hasTouch
+    const hand = await handOf(page, byTouch)
+    const middleOf = async (what) => {
+      const { x, y, width, height } = await (typeof what === 'string' ? await page.waitForSelector(what) : what).boundingBox()
+      return [x + width / 2, y + height / 2]
+    }
+    // Takes the tile of the questions by the first of them, and carries it to where
+    // a tile stands that is drawn after two others at the least.
+    const carry = async (isRead) => {
+      const by = isRead ? await app.asked(NIGHT, tileOf('queue')) : pickOf('queue')
+      const at = await middleOf(by)
+      if (isRead) await hand.down(...at), await sleep(RESTS)
+      else await hand.lift(...at)
+      const lifted = await it.held()
+      const [x, y] = await middleOf(tileOf((await app.tiles())[4]))
+      // A little below, so that the place it would take is seen from under it.
+      await hand.to(x, y + 40, 16)
+      await sleep(SETTLED)
+      return lifted
+    }
+    await app.dashboard()
+    await page.waitForSelector(tileOf('queue'))
+    const before = await it.stands()
+    if (!byTouch) await it.turn()
+    const lifted = await carry(byTouch)
+    await app.holds(byTouch ? 'a finger that rests on a question as the page is read lifts its tile, and begins arranging with it in the hand' : 'a mouse lifts a tile in Edit', [lifted, await it.held(), await it.isArranging()], ['queue', 'queue', true])
+    await app.looks('a tile in the hand, over the place it would take')
+    await hand.up()
+    await sleep(SETTLED)
+    const after = await it.stands()
+    await app.holds('let go, it stands there, past two others at the least, is the one picked, and nothing was opened, quoted or left', [(await app.tiles()).indexOf('queue') >= 2, after.length, await it.picked(), await page.$(DIALOG), (await app.box()).quoted, Boolean(await page.$(DASHBOARD))], [true, before.length, 'queue', null, [], true])
+    await app.looks('a tile let go, and picked')
+    await it.settled()
+
+    // Escape, with a tile in the hand, and twice after.
+    await it.inView('queue')
+    const kept = await it.kept()
+    const at = await middleOf(pickOf('queue'))
+    await hand.lift(...at)
+    await hand.to(...await middleOf(tileOf((await app.tiles()).find((id) => id !== 'queue'))), 12)
+    const inHand = await it.held()
+    const seen = []
+    for (let time = 0; time < 3; time += 1) {
+      await page.keyboard.press('Escape')
+      await sleep(SETTLED)
+      if (time === 0) await hand.up(), await sleep(SETTLED)
+      seen.push([await it.held(), await it.isArranging(), Boolean(await page.$(DASHBOARD))])
+      if (time === 0) await app.holds('Escape puts a tile that is carried back where it was, and asks for nothing', [inHand, await it.stands(), await it.kept(), await page.$(DIALOG)], ['queue', after, kept, null])
+    }
+    await app.holds('and then ends arranging, and then leaves for the conversation', [seen, await app.focused()], [[[null, true, true], [null, false, true], [null, null, false]], 'open-dashboard'])
+    await sleep(TAKES)
+    await app.dashboard()
+    await app.comes('where the page opens again as it was arranged, to be read', async () => [await it.stands(), await it.isArranging()], [after, false])
+  })
+}
+
+// 27. At 40 panels.
+const filledForty = async (served, server) => {
+  await filled(served, server)
+  for (let at = 0; at < 35; at += 1) {
+    await served.connected(`made-up-${at}`)
+    await served.shows(`connection:made-up-${at}`, true)
+  }
+}
+async function fortyArranged(server) {
+  await journey([server, MODES[0], FILLED, filledForty], async (app) => {
+    const { page } = app
+    const it = arrangingOf(app, server, MODES[0])
+    await app.dashboard()
+    await page.waitForSelector(tileOf('queue'))
+    const [count, last] = [(await app.tiles()).length, (await app.tiles()).at(-1)]
+    await it.turn()
+    await it.pick(last)
+    await it.act('first')
+    await it.settled()
+    await app.holds('at 40 panels and more, the last is made first in two presses, brought into view there', [count >= 40, (await app.tiles())[0], (await it.kept())[0].split(', ')[0], await page.$eval(tileOf(last), (tile) => tile.getBoundingClientRect().top >= window.e2e.topEdge() - 1)], [true, last, last, true])
+    await app.looks('at 40 panels, the last made first')
+    // From a press to the server's answer.
+    const times = []
+    for (const step of ['later', 'earlier', 'later', 'earlier', 'later']) {
+      await page.evaluate(() => {
+        performance.clearResourceTimings()
+        addEventListener('click', ({ timeStamp }) => (window.__pressed = timeStamp), { capture: true, once: true })
+      })
+      await it.act(step)
+      await it.settled()
+      times.push(await (await page.waitForFunction((path) => {
+        const [first] = performance.getEntriesByType('resource').filter(({ name, startTime, responseEnd }) => new URL(name).pathname === path && startTime >= window.__pressed && responseEnd > 0)
+        return first && first.responseEnd - window.__pressed
+      }, {}, PATH)).jsonValue())
+    }
+    console.log(`at 40 panels, on ${server.name}, from the press on a step to the server's answer: ${times.map(Math.round).join(', ')} ms, the median ${Math.round(times.toSorted((a, b) => a - b)[2])} ms`)
+
+    // The one that is last now, by a finger that carries it to the top of what is
+    // seen, where the page moves by itself until its beginning.
+    const end = (await app.tiles()).at(-1)
+    await page.$eval(DASHBOARD, (view) => (view.scrollTop = view.scrollHeight))
+    await it.inView(end)
+    const hand = await handOf(page, true)
+    const { x, y, width } = await (await page.$(pickOf(end))).boundingBox()
+    await hand.lift(x + width / 2, y + 20)
+    const from = await page.$eval(DASHBOARD, (view) => view.scrollTop)
+    const edge = await page.evaluate(() => window.e2e.topEdge())
+    await hand.to(x + width / 2, edge + 12, 20)
+    await page.waitForFunction((view) => document.querySelector(view).scrollTop === 0, { timeout: 15000 }, DASHBOARD)
+    await hand.to(80, edge + 24, 10)
+    await sleep(SETTLED)
+    await hand.up()
+    await sleep(SETTLED)
+    await it.settled()
+    await app.holds('and one is carried from the page\'s end to its beginning by one finger, the page moving under it', [from > 1000, (await app.tiles())[0], (await it.kept())[0].split(', ')[0]], [true, end, end])
+  })
+}
+
+// 28. Changes on their way.
+async function onTheirWay(server, mode) {
+  await journey([server, mode, FILLED, filledFurther], async (app) => {
+    const { page } = app
+    const it = arrangingOf(app, server, mode)
+    await app.dashboard()
+    await page.waitForSelector(tileOf('queue'))
+    // The first change is held on its way to the server until it is let go.
+    const puts = []
+    let letGo
+    const gate = new Promise((resolve) => (letGo = resolve))
+    const hold = async (request) => {
+      if (request.method() === 'PUT') puts.push(`${new URL(request.url()).pathname.slice(PATH.length)} ${Object.keys(JSON.parse(request.postData()))}`)
+      if (request.method() === 'PUT' && puts.length === 1) await gate
+      await request.continue()
+    }
+    await page.setRequestInterception(true)
+    page.on('request', hold)
+    const tiles = await app.tiles()
+    await it.turn()
+    await it.pick(tiles.at(-1))
+    await it.act('first')
+    await it.pick(tiles.at(-2))
+    await it.act('first')
+    await it.act('tall')
+    await it.pick('usage')
+    await it.act('hide')
+    const drawn = await it.stands()
+    await app.holds('an order, another over it, a size and a hide are each there as they are asked for, with the first alone on its way and Done saying that they are being saved', [drawn.slice(0, 2), drawn.some((each) => each.startsWith('usage, ')), puts, await it.isSaving()], [[`${tiles.at(-2)}, tall`, `${tiles.at(-1)}, small`], false, [' order'], true])
+    await app.looks('changes on their way')
+    letGo()
+    await it.settled()
+    await app.holds('once each is answered, in its turn, nothing has moved', [await it.stands(), puts, await it.refusal()], [drawn, [' order', ' order', `/${encodeURIComponent(tiles.at(-2))} size`, '/usage shown'], null])
+    page.off('request', hold)
+    await page.setRequestInterception(false)
+    const kept = await it.kept()
+    await app.holds('and the server has them all', [kept[0], kept[1].split(', ')[0], kept.includes('(usage), small')], [`${tiles.at(-2)}, tall`, tiles.at(-1), true])
+    await it.reload()
+    await app.comes('as the page then loaded anew has', it.stands, drawn)
+  })
+}
+
+// 29. What is not kept.
+async function notKept(server, mode) {
+  await journey([server, mode, FILLED, filledFurther], async (app) => {
+    const { page, served } = app
+    const { stub } = served
+    const it = arrangingOf(app, server, mode)
+    await app.dashboard()
+    await page.waitForSelector(tileOf('queue'))
+    const last = (await app.tiles()).at(-1)
+    // Each change by a tile of its own and a control of the bar's, and the route
+    // that it is asked for by.
+    const CHANGES = { order: [last, 'first', PATH], size: ['context', 'tall', `${PATH}/context`], hide: ['memory', 'hide', `${PATH}/memory`] }
+    // How each comes to nothing, which gives what ends that.
+    const refusedBy = (status, kind) => async (route) => {
+      refuse(status, route)
+      stub.changeDashboard((change) => change.refuse(status, kind))
+      return async () => {}
+    }
+    const FATES = {
+      ...(server.scripted && { 'refused': [refusedBy(500, 'failed'), WORDS.notSaved], 'refused as of a newer version': [refusedBy(409, 'newer_version'), WORDS.newer] }),
+      'not reached': [() => outOfReach(page), `${WORDS.notSaved} ${WORDS.silent}`],
+    }
+    await it.turn()
+    for (const [fate, [comes, says]] of Object.entries(FATES)) for (const [what, [id, control, route]] of Object.entries(CHANGES)) {
+      const [before, kept] = [await it.stands(), await it.kept()]
+      await it.pick(id)
+      const ends = await comes(route)
+      await it.act(control)
+      await app.comes(`${what} ${fate}: every tile is as it was, and why is said over the bar`, async () => [await it.stands(), (await it.refusal())?.startsWith(says) ?? null], [before, true])
+      if (what === 'size') await it.looks(`a change that was not kept, ${fate}`)
+      await ends()
+      await app.holds(`${what} ${fate}: the server has nothing of it`, await it.kept(), kept)
+      await sleep(TAKES)
+      await app.press(`${REFUSED} button`)
+      await sleep(SETTLED)
+      await it.settled()
+      const made = await it.stands()
+      const isMade = what === 'order' ? made[0].startsWith(`${last}, `) : what === 'size' ? made.includes('context, tall') : !made.some((each) => each.startsWith('memory, '))
+      await app.comes(`${what} ${fate}: Retry makes it, and nothing more is said`, async () => [isMade, await it.refusal(), JSON.stringify(await it.kept()) === JSON.stringify(kept)], [true, null, false])
+      // As it was, for the next.
+      if (what === 'order') await it.pick(last), await it.act('later'), await it.act('later')
+      if (what === 'size') await it.act('small')
+      if (what === 'hide') await it.show('memory')
+      await it.settled()
+    }
+    if (!server.scripted) return
+
+    // A panel that is gone, of which the App has not heard.
+    await served.disconnected(TRAINS)
+    refuse(404, PATH)
+    await it.pick(last)
+    const names = (await app.tiles()).filter((id) => id !== `connection:${TRAINS}`)
+    await it.act('first')
+    await app.comes('an order that names a panel gone meanwhile is refused whole, with why, and the panel is there no more', async () => [await it.refusal(), (await app.tiles()).includes(`connection:${TRAINS}`), (await app.tiles())[0] === last], [WORDS.notArranged, false, false])
+    await sleep(TAKES)
+    await app.press(`${REFUSED} button`)
+    await sleep(SETTLED)
+    await it.settled()
+    await app.holds('and its Retry makes it of the ones there are, and keeps the rest', [(await app.tiles())[0], (await app.tiles()).toSorted(), await it.refusal(), (await it.kept())[0].split(', ')[0]], [last, names.toSorted(), null, last])
+
+    // Said while the view is open, and not at the next opening.
+    await (await refusedBy(500, 'failed'))(`${PATH}/context`)
+    await it.pick('context')
+    await it.act('tall')
+    await app.comes('one more is refused, and said', it.refusal, WORDS.notSaved)
+    await it.turn()
+    await app.holds('after Done too', await it.refusal(), WORDS.notSaved)
+    await app.looks('a change that was not kept, after Done')
+    await app.back()
+    await app.dashboard()
+    await app.holds('and is not said again at the next opening', [await it.refusal(), await it.sizeOf('context')], [null, 'small'])
+
+    // Refused only once the view was left.
+    let answer
+    refuse(500, `${PATH}/context`)
+    stub.changeDashboard(async (change) => (await new Promise((resolve) => (answer = resolve)), change.refuse(500, 'failed')))
+    await it.turn()
+    await it.pick('context')
+    await it.act('tall')
+    await it.turn()
+    await app.back()
+    answer()
+    await sleep(SETTLED)
+    const said = []
+    for (let time = 0; time < 2; time += 1) {
+      await app.dashboard()
+      said.push(await it.refusal())
+      await app.back()
+    }
+    await app.holds('one that is lost while the dashboard is closed is said at the next opening, and not at the one after', said, [WORDS.notSaved, null])
+
+    // Kept, though its answer was lost, however often the browser asks again on a
+    // connection that broke.
+    refuse('net::ERR_EMPTY_RESPONSE', `${PATH}/context`)
+    for (let each = 0; each < 12; each += 1) stub.changeDashboard((change) => (change.keep(), change.drop()))
+    await app.dashboard()
+    await it.turn()
+    await it.pick('context')
+    await it.act('tall')
+    await it.settled()
+    await app.comes('a size that the server kept, though its answer was lost, is there once the server is reached again, and nothing is said of it', async () => [await it.sizeOf('context'), await it.refusal(), (await it.kept()).includes('context, tall')], ['tall', null, true])
+  })
+}
+
+// 30. Gone while it is held.
+async function goneWhileHeld(server, mode) {
+  await journey([server, mode, FILLED, filledFurther], async (app) => {
+    const { page, served } = app
+    const it = arrangingOf(app, server, mode)
+    const [ID, puts] = [`connection:${TRAINS}`, []]
+    page.on('request', (request) => request.method() === 'PUT' && puts.push(request.url()))
+    await app.dashboard()
+    await it.turn()
+    await it.inView(ID)
+    const hand = await handOf(page, mode.viewport.hasTouch)
+    const { x, y, width, height } = await (await page.$(pickOf(ID))).boundingBox()
+    await hand.lift(x + width / 2, y + height / 2)
+    await hand.to(x + width / 2, y + height / 2 - 60, 6)
+    const held = await it.held()
+    await served.disconnected(TRAINS)
+    await app.comes('a server taken out of the list on another device while its tile is in the hand takes the tile with it', async () => [held, await it.held(), (await app.tiles()).includes(ID)], [ID, null, false])
+    await hand.up()
+    await sleep(TAKES)
+    await app.holds('and the finger that lets go presses nothing and asks for no order: the page is arranged still, with none picked', [puts, await it.isArranging(), await it.picked(), await page.$(DIALOG)], [[], true, null, null])
+    await app.looks('a tile that went while it was in the hand')
+  })
+}
+
+// 31. A permission request over a page that is arranged, each by itself, since a
+// server asks once.
+async function askedMeanwhile(server, mode) {
+  for (const isHeld of [true, false]) {
+    await journey([server, mode, FILLED, filledFurther], async (app) => {
+      const { page, served } = app
+      const it = arrangingOf(app, server, mode)
+      const hand = await handOf(page, mode.viewport.hasTouch)
+      await app.dashboard()
+      await it.turn()
+      await it.inView('usage')
+      if (isHeld) {
+        const { x, y, width, height } = await (await page.$(pickOf('usage'))).boundingBox()
+        await hand.lift(x + width / 2, y + height / 2)
+        await hand.to(x + width / 2, y + height / 2 + 40, 6)
+      }
+      const before = await it.held()
+      const answeredThere = await served.asking()
+      await page.waitForSelector(`[data-testid=answer-allow]${FREE}`, { timeout: 8000 })
+      if (isHeld) await hand.up()
+      await sleep(TAKES)
+      const what = isHeld ? 'that opens while a tile is in the hand' : 'over a page that is arranged'
+      await app.looks(`a permission request ${what}`)
+      await app.press('[data-testid=answer-allow]')
+      await answeredThere()
+      await page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'))
+      await app.holds(`a permission request ${what} is answered there, and leaves nothing held, and arranging goes on`, [before, await it.held(), await it.isArranging(), Boolean(await page.$(DASHBOARD))], [isHeld ? 'usage' : null, null, true, true])
+      await it.pick('context')
+      await it.act('tall')
+      await app.holds('with a tile picked and sized after it as before', [await it.picked(), await it.sizeOf('context')], ['context', 'tall'])
+      await it.settled()
+    })
+  }
+}
+
+// 32. The number, with the panel that counts hidden.
+async function theNumberHidden(server, mode) {
+  await journey([server, mode, FILLED, filled], async (app) => {
+    const { page } = app
+    const it = arrangingOf(app, server, mode)
+    const seen = [await app.button()]
+    await app.dashboard()
+    await it.turn()
+    await it.pick('queue')
+    await it.act('hide')
+    await app.comes('as what asks is looked for under the tiles, what hiding it does is said there', () => app.says('[data-testid=not-shown] h2 + p'), WORDS.hiding)
+    await page.$eval('[data-testid=not-shown]', (section) => section.scrollIntoView({ block: 'center' }))
+    await it.looks('what hiding a panel does')
+    await it.settled()
+    await it.turn()
+    await app.holds('and nothing of it as the page is read', await page.$('[data-testid=not-shown]'), null)
+    await app.back()
+    seen.push(await app.button())
+    await app.dashboard()
+    await it.turn()
+    await it.show('queue')
+    await it.settled()
+    await it.turn()
+    await app.back()
+    seen.push(await app.button())
+    await app.holds('the number on the button goes as the panel that counts is hidden, and is back as it is shown again', seen, [[WORDS.open(3), '3'], [WORDS.title, null], [WORDS.open(3), '3']])
+  })
+}
+
+// 33. A server nobody has heard of.
+async function randomArranged(server, mode) {
+  const name = `x${randomUUID().slice(0, 8)}`
+  const ID = `connection:${name}`
+  await journey([server, mode, FILLED, async (served) => (await filled(served, server), await served.connected(name))], async (app) => {
+    const { page } = app
+    const it = arrangingOf(app, server, mode)
+    await app.dashboard()
+    await it.turn()
+    await page.waitForSelector(showOf(ID))
+    await it.show(ID)
+    await it.act('wide')
+    await it.act('first')
+    await app.holds('a server under a random name is shown, sized and moved as any other', [(await it.stands())[0], await it.picked(), await app.says(`${tileOf(ID)} [data-testid=tile-title]`)], [`${ID}, wide`, ID, name])
+    await app.looks('a server under a random name, shown, wide and first')
+    await it.settled()
+    await it.turn()
+    await it.reload()
+    await app.comes('and has its place and its size after a reload', async () => (await it.stands())[0], `${ID}, wide`)
+  })
+}
+
 const ANNOUNCES = 'the stub keeps no stream of notices, by which an App hears of a change'
 const JOURNEYS = [
   { run: alike, once: true },
@@ -2193,6 +2857,16 @@ const JOURNEYS = [
   { run: hiddenMeanwhile, realAlone: ANNOUNCES },
   { run: onePicture, once: true },
   { run: filesOfAnyPanel, stubAlone: 'no server has another panel that lists files' },
+  { run: arrangedByPresses },
+  { run: arrangedByKeys, sizes: ['desktop'] },
+  { run: arrangedByDrag },
+  { run: onTheirWay },
+  { run: notKept },
+  { run: goneWhileHeld, realAlone: ANNOUNCES },
+  { run: askedMeanwhile },
+  { run: theNumberHidden },
+  { run: randomArranged },
+  { run: fortyArranged, once: true, realAlone: 'what is timed is the server\'s own answer' },
   { run: unread, once: true, realAlone: ANNOUNCES },
   { run: forty, once: true, realAlone: 'what is timed is the server\'s own answer' },
 ]

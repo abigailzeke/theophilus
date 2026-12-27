@@ -17,7 +17,7 @@ import { KIT_PAGES } from './kit-pages.mjs'
 // The minutes, on a GitHub runner, of the drives that take more than one. Any
 // other counts as one: a wrong number costs time, and no drive.
 const MINUTES = {
-  dashboard: 32,
+  dashboard: 46,
   'kit-panel-dialog': 30,
   'kit-dashboard-page': 25,
   'under-the-top': 10,

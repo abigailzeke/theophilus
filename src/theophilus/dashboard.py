@@ -9,7 +9,9 @@ the registry names now, though it may name it again, as one of the
 account's connectors after a restart. Those the user has put in an order
 come first, in that order, and every other follows in the default one, so
 that a tool added later stands last until it is moved. A panel is shown as
-the user chose, or as its definition has it.
+the user chose, or as its definition has it, and has the size the user
+chose, or its definition's where the user chose none, or a word that is no
+size here, as a later version may have kept.
 
 Only a panel that is shown is filled, each time the dashboard is read, and
 nothing of it is kept. What fills it gives its blocks; where its definition
@@ -36,7 +38,12 @@ from theophilus.panel_blocks import (
     is_moment,
     is_number,
 )
-from theophilus.panel_definitions import OWN, Definition, Definitions
+from theophilus.panel_definitions import (
+    OWN,
+    SIZES,
+    Definition,
+    Definitions,
+)
 from theophilus.tool_registry import NOT_SEEN, Entry, kind_and_name
 
 # Why a panel could not be filled, for a failure that gives no word.
@@ -65,8 +72,10 @@ class Choices(Protocol):
 
     def read(self) -> Any:
         """Return what the user has chosen: an object whose shown holds
-        whether each panel is shown, by its ID, for those chosen, and whose
-        order holds the IDs of panels in the order chosen, each once."""
+        whether each panel is shown, by its ID, for those chosen, whose
+        order holds the IDs of panels in the order chosen, each once, and
+        whose size holds a word for how large each is, by its ID, for those
+        chosen, which may be none of SIZES."""
         ...
 
     def show(self, panel: str, shown: bool) -> None:
@@ -77,6 +86,11 @@ class Choices(Protocol):
     def arrange(self, order: Sequence[str]) -> None:
         """Keep order, the IDs of panels, each once, in place of the order
         before. Raises what show does."""
+        ...
+
+    def resize(self, panel: str, size: str) -> None:
+        """Keep size as that of the panel whose ID is panel. Raises what
+        show does."""
         ...
 
 
@@ -126,8 +140,8 @@ class Dashboard:
     registry: returns every registered tool's entry.
     unseen: given the ID of a tool the registry does not hold now, returns
         the entry of one it may hold again, with its state, or None.
-    choices: keeps which panels the user has chosen to show or to hide, and
-        in what order.
+    choices: keeps which panels the user has chosen to show or to hide, in
+        what order, and in what size.
     fill: fills a panel, given its definition and its tool's entry or None:
         fill, above, with its sources bound."""
 
@@ -147,21 +161,22 @@ class Dashboard:
         each {"id", "title", "mark", "lead", "size", "rows", "tool", "kind",
         "state", "shown", "failure", "count", "as_of", "blocks"}.
 
-        mark, lead, size and rows are the definition's, passed on and not
-        read here. tool is the ID of the tool it shows, or None; kind where
-        that tool comes from, one of the registry's KINDS, by its ID for a
-        tool that neither the registry nor unseen knows; and state that
-        tool's, one of the registry's, NOT_SEEN for such a tool: each None
-        for a panel that shows no tool, and for no other. failure is
-        None, or a word for why it could not be filled, and then "reason",
-        where there is one, is a word for why that is; count, how many
-        things in it wait for the user, from 1, or None where nothing does,
-        where its definition does not ask, or where its source was asked and
-        gave no number that can be read; as_of, the time that what it holds
-        is of, as its source gave it, or None where it gave none that can be
-        read, as for what is of now; and blocks, those that fit, or [] where
-        it has nothing to say. A panel that is hidden, or that could not be
-        filled, has a count and a time of None and no block.
+        mark, lead and rows are the definition's, passed on and not read here.
+        size is one of SIZES: the user's, or the definition's where the user
+        has chosen none that is one. tool is the ID of the tool it shows, or
+        None; kind where that tool comes from, one of the registry's KINDS, by
+        its ID for a tool that neither the registry nor unseen knows; and state
+        that tool's, one of the registry's, NOT_SEEN for such a tool: each None
+        for a panel that shows no tool, and for no other. failure is None, or a
+        word for why it could not be filled, and then "reason", where there is
+        one, is a word for why that is; count, how many things in it wait for
+        the user, from 1, or None where nothing does, where its definition does
+        not ask, or where its source was asked and gave no number that can be
+        read; as_of, the time that what it holds is of, as its source gave it,
+        or None where it gave none that can be read, as for what is of now; and
+        blocks, those that fit, or [] where it has nothing to say. A panel that
+        is hidden, or that could not be filled, has a count and a time of None
+        and no block.
 
         Nothing tells a number that cannot be read from nothing waiting, so
         a source outside the server may not count until that has a word of
@@ -171,17 +186,25 @@ class Dashboard:
         # Those with no place stay last, and as they are listed.
         listed = sorted(self._listed(chosen.shown), key=lambda pair:
                         places.get(pair[0].id, len(places)))
-        return {"panels": [self._panel(definition, tool, chosen.shown)
+        return {"panels": [self._panel(definition, tool, chosen)
                            for definition, tool in listed]}
 
     def show(self, panel: str, shown: bool) -> bool:
         """Show or hide the panel whose ID is panel, as the user's choice.
         Returns whether there is such a panel now; with none, nothing is
         kept. Raises what Choices.show does."""
-        if not any(definition.id == panel for definition, _ in
-                   self._listed(self._choices.read().shown)):
+        if not self._has(panel):
             return False
         self._choices.show(panel, shown)
+        return True
+
+    def resize(self, panel: str, size: str) -> bool:
+        """Give the panel whose ID is panel size, one of SIZES, as the user's
+        choice. Returns whether there is such a panel now; with none, nothing
+        is kept. Raises what Choices.resize does."""
+        if not self._has(panel):
+            return False
+        self._choices.resize(panel, size)
         return True
 
     def arrange(self, order: Sequence[str]) -> bool:
@@ -221,6 +244,11 @@ class Dashboard:
                    for definition in self._definitions.panels
                    if definition.id == panel)
 
+    def _has(self, panel: str) -> bool:
+        """Whether there is a panel now whose ID is panel."""
+        return any(definition.id == panel for definition, _ in
+                   self._listed(self._choices.read().shown))
+
     def _listed(self, chosen: Mapping[str, bool]
                 ) -> list[tuple[Definition, Entry | None]]:
         """Every panel's definition, in the default order, with its tool's
@@ -242,12 +270,15 @@ class Dashboard:
                   for entry in tools)]
 
     def _panel(self, definition: Definition, tool: Entry | None,
-               chosen: Mapping[str, bool]) -> dict[str, Any]:
-        shown = chosen.get(definition.id, definition.shown)
+               chosen: Any) -> dict[str, Any]:
+        """Return a panel as read gives it, by what Choices.read returned."""
+        shown = chosen.shown.get(definition.id, definition.shown)
+        size = chosen.size.get(definition.id)
         kind, state = _kind_and_state(definition.tool, tool)
         return {"id": definition.id, "title": definition.title,
                 "mark": definition.mark, "lead": definition.lead,
-                "size": definition.size, "rows": definition.rows,
+                "size": size if size in SIZES else definition.size,
+                "rows": definition.rows,
                 "tool": definition.tool, "kind": kind, "state": state,
                 "shown": shown,
                 **(self._filled(definition, tool) if shown else
