@@ -16,8 +16,10 @@ imports it, so the functions that do the work record nothing themselves.
   Recorder  the log, the clock, and what ties an entry to its message: the
             use cases' wrappers, Guardrails' decisions and its watcher, the
             agent's activity in a run, each file the agent presents, each
-            panel of the dashboard filled, and what hears a message's quotes
-            where that failed, or could not be looked through.
+            panel of the dashboard filled, how the panels that the modules
+            offer are followed and what of them could not be used, and what
+            hears a message's quotes where that failed, or could not be
+            looked through.
   masked    the masking of a shell command.
   subject   what of a tool call is kept.
 

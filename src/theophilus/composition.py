@@ -8,9 +8,9 @@ behind the Files port, the usage's file behind the Usage store port, the
 notice board behind the Notices port, and the MCP SDK's client behind the
 Module server port and behind the Panel server port, once each for each
 module. It binds each use case to its ports and gives it to the API server,
-the Tool server, the Scheduler or the Worker, which call it. The App's folder is APP_FILES when it holds an
-index.html, and None otherwise, so that a checkout that has not built the
-App still starts.
+the Tool server, the Scheduler or the Worker, which call it. The App's folder
+is APP_FILES when it holds an index.html, and None otherwise, so that a
+checkout that has not built the App still starts.
 
 Logging. Each adapter, User settings and the agent's photo is put at once
 behind a recording proxy for each caller, and no raw adapter is kept
