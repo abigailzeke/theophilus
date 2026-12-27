@@ -120,8 +120,11 @@ const LEADS = ['title', 'time', 'who', 'picture'] as const
 export type ListLead = (typeof LEADS)[number]
 
 // An item of a list, its picture by the address of its bytes, and how the
-// item itself stands, where it has a state of its own. A block's item may
-// also hold when it ends, which nothing here draws.
+// item itself stands, where it has a state of its own. Of one that is a file
+// under outputs/, whosever list it is in, what is told of that file, by which it
+// opens (lib/outputs.ts, fileFrom()), or null where it has no path; and the
+// server's word for why it does not open, or null. One with both does not open.
+// A block's item may also hold when it ends, which nothing here draws.
 export interface ListedItem {
   title: string
   note: string | null
@@ -129,6 +132,8 @@ export interface ListedItem {
   time: Moment | null
   picture: string | null
   tone: Tone | null
+  file: OutputFacts | null
+  refused: string | null
 }
 
 // What a question asks of the user: an answer, to review a file, or to
@@ -271,6 +276,17 @@ function toldOf({ file, media_type: mediaType, bytes, changed }: Shaped): Omit<O
   return { path: outputPathOf(file), mediaType: mediaTypeOf(mediaType), bytes: isSize(bytes) ? bytes : null, changed: momentOf(changed) && orNull(changed) }
 }
 
+// Those facts of a list's item, with the file's name, which is the last part of
+// its path, whole though the item's title may be cut; or null where it has no
+// path.
+function factsOf({ path, ...facts }: ReturnType<typeof toldOf>): OutputFacts | null {
+  return path === null ? null : { path, name: path.slice(path.lastIndexOf('/') + 1), ...facts }
+}
+
+// The word that it is refused by, or null where none is given. What is given and
+// is no word refuses it all the same, as '', a word that nobody knows.
+const refusedOf = (given: unknown): string | null => (given === undefined || given === null ? null : (orNull(given) ?? ''))
+
 // The address of its picture, by what is told of it (lib/paths.ts), so that one
 // that the agent has made again is not drawn as it was. Null for anything that
 // is no path under outputs/.
@@ -284,8 +300,9 @@ const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
   text: ({ text }) => (isText(text) ? { kind: 'text', text } : null),
   list: (given) => {
     const items = shapedOf(given.items, (item) => {
-      const { title, note, detail, time, picture, tone } = item
-      return isText(title) ? { title, note: orNull(note), detail: orNull(detail), time: momentOf(time), picture: pictureOf(picture, toldOf(item)), tone: toneOf(tone) } : null
+      const { title, note, detail, time, picture, tone, refused } = item
+      const facts = toldOf(item)
+      return isText(title) ? { title, note: orNull(note), detail: orNull(detail), time: momentOf(time), picture: pictureOf(picture, facts), tone: toneOf(tone), file: factsOf(facts), refused: refusedOf(refused) } : null
     })
     return items.length ? { kind: 'list', items } : null
   },

@@ -81,7 +81,7 @@ describe('an answer', () => {
           as_of: TIME,
           blocks: [
             { kind: 'text', text: 'A line.' },
-            { kind: 'list', items: [{ title: 'plan.md', time: TIME }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: '2026-12-24', until: '2026-12-25', tone: 'wrong' }] },
+            { kind: 'list', items: [{ title: 'map.p…', time: TIME, file: 'trips/map.png', media_type: 'image/png', bytes: 2048, changed: CHANGED, picture: 'trips/map.png' }, { title: 'boat.zip', time: TIME, file: 'boat.zip', refused: 'unsupported_type' }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: '2026-12-24', until: '2026-12-25', tone: 'wrong' }] },
             { kind: 'questions', items: [{ number: 2, revision: 3, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', file_name: 'map.png', media_type: 'image/png', bytes: 2048, picture: 'trips/map.png', changed: CHANGED, time: TIME }, { number: 14, asks: 'comment', question: 'What is missing?', file_name: 'a list whose path no block takes.md', time: TIME, answered: true }] },
             { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', time: TIME }] },
             { kind: 'meter', label: 'Week', share: 0.37, resets_at: TIME },
@@ -97,7 +97,14 @@ describe('an answer', () => {
       id: 'all', title: 'The all', mark: 'mail', lead: 'who', awaits: 'rows', size: 'wide', rows: 3, tool: 'account:claude.ai Example Mail', kind: 'account', state: 'connected', shown: true, count: 34, asOf: new Date(TIME), failure: null, reason: null,
       blocks: [
         { kind: 'text', text: 'A line.' },
-        { kind: 'list', items: [{ title: 'plan.md', note: null, detail: null, time, picture: null, tone: null }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: { date: new Date(2026, 11, 24), whole: true }, picture: null, tone: 'wrong' }] },
+        {
+          kind: 'list',
+          items: [
+            { title: 'map.p…', note: null, detail: null, time, picture: `/api/outputs/trips%2Fmap.png?version=2048-${CHANGED_NS}`, tone: null, file: { path: 'trips/map.png', name: 'map.png', mediaType: 'image/png', bytes: 2048, changed: CHANGED }, refused: null },
+            { title: 'boat.zip', note: null, detail: null, time, picture: null, tone: null, file: { path: 'boat.zip', name: 'boat.zip', mediaType: null, bytes: null, changed: null }, refused: 'unsupported_type' },
+            { title: 'Lunch', note: 'The market', detail: 'With Nina', time: { date: new Date(2026, 11, 24), whole: true }, picture: null, tone: 'wrong', file: null, refused: null },
+          ],
+        },
         {
           kind: 'questions',
           items: [
@@ -173,7 +180,7 @@ describe('an answer', () => {
       ],
     })!
     expect(shaped.map(({ id, title }) => [id, title])).toEqual([['one', 'The one'], ['five', 'The five']])
-    expect(shaped[0].blocks).toEqual([{ kind: 'list', items: [{ title: 'kept', note: null, detail: null, time: null, picture: null, tone: null }] }, { kind: 'text', text: 'kept' }])
+    expect(shaped[0].blocks).toEqual([{ kind: 'list', items: [{ title: 'kept', note: null, detail: null, time: null, picture: null, tone: null, file: null, refused: null }] }, { kind: 'text', text: 'kept' }])
     expect(shaped[1]).toMatchObject({ blocks: [], failure: null })
     const [refused] = panelsOf({ panels: [panel('six', { blocks: [], failure: 'conversation_unavailable', reason: 'key_missing' })] })!
     expect(refused).toMatchObject({ failure: 'conversation_unavailable', reason: 'key_missing' })
@@ -216,6 +223,40 @@ describe('an answer', () => {
     }
     expect(good.map((each) => of({ [sent]: each }))).toEqual(good)
     expect([of({}), of({ [sent]: null }), ...bad.map((each) => of({ [sent]: each }))]).toEqual([null, null, ...bad.map(() => null)])
+  })
+
+  const listed = (given: object) => {
+    const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'list', items: [{ title: 'It', ...given }] }] })] })![0].blocks
+    return block.kind === 'list' ? block.items[0] : null
+  }
+  const FILE = { file: 'trips/day-2.md', media_type: 'text/markdown', bytes: 120, changed: CHANGED }
+
+  it('has of a list’s item that is a file what is told of it, its name by its path and not by a title that may be cut, by which it opens; and of one that is none, nothing', () => {
+    const file = listed({ ...FILE, title: 'day…' })!.file!
+    expect(file).toEqual({ path: 'trips/day-2.md', name: 'day-2.md', mediaType: 'text/markdown', bytes: 120, changed: CHANGED })
+    expect(fileFrom(file)).toMatchObject({ id: 'trips/day-2.md', name: 'day-2.md', address: `/api/outputs/trips%2Fday-2.md?version=120-${CHANGED_NS}` })
+    // A type and a size with no path are of no file that the App can name.
+    expect([listed({})!.file, listed({ ...FILE, file: undefined })!.file]).toEqual([null, null])
+  })
+
+  it.each([
+    ['its path', 'file', ['../plan.md', '/etc/plan.md', '.plan.md', 'https://example.com/plan.md', '', 7, null, ['plan.md']]],
+    ['its type', 'media_type', ['markdown', 'text/plain; charset=utf-8', '', 7, null]],
+    ['its size', 'bytes', [-1, 1.5, '120', NaN, null]],
+  ])('has a file in a list that opens nothing where %s is left out or of another form, and that stays to be read', (_what, field, bad) => {
+    const found = [undefined, ...bad].map((each) => listed({ ...FILE, [field]: each })!)
+    expect(found.map(({ title, file, refused }) => [title, file && fileFrom(file), refused])).toEqual(found.map(() => ['It', null, null]))
+  })
+
+  it('has of a file in a list no version of it, which opens all the same, where when it was changed is left out or of another form', () => {
+    for (const changed of [undefined, null, '', 'soon', '2026-12-23T01:12:44', '2026-12-23', 7]) expect(fileFrom(listed({ ...FILE, changed })!.file!)!.address).toBe('/api/outputs/trips%2Fday-2.md')
+  })
+
+  it('has the word that a file in a list is refused by, with its path or without, beside a type and a size too; and one that is no word refuses it all the same', () => {
+    const refused = (...given: object[]) => given.map((each) => listed(each)!.refused)
+    expect(refused({ file: 'boat.zip', refused: 'unsupported_type' }, { refused: 'gone' }, { ...FILE, refused: 'not_read' }, { ...FILE, refused: 'constructor' })).toEqual(['unsupported_type', 'gone', 'not_read', 'constructor'])
+    expect(refused(FILE, { ...FILE, refused: null }, {})).toEqual([null, null, null])
+    expect(refused(...['', 7, false, ['gone'], {}].map((word) => ({ ...FILE, refused: word })))).toEqual(Array(5).fill(''))
   })
 
   it('has of a question’s picture another address once its file is changed, within one second too, and never by when it was asked', () => {
