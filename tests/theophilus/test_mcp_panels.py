@@ -7,6 +7,7 @@ could not be read and then can, each by how often it says that something has
 changed. Every pace is the test's own."""
 
 import asyncio
+import contextlib
 import gc
 import gzip
 import http.server
@@ -91,6 +92,40 @@ class Told:
     def change(self):
         self.changed += 1
         self.threads.add(threading.current_thread().name)
+
+
+@pytest.fixture
+def exactly():
+    """Gives a module that answers with a result, in as many bytes as a test
+    says."""
+    servers = []
+
+    def make(size, result):
+        class Exact(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                asked = json.loads(
+                    self.rfile.read(int(self.headers["Content-Length"])))
+                body = json.dumps({"jsonrpc": "2.0", "id": asked["id"],
+                                   "result": result}).encode().ljust(size)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                with contextlib.suppress(OSError):
+                    self.wfile.write(body)
+
+            def log_message(self, *given):
+                pass
+        servers.append(http.server.ThreadingHTTPServer(("127.0.0.1", 0),
+                                                       Exact))
+        threading.Thread(target=servers[-1].serve_forever, args=(0.01,),
+                         daemon=True).start()
+        return Module("exactly", "Exactly", "http://127.0.0.1:"
+                      f"{servers[-1].server_address[1]}/mcp", "/nowhere")
+    yield make
+    for server in servers:
+        server.shutdown()
+        server.server_close()
 
 
 @pytest.fixture
@@ -418,6 +453,19 @@ def test_an_answer_that_is_within_its_most_is_read(made, adapter):
         offered(panel), DAY)() == Held(("x" * (MOST_ANSWER // 2),))
 
 
+@pytest.mark.parametrize("more", [0, 1])
+def test_an_answer_of_its_most_is_read_and_one_byte_more_is_not(
+        exactly, adapter, more):
+    module = exactly(MOST_ANSWER + more, {
+        "contents": [{"uri": "made:up", "text": '{"blocks": ["Tide"]}'}],
+        "resultType": "complete", "ttlMs": 0, "cacheScope": "private"})
+    read = adapter(module).read(offered(Shown()), DAY)
+    if more:
+        assert unread(read) == ("exactly", NOT_UNDERSTOOD, None)
+    else:
+        assert read() == Held(("Tide",))
+
+
 def test_nor_is_one_to_a_look_of_the_agents(flowing):
     module, sent = flowing("application/json", b"[", b" " * 65536, b"]")
     looks = McpModule(module, lambda: ClientKey(KEY), PATIENCE)
@@ -551,15 +599,21 @@ def test_one_that_hangs_later_is_told_once_the_pace_has_tried_it_again(
     assert server.told.broke == [NO_ANSWER]
 
 
-def test_each_page_of_a_list_has_the_time_of_a_request(tmp_path, adapter):
-    """So that a long one is listed, though all of it takes longer."""
-    made = MadeUp(tmp_path, panels=15)
-    made.slow = 0.1
+@pytest.mark.parametrize("panels, takes", [
+    (15, {"resources/list": 0.1}),
+    (1, {"server/discover": 0.6, "resources/list": 0.6}),
+    (1, {"resources/list": 0.6, "subscriptions/listen": 0.6})],
+    ids=["each page", "the first page", "the stream"])
+def test_each_request_of_a_listing_has_the_time_of_one(tmp_path, adapter,
+                                                       panels, takes):
+    """So that a list is taken, though all of it takes longer."""
+    made = MadeUp(tmp_path, panels=panels)
+    made.takes = takes
     made.start()
     try:
         server = adapter(made.module, host(made), within=1, again=AT_ONCE)
         server.begin()
-        eventually(lambda: server.told.listed == [15])
+        eventually(lambda: server.told.listed == [panels])
     finally:
         made.stop()
 

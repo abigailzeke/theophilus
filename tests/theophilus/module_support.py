@@ -216,9 +216,9 @@ class MadeUp:
     key is kept in asked_by_host, by its method in the protocol. revision is
     the extension's, None for a server that has no such extension; refuses is
     raised at each stream that is asked for; hangs holds the methods that are
-    taken and never answered; slow is how many seconds a page of its list
-    takes; and with endless that has always one page more, with nothing on
-    it."""
+    taken and never answered, and takes the seconds that each of some takes
+    before it is; and with endless its list has always one page more, with
+    nothing on it."""
 
     def __init__(self, folder, panels=0):
         self.id, self.title, self.said = drawn(), f"The {drawn()}", drawn("s")
@@ -234,8 +234,8 @@ class MadeUp:
         self._server = self._thread = self._loop = None
         self.panels = [Shown() for _ in range(panels)]
         self.revision, self.refuses = REVISION, None
-        self.a_page, self.hangs = 1, set()
-        self.slow, self.endless = 0, False
+        self.a_page, self.endless = 1, False
+        self.hangs, self.takes = set(), {}
         self.asked_by_host = []
         self.host_key = self.new_host_key() if panels else None
 
@@ -343,8 +343,8 @@ class MadeUp:
             if self.host_key and given == f"Bearer {self.host_key}".encode():
                 method = headers.get(b"mcp-method", b"").decode()
                 self.asked_by_host.append(method)
-                if method in self.hangs:
-                    await anyio.sleep(PATIENCE)
+                await anyio.sleep(PATIENCE if method in self.hangs else
+                                  self.takes.get(method, 0))
                 return await host_app(scope, receive, send)
             await send({"type": "http.response.start", "status": 401,
                         "headers": [(b"www-authenticate", b"Bearer")]})
@@ -371,7 +371,6 @@ class MadeUp:
 
     async def _offered(self, ctx, params):
         """Its panels, a_page of them a page."""
-        await anyio.sleep(self.slow)
         at = int(params.cursor) if params and params.cursor else 0
         after = at + self.a_page
         return ListResourcesResult(
