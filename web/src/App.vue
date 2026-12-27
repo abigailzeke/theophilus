@@ -14,7 +14,7 @@
 // - The log goes back to where it was opened from: Settings or the
 //   conversation.
 // - While it is asked, the "Update now" confirmation (UpdateQuestion)
-//   replaces MessageComposer, with the model under it.
+//   replaces MessageComposer, and stands in its place alone.
 // - The waiting permission request is shown by PermissionDialog, over
 //   whatever view is shown; no view knows of it.
 // - A picture, of the conversation or of any file listed or quoted, opens full
@@ -75,6 +75,14 @@
 //   phone of 320 points keeps less, since the memory's line needs the room;
 //   and on a wide screen each view stands in a column that the top does not
 //   follow.
+// - The conversation passes under the foot too (UNDER_FOOT), by the top's own
+//   rule turned over: its ground is the kit's ScrollEdge at the lower edge,
+//   whole at the screen's own, or where a keyboard begins, to nothing at the
+//   foot's upper side. The box in it, or the question in its place, takes a
+//   press; round them the foot takes none, so that a press, a scroll or a
+//   dropped file there is the conversation's. What is in view is what lies
+//   between the top's lower edge and the foot's upper one, and never the
+//   scroller's own box: the frame alone holds how high the two are.
 // - The room that a phone's home indicator needs is kept by whatever stands
 //   lowest in a view: the message box, or the question in its place, less
 //   what an on-screen keyboard already covers there (--app-covered); and
@@ -98,7 +106,7 @@ import type { QuotedId } from './lib/quoted'
 import { W } from './lib/words'
 import { updateHeld } from './lib/top'
 import { createFrameReader, takesText } from './lib/viewport'
-import { useTabClearOfTop } from './lib/clear-of-edges'
+import { useTabClearOfEdges } from './lib/clear-of-edges'
 import { refuseStrayDrops } from './lib/drop'
 import { createReader, shareStands } from './lib/reader'
 import { createOutputs, type RowStanding } from './lib/outputs'
@@ -332,9 +340,6 @@ function confirmNames() {
 const asking = ref(false)
 const askingShown = computed(() => asking.value && view.value === 'conversation' && !updateHeld(state))
 const composer = ref<InstanceType<typeof MessageComposer> | null>(null)
-// The question's card, which the model's menu under it opens above.
-const question = ref<InstanceType<typeof UpdateQuestion> | null>(null)
-const questionCard = computed(() => (question.value?.$el as HTMLElement | undefined) ?? null)
 function askUpdate() {
   if (updateHeld(state)) return
   asking.value = true
@@ -438,36 +443,44 @@ function fit() {
 // inside that sticks to the scroller's top sticks below it, inside the
 // padding. With no height yet, the scroller stands below the top.
 const UNDER_TOP = '-mt-[var(--top-height,0px)] pt-[var(--top-height,0px)] scroll-pt-[var(--top-height,0px)]'
+// The conversation's passes under the foot in the same manner: it reaches down
+// beneath it by the foot's height and is padded by as much, so that its content
+// ends where the foot begins, as it did, and scrolls on under it, and what
+// sticks to the scroller's foot sticks above the App's.
+const UNDER_FOOT = '-mb-[var(--app-foot,0px)] pb-[var(--app-foot,0px)] scroll-pb-[var(--app-foot,0px)]'
 // Where in the top a view stands a row of its own.
 const VIEWS_ROW = 'views-row'
 // The room of a phone's home indicator, under what stands in the foot, less
 // what an on-screen keyboard covers there.
 const OVER_INDICATOR = 'mb-[max(0px,calc(env(safe-area-inset-bottom)-var(--app-covered,0px)))]'
 
-// The top's height as it is drawn, held on the frame for UNDER_TOP. A change
-// of the top's height resizes the scroller in the same layout, as it did;
-// the height held here then moves only the scroller's upper edge and its
-// padding, together, which moves none of its content and changes no size
-// its own observers read. A way back to a view holds it at once, as the
-// view's own top is drawn, so that the view is placed as it will stand,
-// though for the same reason its place would be the same without.
+// The heights of the top and of the foot as they are drawn, held on the frame
+// for UNDER_TOP and UNDER_FOOT. A change of either resizes the scroller in the
+// same layout, as it did; the height held here then moves only the scroller's
+// edge there and its padding, together, which moves none of its content and
+// changes no size its own observers read. A way back to a view holds the top's
+// at once, as the view's own top is drawn, so that the view is placed as it will
+// stand, though for the same reason its place would be the same without.
 const shell = useTemplateRef<HTMLElement>('shell')
 const header = useTemplateRef<HTMLElement>('header')
-const holdTop = (height: number) => shell.value?.style.setProperty('--top-height', `${height}px`)
+const footer = useTemplateRef<HTMLElement>('footer')
+const hold = (name: '--top-height' | '--app-foot', height: number) => shell.value?.style.setProperty(name, `${height}px`)
 function holdTopHeight() {
-  if (header.value) holdTop(header.value.getBoundingClientRect().height)
+  if (header.value) hold('--top-height', header.value.getBoundingClientRect().height)
 }
-useResizeObserver(
-  header,
-  ([entry]) => {
-    const height = entry?.borderBoxSize[0]?.blockSize
-    if (height !== undefined) holdTop(height)
-  },
-  { box: 'border-box' },
-)
-// What Tab brings into a view stands clear of the top, in a browser that
-// does not honour the scroll padding for it too.
-useTabClearOfTop(shell, header)
+for (const [part, name] of [[header, '--top-height'], [footer, '--app-foot']] as const) {
+  useResizeObserver(
+    part,
+    ([entry]) => {
+      const height = entry?.borderBoxSize[0]?.blockSize
+      if (height !== undefined) hold(name, height)
+    },
+    { box: 'border-box' },
+  )
+}
+// What Tab brings into a view stands clear of the top and of the foot, in a
+// browser that does not honour the scroll padding for it too.
+useTabClearOfEdges(shell, header, footer)
 // Escape in the reader, in the Files view and on the dashboard is its way
 // back, but in a dialog over it, which takes Escape for its own, and where a
 // part of the view took it first, as a question before a deletion does.
@@ -566,7 +579,7 @@ onBeforeUnmount(() => {
         v-if="view === 'conversation' || isBeneath"
         v-show="view === 'conversation'"
         ref="conversation"
-        :class="UNDER_TOP"
+        :class="[UNDER_TOP, UNDER_FOOT]"
         @confirm-names="confirmNames"
         @what-happened="openLog"
         @answer-with="answerWith"
@@ -590,19 +603,17 @@ onBeforeUnmount(() => {
       </div>
       <DashboardView v-if="view === 'dashboard'" ref="dashboardView" :class="UNDER_TOP" :agent="agent" :top="`#${VIEWS_ROW}`" @back="back" @reply="toAnswer" @view="(file) => (viewing = file)" @read="readFromDashboard" />
 
-      <!-- At its tallest it has all the room under the top, and a pixel more, for
-           the part of one that a share of the height may leave. -->
+      <!-- It floats over the conversation's end. At its tallest it has all the
+           room under the top, and a pixel more, for the part of one that a share
+           of the height may leave. -->
       <footer
+        ref="footer"
         data-testid="foot"
-        class="flex max-h-[calc(var(--app-height,100dvh)-var(--top-height,0px)+1px)] flex-none flex-col pr-[max(--spacing(3),env(safe-area-inset-right))] pl-[max(--spacing(3),env(safe-area-inset-left))]"
+        class="pointer-events-none relative z-top flex max-h-[calc(var(--app-height,100dvh)-var(--top-height,0px)+1px)] flex-none flex-col pr-[max(--spacing(3),env(safe-area-inset-right))] pl-[max(--spacing(3),env(safe-area-inset-left))]"
       >
-        <div v-if="askingShown" data-testid="foot-question" :class="['pt-1', OVER_INDICATOR]">
-          <UpdateQuestion ref="question" :agent="agent" @cancel="cancelUpdate" @go="confirmUpdate" />
-          <!-- The model stays in view under UpdateQuestion, which replaces
-               MessageComposer, where it is usually shown. -->
-          <div data-testid="foot-facts" class="mx-auto mt-1 flex w-full max-w-column px-1 pb-2 md:pointer-fine:pb-5">
-            <ConversationFacts :reference="questionCard" />
-          </div>
+        <ScrollEdge data-testid="foot-ground" edge="bottom" />
+        <div v-if="askingShown" data-testid="foot-question" :class="['pt-1 pb-2 md:pointer-fine:pb-5', OVER_INDICATOR]">
+          <UpdateQuestion class="pointer-events-auto" :agent="agent" @cancel="cancelUpdate" @go="confirmUpdate" />
         </div>
         <!-- One MessageComposer, kept mounted in every view so typed text
              survives; it is shown only in the conversation. -->

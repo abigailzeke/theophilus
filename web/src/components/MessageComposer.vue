@@ -273,7 +273,7 @@ function onKey(event: KeyboardEvent) {
     <div
       ref="card"
       data-testid="composer-card"
-      class="mx-auto flex min-h-0 w-full max-w-column cursor-text flex-col rounded-composer border border-input bg-card text-card-foreground shadow-composer transition-colors duration-base ease-standard has-[textarea:focus]:border-muted-foreground motion-reduce:transition-none"
+      class="pointer-events-auto mx-auto flex min-h-0 w-full max-w-column cursor-text flex-col rounded-composer border border-input bg-card text-card-foreground shadow-composer transition-colors duration-base ease-standard has-[textarea:focus]:border-muted-foreground motion-reduce:transition-none"
       :class="quoted.state.things.length > 0 && CARD"
       @mousedown="pressCard"
       @click="tapCard"
