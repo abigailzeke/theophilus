@@ -2,7 +2,7 @@
 // it, whose modal dialogs are a stand-in's (modal-dialogs.ts): Markdown in the
 // reader, whose way back is a circle with no word beside its arrow, named for the
 // dashboard, and back, by it and by Escape, to the panel, open again, with the
-// focus on the file's row; a picture in the viewer,
+// focus on the file's row, and its reading let go of; a picture in the viewer,
 // over the panel, which stays open as that closes; a row that has gone meanwhile,
 // and one that opens no more, told by the focus on the panel's title, by either
 // way back; a panel that has gone, or was hidden, told by the page's notice, which
@@ -202,6 +202,18 @@ describe('a file opened from an opened panel, in the App', () => {
     viewer.close()
     await flush()
     expect([viewer.open, shown(), ...found()]).toEqual([false, 'dashboard-view', true, focused, null])
+  })
+
+  it('is let go of on the way back, its reading stopped where that is still on its way', async () => {
+    const signals: AbortSignal[] = []
+    vi.stubGlobal('fetch', (_input: string, { signal }: RequestInit) => new Promise(() => signals.push(signal!)))
+    const { press, openPanel, pressRow, found } = await app(panel('one'), notes())
+    await openPanel('two')
+    await pressRow('plan.md')
+    const seen = [signals.map(({ aborted }) => aborted)]
+    await press(CIRCLE)
+    seen.push(signals.map(({ aborted }) => aborted))
+    expect([seen, found()]).toEqual([[[false], [true]], [true, 'plan.md', null]])
   })
 
   it.each([

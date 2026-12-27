@@ -445,6 +445,15 @@ describe('a file in an opened panel', () => {
     const said = 'Notes is no longer on the dashboard.'
     expect(seen).toEqual([[false, 420, null, 'the page’s title', null], [false, 420, null, 'the page’s title', said], [true, 420, 0, 'the panel’s title', null]])
   })
+
+  it('whose panel has gone, and is shown again after the way back, has that open by no hand but the user’s', async () => {
+    await ready(panel('one'))
+    const view = await opened()
+    view.it().backToPanel(STOOD)
+    await settle()
+    await again(panel('one'), listing())
+    expect([view.tiles(), found(view)]).toEqual([['one', 'two'], [false, 420, null, 'the page’s title', null]])
+  })
 })
 
 // From where a question is pressed: its tile, or its panel opened.
