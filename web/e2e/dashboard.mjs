@@ -416,6 +416,21 @@ async function outOfReach(page) {
   }
 }
 
+// The real server stopped and begun again under the App's `pages`, each of which
+// asks for the permission requests by its clock, every three seconds. One that
+// asks as the server stops has its connection reset, and one that asks before it
+// is there again is refused, or is never connected: which of these, and whether
+// any, is a matter of timing. Each is expected at that one address, until the page
+// has an answer from the server that was begun.
+const POLLED = '/api/permissions'
+const CUT = ['net::ERR_CONNECTION_RESET', 'net::ERR_CONNECTION_REFUSED', 'net::ERR_SOCKET_NOT_CONNECTED']
+async function restarted(served, ...pages) {
+  const spans = pages.flatMap((page) => CUT.map((what) => openRefusals(page, what, POLLED, { mayBeNone: true })))
+  await served.restart()
+  for (const page of pages) await page.evaluate((polled) => fetch(polled).then((answer) => answer.text()), POLLED)
+  for (const span of spans) span.close()
+}
+
 // The App over a server begun as `begun` says, once `before` has been done to
 // it; and what each journey does in it. Where anything after the server's
 // beginning throws, the server is ended.
@@ -864,7 +879,7 @@ async function ages(server, mode) {
     record(`${app.where}: a second device says the same`, isOld(second), JSON.stringify(second))
     await context.close()
     if (!served.restart) return
-    await served.restart()
+    await restarted(served, page)
     await page.reload({ waitUntil: 'load' })
     await page.waitForSelector(BUTTON, { visible: true })
     const after = await read(app)
@@ -2375,7 +2390,7 @@ async function arrangedByPresses(server, mode) {
       await other.comes(`and on a second device${there ? ', with no reload there' : ''}`, async () => [await arrangingOf(other, server, mode).stands(), await other.page.evaluate(() => window.__same)], [stands, true])
       await other.looks('the page as a second device has it')
       if (!served.restart) return
-      await served.restart()
+      await restarted(served, page, other.page)
       await page1.reload()
       await app.comes('and after a restart of the server', page1.stands, stands)
     } finally {

@@ -34,7 +34,7 @@ const awaited = []
 
 // The spans the drive has opened, in each of which every refusal of a kind
 // under a path, by one page, is expected: each as { page, what, under,
-// logged, open }.
+// mayBeNone, logged, open }.
 const spans = []
 
 // What the browser logs for a refusal: what was refused, and where.
@@ -76,9 +76,10 @@ export function refuse(what, path) {
 // of its loads are refused is a matter of timing. A refusal of another
 // kind, of another path, by another page, or logged before the span
 // opened or after it closed is heard; so is a span never closed, and one
-// in which nothing was refused.
-export function openRefusals(page, what, under) {
-  const span = { page, what, under, logged: 0, open: true }
+// in which nothing was refused, unless it is opened with `mayBeNone`, where
+// whether any is refused at all is a matter of timing too.
+export function openRefusals(page, what, under, { mayBeNone = false } = {}) {
+  const span = { page, what, under, mayBeNone, logged: 0, open: true }
   spans.push(span)
   return {
     close: () => {
@@ -201,13 +202,13 @@ export const QUIET = 'no page wrote to the console or broke its content security
 
 // The closing check: every line heard, every refusal declared that the
 // browser never logged, and every span of refusals never closed or in which
-// none was logged. Empty when the drive's pages kept quiet.
+// none was logged that had to be. Empty when the drive's pages kept quiet.
 export function quiet() {
   return [
     ...heard,
     ...awaited.map(({ what, path }) => `a refusal declared and never logged: ${what} at ${path}`),
     ...spans.filter((span) => span.open).map(({ what, under }) => `refusals declared and never closed: ${what} under ${under}`),
-    ...spans.filter((span) => !span.logged).map(({ what, under }) => `refusals declared and none logged: ${what} under ${under}`),
+    ...spans.filter((span) => !span.logged && !span.mayBeNone).map(({ what, under }) => `refusals declared and none logged: ${what} under ${under}`),
   ]
 }
 
