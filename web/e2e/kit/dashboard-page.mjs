@@ -47,7 +47,8 @@
 // where it brings what a panel just shown holds. A change that was not kept is
 // said, whatever is done meanwhile and kept after it, until its Retry has it
 // made again where the tiles are by then, or the server says that it has it. The
-// page follows that tile wherever it goes, after Done too.
+// page follows that tile wherever it goes, after Done too. So it is of a size,
+// whose tile is as it was, with the page where it stood, until its Retry.
 //
 // Last, the work of one frame of a drag at forty real tiles is measured with
 // the processor slowed four times, and said.
@@ -726,7 +727,7 @@ export default async function dashboardPage(kit) {
     let found = null
     stand.dispatchEvent(new CustomEvent('kit-give', { detail: (_, server) => {
       if (fate) server.answer(fate)
-      found = { waits: server.waits(), order: server.kept().filter(({ shown }) => shown).map(({ id }) => id).join() }
+      found = { waits: server.waits(), order: server.kept().filter(({ shown }) => shown).map(({ id }) => id).join(), sizes: Object.fromEntries(server.kept().map(({ id, size }) => [id, size])) }
     } }))
     return found
   }, fate)
@@ -879,6 +880,35 @@ export default async function dashboardPage(kit) {
     await answerAll('kept')
   }
   check('and a tile that its Retry takes out of sight is brought clear, heard where it stands and the one picked, and after Done brought clear and heard', lostSight.length === 0, lostSight.join(' | '))
+  // A size that was not kept, asked for again as the page is arranged, where its
+  // tile stands under the top by then, and after Done.
+  const unsized = []
+  const wallOf = ({ tiles }) => JSON.stringify(tiles.map(({ id, size, left, above, width, height }) => [id, size, ...[left, above, width, height].map(Math.round)]))
+  for (const [fate, isDone] of [['refused', false], ['lost', false], ['refused', true], ['lost', true]]) {
+    await edit(40)
+    await give(40, { served: true })
+    await pick(ONE)
+    const before = await look(40)
+    const sizeOf = ({ tiles }) => tiles.find(({ id }) => id === ONE).size
+    const [was, wanted] = [sizeOf(before), sizeOf(before) === 'tall' ? 'wide' : 'tall']
+    await tap(part(40, `arrange-${wanted}`))
+    const asked = await look(40)
+    const gone = await watched(40, () => answer(fate))
+    await answerAll('kept')
+    if (isDone) await tap(part(40, 'dashboard-edit'))
+    else await pick(OTHER)
+    await page.$eval(part(40, 'view'), (view) => (view.scrollTop = view.scrollHeight))
+    await settle()
+    const said = await look(40)
+    await tap(`${part(40, 'dashboard-refused')} button`)
+    const again = await look(40)
+    await answerAll('kept')
+    const [end, { sizes }] = [await look(40), await ofServer()]
+    const isBack = sizeOf(asked) === wanted && wallOf(gone.after) === wallOf(before) && isStill(gone) && gone.after.refused?.words === SILENT_SAVED[fate] && gone.after.picked === ONE
+    const isMade = !said.isClear(ONE) && sizeOf(again) === wanted && again.isClear(ONE) && again.refused === null && again.spoken === before.spoken && again.picked === (isDone ? null : ONE) && wallOf(end) === wallOf(asked) && end.refused === null && sizes[ONE] === wanted
+    if (!isBack || !isMade) unsized.push(`${fate}${isDone ? ', after Done' : ''}: ${JSON.stringify([was, wanted, isBack, isMade, sizeOf(asked), sizeOf(gone.after), gone.after.refused, sizeOf(again), again.isClear(ONE), again.picked, again.spoken, sizes[ONE], end.refused])}, ${movedBy(gone)}`)
+  }
+  check('a size that was not kept leaves its tile and every other as they were, with the page moved by nothing in any frame, and why; and its Retry makes it again, with that tile brought clear, the one picked but after Done, and nothing heard', unsized.length === 0, unsized.join(' | '))
   // A panel just shown, whose rows come under a tile in the hand.
   await edit(40)
   await give(40, { served: true })

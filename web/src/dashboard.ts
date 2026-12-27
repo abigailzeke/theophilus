@@ -15,7 +15,7 @@ import { watch } from 'vue'
 import { api, store } from './app'
 import { createDashboard } from './lib/dashboard'
 
-export const dashboard = createDashboard(api.dashboard, api.showPanel, api.arrangePanels)
+export const dashboard = createDashboard(api.dashboard, api.changePanel, api.arrangePanels)
 
 let letGo = () => {}
 watch(

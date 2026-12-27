@@ -127,14 +127,14 @@ export function fake() {
     deletions: [] as Array<Result<unknown>>,
     deleted: [] as string[],
     // The dashboard, as GET /api/dashboard gives it, with no panel by
-    // default; the answers to give the next reads, and the next choices and
-    // orders, in its place, in turn; how many times it was read; and each
-    // choice and each order, in turn.
+    // default; the answers to give the next reads, and the next changes, in its
+    // place, in turn; how many times it was read; and each choice or size of a
+    // panel, and each order, in turn.
     dashboard: { panels: [] } as { panels: Array<Record<string, unknown>> },
     dashboardReads: [] as Array<Result<unknown> | Promise<Result<unknown>>>,
     dashboardWrites: [] as Array<Result<unknown> | Promise<Result<unknown>>>,
     dashboardRead: 0,
-    chosen: [] as Array<{ id: string; shown: boolean }>,
+    chosen: [] as Array<{ id: string; shown?: boolean; size?: string }>,
     arranged: [] as string[][],
   }
   const api: Api = {
@@ -246,11 +246,11 @@ export function fake() {
       world.dashboardRead += 1
       return world.dashboardReads.shift() ?? { ok: true, data: structuredClone(world.dashboard) }
     },
-    showPanel: async (id, shown) => {
-      world.chosen.push({ id, shown })
+    changePanel: async (id, change) => {
+      world.chosen.push({ id, ...change })
       const given = world.dashboardWrites.shift()
       if (given) return given
-      for (const each of world.dashboard.panels) if (each.id === id) each.shown = shown
+      for (const each of world.dashboard.panels) if (each.id === id) Object.assign(each, change)
       return { ok: true, data: structuredClone(world.dashboard) }
     },
     arrangePanels: async (order) => {

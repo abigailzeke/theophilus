@@ -33,13 +33,13 @@ export function madeUpServer(panels: readonly HeldPanel[]) {
     }))
   const dashboard = createDashboard(
     () => hear(),
-    (id, shown) => hear(() => (kept = kept.map((panel) => (panel.id === id ? { ...panel, shown } : panel)))),
+    (id, change) => hear(() => (kept = kept.map((panel) => (panel.id === id ? { ...panel, ...change } : panel)))),
     (order) => hear(() => (kept = order.map((id) => kept.find((panel) => panel.id === id)!))),
     () => NOW,
   )
   const answer = (fate: Fate) => waiting.shift()?.(fate)
   dashboard.open()
   answer('kept')
-  return { dashboard, answer, waits: () => waiting.length, kept: () => kept.map(({ id, shown }) => ({ id, shown })) }
+  return { dashboard, answer, waits: () => waiting.length, kept: () => kept.map(({ id, shown, size }) => ({ id, shown, size })) }
 }
 export type MadeUpServer = ReturnType<typeof madeUpServer>

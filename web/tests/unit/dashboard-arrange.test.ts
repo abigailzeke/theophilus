@@ -138,6 +138,26 @@ describe('the bar', () => {
     await it.press(refusal.querySelector('button')!)
     expect([heard(refusal.querySelector('[role=alert]')), Boolean(refusal.compareDocumentPosition(it.one('arrange-bar')!) & Node.DOCUMENT_POSITION_FOLLOWING), it.said]).toEqual(['Could not save the change.', true, [['again']]])
   })
+
+  it('has why a size was not kept over it, in the words that a panel shown or hidden has, and still after Done, with its Retry', async () => {
+    const [panel] = board('small')
+    const seen = []
+    for (const failure of ['xfailure', 'newer_version', 'settings_unreadable']) for (const of of ['size', 'panel'] as const) {
+      const it = await given({ panels: [panel], arranging: true, notKept: lost(panel, { of, failure }) })
+      const says = () => heard(it.one('dashboard-refused')!.querySelector('[role=alert]'))
+      const arranged = says()
+      it.props.arranging = false
+      await nextTick()
+      await it.press(it.one('dashboard-refused')!.querySelector('button')!)
+      seen.push([arranged, says(), it.said])
+      it.unmount()
+    }
+    page = null
+    expect([seen[0], seen[2], seen[4]]).toEqual([seen[1], seen[3], seen[5]])
+    expect(seen.map(([one, other]) => [one !== '', one === other])).toEqual(Array(6).fill([true, true]))
+    expect(new Set(seen.map(([one]) => one)).size).toBe(3)
+    expect(seen.every(([, , said]) => JSON.stringify(said) === '[["again"]]')).toBe(true)
+  })
 })
 
 describe('what was not kept, asked for again', () => {
@@ -161,6 +181,20 @@ describe('what was not kept, asked for again', () => {
     const shown = await pressed({ panels, notKept: lost(hidden!) }, () => ({ panels: SHOWN, notKept: null }), 'key')
     seen.push([...shown.now, focus()])
     expect(seen).toEqual([[[a!.id], a!.title, `${a!.title}: 3 of 3`, `arrange-first of ${a!.id}`], [[hidden!.id], hidden!.title, '', `arrange-first of ${hidden!.id}`]])
+  })
+
+  it('is followed of a size as well: its tile, which is there, is brought clear and picked, or after Done brought clear alone, and nothing is heard', async () => {
+    const panels = [a!, b!, c!, hidden!]
+    const sized = [{ ...a!, size: 'tall' as const }, b!, c!, hidden!]
+    const seen = []
+    for (const arranging of [true, false]) {
+      const { it, now } = await pressed({ panels, arranging, notKept: lost(a!, { of: 'size' }) }, () => ({ panels: sized, notKept: null }), 'key')
+      seen.push([...now, focus()])
+      it.unmount()
+    }
+    // One whose panel is hidden by now leaves none to follow.
+    const { now } = await pressed({ panels, notKept: lost(hidden!, { of: 'size' }) }, () => ({ panels: [a!, b!, c!, { ...hidden!, size: 'tall' }], notKept: null }))
+    expect([...seen, now]).toEqual([[[a!.id], a!.title, '', `arrange-later of ${a!.id}`], [[a!.id], null, '', 'dashboard'], [[], b!.title, '']])
   })
 
   it('is followed after Done too, where it is said still, and leaves no tile picked as Edit begins again', async () => {
