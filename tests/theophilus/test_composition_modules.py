@@ -39,6 +39,7 @@ from theophilus.guardrails import Waiting
 from theophilus.modules import Look
 from theophilus.offered_file import FILE_NAME as OFFERED
 from theophilus.ports.memory import Parties
+from theophilus.ports.panel_server import MOST_URI
 from theophilus.user_settings import Grant, UserSettings
 
 STAND_IN = Path(__file__).with_name("module_claude.py")
@@ -756,6 +757,26 @@ def test_what_is_refused_of_a_panel_is_said_in_the_log_and_the_others_stand(
     assert house.logged("panel_icon_refused") == [
         ("panel_icon_refused", "warning",
          {"panel": f"{almanac.id}.{other.id}"})]
+
+
+def test_how_many_panels_a_module_has_is_said_of_those_that_stand(
+        house, tmp_path, today):
+    """And of none that is left out, for its address or for whatever else."""
+    made = MadeUp(tmp_path, panels=9)
+    for panel in made.panels[:3]:
+        panel.uri += "x" * MOST_URI
+    made.panels[3].says["count"] = True
+    made.start()
+    try:
+        house.write(made.entry)
+        theophilus = house.start()
+        eventually(lambda: list(its_own(theophilus, made)) == [
+            panel.id for panel in made.panels[4:]])
+        assert eventually(lambda: house.logged("panels_listed")) == [
+            ("panels_listed", "info", {"server": made.id, "count": 5})]
+        assert len(house.logged("panel_left_out")) == 4
+    finally:
+        made.stop()
 
 
 def test_what_was_kept_and_cannot_be_read_or_written_is_said_and_no_more(

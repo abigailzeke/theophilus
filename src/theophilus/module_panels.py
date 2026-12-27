@@ -109,6 +109,12 @@ class ModulePanels:
             return {id: error for id, error in missed.items()
                     if id not in offered}
 
+    def standing(self, module: Module) -> int:
+        """How many panels a module has: those of the list last taken in that
+        are kept, and none that is left out."""
+        return sum(definition.tool == _tool(module)
+                   for definition, *_ in self._made.values())
+
     def offered(self) -> tuple[tuple[Definition, ...], Callable[
             [Collection[str]], Mapping[str, Callable[..., Given]]]]:
         """Return what the modules offer now, for one read of the dashboard:

@@ -1328,7 +1328,7 @@ class Recorder:
     def panels_listed(self, id: str, count: int) -> None:
         """Record that a module's panels were listed, as the stream of their
         changes was opened, as dashboard · panels_listed, by the module's ID
-        and how many it offers."""
+        and how many of those that it offers stand."""
         self.record("dashboard", "panels_listed",
                     fields={**_server_named({"name": id}), "count": count})
 

@@ -191,12 +191,13 @@ def adapter():
     def make(module, key=lambda: ClientKey(KEY), within=PATIENCE,
              again=NEVER):
         told = Told()
-        adapters.append(McpPanels(
+        server = McpPanels(
             module, key, within, again, told.change,
-            listed=told.listed.append, cut=told.cut.append,
-            broke=told.broke.append))
-        adapters[-1].told = told
-        return adapters[-1]
+            listed=lambda: told.listed.append(len(server.panels())),
+            cut=told.cut.append, broke=told.broke.append)
+        server.told = told
+        adapters.append(server)
+        return server
     yield make
     for each in adapters:
         each.close()

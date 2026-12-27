@@ -445,6 +445,22 @@ def test_an_address_has_a_most_and_one_past_it_leaves_its_panel_out(
         panel.id for panel in (first, other)[more:]}
 
 
+def test_how_many_stand_is_how_many_are_kept(almanac, tmp_path):
+    """Of one module's own, and of none that is refused for whatever it is."""
+    long, none, first, second, other = almanac.offers = [
+        Shown() for _ in range(5)]
+    long.uri += "x" * MOST_URI
+    del none.says["day"]
+    second.id = first.id
+    other.icon = "https://x.example/tides.svg"
+    beside = StandIn(Shown())
+    board = Board(tmp_path, almanac, beside)
+    board.panels.take_in()
+    assert board.panels.standing(almanac.module) == 2 == len(
+        kept(tmp_path, almanac.module))
+    assert board.panels.standing(beside.module) == 1
+
+
 def test_an_address_of_half_a_character_is_read_as_any_other(
         almanac, tmp_path):
     almanac.offers[0].uri += "\ud83d"

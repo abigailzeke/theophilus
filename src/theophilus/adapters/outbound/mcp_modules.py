@@ -205,14 +205,14 @@ class McpPanels:
 
     Each of the others is told on the thread that follows the module, and is
     to hold it up by nothing: changed, that what the panels are, or what one
-    holds, may have changed; listed, how many there are, as the stream is
+    holds, may have changed; listed, that they were listed, as the stream is
     opened; cut, how many are taken, where it lists more; and broke, the
     port's word for why a stream that was open is no more."""
 
     def __init__(self, module: Module, key: Callable[[], ClientKey],
                  within: float, again: Sequence[float],
                  changed: Callable[[], None], *,
-                 listed: Callable[[int], None],
+                 listed: Callable[[], None],
                  cut: Callable[[int], None],
                  broke: Callable[[str], None]) -> None:
         self._module = module
@@ -307,7 +307,7 @@ class McpPanels:
                         limits.lift()
                         was_open, self._listed = True, panels
                         with self._reads.followed(uris):
-                            self._tell_listed(len(panels))
+                            self._tell_listed()
                             if more:
                                 self._tell_cut(MOST_PANELS)
                             self._changed()

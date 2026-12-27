@@ -803,10 +803,15 @@ class Theophilus:
             self._module_panels.take_in()
             dashboard_notices.announce(PANELS)
 
+        def panels_listed(module: Module) -> None:
+            self._module_panels.take_in()
+            recorder.panels_listed(module.id,
+                                   self._module_panels.standing(module))
+
         self._panels_of = {module: recorder.proxy(McpPanels(
             module, partial(host_keys.read_host_key, module.id),
             PANEL_WITHIN, AGAIN, panels_changed,
-            listed=partial(recorder.panels_listed, module.id),
+            listed=partial(panels_listed, module),
             cut=partial(recorder.panels_cut, module.id),
             broke=partial(recorder.panels_lost, module.id)),
             "dashboard", "panel_server") for module in installed}
