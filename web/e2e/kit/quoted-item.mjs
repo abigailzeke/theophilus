@@ -1,12 +1,13 @@
 // The kit's page of one thing quoted in the message box,
 // kit/pages/quoted-item.vue, driven by e2e/kit.mjs in each of its modes: where
 // its words, its file, its cross, its field and what is suggested stand; its
-// words and its marks against what is behind them, from the pixels, at rest and
-// with the pointer on what is suggested; a question at its longest, cut and
+// words and its marks against what is behind them on the box's glass, from the
+// pixels, at rest and with the pointer on what is suggested; a question at its longest, cut and
 // whole; what a press on each of its controls says; that a suggestion is put in
 // the field with the caret after it; the ring of each control; how a screen
 // reader has it; and all of it at the widths of phones, and in text twice as
 // large.
+import { ringSeen } from '../pixels.mjs'
 import { atWidths, fixtures, lowestOf, pointedAt, WIDTHS } from './panel-look.mjs'
 
 export { fixtures }
@@ -64,15 +65,15 @@ export default async function quotedItem(kit) {
   const [lost, named] = [await page.$eval(part('files', 'file', 3), (link) => [Boolean(link.querySelector('img')), Boolean(link.querySelector('[data-slot=picture-lost]'))]), await page.$$eval(`${state('quoted-item-gone')} [data-testid=quoted]`, (all) => all.map((each) => [Boolean(each.querySelector('a')), each.querySelector('[data-testid=quoted-file-named] bdi').getBoundingClientRect().height < 20]))]
   check('files: a picture that cannot be loaded has a file\'s mark in its place; and one that is gone is no link, its name on one line', JSON.stringify([lost, named]) === JSON.stringify([[false, true], [[false, true], [false, true]]]), JSON.stringify([lost, named]))
 
-  // The kit's ring on each control but the field, which the box's own edge
-  // rings.
+  // The kit's ring on each control but the field, which the line inside the
+  // pane's edge rings, from the pixels, since what it is on is let through.
   const rings = []
   for (const [name, handle] of [['suggested', 'suggestion'], ['files', 'file'], ['files', 'remove'], ...(isCut ? [['long', 'words']] : [])]) {
     await page.focus(part(name, handle))
     await page.keyboard.press('Shift')
     await settle()
-    const ring = await page.evaluate(() => ({ ...window.kit.focusRing(), at: document.activeElement.dataset.testid }))
-    if (ring.at !== `quoted-${handle}` || ring.style !== 'solid' || ring.width !== 3 || !(ring.contrast >= 3)) rings.push(`${handle}: ${JSON.stringify(ring)}`)
+    const ring = { ...(await ringSeen(page)), at: await page.evaluate(() => document.activeElement.dataset.testid) }
+    if (ring.at !== `quoted-${handle}` || ring.drawn !== 'the theme\'s' || !(ring.ratio >= 3)) rings.push(`${handle}: ${JSON.stringify(ring)}`)
   }
   check('each of its controls, focused by a key, draws the theme\'s ring of 3, 3 to 1 against what it is on', rings.length === 0, rings.join(' | '))
   await page.evaluate(() => document.activeElement.blur())
