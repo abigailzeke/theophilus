@@ -377,7 +377,7 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
     const element = typeof what === 'string' ? await page.waitForSelector(what) : what
     await element.evaluate((each) => {
       const box = each.getBoundingClientRect()
-      if (!each.closest('[data-testid=top]') && (box.top < window.e2e.topEdge() || box.bottom > window.innerHeight)) each.scrollIntoView({ block: 'center' })
+      if (!each.closest('[data-testid=top], [data-testid=foot]') && (box.top < window.e2e.topEdge() || box.bottom > window.e2e.footEdge())) each.scrollIntoView({ block: 'center' })
     })
     const box = await element.boundingBox()
     const at = [box.x + box.width / 2, box.y + box.height / 2]
@@ -593,13 +593,13 @@ async function theRow(server, mode) {
           const card = document.querySelector('[data-testid=composer-card]').getBoundingClientRect()
           const controls = [...document.querySelectorAll('[data-testid=composer-row] button')].map((control) => [control.dataset.testid, control.getBoundingClientRect()])
           const badge = document.querySelector('#open-dashboard [data-slot=count-badge]')?.getBoundingClientRect()
-          const model = document.querySelector('[data-testid=model-menu-trigger] bdi').getBoundingClientRect()
+          const [mark, model] = ['#open-dashboard svg', '[data-testid=model-menu-trigger] bdi'].map((part) => document.querySelector(part).getBoundingClientRect())
           return [
             ...controls.filter(([, box]) => box.width < 43.5 || box.height < 43.5).map(([name, box]) => `${name} is ${box.width} by ${box.height}`),
             ...controls.filter(([, box]) => box.left < card.left || box.right > card.right).map(([name]) => `${name} is past the card`),
             ...controls.slice(1).filter(([, box], at) => box.left < controls[at][1].right - 0.5).map(([name]) => `${name} lies over the one before it`),
             ...(new Set(controls.map(([, box]) => Math.round(box.top + box.height / 2))).size === 1 ? [] : ['the row is on more than one line']),
-            ...(badge && (badge.right > model.left || badge.top < card.top) ? ['the badge is over the name of the model or past the card'] : []),
+            ...(badge && (badge.right > model.left || badge.bottom > mark.top + 0.5 || badge.top < card.top) ? ['the badge is over the dashboard\'s mark or the name of the model, or past the card'] : []),
           ]
         })
         await app.holds(`${waiting} waiting, at ${width}: the row on one line with the longest name of a model, every control 44 by 44, each apart, and nothing past the side`, row, [])

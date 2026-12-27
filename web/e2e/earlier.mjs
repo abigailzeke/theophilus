@@ -243,6 +243,7 @@ async function run(theme) {
     // Nothing earlier is tapped for "What happened".
     await scrollTo('[data-testid=earlier] [data-testid=agent-message] [data-testid=message-text]', 'center')
     await page.click('[data-testid=earlier] [data-testid=agent-message] [data-testid=message-text]')
+    await scrollTo('[data-testid=earlier] [data-testid=user-message] [data-testid=message-text]', 'center')
     await page.click('[data-testid=earlier] [data-testid=user-message] [data-testid=message-text]')
     assert.equal(await page.$('[data-testid=message-menu]'), null, 'a tap on an earlier message shows nothing')
     assert.equal(await page.$$eval('[data-testid=earlier] button, [data-testid=earlier] [data-testid=message-more]', (each) => each.length), 0)
@@ -374,12 +375,11 @@ async function overview(theme) {
 async function inView(page, what, selector = '[data-testid=conversation-view] [data-testid=message-text]') {
   await sleep(200)
   const placed = await page.evaluate((where) => {
-    const view = document.querySelector('[data-testid=conversation-view]').getBoundingClientRect()
     const all = [...document.querySelectorAll(where)]
     const last = all[all.length - 1]
     if (!last) return null
     const box = last.getBoundingClientRect()
-    return { top: box.top, bottom: box.bottom, viewTop: window.e2e.topEdge(), viewBottom: view.bottom }
+    return { top: box.top, bottom: box.bottom, viewTop: window.e2e.topEdge(), viewBottom: window.e2e.footEdge() }
   }, selector)
   assert.ok(placed && placed.top >= placed.viewTop - 0.5 && placed.bottom <= placed.viewBottom + 0.5, `${what}: ${JSON.stringify(placed)}`)
 }

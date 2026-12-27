@@ -97,7 +97,8 @@ async function fresh(viewport) {
 }
 
 // Every drawn frame: how far the conversation is from its end, where it is
-// scrolled to and how tall it is; the box's height, how much of its text
+// scrolled to and how much of it is shown, between the App's top and its foot;
+// the box's height, how much of its text
 // is out of its sight, how far it is scrolled, and whether its last line,
 // where the caret is, is in view; and the top of the element the test
 // marks, if any. The browser scrolls the caret into view and leaves the
@@ -118,7 +119,7 @@ function watch(page) {
       window.__frames.push({
         end: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
         top: scroller.scrollTop,
-        view: scroller.clientHeight,
+        view: window.e2e.footEdge() - window.e2e.topEdge(),
         box: box.getBoundingClientRect().height,
         hidden: box.scrollHeight - box.clientHeight,
         scrolled: box.scrollTop,
@@ -300,14 +301,14 @@ try {
         await page.keyboard.type('Almost the last line')
         await sleep(200)
         await frames(page)
-        const before = await page.$eval('main[data-testid=conversation-view]', (scroller) => ({ top: scroller.scrollTop, view: scroller.clientHeight }))
+        const before = await page.$eval('main[data-testid=conversation-view]', (scroller) => ({ top: scroller.scrollTop, view: window.e2e.footEdge() - window.e2e.topEdge() }))
         await newLine(page, touch)
         await page.keyboard.type('One line more', { delay: 20 })
         await sleep(200)
         const further = await frames(page)
         const heights = new Set(further.map((frame) => round(frame.box)))
         const atMost = { greatest: round(most), ofTheApp: Math.round((most / shell) * 1000) / 1000, box: [...heights], scrolledInside: round(further.at(-1)?.scrolled ?? 0), caret: further.every((frame) => frame.caret),
-          conversation: [...new Set(further.map((frame) => `${round(frame.top)}/${frame.view}`))], before: `${round(before.top)}/${before.view}`, furthestFromEnd: round(worst(further, 'end')) }
+          conversation: [...new Set(further.map((frame) => `${round(frame.top)}/${round(frame.view)}`))], before: `${round(before.top)}/${round(before.view)}`, furthestFromEnd: round(worst(further, 'end')) }
         record(`at ${size}, the box's greatest height is 35% of the App's`, Math.abs(most / shell - 0.35) < 0.002 && Math.abs(height - most) < 1, JSON.stringify(atMost))
         record(`at ${size}, a line past the greatest height scrolls inside the box, the caret in view, and the conversation does not move`,
           heights.size === 1 && Math.abs([...heights][0] - most) < 1 && atMost.scrolledInside > 0 && atMost.caret &&

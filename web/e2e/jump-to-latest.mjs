@@ -183,11 +183,11 @@ function areasAtOnce(selector, areas) {
 }
 
 // How far the conversation is from its end, and the height of a screen of
-// it: what it shows below the App's top, which it passes under.
+// it: what it shows between the App's top and its foot, which it passes under.
 const view = (page) =>
   page.$eval(SCROLLER, (scroller) => ({
     below: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
-    height: scroller.clientHeight - (window.e2e.topEdge() - scroller.getBoundingClientRect().top),
+    height: window.e2e.footEdge() - window.e2e.topEdge(),
     top: scroller.scrollTop,
   }))
 // The first message that begins in view, or the one that says `words`: what it
@@ -292,7 +292,7 @@ function latestLook() {
   const card = document.querySelector('[data-testid=composer-card]').getBoundingClientRect()
   near('its middle from the box\'s', (box.left + box.right) / 2 - (card.left + card.right) / 2, 0)
   near('its middle from the conversation\'s', (box.left + box.right) / 2 - (scroller.left + scroller.right) / 2, 0)
-  near('its circle\'s foot above the conversation\'s', scroller.bottom - box.bottom, spacing(2))
+  near('its circle\'s foot above where what the conversation shows ends', window.e2e.footEdge() - box.bottom, spacing(2))
   if (box.bottom > card.top) problems.push(`its foot at ${box.bottom}, past the box's top at ${card.top}`)
   return problems
 }
