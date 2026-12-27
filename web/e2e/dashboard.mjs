@@ -36,7 +36,8 @@
 //    40 panels, on the real server: said, and not held.
 // 9. The stub's dashboard held to the real server's, over the same
 //    conversation, files, two of which do not open, queue, run and subagents, but
-//    for the times; and what each refuses of what a message quotes, body by body.
+//    for the times that are no file's; and what each refuses of what a message
+//    quotes, body by body.
 // 10. The subagents, in each way they can stand together: none, one at work,
 //    several at work beside some of each other kind, several of which one failed,
 //    one that was stopped, all of them finished, and more than are listed. Each
@@ -246,13 +247,16 @@ const OF_SHUT = { kind: 'review', question: 'Are these the photos to print?', fi
 // that do not: just started; once a run has reported and a reply is there; as the
 // queue's items are asked, answered and settled; with subagents in each of their
 // states; once the window of the usage that a run reported has passed; as panels
-// are shown and hidden; and as the memory is lost and back.
+// are shown and hidden; and as the memory is lost and back. A file's times are
+// the drive's, the same on both; any other is of each server's own, and is taken
+// out.
 const ANSWERS = []
 const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/
+const untimed = (panel) => JSON.parse(JSON.stringify(panel, (key, value) => (key !== 'changed' && typeof value === 'string' && TIME.test(value) ? 'a time' : value)))
 async function alike(server) {
   const served = await server.begin({ ...said(), outputs: [...made(), ...SHUT], updates: true })
   const answers = {}
-  const read = async () => (await (await fetch(`${served.url}/api/dashboard`)).json()).panels
+  const read = async () => (await (await fetch(`${served.url}/api/dashboard`)).json()).panels.map((panel) => (panel.id === 'files' ? panel : untimed(panel)))
   try {
     answers.started = await read()
     await served.connected(TRAINS)
@@ -283,12 +287,12 @@ async function alike(server) {
   } finally {
     await served.end()
   }
-  ANSWERS.push(JSON.stringify(answers, (_, value) => (typeof value === 'string' && TIME.test(value) ? 'a time' : value), 1).split('\n'))
+  ANSWERS.push(JSON.stringify(answers, null, 1).split('\n'))
   if (ANSWERS.length < 2) return
   const [stub, real] = ANSWERS
   const at = real.findIndex((line, index) => line !== stub[index])
   const isEachListed = ['unsupported_type', 'not_read'].every((why) => real.some((line) => line.includes(`"refused": "${why}"`)))
-  record('the stub\'s dashboard is the real server\'s, but for the times, with a file listed that is refused for its kind and one that cannot be read: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list', at < 0 && real.length === stub.length && real.length > 1000 && isEachListed, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
+  record('the stub\'s dashboard is the real server\'s, but for the times that are no file\'s, with a file listed that is refused for its kind and one that cannot be read: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list', at < 0 && real.length === stub.length && real.length > 1000 && isEachListed, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
 }
 
 // A conversation longer than any screen, whose last reply the user has had.
