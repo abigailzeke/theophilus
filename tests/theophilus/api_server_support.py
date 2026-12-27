@@ -105,6 +105,9 @@ class NoDashboard:
     def show(self, panel: str, shown: bool) -> bool:
         return False
 
+    def resize(self, panel: str, size: str) -> bool:
+        return False
+
     def arrange(self, order: list[str]) -> bool:
         return not order
 

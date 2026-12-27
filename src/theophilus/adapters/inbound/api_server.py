@@ -47,7 +47,7 @@ gives its request and response.
   DELETE /api/outputs/<path>                deletes one
   GET    /api/dashboard                     the dashboard's panels
   PUT    /api/dashboard                     puts them in an order
-  PUT    /api/dashboard/<id>                shows or hides one
+  PUT    /api/dashboard/<id>                shows, hides or resizes one
   GET    /api/notices                       the stream of notices
   GET    /…                                 the App's own files"""
 
@@ -119,6 +119,7 @@ from theophilus.http_guard import (
 )
 from theophilus.notices import NoticeBoard
 from theophilus.outputs import Outputs, UnknownPage
+from theophilus.panel_definitions import SIZES
 from theophilus.ports.log import (
     COMPONENTS,
     LEVELS,
@@ -228,6 +229,11 @@ NOTICES = "/api/notices"
 MEMORY = "/api/memory"
 DASHBOARD = "/api/dashboard"
 PANEL = "/api/dashboard/<id>"
+
+# Message for a body that PUT /api/dashboard/<id> does not take.
+TOLD_PANEL_SHAPE = "The body is a JSON object with exactly one of shown, " \
+    "which is true or false, and size, which is " \
+    f"{', '.join(SIZES[:-1])} or {SIZES[-1]}."
 
 # Message for each reason of a ChoiceRefused, whose status is 409.
 TOLD_CHOICE = {
@@ -1357,12 +1363,14 @@ class _Handler(BaseHTTPRequestHandler):
         api.announce(noticed.SETTINGS)
         self._json(200, _connections(api))
 
-    def _show_panel(self, api: ApiServer, ident: str) -> None:
-        """PUT /api/dashboard/<id>: show or hide one panel of the dashboard,
-        its ID one segment, percent-encoded as UTF-8.
+    def _change_panel(self, api: ApiServer, ident: str) -> None:
+        """PUT /api/dashboard/<id>: show, hide or resize one panel of the
+        dashboard, its ID one segment, percent-encoded as UTF-8.
 
-        Takes {"shown": true or false}, the user's choice, which is kept
-        until the user makes another. Announces "panels" and returns what
+        Takes exactly one of {"shown": true or false} and {"size": <one of
+        theophilus.panel_definitions's SIZES>}, the user's choice, which is
+        kept until the user makes another. Two choices are two requests, so
+        that neither is half kept. Announces "panels" and returns what
         GET /api/dashboard returns. Refusals keep nothing: 400
         "bad_request" for a body of another shape; 404 "unknown_panel" for
         an ID that no panel of the dashboard has at that moment; and 409
@@ -1371,15 +1379,17 @@ class _Handler(BaseHTTPRequestHandler):
         body = self._body()
         if body is None:
             return
-        if not isinstance(body, dict) or set(body) != {"shown"} or \
-                not isinstance(body["shown"], bool):
-            return self._refuse(400, "bad_request", "The body is a JSON "
-                                "object with exactly shown, which is true or "
-                                "false.")
-        panel = _decoded(ident)
+        if isinstance(body, dict) and set(body) == {"shown"} and \
+                isinstance(body["shown"], bool):
+            change = api.dashboard.show
+        elif isinstance(body, dict) and set(body) == {"size"} and \
+                body["size"] in SIZES:
+            change = api.dashboard.resize
+        else:
+            return self._refuse(400, "bad_request", TOLD_PANEL_SHAPE)
+        panel, [chosen] = _decoded(ident), body.values()
         try:
-            found = panel is not None and api.dashboard.show(panel,
-                                                             body["shown"])
+            found = panel is not None and change(panel, chosen)
         except ChoiceRefused as refused:
             return self._refuse(409, refused.reason,
                                 TOLD_CHOICE[refused.reason])
@@ -2100,8 +2110,8 @@ class _Handler(BaseHTTPRequestHandler):
           subagents    a subagent of a message's run started, on another
                        step, or ended, as GET /api/subagents returns them
           outputs      a file under outputs/ deleted
-          panels       a panel of the dashboard shown or hidden, or the
-                       panels put in another order
+          panels       a panel of the dashboard shown, hidden or given
+                       another size, or the panels put in another order
           queue        an item of the work queue added, changed or settled
                        by the agent, or answered by the user; or waiting
                        again, as the message that answered it had no reply
@@ -2629,7 +2639,7 @@ HANDLERS: dict[tuple[str, str], Route] = {
     (DASHBOARD, "PUT"): lambda handler, api, ident:
         handler._arrange_panels(api),
     (PANEL, "PUT"): lambda handler, api, ident:
-        handler._show_panel(api, ident),
+        handler._change_panel(api, ident),
     (LOG, "GET"): lambda handler, api, ident:
         handler._read_log(partial(handler._log_page, api)),
     (LOG, "HEAD"): lambda handler, api, ident:
@@ -3214,7 +3224,7 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
                definition of its own
       lead     what of the first item of its list is drawn large, one of the
                same module's LEADS; null for a panel that never holds one
-      size     how large its tile is until the user chooses otherwise:
+      size     how large its tile is, by the user's choice or by default:
                "small", "wide" or "tall"
       rows     how many rows of its first block a wide tile shows, before it
                only counts the rest, a whole number from 1; null for a panel
