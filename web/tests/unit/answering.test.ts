@@ -144,11 +144,12 @@ describe('a question pressed on the dashboard', () => {
     await press('#open-dashboard')
     await press(asked('Which night?'))
     await type('Tuesday')
-    const send = () => part<HTMLButtonElement>('[data-testid=composer-send]')!.disabled
+    // Which the control is, and whether it is held.
+    const send = () => [part('[data-testid=composer-send]')!.dataset.state, part('[data-testid=composer-send]')!.getAttribute('aria-disabled')]
     const during = [box(), send()]
     end({ kind: 'reply', text: 'Fine.', contextTokens: 1, contextWindow: 10 })
     await flush()
-    expect([during, send()]).toEqual([[[['Which night?', 'Tuesday', true]], true], false])
+    expect([during, send()]).toEqual([[[['Which night?', 'Tuesday', true]], ['stop', null]], ['send', null]])
   })
 })
 

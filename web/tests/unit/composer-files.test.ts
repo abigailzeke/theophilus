@@ -54,6 +54,7 @@ async function composer() {
 }
 
 const send = (root: Element) => root.querySelector('[data-testid=composer-send]') as HTMLButtonElement
+const isHeld = (root: Element) => send(root).getAttribute('aria-disabled') === 'true'
 const pdf = () => new File(['%PDF-1.4'], 'itinerary.pdf', { type: 'application/pdf' })
 
 describe('the control that chooses files', () => {
@@ -121,11 +122,11 @@ describe('Send', () => {
     )
     made.store.tray.add([pdf()])
     await flush()
-    const before = send(root).disabled
+    const before = isHeld(root)
     const progress = root.querySelector('[data-testid=tray-progress]')?.getAttribute('role')
     arrive()
     await flush()
-    const after = send(root).disabled
+    const after = isHeld(root)
     send(root).click()
     await flush()
     const sent = made.sent.at(-1)
@@ -146,7 +147,7 @@ describe('the tray', () => {
       state: root.querySelector('[data-testid=tray-item]')?.getAttribute('data-state'),
       face: [face.localName, face.getAttribute('aria-label')],
       said: root.querySelector('[data-testid=tray-sentences]')?.textContent?.trim(),
-      held: send(root).disabled,
+      held: isHeld(root),
     }
     face.click()
     await flush()

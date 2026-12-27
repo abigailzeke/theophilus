@@ -12,6 +12,12 @@
 // - whether the provider reports the account's usage (`reportsUsage`),
 //   that usage, as the server last reported it (`usage`), and the one to
 //   draw (drawnUsage()), with its share in percent (drawnPercent()).
+// Which message's reply can be stopped now is stoppable(), the one owner of
+// it: whoever draws the control that stops one, or what is said meanwhile,
+// asks there. stop() asks the server for it; stopping() is the message it was
+// asked for, until its reply has ended; and stopSentence() says that it is not
+// being stopped after all. Whether a reply was stopped is the server's word
+// alone.
 // Beside `state`, `tray` holds the files chosen for the next message
 // (lib/tray.ts), and `quoted` what that message quotes (lib/quoted.ts), both
 // of which send() takes with the message's words.
@@ -26,7 +32,7 @@
 // what was said, it reads a code kept beside the sentence, such as
 // Note.code or form.missing.
 
-import { reactive } from 'vue'
+import { reactive, shallowRef } from 'vue'
 import {
   count,
   type Answer,
@@ -56,8 +62,10 @@ import { W, conversationShut, endedLine, sentenceFor } from './words'
 
 export type Action = 'send_again' | 'send_as_new' | 'confirm_names' | null
 
+// Why a message has no reply, and what the user can do about it. `sentence` is
+// null where its run was ended with nothing kept of it, since `ended` says why.
 export interface Failure {
-  sentence: string
+  sentence: string | null
   action: Action
 }
 
@@ -79,6 +87,9 @@ export interface Pending {
   // Why the reply was ended before it was whole, in the server's word, once
   // it was.
   ended?: string
+  // Set when its stream broke: how its reply ended is then for the server's
+  // messages to say.
+  lost?: boolean
   // The time the server has recorded each message of its turn with, his
   // among them, once the stream has said it.
   recordedAt?: Partial<Record<ServerMessage['sender'], string>>
@@ -113,6 +124,13 @@ export type NoteCode =
   | 'gone'
   | 'retried'
   | 'unknown_session'
+
+// The user's last press on Stop: the message whose reply it was to stop, and
+// why that is not being stopped, or null while it is, as far as is known.
+export interface Stop {
+  id: string
+  sentence: string | null
+}
 
 // A line in the conversation reporting the outcome of a permission request
 // or of a retried unsaved session.
@@ -172,6 +190,10 @@ export const QUIET = 1000
 // refused with `wrapping_up`. After the last, the message fails and offers
 // "Send again".
 export const WRAP_UP_WAITS = [1000, 2000, 3000, 5000, 5000, 5000, 5000, 5000, 5000, 5000]
+
+// Delay, in milliseconds, before the reply to a message is asked to stop once
+// more, where the server had not yet read the message as it was asked.
+export const STOP_AGAIN = 250
 
 // Delay, in milliseconds, after a first-words stream breaks and before the
 // messages are read again. That read starts a new watch if the server
@@ -331,17 +353,17 @@ export function bannerFor(causes: Causes): string | null {
   return causes.memoryDown ? W.memoryDown : null
 }
 
-// Maps a send's outcome to the sentence shown and the action offered.
-// `models`, the conversation's row of the models while it is known, names
-// a model refused as the composer's menu does.
-export function failureFor(outcome: Outcome, models: ModelRole | null = null): Failure {
+// The failure of a message whose run was ended, in the server's word, with
+// nothing kept of it: it says nothing itself, since how it was ended does. Null
+// for one that was not ended, and for a word the App does not know.
+const unanswered = (ended: string | null | undefined): Failure | null => (endedLine(ended, false) === null ? null : { sentence: null, action: 'send_again' })
+
+// Maps a send's outcome, but for a reply, to the sentence shown and the action
+// offered. `models`, the conversation's row of the models while it is known,
+// names a model refused as the composer's menu does.
+export function failureFor(outcome: Exclude<Outcome, { kind: 'reply' }>, models: ModelRole | null = null): Failure {
   if (outcome.kind === 'unreachable') return { sentence: W.failure.unreachable, action: 'send_again' }
   if (outcome.kind === 'broken') return { sentence: W.failure.broken, action: 'send_again' }
-  // Only a reply that was ended with nothing kept of it has one.
-  if (outcome.kind === 'reply') {
-    const sentence = endedLine(outcome.ended, false)
-    return sentence === null ? { sentence: '', action: null } : { sentence, action: 'send_again' }
-  }
   const kind = outcome.error
   switch (kind) {
     case 'no_names':
@@ -452,9 +474,11 @@ export function createStore(deps: Deps) {
   // result. "Update now" always starts its own read, so any read started
   // before it is discarded.
   let readings = 0
-  // The message whose reply stream this device holds, when it last
-  // received a byte, and the function that stops it.
-  let flowing: { pending: Pending; heard: number; stop: () => void } | null = null
+  // The message whose reply stream this device holds, from when its request
+  // goes out until the stream has ended; when it last received a byte; the
+  // function that gives the stream up; and the one that draws all that has
+  // arrived of the reply.
+  const flowing = shallowRef<{ pending: Pending; heard: number; stop: () => void; drawAll: () => void } | null>(null)
   // The first-words stream this device holds, in the same shape.
   let watching: { heard: number; stop: () => void } | null = null
   // Wrap-up time of each earlier session, by session ID. A session is
@@ -516,6 +540,9 @@ export function createStore(deps: Deps) {
     // ID of the user message being answered, sent from any device, as the
     // server last reported. Used to show that a reply is on its way.
     answering: null as string | null,
+    // The last press on Stop, until the reply it was to stop has ended or
+    // another message goes out.
+    stop: null as Stop | null,
     // Incremented on each settings notice. Settings, while open, reads the
     // settings again when it changes.
     settingsNoticed: 0,
@@ -775,6 +802,7 @@ export function createStore(deps: Deps) {
     met({ silent: false, shut: reason })
     state.session = null
     state.server = []
+    state.answering = null
     state.earlier = null
     state.context = null
     if (!watching) state.firstWords = null
@@ -797,6 +825,7 @@ export function createStore(deps: Deps) {
     }
     met({ silent: false, shut: null, behind: result.data.behind ?? null })
     if (ended === turnsEnded) state.answering = result.data.answering
+    if (state.stop?.id !== stoppable()) state.stop = null
     const list: ServerMessage[] = [...result.data.messages].reverse().map(withFiles)
     const held = (id: string) => list.some((message) => message.sender === 'user' && message.id === id)
     // The memory took a message of another device's that is recorded and being
@@ -812,7 +841,7 @@ export function createStore(deps: Deps) {
       // and any the server recorded there whose reply failed, unless it is
       // still streaming. Those now appear only among the earlier messages.
       const recorded = new Set(state.server.flatMap((message) => (message.sender === 'user' && message.id ? [message.id] : [])))
-      state.pending = state.pending.filter((pending) => (pending.status !== 'answered' || held(pending.id)) && (flowing?.pending === pending || !recorded.has(pending.id)))
+      state.pending = state.pending.filter((pending) => (pending.status !== 'answered' || held(pending.id)) && (flowing.value?.pending === pending || !recorded.has(pending.id)))
       if (state.session !== null && state.server.length < 1000) {
         const closed = state.session
         former = state.server.map((message) => ({
@@ -847,11 +876,12 @@ export function createStore(deps: Deps) {
     state.pending = state.pending.filter(
       (pending) => pending.taken || !(answeredOnServer(list, pending.id) && (pending.status === 'answered' || pending.status === 'failed')),
     )
+    for (const pending of state.pending) if (pending.lost && pending.id !== state.answering) endedAs(pending, list.find((message) => message.id === pending.id)?.ended)
     const ids = new Set<string>([...list.map((message) => message.id ?? ''), ...state.pending.map((pending) => pending.id)])
     state.notes = state.notes.filter((note) => note.after === null || ids.has(note.after))
     // The server has recorded the reply to the stream this device holds,
     // though the stream has not ended: stop it.
-    if (flowing && answeredOnServer(list, flowing.pending.id)) flowing.stop()
+    if (flowing.value && answeredOnServer(list, flowing.value.pending.id)) flowing.value.stop()
     notices.ended('messages', from, 'shown', result.notice)
   }
 
@@ -937,7 +967,7 @@ export function createStore(deps: Deps) {
   // STREAM_SILENCE, as broken. notices.check() does the same for the
   // notices stream, which reopens after its next wait.
   function checkStream(): void {
-    if (flowing && deps.now() - flowing.heard > STREAM_SILENCE) flowing.stop()
+    if (flowing.value && deps.now() - flowing.value.heard > STREAM_SILENCE) flowing.value.stop()
     if (watching && deps.now() - watching.heard > STREAM_SILENCE) watching.stop()
     notices.check()
   }
@@ -1207,8 +1237,68 @@ export function createStore(deps: Deps) {
     return again
   }
 
+  // Stopping a reply.
+
+  // The message whose reply can be stopped now, by its ID, or null for none:
+  // the one whose stream this device holds, or else the one that the server is
+  // answering for another device. The agent's first words are never it, since
+  // no message asked for them, nor is a message that the server has nothing of
+  // yet, as one that waits for a memory update.
+  function stoppable(): string | null {
+    return flowing.value?.pending.id ?? state.answering
+  }
+
+  // The message whose reply is being stopped, as far as this device knows.
+  function stopping(): string | null {
+    return state.stop?.sentence === null && state.stop.id === stoppable() ? state.stop.id : null
+  }
+
+  // Why the reply that can be stopped now is not being stopped, though the user
+  // asked for it.
+  function stopSentence(): string | null {
+    return state.stop?.id === stoppable() ? (state.stop?.sentence ?? null) : null
+  }
+
+  // Asks for the reply that can be stopped now to be stopped, once however
+  // often it is pressed. All that has arrived of it is drawn first, and then
+  // nothing more until it ends, or is not stopped after all.
+  async function stop(): Promise<void> {
+    const id = stoppable()
+    if (id === null || stopping() === id) return
+    const press = reactive<Stop>({ id, sentence: null })
+    state.stop = press
+    flowing.value?.drawAll()
+    for (;;) {
+      // Whether the server had yet to say, as it was asked, that it has the
+      // message.
+      const isEarly = flowing.value?.pending.status === 'sending'
+      const result = await api.stop(id)
+      // The reply has ended meanwhile, or the press is no longer the last.
+      if (state.stop !== press) return
+      if (!result.ok) {
+        press.sentence = result.kind === 'unreachable' ? W.composer.notStoppedUnreachable : W.composer.notStopped
+        flowing.value?.drawAll()
+        return
+      }
+      if (result.data.stopping) return
+      // It has ended. Another device's is read, and where it cannot be, the
+      // server's word that it is not being answered stands.
+      if (!flowing.value) {
+        await readMessages()
+        if (state.stop === press) state.stop = state.answering = null
+        return
+      }
+      // The end of this device's own is on its way, unless the press overtook
+      // the message.
+      if (!isEarly) return
+      await deps.wait(STOP_AGAIN)
+      if (state.stop !== press) return
+    }
+  }
+
   async function deliver(pending: Pending): Promise<void> {
     state.streaming = true
+    state.stop = null
     // This turn's stream shows its own notices. Hold notices now; once the
     // turn has ended, its own are skipped.
     notices.hold()
@@ -1217,14 +1307,21 @@ export function createStore(deps: Deps) {
     pending.failure = null
     pending.reply = ''
     delete pending.ended
+    delete pending.lost
     pending.sure = 0
-    // Pieces accumulate here and are drawn at most once per DRAW_EVERY.
-    const drawing = { gathered: '', at: -Infinity, cancel: null as (() => void) | null }
+    // What has arrived accumulates here: the words are drawn at most once per
+    // DRAW_EVERY and the files as they come, and neither while the reply is
+    // being stopped.
+    const drawing = { gathered: '', files: [] as AttachedFile[], at: -Infinity, cancel: null as (() => void) | null }
     const draw = () => {
       drawing.cancel = null
       drawing.at = deps.now()
       pending.reply = drawing.gathered
     }
+    const drawFiles = () => {
+      if (drawing.files.length) pending.presented = drawing.files
+    }
+    const isHeld = () => stopping() === pending.id
     // Once QUIET has passed since the last piece, everything drawn is sure.
     // A block made sure so may still change its kind once, when its next
     // line comes: a paragraph may become a heading, or a table's head.
@@ -1246,8 +1343,15 @@ export function createStore(deps: Deps) {
         controller.abort()
         quit({ kind: 'broken' })
       },
+      drawAll: () => {
+        drawing.cancel?.()
+        hush()
+        draw()
+        drawFiles()
+        pending.sure = pending.reply.length
+      },
     }
-    flowing = current
+    flowing.value = current
     const sent = api.send(
       pending.id,
       pending.text,
@@ -1267,6 +1371,7 @@ export function createStore(deps: Deps) {
         text: (piece) => {
           if (!live) return
           drawing.gathered += piece
+          if (isHeld()) return
           const since = deps.now() - drawing.at
           if (since >= DRAW_EVERY) draw()
           else if (!drawing.cancel) drawing.cancel = later(DRAW_EVERY - since, draw)
@@ -1276,9 +1381,10 @@ export function createStore(deps: Deps) {
         file: (file) => {
           if (!live) return
           // A file presented again stands where it first came.
-          const presented = pending.presented ?? []
-          const at = presented.findIndex((each) => each.id === file.id)
-          pending.presented = at < 0 ? [...presented, file] : presented.map((each, index) => (index === at ? file : each))
+          const { files } = drawing
+          const at = files.findIndex((each) => each.id === file.id)
+          drawing.files = at < 0 ? [...files, file] : files.map((each, index) => (index === at ? file : each))
+          if (!isHeld()) drawFiles()
         },
         permission: (request) => {
           if (!live) return
@@ -1303,10 +1409,14 @@ export function createStore(deps: Deps) {
     )
     const outcome = await Promise.race([sent, stopped])
     live = false
-    if (flowing === current) flowing = null
+    if (flowing.value === current) flowing.value = null
     drawing.cancel?.()
     hush()
+    drawFiles()
     state.streaming = false
+    // One whose stream broke may still be being stopped, which the messages
+    // say as they are read.
+    if (outcome.kind !== 'broken') state.stop = null
     // A whole stream means the turn ended on the server. The turn's own
     // notices, reply_ended among them, are skipped, so no read will clear
     // `answering`. Clear it here, whatever a read during the turn set.
@@ -1319,17 +1429,23 @@ export function createStore(deps: Deps) {
     await settleMessage(pending, outcome)
   }
 
+  // A message whose run was ended with nothing kept of it has failed, where the
+  // App knows the server's word for why.
+  function endedAs(pending: Pending, ended: string | null | undefined): void {
+    const failure = unanswered(ended)
+    if (failure) Object.assign(pending, { status: 'failed', failure, ended })
+  }
+
   async function settleMessage(pending: Pending, outcome: Outcome): Promise<void> {
     if (outcome.kind === 'reply') {
       met({ silent: false })
       // One that was ended with neither words nor files is no reply: the
       // message says why it has none, and can be sent again.
       const kept = outcome.text.trim() !== '' || Boolean(pending.presented?.length)
-      const failure = kept ? null : failureFor(outcome)
-      pending.failure = failure?.sentence ? failure : null
-      pending.status = pending.failure ? 'failed' : 'answered'
+      pending.status = 'answered'
       pending.reply = outcome.text
       if (outcome.ended !== undefined) pending.ended = outcome.ended
+      if (!kept) endedAs(pending, outcome.ended)
       pending.waits = 0
       if (pending.afterWrapUp || state.shut !== null) {
         // Resent after a wrap-up: read the new session's messages. Or the
@@ -1386,6 +1502,7 @@ export function createStore(deps: Deps) {
     }
     pending.status = 'failed'
     pending.failure = failureFor(outcome, state.models)
+    pending.lost = outcome.kind === 'broken'
     pending.waits = 0
     pending.taken = (outcome.kind === 'error' || outcome.kind === 'refused') && outcome.error === 'id_taken'
     const why = outcome.kind === 'error' || outcome.kind === 'refused' ? outcome.error : null
@@ -1422,7 +1539,7 @@ export function createStore(deps: Deps) {
     if (index < 0) return undefined
     // The reply streaming here was drawn whole while the request waited,
     // and stays so while its tool runs.
-    if (flowing) flowing.pending.sure = flowing.pending.reply.length
+    if (flowing.value) flowing.value.pending.sure = flowing.value.pending.reply.length
     return state.requests.splice(index, 1)[0]
   }
 
@@ -1642,6 +1759,10 @@ export function createStore(deps: Deps) {
     send,
     sendAgain,
     sendAsNew,
+    stoppable,
+    stopping,
+    stopSentence,
+    stop,
     answer,
     newSession,
     retryUnsaved,

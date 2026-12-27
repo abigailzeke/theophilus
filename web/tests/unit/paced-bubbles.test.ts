@@ -7,8 +7,8 @@
 // nothing; and never anything but words, nor a reply that is read back,
 // told to another device, or that comes while the App is hidden; and what
 // is held is drawn at once, before hers, as she sends another, from this
-// device or from another, as the pause is turned off, or as the reply is
-// ended before it is whole.
+// device or from another, as the pause is turned off, as she presses Stop, or
+// as the reply is ended before it is whole.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -343,6 +343,47 @@ describe('what is held, as the reply is ended', () => {
     await ends('abducted')
     expect(his()).toEqual(drawn)
     expect([line(), said()]).toEqual([null, ['']])
+  })
+})
+
+describe('what is held, as Stop is pressed', () => {
+  const line = () => root.querySelector('[data-testid=agent-message] [data-testid=reply-ended]')?.textContent?.trim() ?? null
+  const all = { tiles: [FIRST, SECOND, THIRD], dots: 0 }
+  // A reply of three tiles, of which one is drawn as Stop is pressed.
+  async function pressed() {
+    const fake = await conversation(true)
+    const turn = await ask()
+    await tell(turn, WHOLE)
+    expect(his()).toMatchObject({ tiles: [FIRST], dots: 1 })
+    void fake.store.stop()
+    await drawnNow()
+    return { fake, turn }
+  }
+
+  it('is drawn at once and in order, with “Stopping…” under it and no dots, and leaves no wait behind', async () => {
+    const { turn } = await pressed()
+    expect([his(), line(), said(), vi.getTimerCount()]).toEqual([{ ...all, timed: false, busy: 'true' }, 'Stopping…', ['Stopping…'], 0])
+    // What comes after the press waits for the end, and then for nothing else.
+    await tell(turn, '\n\nThere is one more.')
+    expect(his()).toMatchObject(all)
+    await turn.end({ ...reply(`${WHOLE}\n\nThere is one more.`), ended: 'stopped' } as Outcome)
+    expect([his(), line(), vi.getTimerCount()]).toEqual([{ tiles: [...all.tiles, 'There is one more.'], dots: 0, timed: true, busy: 'false' }, W.ended.kept.stopped, 0])
+  })
+
+  it('is drawn at once where the reply turns out to be whole too, with nothing said to have been stopped', async () => {
+    const { turn } = await pressed()
+    await turn.end(reply(`${WHOLE}\n\nThere is one more.`))
+    expect([his(), line(), said(), vi.getTimerCount()]).toEqual([{ tiles: [...all.tiles, 'There is one more.'], dots: 0, timed: true, busy: 'false' }, null, [''], 0])
+  })
+
+  it('and stays drawn where the stop failed, as does all that comes after it', async () => {
+    const fake = await conversation(true)
+    const turn = await ask()
+    await tell(turn, WHOLE)
+    fake.world.stopAnswers.push({ ok: false, kind: 'unreachable' })
+    await fake.store.stop()
+    await tell(turn, '\n\nThere is one more.\n\n')
+    expect([his(), line(), said()]).toEqual([{ tiles: [...all.tiles, 'There is one more.'], dots: 1, timed: false, busy: 'true' }, null, ['Rowan is replying']])
   })
 })
 

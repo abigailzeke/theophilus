@@ -1407,6 +1407,11 @@ export const W = {
     // "Message <agent>", or "Message" when the agent has no name.
     placeholder: (agent: string) => (agent ? `Message ${agent}` : 'Message'),
     send: 'Send',
+    // The control in Send's place while a reply can be stopped, and why one
+    // was not.
+    stop: 'Stop reply',
+    notStopped: 'Could not stop the reply.',
+    notStoppedUnreachable: 'Could not stop the reply. The server is not responding.',
     // The model menu's line under Fable, and its foot.
     fable: 'May be billed to usage credits, depending on your plan.',
     takesEffect: 'Takes effect from the next reply.',
@@ -1656,9 +1661,11 @@ export const W = {
     show: (title: string) => `Show ${isolated(title)}`,
   },
 
-  // Why a reply was ended before it was whole, by the server's word for it:
-  // under what was kept of it, or, where nothing was, under the message.
+  // A reply that is being stopped at the user's word; and why one was ended
+  // before it was whole, by the server's word for it: under what was kept of
+  // it, or, where nothing was, under the message.
   ended: {
+    stopping: 'Stopping…',
     kept: {
       stopped: 'This reply was stopped. Any changes the agent made remain.',
       silent: 'The agent stopped responding, so this reply is incomplete. Any changes it made remain.',
