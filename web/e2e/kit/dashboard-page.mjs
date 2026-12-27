@@ -53,6 +53,7 @@
 // Last, the work of one frame of a drag at forty real tiles is measured with
 // the processor slowed four times, and said.
 
+import { TAKES } from '../drive.mjs'
 import { inksBack, inksOff, leastUnder } from '../pixels.mjs'
 import { asOlder, causes, endedLines, fixtures, givesWay, keptToRows, lowestOf, wholeWords } from './panel-look.mjs'
 import { WIDTHS, gridOf, handOf, highOf, least, samePlace, standing, wait } from './wall-look.mjs'
@@ -141,6 +142,13 @@ export default async function dashboardPage(kit) {
     }
     await settle()
   }
+  // Edit or Done, pressed once it takes a press: as it becomes the other it takes
+  // none in its first moments, by a key or a script either (DashboardTop.vue).
+  const turn = async (name, press = () => tap(part(name, 'dashboard-edit'))) => {
+    await wait(TAKES)
+    await press()
+  }
+  const byScript = (name) => page.$eval(part(name, 'dashboard-edit'), (button) => button.click())
   const focused = () => page.evaluate(focusNow)
   const key = async (...names) => {
     for (const name of names) await page.keyboard.press(name)
@@ -404,11 +412,11 @@ export default async function dashboardPage(kit) {
   await edit(12)
   const taken = await carry(12, ID, TITLE)
   await page.$eval(part(12, 'dashboard-edit'), (button) => button.focus({ preventScroll: true }))
-  await page.keyboard.press('Enter')
+  await turn(12, () => page.keyboard.press('Enter'))
   await settle()
   const put = await look(12)
   const free = await letGo(12)
-  await tap(part(12, 'dashboard-edit'))
+  await turn(12)
   const begun = await look(12)
   check('Done with a tile still in the hand puts it down where it was, asks for no order after, keeps the focus, and leaves none picked as Edit begins again', taken.held === ID && put.held === null && put.order !== taken.order && put.said === `${taken.said} | done`.replace(/^ \| /, '') && free.said === put.said && free.focus.handle === 'dashboard-edit' && begun.isArranging && begun.picked === null, JSON.stringify([put.held, put.said, free.said, free.focus, begun.picked]))
 
@@ -458,7 +466,7 @@ export default async function dashboardPage(kit) {
   const isAt = (focus, panel, handle) => focus.panel === panel && focus.handle === handle
   await bring(40)
   await page.$eval(part(40, 'dashboard-edit'), (button) => button.focus({ focusVisible: true }))
-  await step(40, ['Enter'], (now, focus) => now.isArranging && focus.handle === 'dashboard-edit' && focus.name === 'Done')
+  await turn(40, () => step(40, ['Enter'], (now, focus) => now.isArranging && focus.handle === 'dashboard-edit' && focus.name === 'Done'))
   await step(40, ['Tab'], (_, focus) => isAt(focus, ID, 'tile-pick'))
   await page.$eval(control(40, '40', PICK), (button) => button.focus({ focusVisible: true }))
   // The last of forty is first in two presses.
@@ -477,7 +485,7 @@ export default async function dashboardPage(kit) {
   await page.$eval(`${part(40, 'not-shown')} [data-panel="40"]`, (button) => button.focus({ focusVisible: true }))
   await step(40, ['Enter'], (now, focus) => now.said.endsWith('choose 40 true') && now.picked === '40' && isAt(focus, '40', 'tile-pick') && now.isClear('40'))
   await page.$eval(part(40, 'dashboard-edit'), (button) => button.focus({ focusVisible: true }))
-  await step(40, ['Enter'], (now, focus) => !now.isArranging && focus.handle === 'dashboard-edit' && focus.name === 'Edit dashboard' && now.bar === null)
+  await turn(40, () => step(40, ['Enter'], (now, focus) => !now.isArranging && focus.handle === 'dashboard-edit' && focus.name === 'Edit dashboard' && now.bar === null))
   check('every arrangement is made by the keyboard alone, from Edit to Done, the last of forty first in two presses, and the focus is told after each step', told.length === 0, told.join(' | '))
   await page.evaluate(() => document.activeElement.blur())
 
@@ -499,7 +507,7 @@ export default async function dashboardPage(kit) {
     check('while a tile is in the hand the bar is neither seen nor reached, and the focus that was in it is there once the bar is back, about that tile', before.focus.isInBar && away.order !== before.order && away.bar === null && away.focus.name === null && back.picked === '3' && back.bar !== null && back.focus.panel === '3' && back.focus.isInBar, JSON.stringify([before.focus, away.focus, back.focus, back.picked]))
   }
   await edit('none')
-  await page.$eval(part('none', 'dashboard-edit'), (button) => button.click())
+  await turn('none', () => byScript('none'))
   await settle()
   await page.$eval(`${root('none')} [data-testid=dashboard-empty] + button`, (button) => button.focus({ focusVisible: true }))
   await key('Enter')
@@ -575,18 +583,18 @@ export default async function dashboardPage(kit) {
   // Edit and Done move no tile, but where the page is shorter for it.
   await bring(40)
   const reading = await look(40)
-  await tap(part(40, 'dashboard-edit'))
+  await turn(40)
   const editing = await look(40)
   await page.$eval(part(40, 'view'), (view) => (view.scrollTop = 500))
   const scrolled = await look(40)
-  await tap(part(40, 'dashboard-edit'))
+  await turn(40)
   const done = await look(40)
   const same = (one, other) => one.tiles.every((tile, at) => samePlace(tile, other.tiles[at]))
-  await tap(part(40, 'dashboard-edit'))
+  await turn(40)
   await page.$eval(part(40, 'view'), (view) => (view.scrollTop = view.scrollHeight))
   await settle()
   const last = await look(40)
-  await tap(part(40, 'dashboard-edit'))
+  await turn(40)
   const ended = await look(40)
   // The wall's end is its lowest tile's, which on a wide one is not the last.
   const wallEnd = Math.max(...ended.tiles.map(({ y, height }) => y + height))
@@ -603,7 +611,7 @@ export default async function dashboardPage(kit) {
   // would hold still; and then at the very end of a page that has nothing more
   // to show.
   const [NEAR, HIDDEN] = ['38', '37']
-  const [GIVES, TAKES, BY] = ['arrange-earlier', 'arrange-later', 2]
+  const [GIVES, COSTS, BY] = ['arrange-earlier', 'arrange-later', 2]
   // Watches the page as `act` is done and what follows it comes about.
   const watched = async (name, act) => {
     await page.$eval(part(name, 'view'), watchPage)
@@ -622,7 +630,7 @@ export default async function dashboardPage(kit) {
     await settle()
   }
   if (byTouch) {
-    const ROWS = [[GIVES, BY], [TAKES, -BY], ['arrange-tall', BY], ['arrange-small', -BY]]
+    const ROWS = [[GIVES, BY], [COSTS, -BY], ['arrange-tall', BY], ['arrange-small', -BY]]
     for (const isAtEnd of [false, true]) {
       await edit(40)
       if (isAtEnd) await onlyShown()
@@ -691,7 +699,7 @@ export default async function dashboardPage(kit) {
     await tap(control(40, NEAR, PICK), middleInView)
     await tap(part(40, GIVES))
     await toEnd()
-    await tap(part(40, TAKES))
+    await tap(part(40, COSTS))
     const upright = await empty()
     await windowOf(40, height, width)
     await toEnd()
@@ -823,7 +831,7 @@ export default async function dashboardPage(kit) {
   }
   // Done at the page's very end, before a step that costs the wall a row is
   // answered, or one that gave it a row and is refused, or never answered.
-  for (const [handle, fate, rows] of [[TAKES, 'kept', 0], [GIVES, 'refused', -BY], [GIVES, 'lost', -BY]]) {
+  for (const [handle, fate, rows] of [[COSTS, 'kept', 0], [GIVES, 'refused', -BY], [GIVES, 'lost', -BY]]) {
     await edit(40)
     await onlyShown()
     await give(40, { served: true })
@@ -832,7 +840,7 @@ export default async function dashboardPage(kit) {
     await toEnd()
     const { height: high } = await look(40)
     await tap(part(40, handle))
-    await tap(part(40, 'dashboard-edit'))
+    await turn(40)
     await toEnd()
     const { height: asked } = await look(40)
     const ending = await watched(40, async () => {
@@ -872,7 +880,7 @@ export default async function dashboardPage(kit) {
     } })), next)
     await settle()
     await answerAll('kept')
-    if (isDone) await tap(part(40, 'dashboard-edit'))
+    if (isDone) await turn(40)
     const said = await look(40)
     await tap(`${part(40, 'dashboard-refused')} button`)
     const now = await look(40)
@@ -895,7 +903,7 @@ export default async function dashboardPage(kit) {
     const asked = await look(40)
     const gone = await watched(40, () => answer(fate))
     await answerAll('kept')
-    if (isDone) await tap(part(40, 'dashboard-edit'))
+    if (isDone) await turn(40)
     else await pick(OTHER)
     await page.$eval(part(40, 'view'), (view) => (view.scrollTop = view.scrollHeight))
     await settle()
@@ -949,18 +957,18 @@ export default async function dashboardPage(kit) {
   await stays('and reached again', () => page.$eval(root(12), isSilent, false), (now) => !now)
   await page.$eval(root(12), isSilent, true)
   await settle()
-  await stays('Done, over one that came meanwhile', () => tap(part(12, 'dashboard-edit')), (now, { isArranging, seen }) => !isArranging && now.top > seen.to / 2)
+  await stays('Done, over one that came meanwhile', () => turn(12), (now, { isArranging, seen }) => !isArranging && now.top > seen.to / 2)
   await shoot(root(12), 'kit-dashboard-12-silent-after-done', { captureBeyondViewport: false })
   await stays('and reached again after it', () => page.$eval(root(12), isSilent, false), (now) => !now)
   const read = await bring(12)
   await page.$eval(root(12), isSilent, true)
   await settle()
   const noticed = await look(12)
-  await stays('Edit, under a notice', () => tap(part(12, 'dashboard-edit')), (now, { isArranging }) => isArranging && now.top > noticed.seen.to / 2)
-  await stays('and Done', () => tap(part(12, 'dashboard-edit')), (now, { isArranging }) => !isArranging && now.bottom <= noticed.tiles[0].y)
-  await stays('Edit again', () => tap(part(12, 'dashboard-edit')), (now, { isArranging }) => isArranging && now.top > noticed.seen.to / 2)
+  await stays('Edit, under a notice', () => turn(12), (now, { isArranging }) => isArranging && now.top > noticed.seen.to / 2)
+  await stays('and Done', () => turn(12), (now, { isArranging }) => !isArranging && now.bottom <= noticed.tiles[0].y)
+  await stays('Edit again', () => turn(12), (now, { isArranging }) => isArranging && now.top > noticed.seen.to / 2)
   await stays('reached again meanwhile', () => page.$eval(root(12), isSilent, false), (now) => !now)
-  const { before: left, after: closed } = await watched(12, () => tap(part(12, 'dashboard-edit')))
+  const { before: left, after: closed } = await watched(12, () => turn(12))
   await shoot(root(12), 'kit-dashboard-12-room-closed', { captureBeyondViewport: false })
   check('the room that a notice leaves over the tiles is there for as long as the page is arranged, and closed as Done is pressed, where the tiles are as if none had been', left.wallAt === noticed.wallAt && !closed.isArranging && closed.wallAt === read.wallAt && closed.tiles.every((tile, at) => samePlace(tile, read.tiles[at])), JSON.stringify([read.wallAt, noticed.wallAt, left.wallAt, closed.wallAt]))
   check('a notice stands at the foot while the page is arranged, over the bar, and stays there after Done where it came meanwhile, and over the tiles as it is read; and as it comes or goes at the foot, and as Edit begins under one and ends with it, no tile moves', shifted.length === 0 && noticed.wallAt > read.wallAt, JSON.stringify([read.wallAt, noticed.wallAt, ...shifted]))
@@ -982,7 +990,7 @@ export default async function dashboardPage(kit) {
       const { refused, bar } = await look(12)
       const count = await page.$$eval(`${root(12)} [role=alert]`, (alerts) => alerts.length)
       if (size === '200%') await shoot(root(12), `kit-dashboard-12-not-saved-at-${width}-by-${height}`, { captureBeyondViewport: false })
-      await tap(part(12, 'dashboard-edit'))
+      await turn(12)
       const { isArranging } = await look(12)
       if (count !== 1 || bar === null || refused?.words !== 'Could not save the change. The server is not responding. As of today at 08:16.' || isArranging) covered.push(`${width} by ${height}, ${size}: ${JSON.stringify([count, refused, bar, isArranging])}`)
     }
@@ -1022,7 +1030,7 @@ export default async function dashboardPage(kit) {
   await settle()
   const gone = await saidOfGone('dashboard-refused')
   await shoot(root(3), 'kit-dashboard-3-gone')
-  await tap(part(3, 'dashboard-edit'))
+  await turn(3)
   const { said: noted } = await look(3)
   check('that a panel has gone is said by its title with no control, since nothing of it can be asked for again, and is noted as Done is pressed; and while the server is not reached that alone is said, whose Retry notes nothing', gone.join() === 'Trains is no longer on the dashboard.,0' && noted === `${asked} | done | noted` && unread.join() === 'The server is not responding. As of today at 08:16.,1' && asked.endsWith('retry'), JSON.stringify([unread, asked, gone, noted.slice(-60)]))
   await bring('reading')
@@ -1087,7 +1095,7 @@ export default async function dashboardPage(kit) {
   await bring(12)
   await features({ name: 'prefers-reduced-motion', value: 'reduce' })
   const moving = []
-  for (const act of [() => page.$eval(part(12, 'dashboard-edit'), (button) => button.click()), () => page.$eval(control(12, ID, PICK), (button) => button.click()), () => page.$eval(part(12, 'arrange-later'), (button) => button.click()), () => page.$eval(part(12, 'arrange-tall'), (button) => button.click()), () => lift(12, '3', PICK), () => hand.up(), () => page.$eval(part(12, 'dashboard-edit'), (button) => button.click())]) {
+  for (const act of [() => turn(12, () => byScript(12)), () => page.$eval(control(12, ID, PICK), (button) => button.click()), () => page.$eval(part(12, 'arrange-later'), (button) => button.click()), () => page.$eval(part(12, 'arrange-tall'), (button) => button.click()), () => lift(12, '3', PICK), () => hand.up(), () => turn(12, () => byScript(12))]) {
     await act()
     moving.push(await page.$eval(root(12), (stand) => stand.getAnimations({ subtree: true }).filter(({ playState }) => playState === 'running').length))
     await wait(60)

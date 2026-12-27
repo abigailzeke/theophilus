@@ -4,7 +4,8 @@
 // so this holds the classes each scroller is given, in the conversation,
 // Settings, the log, the reader, the Files view and the dashboard, the height
 // the frame keeps, and which part of each view keeps the room of a phone's home
-// indicator; and the way to the dashboard and back, by each way there is. The
+// indicator; and the way to the dashboard and back, by each way there is, and
+// out of arranging before that, by Escape. The
 // drives e2e/under-the-top.mjs, e2e/reader.mjs, e2e/files-view.mjs and
 // e2e/dashboard.mjs hold what a browser draws of them.
 
@@ -244,6 +245,41 @@ describe('the frame', () => {
     const isOpen = Boolean(root.querySelector('[data-testid=dashboard-view]'))
     mounted.unmount()
     expect(isOpen).toBe(true)
+  })
+
+  // What has the focus as Escape is pressed: the title, as the view opens; the
+  // control that began arranging; the one that picks a tile; and nothing, as
+  // after a tap, where a key goes to the body.
+  it.each([
+    ['the title', () => {}, 'dashboard-title'],
+    ['Done', (root: Element) => root.querySelector<HTMLElement>('[data-testid=dashboard-edit]')!.focus(), 'dashboard-edit'],
+    ['a tile', (root: Element) => root.querySelector<HTMLElement>('[data-testid=tile-pick]')!.focus(), 'tile-title'],
+    ['nothing', () => (document.activeElement as HTMLElement).blur(), undefined],
+  ])('ends arranging by Escape, and leaves the dashboard by a second one, with the focus on %s, and keeps arranging at one that a dialog takes', async (_what, focusOn, after) => {
+    Object.assign(Element.prototype, { getAnimations: () => [], animate: () => {} })
+    // An attribute with a property of its own, as every browser has it.
+    if (!('inert' in HTMLElement.prototype)) Object.defineProperty(HTMLElement.prototype, 'inert', { get(this: Element) { return this.hasAttribute('inert') }, set(this: Element, is: boolean) { this.toggleAttribute('inert', is) } })
+    held.fake!.world.dashboard = { panels: [{ id: 'xone', title: 'Trains', shown: true, blocks: [{ kind: 'text', text: 'Two are late.' }], count: null }] }
+    const { root, mounted } = await app()
+    const escape = (at: Element = document.activeElement!) => void at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    const now = () => [root.querySelector('[data-testid=dashboard-edit]')?.textContent ?? null, (document.activeElement as HTMLElement).dataset.testid]
+    root.querySelector<HTMLElement>('#open-dashboard')!.click()
+    await flush()
+    root.querySelector<HTMLElement>('[data-testid=dashboard-edit]')!.click()
+    await flush()
+    focusOn(root)
+    const dialog = root.querySelector('[data-testid=app]')!.appendChild(document.createElement('dialog'))
+    escape(dialog)
+    await flush()
+    const seen = [now()[0]]
+    for (let time = 0; time < 2; time += 1) {
+      escape()
+      await flush()
+      seen.push(...now())
+    }
+    const isOpen = Boolean(root.querySelector('[data-testid=dashboard-view]'))
+    mounted.unmount()
+    expect([seen, isOpen]).toEqual([['Done', 'Edit', after, null, 'open-dashboard'], false])
   })
 
   it('has the number of what waits on the control that opens the dashboard, in every view the control stands in, by the one dashboard', async () => {
