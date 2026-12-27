@@ -1119,6 +1119,7 @@ const CALLS: Record<string, Call> = {
   'secret_store.read_memory_key': plainCall('Read the memory key', 'Reading the memory key'),
   'secret_store.read_conversation_key': plainCall('Read the conversation key', 'Reading the conversation key'),
   'secret_store.read_client_key': plainCall('Read the key to a service installed with Theophilus', 'Reading the key to a service installed with Theophilus'),
+  'secret_store.read_host_key': plainCall('Read the key to a service installed with Theophilus', 'Reading the key to a service installed with Theophilus'),
   // A service installed with Theophilus, as a message's run looks for it.
   'module_server.reached': {
     done: (f) => [t('Reached a service installed with Theophilus'), ...(f.count('count') !== null ? [t(`: ${counted(f.count('count') ?? 0, 'tool', 'tools')}`)] : [])],

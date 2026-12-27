@@ -725,7 +725,8 @@ class FakeProvider:
 class FakeSecretStore:
     """The Secret store port, in memory: it gives key, and counts its
     reads; it gives conversation_key, or raises it when it is an
-    error; and it gives client_key, whichever module is asked for."""
+    error; and it gives client_key, whichever module is asked for, and
+    whichever of its clients."""
 
     def __init__(self, key: MemoryKey = KEY,
                  conversation_key: ConversationKey | Exception =
@@ -746,6 +747,9 @@ class FakeSecretStore:
         return self.conversation_key
 
     def read_client_key(self, id: str) -> ClientKey:
+        return self.client_key
+
+    def read_host_key(self, id: str) -> ClientKey:
         return self.client_key
 
 

@@ -553,11 +553,12 @@ PROVIDER = Table(Provider, "provider", (Unavailable,), {
 SECRET_STORE = Table(SecretStore, "secret_store", (), {
     "read_memory_key": Member(),
     "read_conversation_key": Member(),
-    # Read each time a module is looked for. One that cannot be read is a
-    # module that was missed, which has an entry of its own.
-    "read_client_key": Member(
-        "debug", recorded=lambda call: not isinstance(
-            call.error, ClientKeyUnavailable)),
+    # Read each time a module is looked for, the agent's, or a panel of one
+    # is read, Theophilus's own. One that cannot be read is a module that was
+    # missed, or a panel that was not filled, which has an entry of its own.
+    **{name: Member("debug", recorded=lambda call: not isinstance(
+        call.error, ClientKeyUnavailable))
+       for name in ("read_client_key", "read_host_key")},
 })
 
 # A module as a message's run looks for it: one that was reached by how many

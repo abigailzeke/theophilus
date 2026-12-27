@@ -194,6 +194,7 @@ const LISTED: Array<[string, string]> = [
   ['provider', 'secret_store.read_client_key'],
   ['provider', 'module_server.reached'],
   ['provider', 'module_server.close'],
+  ['dashboard', 'secret_store.read_host_key'],
   ['memory', 'conversation.fill'],
   ['memory', 'conversation.add_messages'],
   ['memory', 'conversation.holds'],

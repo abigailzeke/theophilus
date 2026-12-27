@@ -262,11 +262,12 @@ def test_a_module_that_was_missed_is_kept_by_its_id_and_the_reason(fake_log):
         {"server": "lamp", "reason": "no_answer"})
 
 
+@pytest.mark.parametrize("read", ["read_client_key", "read_host_key"])
 def test_a_clients_key_that_cannot_be_read_is_told_by_the_module_it_misses(
-        fake_log):
+        fake_log, read):
     proxy = Recorder(fake_log).proxy(
         Spy(ClientKeyUnavailable("SENTINEL", reason="key_missing")),
         "provider", "secret_store")
     with pytest.raises(ClientKeyUnavailable):
-        proxy.read_client_key("lamp")
+        getattr(proxy, read)("lamp")
     assert fake_log.entries == []
