@@ -40,7 +40,7 @@
 //   for, and one that does not come is every panel's `failure`;
 // - choose() shows or hides a panel, at once, which is `saving` until the
 //   server has answered;
-// - resize() gives a panel a size, at once, which holds nothing of it;
+// - resize() gives a panel a size, at once, and the panel is not `saving` by it;
 // - arrange() puts the panels in the order of the IDs given, at once, and is
 //   told which panel was moved to make it;
 // - again() asks once more for each change that the server did not keep, of
@@ -60,18 +60,17 @@
 // A change is of one thing about one panel, whether it is shown or its size, or
 // of the order of them all, and holds what it is of and what it sets. So a size
 // and a hide of one panel are two changes, of which neither says how the other
-// ended nor takes its place, and nothing below treats one of them as a case
-// apart.
+// ended nor takes its place.
 //
-// What is given is what the server last confirmed, with every change it has
-// not answered yet, a choice, a size or an order, made on it in the order they
-// were asked for. So a change is there as it is asked for; an answer that comes
-// late undoes none that was asked for since; and one that the server did not
-// keep is gone from what is given, with the others still there. They go to
-// the server one at a time, in that order, since each answer is the whole
-// dashboard, and whoever has asked for one may let go of the dashboard: it is
-// sent all the same, and is there as the dashboard is held again. A choice of
-// what is given already is none, and so is a size. Of orders that wait one after another the
+// What is given is what the server last confirmed, with every change it has not
+// answered yet, a choice, a size or an order, made on it in the order they were
+// asked for. So a change is there as it is asked for; an answer that comes late
+// undoes none that was asked for since; and one that the server did not keep is
+// gone from what is given, with the others still there. They go to the server
+// one at a time, in that order, since each answer is the whole dashboard, and
+// whoever has asked for one may let go of the dashboard: it is sent all the
+// same, and is there as the dashboard is held again. A choice of what is given
+// already is none, and so is a size. Of orders that wait one after another the
 // last alone is sent, since each is the whole order, with what was moved for
 // any of them.
 //
@@ -89,13 +88,13 @@
 // Of a panel that has gone nothing can be kept. That it has gone is then all
 // that is said, by the title it had, whatever was asked of it, until that is
 // noted, or the server has the panel again. A change of it that is refused for
-// that takes the panel away at once, as an answer without it does. What else was not
-// kept is said before or after, and is not let go of with it. The same is said,
-// in the same way, of one that nothing was asked of and that a view was brought
-// back to (`tellGone`), after every change that was not kept, and no more once
-// it is shown again. While the server is not reached that alone is said, and
-// nothing of a panel that has gone (`saidOf`), which then waits to be, and is not
-// let go of either.
+// that takes the panel away at once, as an answer without it does. What else
+// was not kept is said before or after, and is not let go of with it. The same
+// is said, in the same way, of one that nothing was asked of and that a view
+// was brought back to (`tellGone`), after every change that was not kept, and
+// no more once it is shown again. While the server is not reached that alone is
+// said, and nothing of a panel that has gone (`saidOf`), which then waits to
+// be, and is not let go of either.
 //
 // A panel that is shown holds nothing before the server has answered, and is
 // as one that is read for the first time.
@@ -109,9 +108,10 @@
 // server was not reached says as much of every panel, and any other answer to
 // one, that it is reached again.
 //
-// The dashboard is read once at a time. A read asked for while one is out,
-// or before whose answer a change was answered, is made once that one has, since what it reads may be older; and what a read gives
-// applies only to the dashboard it was asked of.
+// The dashboard is read once at a time. A read asked for while one is out, or
+// before whose answer a change was answered, is made once that one has, since
+// what it reads may be older; and what a read gives applies only to the
+// dashboard it was asked of.
 
 import { computed, reactive, shallowRef } from 'vue'
 import type { Result } from './api'
@@ -586,9 +586,9 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
   let sent: Change | null = null
   let sending: Promise<void> = Promise.resolve()
 
-  function begin(isFirst: boolean) {
+  function begin(isKept: boolean) {
     dashboard += 1
-    isHeld = isFirst
+    isHeld = isKept
     isReading = false
     isDue = false
     confirmed.value = []

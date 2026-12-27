@@ -161,23 +161,22 @@ class Dashboard:
         each {"id", "title", "mark", "lead", "size", "rows", "tool", "kind",
         "state", "shown", "failure", "count", "as_of", "blocks"}.
 
-        mark, lead and rows are the definition's, passed on and not read
-        here. size is one of SIZES: the user's, or the definition's where the
-        user has chosen none that is one. tool is the ID of the tool it
-        shows, or None; kind where that tool comes from, one of the
-        registry's KINDS, by its ID for a tool that neither the registry nor
-        unseen knows; and state that tool's, one of the registry's, NOT_SEEN
-        for such a tool: each None for a panel that shows no tool, and for no
-        other. failure is
-        None, or a word for why it could not be filled, and then "reason",
-        where there is one, is a word for why that is; count, how many
-        things in it wait for the user, from 1, or None where nothing does,
-        where its definition does not ask, or where its source was asked and
-        gave no number that can be read; as_of, the time that what it holds
-        is of, as its source gave it, or None where it gave none that can be
-        read, as for what is of now; and blocks, those that fit, or [] where
-        it has nothing to say. A panel that is hidden, or that could not be
-        filled, has a count and a time of None and no block.
+        mark, lead and rows are the definition's, passed on and not read here.
+        size is one of SIZES: the user's, or the definition's where the user
+        has chosen none that is one. tool is the ID of the tool it shows, or
+        None; kind where that tool comes from, one of the registry's KINDS, by
+        its ID for a tool that neither the registry nor unseen knows; and state
+        that tool's, one of the registry's, NOT_SEEN for such a tool: each None
+        for a panel that shows no tool, and for no other. failure is None, or a
+        word for why it could not be filled, and then "reason", where there is
+        one, is a word for why that is; count, how many things in it wait for
+        the user, from 1, or None where nothing does, where its definition does
+        not ask, or where its source was asked and gave no number that can be
+        read; as_of, the time that what it holds is of, as its source gave it,
+        or None where it gave none that can be read, as for what is of now; and
+        blocks, those that fit, or [] where it has nothing to say. A panel that
+        is hidden, or that could not be filled, has a count and a time of None
+        and no block.
 
         Nothing tells a number that cannot be read from nothing waiting, so
         a source outside the server may not count until that has a word of

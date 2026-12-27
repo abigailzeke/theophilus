@@ -204,7 +204,7 @@ def _order(data: Mapping[str, Any]) -> tuple[str, ...] | None:
 def _size(data: Mapping[str, Any]) -> dict[str, str] | None:
     """Return the sizes an object of choices holds, by panel ID, empty where
     it holds none, or None for a size that is not an object of strings. Any
-    string is taken: which are sizes is for whoever draws a panel to say."""
+    string is taken, since which words are sizes is not known here."""
     size = data.get("size", {})
     if not isinstance(size, dict) or \
             not all(isinstance(each, str) for each in size.values()):
