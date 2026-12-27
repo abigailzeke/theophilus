@@ -1,7 +1,10 @@
 // The paths of the server's routes, each built from a template, a value in
 // it percent-encoded; and the one address of a file under outputs/, which
 // whoever draws it, opens it or shares it takes from here, so that the browser
-// loads it once and never draws an older version of it.
+// loads it once. The version it names is the one that the server last told of, so
+// that a file that has changed since is at another address, and is drawn anew,
+// once what tells of it, its list or the dashboard, is read again; what was
+// loaded of the older one may be drawn or shared until then.
 
 // Half of a surrogate pair, which encodeURIComponent cannot encode (it
 // throws).
