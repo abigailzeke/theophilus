@@ -361,6 +361,12 @@ async function alike(server) {
     await served.connected(TRAINS)
     answers.again = await read()
     await changed('', { order: [] })
+    // An order of none, put while it has gone, keeps it no place to come back to.
+    await changed('', { order: [`connection:${TRAINS}`, 'files'] })
+    await served.disconnected(TRAINS)
+    await changed('', { order: [] })
+    await served.connected(TRAINS)
+    answers.anew = await read()
     await served.disconnected(TRAINS)
     // The next after the five, in a folder, is listed in its place.
     await served.outputGone('florence-itinerary.md')
