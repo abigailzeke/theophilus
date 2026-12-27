@@ -5,7 +5,8 @@ adapter the ports, the list and the SDK, and what the modules are the port,
 the list, the tools' names and the words that begin a line of Theophilus's.
 Those words stand in one place. And no code of Theophilus or of the App names
 a module, a tool of one or an operation, with those of Hudson, the module that
-ships, read from its own code."""
+ships, read from its own code. And the day that Hudson gives in rows is the
+block that Theophilus takes, since neither imports the other."""
 
 import ast
 import re
@@ -16,10 +17,12 @@ import pytest
 
 from hudson.composition import _tools
 from hudson.core.definitions import shipped
+from hudson.core.schedule import HAS, KIND, MOST
 from hudson.names import CODE as CODE_NAME
 from hudson.names import PRODUCT
 
 from test_boundaries import KNOWN, imports, is_standard
+from theophilus.panel_blocks import KINDS
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -98,3 +101,9 @@ def test_no_code_names_a_module_a_tool_or_an_operation(code):
     assert {(str(path.relative_to(REPO)), name.pattern) for path in files
             for name in names if name.search(
                 path.read_text(encoding="utf-8").casefold())} == set()
+
+
+def test_the_day_that_hudson_gives_is_the_block_that_theophilus_takes():
+    """By what a thing of it may have, and by how many it holds."""
+    kind = KINDS[KIND]
+    assert (set(HAS), MOST) == (set(kind.fields), kind.most)
