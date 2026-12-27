@@ -19,7 +19,8 @@
 //   whatever view is shown; no view knows of it.
 // - A picture, of the conversation or of any file listed or quoted, opens full
 //   screen in PictureViewer, over the App and over an opened panel of the
-//   dashboard, which stays open, until it is closed.
+//   dashboard, which stays open, until it is closed, and then says itself what
+//   has the focus, since the picture's row may have gone from it meanwhile.
 // - The agent at the top opens AgentDialog, the agent's photo and what
 //   changes it, over the conversation, until it is closed.
 // - The reader opens from a document's card, and its top holds the way
@@ -363,6 +364,11 @@ watch(
 )
 // The picture open in the viewer, or null.
 const viewing = ref<AttachedFile | null>(null)
+function backFromViewer() {
+  const file = viewing.value!
+  viewing.value = null
+  dashboardView.value?.backToRow(file)
+}
 
 // Whether the agent's dialog is open. Once it closes, the focus is on the
 // agent at the top that opened it, in a browser too where a tap focuses
@@ -617,7 +623,7 @@ onBeforeUnmount(() => {
       </footer>
 
       <PermissionDialog :shown="shown" :more="state.requests.length - 1" :agent="agent" :now="now" @answer="answer" />
-      <PictureViewer :file="viewing" @close="viewing = null" />
+      <PictureViewer :file="viewing" @close="backFromViewer" />
       <AgentDialog v-model:open="agentShown" />
     </template>
   </div>

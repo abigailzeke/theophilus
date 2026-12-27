@@ -47,6 +47,8 @@
 // the focus goes: on the panel's title where the row is gone or opens no more;
 // and on the page's where the panel is shown no more, which the page then says
 // by its title, as of any panel that has gone (lib/dashboard.ts, tellGone()).
+// backToRow() is the way back from the viewer, over the panel that is still open:
+// the focus goes as it does there, to the picture's row or to the panel's title.
 //
 // It opens with the focus on its title. The way back is said by `back`, and is
 // the frame's to go.
@@ -121,7 +123,8 @@ async function backToPanel(stood: PanelStanding) {
   await nextTick()
   dialog.value?.backToRow(stood)
 }
-defineExpose({ backToPanel })
+const backToRow = ({ id }: AttachedFile) => dialog.value?.toRow(id)
+defineExpose({ backToPanel, backToRow })
 </script>
 
 <template>

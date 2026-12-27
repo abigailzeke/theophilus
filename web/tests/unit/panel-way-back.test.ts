@@ -2,13 +2,14 @@
 // it, whose modal dialogs are a stand-in's (modal-dialogs.ts): Markdown in the
 // reader, whose way back is a circle with no word beside its arrow, named for the
 // dashboard, and back, by it and by Escape, to the panel, open again, with the
-// focus on the file's row; a picture in the viewer, over the panel, which stays
-// open as that closes; a row that has gone meanwhile, and one that opens no more,
-// told by the focus on the panel's title; a panel that has gone, or was hidden,
-// told by the page's notice, which is not there while the server is not reached
-// and goes as the user goes on; and the conversation, the same element all the
-// way, and beneath no other view. jsdom lays nothing out, so where the page, the
-// panel and the row stand again is held in a browser, by e2e/dashboard.mjs.
+// focus on the file's row; a picture in the viewer,
+// over the panel, which stays open as that closes; a row that has gone meanwhile,
+// and one that opens no more, told by the focus on the panel's title, by either
+// way back; a panel that has gone, or was hidden, told by the page's notice, which
+// is not there while the server is not reached and goes as the user goes on; and
+// the conversation, the same element all the way, and beneath no other view. jsdom
+// lays nothing out, so where the page, the panel and the row stand again is held
+// in a browser, by e2e/dashboard.mjs.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -182,6 +183,25 @@ describe('a file opened from an opened panel, in the App', () => {
     await flush()
     seen.push([viewer.open, shown(), ...found()])
     expect(seen).toEqual([[true, 'map.png', `/api/outputs/trips%2Fmap.png?version=11-1798054267123456789`, 'dashboard-view', true, 'map.png', null], [true, 'dashboard-view', true], [false, 'dashboard-view', true, 'map.png', null]])
+  })
+
+  it.each([
+    ['has moved, as a new file came before it', [file('trips/fares.md', 'text/markdown'), PLAN, MAP], 'map.png'],
+    ['has gone', [PLAN], 'the panel’s title'],
+    ['opens no more', [PLAN, { title: 'map.png', file: 'trips/map.png', refused: 'gone' }], 'the panel’s title'],
+  ])('has the viewer leave the focus, as the way back from the reader does, where the row of its picture %s meanwhile', async (_how, items, focused) => {
+    const { part, openPanel, pressRow, again, found, shown } = await app(panel('one'), notes())
+    await openPanel('two')
+    await pressRow('map.png')
+    const viewer = part<HTMLDialogElement>('[data-testid=picture-viewer]')!
+    // The viewer has it as the panel is read again, and leaves it on nothing as
+    // it closes, as a browser does whose own way back has gone.
+    viewer.querySelector('button')!.focus()
+    await again(panel('one'), notes({}, ...items))
+    ;(document.activeElement as HTMLElement).blur()
+    viewer.close()
+    await flush()
+    expect([viewer.open, shown(), ...found()]).toEqual([false, 'dashboard-view', true, focused, null])
   })
 
   it.each([

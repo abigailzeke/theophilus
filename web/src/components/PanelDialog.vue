@@ -47,11 +47,11 @@
 // questions was pressed, one event whether that is only asked or is quoted
 // already, and which file in it was: by `view` a picture, and by `read` Markdown
 // or text, with how far the panel was scrolled. It does none of these itself, and
-// stays open. backToRow() brings it back to where it stood as a file was opened
-// to be read: scrolled as it was, with the focus on that file's row and that in
-// the open; or on its title, which has it as the panel opens, where the row is
-// there no more or opens no more. It rises as it opens, so that no place is
-// measured in the window.
+// stays open. toRow() gives the focus back to a file's row, and brings that into
+// the open; or to the title, where the row is there no more or opens no more: as
+// what the file opened in closes over the panel, and by backToRow(), which brings
+// the panel back to where it stood as a file was opened to be read, scrolled as
+// it was. It rises as it opens, so that no place is measured in the window.
 import { RotateCwIcon } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
 import { computed, onUpdated, provide, reactive, shallowRef, useTemplateRef, watch } from 'vue'
@@ -127,12 +127,16 @@ watch(hasControl, (isThere) => {
   if (!isThere && control.value && document.activeElement === control.value.$el) (title.value!.$el as HTMLElement).focus({ preventScroll: true })
 })
 
+function toRow(file: string) {
+  const link = [...scroller().querySelectorAll<HTMLElement>('a[data-key]')].find(({ dataset }) => dataset.key === file)
+  ;(link ?? (title.value!.$el as HTMLElement)).focus({ preventScroll: true })
+  link?.scrollIntoView({ block: 'nearest' })
+}
 defineExpose({
+  toRow,
   backToRow({ file, scrolled }: Pick<PanelStanding, 'file' | 'scrolled'>) {
     scroller().scrollTop = scrolled
-    const link = [...scroller().querySelectorAll<HTMLElement>('a[data-key]')].find(({ dataset }) => dataset.key === file)
-    link?.focus({ preventScroll: true })
-    link?.scrollIntoView({ block: 'nearest' })
+    toRow(file)
   },
 })
 

@@ -417,6 +417,27 @@ describe('what an opened panel says', () => {
     expect(back()).toEqual([140, 'title', [], false])
   })
 
+  it('is brought back to that row where it stands, as what was over it closes, by the same rule; and neither way is it scrolled by the focus, which a browser brings into its middle unless it is told not to', async () => {
+    Object.assign(Element.prototype, { scrollIntoView: vi.fn() })
+    const { root, part, it, becomes } = await opened(files(MAP, PLAN))
+    const { focus } = HTMLElement.prototype
+    vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
+      focus.call(this, options)
+      if (!options?.preventScroll) part('panel-body')!.scrollTop = 900
+    })
+    const ways = () => [() => it().toRow(PLAN[0]), () => it().backToRow({ file: PLAN[0], scrolled: 140 })].map((back) => {
+      part('panel-body')!.scrollTop = 60
+      ;(document.activeElement as HTMLElement).blur()
+      back()
+      return [part('panel-body')!.scrollTop, document.activeElement === root.querySelector('h2') ? 'title' : document.activeElement!.querySelector('bdi')?.textContent]
+    })
+    const seen = [ways()]
+    await becomes(files(MAP))
+    seen.push(ways())
+    vi.restoreAllMocks()
+    expect(seen).toEqual([[[60, PLAN[0]], [140, PLAN[0]]], [[60, 'title'], [140, 'title']]])
+  })
+
   it('is that it has closed, once, by its cross, by the browser and by the page round it alike', async () => {
     const ways: Record<string, (dialog: HTMLDialogElement) => unknown> = {
       cross: (dialog) => dialog.querySelector<HTMLElement>('[data-testid=panel-close]')!.click(),

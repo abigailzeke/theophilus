@@ -97,7 +97,9 @@
 // 21. The way back from the reader to an opened panel: the page, the panel and
 //    the row where they stood, from a long page and the panel's end, and the
 //    conversation where it was left; a file that has gone meanwhile; and, on the
-//    real server alone, a panel hidden on another device meanwhile.
+//    real server alone, a panel hidden on another device meanwhile, and the way
+//    back from the viewer, where the picture's row has moved, has gone or opens no
+//    more meanwhile.
 // 22. A picture that is listed and asked about, wherever it is drawn and opened:
 //    one address for all of them, and one new one once it is written again.
 // 23. Files in a panel of a random name, on the stub alone, opened the same way.
@@ -1999,6 +2001,46 @@ async function goneMeanwhile(server, mode) {
   })
 }
 
+// A picture whose row moves, goes or opens no more while it is viewed.
+async function viewedMeanwhile(server, mode) {
+  await journey([server, mode, { ...FILLED, outputs: listed(KINDS) }, filled], async (app) => {
+    const { page, served } = app
+    const files = filesOf(app, mode)
+    const TIDES = 'tide-table.md'
+    // Nothing tells of a file written by hand: what a run says has the dashboard
+    // read again. A file that was read once is listed as it was while nothing of it
+    // has changed, so that one that is to open no more is written anew.
+    const written = async (...outputs) => (await served.outputsWritten(listed(outputs)), await served.ran(run()))
+    const gone = async (where) => (await served.outputGone(where), await served.ran(run()))
+    // The picture's row, by its place and whether it is a link, or null for none.
+    const row = async () => {
+      const rows = await files.rows()
+      const at = rows.findIndex(([, name]) => name === CHART)
+      return at < 0 ? null : [at, rows[at][0]]
+    }
+    await app.dashboard()
+    for (const [at, [what, change, is, focus]] of [
+      ['has moved down, as a file came above it, the focus is on it', () => written([TIDES, 0.5, 'words']), [1, 'link'], CHART],
+      ['has gone, the focus is on the panel\'s title', () => gone(CHART), null, 'its title'],
+      ['opens no more, the focus is on the panel\'s title', () => written([CHART, 0.9, 'chart again', { unreadable: true }]), [1, 'lost'], 'its title'],
+    ].entries()) {
+      await written([CHART, 1, 'chart'])
+      await app.opened('files')
+      await files.view(CHART)
+      await change()
+      await app.comes('the panel beneath the viewer is read again', row, is)
+      const [how, close] = files.CLOSES[at % 2]
+      await close()
+      await files.viewed()
+      await app.comes(`the viewer closed by ${how} over a panel where the row of its picture ${what}`, async () => { const { open, focus } = await files.stands(); return [open, focus] }, [true, focus])
+      await page.keyboard.press('Escape')
+      await app.comes('and the next Escape closes the panel alone, with the focus on its tile', async () => [Boolean(await page.$(DIALOG)), await app.focused(), Boolean(await page.$(DASHBOARD))], [false, 'files', true])
+      await sleep(TAKES)
+    }
+    await app.back()
+  })
+}
+
 // A panel that another device hides while a file of it is read.
 async function hiddenMeanwhile(server, mode) {
   await journey([server, mode, { ...FILLED, outputs: listed(KINDS) }, filled], async (app) => {
@@ -2147,6 +2189,7 @@ const JOURNEYS = [
   { run: notOpened },
   { run: backWhereItStood },
   { run: goneMeanwhile, sizes: ['phone'] },
+  { run: viewedMeanwhile, realAlone: ANNOUNCES },
   { run: hiddenMeanwhile, realAlone: ANNOUNCES },
   { run: onePicture, once: true },
   { run: filesOfAnyPanel, stubAlone: 'no server has another panel that lists files' },
