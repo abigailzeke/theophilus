@@ -34,7 +34,7 @@
 // into tiles by ReplyText, with its time once; the App's own words in its
 // outlined notes, centred and sealed.
 import { CircleAlertIcon } from '@lucide/vue'
-import { useDocumentVisibility, useTimeoutFn } from '@vueuse/core'
+import { until, useDocumentVisibility, useTimeoutFn } from '@vueuse/core'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
@@ -110,6 +110,11 @@ function shownTime(entry: Entry): { text: string; iso: string } | null {
   const date = timeOf(entryTime(entry))
   return date ? { text: clockTime(date, undefined, false), iso: date.toISOString() } : null
 }
+// What a message is known by to what keeps the user's place
+// (lib/following.ts): who sent it and when, which it keeps as its session ends
+// and it is drawn again among the earlier ones. One with no time yet has none.
+const placeOf = (entry: Entry) => (entryTime(entry) ? `${entry.type} ${entryTime(entry)}` : '')
+
 // The earlier messages, above the open session's: muted, one run per
 // session, with their own day headings and a time under every message,
 // and nothing to tap, answer or resend. After each run, a note says what
@@ -371,7 +376,7 @@ function actionLabel(action: string | null): string {
 // it once something has arrived there since, or the user is far from it
 // (lib/latest.ts), whose travel there is no scroll of the user's own.
 const { shown: latestShown, see: seeLatest, travel: toLatest, travelling } = useLatest(scroller)
-const { scrolled, changed, placed, toEnd, moveBy, addAbove } = useFollowing(scroller, column, seeLatest)
+const { following, scrolled, changed, placed, toEnd, moveBy, addAbove } = useFollowing(scroller, column, seeLatest)
 function onScroll() {
   if (!travelling()) scrolled()
 }
@@ -463,6 +468,23 @@ watch(last, async () => {
   await nextTick()
   changed()
 })
+// As a session ends, here, on another device or as a day starts, its messages
+// are drawn again as an earlier one's, more tightly, above whoever has scrolled
+// up to read one of them. This runs before they are. On the device that ended
+// it every message leaves the page first, until the server has given the newest
+// of them again. Where what the user read is not among those that are there
+// then, nothing is left to stay with, and they are shown the latest.
+watch(
+  () => state.session,
+  async () => {
+    if (following.value) return
+    const left = await addAbove(async (adding) => {
+      adding()
+      await until(() => state.renewing && state.earlier === null).toBe(false)
+    })
+    if (left) toEnd()
+  },
+)
 // A conversation that could not be read opens at its latest message once it
 // can be, as when the App opens, wherever the user had scrolled it: none of
 // what they were reading was left to stay with.
@@ -531,7 +553,7 @@ watch(
             <h2 v-if="dayOf(entry.key)" data-testid="day" :class="DAY">
               <b :class="DAY_NAME">{{ dayOf(entry.key)?.label }}</b>&ensp;<span>{{ dayOf(entry.key)?.time }}</span>
             </h2>
-            <div v-if="entry.type === 'user'" data-testid="user-message" data-place class="flex min-w-0 flex-col items-end">
+            <div v-if="entry.type === 'user'" data-testid="user-message" :data-place="placeOf(entry)" class="flex min-w-0 flex-col items-end">
               <div data-testid="message-row" class="flex min-w-0 max-w-[82%] flex-col items-end gap-1">
                 <span v-if="entry.files" data-testid="message-sender" class="sr-only">{{ W.conversation.you }}: </span>
                 <MessageFiles v-if="entry.files" :files="entry.files" side="user" quiet @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
@@ -542,7 +564,7 @@ watch(
                 <p :class="[FAILURE, 'text-destructive']"><CircleAlertIcon :class="FAILURE_MARK" aria-hidden="true" />{{ entry.failure.sentence }}</p>
               </div>
             </div>
-            <div v-else-if="entry.type === 'agent'" data-testid="agent-message" data-place class="flex min-w-0 flex-col items-start">
+            <div v-else-if="entry.type === 'agent'" data-testid="agent-message" :data-place="placeOf(entry)" class="flex min-w-0 flex-col items-start">
               <div data-testid="message-row" class="flex min-w-0 max-w-9/10">
                 <div data-testid="message-text" class="flex min-w-0 flex-col gap-1">
                   <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
@@ -593,7 +615,7 @@ watch(
         <h2 v-if="entry.type !== 'note' && dayOf(entry.key)" data-testid="day" :class="DAY">
           <b :class="DAY_NAME">{{ dayOf(entry.key)?.label }}</b>&ensp;<span>{{ dayOf(entry.key)?.time }}</span>
         </h2>
-        <div v-if="entry.type === 'user'" data-testid="user-message" data-place class="mt-3 flex min-w-0 flex-col items-end" @keydown.esc="menu = null">
+        <div v-if="entry.type === 'user'" data-testid="user-message" :data-place="placeOf(entry)" class="mt-3 flex min-w-0 flex-col items-end" @keydown.esc="menu = null">
           <div data-testid="message-row" class="group/message relative flex min-w-0 max-w-[82%] flex-col items-end gap-1">
             <button
               v-if="entry.about"
@@ -640,7 +662,7 @@ watch(
             </Button>
           </div>
         </div>
-        <div v-else-if="entry.type === 'agent'" data-testid="agent-message" data-place class="mt-3 flex min-w-0 flex-col items-start" @keydown.esc="menu = null">
+        <div v-else-if="entry.type === 'agent'" data-testid="agent-message" :data-place="placeOf(entry)" class="mt-3 flex min-w-0 flex-col items-start" @keydown.esc="menu = null">
           <div data-testid="message-row" class="group/message relative flex min-w-0 max-w-9/10">
             <!-- One reply, one message to a screen reader, however many
                  tiles it is drawn in; a tap on any of them is a tap on it. -->

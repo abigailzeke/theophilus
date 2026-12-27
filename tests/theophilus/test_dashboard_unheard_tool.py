@@ -47,7 +47,7 @@ BLOCKS = [
         {"title": "Pier 7", "note": "The night ferry", "detail": "Seat 12",
          "time": AT, "until": "2026-12-24", "file": "trips/pier 7.png",
          "media_type": "image/png", "bytes": 0,
-         "picture": "trips/pier 7.png"},
+         "picture": "trips/pier 7.png", "tone": "wrong"},
         {"title": "Pier 9"}]},
     {"kind": "status", "tone": "waiting", "text": "Boarding",
      "note": "Leaves at", "time": AT},
@@ -65,7 +65,7 @@ BLOCKS = [
          "time": AT, "answered": True}]},
     {"kind": "text", "text": "No delay is known of."}]
 TAKEN = {"list": ["title", "note", "detail", "time", "until", "file",
-                  "media_type", "bytes", "picture"],
+                  "media_type", "bytes", "picture", "tone"],
          "status": ["tone", "text", "note", "time"],
          "meter": ["label", "share"], "pairs": ["name", "value", "time"],
          "questions": ["number", "revision", "asks", "question",
@@ -305,4 +305,5 @@ def test_the_join_passes_on_how_a_panel_is_drawn_and_reads_none_of_it():
 
 def test_the_table_of_marks_is_the_one_place_that_holds_them():
     source = KNOWN["theophilus.panel_definitions"].read_text(encoding="utf-8")
-    assert named(source) == ["context", "files", "memory", "queue", "usage"]
+    assert named(source) == ["context", "files", "memory", "queue",
+                             "subagents", "usage"]

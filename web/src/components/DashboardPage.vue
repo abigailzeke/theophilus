@@ -24,12 +24,15 @@
 // tiles that could not be read are said once, and so is a server that was not
 // reached, which every panel knows of itself, those that are not shown among
 // them: each tile then leaves that to the page. While all of it is being asked
-// for again (`refreshing`), the notice's control is held. That a change was not
-// kept is said in place of how many tiles could not be read, each of which has
-// its own mark, and together with a server that was not reached: what asks for
-// the change again asks for all of it, since the whole dashboard is its answer.
-// Of a panel that has gone nothing is asked for again, so that what is said of
-// it has no control, and goes as the user goes on (`noted`).
+// for again (`refreshing`), the notice's control is held, and says so. That a
+// change was not kept is said in place of how many tiles could not be read, each
+// of which has its own mark, and together with a server that was not reached:
+// what asks for the change again asks for all of it, since the whole dashboard
+// is its answer.
+// Of a panel that has gone nothing is asked for again: that it has gone is said
+// by its title, with no control, and goes as the user goes on (`noted`). While
+// the server is not reached that alone is said, with its own Retry, and what has
+// gone once it is reached (lib/dashboard.ts, saidOf).
 // As the page is read the notice stands over the tiles, and while it is arranged
 // at the page's foot, so that nothing that comes or goes there moves a tile. One
 // that came there stays there until it goes, after Done too, and so does one
@@ -65,7 +68,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Wall, type Thing } from '@/components/ui/wall'
 import { orderOf, type Move } from '../lib/arrange'
 import { useColumns } from '../lib/columns'
-import type { DashboardPhase, HeldPanel, NotKept, PanelSize } from '../lib/dashboard'
+import { isOfGone, isSilent, saidOf, type DashboardPhase, type HeldPanel, type NotKept, type PanelSize } from '../lib/dashboard'
 import { asOfWords, glanceOf } from '../lib/glance'
 import { useKeptFocus, type Heir } from '../lib/kept-focus'
 import { useKeptHeight } from '../lib/kept-height'
@@ -141,7 +144,7 @@ const controlOf = (id: string) => boxes.get(id)?.querySelector('button')
 const tiles = computed(() => new Map(props.panels.filter(({ shown }) => shown).map((panel) => [panel.id, panel])))
 const hidden = computed(() => props.panels.filter(({ shown }) => !shown))
 const glances = computed(() => new Map(props.panels.map((panel) => [panel.id, glanceOf(panel, props.now)])))
-const things = computed<Thing[]>(() => [...tiles.value.values()].map(({ id, size }) => ({ id, across: acrossOf(size), down: heightOf(glances.value.get(id)!, size) })))
+const things = computed<Thing[]>(() => [...tiles.value.values()].map(({ id, size, rows }) => ({ id, across: acrossOf(size), down: heightOf(size, rows) })))
 
 const isSame = <T>(one: readonly T[], other: readonly T[]) => one.length === other.length && one.every((each, at) => each === other[at])
 // The numbers of each panel's questions that stand in the message: the same
@@ -159,29 +162,28 @@ const quotedOf = computed<Map<string, readonly number[]>>((before) => {
 const shapes = useTemplateRef<HTMLElement>('shapes')
 const columns = useColumns(shapes)
 
-const isSilent = computed(() => props.panels.some(({ unanswered }) => unanswered))
+const isUnreached = computed(() => isSilent(props.panels))
 const missed = computed(() => [...tiles.value.keys()].map((id) => glances.value.get(id)!).filter(({ failure }) => failure !== null))
-// What the notice is of: a change that was not kept; the server, which was not
-// reached for any panel; tiles that could not be read; or nothing.
-const about = computed(() => (props.notKept !== null ? 'change' : isSilent.value ? 'server' : missed.value.length >= TOLD_ONCE ? 'tiles' : null))
-const isOfChange = computed(() => about.value === 'change')
-// Why the change was not kept; and whether the panel that it was of has gone.
-const refusal = computed(() => props.notKept && sentenceFor(props.notKept.failure, NOT_KEPT[props.notKept.of], D.notSaved))
-const isOfGone = computed(() => props.notKept !== null && !props.panels.some(({ id }) => id === props.notKept!.id))
+// The change that was not kept, where it is to be said; and what the notice is
+// of: that change, or that its panel has gone; the server, which was not reached
+// for any panel; tiles that could not be read; or nothing.
+const change = computed(() => saidOf(props.notKept, props.panels))
+const about = computed(() => (change.value !== null ? (isOfGone(change.value) ? 'gone' : 'change') : isUnreached.value ? 'server' : missed.value.length >= TOLD_ONCE ? 'tiles' : null))
+const isOfChange = computed(() => about.value === 'change' || about.value === 'gone')
 // What its control asks for: the change again, or all of the dashboard; or
-// nothing, of a panel that has gone, but for a server that was not reached.
-const asks = computed(() => (isOfChange.value && !isOfGone.value ? 'again' : isOfChange.value && !isSilent.value ? null : 'retry'))
+// nothing, of a panel that has gone.
+const asks = computed(() => (about.value === 'gone' ? null : about.value === 'change' ? 'again' : 'retry'))
 // What it says: of the server why that was not reached and when the last of the
-// panels was read, after that a change was not kept where one was not, or that
-// its panel has gone.
+// panels was read, after that a change was not kept where one was not.
 const notice = computed(() => {
   if (about.value === null) return null
-  if (isSilent.value) {
+  if (about.value === 'gone') return D.gone(change.value!.title)
+  if (isUnreached.value) {
     const last = props.panels.filter(({ unanswered }) => unanswered).reduce((one, other) => (Number(other.at) > Number(one.at) ? other : one))
     const why = glances.value.get(last.id)!.failure!
-    return [isOfGone.value ? refusal.value : isOfChange.value && D.notSaved, why, last.at && `${asOfWords(last.at, props.now)}.`].filter(Boolean).join(' ')
+    return [about.value === 'change' && D.notSaved, why, last.at && `${asOfWords(last.at, props.now)}.`].filter(Boolean).join(' ')
   }
-  if (isOfChange.value) return refusal.value
+  if (about.value === 'change') return sentenceFor(change.value!.failure, NOT_KEPT[change.value!.of], D.notSaved)
   return missed.value.every(({ wasRead }) => wasRead) ? D.notRefreshedCount(missed.value.length) : D.notLoadedCount(missed.value.length)
 })
 
@@ -191,7 +193,7 @@ const hasBar = computed(() => isArranging.value && things.value.length > 0)
 // Whether the notice stays at the foot until it goes: it came there, or is of a
 // change. Any other has its place over the tiles again once arranging ends.
 const isToStay = ref(false)
-watch(about, (now) => (isToStay.value = now !== null && (isToStay.value || now === 'change' || Boolean(isArranging.value))), { immediate: true })
+watch(about, (now) => (isToStay.value = now !== null && (isToStay.value || isOfChange.value || Boolean(isArranging.value))), { immediate: true })
 const isNoticeAtFoot = computed(() => about.value !== null && (isArranging.value || isToStay.value))
 const isNoticeAbove = computed(() => about.value !== null && !isNoticeAtFoot.value)
 const hasFoot = computed(() => hasBar.value || isNoticeAtFoot.value)
@@ -214,7 +216,7 @@ const orders = computed<Record<Move, string[] | null>>(() => {
 // as a press asks for anything else, a tile is lifted, or arranging begins or
 // ends; but not what came while a tile was in the hand, before that is let go.
 function goOn(isSeen = held.value === null) {
-  if (isOfGone.value && isSeen) emit('noted')
+  if (about.value === 'gone' && isSeen) emit('noted')
 }
 function open(id: string) {
   goOn()
@@ -403,7 +405,7 @@ useKeptFocus(page, (had): Heir => {
           :agent="agent"
           :takes-replies="takesReplies"
           :quoted="quotedOf.get(id)"
-          :told="isSilent"
+          :told="isUnreached"
           :across="across"
           :held="isHeld"
           :arranging="isArranging"

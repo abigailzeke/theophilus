@@ -3,7 +3,7 @@
 // closed by itself; back from the log, with the Log open; "New session"
 // nowhere in Settings, and the account's usage wherever the provider
 // reports one, empty while there is no reading, and named by Session's
-// line; the choice of appearance in You; and Models' two roles, word for
+// line; the choice of appearance in You; and Models' three roles, word for
 // word.
 
 import { createApp, h, nextTick } from 'vue'
@@ -112,7 +112,7 @@ describe('Settings, in four sections', () => {
     ;(log.querySelector('#open-log') as HTMLButtonElement).click()
     app.unmount()
     expect(seen).toEqual({
-      agent: { portrait: true, name: 'Rowan', label: 'Agent name', photo: false, models: 'Models', roles: ['Conversation', 'Memory updates'] },
+      agent: { portrait: true, name: 'Rowan', label: 'Agent name', photo: false, models: 'Models', roles: ['Conversation', 'Memory updates', 'Subagents'] },
       session: { label: 'Context usage', percent: '18%', under: 'Updating memory resets the context.' },
       you: {
         user: ['Your name', 'Ines'],
@@ -374,7 +374,7 @@ describe('Appearance, in You', () => {
 })
 
 describe('Models, in Agent', () => {
-  it('names the two roles "Conversation" and "Memory updates", with their lines', async () => {
+  it('names the three roles "Conversation", "Memory updates" and "Subagents", with their lines', async () => {
     const { root, app } = await settings()
     const rows = [...root.querySelectorAll('[data-testid=model-row]')].map((row) => [text(row.querySelector('label')), text(row.querySelector('[data-testid=settings-says]'))])
     const under = text(root.querySelector('[data-testid=models-takes-effect]'))
@@ -382,6 +382,7 @@ describe('Models, in Agent', () => {
     expect(rows).toEqual([
       ['Conversation', 'The agent’s replies.'],
       ['Memory updates', 'The model that updates memory. A more capable model writes more accurate memories.'],
+      ['Subagents', 'Agents that the agent starts for parts of its work.'],
     ])
     expect(under).toBe('Takes effect from the next reply or memory update.')
   })

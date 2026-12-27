@@ -91,6 +91,7 @@ const LISTED: Array<[string, string]> = [
   ['api_server', 'conversation.consolidation_state'],
   ['api_server', 'conversation.consolidation_begun'],
   ['api_server', 'conversation.consolidation_requested_by'],
+  ['api_server', 'conversation.exchange'],
   ['api_server', 'memory.failed_consolidations'],
   ['api_server', 'memory.retry_consolidation'],
   ['chat_turn', 'began'],
@@ -155,6 +156,7 @@ const LISTED: Array<[string, string]> = [
   ['dashboard', 'dashboard.arrange'],
   ['dashboard', 'user_settings.read'],
   ['dashboard', 'memory.open_session'],
+  ['dashboard', 'conversation.latest_updates'],
   ['work_queue', 'work_queue.add'],
   ['work_queue', 'work_queue.change'],
   ['work_queue', 'work_queue.settle'],
@@ -329,9 +331,12 @@ describe('a sentence for every entry of the design', () => {
   // has a sentence here. A call is an entry of its caller's part, or of the
   // table's own where the table says so.
   it('has a sentence for each call of the server’s that is logged, in every one of its tables', () => {
-    const tables = [...recording.matchAll(/^\w+ = Table\(\w+, "(\w+)"([\s\S]*?)^\}(, own=True)?\)/gm)].map(([, part, members, own]) => ({ part, own, names: [...members.matchAll(/^ {4}"(\w+)": Member\(/gm)].map(([, name]) => `${part}.${name}`) }))
+    // Those that are logged alike stand in one list, and not each by itself.
+    const listed = (members) => [...members.matchAll(/for name in \(([^)]*)\)/g)].flatMap(([, list]) => [...list.matchAll(/"(\w+)"/g)])
+    const tables = [...recording.matchAll(/^\w+ = Table\(\w+, "(\w+)"([\s\S]*?)^\}(, own=True)?\)/gm)].map(([, part, members, own]) => ({ part, own, names: [...members.matchAll(/^ {4}"(\w+)": Member\(/gm), ...listed(members)].map(([, name]) => `${part}.${name}`) }))
     expect(tables.length).toBe(recording.split(' = Table(').length - 1)
     expect(tables.map(({ part }) => part)).toEqual(expect.arrayContaining(['memory', 'files', 'dashboard', 'work_queue']))
+    expect(tables.flatMap(({ names }) => names)).toContain('conversation.exchange')
     expect(tables.filter(({ names }) => !names.length)).toEqual([])
     expect(tables.flatMap(({ part, own, names }) => names.filter((name) => says(own ? part : 'api_server', name).startsWith(UNKNOWN)))).toEqual([])
   })

@@ -1,4 +1,4 @@
-// MeterBar: a share as a labelled bar, of MeterRing's scale: a meter named
+// MeterBar: a share as a labelled bar, on a scale of 0 to 100: a meter named
 // by its label, its values in percent, its fill drawn from `filled` where
 // given, and no meter with no value.
 

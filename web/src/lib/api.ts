@@ -186,6 +186,15 @@ export type Result<T> = { ok: true; data: T; notice?: number } | Refusal | Unrea
 
 export type Answer = 'allow' | 'always' | 'deny'
 
+// A thing of the dashboard's that a message quotes: its panel's ID, its number
+// there, and the revision of it that the user was shown, left out for one that
+// has none.
+export interface Quote {
+  panel: string
+  number: number
+  revision?: number
+}
+
 // How a sent message ended. One that failed or was refused for the
 // conversation also has `reason`, why in the server's word. A reply that was
 // ended before it was whole has `ended`, why in the server's word, and its
@@ -246,8 +255,8 @@ export interface Api {
   // The page of earlier messages that the cursor `before` names.
   earlier(before: string): Promise<Result<EarlierPage>>
   // Sends a message, with the IDs of the files it carries, none or one to
-  // ten, and reads its reply.
-  send(id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome>
+  // ten, and what it quotes, as many, and reads its reply.
+  send(id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal, quotes?: readonly Quote[]): Promise<Outcome>
   // Uploads a file's bytes under its name, telling `progress` how many of
   // them have gone, and resolves to the server's object for it.
   upload(file: Blob, name: string, progress: (sent: number, total: number) => void, signal?: AbortSignal): Promise<Result<AttachedFile>>
@@ -347,7 +356,7 @@ export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => 
     confirmNames: (user, agent) => call('PUT', '/api/names', { agent, user }),
     messages: () => call('GET', '/api/messages'),
     earlier: (before) => call('GET', pathOf`/api/messages?before=${before}`),
-    send: (messageId, text, files, handlers, signal) => send(fetcher, messageId, text, files, handlers, signal),
+    send: (messageId, text, files, handlers, signal, quotes) => send(fetcher, messageId, text, files, handlers, signal, quotes),
     upload: (file, name, progress, signal) => upload(request, file, name, progress, signal),
     firstWords: (handlers, signal) => firstWords(fetcher, handlers, signal),
     newSession: () => call('POST', '/api/new-session', {}),
@@ -416,8 +425,9 @@ function reasonOf(shaped: { reason?: unknown }): { reason?: string } {
 // Sends a message and reads the reply stream: `recorded` for the message
 // and then for its reply, `text` pieces and permission events, then one
 // `reply` or `error`. A stream that ends before either is `broken`. The body
-// is {id, text}, with `files` only when the message carries any.
-export async function send(fetcher: Fetch, id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome> {
+// is {id, text}, with `files` only when the message carries any, and `quotes`
+// only when it quotes something.
+export async function send(fetcher: Fetch, id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal, quotes: readonly Quote[] = []): Promise<Outcome> {
   const outcome = await streamed(
     fetcher,
     '/api/messages',
@@ -427,7 +437,7 @@ export async function send(fetcher: Fetch, id: string, text: string, files: read
       cache: 'no-store',
       credentials: 'same-origin',
       headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
-      body: JSON.stringify(files.length ? { id, text, files } : { id, text }),
+      body: JSON.stringify({ id, text, ...(files.length ? { files } : {}), ...(quotes.length ? { quotes } : {}) }),
     },
     handlers,
     false,

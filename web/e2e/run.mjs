@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
-import { FREE, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { FREE, heard, listen, measure, openSections, quiet, refuse, tileSays } from './drive.mjs'
 import { codeLinesLook, faceLook, failureLook, formattingLook, noteLook, repliesLook } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -199,7 +199,7 @@ async function run(variant) {
     await page.click('[data-testid=names-form] button[type=submit]')
     await page.waitForSelector('#composer-text')
     await waitText(page, '[data-testid=conversation-none]', 'No messages yet.')
-    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', 'No data yet')
+    await tileSays(page, 'context', 'No reading yet.')
     assert.deepEqual(stub.state.names, { confirmed: true, agent: 'Theo', user: 'Sam' })
     await check(page, 'the conversation opened')
 
@@ -240,7 +240,7 @@ async function run(variant) {
     release()
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The full itinerary')
     await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'))
-    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '18%')
+    await tileSays(page, 'context', '18%')
     const reply = await page.$eval('[data-testid=agent-message] [data-testid=message-text] [data-testid=reply-text]', (box) => ({
       images: box.querySelectorAll('img').length,
       scripts: box.querySelectorAll('script').length,
@@ -269,11 +269,11 @@ async function run(variant) {
     await check(page, 'a reply')
     await shot(page, '02-reply')
 
-    // The page loaded again: the context bar is filled from the messages.
+    // The page loaded again: the context's tile says its share still.
     await page.reload({ waitUntil: 'networkidle0' })
     await page.waitForSelector('#composer-text')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The full itinerary')
-    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '18%')
+    await tileSays(page, 'context', '18%')
     await check(page, 'the page loaded again')
 
     await send(page, LONG_WORD)
@@ -353,7 +353,7 @@ async function run(variant) {
     const device = await browser.createBrowserContext()
     const other = await open(device)
     await other.waitForSelector('#composer-text')
-    await waitText(other, '[data-testid=context-ring] [data-testid=meter-ring-says]', '22%')
+    await tileSays(other, 'context', '22%')
     await front(page)
     stub.script(async (turn) => {
       turn.record()
@@ -573,7 +573,7 @@ async function run(variant) {
       return { words: above.querySelector('[data-testid=reply-text]')?.textContent.trim(), under: line.getBoundingClientRect().top >= above.getBoundingClientRect().bottom, buttons: line.querySelectorAll('button').length }
     })
     assert.deepEqual(await kept(), { words: 'The first part of', under: true, buttons: 0 }, 'what was read stays, with why it ended under it')
-    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '26%')
+    await tileSays(page, 'context', '26%')
     assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: a reply that was stopped, where it stands`)
     await check(page, 'a reply that was stopped')
     await shot(page, '06b-ended')
@@ -687,7 +687,7 @@ async function run(variant) {
     await page.waitForFunction(() => !document.body.textContent.includes('I ran the tests'))
     const userTexts = await page.$$eval('[data-testid=user-message] [data-testid=message-text]', (each) => each.map((bubble) => bubble.textContent.replace(/^You: /, '').trim()))
     assert.ok(userTexts.includes('Good morning.') && !userTexts.includes('Sum the plan up.'), `the conversation is the new session’s: ${JSON.stringify(userTexts)}`)
-    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '1%')
+    await tileSays(page, 'context', '1%')
     await check(page, 'the conversation taken from the server')
 
     // "Update now", and then a session that could not be saved.
@@ -705,7 +705,7 @@ async function run(variant) {
     await check(page, 'a session being wrapped up')
     await shot(page, '07a-wrapping-up')
     await waitText(page, '[data-testid=conversation-none]', 'No messages yet.')
-    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', 'No data yet')
+    await tileSays(page, 'context', 'No reading yet.')
     await waitText(page, ':is([data-testid=unsaved], [data-testid=session-unsaved])', 'The memory update of Thursday 10 December at 13:40 failed.')
     assert.deepEqual(await page.evaluate(noteLook, ':is([data-testid=unsaved], [data-testid=session-unsaved])', 'warning', 'The memory update of'), [], `${variant.name}: the note of a session not saved`)
     await check(page, 'a new session')

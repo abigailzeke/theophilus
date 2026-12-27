@@ -47,7 +47,7 @@
 // and how old that is.
 
 import { shareReading } from './context'
-import { failsByState, inTurn, moreAfter, onlyLine, stateFirst, type Block, type ListLead, type ReadPanel, type Tone } from './dashboard'
+import { failsByState, hasGone, inTurn, moreAfter, onlyLine, stateFirst, type Block, type ListLead, type ReadPanel, type Tone } from './dashboard'
 import { momentParts, momentWords, type Moment, type MomentParts } from './moments'
 import type { Kind, Mark } from './panel-mark'
 import { relativeTime } from './relative'
@@ -95,10 +95,8 @@ export interface Glance {
   // where neither does.
   more: number
   // How many rows of its first block a wide tile shows, as many as the panel
-  // asks for and that block has, or, while it is read for the first time, as
-  // it asks for, whose room is there before them; or null where it shows its
-  // lead: the panel asks for none, that block has none, or the state of its
-  // tool comes first.
+  // asks for and that block has; or null where it shows its lead: the panel
+  // asks for none, that block has none, or the state of its tool comes first.
   rows: number | null
   // How many things in it wait for the user, or null.
   count: number | null
@@ -110,12 +108,8 @@ export interface Glance {
   // where it is of now, or is a tool's state.
   age: string | null
   ground: Ground
-  // Whether the panel says no more than that its tool is there, or turned
-  // off, or not checked yet, or than one line of the server's own, as "No
-  // files yet.", with nothing in it waiting: none of that is news, and that
-  // nothing of it could be loaded is.
-  brief: boolean
-  // Whether it is that line of the server's own.
+  // Whether the panel says no more than one line of the server's own, as "No
+  // files yet.", with nothing in it waiting, which is no news.
   quiet: boolean
   // Why the last read of the panel failed, in words, or null where it did
   // not, or where how its tool stands is why.
@@ -142,12 +136,14 @@ export interface Glance {
 const unread = ({ at }: ReadPanel): string => (at ? W.dashboard.notRefreshed : W.dashboard.notLoaded)
 
 // Why the last read of a panel failed, in words, or null where it did not, or
-// where how its tool stands is why: of a conversation that cannot be read,
-// those the conversation itself is shown with; and that it could not be read
+// where how its tool stands is why: of one that has gone, that it has; of a
+// conversation that cannot be read, those the conversation itself is shown
+// with; and that it could not be read
 // is all there is to say of a cause with no words here.
 function failureOf(panel: ReadPanel): string | null {
   const { failure, reason } = panel
   if (failure === null || failsByState(panel)) return null
+  if (hasGone(panel)) return W.dashboard.gone(panel.title)
   if (failure === 'conversation_unavailable') return conversationShut(reason ?? '')
   return sentenceFor(failure, W.dashboard.notFilledFor, unread(panel))
 }
@@ -170,19 +166,18 @@ export function glanceOf(panel: ReadPanel, now: Date): Glance {
   const cause = isUnread && failure !== unread(panel) ? failure : null
   const after = afterOf(first, now) ?? footOf(second, now)
   const more = lead.kind === 'item' ? moreAfter(1, 1 + after.length, count) : 0
-  const isAwaited = !wasRead && failure === null && !panel.blocks.length && (!state || state.tone === 'good')
-  const has = first?.kind === 'list' || first?.kind === 'questions' ? first.items.length : isAwaited ? Infinity : 0
+  const has = first?.kind === 'list' || first?.kind === 'questions' ? first.items.length : 0
   const rows = panel.rows !== null && has ? Math.min(panel.rows, has) : null
   const asOf = panel.asOf ?? (panel.failure !== null && panel.blocks.length ? panel.at : null)
   const aged = asOf && !state ? relativeTime(asOf, now, 'behind') : null
-  const brief = count === null && !isLost && (state ? state.tone === 'good' || state.tone === 'waiting' : panel.tool === null && line !== null)
+  const quiet = count === null && !isLost && panel.tool === null && line !== null
 
   const waits = count === null ? null : closed(W.dashboard.forYou(count))
   // Of a panel that holds nothing, why it could not be read is all there is to
   // hear.
   const said = first || failure === null ? sentenceOf(led, after, more, SAY_WHEN.has(panel.lead), isNext(first)) : null
   const since = aged && closed(W.dashboard.asOf(aged.long))
-  return { title, mark, kind, lead, after, more, rows, count, asOf, age: aged?.short ?? null, ground: groundOf(panel, lead, old), brief, quiet: brief && !state, failure, cause, wasRead, old, sentence: joined(waits, said, failure, since), standing: joined(waits, failure, since) }
+  return { title, mark, kind, lead, after, more, rows, count, asOf, age: aged?.short ?? null, ground: groundOf(panel, lead, old), quiet, failure, cause, wasRead, old, sentence: joined(waits, said, failure, since), standing: joined(waits, failure, since) }
 }
 
 // How old what a panel shows is, in full, as "As of today at 06:10", for a

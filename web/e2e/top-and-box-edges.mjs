@@ -9,9 +9,8 @@
 // pinch-zoomed with no keyboard; and the foot's room for the home
 // indicator, less what is covered. Each check is named, and a check that
 // fails says what it found. Then the card's padding under the row, at the
-// phone sizes where the row is one line; the box, its card and its row of
-// the model and the rings as A draws them, with the week's usage, before it
-// is reported and where it never is; the model's menu above the card, and
+// phone sizes; the box, its card and its row of the two round controls and
+// the model as they are drawn; the model's menu above the card, and
 // closed by a press outside one frame after it opens; and a model chosen
 // and not saved. Run after `npm run build`: node e2e/top-and-box-edges.mjs.
 // APP may name another build to drive.
@@ -34,8 +33,6 @@ const NARROW = { width: 320, height: 568, deviceScaleFactor: 2, isMobile: true, 
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
 const HOUR = 60 * 60 * 1000
 const MODEL_40 = 'claude-sonnet-5-5-20261201-experimental1'
-// A week's usage, as the server gives it, a day before its reset.
-const WEEK = { window: 604800, used: 0.37, resets_at: new Date(Date.now() + 24 * HOUR).toISOString().replace(/\.\d+Z$/, 'Z') }
 
 const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-top-and-box-edges-'))
 const browser = await puppeteer.launch({
@@ -55,7 +52,7 @@ function record(name, ok, detail) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // A conversation with something to update, a model and the context known.
-async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, contrast = false, raised = false, reportsUsage = true, usage = null } = {}) {
+async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, contrast = false, raised = false } = {}) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent, user: 'Ines' }
   if (model) stub.state.models.chosen = { conversation: model }
@@ -69,7 +66,6 @@ async function open(viewport, theme, { model = 'opus', context = { tokens: 30000
     time: new Date(t - (10 - i) * 60000).toISOString(),
   }))
   if (context) stub.state.context = context
-  Object.assign(stub.state, { reportsUsage, usage })
   const url = await stub.start()
   const ctx = await browser.createBrowserContext()
   const page = await ctx.newPage()
@@ -164,22 +160,21 @@ try {
       await blur(page)
       const send = await rect(page, '[data-testid=composer-send]')
       const facts = await rect(page, '[data-testid=conversation-facts]')
-      const context = await rect(page, '[data-testid=context-ring]')
+      const model = await rect(page, '[data-testid=model-menu-trigger]')
       const card = await rect(page, '[data-testid=composer-card]')
       const row = await rect(page, '[data-testid=composer-row]')
       const text = await rect(page, '#composer-text')
       // The empty part of the row is taken at its middle: within about ten
       // points of Send, the browser's touch adjustment gives a tap to Send,
       // as it does round any button, the model's pill among them, and so a
-      // tap under the row is taken under the context's ring, where no
-      // control stands within that reach. A tap in the card's padding beside
+      // tap under the row is taken under that part too, where no control
+      // stands within that reach. A tap in the card's padding beside
       // the text is given to the box itself, which places the caret beside
       // it, at the start of the line, as a tap in the text does.
       const spots = [
-        ['the empty part of the row, between the context and Send', (context.right + send.left) / 2, row.top + row.height / 2, 'end'],
-        ['the context\'s ring and its words, in the row', context.left + 8, context.top + context.height / 2, 'end'],
+        ['the empty part of the row, between the model and Send', (model.right + send.left) / 2, row.top + row.height / 2, 'end'],
         ['the card\'s padding, left of the text', card.left + 2, text.top + text.height / 2, 'start'],
-        ['the card\'s padding, under the row, under the context\'s ring', context.left + context.width / 2, card.bottom - 2, 'end'],
+        ['the card\'s padding, under the row, under its empty part', (model.right + send.left) / 2, card.bottom - 2, 'end'],
       ]
       for (const [where, x, y, at] of spots) {
         await page.$eval('#composer-text', (box) => box.setSelectionRange(5, 5))
@@ -196,11 +191,11 @@ try {
       }
 
       // Update now, the gear and the name's column do not lie over each
-      // other, and Send does not lie over the model or the context.
+      // other, and Send does not lie over the model.
       const update = await rect(page, '#update-now')
       const gear = await rect(page, '#open-settings')
       const who = await rect(page, '[data-testid=who-text]')
-      const pairs = [['Update now', update, 'the gear', gear], ['Update now', update, 'the name and the memory\'s line', who], ['Send', send, 'the model and the context', facts]]
+      const pairs = [['Update now', update, 'the gear', gear], ['Update now', update, 'the name and the memory\'s line', who], ['Send', send, 'the model', facts]]
       for (const [a, ra, b, rb] of pairs) {
         const o = overlap(ra, rb)
         record(`${a} does not lie over ${b}`, o.x * o.y === 0, `${o.x.toFixed(1)} by ${o.y.toFixed(1)}`)
@@ -391,7 +386,7 @@ try {
       await sleep(300)
       const foot = (covered) => page.evaluate((px) => {
         if (px !== null) document.documentElement.style.setProperty('--app-covered', `${px}px`)
-        return parseFloat(getComputedStyle(document.querySelector('[data-testid=foot]')).paddingBottom)
+        return document.querySelector('[data-testid=foot]').getBoundingClientRect().bottom - document.querySelector('[data-testid=composer]').getBoundingClientRect().bottom
       }, covered)
       const seen = {
         given,
@@ -405,8 +400,8 @@ try {
       await close()
     }
   }
-  // 6. The card's padding under the row, at the phone sizes where the row
-  // is one line, under the context's ring, where no control stands within
+  // 6. The card's padding under the row, at the phone sizes, under the row's
+  // empty part, where no control stands within
   // the browser's reach: a tap there is the box's, and puts the caret at
   // the end of its text. Within that reach of the model's pill or Send, a
   // tap is theirs, as round any button.
@@ -417,15 +412,15 @@ try {
       await page.$eval('#composer-text', (box) => box.setSelectionRange(5, 5))
       await blur(page)
       const card = await rect(page, '[data-testid=composer-card]')
-      const context = await rect(page, '[data-testid=context-ring]')
-      const [x, y] = [context.left + context.width / 2, card.bottom - 2]
+      const [model, send] = [await rect(page, '[data-testid=model-menu-trigger]'), await rect(page, '[data-testid=composer-send]')]
+      const [x, y] = [(model.right + send.left) / 2, card.bottom - 2]
       await page.touchscreen.tap(x, y)
       await sleep(400)
       const seen = await page.evaluate(() => {
         const box = document.getElementById('composer-text')
         return { menu: Boolean(document.querySelector('[role=menu]')), focus: document.activeElement?.id || document.activeElement?.localName, caret: [box.selectionStart, box.selectionEnd], end: box.value.length }
       })
-      record(`at ${width} points, a tap on the card's padding under the row, under the context's ring, puts the caret in the box at the end of its text`,
+      record(`at ${width} points, a tap on the card's padding under the row, under its empty part, puts the caret in the box at the end of its text`,
         !seen.menu && seen.focus === 'composer-text' && seen.caret[0] === seen.end && seen.caret[1] === seen.end,
         `tap at ${x.toFixed(0)},${y.toFixed(0)}: menu ${seen.menu ? 'open' : 'shut'}, focus on ${seen.focus}, caret at ${seen.caret.join('-')} of ${seen.end}`)
     } finally {
@@ -433,45 +428,24 @@ try {
     }
   }
 
-  // 7. The box as A draws it, in each theme, with the week's usage, before
-  // it is reported and with a provider that does not report it: the card's
-  // edge, corner and elevation, the room under its row, Send's face, and
-  // the row of the model and the rings, each ring's words 4 from it, the
-  // rings 8 apart, the model's pill holding its own room before them; the
-  // week's ring filled to its share, or its track alone with "Week" beside
-  // it and no number, or no ring of it and nothing in its place.
+  // 7. The box as A draws it, in each theme: the card's edge, corner and
+  // elevation, the room under its row, Send's face, and in the row the control
+  // that attaches files, the one that opens the dashboard, with the same face,
+  // and the model, which holds its own room before it.
   for (const theme of ['light', 'dark']) {
-    for (const [state, usage, reportsUsage] of [['with the week\'s usage', WEEK, true], ['before the usage is reported', null, true], ['with a provider that reports no usage', null, false]]) {
-      const { page, close } = await open(PHONE, theme, { usage, reportsUsage })
-      try {
-        await blur(page)
-        await sleep(300)
-        const held = await page.evaluate(boxLook, { rings: reportsUsage ? ['context-ring', 'usage-ring'] : ['context-ring'], week: usage && 37 })
-        await typeInto(page, 'Ready to send')
-        await blur(page)
-        await sleep(300)
-        const ready = await page.evaluate(sendFace)
-        const problems = [...held, ...ready]
-        record(`${theme}, ${state}: the card's edge, corner and elevation, the room under its row, its words at a field's size, Send's face held and ready, and the row of the model and the ${reportsUsage ? 'two rings' : 'context\'s ring alone'} as A draws them`,
-          problems.length === 0, problems.join(' | '))
-        if (reportsUsage) {
-          // The week's ring, as Chrome gives it to a screen reader: one
-          // meter, named in full, at its value, and the drawn "Week" and
-          // "37%" not heard again beside it; or no meter, its name in full
-          // and that there is no reading.
-          const meant = usage ? 'meter "Weekly usage" 37' : 'text "Weekly usage", text "No reading yet"'
-          const heard = []
-          const walk = (node) => {
-            if (node.role === 'meter') heard.push(`meter "${node.name}" ${node.value}`)
-            else if (node.role === 'StaticText') heard.push(`text "${node.name}"`)
-            for (const child of node.children ?? []) walk(child)
-          }
-          walk(await page.accessibility.snapshot({ root: await page.$('[data-testid=usage-ring]'), interestingOnly: false }))
-          record(`${theme}, ${state}: the week's ring is heard as ${meant}, while "Week" is drawn`, heard.join(', ') === meant, heard.join(', '))
-        }
-      } finally {
-        await close()
-      }
+    const { page, close } = await open(PHONE, theme)
+    try {
+      await blur(page)
+      await sleep(300)
+      const held = await page.evaluate(boxLook)
+      await typeInto(page, 'Ready to send')
+      await blur(page)
+      await sleep(300)
+      const problems = [...held, ...await page.evaluate(sendFace)]
+      record(`${theme}: the card's edge, corner and elevation, the room under its row, its words at a field's size, Send's face held and ready, and the row's two round controls, alike, and the model after them`,
+        problems.length === 0, problems.join(' | '))
+    } finally {
+      await close()
     }
   }
 
@@ -537,7 +511,7 @@ try {
           says: sentence?.textContent.trim() ?? null,
           role: sentence?.getAttribute('role') ?? null,
           red: sentence ? getComputedStyle(sentence).color === red && getComputedStyle(sentence.querySelector('svg')).color === red : false,
-          own: sentence ? sentence.getBoundingClientRect().top >= document.querySelector('[data-testid=context-ring]').getBoundingClientRect().bottom - 1 : false,
+          own: sentence ? sentence.getBoundingClientRect().top >= document.querySelector('[data-testid=model-menu-trigger]').getBoundingClientRect().bottom - 1 : false,
           model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent,
         }
       })
@@ -564,9 +538,9 @@ try {
 
 // Runs in the page: what is not drawn as A draws the box at rest, its
 // text empty: the card's edge, corner and elevation; the room under its
-// row; Send's face held; and the row of the model and the rings, those
-// `meant.rings` names, the week's filled to `meant.week` percent, or empty.
-function boxLook(meant) {
+// row; Send's face held; and the row of the two round controls, alike, and
+// the model.
+function boxLook() {
   const { colour, themed: read } = window.e2e
   const spacing = (steps) => steps * parseFloat(read('width', '--spacing'))
   const problems = []
@@ -585,29 +559,15 @@ function boxLook(meant) {
   want('the box\'s words', parseFloat(words) >= 16 ? words : `${words}, under 16`, read('font-size', '--text-field'))
   const send = getComputedStyle(document.querySelector('[data-testid=composer-send]'), '::before')
   want('Send\'s face, held', `${send.width} ${send.backgroundColor} ${send.borderTopColor}`, `36px ${colour('muted')} rgba(0, 0, 0, 0)`)
-  // The row: each ring's words 4 from it, the rings 8 apart, and the
-  // model's pill holding its own room before the first.
-  const facts = document.querySelector('[data-testid=conversation-facts]')
-  const trigger = facts.querySelector('[data-testid=model-menu-trigger]').getBoundingClientRect()
-  const rings = [...facts.querySelectorAll('[data-testid$=-ring]')]
-  want('the rings', rings.map((ring) => ring.dataset.testid).join(), meant.rings.join())
-  want('what follows the last ring', facts.lastElementChild === rings.at(-1), true)
-  for (const ring of rings) {
-    const svg = ring.querySelector('svg').getBoundingClientRect()
-    const words = ring.querySelector('[data-testid=meter-ring-label]').getBoundingClientRect()
-    want(`${ring.dataset.testid}'s words from it`, Math.round((words.left - svg.right) * 10) / 10, spacing(1))
-  }
-  want('the context\'s ring after the model\'s pill', Math.round((rings[0].getBoundingClientRect().left - trigger.right) * 10) / 10, 0)
-  const usage = facts.querySelector('[data-testid=usage-ring]')
-  if (usage) {
-    want('the week\'s ring after the context\'s', Math.round((usage.getBoundingClientRect().left - rings[0].getBoundingClientRect().right) * 10) / 10, spacing(2))
-    const drawn = [...usage.querySelectorAll('[data-testid^=meter-ring-]')].filter((part) => !window.e2e.unseen(part)).map((part) => part.textContent.trim()).join(' ')
-    want('the week\'s words drawn', drawn, meant.week === null ? 'Week' : `Week ${meant.week}%`)
-    const [track, arc] = [...usage.querySelectorAll('circle')].map((circle) => getComputedStyle(circle))
-    want('the week\'s track', track.stroke, colour('meter-track'))
-    want('the week\'s arc', arc ? `${parseFloat(arc.strokeDasharray)} ${arc.stroke}` : null, meant.week === null ? null : `${meant.week} ${colour('meter')}`)
-    want('the rings on the model\'s line', Math.abs(usage.getBoundingClientRect().top - rings[0].getBoundingClientRect().top) < 1, true)
-  }
+  // The row: its controls in their order, each 4 from the one before it, and
+  // the two round ones with one face.
+  const controls = [...document.querySelectorAll('[data-testid=composer-row] button')]
+  want('the row\'s controls', controls.map((control) => control.dataset.testid).join(), 'composer-attach,open-dashboard,model-menu-trigger,composer-send')
+  const [attach, dashboard, model] = controls.map((control) => control.getBoundingClientRect())
+  want('the row\'s gaps', [dashboard.left - attach.right, model.left - dashboard.right].map(Math.round).join(), `${spacing(1)},${spacing(1)}`)
+  want('the row\'s middles', [attach, dashboard, model].every((box) => Math.abs(box.top + box.height / 2 - attach.top - attach.height / 2) < 1), true)
+  const face = (control) => (({ width, height, backgroundColor, borderTopColor, borderTopLeftRadius, boxShadow }) => [width, height, backgroundColor, borderTopColor, borderTopLeftRadius, boxShadow].join(' '))(getComputedStyle(control, '::before'))
+  want('the dashboard\'s control', face(controls[1]), face(controls[0]))
   return problems
 }
 

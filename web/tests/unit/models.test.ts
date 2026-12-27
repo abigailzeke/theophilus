@@ -76,7 +76,7 @@ const rows = (root: Element) =>
   })
 
 describe('the Models group', () => {
-  it('shows the conversation and the memory, each with its line, the choices as given and the user’s choice, and no subagents', async () => {
+  it('shows the conversation, the memory and the subagents, each with its line, the choices as given and the user’s choice', async () => {
     const fake = await theFake()
     fake.world.models.models[0].chosen = 'opus'
     const { root, app } = await group()
@@ -89,10 +89,10 @@ describe('the Models group', () => {
     expect(seen).toEqual([
       { label: 'Conversation', says: 'The agent’s replies.', options: ['Default', 'Fable', 'Sonnet', 'Opus', 'Haiku'], selected: 'Opus', last: null, fable: null, state: null, error: null },
       { label: 'Memory updates', says: 'The model that updates memory. A more capable model writes more accurate memories.', options: ['Default', 'Fable', 'Sonnet', 'Opus', 'Haiku'], selected: 'Default', last: null, fable: null, state: null, error: null },
+      { label: 'Subagents', says: 'Agents that the agent starts for parts of its work.', options: ['Default', 'Fable', 'Sonnet', 'Opus', 'Haiku'], selected: 'Default', last: null, fable: null, state: null, error: null },
     ])
     expect(under).toBe('Takes effect from the next reply or memory update.')
     expect(text).not.toContain('Coming in the next update.')
-    expect(text).not.toMatch(/subagent/i)
   })
 
   it('says what Default means on this deployment, and the model each role last ran on once it has run', async () => {
@@ -219,6 +219,40 @@ describe('the Models group', () => {
     expect([fake.world.modelsRead, selected]).toEqual([2, 'Haiku'])
   })
 
+  it('chooses, saves, refuses and reads again the subagents’ model as the others’', async () => {
+    const fake = await theFake()
+    const { default: ModelsGroup } = await import('../../src/components/ModelsGroup.vue')
+    const noticed = ref(1)
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({ render: () => h(ModelsGroup, { noticed: noticed.value }) })
+    app.mount(root)
+    await flush()
+    const choose = async (model: string) => {
+      const select = root.querySelector('#model-subagents') as HTMLSelectElement
+      select.value = model
+      select.dispatchEvent(new Event('change'))
+      await flush()
+      const { selected, last, fable, state, error } = rows(root)[2]
+      return [selected, last, fable, state, error]
+    }
+    const seen = [await choose('fable')]
+    fake.world.modelWrites = [{ ok: false, kind: 'unreachable' }]
+    seen.push(await choose('haiku'))
+    // Another device's choice; and the model that they last ran on.
+    fake.world.models = { models: [role('conversation'), role('memory'), role('subagents', { chosen: 'sonnet', last_used: 'claude-sonnet-5-1' })] }
+    noticed.value = 2
+    await flush()
+    seen.push([rows(root)[2].selected, rows(root)[2].last])
+    app.unmount()
+    expect(fake.world.setModels[0]).toEqual({ role: 'subagents', model: 'fable' })
+    expect(seen).toEqual([
+      ['Fable', null, W.settings.modelsFable, 'Saved.', null],
+      ['Fable', null, W.settings.modelsFable, null, 'Could not save the model. The server is not responding.'],
+      ['Sonnet', 'Last used: claude-sonnet-5-1'],
+    ])
+  })
+
   it('shows a model set in the file by hand as it is', async () => {
     const fake = await theFake()
     fake.world.models = { models: [role('conversation', { chosen: 'claude-opus-9' }), role('memory')] }
@@ -234,6 +268,7 @@ describe('the models’ answer, shaped', () => {
     expect(shapeModels({ models: [role('subagents'), role('memory', { chosen: 7 }), role('conversation'), 'x'] }).map((each) => [each.role, each.chosen])).toEqual([
       ['conversation', null],
       ['memory', null],
+      ['subagents', null],
     ])
     expect(shapeModels({ models: [{ role: 'conversation', choices: [{ name: 3, label: 'x' }, { name: null, label: 'Default' }, { label: 'none' }] }] })[0].choices).toEqual([{ name: null, label: 'Default' }])
     expect(shapeModels(null)).toEqual([])

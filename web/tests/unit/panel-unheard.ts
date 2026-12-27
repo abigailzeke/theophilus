@@ -30,7 +30,7 @@ import { glanceOf, type Glance } from '../../src/lib/glance'
 import { isolated } from '../../src/lib/words'
 import { drawnRuns, heldPanel } from './held-panel'
 import { mount } from './kit-mount'
-import { NOW, UNHEARD, cause, failed, isBrief, madeUp, rowsOf, rule, strangeWords, unread, type Given } from './made-up-panels'
+import { NOW, UNHEARD, cause, failed, madeUp, rowsOf, rule, strangeWords, unread, type Given } from './made-up-panels'
 import { modalDialogs } from './modal-dialogs'
 
 const OPENED = 'opened'
@@ -115,12 +115,11 @@ export const drawsUnheard = (kind: string): [string, { timeout: number }, () => 
         expect(title.getAttribute('aria-label'), told).toBe([isolated(given.title as string), rows ? glance.standing : glance.sentence].filter(Boolean).join(': '))
         // How many things wait is drawn and heard, as its source counts them.
         expect([surface.querySelector('[data-testid=tile-count]')?.textContent ?? null, title.getAttribute('aria-label')!.includes(`${given.count} for you.`)], told).toEqual([given.count ? String(given.count) : null, Boolean(given.count)])
-        expect(surface.querySelector<HTMLElement>('[data-testid=panel-tile]')!.dataset.brief === '', told).toBe(as !== 'tile tall' && isBrief(given))
         // Why it could not be read is heard, and that it could not is drawn,
         // as the mark, and in words too where nothing of it could be loaded.
         expect(title.getAttribute('aria-label')!.split(why || '\0').length - 1, told).toBe(why ? 1 : 0)
         expect(surface.querySelectorAll('[data-testid=tile-failed]').length, told).toBe(why ? 1 : 0)
-        // How old it is, drawn and heard, on one half as high too.
+        // How old it is, drawn and heard.
         expect([surface.querySelector('[data-testid=tile-age]') !== null, / As of [^.]+\.$/.test(title.getAttribute('aria-label')!)], told).toEqual([glance.age !== null, glance.age !== null])
         const rowsDrawn = [...surface.querySelectorAll('[data-testid=tile-rows] li')]
         expect(rowsDrawn.map((row) => drawnRuns(row)[0]), told).toEqual(rows?.rows ?? [])

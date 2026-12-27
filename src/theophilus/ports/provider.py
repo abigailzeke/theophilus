@@ -82,6 +82,7 @@ class Stop:
         self._lock = threading.Lock()
         self._set = threading.Event()
         self._cause: str | None = None
+        self._told: list[Callable[[], None]] = []
 
     @property
     def cause(self) -> str | None:
@@ -94,9 +95,22 @@ class Stop:
         if cause not in CAUSES:
             raise ValueError(f"a cause is one of {', '.join(CAUSES)}")
         with self._lock:
+            if self._cause is not None:
+                return
+            self._cause = cause
+            self._set.set()
+        for told in self._told:
+            told()
+
+    def then(self, told: Callable[[], None]) -> None:
+        """Have told called once it is set, by whoever sets it, or at once
+        where it is set already: for one that waits for something else as
+        well."""
+        with self._lock:
             if self._cause is None:
-                self._cause = cause
-                self._set.set()
+                self._told.append(told)
+                return
+        told()
 
     def wait(self, seconds: float) -> str | None:
         """Wait at most seconds for it to be set. Returns its cause, or

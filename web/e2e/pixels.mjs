@@ -58,6 +58,20 @@ export const inksBack = (page, selector) => page.$eval(selector, (root) => {
   for (const element of elements) element.style.removeProperty('transition')
 })
 
+// A picture of `clip`, a place in the page, in base64: within the window
+// wherever the place is whole in it. For one that goes past the window Chrome
+// lays the page out again, in a window of another size, and takes it as that
+// stands: the pointer is on nothing until it has told the page where it is once
+// more, and on a machine that is slow a part may not be drawn yet, so that what
+// is behind it is read in its place.
+export async function pictureAt(page, clip) {
+  const isInWindow = await page.evaluate(({ x, y, width, height }) => {
+    const past = Math.max(scrollX - x, scrollY - y, x + width - scrollX - innerWidth, y + height - scrollY - innerHeight)
+    return past < 0.01
+  }, clip)
+  return page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: !isInWindow })
+}
+
 // The least contrast each of `inks`, off the page, would have on what is
 // now drawn in its box: each with its `ratio`.
 export async function leastUnder(page, inks) {
@@ -69,7 +83,7 @@ export async function leastUnder(page, inks) {
     width: Math.ceil(Math.max(...inks.map((each) => each.x + each.width))) - x,
     height: Math.ceil(Math.max(...inks.map((each) => each.y + each.height))) - y,
   }
-  const picture = await page.screenshot({ clip, encoding: 'base64' })
+  const picture = await pictureAt(page, clip)
   const ratios = await page.evaluate(leastIn, picture, clip, inks)
   return inks.map((each, index) => ({ ...each, ratio: ratios[index] }))
 }
@@ -83,6 +97,7 @@ export async function overColour(page, scroller, colour, read, kept = null) {
   const drawn = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await page.$eval(scroller, (view, colour, kept) => {
     view.style.backgroundColor = colour
+    view.style.backgroundImage = 'none'
     for (const child of view.children) if (!kept || !(child.matches(kept) || child.querySelector(kept))) child.style.visibility = 'hidden'
   }, colour, kept)
   await drawn()
@@ -91,6 +106,7 @@ export async function overColour(page, scroller, colour, read, kept = null) {
   } finally {
     await page.$eval(scroller, (view) => {
       view.style.removeProperty('background-color')
+      view.style.removeProperty('background-image')
       for (const child of view.children) child.style.removeProperty('visibility')
     })
     await drawn()
@@ -101,7 +117,7 @@ export async function overColour(page, scroller, colour, read, kept = null) {
 export async function drawnAt(page, points) {
   const found = []
   for (const { x, y } of points) {
-    const picture = await page.screenshot({ clip: { x, y, width: 1, height: 1 }, encoding: 'base64' })
+    const picture = await pictureAt(page, { x, y, width: 1, height: 1 })
     found.push((await page.evaluate(rowsOf, picture))[0].map(Math.round))
   }
   return found
@@ -135,7 +151,7 @@ export async function edgeDrawn(page, selector) {
   const sides = [{ x, y: top - 4, width: 1, height: 9 }, { x, y: bottom - 5, width: 1, height: 9 }, { x: left - 4, y, width: 9, height: 1 }, { x: right - 5, y, width: 9, height: 1 }]
   const read = []
   for (const clip of sides) {
-    const picture = await page.screenshot({ clip, encoding: 'base64' })
+    const picture = await pictureAt(page, clip)
     read.push(await page.evaluate(async (picture, across) => {
       const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
       const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
@@ -169,7 +185,7 @@ export async function lineSeen(page, selector) {
   })
   const seen = []
   for (const y of [top - 4, bottom - 5]) {
-    const rows = await page.evaluate(rowsOf, await page.screenshot({ clip: { x, y, width: 1, height: 9 }, encoding: 'base64' }))
+    const rows = await page.evaluate(rowsOf, await pictureAt(page, { x, y, width: 1, height: 9 }))
     const [first, last] = [rows[0], rows.at(-1)]
     seen.push(Math.max(...rows.slice(1, -1).map((row) => Math.min(ratioOf(row, first), ratioOf(row, last)))))
   }
@@ -213,7 +229,7 @@ export async function ringSeen(page) {
 // difference in lightness, of 255, between two points of a row 2 apart, as
 // far as a letter's stroke is from the room beside it.
 export async function sharpest(page, clip) {
-  const picture = await page.screenshot({ clip, encoding: 'base64' })
+  const picture = await pictureAt(page, clip)
   return page.evaluate(async (picture, width) => {
     const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
     const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))

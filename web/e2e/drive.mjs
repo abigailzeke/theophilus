@@ -93,6 +93,11 @@ export function openRefusals(page, what, under) {
 // end of a tall thing waits to be seen. A selector, to be joined to one.
 export const FREE = ':not([disabled], [aria-disabled=true])'
 
+// Past the first moments in which what has only just come takes no press, as a
+// dialog of the kit's, the dashboard, and the conversation as it comes back from
+// that, in milliseconds.
+export const TAKES = 500
+
 // Opens each section of Settings named by its key, agent, session, you or
 // log, all of which stand closed as Settings opens, and waits until it has
 // opened to its whole height. One that is open is left open.
@@ -105,6 +110,37 @@ export async function openSections(page, ...keys) {
       return !content.hasAttribute('hidden') && content.getAnimations().every((each) => each.playState === 'finished')
     }, {}, key)
   }
+}
+
+// What the tile of the panel of that ID says first, read where the user reads
+// it: on the dashboard, which the message box's button opens and its own way
+// back leaves for the conversation, with the pointer and the focus where they
+// were. The button is pressed once the App has drawn what it opened with, since
+// before that the browser has yet to look for what takes the focus by itself,
+// and says in the console that something has it. It waits until the tile says
+// `words`, or, given none, anything, and then has `look`, where given, read more
+// of it there; and, back in the conversation, until that takes a press.
+export async function tileSays(page, id, words = null, timeout = 10000, look = null) {
+  const had = await page.evaluateHandle(() => document.activeElement)
+  const said = ([where, meant]) => {
+    const first = document.querySelector(where)?.innerText.trim().split('\n')[0].trim()
+    return first && (meant === null || first === meant) ? first : null
+  }
+  const tile = `[data-testid=dashboard-view] [data-panel="${id}"] [data-testid=tile-lead]`
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await page.$eval('#open-dashboard', (button) => button.click())
+  let found
+  try {
+    found = await (await page.waitForFunction(said, { timeout }, [tile, words])).jsonValue()
+  } catch {
+    throw new Error(`within ${timeout} ms the tile of "${id}" said not "${words}" but ${JSON.stringify(await page.evaluate(said, [tile, null]))}`)
+  }
+  await look?.()
+  await page.$eval('[data-testid=dashboard-back]', (button) => button.click())
+  await page.waitForFunction(() => document.activeElement?.id === 'open-dashboard')
+  await had.evaluate((element) => (element === document.body ? document.activeElement.blur() : element.focus({ preventScroll: true })))
+  await new Promise((resolve) => setTimeout(resolve, TAKES))
+  return found
 }
 
 // The closing check's name, the same in every drive.

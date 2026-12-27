@@ -3,7 +3,7 @@
 // dark, and at the browser's text size raised by half, in states the
 // walk of loggia.mjs does not reach; names long and short; a tap that selects
 // a word; View log's ring, by the keyboard; Update now tapped twice and
-// pressed with Enter; the context's ring against its sentence; and the
+// pressed with Enter; the context's bar against its sentence; and the
 // first words when they fail. Each check
 // asserts what the App should do, and a check that fails says what it found.
 // Run after `npm run build`: node e2e/loggia-edges.mjs. Pictures go to
@@ -408,8 +408,8 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
   }
 }
 
-// 5. The context's ring against its sentence, at none, a little, nearly
-// full, full and over.
+// 5. The context's bar in Settings against its sentence, at none, a little,
+// nearly full, full and over.
 {
   const cases = [
     { tokens: null, window: null },
@@ -425,20 +425,20 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
   for (const context of cases) {
     const { page, close } = await fresh(phone(390), { context, messages: [{ id: 'a', sender: 'user', text: 'Hi.', time: new Date().toISOString() }] })
     try {
-      await page.waitForSelector('[data-testid=composer] [data-testid=context-ring]')
-      const seen = await page.evaluate(() => ({
-        ring: Number(document.querySelector('[data-testid=context-ring] circle[stroke-dasharray]')?.getAttribute('stroke-dasharray').split(' ')[0] ?? 0),
-        says: document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuetext'),
-        now: Number(document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow')),
+      await (await page.waitForSelector('#open-settings')).tap()
+      await page.waitForSelector('[data-testid=context-bar]')
+      const seen = await page.$eval('[data-testid=context-bar]', (bar) => ({
+        filled: Number(bar.querySelector('[data-testid=meter-bar-fill]')?.getAttribute('width') ?? 0),
+        says: bar.querySelector('[role=meter]')?.getAttribute('aria-valuetext'),
       }))
       const number = /(\d+)%/.exec(seen.says ?? '')
       const expected = number ? Number(number[1]) : /<1%/.test(seen.says ?? '') ? 1 : 0
-      if (seen.ring !== expected) wrong.push(`${JSON.stringify(context)}: the ring filled ${seen.ring}, sentence “${seen.says}”`)
+      if (seen.filled !== expected) wrong.push(`${JSON.stringify(context)}: the bar filled ${seen.filled}, sentence “${seen.says}”`)
     } finally {
       await close()
     }
   }
-  record('the context’s ring fills as far as its sentence says, from none to over full', wrong.length === 0, wrong.join(' | '))
+  record('the context’s bar in Settings fills as far as its sentence says, from none to over full', wrong.length === 0, wrong.join(' | '))
 }
 
 // 6. The first words, when they fail: the page is the opening and the App's

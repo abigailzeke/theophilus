@@ -40,7 +40,6 @@ from test_composition import placed, request, started  # noqa: F401
 from test_log_whole_path import entries, named
 from test_recording_ports import members
 from theophilus import panel_definitions
-from theophilus.adapters.inbound.api_server import OpenSession
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.adapters.outbound.sqlite_conversation import (
     SqliteConversation,
@@ -49,6 +48,7 @@ from theophilus.adapters.outbound.sqlite_log import SqliteLog
 from theophilus.adapters.outbound.usage_file import FILE_NAME as USAGE_FILE
 from theophilus.composition import Theophilus
 from theophilus.dashboard_file import FILE_NAME, DashboardFile
+from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.log import LogUnavailable
 from theophilus.ports.memory import Message
 from theophilus.ports.notices import PANELS, SESSION
@@ -153,10 +153,10 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
         tmp_path, started):
     theophilus, runner = begun(tmp_path, started)
     given = panels(theophilus)
-    assert list(given) == ["queue", "memory", "context", "usage", "files",
-                           "own:theophilus", *BUILT_IN]
-    assert [given[id]["blocks"] for id in ("queue", "memory", "context",
-                                           "usage", "files")] == [
+    assert list(given) == ["queue", "memory", "context", "usage",
+                           "subagents", "files", "own:theophilus", *BUILT_IN]
+    assert [given[id]["blocks"] for id in (
+        "queue", "memory", "context", "usage", "subagents", "files")] == [
         [{"kind": "text", "text": "Nothing waiting."}],
         [{"kind": "status", "tone": "waiting", "text": "Not updated yet",
           "note": "Next update",
@@ -164,10 +164,11 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
                    ).isoformat(timespec="seconds")}],
         [{"kind": "text", "text": "No reading yet."}],
         [{"kind": "text", "text": "No reading yet."}],
+        [{"kind": "text", "text": "No recent subagents."}],
         [{"kind": "text", "text": "No files yet."}]]
     assert all(panel["failure"] is None for panel in given.values())
     assert [id for id, panel in given.items() if panel["shown"]] == [
-        "queue", "memory", "context", "usage", "files"]
+        "queue", "memory", "context", "usage", "subagents", "files"]
     # The Tool server is registered from its own table, and no run has
     # named it yet; the built-in tools are in every run.
     assert given["own:theophilus"]["state"] == "not seen"
@@ -177,19 +178,20 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
 
 def test_a_definitions_tool_has_an_id_that_the_registry_reads(
         tmp_path, started, monkeypatch):
-    # The definitions that ship, each showing a tool of its own, of one kind
-    # each, that nothing names.
+    # The definitions that ship, the ones after the first showing a tool of
+    # their own, of one kind each, that nothing names.
     file = tmp_path / "definitions.json"
     data = json.loads((resources.files("theophilus") /
                        panel_definitions.DEFINITIONS).read_text())
     monkeypatch.setattr(panel_definitions, "DEFINITIONS", str(file))
-    for definition, kind in zip(data["panels"], KINDS, strict=True):
+    for definition, kind in zip(data["panels"][1:1 + len(KINDS)], KINDS,
+                                strict=True):
         definition["tool"] = tool_id(kind, "nowhere")
     file.write_text(json.dumps(data))
     theophilus, _ = begun(tmp_path / "one", started)
-    given = [*panels(theophilus).values()][:5]
+    given = [*panels(theophilus).values()][:1 + len(KINDS)]
     assert [(panel["kind"], panel["state"]) for panel in given] == [
-        (kind, "not seen") for kind in KINDS]
+        (None, None), *((kind, "not seen") for kind in KINDS)]
     # By an ID of no kind there is, none is made.
     data["panels"][1]["tool"] = "nowhere"
     file.write_text(json.dumps(data))
@@ -206,9 +208,9 @@ def test_a_run_gives_the_tools_their_states_and_the_usage_its_share(
     output(theophilus, "plan.md")
     output(theophilus, "days.md", 5)
     given = panels(theophilus)
-    assert list(given) == ["queue", "memory", "context", "usage", "files",
-                           "own:theophilus", "connection:fares", MAIL, BOARD,
-                           *BUILT_IN]
+    assert list(given) == ["queue", "memory", "context", "usage",
+                           "subagents", "files", "own:theophilus",
+                           "connection:fares", MAIL, BOARD, *BUILT_IN]
     assert {id: (given[id]["title"], given[id]["state"]) for id in (
         "own:theophilus", "connection:fares", MAIL, BOARD)} == {
         "own:theophilus": ("Theophilus", "connected"),
@@ -313,8 +315,8 @@ def test_an_order_of_another_shape_leaves_one_entry_and_no_failed_read(
                     '"order": ["Zanzibar", "Zanzibar"]}')
     for _ in range(3):
         given = panels(theophilus)
-        assert list(given)[:5] == ["queue", "memory", "context", "usage",
-                                   "files"]
+        assert list(given)[:6] == ["queue", "memory", "context", "usage",
+                                   "subagents", "files"]
         assert given["usage"]["shown"] is False
     # Shown or hidden, a panel leaves the order as it is, and it is met
     # again.
@@ -510,7 +512,7 @@ def test_no_old_number_is_given_between_an_update_and_its_clearing(
 
     def look(when):
         # The numbers of the reply are held still.
-        assert api.last_context.of({"m-1"}) == ("m-1", 23995, 1000000)
+        assert api.last_context.read() == ("m-1", 23995, 1000000)
         between.append((when, context(theophilus)))
 
     def announced(kind):
@@ -536,8 +538,7 @@ def test_an_update_at_the_start_of_a_day_which_clears_nothing_ends_it_too(
     answered(theophilus)
     # As the Scheduler does, whose wrap-up the API server is not told of.
     theophilus.wrap_up(theophilus.memory.open_session())
-    assert theophilus.api.last_context.of({"m-1"}) == \
-        ("m-1", 23995, 1000000)
+    assert theophilus.api.last_context.read() == ("m-1", 23995, 1000000)
     assert context(theophilus) == NO_READING
 
 
@@ -684,6 +685,24 @@ def test_with_a_log_that_cannot_be_read_the_context_waits_for_one_that_can(
     assert context(again) == A_REPLY
 
 
+def test_a_conversation_that_cannot_be_read_costs_no_later_reading(
+        tmp_path, started, monkeypatch):
+    """The first reading after a restart, which reads the numbers back from
+    the log, fails for the conversation, and has then found nothing out."""
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    theophilus.stop()
+    again, _ = begun(tmp_path, started)
+    with monkeypatch.context() as held:
+        def unreadable(*args, **kwargs):
+            raise ConversationUnavailable("in use", reason="in_use")
+        held.setattr(SqliteConversation, "read_messages", unreadable)
+        panel = panels(again)["context"]
+        assert (panel["failure"], panel["reason"], panel["blocks"]) == (
+            "conversation_unavailable", "in_use", [])
+    assert context(again) == A_REPLY
+
+
 def test_a_reply_that_gave_no_numbers_leaves_no_reading(tmp_path, started):
     def change(event):
         if event["type"] == "result":
@@ -700,34 +719,47 @@ def test_a_reply_that_gave_no_numbers_leaves_no_reading(tmp_path, started):
 def test_the_context_and_the_messages_are_read_by_one_function(
         tmp_path, started, monkeypatch):
     theophilus, _ = begun(tmp_path, started)
-    monkeypatch.setattr(theophilus.api, "read_open_session",
-                        lambda: OpenSession("s-made-up", [], (18000, 200000)))
+    monkeypatch.setattr(theophilus.api, "_context",
+                        lambda *given: ((18000, 200000), None))
     assert context(theophilus) == read_as(18000, 200000, 0.09)
 
 
-def test_the_context_costs_the_dashboard_one_reading_of_the_record(
+def test_the_dashboard_reads_no_more_of_the_messages_than_the_last_reply(
         tmp_path, started, monkeypatch):
-    theophilus, _ = begun(tmp_path, started, a_run())
+    """Of the open session's, however many there are, the last that was
+    answered and its reply, for the context's panel alone; and of the
+    sessions before it none, for the memory's."""
+    theophilus, _ = begun(tmp_path, started, a_run(), a_run(), a_run(),
+                          memory_runner=no_memory_run())
     answered(theophilus)
+    updated(theophilus)
+    sent(theophilus, "m-2")
+    sent(theophilus, "m-3")
     made = []
 
-    def counted(kept):
-        read = kept.read_messages
+    def counted(kept, name):
+        read = getattr(kept, name)
 
         def reading(self, *args, **kwargs):
-            made.append(kept)
-            return read(self, *args, **kwargs)
-        monkeypatch.setattr(kept, "read_messages", reading)
-    counted(SqliteConversation)
-    counted(MindPalaceMemory)
-    # The memory's own panel makes the other, and the memory is asked for
-    # neither.
+            got = read(self, *args, **kwargs)
+            made.append((name, [message.conversation_id or message.sender
+                                for message in got]))
+            return got
+        monkeypatch.setattr(kept, name, reading)
+    counted(SqliteConversation, "read_messages")
+    counted(SqliteConversation, "exchange")
+    counted(MindPalaceMemory, "read_messages")
+    given = panels(theophilus)
+    assert given["context"]["blocks"] == A_REPLY
+    assert given["memory"]["blocks"][0]["text"] == "Updating"
+    assert made == [("exchange", ["agent", "m-3"])]
+    # Nothing of it is kept for the next.
     panels(theophilus)
-    assert made == [SqliteConversation] * 2
+    assert len(made) == 2
     show(theophilus, "context", False)
     made.clear()
     panels(theophilus)
-    assert made == [SqliteConversation]
+    assert made == []
 
 
 # The time each of the two readings is of.
@@ -1003,13 +1035,14 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
     def all_filled():
         found = named(theophilus, "dashboard", "panel_filled")
         return found if len({entry.fields["panel"]
-                             for entry in found}) >= 6 else None
+                             for entry in found}) >= 7 else None
     # The answer is given before its entries are written, so the wait is
-    # for all six panels, and a wait that ran out fails on what was found.
+    # for all seven panels, and a wait that ran out fails on what was found.
     filled = eventually(all_filled) or named(theophilus, "dashboard",
                                              "panel_filled")
     assert {entry.fields["panel"] for entry in filled} == {
-        "queue", "memory", "context", "usage", "files", "connection:fares"}
+        "queue", "memory", "context", "usage", "subagents", "files",
+        "connection:fares"}
     logged = json.dumps([[kept.entry.name, dict(kept.entry.fields)]
                          for kept in entries(theophilus)], default=str)
     for word in ("Zanzibar", "hidden", "0.37", str(RESETS), "Not updated",
@@ -1023,7 +1056,7 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
     assert eventually(lambda: named(theophilus, "theophilus",
                                     "files.outputs"))
     assert eventually(lambda: named(theophilus, "dashboard",
-                                    "conversation.open_session"))
+                                    "memory.day_start_hour"))
     [chosen] = eventually(lambda: named(theophilus, "dashboard",
                                         "dashboard.show"))
     assert dict(chosen.fields) == {"caller": "api_server",

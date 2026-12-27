@@ -8,6 +8,7 @@ import shutil
 import types
 from dataclasses import fields
 from datetime import datetime, timedelta, timezone
+from functools import partial
 
 import pytest
 
@@ -28,6 +29,7 @@ from theophilus.conversation import (
     file_shown,
     first_page,
     memory_update,
+    updates_by_messages,
 )
 from theophilus.conversation_record import KeptMemory, ShownConversation
 from theophilus.ports.conversation import RecordedMessage
@@ -203,8 +205,10 @@ def ended(memory, session, by, answer):
 
 
 def reads(shown, memory):
-    """What the read model reads, as the composition root joins it."""
-    return types.SimpleNamespace(
+    """What the read model reads, as the composition root joins it. shown may
+    be the memory itself, which is asked for the latest updates by its
+    messages."""
+    made = types.SimpleNamespace(
         open_session=shown.open_session, read_messages=shown.read_messages,
         consolidation_state=shown.consolidation_state,
         consolidation_begun=shown.consolidation_begun,
@@ -212,6 +216,9 @@ def reads(shown, memory):
         failed_consolidations=memory.failed_consolidations,
         day_start_hour=memory.day_start_hour,
         next_day_start=lambda hour: AT.replace(hour=hour))
+    made.latest_updates = partial(updates_by_messages, made) \
+        if shown is memory else shown.latest_updates
+    return made
 
 
 def read_by_the_app(shown, memory):

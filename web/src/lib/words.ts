@@ -1137,6 +1137,8 @@ const CALLS: Record<string, Call> = {
   'conversation.forget_attachment': plainCall('Removed a file from the conversation', 'Removing a file from the conversation'),
   'conversation.unfinished': plainCall('Read the conversation’s memory updates', 'Reading the conversation’s memory updates'),
   'conversation.unreplied': plainCall('Checked how the agent’s last reply ended', 'Checking how the agent’s last reply ended'),
+  'conversation.latest_updates': plainCall('Read the latest memory updates', 'Reading the latest memory updates'),
+  'conversation.exchange': plainCall('Read a message and its reply', 'Reading a message and its reply'),
   'conversation.save_update': plainCall('Recorded a memory update in the conversation', 'Recording a memory update in the conversation'),
   'conversation.attachment': {
     done: (f) => [t('Looked up a file in the conversation'), ...foundOne(f)],
@@ -1571,6 +1573,10 @@ export const W = {
   // server's word for it or the App's own.
   dashboard: {
     title: 'Dashboard',
+    // The name of the control that opens it, while things wait there.
+    open: (waiting: number) => `Dashboard, ${figure(waiting)} for you`,
+    // Of a panel that the dashboard no longer has, or no longer shows.
+    gone: (title: string) => `${isolated(title)} is no longer on the dashboard.`,
     // The way back to the conversation: its name, and its words.
     back: 'Back to the conversation',
     backShort: 'Conversation',
@@ -1598,10 +1604,11 @@ export const W = {
       queue_unread: 'The work queue cannot be read.',
       settings_unreadable: 'The settings file cannot be read.',
     } as Record<string, string>,
-    // Why a panel shown or hidden was not kept, and why the panels' order
-    // was not, which a panel it names that has gone refuses whole.
+    // Why a panel shown or hidden was not kept, but where it has gone, and why
+    // the panels' order was not, which a panel it names that has gone refuses
+    // whole.
     notSaved: 'Could not save the change.',
-    notSavedFor: { ...NOT_SAVED, unknown_panel: 'This panel is no longer available.' } as Record<string, string>,
+    notSavedFor: NOT_SAVED,
     notArrangedFor: { ...NOT_SAVED, unknown_panel: 'The panels have changed. Try again.' } as Record<string, string>,
     // What closes an opened panel; and where a panel's tool comes from, by
     // its kind.
@@ -1627,15 +1634,21 @@ export const W = {
     // asks for, as a screen reader hears it where a mark is drawn; whose the
     // answer suggested under one is; and whose a reason with no answer is.
     // Then how one is heard as the control that answers it; that it stands
-    // in the message being written; that the user has answered it, which the
-    // agent has yet to read; and how many are answered, after how many more
-    // there are or by itself.
+    // in the message being written; there, what its empty field says, the
+    // control that takes it out, the one that opens the file it is about, and
+    // that there is no room for another; that the user has answered it, which
+    // the agent has yet to read; and how many are answered, after how many
+    // more there are or by itself.
     forYou: (count: number) => `${figure(count)} for you`,
     asks: { answer: 'To answer:', review: 'To review:', comment: 'To comment:' },
     suggests: (agent: string) => (agent ? `${isolated(agent)} suggests:` : 'The agent suggests:'),
     says: (agent: string) => (agent ? `${isolated(agent)} says:` : 'The agent says:'),
     reply: (question: string) => `Reply: ${isolated(question)}`,
     quoted: 'In your message',
+    yourAnswer: 'Your answer',
+    unquote: (words: string) => `Remove ${isolated(words)}`,
+    openFile: (name: string) => `Open ${isolated(name)}`,
+    tooManyQuoted: (most: number) => `A message can quote at most ${figure(most)} items.`,
     answered: 'Answered',
     waitingFor: (agent: string) => (agent ? `Waiting for ${isolated(agent)}` : 'Waiting for the agent'),
     answeredCount: (count: number) => `${figure(count)} answered`,
@@ -1902,6 +1915,8 @@ export const W = {
     modelsConversationSays: 'The agent’s replies.',
     modelsMemory: 'Memory updates',
     modelsMemorySays: 'The model that updates memory. A more capable model writes more accurate memories.',
+    modelsSubagents: 'Subagents',
+    modelsSubagentsSays: 'Agents that the agent starts for parts of its work.',
     modelsDefault: 'Default',
     modelsDefaultIs: (model: string) => `Default (${model})`,
     modelsLastUsed: (model: string) => `Last used: ${model}`,
@@ -1930,8 +1945,7 @@ export const W = {
     // The same, where the provider reports the week's usage.
     sessionSaysUsage: 'How full this session’s context is, and your weekly usage.',
     contextResets: 'Updating memory resets the context.',
-    // The week's usage, under the context, where the provider reports it:
-    // under the box, its ring says "Week".
+    // The week's usage, under the context, where the provider reports it.
     usage: 'Weekly usage',
     youHeading: 'You',
     youSays: 'Your name, how the App looks, and what the agent may do without asking.',
@@ -2186,18 +2200,13 @@ export const W = {
     },
   },
 
-  // The model, context and usage labels in ConversationFacts, inside
-  // MessageComposer. Also the memory line under the agent's name in
-  // ConversationTop: when the memory was last updated, when it next is,
-  // and the "Update now" control.
+  // The model's label in ConversationFacts, inside MessageComposer. Also the
+  // memory line under the agent's name in ConversationTop: when the memory was
+  // last updated, when it next is, and the "Update now" control.
   top: {
     model: 'Model',
-    context: 'Context',
-    usage: 'Week',
-    // The week's ring as a screen reader names it: "Week" is drawn.
-    usageName: 'Weekly usage',
-    // Heard in place of its share, and of the share of the week's bar in
-    // Settings, while there is no reading to show.
+    // Heard in place of the share of the week's bar in Settings, while there
+    // is no reading to show.
     usageNone: 'No reading yet',
     // The line under the agent's name, in two halves, each as it is drawn
     // and as a screen reader hears it: "Updated 6h ago · next in 3h".

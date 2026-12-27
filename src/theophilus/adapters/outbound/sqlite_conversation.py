@@ -169,6 +169,27 @@ _TELLS = """(started OR NOT EXISTS (
     SELECT 1 FROM endings AS later WHERE later.message = endings.message
     AND NOT later.started AND later.number > endings.number))"""
 
+# The newest message before a number that is of another session than one, and
+# where the update of its own stands. So the sessions are gone through one by
+# one, and what lies between is not given.
+_SESSION_BEFORE = """SELECT number, session, state, begun, begun_offset,
+        requested_by
+    FROM (SELECT number, session FROM messages
+          WHERE number < ? AND session IS NOT ?
+          ORDER BY number DESC LIMIT 1)
+    JOIN sessions USING (session)"""
+
+# The number of the message with a conversation ID, how many are newer, and
+# whether any of those is of another session.
+_ASKED = """SELECT asked.number, count(later.number),
+        coalesce(max(later.session <> asked.session), 0)
+    FROM messages AS asked LEFT JOIN messages AS later
+        ON later.number > asked.number
+    WHERE asked.conversation_id = ? GROUP BY asked.number"""
+
+# A number past every message's.
+_AFTER_ALL = 2 ** 63 - 1
+
 _FIRST = (
     """CREATE TABLE sessions (
         session TEXT NOT NULL PRIMARY KEY,
@@ -407,8 +428,7 @@ class SqliteConversation:
 
     def read_messages(self, limit: int = 100,
                       before: str | None = None) -> tuple[Message, ...]:
-        if not 1 <= limit <= READ_LIMIT:
-            raise ValueError(f"a limit is from 1 to {READ_LIMIT:,}")
+        _check_limit(limit)
         where, given = "", []
         if before is not None:
             _check_id(before)
@@ -419,27 +439,37 @@ class SqliteConversation:
                 if held is None:
                     raise KeyError("no message holds that conversation ID")
                 where, given = "WHERE number < ? ", [*held]
-            rows = db.execute(
-                f"SELECT number, id, session, time, utc_offset, sender, "
-                f"text, conversation_id, job, name, place, delivery, "
-                f"memory_id, {_ENDED} "
-                f"FROM messages {where}"
-                f"ORDER BY number DESC LIMIT ?",
-                (*given, limit)).fetchall()
-            carried: dict[str, list[Attachment]] = {}
-            for message, *row in db.execute(
-                    f"SELECT message, {_ATTACHMENT} FROM attachments WHERE "
-                    f"message IN (SELECT value FROM json_each(?)) "
-                    f"ORDER BY message, position",
-                    (json.dumps([row[1] for row in rows]),)):
-                carried.setdefault(message, []).append(_attachment(row))
-        return tuple(RecordedMessage(
-            session, _time(time, offset), sender, text, conversation_id, job,
-            tuple(carried.get(id, ())), number, id=id, name=name,
-            place=place, delivery=delivery, memory_id=memory_id, ended=ended)
-            for (number, id, session, time, offset, sender, text,
-                 conversation_id, job, name, place, delivery, memory_id,
-                 ended) in rows)
+            read = _messages_read(db, where, *given, limit)
+        return _messages(*read)
+
+    def exchange(self, id: str, limit: int) -> tuple[RecordedMessage, ...]:
+        _check_limit(limit)
+        _check_id(id)
+        with self._reading() as db:
+            asked = db.execute(_ASKED, (id,)).fetchone()
+            if asked is None or asked[1] >= limit or asked[2]:
+                return ()
+            read = _messages_read(
+                db, "WHERE number IN (?, ? + 1) ", asked[0], asked[0], limit)
+        return _messages(*read)
+
+    def latest_updates(self, limit: int
+                       ) -> tuple[SessionUpdate | None, ...]:
+        updates: list[SessionUpdate | None] = []
+        seen: set[str] = set()
+        number, session = _AFTER_ALL, None
+        with self._reading() as db:
+            while len(updates) < limit and (row := db.execute(
+                    _SESSION_BEFORE, (number, session)).fetchone()):
+                number, session, state, begun, offset, by = row
+                is_open = not seen and state is None
+                if session not in seen and not is_open:
+                    updates.append(None if state is None else SessionUpdate(
+                        state, _time(begun, offset), by))
+                    if state == "done":
+                        break
+                seen.add(session)
+        return tuple(updates)
 
     def open_session(self) -> str | None:
         with self._reading() as db:
@@ -843,6 +873,11 @@ def _check_id(id: str) -> None:
         raise ValueError(f"an ID is 1 to {ID_LENGTH} characters with no NUL")
 
 
+def _check_limit(limit: int) -> None:
+    if not 1 <= limit <= READ_LIMIT:
+        raise ValueError(f"a limit is from 1 to {READ_LIMIT:,}")
+
+
 def _add_message(db: Any, message: RecordedMessage,
                  number: int | None = None) -> None:
     """Add a message, with its files, as number, or, with None, as the
@@ -861,6 +896,39 @@ def _add_message(db: Any, message: RecordedMessage,
         _add_attachment(db, attachment)
         db.execute("UPDATE attachments SET message = ?, position = ? "
                    "WHERE id = ?", (message.id, position, attachment.id))
+
+
+def _messages_read(db: Any, where: str, *given: Any
+                   ) -> tuple[list[Any], dict[str, list[Attachment]]]:
+    """Return the rows of the messages of where, newest first, and the
+    attachments of each by its ID. given is what where is given, and then the
+    most messages there may be."""
+    rows = db.execute(
+        f"SELECT number, id, session, time, utc_offset, sender, "
+        f"text, conversation_id, job, name, place, delivery, "
+        f"memory_id, {_ENDED} "
+        f"FROM messages {where}"
+        f"ORDER BY number DESC LIMIT ?", given).fetchall()
+    carried: dict[str, list[Attachment]] = {}
+    for message, *row in db.execute(
+            f"SELECT message, {_ATTACHMENT} FROM attachments WHERE "
+            f"message IN (SELECT value FROM json_each(?)) "
+            f"ORDER BY message, position",
+            (json.dumps([row[1] for row in rows]),)):
+        carried.setdefault(message, []).append(_attachment(row))
+    return rows, carried
+
+
+def _messages(rows: Iterable[Any], carried: Mapping[str, list[Attachment]]
+              ) -> tuple[RecordedMessage, ...]:
+    """Return the messages that _messages_read read."""
+    return tuple(RecordedMessage(
+        session, _time(time, offset), sender, text, conversation_id, job,
+        tuple(carried.get(id, ())), number, id=id, name=name,
+        place=place, delivery=delivery, memory_id=memory_id, ended=ended)
+        for (number, id, session, time, offset, sender, text,
+             conversation_id, job, name, place, delivery, memory_id,
+             ended) in rows)
 
 
 def _add_ending(db: Any, ended: RecordedEnding) -> None:

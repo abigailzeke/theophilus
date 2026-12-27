@@ -25,9 +25,19 @@
 // its end too once it can be again, wherever the user had scrolled it and
 // whatever was left of it; and a user who has scrolled up is left where they
 // stand by a view that is hidden and shown again, also where an older page
-// arrives meanwhile. Update now takes the device that pressed it to the very
-// top, as in 0.2.6, and moves the view of no other device, over what is then
-// drawn in it: the newest thirty of its messages, as earlier ones. A
+// arrives meanwhile. After Update now, where every message is drawn again as
+// an earlier one's, more tightly, the message that the user is reading stands
+// where it stood, on the device that pressed it and on any other, however many
+// there are above it. On the device that pressed, whose messages leave the page
+// until they are read again, that is so however soon they are back; a user at the
+// end is still at it, and one whose message is none of the newest thirty, which
+// are all that is back, is shown the latest. So it is too where the dashboard is
+// in front for a part of that, however it is opened and left; and one so near
+// the end that it comes up to them is at it then, and is taken along. The way
+// back is offered to one who
+// reads near the end too, once the next session has a message, though it comes by the
+// same answer as the end of the last one, as to a phone that wakes in the
+// morning, and though the old ones below lose more of their height than it has. A
 // press travels, through more than one place, to
 // the end, while a reply goes on arriving, and the conversation follows it
 // again; the button goes, and the focus is left on the latest message's own
@@ -56,6 +66,8 @@ const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Conte
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
+// The open session's ID, as the server gives one.
+const SESSION = '5a1c'.repeat(8)
 const MODES = [
   { size: 'phone', viewport: PHONE, theme: 'light' },
   { size: 'phone', viewport: PHONE, theme: 'dark' },
@@ -112,6 +124,7 @@ function conversation(count, typed) {
 async function open({ viewport, theme, reduced = false, count = 60, paced = false, areas = null, typed = null }) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  stub.state.session = SESSION
   stub.state.messages = conversation(count, typed)
   stub.state.paced.on = paced
   const url = await stub.start()
@@ -177,6 +190,16 @@ const view = (page) =>
     height: scroller.clientHeight - (window.e2e.topEdge() - scroller.getBoundingClientRect().top),
     top: scroller.scrollTop,
   }))
+// The first message that begins in view, or the one that says `words`: what it
+// says, how many are above it, where it stands in the window, and where the view
+// is scrolled to.
+const readBy = (page, words = null) =>
+  page.$eval(SCROLLER, (scroller, words) => {
+    const says = (message) => message.querySelector('[data-testid=message-text]').textContent
+    const messages = [...scroller.querySelectorAll('[data-testid$=-message]')]
+    const at = messages.findIndex((message) => (words === null ? message.getBoundingClientRect().top >= window.e2e.topEdge() : says(message) === words))
+    return { words: says(messages[at]), above: at, top: messages[at].getBoundingClientRect().top, scrolled: scroller.scrollTop }
+  }, words)
 // Scrolls the conversation to `below` from its end, as the user would,
 // and lets the button come or go.
 async function scrollTo(page, below) {
@@ -865,7 +888,7 @@ try {
         ...(await view(page)),
         everShown: await everShown(page),
         row: await page.$eval('#open-agent', (agent) => agent.getBoundingClientRect().top),
-        foot: await page.$eval('[data-testid=foot]', (foot) => parseFloat(getComputedStyle(foot).paddingBottom)),
+        foot: await page.$eval('[data-testid=foot]', (foot) => foot.getBoundingClientRect().bottom - foot.querySelector('[data-testid=composer]').getBoundingClientRect().bottom),
       })
       const opened = await read()
       await windowOf(page, {})
@@ -1004,15 +1027,16 @@ try {
   // 13. Update now, whose messages leave the page for as long as the App
   // takes to read them again, now as earlier ones: that is no conversation
   // that could not be read, and it takes no user who has scrolled up to the
-  // end. The device that pressed is at the very top then; another, whose
-  // messages are drawn as earlier ones at once, stands where it stood.
-  for (const [size, viewport] of [['phone', PHONE], ['desktop', DESKTOP]]) {
-    const { page, stub, close } = await open({ viewport, theme: 'light', count: 40 })
+  // end. The message that is read stands where it stood, by its words, on the
+  // device that pressed, where the newest thirty are back; and on another, whose
+  // messages are drawn as earlier ones at once, all of them.
+  for (const [size, viewport, count] of [['phone', PHONE, 40], ['phone, a long conversation', PHONE, 120], ['desktop', DESKTOP, 40]]) {
+    const { page, stub, close } = await open({ viewport, theme: 'light', count })
     try {
-      const said = stub.state.messages.map((message) => ({ ...message, session: 'today' })).reverse()
+      const said = stub.state.messages.map((message) => ({ ...message, session: SESSION })).reverse()
       stub.state.afterNewSession = () => {
         stub.state.earlier = said
-        stub.state.earlierSessions.today = { consolidation: 'pending', wrapped_up_at: null }
+        stub.state.earlierSessions[SESSION] = { consolidation: 'pending', wrapped_up_at: null }
       }
       await page.setRequestInterception(true)
       page.on('request', async (request) => {
@@ -1024,13 +1048,13 @@ try {
       await measure(other)
       await other.emulate({ viewport, userAgent: await browser.userAgent() })
       await other.goto(page.url(), { waitUntil: 'networkidle0' })
-      await messages(other, 40)
+      await messages(other, count)
       await sleep(SETTLED)
-      await other.$eval(SCROLLER, (scroller) => (scroller.scrollTop = 1500))
-      await sleep(SETTLED)
-      const stood = await view(other)
+      await scrollTo(other, 900)
+      const stood = await readBy(other)
       await page.bringToFront()
       await scrollTo(page, 1500)
+      const read = await readBy(page)
       await page.click('#update-now')
       await page.waitForSelector('#update-go')
       await page.click('#update-go')
@@ -1038,17 +1062,181 @@ try {
       await page.waitForSelector('[data-testid=earlier] [data-testid=message-text]')
       await sleep(SETTLED)
       const updated = { ...(await view(page)), shown: await shown(page) }
+      const kept = await readBy(page, read.words)
       record(`${size}: Update now takes no user who had scrolled up to the end, and offers them the way there`, updated.below > updated.height && updated.shown, JSON.stringify(updated))
       await other.bringToFront()
       await readAgain(other)
       await other.waitForSelector('[data-testid=earlier] [data-testid=message-text]')
       await sleep(SETTLED)
-      const left = await view(other)
-      record(`${size}: Update now takes the device that pressed it to the very top, and leaves the view of another where it stood`, updated.top === 0 && stood.top === 1500 && left.top === stood.top, JSON.stringify({ updated, stood, left }))
+      const left = await readBy(other, stood.words)
+      const [above, isEarlier] = await other.$eval(SCROLLER, (scroller) => [scroller.querySelectorAll('[data-testid$=-message]').length, !scroller.querySelector('[data-testid=message-more]')])
+      console.log(`  ${size}: of the jump of a message with ${stood.above} above it, ${Math.abs(left.top - stood.top).toFixed(1)} points are left, where the view moved by ${(stood.scrolled - left.scrolled).toFixed(1)}`)
+      record(`${size}: Update now leaves the message that is read where it stood on the device that pressed it, and on another, among all of them as earlier ones`,
+        Math.abs(kept.top - read.top) <= 1 && above === count && isEarlier && stood.scrolled - left.scrolled > 12 && Math.abs(left.top - stood.top) <= 1, JSON.stringify({ read, kept, stood, left, above, isEarlier }))
     } catch (error) {
       record(`${size}: Update now for a user who has scrolled up, the walk`, false, error.message.split('\n')[0])
     } finally {
       await close()
+    }
+  }
+
+  // And there however soon its messages are back, before the page is next laid
+  // out or after: a user at the end is still at it, one who reads one of the
+  // newest thirty is left with it, and one who reads another, which is not back,
+  // is shown the latest.
+  for (const held of [0, 200]) {
+    for (const { who, below, stays } of [
+      { who: 'at the end', below: 0, stays: false },
+      { who: 'who reads one of the newest thirty', below: 1500, stays: true },
+      { who: 'who reads one before them', below: 6000, stays: false },
+    ]) {
+      const { page, stub, close } = await open({ viewport: PHONE, theme: 'light', count: 120 })
+      try {
+        const said = stub.state.messages.map((message) => ({ ...message, session: SESSION })).reverse()
+        stub.state.afterNewSession = () => (stub.state.earlier = said)
+        if (held) {
+          await page.setRequestInterception(true)
+          page.on('request', async (request) => {
+            if (new URL(request.url()).pathname === '/api/messages') await sleep(held)
+            await request.continue()
+          })
+        }
+        await scrollTo(page, below)
+        const read = await readBy(page)
+        await page.click('#update-now')
+        await page.waitForSelector('#update-go')
+        await page.click('#update-go')
+        await messages(page, 30)
+        await sleep(SETTLED)
+        const after = { ...(await view(page)), shown: await shown(page) }
+        const kept = stays ? await readBy(page, read.words) : null
+        record(`phone: Update now, its messages back ${held ? `${held} ms later` : 'at once'}, ${stays ? 'leaves the message where it stood and offers the way to the latest to' : 'shows the latest to'} a user ${who}`,
+          stays ? Math.abs(kept.top - read.top) <= 1 && after.shown : after.below < 1 && !after.shown, JSON.stringify({ read, kept, after }))
+      } catch (error) {
+        record(`phone: Update now, its messages back ${held ? `${held} ms later` : 'at once'}, for a user ${who}, the walk`, false, error.message.split('\n')[0])
+      } finally {
+        await close()
+      }
+    }
+  }
+
+  // 14. A session that has ended, and what the next one holds by then, in one
+  // answer, as a phone finds it that wakes in the morning: read within a screen
+  // of the end, so that nothing but what has come below offers the way there. A
+  // message alone is less high than what those below the reader have lost, and
+  // with none nothing has come.
+  const MORNING = [
+    { id: 'n1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() },
+    { id: 'n2', sender: 'agent', text: 'Good morning, Ines.', time: new Date().toISOString() },
+  ]
+  for (const [size, viewport] of [['phone', PHONE], ['desktop', DESKTOP]]) {
+    for (const { what, next, below, behind } of [
+      { what: 'a message and its reply', next: 2, below: 150 },
+      { what: 'a message and its reply, behind another view', next: 2, below: 150, behind: true },
+      { what: 'a message alone', next: 1, below: 400 },
+      { what: 'nothing', next: 0, below: 400 },
+    ]) {
+      const { page, stub, close } = await open({ viewport, theme: 'light', count: 40 })
+      try {
+        await scrollTo(page, below)
+        const before = { ...(await readBy(page)), shown: await shown(page) }
+        const height = () => page.$eval(SCROLLER, (scroller) => scroller.scrollHeight)
+        const was = await height()
+        const show = (display) => page.$eval(SCROLLER, (scroller, display) => (scroller.style.display = display), display)
+        if (behind) await show('none')
+        stub.state.earlier = stub.state.messages.map((message) => ({ ...message, session: SESSION })).reverse()
+        stub.state.session = '7e2d'.repeat(8)
+        stub.state.messages = MORNING.slice(0, next)
+        await readAgain(page)
+        await messages(page, 40 + next)
+        await sleep(SETTLED)
+        if (behind) await show('')
+        await sleep(SETTLED)
+        const after = { ...(await readBy(page, before.words)), shown: await shown(page), grown: (await height()) - was, end: await view(page) }
+        console.log(`  ${size}: a session ended, and ${what}: the conversation's height changes by ${round(after.grown)}, and it ends ${round(after.end.below)} below`)
+        record(`${size}: a session that ends, and in the next ${what}, by one answer, leaves the message that is read where it stood and ${next ? 'offers' : 'does not offer'} the way to the latest`,
+          !before.shown && after.shown === next > 0 && after.end.below < after.end.height && Math.abs(after.top - before.top) <= 1 && (next !== 1 || after.grown < 0), JSON.stringify({ before, after }))
+      } catch (error) {
+        record(`${size}: a session that ends, and in the next ${what}, the walk`, false, error.message.split('\n')[0])
+      } finally {
+        await close()
+      }
+    }
+  }
+
+  // 15. Update now with the dashboard in front for a part of it, in the orders
+  // in which the conversation is not in front as its messages leave the page,
+  // or as they are back. One who reads one of the newest thirty finds it where
+  // it stood, and is offered the way to the latest; one who reads another, which
+  // is not back, is at the end, is offered nothing, and is taken along from there.
+  // So is one near the end, where no note is added there and the messages in view
+  // lose more of their height than the user had scrolled up by.
+  const BEFORE = 'before the server has answered'
+  const AWAY = 'while its messages are away'
+  const HERE_AGAIN = 'once they are back'
+  for (const [size, viewport] of [['phone', PHONE], ['desktop', DESKTOP]]) {
+    for (const { opened, left, below, stays, who = 'who reads one before the newest thirty', isNoted = true } of [
+      { opened: AWAY, left: HERE_AGAIN, below: 1200, stays: true },
+      { opened: BEFORE, left: AWAY, below: 1200, stays: true },
+      { opened: BEFORE, left: HERE_AGAIN, below: 6000, stays: false },
+      { opened: AWAY, left: HERE_AGAIN, below: 40, stays: false, who: 'whom the end comes up to', isNoted: false },
+    ]) {
+      const name = `${size}: Update now, the dashboard opened ${opened} and left ${left}`
+      const { page, stub, close } = await open({ viewport, theme: 'light', count: 120 })
+      try {
+        const said = stub.state.messages.map((message) => ({ ...message, session: SESSION })).reverse()
+        stub.state.afterNewSession = () => {
+          stub.state.earlier = said
+          if (isNoted) stub.state.earlierSessions[SESSION] = { consolidation: 'pending', wrapped_up_at: null }
+        }
+        // Each of the two requests is held until it is let go.
+        const [answer, back] = ['/api/new-session', '/api/messages'].map((asked) => {
+          const held = { asked }
+          held.until = new Promise((resolve) => (held.letGo = resolve))
+          return held
+        })
+        await page.setRequestInterception(true)
+        page.on('request', async (request) => {
+          await [answer, back].find(({ asked }) => asked === new URL(request.url()).pathname)?.until
+          await request.continue()
+        })
+        const inFront = async (control) => {
+          await page.click(control)
+          await sleep(SETTLED)
+        }
+        await scrollTo(page, below)
+        const read = await readBy(page)
+        await page.click('#update-now')
+        await page.waitForSelector('#update-go')
+        await page.click('#update-go')
+        for (const now of [BEFORE, AWAY, HERE_AGAIN]) {
+          if (now === AWAY) answer.letGo()
+          if (now === HERE_AGAIN) back.letGo()
+          if (now !== BEFORE) await messages(page, now === AWAY ? 0 : 30)
+          await sleep(SETTLED)
+          if (now === opened) await inFront('#open-dashboard')
+          if (now === left) await inFront('[data-testid=dashboard-back]')
+        }
+        const after = { ...(await view(page)), shown: await shown(page) }
+        if (stays) {
+          const kept = await readBy(page, read.words)
+          record(`${name}, leaves the message where it stood and offers the way to the latest to a user who reads one of the newest thirty`,
+            Math.abs(kept.top - read.top) <= 1 && after.shown, JSON.stringify({ read, kept, after }))
+          continue
+        }
+        stub.state.session = '7e2d'.repeat(8)
+        stub.state.messages = MORNING
+        await readAgain(page)
+        await messages(page, 30 + MORNING.length)
+        await sleep(SETTLED)
+        const next = { ...(await view(page)), shown: await shown(page) }
+        record(`${name}, shows the latest to a user ${who}, and takes them along as the next message comes`,
+          [after, next].every((each) => each.below < 1 && !each.shown), JSON.stringify({ read, after, next }))
+      } catch (error) {
+        record(`${name}, the walk`, false, error.message.split('\n')[0])
+      } finally {
+        await close()
+      }
     }
   }
 

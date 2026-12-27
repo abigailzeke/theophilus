@@ -25,7 +25,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, listen, measure, openRefusals, quiet } from './drive.mjs'
+import { FREE, listen, measure, openRefusals, openSections, quiet } from './drive.mjs'
 import { python } from './python.mjs'
 import { SHOTS } from './shots.mjs'
 
@@ -178,6 +178,17 @@ async function notReloaded(one) {
   if ((await one.page.evaluate(() => window.__notReloaded)) !== true) throw new Error(`${one.name} was reloaded`)
 }
 
+// How much of the week is spent, in percent, as its bar in Settings says it,
+// opened for it and left again.
+async function weekSpent(page) {
+  await page.$eval('#open-settings', (button) => button.click())
+  await openSections(page, 'session')
+  const says = await page.$eval('[data-testid=usage-bar] [data-testid=meter-bar-says]', (words) => words.textContent)
+  await page.$eval('#back-to-conversation', (button) => button.click())
+  await page.waitForSelector('#composer-text', { visible: true })
+  return parseInt(says)
+}
+
 async function waitText(page, selector, text, timeout = 8000) {
   try {
     await page.waitForFunction((where, wanted) => [...document.querySelectorAll(where)].some((element) => element.textContent.replace(/\s+/g, ' ').includes(wanted)),
@@ -286,8 +297,9 @@ try {
 
   // The requests the device that sent a message made for the conversation
   // from the moment it sent it, settled, to the reply's end, in any order,
-  // but for the usage, which is read once.
-  const SENT_READS = ['GET /api/permissions', 'GET /api/unsaved-sessions', 'POST /api/messages']
+  // but for the usage, which is read once. The dashboard is read as the reply
+  // ends, whatever view is shown, for the number on its button.
+  const SENT_READS = ['GET /api/dashboard', 'GET /api/permissions', 'GET /api/unsaved-sessions', 'POST /api/messages']
   await step('the device that sent it is as it was: the reply streamed there, the same reads of the conversation as before, and the usage read once', async () => {
     const reads = counted.split(';')[0]
     const conversation = sentReads.filter((line) => line !== 'GET /api/usage').sort()
@@ -435,15 +447,14 @@ try {
   // The account's usage, which each run may change: read again when a
   // reply ends, by the App that sent the message, at its own turn's end,
   // and by the other, on the notice; once on each, and no more; and the
-  // week's ring on each drawn to the share that reply's run reported, a
-  // hundredth more than the one before.
-  await step('the usage is read again exactly once on each App when a reply ends, the one that sent the message and the other, and the week’s ring on each follows it', async () => {
+  // week's bar in Settings on each says the share that reply's run reported,
+  // a hundredth more than the one before.
+  await step('the usage is read again exactly once on each App when a reply ends, the one that sent the message and the other, and the week’s bar in Settings on each follows it', async () => {
     // The Mac catches up, the usage among what it reads, when its stream
     // opens again.
     await Promise.all([settled(a), settled(b)])
+    const [before] = await Promise.all([weekSpent(a.page), weekSpent(b.page)])
     const [fromA, fromB] = [a.requests.length, b.requests.length]
-    const rings = () => Promise.all([a, b].map(({ page }) => page.$eval('[data-testid=usage-ring]', (ring) => parseFloat(getComputedStyle(ring.querySelectorAll('circle')[1]).strokeDasharray))))
-    const [before] = await rings()
     await send(a.page, 'How much of the week is spent?')
     await answered(a.page, 'How much of the week is spent?')
     await answered(b.page, 'How much of the week is spent?', 4000)
@@ -453,9 +464,9 @@ try {
     await sleep(600)
     const [onA, onB] = reads()
     if (onA !== 1 || onB !== 1) throw new Error(`GET /api/usage was read ${onA} times on the Mac and ${onB} on the phone after the reply`)
-    const after = await rings()
-    if (after.some((filled) => filled !== before + 1)) throw new Error(`the week's ring filled to ${after.join(' on the Mac and ')} on the phone, from ${before}`)
-    return `read once on the Mac and once on the phone, each ring from ${before} to ${after[0]} in the hundred`
+    const after = await Promise.all([weekSpent(a.page), weekSpent(b.page)])
+    if (after.some((spent) => spent !== before + 1)) throw new Error(`the week's bar says ${after.join('% on the Mac and ')}% on the phone, from ${before}%`)
+    return `read once on the Mac and once on the phone, each bar from ${before}% to ${after[0]}%`
   })
 
   await step('nothing went wrong in either page', async () => {

@@ -12,7 +12,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { createApi, type Result } from '../../src/lib/api'
-import { createDashboard, drawnBlocks, inTurn, panelsOf, type Panel } from '../../src/lib/dashboard'
+import { createDashboard, drawnBlocks, inTurn, panelsOf, saidOf, type Panel } from '../../src/lib/dashboard'
 import { glanceOf } from '../../src/lib/glance'
 import { W, sentenceFor } from '../../src/lib/words'
 import { settle } from './fake'
@@ -79,7 +79,7 @@ describe('an answer', () => {
           blocks: [
             { kind: 'text', text: 'A line.' },
             { kind: 'list', items: [{ title: 'plan.md', time: TIME }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: '2026-12-24', until: '2026-12-25', tone: 'wrong' }] },
-            { kind: 'questions', items: [{ number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', file_name: 'map.png', picture: 'trips/map.png', changed: CHANGED, time: TIME }, { number: 14, asks: 'comment', question: 'What is missing?', file_name: 'a list whose path no block takes.md', time: TIME, answered: true }] },
+            { kind: 'questions', items: [{ number: 2, revision: 3, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', file_name: 'map.png', media_type: 'image/png', bytes: 2048, picture: 'trips/map.png', changed: CHANGED, time: TIME }, { number: 14, asks: 'comment', question: 'What is missing?', file_name: 'a list whose path no block takes.md', time: TIME, answered: true }] },
             { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', time: TIME }] },
             { kind: 'meter', label: 'Week', share: 0.37, resets_at: TIME },
             { kind: 'meter', label: 'Context', share: 0.09 },
@@ -98,8 +98,8 @@ describe('an answer', () => {
         {
           kind: 'questions',
           items: [
-            { number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', fileName: 'map.png', picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(CHANGED)}`, time, answered: false },
-            { number: 14, asks: 'comment', question: 'What is missing?', suggestion: null, why: null, file: null, fileName: 'a list whose path no block takes.md', picture: null, time, answered: true },
+            { number: 2, revision: 3, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', fileName: 'map.png', mediaType: 'image/png', bytes: 2048, changed: CHANGED, picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(CHANGED)}`, time, answered: false },
+            { number: 14, revision: null, asks: 'comment', question: 'What is missing?', suggestion: null, why: null, file: null, fileName: 'a list whose path no block takes.md', mediaType: null, bytes: null, changed: null, picture: null, time, answered: true },
           ],
         },
         { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', value: time }] },
@@ -192,10 +192,26 @@ describe('an answer', () => {
     expect(block).toEqual({
       kind: 'questions',
       items: [
-        { number: 1, asks: 'answer', question: 'Is it ready?', suggestion: null, why: null, file: null, fileName: null, picture: null, time: null, answered: false },
-        { number: 2, asks: 'answer', question: 'And this?', suggestion: null, why: null, file: 'trips/map.png', fileName: null, picture: '/api/outputs/trips%2Fmap.png', time: null, answered: false },
+        { number: 1, revision: null, asks: 'answer', question: 'Is it ready?', suggestion: null, why: null, file: null, fileName: null, mediaType: null, bytes: null, changed: null, picture: null, time: null, answered: false },
+        { number: 2, revision: null, asks: 'answer', question: 'And this?', suggestion: null, why: null, file: 'trips/map.png', fileName: null, mediaType: null, bytes: null, changed: null, picture: '/api/outputs/trips%2Fmap.png', time: null, answered: false },
       ],
     })
+  })
+
+  // Each by the server's name for it, by the App's, and by what is of its form
+  // and what is of none.
+  it.each([
+    ['revision', 'revision', [1, 7, 9007199254740991], [0, -1, 1.5, '1', true, NaN, 1e300, [1], {}]],
+    ['media_type', 'mediaType', ['text/markdown', 'image/png', 'application/vnd.oasis.opendocument.text', 'text/x-c++'], ['', 'markdown', 'text/', '/plain', 'Text/plain', 'text/plain; charset=utf-8', 'text/plain\n', 'javascript:alert(1)', 7, true, ['text/plain']]],
+    ['bytes', 'bytes', [0, 1, 20 * 1024 * 1024], [-1, 1.5, '12', true, NaN, Infinity, 1e300, [12]]],
+    ['changed', 'changed', ['2026-12-23T01:12:44.123456789+00:00', '2026-12-23T01:12Z', '2026-12-23'], ['', 'soon', '2026-13-23', '2026-12-23T01:12:44', '2026-02-30T01:12Z', 7, true, [TIME]]],
+  ] as const)('has of a question its %s where it is there and of its form, and null where it is left out or is of another', (sent, held, good, bad) => {
+    const of = (given: object) => {
+      const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'questions', items: [{ number: 1, question: 'Is it ready?', ...given }] }] })] })![0].blocks
+      return block.kind === 'questions' && block.items[0][held]
+    }
+    expect(good.map((each) => of({ [sent]: each }))).toEqual(good)
+    expect([of({}), of({ [sent]: null }), ...bad.map((each) => of({ [sent]: each }))]).toEqual([null, null, ...bad.map(() => null)])
   })
 
   it('has of a question’s picture another address once its file is changed, within one second too, and never by when it was asked', () => {
@@ -206,7 +222,7 @@ describe('an answer', () => {
     const [one, again] = ['2026-12-23T01:12:44.123456788+00:00', '2026-12-23T01:12:44.123456789+00:00'].map((changed) => address({ changed }))
     expect([one, again]).toEqual(['788', '789'].map((last) => `/api/outputs/map.png?version=2026-12-23T01%3A12%3A44.123456${last}%2B00%3A00`))
     expect(address({ changed: '2026-12-23T01:12:44.123456788+00:00', time: '2026-12-24' })).toBe(one)
-    expect(address({})).toBe('/api/outputs/map.png')
+    expect([address({}), address({ changed: 'soon' })]).toEqual(['/api/outputs/map.png', '/api/outputs/map.png'])
   })
 
   it('is no dashboard without a list of panels', () => {
@@ -263,9 +279,69 @@ describe('the dashboard', () => {
     expect(one.state).toMatchObject({ phase: 'reading', failure: null })
     await one.read(ok(panel('memory')))
     expect(one.state).toMatchObject({ phase: 'shown', failure: null })
-    // With nothing failed there is nothing to try again.
+  })
+
+  // What holds the page's Retry.
+  it.each([['is answered', () => ok(panel('memory'))], ['gets no answer', () => UNREACHABLE], ['is refused', () => refused('settings_unreadable')]])('is refreshing from the moment that the whole of it is asked for again until that read %s, with its panels kept, and for no other read', async (_, answer) => {
+    const one = await opened(panel('memory'), panel('usage'))
+    const seen: unknown[] = []
+    const see = () => seen.push([one.state.refreshing, one.state.phase, one.state.panels.length > 0, one.state.panels.some(({ refreshing }) => refreshing)])
+    see()
+    // One that a notice asks for, and one that an opened panel does.
+    one.dashboard.refresh()
+    see()
+    await one.read(answer())
+    one.dashboard.refresh('memory')
+    see()
+    await one.read(answer())
     one.dashboard.retry()
-    expect([one.state.phase, one.asked()]).toEqual(['shown', 0])
+    see()
+    await one.read(answer())
+    see()
+    expect(seen).toEqual([[false, 'shown', true, false], [false, 'shown', true, false], [false, 'shown', true, true], [true, 'shown', true, false], [false, 'shown', true, false]])
+  })
+
+  it('is refreshing until the read that was made for it, and not one that was out as it was asked for, nor the answer to a change', async () => {
+    const one = await opened(panel('memory'))
+    one.dashboard.refresh()
+    void one.dashboard.choose('memory', false)
+    one.dashboard.retry()
+    await settle()
+    const seen = [one.state.refreshing]
+    await one.chose(ok(panel('memory', { shown: false })))
+    seen.push(one.state.refreshing)
+    await one.read(ok(panel('memory')))
+    seen.push(one.state.refreshing)
+    await one.read(ok(panel('memory', { shown: false })))
+    expect([...seen, one.state.refreshing, one.asked()]).toEqual([true, true, true, false, 0])
+  })
+
+  it('is refreshing no more once it is let go of, and asks for nothing where nothing holds it', async () => {
+    const one = await opened(panel('memory'))
+    one.dashboard.retry()
+    one.close()
+    await settle()
+    const gone = one.state.refreshing
+    one.dashboard.retry()
+    expect([gone, one.state.refreshing, one.asked()]).toEqual([false, false, 1])
+  })
+
+  it('has how many things wait in all of its panels together, by each one’s count: of those shown, one that could not be read again among them, and none of one that counts nothing, that is hidden or that never could be read', async () => {
+    const asked = (count: number | null, given = {}) => ({ count, blocks: [{ kind: 'questions', items: [{ number: 1, question: 'Which night?', answered: count === null }] }], ...given })
+    const one = await opened(panel('one', asked(3)), panel('two', asked(125)), panel('none'), panel('answered', asked(null)), panel('hidden', asked(4, { shown: false })), panel('never', { count: 7, blocks: [], failure: 'failed' }))
+    const seen = [one.state.waiting]
+    one.dashboard.refresh()
+    await one.read(ok(panel('one', { count: null, blocks: [], failure: 'queue_unread' }), panel('two', asked(1))))
+    seen.push(one.state.waiting)
+    one.dashboard.refresh()
+    await one.read(UNREACHABLE)
+    seen.push(one.state.waiting)
+    // One that is hidden counts no more as that is asked for.
+    void one.dashboard.choose('two', false)
+    seen.push(one.state.waiting)
+    one.close()
+    await settle()
+    expect([...seen, one.state.waiting]).toEqual([128, 4, 4, 3, 0])
   })
 
   it('is read again by a notice with nothing said', async () => {
@@ -468,7 +544,7 @@ describe('a choice', () => {
     const asked = one.state.panels.map(({ failure, unanswered }) => [failure, unanswered])
     await settle()
     await one.chose(UNREACHABLE)
-    expect([asked, one.state.panels.map(({ shown, failure, unanswered }) => [shown, failure, unanswered]), one.state.notKept]).toEqual([[['unreachable', true], [null, false]], [[true, 'unreachable', true], [false, 'unreachable', true]], { of: 'panel', id: 'fares', failure: 'unreachable' }])
+    expect([asked, one.state.panels.map(({ shown, failure, unanswered }) => [shown, failure, unanswered]), one.state.notKept]).toEqual([[['unreachable', true], [null, false]], [[true, 'unreachable', true], [false, 'unreachable', true]], { of: 'panel', id: 'fares', title: 'The fares', failure: 'unreachable' }])
   })
 
   it('that was not kept is gone, says why, and leaves every other; and the dashboard is read again for what the server holds', async () => {
@@ -479,7 +555,7 @@ describe('a choice', () => {
     const asked = seen()
     await settle()
     await one.chose(refused('newer_version', 409))
-    expect([asked, seen()]).toEqual([[[['files', true], ['usage', false], ['memory', false]], null], [[['files', true], ['usage', false], ['memory', true]], { of: 'panel', id: 'memory', failure: 'newer_version' }]])
+    expect([asked, seen()]).toEqual([[[['files', true], ['usage', false], ['memory', false]], null], [[['files', true], ['usage', false], ['memory', true]], { of: 'panel', id: 'memory', title: 'The memory', failure: 'newer_version' }]])
     expect([one.asked(), ids(one.choices as never)]).toEqual([1, ['usage']])
   })
 
@@ -488,7 +564,7 @@ describe('a choice', () => {
     void one.dashboard.choose('memory', false)
     await settle()
     await one.chose(refused('newer_version', 409))
-    const NOT_KEPT = { of: 'panel', id: 'memory', failure: 'newer_version' }
+    const NOT_KEPT = { of: 'panel', id: 'memory', title: 'The memory', failure: 'newer_version' }
     expect([one.state.panels[0], one.state.notKept]).toMatchObject([{ shown: true, saving: false }, NOT_KEPT])
     await one.read(ok(panel('memory')))
     expect(one.state.notKept).toEqual(NOT_KEPT)
@@ -612,18 +688,17 @@ describe('an order of the panels', () => {
     await one.chose(UNREACHABLE)
     expect(one.state).toMatchObject({ savingOrder: true, notKept: null })
     await one.chose(refused('failed'))
-    expect(one.state).toMatchObject({ savingOrder: false, notKept: { of: 'order', id: 'one', failure: 'failed' } })
+    expect(one.state).toMatchObject({ savingOrder: false, notKept: { of: 'order', id: 'one', title: 'The one', failure: 'failed' } })
   })
 
-  it('refused because a panel has gone has a sentence of its own, and a choice of one keeps its own', async () => {
+  it('refused because a panel has gone has a sentence of its own, where a choice has none, since that says that the panel has', async () => {
     const one = await opened(ONE, TWO)
     void one.dashboard.arrange(['two', 'one'], 'two')
     await settle()
     await one.chose(refused('unknown_panel', 404))
-    const said = (sentences: Record<string, string>) => sentenceFor(one.state.notKept!.failure, sentences, W.dashboard.notSaved)
-    expect([said(W.dashboard.notArrangedFor), said(W.dashboard.notSavedFor)]).toEqual(['The panels have changed. Try again.', 'This panel is no longer available.'])
+    expect(sentenceFor(one.state.notKept!.failure, W.dashboard.notArrangedFor, W.dashboard.notSaved)).toBe('The panels have changed. Try again.')
     // Every other reason is said of an order as of a choice.
-    expect({ ...W.dashboard.notArrangedFor, unknown_panel: null }).toEqual({ ...W.dashboard.notSavedFor, unknown_panel: null })
+    expect(W.dashboard.notArrangedFor).toEqual({ ...W.dashboard.notSavedFor, unknown_panel: 'The panels have changed. Try again.' })
   })
 
   it('goes to the server in its turn among the choices, and one asked for after a choice does not pass it', async () => {
@@ -652,7 +727,7 @@ describe('an order of the panels', () => {
     void one.dashboard.choose('one', false)
     await settle()
     await one.chose(refused('newer_version', 409))
-    const NOT_KEPT = { of: 'order', id: 'two', failure: 'newer_version' }
+    const NOT_KEPT = { of: 'order', id: 'two', title: 'The two', failure: 'newer_version' }
     expect(one.state).toMatchObject({ savingOrder: false, notKept: NOT_KEPT, phase: 'shown', panels: [{ id: 'one', shown: false }, { id: 'two' }] })
     await one.chose(ok(panel('one', { shown: false }), TWO))
     await one.read(ok(ONE, TWO))
@@ -710,7 +785,7 @@ describe('a change that was not kept', () => {
     void one.dashboard.choose('four', false)
     void one.dashboard.arrange(['one', 'two', 'three', 'four'], 'three')
     seen.push(one.state.notKept)
-    const [ORDER, CHOICE] = [{ of: 'order', id: 'one', failure: 'unreachable' }, { of: 'panel', id: 'two', failure: 'failed' }]
+    const [ORDER, CHOICE] = [{ of: 'order', id: 'one', title: 'The one', failure: 'unreachable' }, { of: 'panel', id: 'two', title: 'The two', failure: 'failed' }]
     expect(seen).toEqual([ORDER, ORDER, ORDER, CHOICE])
   })
 
@@ -811,7 +886,7 @@ describe('a change that was not kept', () => {
     await one.chose(ok(TWO, THREE, FOUR, ONE))
     const said = one.state.notKept
     void one.dashboard.again()
-    expect([told, said, now(one)]).toEqual([['four two one three'], { of: 'order', id: 'four', failure: 'unreachable' }, 'four two three one'])
+    expect([told, said, now(one)]).toEqual([['four two one three'], { of: 'order', id: 'four', title: 'The four', failure: 'unreachable' }, 'four two three one'])
     void one.dashboard.arrange(['two', 'four', 'three', 'one'], 'four')
     expect(one.state.notKept).toBeNull()
   })
@@ -828,12 +903,12 @@ describe('a change that was not kept', () => {
     await one.chose(refused('failed'))
     const gone = [now(one), one.state.notKept]
     void one.dashboard.again()
-    expect([waiting, gone, now(one)]).toEqual([['(two) one four three', null], ['one (two) three four', { of: 'order', id: 'four', failure: 'failed' }], '(two) one four three'])
+    expect([waiting, gone, now(one)]).toEqual([['(two) one four three', null], ['one (two) three four', { of: 'order', id: 'four', title: 'The four', failure: 'failed' }], '(two) one four three'])
   })
 
   // The server's word for a panel it no longer has, which is no use asking for.
   const GONE = refused('unknown_panel', 404)
-  const goneOf = (id: string) => ({ of: 'panel', id, failure: 'unknown_panel' })
+  const goneOf = (id: string) => ({ of: 'panel', id, title: `The ${id}`, failure: 'unknown_panel' })
 
   it('is, of a panel that has gone, said until that is noted, and asked for no more; the panel goes with that answer, and an order is asked for again of the panels there are', async () => {
     const one = await opened(ONE, TWO, THREE)
@@ -853,7 +928,7 @@ describe('a change that was not kept', () => {
     await settle()
     const told = one.choices.map(({ id }) => id)
     await one.chose(ok(TWO, ONE))
-    const ORDER = { of: 'order', id: 'one', failure: 'unknown_panel' }
+    const ORDER = { of: 'order', id: 'one', title: 'The one', failure: 'unknown_panel' }
     expect([seen, told, one.choices.length, now(one), one.state.notKept]).toEqual([[['one two', goneOf('three')], ['one two', goneOf('three')], ['one two', ORDER]], ['two one'], 0, 'two one', null])
   })
 
@@ -875,7 +950,7 @@ describe('a change that was not kept', () => {
       seen.push(one.choices.length)
       one.dashboard.refresh()
     }
-    expect(seen).toEqual([goneOf('one'), 0, { of, id: 'one', failure }, 1])
+    expect(seen).toEqual([goneOf('one'), 0, { of, id: 'one', title: 'The one', failure }, 1])
   })
 
   it('is, of an order that moved several, of the last of them that is there still', async () => {
@@ -891,6 +966,53 @@ describe('a change that was not kept', () => {
       one.dashboard.refresh()
     }
     expect(seen).toEqual(['four', 'one', 'order', 'four', 'panel'])
+  })
+
+  it('has the title that its panel had, though that went before the change was answered, or had another since', async () => {
+    const one = await opened(ONE, TWO)
+    one.dashboard.refresh()
+    await one.read(ok({ ...ONE, title: 'Trains' }, TWO))
+    void one.dashboard.choose('one', false)
+    await settle()
+    one.dashboard.refresh()
+    await one.read(ok(TWO))
+    await one.chose(GONE)
+    expect(one.state.notKept).toEqual({ ...goneOf('one'), title: 'Trains' })
+  })
+
+  // The user has read none of it: the server alone is said.
+  it('is, of a panel that has gone, said to nobody while the server is not reached: neither noted then, nor let go of as a view closes, and there to be said once it is reached', async () => {
+    const one = await opened(ONE, TWO)
+    void one.dashboard.choose('one', false)
+    await settle()
+    await one.chose(GONE)
+    await one.read(UNREACHABLE)
+    const said = () => [one.state.notKept, saidOf(one.state.notKept, one.state.panels)]
+    const seen = [said()]
+    one.dashboard.noted()
+    seen.push(said())
+    const next = one.dashboard.open()
+    await one.read(UNREACHABLE)
+    one.close()
+    next()
+    await settle()
+    const close = one.dashboard.open()
+    await one.read(ok(TWO))
+    seen.push(said())
+    close()
+    await settle()
+    one.dashboard.open()
+    await one.read(ok(TWO))
+    seen.push(said())
+    expect(seen).toEqual([[goneOf('one'), null], [goneOf('one'), null], [goneOf('one'), goneOf('one')], [null, null]])
+  })
+
+  it('is, of any other change, said beside a server that is not reached', async () => {
+    const one = await opened(ONE, TWO)
+    void one.dashboard.choose('one', false)
+    await settle()
+    await one.chose(UNREACHABLE)
+    expect(saidOf(one.state.notKept, one.state.panels)).toEqual({ of: 'panel', id: 'one', title: 'The one', failure: 'unreachable' })
   })
 
   // Two of them, in the order they were refused while no view held the
@@ -965,7 +1087,7 @@ describe('a change that was not kept', () => {
     await one.chose(ok(TWO, HIDDEN))
     one.dashboard.open()
     await one.read(ok(TWO, ONE))
-    const CHOICE = { of: 'panel', id: 'one', failure: 'failed' }
+    const CHOICE = { of: 'panel', id: 'one', title: 'The one', failure: 'failed' }
     expect([said, asked, one.state.notKept]).toEqual([[CHOICE, 0, CHOICE], '(two) (one)', null])
   })
 })
@@ -1135,7 +1257,7 @@ describe('a dashboard held by no view', () => {
     await settle()
     one.dashboard.open()
     await one.read(ok(panel('one'), panel('two')))
-    expect([said, seen()]).toEqual([[[true, true], { of: 'panel', id: 'one', failure: 'newer_version' }], [[true, true], null]])
+    expect([said, seen()]).toEqual([[[true, true], { of: 'panel', id: 'one', title: 'The one', failure: 'newer_version' }], [[true, true], null]])
   })
 
   // Only a view that has the dashboard to show says what was not kept of it.
@@ -1158,7 +1280,7 @@ describe('a dashboard held by no view', () => {
       close()
       await settle()
     }
-    expect(seen).toEqual([false, { of: 'panel', id: 'one', failure: 'unreachable' }, null])
+    expect(seen).toEqual([false, { of: 'panel', id: 'one', title: 'The one', failure: 'unreachable' }, null])
   })
 
   it('says to the next view that a change was not kept where that comes as the last one closes, which had said others', async () => {
@@ -1175,7 +1297,7 @@ describe('a dashboard held by no view', () => {
     while (one.asked()) await one.read(ok(panel('one'), panel('two')))
     const said = one.state.notKept
     void one.dashboard.again()
-    expect([isLetGoOf, said, one.state.panels.map(({ shown }) => shown)]).toEqual([true, { of: 'panel', id: 'two', failure: 'newer_version' }, [true, false]])
+    expect([isLetGoOf, said, one.state.panels.map(({ shown }) => shown)]).toEqual([true, { of: 'panel', id: 'two', title: 'The two', failure: 'newer_version' }, [true, false]])
   })
 })
 

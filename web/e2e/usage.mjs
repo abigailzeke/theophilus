@@ -1,39 +1,41 @@
-// The week's ring under the box, and its bar in Settings, through what may
+// The week's tile on the dashboard, and its bar in Settings, through what may
 // come between two looks at them: the built App against the stub, in
 // headless Chrome, at a phone's size, 390 by 844 points at a scale of 3, and
-// a desktop's, 1280 by 800, each in light and in dark. In each state
-// Settings is opened from the conversation, and its bar says what the ring
-// does.
+// a desktop's, 1280 by 800, each in light and in dark. In each state the
+// dashboard is opened from the conversation, and then Settings, and its bar
+// says what the tile does.
 //
-// 1. A provider that reports the account's usage and has not yet: the App
-//    opens with the ring already there, at its first start as the names are
-//    confirmed and at any other, empty, "Week" beside it and no number, and
-//    with the bar empty too, a screen reader hearing "No reading yet" of
-//    it; opened with a reading, each is filled to it, and an update of the
-//    memory, which begins a new session, and a reload after it leave it so.
-// 2. A reading whose reset passes while the App is open empties the ring,
-//    within the half minute at which the App reads its clock, and the bar,
-//    and a reload draws both empty again.
-// 3. A provider that reports no usage: no ring, and no bar.
+// 1. A provider that reports the account's usage and has not yet: at the
+//    App's first start as the names are confirmed and at any other, the tile
+//    says that there is no reading and the bar is empty, a screen reader
+//    hearing "No reading yet" of it; opened with a reading, each is filled to
+//    it, and an update of the memory, which begins a new session, and a reload
+//    after it leave it so.
+// 2. A reading whose reset passes while the dashboard is open is read again,
+//    within the half minute at which the App reads its clock, and is then
+//    none, on the tile and in Settings; and so after a reload.
+// 3. A provider that reports no usage: no reading on the tile, and no bar.
 // 4. A server from before it said whether the provider reports the usage:
-//    the ring and the bar with its reading, and neither without one.
+//    the tile and the bar with its reading, and no bar without one.
 //
-// Each state is measured by audit(), as files-view.mjs measures its own, and
-// the row of the model and the rings stands on one line at each size. That a
-// reply's end fills the ring with no reload is live.mjs's, on a server with
-// a stream of notices, which the stub has not; how the ring looks, and how
-// it is heard, are top-and-box-edges.mjs's and the kit's drive's, and how
-// the bar looks, settings.mjs's and the kit's drive's.
-// A picture of the row in each state, and of the bar's card, goes to
+// Each state is measured by audit(), as files-view.mjs measures its own. That a
+// reply's end changes the tile with no reload is live.mjs's, on a server with
+// a stream of notices, which the stub has not; and how the tile looks, and how
+// it is heard, are the kit's drive's, and how the bar looks, settings.mjs's and
+// the kit's drive's.
+// A picture of the tile in each state, and of the bar's card, goes to
 // E2E_SHOTS, or to e2e/shots. Run after `npm run build`: node e2e/usage.mjs.
 
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
-import { FREE, QUIET, listen, measure, openSections, quiet } from './drive.mjs'
+import { FREE, QUIET, TAKES, listen, measure, openSections, quiet } from './drive.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
+import { frames } from './top-look.mjs'
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -53,10 +55,10 @@ const TICK = 35000
 const at = (ms) => new Date(Date.now() + ms).toISOString().replace(/\.\d+Z$/, 'Z')
 const week = (used, left = 3 * DAY) => ({ window: 604800, used, resets_at: at(left) })
 
-// What is drawn of the week in each state: the ring, and the bar.
-const FILLED = (percent) => ({ ring: `Week ${percent}%, filled to ${percent}`, bar: `Weekly usage ${percent}%, filled to ${percent}` })
-const EMPTY = { ring: 'Week, empty', bar: 'Weekly usage, empty, heard as "No reading yet"' }
-const NONE = { ring: 'no ring', bar: 'no bar' }
+// What is drawn of the week in each state: the tile, and the bar.
+const FILLED = (percent) => ({ tile: `${percent}%, filled to ${percent}`, bar: `Weekly usage ${percent}%, filled to ${percent}` })
+const EMPTY = { tile: 'No reading yet.', bar: 'Weekly usage, empty, heard as "No reading yet"' }
+const NONE = { tile: 'No reading yet.', bar: 'no bar' }
 
 const results = []
 function record(name, ok, detail) {
@@ -66,15 +68,25 @@ function record(name, ok, detail) {
 
 const { browser, close: closeChrome } = await launchChrome('theophilus-usage')
 
-// Runs in the page: the week's ring as it is drawn, its words and how much
-// of it is filled, or that there is none.
-function ringDrawn() {
-  const ring = document.querySelector('[data-testid=usage-ring]')
-  if (!ring) return 'no ring'
-  const words = [...ring.querySelectorAll('[data-testid^=meter-ring-]')].filter((part) => !window.e2e.unseen(part)).map((part) => part.textContent.trim()).join(' ')
-  const [track, arc] = ring.querySelectorAll('circle')
-  if (!track || window.e2e.unseen(ring)) return `${words}, not drawn`
-  return `${words}, ${arc ? `filled to ${parseFloat(getComputedStyle(arc).strokeDasharray)}` : 'empty'}`
+// Runs in the page: the week's tile as it is drawn, what it says first and how
+// much of its share is filled, or that there is none.
+function tileDrawn() {
+  const lead = document.querySelector('[data-testid=dashboard-view] [data-panel=usage] [data-testid=tile-lead]')
+  if (!lead) return 'no tile'
+  const words = lead.innerText.trim().split('\n')[0].trim()
+  const share = lead.querySelector('[data-slot=progress]')
+  if (!share) return words
+  const filled = share.querySelector('[data-slot=progress-indicator]')
+  return `${words}, ${filled ? `filled to ${parseFloat(getComputedStyle(filled).strokeDasharray)}` : 'empty'}`
+}
+
+// The tile once it is drawn as `meant`, or as it is when that does not come in
+// `within` ms.
+async function tileOnce(page, meant, within) {
+  for (const until = Date.now() + within; ; await sleep(50)) {
+    const drawn = await page.evaluate(tileDrawn)
+    if (drawn === meant || Date.now() > until) return drawn
+  }
 }
 
 // Runs in the page: the week's bar in Settings as it is drawn, its words,
@@ -88,13 +100,6 @@ function barDrawn() {
   const [track, fill] = bar.querySelectorAll('rect')
   if (!track || window.e2e.unseen(bar)) return `${said(true)}, not drawn`
   return `${said(true)}, ${fill ? `filled to ${fill.getAttribute('width')}` : 'empty'}${said(false) && `, heard as "${said(false)}"`}`
-}
-
-// Runs in the page: whether the row's parts stand on one line.
-function onOneLine() {
-  const parts = [...document.querySelector('[data-testid=conversation-facts]').children].map((part) => part.getBoundingClientRect())
-  const middles = parts.map((box) => (box.top + box.bottom) / 2)
-  return Math.max(...middles) - Math.min(...middles) <= 1
 }
 
 // The App opened on a stub whose conversation has begun, `state` over it,
@@ -120,7 +125,12 @@ async function opened(mode, state, reached) {
   await measure(page)
   await page.emulate({ viewport: mode.viewport, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: mode.theme }])
-  const ready = () => page.waitForSelector('[data-testid=conversation-facts] [data-testid=context-ring]')
+  // Its button there, and what the App opened with drawn, before which nobody
+  // presses it.
+  const ready = async () => {
+    await page.waitForSelector('#open-dashboard')
+    await frames(page)
+  }
   await page.goto(url, { waitUntil: 'load' })
   await reached(page)
   await ready()
@@ -132,19 +142,22 @@ async function opened(mode, state, reached) {
       await page.reload({ waitUntil: 'load' })
       await ready()
     },
-    // The ring once it is `meant`, or as it is when that does not come in
-    // `within` ms; then the state's measures, and its picture; and then the
-    // same of the bar, in Settings, which is left again.
+    // The tile once it is `meant`, or as it is when that does not come in
+    // `within` ms, on the dashboard, which is opened for it where it is not
+    // open; then the state's measures, and its picture; and then the same of
+    // the bar, in Settings. Each is left again.
     shows: async (what, meant, within = 5000) => {
-      const drawn = async () => page.evaluate(ringDrawn)
-      const until = Date.now() + within
-      while ((await drawn()) !== meant.ring && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50))
-      const found = await drawn()
-      const line = await page.evaluate(onOneLine)
+      await page.$eval('#open-dashboard', (button) => document.querySelector('[data-testid=dashboard-view]') || button.click())
+      const found = await tileOnce(page, meant.tile, within)
       const audit = await page.evaluate(() => window.e2e.audit())
-      const problems = [found === meant.ring ? null : `it is ${found}`, line ? null : 'the row is on more than one line', ...audit.problems].filter(Boolean)
-      record(`${mode.size}, ${mode.theme}: ${what}: ${meant.ring}`, problems.length === 0, problems.join(' | '))
-      await (await page.$('[data-testid=composer-card]')).screenshot({ path: path.join(SHOTS, `${what}, ${mode.size}, ${mode.theme}.png`) })
+      const problems = [found === meant.tile ? null : `it is ${found}`, ...audit.problems].filter(Boolean)
+      record(`${mode.size}, ${mode.theme}: ${what}: ${meant.tile}`, problems.length === 0, problems.join(' | '))
+      await (await page.$('[data-testid=dashboard-view] [data-panel=usage]')).screenshot({ path: path.join(SHOTS, `${what}, ${mode.size}, ${mode.theme}.png`) })
+      // Neither view takes a press as it has only just come.
+      await sleep(TAKES)
+      await page.click('[data-testid=dashboard-back]')
+      await page.waitForFunction(() => document.activeElement?.id === 'open-dashboard')
+      await sleep(TAKES)
 
       await page.click('#open-settings')
       await openSections(page, 'session')
@@ -219,9 +232,12 @@ try {
   })
 
   // 2. The reset passes while the App is open: one wait, on a phone.
-  await journey(MODES[0], { usage: week(0.93, 12000) }, async ({ reload, shows }) => {
+  await journey(MODES[0], { usage: week(0.93, 20000) }, async ({ page, stub, reload, shows }) => {
     await shows('before its reset', FILLED(93))
-    await shows('once its reset has passed', EMPTY, TICK)
+    await page.click('#open-dashboard')
+    const found = await tileOnce(page, FILLED(93).tile, 5000)
+    record('phone, light: the dashboard is open, and the week filled, before its reset', found === FILLED(93).tile && Date.now() < new Date(stub.state.usage.resets_at).getTime(), found)
+    await shows('once its reset has passed', EMPTY, 20000 + TICK)
     await reload()
     await shows('after its reset and a reload', EMPTY)
   })

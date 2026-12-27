@@ -117,6 +117,18 @@ describe('the states of the page', () => {
     expect([it.said, retry().getAttribute('aria-disabled'), retry().querySelector('[data-slot=spinner]') !== null]).toEqual([[['retry']], 'true', true])
   })
 
+  it.each([['over the tiles', false], ['at the page’s foot', true]])('says that it is refreshing while its Retry is held, %s, in a status that was there before, and nothing by it before or after', async (_where, arranging) => {
+    const it = await given({ panels: [missed, missed].map((more) => unheard(more)), arranging })
+    const status = it.one('dashboard-notice')!.querySelector('[role=status]')
+    const heard = [words(status)]
+    for (const refreshing of [true, false]) {
+      it.props.refreshing = refreshing
+      await nextTick()
+      heard.push(words(status))
+    }
+    expect([heard, status!.isConnected, words(it.one('dashboard-notice')!.querySelector('[role=alert]'))]).toEqual([['', 'Refreshing…', ''], true, '2 panels could not be refreshed.'])
+  })
+
   it('says once that the server was not reached, and when the last of the panels was read, and no tile says either', async () => {
     const silent = { failure: 'unreachable', unanswered: true }
     const it = await given({ panels: [unheard({ ...silent, at: new Date(2027, 3, 14, 9) }), unheard({ ...silent, at: EARLIER }), ...away([unheard({ ...silent, at: null })])] })
@@ -212,19 +224,30 @@ describe('the states of the page', () => {
     expect(words(it.one('dashboard-refused')!.querySelector('[role=alert]'))).toBe(says)
   })
 
-  it('says of a panel that has gone only that, with nothing to press, but to ask for all of it again where the server is not reached', async () => {
+  it('says of a panel that has gone, by its title, only that it has, with nothing to press; and while the server is not reached the server alone, with its time and its Retry, of which nothing is noted', async () => {
     const panels = board('small', 'small')
-    const it = await given({ panels, arranging: true, notKept: lost(unheard(), { failure: 'unknown_panel' }) })
-    const now = () => [words(it.one('dashboard-refused')!.querySelector('[role=alert]')), it.one('dashboard-refused')!.querySelector('button') !== null]
-    const seen = [now()]
-    Object.assign(it.props, { refreshing: true, panels: panels.map((panel) => ({ ...panel, failure: 'unreachable', unanswered: true, at: EARLIER })) })
-    await nextTick()
-    seen.push(now())
-    expect(it.one('dashboard-refused')!.querySelector('[aria-disabled=true] [data-slot=spinner]')).not.toBeNull()
-    it.props.refreshing = false
-    await nextTick()
-    await it.press(it.one('dashboard-refused')!.querySelector('button')!)
-    expect([seen, it.said]).toEqual([[['This panel is no longer available.', false], ['This panel is no longer available. The server is not responding. As of today at 07:56.', true]], [['noted'], ['retry']]])
+    const [gone, silent] = [unheard({ title: 'Notes' }), panels.map((panel) => ({ ...panel, failure: 'unreachable', unanswered: true, at: EARLIER }))]
+    for (const isArranging of [true, false]) {
+      const it = await given({ panels: silent, arranging: isArranging, notKept: lost(gone, { failure: 'unknown_panel' }), refreshing: true })
+      const now = () => [words(it.root.querySelector('[role=alert]')), it.root.querySelector('[data-slot=alert] button') !== null]
+      const seen = [now()]
+      expect(it.root.querySelector('[data-slot=alert] [aria-disabled=true] [data-slot=spinner]')).not.toBeNull()
+      it.props.refreshing = false
+      await nextTick()
+      await it.press(it.root.querySelector<HTMLElement>('[data-slot=alert] button')!)
+      if (!isArranging) await it.press(it.tile(panels[0]!.id).querySelector('button')!)
+      const unread = [...it.said]
+      it.props.panels = panels
+      await nextTick()
+      seen.push(now())
+      const before = it.said.length
+      it.props.arranging = !isArranging
+      await nextTick()
+      const NOTED = [['noted']]
+      expect([seen, unread, it.said.slice(before)]).toEqual([[['The server is not responding. As of today at 07:56.', true], ['Notes is no longer on the dashboard.', false]], isArranging ? [['retry']] : [['retry'], ['open', panels[0]!.id]], NOTED])
+      it.unmount()
+    }
+    page = null
   })
 
   it('says that nothing is shown, with Edit where arranging is offered', async () => {

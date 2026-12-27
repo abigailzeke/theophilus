@@ -14,7 +14,9 @@
 // the dialog's own ground by a plain fade, so that no edge of the panel cuts
 // it: Chrome draws no mask on a blur inside a box that is both rounded and
 // clipped. On the one at the head is the control that asks for the panel
-// again, where it could not be read. What closes it is one control in one
+// again, where it could not be read; or none, with no room kept for it, where
+// there is nothing to ask for, as of a panel that has gone (`retries`). What
+// closes it is one control in one
 // place: on the one at the foot on a phone, at the thumb, however tall the
 // panel is, and on the one at the head from a tablet's width.
 //
@@ -37,7 +39,8 @@
 //
 // Read for the first time, it has the shapes of what it will hold in place of
 // its blocks. Once the control at its head has gone, as the answer that fills
-// the panel takes it away, a focus that was on it is on the title.
+// the panel takes it away, or as the panel itself goes, a focus that was on it
+// is on the title.
 //
 // It is open for as long as it is on the page, and says by `close` that it
 // has closed, by `retry` that it is to be read again, and by `reply` which of
@@ -59,7 +62,7 @@ import DashboardBlock from './DashboardBlock.vue'
 import PanelSays from './PanelSays.vue'
 import PanelShapes from './PanelShapes.vue'
 
-const props = withDefaults(defineProps<{ panel: HeldPanel; now: Date; agent?: string; takesReplies?: boolean; quoted?: readonly number[] }>(), { agent: '', quoted: () => [] })
+const props = withDefaults(defineProps<{ panel: HeldPanel; now: Date; agent?: string; takesReplies?: boolean; quoted?: readonly number[]; retries?: boolean }>(), { agent: '', quoted: () => [], retries: true })
 const emit = defineEmits<{ close: []; retry: []; reply: [number: number] }>()
 const D = W.dashboard
 
@@ -106,11 +109,13 @@ function readEdges() {
 useResizeObserver([body, content], readEdges)
 onUpdated(readEdges)
 
-// Before the control goes, so that the focus is never on nothing.
+// Whether the panel can be asked for again. Before that control goes the title
+// has its focus, so that it is never on nothing.
+const hasControl = computed(() => glance.value.failure !== null && props.retries)
 const title = useTemplateRef<InstanceType<typeof DialogTitle>>('title')
 const control = useTemplateRef<InstanceType<typeof Button>>('control')
-watch(() => glance.value.failure === null, (isGoing) => {
-  if (isGoing && control.value && document.activeElement === control.value.$el) (title.value!.$el as HTMLElement).focus({ preventScroll: true })
+watch(hasControl, (isThere) => {
+  if (!isThere && control.value && document.activeElement === control.value.$el) (title.value!.$el as HTMLElement).focus({ preventScroll: true })
 })
 
 // The row at either edge; and its fade, which is whole up to --half before the
@@ -130,7 +135,7 @@ const FADE = 'absolute inset-x-0 [--whole:calc(100%-var(--half)*2)] from-popover
   >
     <DialogBody ref="body" data-testid="panel-body" class="scroll-pt-(--head) scroll-pb-(--foot) px-0 pb-0 md:px-2" @scroll.passive="readEdges">
       <div ref="content" class="flex flex-col">
-        <div data-testid="panel-head" :class="['px-4 pt-5 pb-3.5', glance.failure === null ? 'md:pr-(--beside)' : 'pr-(--beside) md:pr-[calc(var(--beside)*2)]']">
+        <div data-testid="panel-head" :class="['px-4 pt-5 pb-3.5', hasControl ? 'pr-(--beside) md:pr-[calc(var(--beside)*2)]' : 'md:pr-(--beside)']">
           <DialogTitle ref="title"><bdi>{{ panel.title }}</bdi></DialogTitle>
           <p data-testid="panel-status" class="sr-only" role="status">{{ status }}</p>
           <p v-if="glance.failure" data-testid="panel-why" class="text-sm text-destructive wrap-anywhere"><span :aria-hidden="isWhySaid || undefined">{{ glance.failure }}</span> <span v-if="age && !isOfATool" class="text-muted-foreground">{{ age }}</span></p>
@@ -140,7 +145,7 @@ const FADE = 'absolute inset-x-0 [--whole:calc(100%-var(--half)*2)] from-popover
              there. From a tablet's width what closes the panel stands on it. -->
         <div ref="rowAtHead" :data-still="isPassing.head ? undefined : ''" :class="[ROW, 'top-0 order-first -mb-[calc(var(--head)-var(--half))] flex h-[calc(var(--head)-var(--half))] items-start justify-end px-4 pt-3.5 md:pr-(--beside)']">
           <div data-testid="panel-head-fade" aria-hidden="true" :class="[FADE, 'top-0 -bottom-(--half) bg-linear-to-b before:top-0']" />
-          <Button v-if="glance.failure" ref="control" data-testid="panel-refresh" class="pointer-events-auto scroll-mt-[calc(var(--head)*-1)] scroll-mb-(--head)" variant="outline" size="round" type="button" :aria-label="D.refresh(panel.title)" :aria-disabled="panel.refreshing ? 'true' : undefined" @click="emit('retry')"><Spinner v-if="panel.refreshing" /><RotateCwIcon v-else aria-hidden="true" /></Button>
+          <Button v-if="hasControl" ref="control" data-testid="panel-refresh" class="pointer-events-auto scroll-mt-[calc(var(--head)*-1)] scroll-mb-(--head)" variant="outline" size="round" type="button" :aria-label="D.refresh(panel.title)" :aria-disabled="panel.refreshing ? 'true' : undefined" @click="emit('retry')"><Spinner v-if="panel.refreshing" /><RotateCwIcon v-else aria-hidden="true" /></Button>
         </div>
 
         <PanelShapes v-if="isFirstRead" :awaits="panel.awaits" :rows="panel.rows ?? undefined" />

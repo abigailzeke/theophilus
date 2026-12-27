@@ -124,6 +124,10 @@ def test_every_panel_is_given_the_hidden_among_them(world):
          "size": "small", "rows": None, "tool": None, "kind": None,
          "state": None, "shown": True, "failure": None, "count": None,
          "as_of": None, "blocks": [LINE]},
+        {"id": "subagents", "title": "Subagents", "mark": "subagents",
+         "lead": "title", "size": "small", "rows": None, "tool": None,
+         "kind": None, "state": None, "shown": True, "failure": None,
+         "count": None, "as_of": None, "blocks": [LINE]},
         {"id": "files", "title": "Recent files", "mark": "files",
          "lead": "picture", "size": "wide", "rows": None, "tool": None,
          "kind": None, "state": None, "shown": True, "failure": None,
@@ -137,7 +141,7 @@ def test_every_panel_is_given_the_hidden_among_them(world):
 def test_a_panel_is_shown_and_hidden_and_the_dashboard_given_back(world):
     status, _, body = world.show(MAIL, True)
     assert status == 200 and body == {"panels": world.panels()}
-    assert [panel["shown"] for panel in body["panels"]] == [True] * 6
+    assert [panel["shown"] for panel in body["panels"]] == [True] * 7
     status, _, body = world.show("usage", False)
     assert [(panel["shown"], panel["blocks"]) for panel in body["panels"]
             ][3] == (False, [])
@@ -165,16 +169,16 @@ def test_the_panels_are_put_in_an_order_and_the_dashboard_given_back(world):
     assert headers["Cache-Control"] == "no-store"
     assert [(panel["id"], panel["shown"]) for panel in body["panels"]] == [
         ("files", True), (MAIL, False), ("queue", True), ("memory", True),
-        ("context", True), ("usage", True)]
+        ("context", True), ("usage", True), ("subagents", True)]
     assert json.loads((world.folder / FILE_NAME).read_text()) == {
         "version": 1, "shown": {}, "order": ["files", MAIL]}
     assert world.server.notices.number() == 1
     # Showing or hiding one moves none.
     _, _, body = world.show("usage", False)
     assert [panel["id"] for panel in body["panels"]] == [
-        "files", MAIL, "queue", "memory", "context", "usage"]
+        "files", MAIL, "queue", "memory", "context", "usage", "subagents"]
     assert [panel["id"] for panel in world.arrange()[2]["panels"]] == [
-        "queue", "memory", "context", "usage", "files", MAIL]
+        "queue", "memory", "context", "usage", "subagents", "files", MAIL]
 
 
 @pytest.mark.parametrize("body", [
@@ -327,7 +331,7 @@ def test_an_order_is_logged_by_how_many_it_names_and_none_of_their_ids(
 def test_a_file_that_counts_as_no_choice_is_logged_with_why(world):
     (world.folder / FILE_NAME).write_text(f'{{"{WORD}": 1}}')
     assert [panel["shown"] for panel in world.panels()] == [
-        True, True, True, True, True, False]
+        True, True, True, True, True, True, False]
     [entry] = world.logged("dashboard.read")
     assert (entry.level, dict(entry.fields)) == (
         "warning", {"caller": "api_server", "reason": "not_choices"})
@@ -340,7 +344,8 @@ def test_each_panel_filled_is_logged_and_never_a_word_of_it(world):
     assert [(entry.level, entry.outcome, dict(entry.fields))
             for entry in filled] == [
         ("debug", "ok", {"panel": panel, "dropped": 0})
-        for panel in ("queue", "memory", "context", "usage", "files")]
+        for panel in ("queue", "memory", "context", "usage", "subagents",
+                      "files")]
     assert all(entry.duration_ms is not None for entry in filled)
     assert WORD not in repr(world.log.entries)
 

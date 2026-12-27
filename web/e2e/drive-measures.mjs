@@ -1,15 +1,17 @@
-// The shared measures of e2e/drive.mjs held to what they say, on small
-// pages of their own: `unseen` calls drawn what is drawn and unseen what is
-// not, `controls` measures every control a press can land on, and `listen`
-// hears a policy violation. Headless Chrome with a profile of its own; no
-// App and no server. Each check is named, and one that fails says what it
-// found. Run: node e2e/drive-measures.mjs.
+// The shared measures of e2e/drive.mjs and e2e/pixels.mjs held to what they
+// say, on small pages of their own: `unseen` calls drawn what is drawn and
+// unseen what is not, `controls` measures every control a press can land on,
+// `listen` hears a policy violation, and each measure that takes a picture
+// reads what is whole in the window with the window as it stands. Headless
+// Chrome with a profile of its own; no App and no server. Each check is named,
+// and one that fails says what it found. Run: node e2e/drive-measures.mjs.
 
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import puppeteer from 'puppeteer-core'
 import { heard, listen, measure } from './drive.mjs'
+import { drawnAt, edgeDrawn, inksOff, leastUnder, lineSeen, sharpest } from './pixels.mjs'
 
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
@@ -45,6 +47,9 @@ const STYLE = `
   .hidden { visibility: hidden; }
   .shown { visibility: visible; }
   .item { display: block; width: 120px; height: 20px; }
+  .on-black { background: #000; color: #fff; }
+  .lined { width: 120px; height: 40px; outline: 1px solid #000; background: #fff; }
+  .on-grey { background: #767676; color: #fff; margin-top: 200vh; }
 `
 
 try {
@@ -70,6 +75,35 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 200))
   record('listen: a style attribute the policy refuses is heard', heard.some((line) => line.includes('Content Security Policy refused')), heard.join(' | '))
   await page.close()
+
+  // White words on black and a black line round white in the window, and white
+  // words on a grey far past its foot.
+  const words = await open('<div id="near" class="on-black"><p>Near</p></div><div id="lined" class="lined"></div><div id="far" class="on-grey"><p>Far</p></div>')
+  await words.evaluate(() => {
+    window.sized = 0
+    addEventListener('resize', () => (window.sized += 1))
+  })
+  // How often the window has been given another size so far.
+  const sized = () => words.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.sized)))))
+  const least = async (selector) => {
+    const [word] = await leastUnder(words, await inksOff(words, selector))
+    return { ratio: word.ratio.toFixed(2), sized: await sized() }
+  }
+  const near = await least('#near')
+  record('leastUnder: words whole in the window are read in it as it stands, and it is given no other size for them', near.ratio === '21.00' && near.sized === 0, JSON.stringify(near))
+  const { left, top } = await words.$eval('#lined', (part) => part.getBoundingClientRect().toJSON())
+  for (const [name, read, meant] of [
+    ['drawnAt', () => drawnAt(words, [{ x: left - 1, y: top + 9 }, { x: left + 9, y: top + 9 }]), [[0, 0, 0], [255, 255, 255]]],
+    ['edgeDrawn', () => edgeDrawn(words, '#lined'), { dark: 255, bright: 0 }],
+    ['lineSeen', () => lineSeen(words, '#lined'), 21],
+    ['sharpest', () => sharpest(words, { x: left - 4, y: top + 9, width: 20, height: 9 }), 255],
+  ]) {
+    const [before, found, after] = [await sized(), await read(), await sized()]
+    record(`${name}: a part whole in the window is read in it as it stands, and it is given no other size for it`, JSON.stringify(found) === JSON.stringify(meant) && after === before, JSON.stringify({ found, sized: after - before }))
+  }
+  const far = await least('#far')
+  record('leastUnder: words past the window are read all the same', far.ratio === '4.54', JSON.stringify(far))
+  await words.close()
 } catch (error) {
   console.error(error)
   results.push({ name: 'the run itself', ok: false, detail: String(error) })

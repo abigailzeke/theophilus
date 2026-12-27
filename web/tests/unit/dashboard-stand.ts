@@ -42,14 +42,12 @@ export function unheard(more: Given = {}): HeldPanel {
   made += 1
   return heldPanel({ ...given, id: `${given.id as string}-${made}`, title: `${given.title as string} ${made}`, rows: null, failure: null, reason: null, at: NOW, unanswered: false, ...more })
 }
-// Panels of these sizes: a small one with no more to say than a line is half
-// as high as any other.
-export const board = (...sizes: (PanelSize | 'brief')[]): HeldPanel[] =>
-  sizes.map((size) => (size === 'brief' ? unheard({ size: 'small', count: null, blocks: [], state: 'connected' }) : unheard({ size, count: 3, state: 'connected', blocks: [{ kind: 'status', tone: 'good', text: 'xa' }] })))
+// Panels of these sizes.
+export const board = (...sizes: PanelSize[]): HeldPanel[] => sizes.map((size) => unheard({ size, count: 3, state: 'connected', blocks: [{ kind: 'status', tone: 'good', text: 'xa' }] }))
 export const away = (panels: readonly HeldPanel[]): HeldPanel[] => panels.map((panel) => ({ ...panel, shown: false }))
 // A change of a panel that was not kept, for a reason that has no words here;
 // or with more said of it.
-export const lost = ({ id }: HeldPanel, more: Partial<NotKept> = {}): NotKept => ({ of: 'panel', id, failure: 'xfailure', ...more })
+export const lost = ({ id, title }: HeldPanel, more: Partial<NotKept> = {}): NotKept => ({ of: 'panel', id, title, failure: 'xfailure', ...more })
 
 type OfThePage = InstanceType<typeof DashboardPage>['$props']
 type PageProps = { -readonly [Name in keyof OfThePage]: OfThePage[Name] }

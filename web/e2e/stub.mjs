@@ -60,7 +60,30 @@
 // the provider reports one, true by default, as with Claude Code, and left
 // out of the answer while undefined, as by a server from before it said so;
 // and state.usage, which a test sets as the server gives it, {window, used,
-// resets_at}; none by default, as before any run.
+// resets_at}; none by default, as before any run; with `read_at`, when a run
+// reported it, where the dashboard is to say how old it is, which the route
+// itself never gives.
+//
+// The dashboard: GET /api/dashboard answers every panel, joined from the
+// stub's own state (stub-dashboard.mjs). state.queue holds the open items of
+// the work queue, each {number, revision, asks, question, suggestion, why,
+// file, time, answered}, its file by its path under outputs/;
+// state.subagents the subagents of the latest reply that started any, in the
+// order they started, each {title, step, state, started_at, ended_at}, its
+// step and when it ended null where there is none; state.panelsShown whether
+// a panel is shown, by its ID, where that is not as it ships;
+// state.panelFailures a word for why a panel could not be filled, by its ID;
+// and state.asking more panels that ask, which no server has. What each read
+// of it does may be scripted by the test, as a read of the files under
+// outputs/ is, or refused by a word of the test's.
+//
+// What a message quotes: POST /api/messages takes quotes by the server's own
+// rule (src/theophilus/quotes.py), and hears them once the message is recorded:
+// a question quoted at the revision it has is answered, one of a thing that
+// has changed, is gone or is of a panel that asks nothing is passed over, and
+// one that was answered by a message which ended with no reply waits again.
+// state.quoted is what was read of the last message that quoted anything, each
+// {panel, number, revision}. Nothing of it is announced.
 //
 // A file a test serves itself: fixtures.files maps a path, its query
 // aside, to the file's type and where it is on disk, {type, path}, and a
@@ -80,8 +103,9 @@
 //   upload at a time, as a turn is: a script may hold it, refuse it or
 //   fail it; with none, its bytes decide. Every upload that reached the
 //   stub is kept in `uploads`.
-// - POST /api/messages takes {id, text} or {id, text, files}, files a list
-//   of one to ten distinct IDs, and refuses any other body as malformed.
+// - POST /api/messages takes {id, text}, with files, a list of one to ten
+//   distinct IDs, and quotes where it has any, and refuses any other body as
+//   malformed.
 //   Then, in the order the baseline settles: wrapping_up while a wrap-up
 //   holds the turn (state.wrappingUp), or where the turn's script refuses
 //   so, and busy, as today; and only then, as the turn records her
@@ -156,6 +180,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { serverTime } from './log-entries.mjs'
+import { dashboardOf } from './stub-dashboard.mjs'
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -201,6 +226,7 @@ const ROUTES = [
   [/^\/api\/files\/([^/]*)$/, ['GET'], ANSWERED],
   [/^\/api\/outputs$/, ['GET'], ANSWERED],
   [/^\/api\/outputs\/([^/]*)$/, ['GET', 'DELETE'], ANSWERED],
+  [/^\/api\/dashboard$/, ['GET']],
   [/^\/api\/paced-bubbles$/, ['PUT']],
 ]
 
@@ -210,6 +236,8 @@ const FILE_MOST = 20 * 1024 * 1024
 const PICTURE_MOST = 8 * 1024 * 1024
 const SIDE_MOST = 4096
 const FILES_MOST = 10
+// The most things a message quotes.
+const QUOTES_MOST = 10
 
 // Each refusal of a file: its status, and what the server says of it.
 const FILE_REFUSED = {
@@ -461,6 +489,17 @@ export function createStub({ root, fixtures }) {
     usage: null,
     // The files under outputs/, each {path, at, changed}.
     outputs: [],
+    // The open items of the work queue; the subagents of the latest reply
+    // that started any; the panels that are shown or hidden other than as they
+    // ship; and those that cannot be filled.
+    queue: [],
+    subagents: [],
+    // More panels that ask, each {id, title, items}, its items as the queue's;
+    // and what was read of the last message that quoted anything, or null.
+    asking: [],
+    quoted: null,
+    panelsShown: {},
+    panelFailures: {},
   }
   // The files the stub serves, by path: the test's, and each upload's.
   const served = new Map(Object.entries(fixtures.files ?? {}))
@@ -477,6 +516,8 @@ export function createStub({ root, fixtures }) {
   const readScripts = new Map()
   const listScripts = []
   const deleteScripts = []
+  // The scripts of the next reads of the dashboard.
+  const dashboardScripts = []
   // The folder the uploads are kept in, made at the first.
   let folder = null
   const turns = []
@@ -614,6 +655,7 @@ export function createStub({ root, fixtures }) {
           return false
         }
         turn.recorded(record('user', words, body.id, (body.files ?? []).map((id) => held.get(id).object)))
+        hear(body)
         return true
       },
       // Says that a message of the turn is recorded: whose, and its time.
@@ -704,12 +746,42 @@ export function createStub({ root, fixtures }) {
     return turn
   }
 
-  // Whether a message's body is of its shape: {id, text}, each a string, or
-  // {id, text, files}, files a list of one to ten distinct strings.
+  // The items of each panel that asks, by the panel's ID.
+  const asking = () => new Map([['queue', state.queue], ...state.asking.map(({ id, items }) => [id, items])])
+  // Whether quotes, a message's member for them, is of its form: one to ten
+  // things, no two of one panel and number, each with its revision where its
+  // panel's things have one.
+  function quotesShaped(quotes) {
+    const isNumber = (value) => Number.isInteger(value) && value >= 1
+    const isQuote = (quote) =>
+      quote !== null && typeof quote === 'object' && !Array.isArray(quote) && Object.keys(quote).every((key) => ['panel', 'number', 'revision'].includes(key)) &&
+      typeof quote.panel === 'string' && isNumber(quote.number) && (Object.hasOwn(quote, 'revision') ? isNumber(quote.revision) : !asking().has(quote.panel))
+    return Array.isArray(quotes) && quotes.length >= 1 && quotes.length <= QUOTES_MOST && quotes.every(isQuote) && new Set(quotes.map(({ panel, number }) => JSON.stringify([panel, number]))).size === quotes.length
+  }
+  // Hears what a message quotes, once it is recorded.
+  function hear({ id, quotes = [] }) {
+    waitAgain()
+    if (quotes.length) state.quoted = structuredClone(quotes)
+    for (const { panel, number, revision } of quotes) {
+      const item = asking().get(panel)?.find((each) => each.number === number)
+      if (item && item.revision === revision && !item.answered) Object.assign(item, { answered: true, answeredBy: id })
+    }
+  }
+  // Has each item wait again whose answer's message has no reply.
+  function waitAgain() {
+    for (const item of [...asking().values()].flat()) {
+      const at = item.answeredBy === undefined ? -1 : state.messages.findIndex(({ id }) => id === item.answeredBy)
+      if (at >= 0 && state.messages[at + 1]?.sender !== 'agent') Object.assign(item, { answered: false, answeredBy: undefined })
+    }
+  }
+
+  // Whether a message's body is of its shape: {id, text}, each a string, and
+  // with them, where it has any, files, a list of one to ten distinct strings,
+  // and quotes.
   function shaped(body) {
     if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.id !== 'string' || typeof body.text !== 'string') return false
-    const keys = Object.keys(body)
-    if (!keys.every((key) => ['id', 'text', 'files'].includes(key)) || keys.length !== (Object.hasOwn(body, 'files') ? 3 : 2)) return false
+    if (!Object.keys(body).every((key) => ['id', 'text', 'files', 'quotes'].includes(key))) return false
+    if (Object.hasOwn(body, 'quotes') && !quotesShaped(body.quotes)) return false
     if (!Object.hasOwn(body, 'files')) return true
     const { files } = body
     return Array.isArray(files) && files.length >= 1 && files.length <= FILES_MOST && files.every((id) => typeof id === 'string') && new Set(files).size === files.length
@@ -735,6 +807,7 @@ export function createStub({ root, fixtures }) {
       await script(turn, stub)
     } finally {
       if (state.turn === turn) state.turn = null
+      waitAgain()
       turn.end()
     }
   }
@@ -930,7 +1003,7 @@ export function createStub({ root, fixtures }) {
       cursor: cursorOf({ path: where, changed }),
       refused: found.refused ?? null,
     }
-    return { shown, refused: found.refused ?? null, file: found.refused ? null : { type: found.type, path: at, direction: 'presented', name } }
+    return { shown, refused: found.refused ?? null, exactly: shown.changed.replace('+', `.${String((changed % 1000) * 1000000).padStart(9, '0')}+`), file: found.refused ? null : { type: found.type, path: at, direction: 'presented', name } }
   }
   // GET /api/outputs, a page at a time, or what the read's script does.
   async function outputsAnswer(res, search) {
@@ -1010,6 +1083,22 @@ export function createStub({ root, fixtures }) {
       wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
       answer: () => outputDeleted(res, raw),
       fail: () => refuse(res, 500, 'not_removed', 'The file could not be removed.'),
+      drop: () => req.socket.destroy(),
+    }, stub)
+  }
+
+  // GET /api/dashboard, or what the read's script does.
+  async function dashboardRead(req, res) {
+    const found = async (where) => {
+      const output = state.outputs.find((each) => each.path === where)
+      return output ? shownOutput(output) : null
+    }
+    const answer = async () => json(res, 200, await dashboardOf(state, found))
+    const script = dashboardScripts.shift()
+    if (!script) return answer()
+    await script({
+      answer,
+      refuse: (status, kind) => refuse(res, status, kind, 'Refused by the test.'),
       drop: () => req.socket.destroy(),
     }, stub)
   }
@@ -1277,7 +1366,7 @@ export function createStub({ root, fixtures }) {
       case `GET ${ROUTES[14][0].source}`:
         return json(res, 200, state.mcpServers)
       case `GET ${ROUTES[15][0].source}`:
-        return json(res, 200, { reports_usage: state.reportsUsage, usage: state.usage })
+        return json(res, 200, { reports_usage: state.reportsUsage, usage: state.usage && { ...state.usage, read_at: undefined } })
       case `POST ${ROUTES[16][0].source}`:
         return uploadFile(req, res)
       case `GET ${ROUTES[17][0].source}`:
@@ -1288,6 +1377,8 @@ export function createStub({ root, fixtures }) {
         return outputBytes(req, res, raw)
       case `DELETE ${ROUTES[19][0].source}`:
         return outputDelete(req, res, raw)
+      case `GET ${ROUTES[20][0].source}`:
+        return dashboardRead(req, res)
       case `POST ${ROUTES[9][0].source}`: {
         if (!body || Object.keys(body).length !== 0) return refuse(res, 400, 'bad_request', 'The body is an empty JSON object, {}.')
         const index = state.unsaved.findIndex((session) => session.id === id)
@@ -1399,6 +1490,10 @@ export function createStub({ root, fixtures }) {
     },
     deleteOutput(script) {
       deleteScripts.push(script)
+    },
+    // The next read of the dashboard's script.
+    readDashboard(script) {
+      dashboardScripts.push(script)
     },
     // The next read of the file of this ID's script.
     read(id, script) {

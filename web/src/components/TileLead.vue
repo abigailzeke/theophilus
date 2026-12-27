@@ -21,6 +21,8 @@
 //   the tile's foot. A status that is old is no larger than the words round
 //   it, and in grey, but on a ground of its own: it is a claim about now, and
 //   what is so now is not known.
+// - That the panel is empty, in one sentence, as "No files yet.": under the
+//   tile's head, where the first of what the panel is to hold will stand.
 // - That the panel could not be read: in few words, by themselves or under its
 //   tool's state, and under them the cause, whole. That is its room's last
 //   part and has no end of its own, so that it is the first to go, and is
@@ -62,10 +64,11 @@ const lead = computed(() => props.glance.lead)
 const small = computed(() => props.size === 'small')
 const wide = computed(() => props.size === 'wide')
 const tall = computed(() => props.size === 'tall')
+const isEmpty = computed(() => props.glance.quiet || (lead.value.kind === 'nothing' && props.glance.failure === null))
 // What stands under the lead at the foot of a tall tile, the lead then under
 // the tile's head and not at its foot.
 const following = computed(() => (tall.value ? props.glance.after : []))
-const isAtTop = computed(() => following.value.length > 0 || (lead.value.kind === 'item' && lead.value.by === 'who' && !small.value))
+const isAtTop = computed(() => isEmpty.value || following.value.length > 0 || (lead.value.kind === 'item' && lead.value.by === 'who' && !small.value))
 // The ground a status gives a tile of its own accord.
 const OWN: Record<Extract<Lead, { kind: 'status' }>['tone'], Ground> = { good: 'well', wanting: 'wanting', wrong: 'wrong', waiting: 'plain' }
 const inks = computed(() => {

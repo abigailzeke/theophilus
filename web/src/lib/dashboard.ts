@@ -1,4 +1,4 @@
-// The dashboard, as the App holds it while a view of it is on the screen:
+// The dashboard, as the App holds it, on the screen or not (src/dashboard.ts):
 // every panel, shown or hidden, read from GET /api/dashboard and drawn from
 // its blocks. The body is untrusted, so panelsOf() shapes it, and a panel, a
 // block, an item or a pair not of its shape is passed over. Every string of
@@ -13,19 +13,23 @@
 // kind. A server that sends less is of an earlier version, and its panels
 // are drawn all the same.
 //
-// createDashboard() holds the panels for every view of them at once,
+// createDashboard() holds the panels for every reader of them at once,
 // through three functions given it, one that reads the dashboard, one that
 // shows or hides a panel and one that puts the panels in an order, and
 // nothing else of the App:
-// - open() holds the dashboard for the view that calls it, and returns the
-//   function that lets go of it. The first to open it has it read afresh,
-//   and says so while it is read (`reading`), or that it could not be
-//   (`failed`, by the kind in `failure`), which retry() reads again. A view
-//   that opens it while another holds it has the panels there are, which
-//   are read again behind them. A tick after none holds it, every panel is
-//   let go of, and any read in flight, so that a view that closes as the
-//   next one opens in its place loses nothing; nothing is asked for while
+// - open() holds the dashboard for whoever calls it, a view that shows it or
+//   what keeps it while none does, and returns the function that lets go of
+//   it. The first to open it has it read afresh, and says so while it is read
+//   (`reading`), or that it could not be (`failed`, by the kind in
+//   `failure`). One that opens it while another holds it has the panels there
+//   are, which are read again behind them. A tick after none holds it, every
+//   panel is let go of, and any read in flight, so that a view that closes as
+//   the next one opens in its place loses nothing; nothing is asked for while
 //   nothing is held;
+// - retry() reads all of it again, as the user asks where it could not be
+//   read: one that never came, which is then read as for the first time, or
+//   one that is shown, which is `refreshing` until the answer, or until none
+//   comes. No other read is, so that what asked for this one can be held;
 // - refresh() reads it again, as a notice asks, with the panels kept as
 //   they are shown until the answer comes. Given a panel's ID, as its own
 //   control asks, that panel is `refreshing` until the answer. The server
@@ -42,6 +46,10 @@
 //   seen it;
 // - lapsed() says whether a share shown is of a window that has started
 //   again since it was read, which no notice tells.
+//
+// `waiting` is how many things wait for the user in all the panels together,
+// each by its source's own count: of those shown alone, since a panel that is
+// hidden holds nothing.
 //
 // What is given is what the server last confirmed, with every change it has
 // not answered yet, a choice or an order, made on it in the order they were
@@ -66,10 +74,12 @@
 // go of as the last of them closes. Any other is said to the next.
 //
 // Of a panel that has gone nothing can be kept. That it has gone is then all
-// that is said, whatever was asked of it, until that is noted, or the server has
-// the panel again. A choice that is refused for it takes the panel away at once,
-// as an answer without it does. What else was not kept is said before or after,
-// and is not let go of with it.
+// that is said, by the title it had, whatever was asked of it, until that is
+// noted, or the server has the panel again. A choice that is refused for it
+// takes the panel away at once, as an answer without it does. What else was not
+// kept is said before or after, and is not let go of with it. While the server
+// is not reached that alone is said, and nothing of a panel that has gone
+// (`saidOf`), which then waits to be, and is not let go of either.
 //
 // A panel that is shown holds nothing before the server has answered, and is
 // as one that is read for the first time.
@@ -126,20 +136,27 @@ const ASKS = ['answer', 'review', 'comment'] as const
 export type Asks = (typeof ASKS)[number]
 
 // A question from the agent, which the user answers in the conversation: its
-// number, by which it is told from the others; what it asks for, and what it
+// number, by which it is told from the others, and its revision, by which it is
+// told from itself before the agent rewrote it; what it asks for, and what it
 // asks; the answer the agent suggests, and why; the file it is about, by its
 // path under outputs/, and that file's name, which stands without the path
-// where the server gives none; its picture, by the address of its bytes;
-// when it was asked, which nothing here draws; and whether the user has
+// where the server gives none; the file's media type and its size, null where
+// it is gone or cannot be opened; its picture, by the address of its bytes, and
+// when that was last changed, as the server writes it, since no Date holds all
+// of it; when it was asked, which nothing here draws; and whether the user has
 // answered it, though the agent has not settled it yet.
 export interface Question {
   number: number
+  revision: number | null
   asks: Asks
   question: string
   suggestion: string | null
   why: string | null
   file: string | null
   fileName: string | null
+  mediaType: string | null
+  bytes: number | null
+  changed: string | null
   picture: string | null
   time: Moment | null
   answered: boolean
@@ -213,11 +230,13 @@ export interface HeldPanel extends ReadPanel {
 
 // A change that the server did not keep: whether it was of one panel, which was
 // to be shown or hidden, or of the order of them all; that panel, or the one
-// that was moved, by its ID; and the kind of the failure. Of a panel that has
-// gone it is of that panel, whatever was asked of it, and `unknown_panel`.
+// that was moved, by its ID, with its title; and the kind of the failure. Of a
+// panel that has gone it is of that panel, whatever was asked of it, and
+// `unknown_panel`.
 export interface NotKept {
   of: 'panel' | 'order'
   id: string
+  title: string
   failure: string
 }
 
@@ -225,6 +244,7 @@ type Shaped = Record<string, unknown>
 const object = (given: unknown): Shaped | null => (given !== null && typeof given === 'object' && !Array.isArray(given) ? (given as Shaped) : null)
 const isText = (given: unknown): given is string => typeof given === 'string' && given !== ''
 const isNumber = (given: unknown): given is number => Number.isSafeInteger(given) && (given as number) >= 1
+const isSize = (given: unknown): given is number => Number.isSafeInteger(given) && (given as number) >= 0
 const orNull = (given: unknown): string | null => (isText(given) ? given : null)
 const present = <T>(one: T | null): one is T => one !== null
 // Those of a list's objects that are of their shape, in order.
@@ -237,6 +257,11 @@ const toneOf = (given: unknown): Tone | null => TONES.find((tone) => tone === gi
 // of them hidden or a step up, as the server's own rule has it.
 const OUTPUT_PATH = /^(?!\.)[^/]+(?:\/(?!\.)[^/]+)*$/
 const outputPathOf = (given: unknown): string | null => (isText(given) && OUTPUT_PATH.test(given) ? given : null)
+
+// The media type of a file, a type and a subtype with no parameter, as the
+// server's own rule has it.
+const MEDIA_TYPE = /^[a-z]+\/[a-z0-9][a-z0-9.+-]*$/
+const mediaTypeOf = (given: unknown): string | null => (isText(given) && MEDIA_TYPE.test(given) ? given : null)
 
 // The address of an item's picture, by the one route that serves a file
 // under outputs/, and its version, by when the file was last changed, so
@@ -258,11 +283,14 @@ const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
     return items.length ? { kind: 'list', items } : null
   },
   questions: (given) => {
-    const items = shapedOf(given.items, ({ number, asks, question, suggestion, why, file, file_name: fileName, picture, changed, time, answered }) =>
-      isNumber(number) && isText(question)
-        ? { number, asks: ASKS.find((each) => each === asks) ?? 'answer', question, suggestion: orNull(suggestion), why: orNull(why), file: outputPathOf(file), fileName: orNull(fileName), picture: pictureOf(picture, changed), time: momentOf(time), answered: answered === true }
-        : null,
-    )
+    const items = shapedOf(given.items, ({ number, revision, asks, question, suggestion, why, file, file_name: fileName, media_type: mediaType, bytes, picture, changed: changedAt, time, answered }) => {
+      if (!isNumber(number) || !isText(question)) return null
+      const changed = momentOf(changedAt) && orNull(changedAt)
+      return {
+        number, revision: isNumber(revision) ? revision : null, asks: ASKS.find((each) => each === asks) ?? 'answer', question, suggestion: orNull(suggestion), why: orNull(why),
+        file: outputPathOf(file), fileName: orNull(fileName), mediaType: mediaTypeOf(mediaType), bytes: isSize(bytes) ? bytes : null, changed, picture: pictureOf(picture, changed), time: momentOf(time), answered: answered === true,
+      }
+    })
     // One number is one question's alone.
     const numbers = items.map(({ number }) => number)
     const each = items.filter(({ number }, at) => numbers.indexOf(number) === at)
@@ -327,9 +355,27 @@ const STATES: Record<string, { tone: Tone; text: string }> = {
 // that says only that the tool's state is not known.
 const NOT_READY: ReadonlySet<string> = new Set(['needs sign-in', 'failed', 'pending', 'disabled'])
 
+// The server's word for a panel that it does not have.
+const UNKNOWN = 'unknown_panel'
+
+// A panel that has gone, from the dashboard or from what is shown of it, for a
+// view that shows it still: what it held as it was last shown, as one that
+// could not be read again, the state of its tool among it; and whether a panel
+// is one.
+export const goneFrom = (panel: HeldPanel): HeldPanel => ({ ...panel, ...missedBy(UNKNOWN), refreshing: false, saving: false })
+export const hasGone = ({ failure }: ReadPanel): boolean => failure === UNKNOWN
+
+// Whether a change was not kept since its panel has gone.
+export const isOfGone = ({ of, failure }: NotKept): boolean => of === 'panel' && failure === UNKNOWN
+
+// Whether the server was not reached, which every panel knows of itself; and
+// what is to be said, among such panels, of the change that was not kept.
+export const isSilent = (panels: readonly ReadPanel[]): boolean => panels.some(({ unanswered }) => unanswered)
+export const saidOf = (notKept: NotKept | null, panels: readonly ReadPanel[]): NotKept | null => (notKept && isOfGone(notKept) && isSilent(panels) ? null : notKept)
+
 // Whether how a panel's tool stands is why the panel could not be filled,
 // which its state then says by itself. It never is why the whole dashboard
-// could not be read.
+// could not be read, nor why the panel has gone.
 export const failsByState = ({ tool, state, failure, unanswered }: ReadPanel): boolean => failure !== null && !unanswered && tool !== null && state !== null && NOT_READY.has(state)
 
 // Questions as they are shown: those that wait for the user, and then those
@@ -369,8 +415,6 @@ export function drawnBlocks(panel: Panel): Block[] {
 // that is no dashboard. Every other is the server's word.
 const UNREACHABLE = 'unreachable'
 const FAILED = 'failed'
-// The server's word for a panel that it does not have.
-const UNKNOWN = 'unknown_panel'
 
 // The answer of each route: its panels, or the kind of its failure.
 function answerOf(result: Result<unknown>): { panels: Panel[] } | { kind: string } {
@@ -434,7 +478,7 @@ interface Refused {
   failure: string
 }
 
-const nothingRead = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null })
+const nothingRead = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null, refreshing: false })
 
 export function createDashboard(read: ReadDashboard, show: ShowPanel, order: ArrangePanels, now: () => Date = () => new Date()) {
   // The panels as the server last confirmed them; the changes it has not
@@ -443,6 +487,8 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
   const confirmed = shallowRef<Omit<HeldPanel, 'saving'>[]>([])
   const changes = shallowRef<Change[]>([])
   const refused = shallowRef<Refused[]>([])
+  // The title of each panel there was, by its ID, for one that has gone.
+  const titles = new Map<string, string>()
   const settled = computed(() => confirmed.value.map((panel): HeldPanel => ({ ...panel, saving: false })))
   // The panel that a change was of, the last of several that is there; or none,
   // where it has gone.
@@ -451,18 +497,20 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
   const held = reactive({
     ...nothingRead(),
     panels: computed(() => changes.value.reduce(made, settled.value)),
+    waiting: computed((): number => held.panels.reduce((sum, { shown, count }) => sum + (shown ? (count ?? 0) : 0), 0)),
     savingOrder: computed(() => changes.value.some(isOrder)),
     notKept: computed((): NotKept | null => {
       const last = refused.value.at(-1)
       if (!last || held.phase !== 'shown') return null
       const { change, failure } = last
       const id = idOf(change)
-      return id === undefined ? { of: 'panel', id: change.id, failure: UNKNOWN } : { of: isOrder(change) ? 'order' : 'panel', id, failure }
+      const about = { id: id ?? change.id, title: titles.get(id ?? change.id)! }
+      return id === undefined ? { of: 'panel', ...about, failure: UNKNOWN } : { of: isOrder(change) ? 'order' : 'panel', ...about, failure }
     }),
   })
   // Those that are said now, by the last of them: that they were not kept, for
   // which one Retry asks again, or that their panels have gone.
-  const saidNow = () => refused.value.filter((each) => held.notKept !== null && isGone(each) === isGone(refused.value.at(-1)!))
+  const saidNow = () => refused.value.filter((each) => saidOf(held.notKept, held.panels) !== null && isGone(each) === isGone(refused.value.at(-1)!))
   const letGoOf = (those: readonly Refused[]) => void (refused.value = refused.value.filter((each) => !those.includes(each)))
   // How many views hold the dashboard, and whether it is held, which it is
   // still for a tick after the last of them has closed; the number of the
@@ -490,6 +538,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
 
   function take(panels: Panel[]) {
     const at = now()
+    for (const { id, title } of panels) titles.set(id, title)
     const had = new Map(confirmed.value.map((panel) => [panel.id, panel]))
     confirmed.value = panels.map((panel) => {
       const before = had.get(panel.id)
@@ -514,6 +563,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     if (before !== answered) isDue = true
     else if ('panels' in answer) take(answer.panels)
     if (isDue) return void readNow()
+    held.refreshing = false
     if ('kind' in answer && held.phase !== 'shown') Object.assign(held, { phase: 'failed', failure: answer.kind })
     const missed = 'kind' in answer && missedBy(answer.kind)
     confirmed.value = confirmed.value.map((panel) => ({ ...panel, ...missed, refreshing: false }))
@@ -527,8 +577,9 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
   }
 
   function retry() {
-    if (held.phase !== 'failed') return
-    Object.assign(held, { phase: 'reading', failure: null })
+    if (!views) return
+    if (held.phase === 'shown') held.refreshing = true
+    else Object.assign(held, nothingRead())
     refresh()
   }
 

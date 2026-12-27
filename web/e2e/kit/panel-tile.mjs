@@ -4,8 +4,9 @@
 // opens; what leads it, by each kind and at each size; that no word of it is
 // cut or broken, and that a tall tile has of what follows the lead what there
 // is room for, each whole; a picture's place, and a file's icon where it cannot
-// be loaded; one with no more to say than that it is there, half as high; its
-// rows, in part; a panel being read, one that could not be read again and one
+// be loaded; an empty one's sentence, where its first row would stand; its
+// rows, in part, and as high where there are fewer than it asks for; a panel
+// being read, one that could not be read again and one
 // that could not be loaded, which is there to be read, with why where there is
 // room for all of it, and the failure's mark on those two alone; what is left
 // of what leads a small tile under a head as high as any is; its one control,
@@ -24,21 +25,21 @@ export { fixtures }
 const KINDS = ['time', 'who', 'picture', 'title', 'share', 'status', 'pair', 'questions', 'line']
 const SIZES = ['small', 'wide', 'tall']
 const EACH = SIZES.flatMap((size) => KINDS.map((kind) => ({ state: `tile-${kind}-${size}`, kind, size, ground: kind === 'status' ? 'well' : 'plain', faint: kind === 'status' })))
-// Those that show rows: how many, and what the row under them says.
-const ROWS = { 'three-asked': [3, null], 'ten-asked': [3, '5 more questions · 2 answered'], standing: [3, null], 'all-answered': [3, null], club: [2, '2 more questions'], agenda: [3, '3 more items'], errands: [3, '1 more item'], letters: [3, '31 more items'], 'asked-kept': [1, null], 'one-asked': [1, '9 more questions'], 'one-kept': [1, '9 more questions'], 'one-file': [1, '1 more item'], 'asked-to-read': [3, null] }
-// Those with no more to say than that they are there, and what they say.
-const BRIEF = { empty: 'No files yet.', 'empty-wide': 'No files yet.', 'never-pending': 'Still connecting', connected: 'Connected', 'connected-wide': 'Connected · 7 tools', 'connected-kept': 'Connected', 'connected-first': '', off: 'Turned off', 'tool-account': 'Connected', 'tool-connection': 'Connected', 'tool-built-in': 'Connected', 'tool-own': 'Connected', 'tool-new': 'Connected', 'empty-kept': 'No files yet.', 'empty-again': 'No files yet.', 'connected-kept-again': 'Connected', 'connected-named': 'Connected', 'empty-kept-wide': 'No files yet.', 'connected-kept-wide': 'Connected · 7 tools' }
-// How old those are that say so, on that line, and what stands there of a
-// read that failed; the rest have neither.
-const LINES = { 'connected-kept': [null, 'failed'], 'empty-kept': ['20m ago', 'failed'], 'empty-again': ['20m ago', 'spinner'], 'connected-kept-again': [null, 'spinner'], 'connected-named': [null, 'failed'], 'empty-kept-wide': ['20m ago', 'failed'], 'connected-kept-wide': [null, 'failed'] }
+// Those that show rows: how many, what the row under them says, and how many
+// they ask for, where there are fewer.
+const ROWS = { 'one-of-three': [1, null, 3], 'three-asked': [3, null], 'ten-asked': [3, '5 more questions · 2 answered'], standing: [3, null], 'all-answered': [3, null], club: [2, '2 more questions'], agenda: [3, '3 more items'], errands: [3, '1 more item'], letters: [3, '31 more items'], 'asked-kept': [1, null, 3], 'one-asked': [1, '9 more questions'], 'one-kept': [1, '9 more questions'], 'one-file': [1, '1 more item'], 'asked-to-read': [3, null] }
 // Each other state, and the ground it stands on.
-const STATES = { loading: 'plain', kept: 'plain', 'kept-well': 'plain', 'kept-below': 'plain', 'kept-again': 'plain', again: 'plain', never: 'plain', 'never-connected': 'plain', 'never-seen': 'plain', 'connected-again': 'plain', nothing: 'plain', wanting: 'wanting', wrong: 'wrong', 'wanting-kept': 'wanting', 'wrong-kept': 'wrong', 'wanting-silent': 'wanting', unlit: 'wrong', lost: 'plain', aged: 'plain', counted: 'plain', 'counted-line': 'plain', working: 'plain', 'kept-small': 'plain', 'kept-told': 'plain', 'lost-wide': 'plain', 'working-tall': 'plain', 'connected-tall': 'plain', ...Object.fromEntries(Object.keys(ROWS).map((each) => [each, 'plain'])) }
-const WIDE = ['kept', 'again', 'lost-wide', ...Object.keys(ROWS)]
+const STATES = { loading: 'plain', kept: 'plain', 'kept-well': 'plain', 'kept-below': 'plain', 'kept-again': 'plain', again: 'plain', never: 'plain', 'never-connected': 'plain', 'never-seen': 'plain', 'connected-again': 'plain', nothing: 'plain', wanting: 'wanting', wrong: 'wrong', 'wanting-kept': 'wanting', 'wrong-kept': 'wrong', 'wanting-silent': 'wanting', unlit: 'wrong', lost: 'plain', aged: 'plain', counted: 'plain', 'counted-line': 'plain', working: 'plain', 'kept-small': 'plain', 'kept-told': 'plain', 'lost-wide': 'plain', ...Object.fromEntries(['empty', 'empty-wide', 'never-pending', 'connected', 'connected-wide', 'connected-kept', 'connected-first', 'off', 'tool-account', 'tool-connection', 'tool-built-in', 'tool-own', 'tool-new', 'empty-kept', 'empty-again', 'connected-kept-again', 'connected-named', 'empty-kept-wide', 'connected-kept-wide', 'none-asked'].map((each) => [each, 'plain'])), 'working-tall': 'plain', 'connected-tall': 'plain', ...Object.fromEntries(Object.keys(ROWS).map((each) => [each, 'plain'])) }
+const WIDE = ['kept', 'again', 'lost-wide', 'empty-wide', 'connected-wide', 'empty-kept-wide', 'connected-kept-wide', 'none-asked', ...Object.keys(ROWS)]
+// What each that is empty says, in one sentence; and those that say how they
+// stand, at their foot.
+const EMPTY = { empty: 'No files yet.', 'empty-wide': 'No files yet.', 'empty-kept': 'No files yet.', 'empty-again': 'No files yet.', 'empty-kept-wide': 'No files yet.', nothing: 'Nothing to show.', 'none-asked': 'Nothing waiting.' }
+const AT_FOOT = ['connected', 'connected-wide', 'connected-tall', 'never', 'never-connected', 'counted-line']
 // Those whose mark stands large and faint behind them.
 const FAINT = ['wanting', 'wrong', 'wanting-kept', 'wrong-kept', 'unlit']
 // How old each that says so is; whether the failure's mark, or a spinner,
 // stands before that; and the number beside the title of each that has one.
-const AGES = { kept: ['20m ago', 'failed'], 'kept-small': ['20m ago', 'failed'], 'kept-told': ['20m ago', null], 'kept-below': ['20m ago', 'failed'], 'kept-again': ['20m ago', 'spinner'], again: ['20m ago', 'spinner'], 'kept-well': ['just now', 'failed'], 'wanting-kept': [null, null], 'wrong-kept': [null, null], 'wanting-silent': [null, 'failed'], 'asked-kept': ['20m ago', 'failed'], 'one-kept': ['20m ago', 'failed'], aged: ['2h ago', null], never: [null, 'failed'], 'never-connected': [null, 'failed'], 'never-seen': [null, 'failed'], working: [null, null] }
+const AGES = { kept: ['20m ago', 'failed'], 'kept-small': ['20m ago', 'failed'], 'kept-told': ['20m ago', null], 'kept-below': ['20m ago', 'failed'], 'kept-again': ['20m ago', 'spinner'], again: ['20m ago', 'spinner'], 'kept-well': ['just now', 'failed'], 'wanting-kept': [null, null], 'wrong-kept': [null, null], 'wanting-silent': [null, 'failed'], 'asked-kept': ['20m ago', 'failed'], 'one-kept': ['20m ago', 'failed'], aged: ['2h ago', null], 'connected-kept': [null, 'failed'], 'empty-kept': ['20m ago', 'failed'], 'empty-again': ['20m ago', 'spinner'], 'connected-kept-again': [null, 'spinner'], 'connected-named': [null, 'failed'], 'empty-kept-wide': ['20m ago', 'failed'], 'connected-kept-wide': [null, 'failed'], never: [null, 'failed'], 'never-connected': [null, 'failed'], 'never-seen': [null, 'failed'], working: [null, null] }
 // Every state of the page that has the failure's mark; and what those say of
 // which nothing could be loaded, all of it there to be read, and what is heard
 // of them in place of that, where the App has words for why.
@@ -60,11 +61,12 @@ export default async function panelTile(kit) {
   const { page, mode, check, state, section, press, tabTo, settle, shoot } = kit
   await page.waitForFunction((where) => [...document.querySelectorAll(`${where} [data-slot=picture] img`)].every((img) => img.complete), {}, section)
   // How high a tile is, in rows of the wall: four where it is tall and two
-  // where it is not, but where it shows rows of its own, which has one for
-  // each of those and one for its head and what counts the rest.
+  // where it is not, but where it is wide and asks for rows of its own, which
+  // has one for each of those and one for its head and what counts the rest.
   const grid = await gridOf(page)
   const high = (rows) => highOf(rows, grid)
-  const heightOf = (each, size) => high(each in ROWS ? ROWS[each][0] + 1 : size === 'tall' && each !== 'connected-tall' ? 4 : 2)
+  const asks = (each) => (each === 'none-asked' ? 3 : ROWS[each]?.at(2) ?? ROWS[each]?.at(0) ?? null)
+  const heightOf = (each, size) => high(asks(each) !== null ? asks(each) + 1 : size === 'tall' ? 4 : 2)
 
   for (const each of EACH) {
     const problems = [...await page.$eval(state(each.state), tileLook, { ...each, height: heightOf(each.state, each.size) }), ...await page.$eval(state(each.state), leadLook, each), ...await page.$eval(state(each.state), wholeWords)]
@@ -74,11 +76,6 @@ export default async function panelTile(kit) {
     const size = /tall/.test(each) ? 'tall' : WIDE.includes(each) ? 'wide' : 'small'
     const problems = [...await page.$eval(state(`tile-${each}`), tileLook, { size, ground, faint: FAINT.includes(each), height: heightOf(each, size) }), ...await page.$eval(state(`tile-${each}`), wholeWords)]
     check(`tile-${each}: a tile as any other, on its ground, no word of it cut or broken`, problems.length === 0, problems.join(' | '))
-  }
-  const briefly = async (each) => [...await page.$eval(state(`tile-${each}`), briefLook, BRIEF[each], LINES[each] ?? [null, null]), ...await page.$eval(state(`tile-${each}`), wholeWords)]
-  for (const [each, says] of Object.entries(BRIEF)) {
-    const problems = await briefly(each)
-    check(`tile-${each}: half as high as a small tile, less half the room between two: its mark of 20, its title in the text's colour with the whole of its line, over ${says ? 'one line in grey, with the failure\'s mark at its end or how old it is at its start' : 'a shape while it is read'}, and the sign that it opens, level with their middle`, problems.length === 0, problems.join(' | '))
   }
   for (const each of LONGS) {
     const problems = await page.$eval(state(`tile-${each}`), wholeWords, false)
@@ -107,14 +104,9 @@ export default async function panelTile(kit) {
   const pictures = [...await page.$eval(state('tile-picture-small'), pictureLook, 'over'), ...await page.$eval(state('tile-picture-tall'), pictureLook, 'over'), ...await page.$eval(state('tile-picture-wide'), pictureLook, 'beside'), ...await page.$eval(state('tile-lost'), pictureLook, 'over', true), ...await page.$eval(state('tile-lost-wide'), pictureLook, 'beside', true), ...await page.$eval(state('tile-long-picture'), pictureLook, 'beside')]
   check('a picture fills its place, over its name on a small tile and a tall one and to the edges of a wide one\'s right half, clear of its words however long they are, the sign that the tile opens on a ground of its own over it; and a file\'s icon stands in that place where it cannot be loaded', pictures.length === 0, pictures.join(' | '))
 
-  const heights = await page.evaluate((...where) => where.map((each) => {
-    const root = document.querySelector(each)
-    root.style.alignSelf = 'start'
-    const { height } = root.firstElementChild.getBoundingClientRect()
-    root.style.removeProperty('align-self')
-    return Math.round(height)
-  }), ...['tile-connected', 'tile-empty', 'tile-connected-first', 'tile-long-brief', 'tile-connected-tall', 'tile-nothing', 'tile-never-connected'].map(state))
-  check('one with no more to say than that it is there is one row of the wall high by itself, whatever it says and while it is read, so that two of them and the room between are one small tile, which it is where it is tall, and where nothing of it could be loaded', JSON.stringify(heights) === JSON.stringify([1, 1, 1, 1, 2, 2, 2].map((rows) => Math.round(high(rows)))), JSON.stringify(heights))
+  const empty = async () => (await Promise.all([...Object.entries(EMPTY), ...AT_FOOT.map((each) => [each, null])].map(async ([each, says]) => (await page.$eval(state(`tile-${each}`), emptyLook, says)).map((problem) => `${each}: ${problem}`)))).flat()
+  const nothing = await empty()
+  check('an empty tile, one line of the server\'s own or nothing to show, says so in one sentence where its first row would stand, right under its head, in grey; and that nothing could be loaded, how a tool stands, and a line under which something waits stand at the foot', nothing.length === 0, nothing.join(' | '))
 
   const heads = []
   for (const [each, meant] of Object.entries(AGES)) heads.push(...(await page.$eval(state(`tile-${each}`), headLook, meant)).map((problem) => `${each}: ${problem}`))
@@ -131,11 +123,11 @@ export default async function panelTile(kit) {
   check('how many things wait stands beside the title, in a filled green circle of 20, and in dark in the light green; and nothing where none do', counts.length === 0, counts.join(' | '))
 
   const rows = []
-  for (const [each, [shown, rest]] of Object.entries(ROWS)) rows.push(...(await page.$eval(state(`tile-${each}`), rowsInTile, { shown, rest, isRead: each === 'asked-to-read' })).map((problem) => `${each}: ${problem}`))
+  for (const [each, [shown, rest]] of Object.entries(ROWS)) rows.push(...(await page.$eval(state(`tile-${each}`), rowsInTile, { shown, rest, asks: asks(each), isRead: each === 'asked-to-read' })).map((problem) => `${each}: ${problem}`))
   rows.push(...await page.$eval(section, keptToRows))
   const alone = await Promise.all(['one-asked', 'one-kept', 'one-file'].map((each) => page.$eval(`${state(`tile-${each}`)} [data-testid=tile-head]`, oneLine)))
   check('one that is asked for one row and holds more has a head of one line, its title ended by an ellipsis and its age beside it, so that the row keeps its whole height', alone.flat().length === 0, alone.flat().join(' | '))
-  check('a wide tile that is asked for rows has the first of them from the start of its head to its end, each as high as the next, each question with one line under it and a circle at its end where a reply is taken, then how many more there are, and of what, by its source\'s number where that is more than it holds; and none of them the control the title is', rows.length === 0, rows.join(' | '))
+  check('a wide tile that is asked for rows has the first of them from the start of its head to its end, each as high as the next, each question with one line under it and a circle at its end where a reply is taken, then how many more there are, and of what, by its source\'s number where that is more than it holds; where there are fewer than it asks for, each is as high as among as many as that, and the rest of the tile is empty; and none of them the control the title is', rows.length === 0, rows.join(' | '))
 
   // What is heard of a tile, as Chrome's accessibility tree has it.
   const heardOf = async (name) => {
@@ -175,7 +167,8 @@ export default async function panelTile(kit) {
   await tabTo(`${pressed} [data-testid=tile-title]`)
   await settle()
   const ring = await page.$eval(`${pressed} [data-testid=tile-title]`, ringLook)
-  // One that leads by a picture, one half as high, and one on each ground.
+  // One that leads by a picture, one of a tool that is only there, and one on
+  // each ground.
   for (const each of ['tile-picture-wide', 'tile-connected', 'tile-status-small', 'tile-wanting', 'tile-wrong']) {
     await tabTo(`${state(each)} [data-testid=tile-title]`)
     await settle()
@@ -212,7 +205,7 @@ export default async function panelTile(kit) {
 
   // Words and marks, from pixels: at rest, and with the mouse on the tile,
   // then pressed, and on a control among its rows. A phone has no hover.
-  const drawn = [...EACH.map((one) => one.state), ...[...Object.keys(STATES), ...Object.keys(BRIEF)].map((one) => `tile-${one}`), 'tile-long-status', 'tile-long-wanting', 'tile-long-well', 'tile-long', 'tile-long-asked'].map(state)
+  const drawn = [...EACH.map((one) => one.state), ...Object.keys(STATES).map((one) => `tile-${one}`), 'tile-long-status', 'tile-long-wanting', 'tile-long-well', 'tile-long', 'tile-long-asked'].map(state)
   const hold = async (how, words, selectors, at) => {
     const found = await lowestOf(page, selectors, { at })
     console.log(`  panel-tile, ${mode.name}: from pixels, ${how}, the lowest words ${found.words.toFixed(2)} to 1, the lowest marks ${found.marks.toFixed(2)} to 1`)
@@ -273,17 +266,16 @@ export default async function panelTile(kit) {
   }
 
   if (!mode.viewport.isMobile) return
-  const narrow = await atWidths(kit, async (width) => [
+  const narrow = await atWidths(kit, async () => [
     ...await page.$eval(section, (root) => [...window.e2e.controls(root).problems, ...window.e2e.pastTheSide(root.querySelectorAll('*')), ...(document.documentElement.scrollWidth > window.innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide`] : [])]),
-    ...(await Promise.all([...EACH.map((one) => one.state), ...[...Object.keys(STATES), ...Object.keys(BRIEF)].map((one) => `tile-${one}`), 'tile-wide', 'tile-full', 'tile-many'].map(async (each) => (await page.$eval(state(each), wholeWords)).map((problem) => `${each}: ${problem}`)))).flat(),
-    ...(await Promise.all(Object.keys(BRIEF).map(async (each) => (await briefly(each)).map((problem) => `${each}: ${problem}`)))).flat(),
-    ...([320, 390].includes(width) ? await page.$eval(section, namesCut) : []),
+    ...(await Promise.all([...EACH.map((one) => one.state), ...Object.keys(STATES).map((one) => `tile-${one}`), 'tile-wide', 'tile-full', 'tile-many'].map(async (each) => (await page.$eval(state(each), wholeWords)).map((problem) => `${each}: ${problem}`)))).flat(),
+    ...await empty(),
     ...(await Promise.all(['tile-share-small', 'tile-full', 'tile-aged'].map((each) => page.$eval(state(each), ringClear)))).flat(),
     ...(await Promise.all(Object.entries(AGES).map(async ([each, meant]) => (await page.$eval(state(`tile-${each}`), headLook, meant)).map((problem) => `${each}: ${problem}`)))).flat(),
     ...await unread(),
     ...(await page.$eval(section, causes)).problems,
   ])
-  check('at 320, 360, 390 and 430 wide, every control of a tile is 44 by 44 at least, nothing runs past the side, no word is cut or broken, the name of a tool of one or two words is whole at 320 and 390 on a tile half as high, with the failure\'s mark or without, a tile\'s age stands clear of its title, and why nothing could be loaded is there to be read', narrow.length === 0, narrow.join(' | '))
+  check('at 320, 360, 390 and 430 wide, every control of a tile is 44 by 44 at least, nothing runs past the side, no word is cut or broken, an empty tile\'s sentence stands under its head, a tile\'s age stands clear of its title, and why nothing could be loaded is there to be read', narrow.length === 0, narrow.join(' | '))
 }
 
 // Runs in the page, on a tile's state: the tile itself, which stands in a
@@ -400,59 +392,19 @@ function underLook(root, meant) {
   return problems
 }
 
-// Runs in the page, on the state of a tile with no more to say than that it
-// is there: the line it says, or "" for a shape in its place; and of that
-// line how old it is, or null, and what stands there of a read that failed,
-// or null. Its own mark gives way where the tile's words have less room than
-// eight widths of the text.
-function briefLook(root, says, [aged, sign]) {
-  const { colour, themed } = window.e2e
+// Runs in the page, on the state of a tile that is empty: the one sentence it
+// says, and that this begins right under its head, its room empty from there to
+// its foot; or, by null, of one that is not, that what it says ends at its foot.
+function emptyLook(root, says) {
   const problems = []
-  const tile = root.querySelector('[data-testid=panel-tile]')
-  const box = tile.getBoundingClientRect()
-  const middle = box.top + box.height / 2
-  const style = getComputedStyle(tile)
-  const side = window.innerWidth < 352 ? 12 : 16
-  if (tile.dataset.brief !== '' || tile.dataset.ground !== 'plain' || style.backgroundColor !== colour('agent-tile') || style.borderTopLeftRadius !== themed('border-top-left-radius', '--radius-panel')) problems.push(`${tile.dataset.brief} on ${tile.dataset.ground}, ${style.backgroundColor}, corner ${style.borderTopLeftRadius}`)
-  if (box.height < parseFloat(themed('min-height', '--min-height-panel-row')) - 0.5) problems.push(`${box.height} tall`)
-  const [mark, opens] = ['[data-testid=panel-mark]', '[data-testid=tile-opens] svg'].map((part) => tile.querySelector(part).getBoundingClientRect())
-  const isMarked = box.width - 2 * side >= 128
-  if (tile.querySelectorAll('[data-testid=panel-mark]').length !== 1 || (mark.width > 0) !== isMarked || (isMarked && (Math.abs(mark.width - 20) > 0.5 || Math.abs(mark.left - box.left - side) > 0.5 || Math.abs(mark.top + 10 - middle) > 1))) problems.push(`its mark ${mark.width} wide at ${mark.left - box.left}, ${mark.top + 10 - middle} from its middle`)
-  if (Math.abs(opens.width - 14) > 0.5 || Math.abs(box.right - opens.right - side + 4) > 0.5 || Math.abs(opens.top + 8 - middle) > 1) problems.push(`the sign that it opens ${opens.width} wide, ${box.right - opens.right} from its side`)
-  const title = tile.querySelector('[data-testid=tile-title] bdi')
-  const look = getComputedStyle(title)
-  if (look.fontSize !== themed('font-size', '--text-sm') || look.fontWeight !== '500' || look.color !== colour('agent-tile-foreground') || title.getBoundingClientRect().height > 20.5) problems.push(`its title ${look.fontSize} ${look.fontWeight} ${look.color}, ${title.getBoundingClientRect().height} tall`)
-  // Its words from its start or its mark to the sign that it opens.
-  const from = isMarked ? mark.right + 8 : box.left + side
-  if (Math.abs(title.getBoundingClientRect().left - from) > 0.5) problems.push(`its title from ${title.getBoundingClientRect().left - from}`)
-  if (title.scrollWidth > title.clientWidth + 1 && title.getBoundingClientRect().right < opens.left - 5) problems.push(`its title cut ${opens.left - title.getBoundingClientRect().right} before the sign that it opens`)
-  const line = tile.querySelector('[data-testid=tile-line]')
-  const words = [...line?.querySelectorAll('bdi') ?? []]
-  if (words.map((each) => each.textContent).join(' · ') !== says) problems.push(`it says "${line?.textContent.trim()}"`)
-  const [age, failed, spinner] = ['[data-testid=tile-age]', '[data-testid=tile-failed]', '[data-slot=spinner]'].map((part) => tile.querySelector(part))
-  if ((age?.textContent.trim() ?? null) !== aged || Boolean(failed) !== (sign === 'failed') || Boolean(spinner) !== (sign === 'spinner')) problems.push(`how old "${age?.textContent.trim()}", ${failed ? 'the' : 'no'} failure's mark, ${spinner ? 'a' : 'no'} spinner`)
-  if (failed && getComputedStyle(failed).color !== colour('destructive')) problems.push(`its failure's mark ${getComputedStyle(failed).color}`)
-  // What stands there of a failure is on that line, whole: with the age at
-  // its start, or right after the words. And of words beside an age there are
-  // some letters, or none.
-  const stands = (failed ?? spinner)?.parentElement
-  if (stands) {
-    const [at, row] = [stands, line].map((each) => each.getBoundingClientRect())
-    const start = age ? row.left : stands.previousElementSibling.getBoundingClientRect().right + 6
-    if (at.top < row.top - 0.5 || at.bottom > row.bottom + 0.5 || at.right > row.right + 0.5 || Math.abs(at.left - start) > 0.5) problems.push(`its failure from ${at.left - row.left} to ${at.right - row.left} on a line ${row.width} wide, not from ${start - row.left}`)
-    const said = words[0].parentElement.getBoundingClientRect()
-    if (age && said.top < row.bottom - 0.5 && said.width < 24) problems.push(`its words ${said.width} wide beside its age`)
-  }
-  if (line && (getComputedStyle(line).color !== colour('muted-foreground') || getComputedStyle(line).fontSize !== themed('font-size', '--text-xs') || Math.abs(line.getBoundingClientRect().top - title.getBoundingClientRect().bottom) > 0.5)) problems.push(`its line ${getComputedStyle(line).color} ${getComputedStyle(line).fontSize}`)
-  if (!line && !tile.querySelector('[data-slot=skeleton]')) problems.push('no shape in its line\'s place')
-  if (tile.querySelector('[data-testid=tile-lead]')) problems.push('a lead')
+  const [head, room] = ['tile-head', 'tile-lead'].map((part) => root.querySelector(`[data-testid=${part}]`))
+  const parts = [...room.children].filter((part) => !window.kit.cutAway(part)).map((part) => part.getBoundingClientRect())
+  const [under, above] = [parts[0].top - head.getBoundingClientRect().bottom, room.getBoundingClientRect().bottom - parts.at(-1).bottom]
+  if (says === null) return above > 0.5 ? [`what it says ends ${above} above the foot of its room`] : []
+  if (room.textContent.trim() !== says || parts.length !== 1) problems.push(`it says "${room.textContent.trim()}"`)
+  if (Math.abs(under - 8) > 0.5 || !(above > 8)) problems.push(`its sentence ${under} under its head, and ${above} above the foot of its room`)
+  if (getComputedStyle(room.firstElementChild).color !== window.e2e.colour('muted-foreground')) problems.push(`its sentence in ${getComputedStyle(room.firstElementChild).color}`)
   return problems
-}
-
-// Runs in the page: each tile half as high whose name is no longer than two
-// short words, and is cut.
-function namesCut(section) {
-  return [...section.querySelectorAll('[data-brief] [data-testid=tile-title] bdi')].filter((name) => name.textContent.length <= 13 && name.scrollWidth > name.clientWidth).map((name) => `"${name.textContent}" is cut to ${name.clientWidth} of ${name.scrollWidth}`)
 }
 
 // Runs in the page, on a tile's state: the number beside its title, or none.
@@ -471,9 +423,9 @@ function countLook(root, { meant, isDark }) {
 }
 
 // Runs in the page, on the state of a tile that shows rows: how many, where
-// they stand, and what the row under them says; `isRead` where no reply is
-// taken.
-function rowsInTile(root, { shown, rest, isRead }) {
+// they stand, by how many it asks for, and what the row under them says;
+// `isRead` where no reply is taken.
+function rowsInTile(root, { shown, rest, asks, isRead }) {
   const problems = []
   const tile = root.querySelector('[data-testid=panel-tile]')
   const box = tile.getBoundingClientRect()
@@ -494,7 +446,11 @@ function rowsInTile(root, { shown, rest, isRead }) {
   const highs = rows.map((row) => row.clientHeight)
   if (Math.max(...highs) - Math.min(...highs) > 1) problems.push(`its rows ${highs.join(', ')} high`)
   if (Math.abs(rows[0].getBoundingClientRect().top - head.bottom - 4) > 0.5) problems.push(`its rows ${rows[0].getBoundingClientRect().top - head.bottom} under its head`)
-  if (Math.abs(box.bottom - last.bottom - 6) > 0.5) problems.push(`its rows end ${box.bottom - last.bottom} above its foot`)
+  // Where there are fewer than are asked for, each has a share of the tile as
+  // if all were there.
+  const from = rows[0].getBoundingClientRect().top
+  const foot = from + ((box.bottom - 6 - from) * shown) / asks
+  if (Math.abs(foot - last.bottom) > 1) problems.push(`its rows end ${box.bottom - last.bottom} above its foot, where they have ${shown} of ${asks} shares of it`)
   return problems
 }
 

@@ -1,5 +1,5 @@
 """The server's own data for the dashboard (theophilus.own_data): what each
-of its five panels holds, what each says when the server has nothing yet,
+of its six panels holds, what each says when the server has nothing yet,
 how many things wait for the user, which readings are of a time and which it
 is, and what the generic panel says of a tool. Every block is held to its
 panel's definition as it ships, and so is which panel counts. Every file and
@@ -16,7 +16,11 @@ from files_support import png, png_of
 from test_api_server_earlier import Conversation
 from test_failed_consolidations import NOTHING_FOUND, fails_for_good
 from test_outputs import opened_of, read_of
-from theophilus.conversation import memory_update, next_update_at
+from theophilus.conversation import (
+    memory_update,
+    next_update_at,
+    updates_by_messages,
+)
 from theophilus.outputs import Outputs
 from theophilus.own_data import (
     FILES_SHOWN,
@@ -27,11 +31,25 @@ from theophilus.own_data import (
     OwnData,
     tool_given,
 )
-from theophilus.panel_blocks import Given, NotFilled, fitted, is_moment
+from theophilus.panel_blocks import (
+    MOST_ITEMS,
+    Given,
+    NotFilled,
+    fitted,
+    is_moment,
+)
 from theophilus.panel_definitions import OWN, shipped
+from theophilus.plain_text import LINE_LENGTH
 from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.memory import MemoryUnavailable, Parties
-from theophilus.ports.provider import Usage
+from theophilus.ports.provider import (
+    DONE,
+    FAILED,
+    STOPPED,
+    WORKING,
+    Subagent,
+    Usage,
+)
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.tool_registry import (
     CONNECTED,
@@ -68,6 +86,9 @@ class Reads:
     def __getattr__(self, name):
         return getattr(self._memory, name)
 
+    def latest_updates(self, limit):
+        return updates_by_messages(self, limit)
+
     def next_day_start(self, hour):
         return AT_FOUR + timedelta(days=1)
 
@@ -97,9 +118,12 @@ def own(memory, files, queue):
                    update=lambda: memory_update(Reads(memory)),
                    context=lambda: (*made.numbers, made.replied_at),
                    next_update=lambda: next_update_at(Reads(memory)),
-                   usage=lambda: made.held, newest=outputs.newest,
-                   file_at=outputs.at, found=outputs.found)
+                   usage=lambda: made.held,
+                   subagents=lambda: ("s-1", made.started),
+                   newest=outputs.newest, file_at=outputs.at,
+                   found=outputs.found)
     made.held, made.numbers, made.replied_at = None, (None, None), None
+    made.started = ()
     return made
 
 
@@ -109,8 +133,8 @@ def alone(**given):
         "queue": lambda: (), "update": dict,
         "context": lambda: (None, None, None),
         "next_update": lambda: None, "usage": lambda: None,
-        "newest": lambda most: (), "file_at": None, "found": None,
-        **given})
+        "subagents": lambda: (None, ()), "newest": lambda most: (),
+        "file_at": None, "found": None, **given})
 
 
 def read(own, panel):
@@ -146,10 +170,11 @@ def test_the_usage_and_the_context_are_each_of_the_time_of_their_reading(
     queue.add(Asked("answer", "Which night?"), AT_FOUR)
     own.held = Usage(604800, 0.42, RESETS, READ_AT)
     own.numbers, own.replied_at = (18000, 200000), AT_FOUR
+    own.started = subagents(WORKING, DONE)
     # What else is read is read now, whatever times it holds.
     assert {definition.id: own.read(definition.id).as_of
             for definition in SHIPPED.panels} == {
-        "queue": None, "memory": None, "files": None,
+        "queue": None, "memory": None, "subagents": None, "files": None,
         "usage": "2026-12-12T22:40:05.250+00:00",
         "context": "2026-12-13T04:00:00.000+08:00"}
 
@@ -465,7 +490,7 @@ def not_filled(own, panel):
         own.read(panel)
     assert str(raised.value) == raised.value.reason
     assert all(own.read(each).blocks
-               for each in ("queue", "usage", "files"))
+               for each in ("queue", "usage", "subagents", "files"))
     return raised.value.reason, raised.value.cause
 
 
@@ -568,7 +593,7 @@ def test_with_no_reading_of_the_usage_a_line_says_so(own):
 
 def test_the_app_says_the_same_where_it_has_no_reading():
     # The App's words are a module of its own, in TypeScript, and the
-    # server's are here: nothing holds the two alike but this. The ring's
+    # server's are here: nothing holds the two alike but this. The bar's
     # have no stop.
     words = WORDS.read_text(encoding="utf-8")
     [said] = re.findall(r"^ *usageNone: '([^']*)',$", words, re.M)
@@ -585,6 +610,136 @@ def test_the_weeks_usage_is_a_meter(own):
 def test_a_window_of_another_length_is_not_called_a_week(own):
     own.held = Usage(18000, 1.0, RESETS)
     assert read(own, "usage")[0]["label"] == "Current period"
+
+
+# The subagents.
+
+
+def subagents(*states):
+    """A subagent in each of states, in the order they started: the nth
+    called "Part n", on the step "Page n", started n minutes after four; and,
+    unless it works, ended n minutes before five."""
+    return tuple(Subagent(
+        f"a-{at}", f"Part {at}", f"Page {at}", state,
+        AT_FOUR + timedelta(minutes=at), None if state == WORKING else
+        AT_FOUR + timedelta(minutes=60 - at))
+        for at, state in enumerate(states, 1))
+
+
+def clock(minutes):
+    """The time that many minutes after four, as the panel gives it."""
+    return f"2026-12-13T04:{minutes:02}:00.000+08:00"
+
+
+def test_with_no_subagent_started_a_line_says_so(own):
+    assert read(own, "subagents") == [
+        {"kind": "text", "text": "No recent subagents."}]
+
+
+@pytest.mark.parametrize("states, status", [
+    # Some at work, with no other and with some of each.
+    ([WORKING, WORKING, WORKING], {"tone": "waiting", "text": "3 working"}),
+    ([DONE, WORKING, STOPPED, FAILED, WORKING],
+     {"tone": "waiting", "text": "2 working",
+      "note": "1 failed, 1 stopped"}),
+    ([WORKING, DONE, DONE],
+     {"tone": "waiting", "text": "1 working", "note": "2 finished"}),
+    ([WORKING, STOPPED],
+     {"tone": "waiting", "text": "1 working", "note": "1 stopped"}),
+    # None at work, and some that failed.
+    ([FAILED], {"tone": "wrong", "text": "1 failed"}),
+    ([DONE, FAILED, DONE, STOPPED, FAILED],
+     {"tone": "wrong", "text": "2 failed", "note": "1 stopped, 2 finished"}),
+    ([FAILED, DONE], {"tone": "wrong", "text": "1 failed",
+                      "note": "1 finished"}),
+    # None of those, and some that were stopped.
+    ([STOPPED, STOPPED], {"tone": "waiting", "text": "2 stopped"}),
+    ([STOPPED, DONE, DONE, DONE], {"tone": "waiting", "text": "1 stopped",
+                                   "note": "3 finished"}),
+    # All of them finished: when the last to end did, which is the first here.
+    ([DONE], {"tone": "good", "text": "1 finished", "time": clock(59)}),
+    ([DONE] * 5, {"tone": "good", "text": "5 finished", "time": clock(59)})],
+    ids=lambda given: "-".join(given) if isinstance(given, list) else "")
+def test_how_they_stand_together_leads_with_two_other_counts_at_the_most(
+        own, states, status):
+    own.started = subagents(*states)
+    first, *_ = read_fitted(own, "subagents")
+    assert first == {"kind": "status", **status}
+
+
+@pytest.mark.parametrize("states, said", [
+    ([DONE, WORKING, STOPPED, FAILED, DONE], ["2 finished."]),
+    ([WORKING, STOPPED, FAILED], []), ([FAILED, STOPPED, DONE], []),
+    ([FAILED, STOPPED, WORKING, *[DONE] * 9],
+     ["9 finished.", "2 more are not listed."])],
+    ids=lambda given: str(len(given)))
+def test_a_count_that_the_status_has_no_room_for_is_said_under_the_list(
+        own, states, said):
+    own.started = subagents(*states)
+    _, block, *under = read_fitted(own, "subagents")
+    assert block["kind"] == "list"
+    assert under == [{"kind": "text", "text": words} for words in said]
+
+
+def test_one_alone_at_work_is_named_under_that(own):
+    own.started = subagents(WORKING)
+    assert read(own, "subagents") == [
+        {"kind": "status", "tone": "waiting", "text": "1 working",
+         "note": "Part 1"},
+        {"kind": "list", "items": [
+            {"title": "Part 1", "note": "Page 1", "detail": "Working",
+             "time": clock(1), "tone": "waiting"}]}]
+
+
+def test_those_at_work_are_listed_first_and_then_the_last_to_end(own):
+    own.started = subagents(WORKING, FAILED, STOPPED, WORKING, DONE)
+    _, block, *_ = read_fitted(own, "subagents")
+    # In the order they started; and a step is said of nothing that ended,
+    # nor a mark of one that was stopped.
+    assert block == {"kind": "list", "items": [
+        {"title": "Part 1", "note": "Page 1", "detail": "Working",
+         "time": clock(1), "tone": "waiting"},
+        {"title": "Part 4", "note": "Page 4", "detail": "Working",
+         "time": clock(4), "tone": "waiting"},
+        {"title": "Part 2", "detail": "Failed", "time": clock(58),
+         "tone": "wrong"},
+        {"title": "Part 3", "detail": "Stopped", "time": clock(57)},
+        {"title": "Part 5", "detail": "Finished", "time": clock(55),
+         "tone": "good"}]}
+
+
+def test_one_with_no_title_and_no_step_yet_is_said_as_what_it_is(own):
+    own.started = (Subagent("a-1", "", None, WORKING, AT_FOUR),)
+    assert read_fitted(own, "subagents") == (
+        {"kind": "status", "tone": "waiting", "text": "1 working",
+         "note": "Subagent"},
+        {"kind": "list", "items": [
+            {"title": "Subagent", "detail": "Working", "time": clock(0),
+             "tone": "waiting"}]})
+
+
+def test_a_title_and_a_step_at_their_longest_are_shown_whole(own):
+    line = "x" * LINE_LENGTH
+    own.started = (Subagent("a-1", line, line, WORKING, AT_FOUR),)
+    status, block = read(own, "subagents")
+    assert (status["note"], block["items"][0]["title"],
+            block["items"][0]["note"]) == (line, line, line)
+
+
+@pytest.mark.parametrize("many, said", [
+    (10, []), (11, ["1 more is not listed."]),
+    (16, ["6 more are not listed."])])
+def test_more_than_a_list_holds_are_all_counted_and_said_not_to_be_listed(
+        own, many, said):
+    own.started = subagents(*[DONE] * (many - 9), *[WORKING] * 9)
+    status, block, *more = read_fitted(own, "subagents")
+    assert (status["text"], status["note"]) == ("9 working",
+                                                f"{many - 9} finished")
+    assert len(block["items"]) == MOST_ITEMS == 10
+    # Those at work, and the last that ended.
+    assert [item["title"] for item in block["items"]] == [
+        *(f"Part {at}" for at in range(many - 8, many + 1)), "Part 1"]
+    assert more == [{"kind": "text", "text": words} for words in said]
 
 
 # The files.

@@ -49,19 +49,16 @@ const BADGES = [
   { state: 'badge-quiet', fill: 'muted', words: 'muted-foreground' },
 ]
 
-// Each meter: its state, the percentage it reads out, or null for none,
-// what it says, how much of it is drawn filled, in percent, and its name
-// where its label is short for one.
-const RINGS = [
-  { state: 'meter-ring-0', value: 0, says: '0%', filled: 0 },
-  { state: 'meter-ring-half', value: 50, says: '50%', filled: 50 },
-  { state: 'meter-ring-near-full', value: 94, says: '94%', filled: 94 },
-  { state: 'meter-ring-full', value: 100, says: '100%', filled: 100 },
-  { state: 'meter-ring-warn', value: 50, says: '50%', filled: 50, warn: true },
-  { state: 'meter-ring-none', value: null, says: 'Nothing yet', filled: 0 },
-  { state: 'meter-ring-named', value: 50, says: '50%', filled: 50, name: 'A share by name' },
-  { state: 'meter-ring-named-none', value: null, says: 'Nothing yet', filled: 0, name: 'A share by name' },
+// How many things wait, each by its state, what it says of that, and whether it
+// is as wide as it is tall.
+const COUNTS = [
+  { state: 'count-badge-3', says: '3', isRound: true },
+  { state: 'count-badge-99', says: '99', isRound: false },
+  { state: 'count-badge-128', says: '99+', isRound: false },
 ]
+
+// Each meter: its state, the percentage it reads out, or null for none,
+// what it says, and how much of it is drawn filled, in percent.
 const BARS = [
   { state: 'meter-bar-0', value: 0, says: '0%', filled: 0 },
   { state: 'meter-bar-half', value: 50, says: '50%', filled: 50 },
@@ -85,7 +82,6 @@ const SPINNERS = [
   { state: 'spinner-words', words: true },
 ]
 
-const RING_LABEL = 'Share'
 const BAR_LABEL = 'A share'
 
 // Each collapsible: its state, whether it stands open at rest, and the
@@ -114,7 +110,7 @@ const ITEMS = [
 ]
 
 export default async function display(kit) {
-  const { page, check, state, press, tabTo, settle, shoot, section } = kit
+  const { page, check, state, press, tabTo, settle, shoot, section, mode } = kit
   const theme = await page.evaluate(themeValues)
 
   for (const each of ['card-default', 'card-groups', 'card-sections']) {
@@ -139,6 +135,10 @@ export default async function display(kit) {
   for (const badge of BADGES) {
     const problems = await page.$eval(state(badge.state), badgeLook, { ...badge, theme })
     check(`${badge.state}: a pill 20 tall in its tone, its words and its icon at A's small sizes`, problems.length === 0, problems.join(' | '))
+  }
+  for (const count of COUNTS) {
+    const problems = await page.$eval(state(count.state), countLook, { ...count, isDark: (mode.chosen ?? mode.scheme) === 'dark' })
+    check(`${count.state}: "${count.says}" in a filled green disc 20 tall${count.isRound ? ' and as wide' : ', which widens with its figures'}, in dark in the light green, for the eye alone`, problems.length === 0, problems.join(' | '))
   }
 
   for (const alert of ALERTS) {
@@ -314,23 +314,15 @@ export default async function display(kit) {
       problems.length === 0, problems.join(' | '))
   }
 
-  // The meters: named by their labels, or by the name a label is short for,
-  // in Chrome's accessibility tree, then each one's values and what it
-  // draws.
+  // The meters: named by their labels, in Chrome's accessibility tree, then
+  // each one's values and what it draws.
   const cdp = await page.createCDPSession()
   const { result } = await cdp.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(section)})` })
   const { nodes } = await cdp.send('Accessibility.queryAXTree', { objectId: result.objectId, role: 'meter' })
   await cdp.detach()
   const named = nodes.map((node) => node.name?.value ?? '')
-  const meant = [...RINGS.filter((ring) => ring.value !== null).map((ring) => ring.name ?? RING_LABEL), ...BARS.filter((bar) => bar.value !== null).map(() => BAR_LABEL)]
-  check('every meter with a share is a meter named by its label, or by the name it is short for, and none without one', JSON.stringify(named) === JSON.stringify(meant), `named ${JSON.stringify(named)}`)
-  for (const ring of RINGS) {
-    const said = await page.$eval(state(ring.state), meterSays, { ...ring, label: RING_LABEL })
-    const looked = await page.$eval(state(ring.state), ringLook, { ...ring, theme })
-    const problems = [...said, ...looked]
-    check(`${ring.state}: ${ring.value === null ? `no meter, ${ring.name ? 'its name and ' : ''}its words heard and not drawn` : `a meter at ${ring.value} of 100`}, a ring 14 wide from the top, its stroke 3, its words 4 from it, filled to ${ring.filled}${ring.warn ? ' in amber' : ''}`,
-      problems.length === 0, problems.join(' | '))
-  }
+  const meant = BARS.filter((bar) => bar.value !== null).map(() => BAR_LABEL)
+  check('every meter with a share is a meter named by its label, and none without one', JSON.stringify(named) === JSON.stringify(meant), `named ${JSON.stringify(named)}`)
   for (const bar of BARS) {
     const said = await page.$eval(state(bar.state), meterSays, { ...bar, label: BAR_LABEL })
     const looked = await page.$eval(state(bar.state), barLook, bar)
@@ -611,6 +603,18 @@ function sectionsSay(state) {
   return problems
 }
 
+// Runs in the page, on the state of a count: what is not drawn or said as one is.
+function countLook(state, { says, isRound, isDark }) {
+  const problems = []
+  const badge = state.querySelector('[data-slot=count-badge]')
+  const [style, box] = [getComputedStyle(badge), badge.getBoundingClientRect()]
+  const [fill, ink] = isDark ? ['primary-text', 'background'] : ['primary', 'primary-foreground']
+  if (badge.textContent !== says || badge.getAttribute('aria-hidden') !== 'true') problems.push(`it says "${badge.textContent}", hidden from screen readers ${badge.getAttribute('aria-hidden')}`)
+  if (style.backgroundColor !== window.kit.token(fill) || style.color !== window.kit.token(ink)) problems.push(`${style.color} on ${style.backgroundColor}`)
+  if (Math.abs(box.height - 20) > 0.5 || (isRound ? Math.abs(box.width - 20) > 0.5 : box.width <= 20.5) || parseFloat(style.borderTopLeftRadius) < 10) problems.push(`${box.width} by ${box.height}, its corner ${style.borderTopLeftRadius}`)
+  return problems
+}
+
 // Runs in the page, on a badge's state: what is not drawn as A's badge is.
 function badgeLook(state, meant) {
   const kit = window.kit
@@ -814,56 +818,30 @@ function sealLook(state, meant) {
 
 // Runs in the page, on a meter's state: what it says otherwise than meant.
 // With a share, a meter of 0 to 100 at its value, saying its words, named
-// by its label, or by its name with the label kept from screen readers,
-// its words drawn and kept from them too, since they hear the meter; with
-// none, no meter, its label drawn alone, and heard its label, or its name
-// in the label's place, then its words.
-function meterSays(state, { value, says, label, name: given }) {
+// by its label, its words drawn and kept from screen readers, since they hear
+// the meter; with none, no meter, its label drawn alone, and heard its label,
+// then its words.
+function meterSays(state, { value, says, label }) {
   const problems = []
   const meter = state.querySelector('[role=meter]')
   const words = state.querySelector('[data-testid$=-says]')
   const labelled = state.querySelector('[data-testid$=-label]')
   const drawn = !window.e2e.unseen(words)
   if (window.e2e.unseen(labelled)) problems.push('its label not drawn')
-  if (labelled.getAttribute('aria-hidden') !== (given ? 'true' : null)) problems.push(`its label hidden from screen readers ${labelled.getAttribute('aria-hidden')}`)
+  if (labelled.hasAttribute('aria-hidden')) problems.push(`its label hidden from screen readers ${labelled.getAttribute('aria-hidden')}`)
   if (words.textContent.trim() !== says) problems.push(`it says "${words.textContent.trim()}"`)
   if (value === null) {
     if (meter) problems.push('a meter, where there is no share')
     if (drawn || words.hasAttribute('aria-hidden')) problems.push(`its words drawn ${drawn}, hidden from screen readers ${words.getAttribute('aria-hidden')}`)
-    const parts = [labelled, state.querySelector('[data-testid$=-name]'), words].filter((part) => part && !part.closest('[aria-hidden=true]'))
-    const heard = parts.map((part) => part.textContent.trim()).join(', ')
-    if (heard !== `${given ?? label}, ${says}`) problems.push(`heard as "${heard}"`)
-    if (parts.slice(given ? 0 : 1).some((part) => !window.e2e.unseen(part))) problems.push('its name or its words drawn')
+    const heard = [labelled, words].filter((part) => !part.closest('[aria-hidden=true]')).map((part) => part.textContent.trim()).join(', ')
+    if (heard !== `${label}, ${says}`) problems.push(`heard as "${heard}"`)
     return problems
   }
   const values = meter ? ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'].map((name) => meter.getAttribute(name)) : null
   if (JSON.stringify(values) !== JSON.stringify(['0', '100', String(value), says])) problems.push(`its values ${JSON.stringify(values)}`)
-  const name = given ? meter?.getAttribute('aria-label') : document.getElementById(meter?.getAttribute('aria-labelledby') ?? '')?.textContent.trim()
-  if (name !== (given ?? label)) problems.push(`named by "${name}"`)
+  const name = document.getElementById(meter?.getAttribute('aria-labelledby') ?? '')?.textContent.trim()
+  if (name !== label) problems.push(`named by "${name}"`)
   if (!drawn || words.getAttribute('aria-hidden') !== 'true') problems.push(`its words drawn ${drawn}, hidden from screen readers ${words.getAttribute('aria-hidden')}`)
-  return problems
-}
-
-// Runs in the page, on a ring's state: what is not drawn as the ring of
-// that share is, 14 wide, starting at the top, its stroke 3.
-function ringLook(state, meant) {
-  const kit = window.kit
-  const problems = []
-  const svg = state.querySelector('svg')
-  const box = svg.getBoundingClientRect()
-  const [track, fill] = state.querySelectorAll('circle')
-  if (Math.abs(box.width - 14) > 0.5 || Math.abs(box.height - 14) > 0.5) problems.push(`a ring ${box.width} by ${box.height}`)
-  if (getComputedStyle(svg).rotate !== '-90deg') problems.push(`turned ${getComputedStyle(svg).rotate}, where it starts at the top at -90deg`)
-  for (const circle of [track, fill].filter(Boolean)) if (getComputedStyle(circle).strokeWidth !== '3px') problems.push(`a stroke of ${getComputedStyle(circle).strokeWidth}`)
-  if (getComputedStyle(track).stroke !== kit.token('meter-track')) problems.push(`its track ${getComputedStyle(track).stroke}`)
-  const words = state.querySelector('[data-testid=meter-ring-label]').getBoundingClientRect()
-  if (Math.abs(words.left - box.right - parseFloat(meant.theme.gap)) > 0.5) problems.push(`its words ${words.left - box.right} from it`)
-  if (!meant.filled && fill) problems.push('a fill, where none is drawn')
-  if (meant.filled) {
-    const colour = kit.token(meant.warn ? 'warning' : 'meter')
-    const style = fill ? getComputedStyle(fill) : null
-    if (!style || parseFloat(style.strokeDasharray) !== meant.filled || style.stroke !== colour) problems.push(`its fill ${style ? `${style.strokeDasharray} in ${style.stroke}` : 'none'}, not ${meant.filled} in ${colour}`)
-  }
   return problems
 }
 

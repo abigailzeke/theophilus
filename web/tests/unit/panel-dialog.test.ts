@@ -4,7 +4,7 @@
 // old state, and old blocks under one that is not; why it could not be read
 // and how old it is, each once and in its place, drawn and heard, and the
 // control that asks for it again; its shapes while it is read for the first
-// time; that it holds nothing; where the focus is once that control has gone;
+// time; that it holds nothing; one that has gone; where the focus is once that control has gone;
 // which of its questions takes a press, by what of it is in the open as it is
 // scrolled and as it is read again; and what it says, once each, as it closes,
 // is asked for again or has a question pressed. That any tool at all is opened so is held by
@@ -14,7 +14,7 @@
 import { h, nextTick, ref, shallowRef } from 'vue'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import PanelDialog from '../../src/components/PanelDialog.vue'
-import type { HeldPanel } from '../../src/lib/dashboard'
+import { goneFrom, type HeldPanel } from '../../src/lib/dashboard'
 import { isolated } from '../../src/lib/words'
 import { drawnRuns, heldPanel } from './held-panel'
 import { classes, mount, settle } from './kit-mount'
@@ -43,12 +43,13 @@ async function opened(given: Panel, more: { takesReplies?: boolean; quoted?: num
   made?.unmount()
   const panel = shallowRef<HeldPanel>(heldPanel(given))
   const isOpen = ref(true)
+  const retries = ref(true)
   const said: string[] = []
   const close = () => {
     said.push('close')
     isOpen.value = false
   }
-  made = await mount(() => (isOpen.value ? [h(PanelDialog, { panel: panel.value, now: NOW, agent: 'Lark', ...more, onClose: close, onRetry: () => said.push('retry'), onReply: (number: number) => said.push(`reply ${number}`) })] : []))
+  made = await mount(() => (isOpen.value ? [h(PanelDialog, { panel: panel.value, now: NOW, agent: 'Lark', retries: retries.value, ...more, onClose: close, onRetry: () => said.push('retry'), onReply: (number: number) => said.push(`reply ${number}`) })] : []))
   const { root } = made
   const part = (name: string) => root.querySelector<HTMLElement>(`[data-testid=${name}]`)
   const words = (name: string) => part(name) && drawnRuns(part(name)!).join(' ')
@@ -66,6 +67,12 @@ async function opened(given: Panel, more: { takesReplies?: boolean; quoted?: num
     told: () => [drawnRuns(part('panel-head')!).slice(1).join(' '), root.querySelector('[data-testid=panel-says] ~ div [data-testid=panel-age]')?.textContent ?? null, part('panel-refresh') !== null],
     async becomes(next: Panel) {
       panel.value = heldPanel(next)
+      await nextTick()
+    },
+    // It goes, and is as whoever holds it gives it then.
+    async goes() {
+      panel.value = goneFrom(panel.value)
+      retries.value = false
       await nextTick()
     },
   }
@@ -254,6 +261,42 @@ describe('an opened panel that holds nothing', () => {
   it('says so', async () => {
     const { words, says, blocks } = await opened({})
     expect([words('panel-nothing'), says(), blocks()]).toEqual(['Nothing to show.', null, []])
+  })
+})
+
+describe('an opened panel that has gone', () => {
+  const GONE = `${isolated('Notes')} is no longer on the dashboard.`
+
+  it('says so at its head by its own title, once, with how old what it showed last is, and has no control, nor room for one, whatever the panel was: of the server’s own, of a tool in any state, read or not', async () => {
+    const line = { kind: 'text', text: 'A line' }
+    const states = ['connected', 'needs sign-in', 'failed', 'pending', 'disabled', 'not seen'].map((state) => ({ tool: 'connection:notes', kind: 'connection', state, blocks: [LIST] }))
+    for (const given of [{ blocks: [LIST] }, { blocks: [line] }, { blocks: [], failure: 'memory_unavailable' }, { blocks: [LIST], failure: 'conversation_unavailable', reason: 'key_missing' }, ...states]) {
+      const { root, part, told, goes } = await opened({ title: 'Notes', at: EARLIER, ...given })
+      await goes()
+      const [head, over, hasControl] = told()
+      // Under a state that comes first, how old they are stands over the blocks.
+      const isOver = 'state' in given && given.state !== 'connected'
+      expect([given, head, over, hasControl, timesHeard(root, GONE)]).toEqual([given, `${GONE}${isOver || !given.blocks.length ? '' : ' As of today at 07:56'}`, isOver ? 'As of today at 07:56' : null, false, 1])
+      expect(classes(part('panel-head')).filter((each) => each.includes('--beside'))).toEqual(['md:pr-(--beside)'])
+    }
+  })
+
+  it('keeps what it held, a state of its tool as one of before, and is asked for again no more, its spinner gone', async () => {
+    const { part, says, blocks, goes, root } = await opened({ title: 'Notes', tool: 'connection:notes', kind: 'connection', state: 'connected', at: EARLIER, refreshing: true, failure: 'failed', blocks: [LIST, PAIRS] })
+    const before = blocks()
+    await goes()
+    expect([before, blocks(), says(), root.querySelector('[data-slot=spinner]'), part('panel-status')!.textContent]).toEqual([['block-list', 'block-pairs'], ['block-list', 'block-pairs'], null, null, GONE])
+  })
+
+  it('has the focus on its title where the control that asks for it again had it', async () => {
+    const { root, part, goes } = await opened({ title: 'Notes', at: EARLIER, failure: 'failed', blocks: [LIST] })
+    part('panel-refresh')!.focus()
+    await goes()
+    expect(document.activeElement).toBe(root.querySelector('h2'))
+    const other = await opened({ title: 'Notes', at: EARLIER, failure: 'failed', blocks: [LIST] })
+    other.part('panel-close')!.focus()
+    await other.goes()
+    expect(document.activeElement).toBe(other.part('panel-close'))
   })
 })
 

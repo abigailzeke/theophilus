@@ -1,9 +1,10 @@
 // The kit's Badge, as jsdom sees it: a span by default, its variant named
-// in data-variant, and the classes each of A's four variants carries.
+// in data-variant, and the classes each of A's four variants carries; and the
+// count of what waits, CountBadge.
 
 import { createApp, h } from 'vue'
 import { describe, expect, it } from 'vitest'
-import { Badge } from '../../src/components/ui/badge'
+import { Badge, CountBadge } from '../../src/components/ui/badge'
 
 function drawn(props: Record<string, unknown>, text = 'Connected') {
   const root = document.createElement('div')
@@ -46,5 +47,20 @@ describe('the badge', () => {
     expect(seen.classes).toEqual(expect.arrayContaining(['rounded-xs', 'bg-card']))
     expect(seen.classes).not.toContain('rounded-full')
     expect(seen.classes).not.toContain('bg-warning-subtle')
+  })
+})
+
+describe('the count of what waits', () => {
+  it('says the number to 99, and 99+ past it, for the eye alone, and a caller’s class wins over its own', () => {
+    const seen = [1, 99, 100, 1200].map((count) => {
+      const root = document.createElement('div')
+      const app = createApp({ render: () => h(CountBadge, { count, class: 'min-w-4' }) })
+      app.mount(root)
+      const badge = root.querySelector('[data-slot=count-badge]')!
+      const said = [badge.textContent, badge.getAttribute('aria-hidden'), badge.classList.contains('min-w-4'), badge.classList.contains('min-w-5')]
+      app.unmount()
+      return said
+    })
+    expect(seen).toEqual(['1', '99', '99+', '99+'].map((says) => [says, 'true', true, false]))
   })
 })

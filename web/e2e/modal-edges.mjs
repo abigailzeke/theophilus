@@ -196,7 +196,7 @@ try {
   await check('R3', 'the focus after a request that came over Update now', async () => {
     const { stub, page, close } = await fresh(DESKTOP)
     try {
-      stub.state.memory = { latest: 'consolidated', updated_at: new Date(Date.now() - 86400000).toISOString(), day_start_hour: 4, next_update_at: null }
+      stub.state.memory = { latest: 'done', updated_at: new Date(Date.now() - 86400000).toISOString(), day_start_hour: 4, next_update_at: null }
       stub.state.session = 'abc123'
       stub.state.messages = [{ id: 'm1', sender: 'user', text: 'Hello', time: new Date().toISOString() }, { id: 'm2', sender: 'agent', text: 'Hi', time: new Date().toISOString() }]
       await page.reload({ waitUntil: 'networkidle0' })

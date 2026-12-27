@@ -6,9 +6,8 @@
 // yet leaves it out. madeUp() makes one, a different one each time it is
 // called, so that nothing can be written for it; a test that fails says the
 // panel it was given, whole. rule() says what leads it, rowsOf() which rows
-// a wide tile of it shows in place of that, isBrief() whether its tile is
-// half as high, and strangeWords() which words of what was drawn or said are
-// neither its own nor the App's joining ones.
+// a wide tile of it shows in place of that, and strangeWords() which words of
+// what was drawn or said are neither its own nor the App's joining ones.
 
 import { KINDS, MARKS } from '../../src/lib/panel-mark'
 
@@ -148,17 +147,6 @@ export function rowsOf(panel: Given): { rows: string[]; rest: string } | null {
   const answered = under.length - left
   const word = (many: number) => `${first.kind === 'list' ? 'item' : 'question'}${many === 1 ? '' : 's'}`
   return { rows: over.map(({ title, question }) => (title ?? question) as string), rest: [more && `${more} more ${word(more)}`, answered && `${answered}${more ? '' : ` ${word(answered)}`} answered`].filter(Boolean).join(' · ') }
-}
-
-// Whether a panel's tile is half as high: nothing in it waits, and it says no
-// more than that its tool is there, or off, or not known, or, with no tool,
-// than one line; and not that nothing of it could be loaded.
-export function isBrief(panel: Given): boolean {
-  const { tool, state, count } = panel
-  const held = blocksOf(panel)
-  if (count || isLost(panel)) return false
-  if (!tool) return isAlone(held)
-  return Boolean(state) && !['needs sign-in', 'failed'].includes(state as string) && (state !== 'connected' || !held.length || isAlone(held))
 }
 
 // Every string of a panel, however deep.
