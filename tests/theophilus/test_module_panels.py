@@ -23,6 +23,7 @@ from theophilus.panel_definitions import SERVER
 from theophilus.ports.module_server import KEY_MISSING, NO_ANSWER
 from theophilus.ports.panel_server import (
     FAILED,
+    MOST_URI,
     REASONS,
     STORE_UNAVAILABLE,
 )
@@ -401,10 +402,31 @@ def test_one_whose_panels_take_more_than_the_file_may_is_told_of(
     board = Board(tmp_path, almanac)
     board.read()
     before = (tmp_path / FILE_NAME).read_text()
-    first.uri += "x" * LIMIT
+    first.says["blocks"] = {"schedule": [
+        *first.says["blocks"]["schedule"], *["done"] * (LIMIT // 10)]}
     assert len(board.read()[1]) == 2
     assert board.told == [("unkept", TOO_LARGE, None)]
     assert (tmp_path / FILE_NAME).read_text() == before
+
+
+@pytest.mark.parametrize("more", [0, 1])
+def test_an_address_has_a_most_and_one_past_it_leaves_its_panel_out(
+        almanac, tmp_path, more):
+    first, other = almanac.offers
+    first.uri = first.uri.ljust(MOST_URI - 1, "x") + "é" * more + "x" * (
+        1 - more)
+    board = Board(tmp_path, almanac)
+    assert [each.id for each in board.read()[0]] == [
+        almanac.board_id(panel) for panel in (first, other)[more:]]
+    assert board.told == [("left out", almanac.board_id(first))] * more
+    assert kept(tmp_path, almanac.module).keys() == {
+        panel.id for panel in (first, other)[more:]}
+
+
+def test_an_address_of_half_a_character_is_read_as_any_other(
+        almanac, tmp_path):
+    almanac.offers[0].uri += "\ud83d"
+    assert len(Board(tmp_path, almanac).read()[1]) == 2
 
 
 # Side by side.

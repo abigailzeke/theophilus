@@ -54,6 +54,7 @@ from theophilus.ports.module_server import (
 from theophilus.ports.panel_server import (
     FAILED,
     MOST_PANELS,
+    MOST_URI,
     REASONS,
     STORE_UNAVAILABLE,
     Held,
@@ -605,6 +606,25 @@ def test_no_more_than_twenty_panels_are_taken_and_that_there_are_more_is_told(
         made.panels = made.panels[:20]
         other = followed(adapter, made)
         assert (other.told.listed, other.told.cut) == ([20], [])
+    finally:
+        made.stop()
+
+
+def test_one_of_too_long_an_address_is_listed_and_not_listened_for(
+        tmp_path, adapter):
+    """Whoever takes the list leaves it out, and the others stand: twenty
+    such would make what the module says of its stream too large to take."""
+    made = MadeUp(tmp_path, panels=20)
+    for panel in made.panels[1:]:
+        panel.uri += "x" * 60_000
+    made.panels[0].uri = made.panels[0].uri.ljust(MOST_URI, "x")
+    made.start()
+    try:
+        server = followed(adapter, made)
+        assert [panel.addressed for panel in server.panels()] == [
+            True, *[False] * 19]
+        made.tell(made.panels[0])
+        assert eventually(lambda: server.told.changed == 2)
     finally:
         made.stop()
 

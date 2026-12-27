@@ -296,7 +296,7 @@ class McpPanels:
                         raise ValueError("no extension that is known")
                     limits.next()
                     panels, more = await _listed(client, limits)
-                    uris = [panel.uri for panel in panels]
+                    uris = [panel.uri for panel in panels if panel.addressed]
                     async with client.listen(
                             resource_subscriptions=uris) as changes:
                         limits.lift()

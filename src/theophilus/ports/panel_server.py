@@ -2,9 +2,10 @@
 installed with Theophilus, by which the dashboard has them.
 
 A module says what each of its panels is, and gives what one holds of one day
-at a time. What it says is given on as it came, and held to nothing here: what
-a panel may be, and what it may hold, is the dashboard's to say. Nothing is
-ever changed in a module through this port."""
+at a time. What it says is given on as it came, and held to nothing here but
+how many panels there are and how long the address of one is: what a panel may
+be, and what it may hold, is the dashboard's to say. Nothing is ever changed in
+a module through this port."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -26,8 +27,10 @@ FAILED = "failed"
 REASONS = (NO_ANSWER, KEY_MISSING, KEY_REFUSED, NOT_UNDERSTOOD,
            STORE_UNAVAILABLE, FAILED)
 
-# The most panels that a module has: any past them are not taken.
+# The most panels that a module has: any past them are not taken. And the most
+# bytes of the address of one: 1 KiB.
 MOST_PANELS = 20
+MOST_URI = 1024
 
 
 @dataclass(frozen=True)
@@ -43,6 +46,12 @@ class Offered:
     title: str | None = None
     icon: str | None = None
     says: Mapping[str, Any] = field(default_factory=dict)
+
+    @property
+    def addressed(self) -> bool:
+        """Whether its address is of MOST_URI bytes at the most. One whose
+        address is longer is left out by whoever takes what is offered."""
+        return len(self.uri.encode("utf-8", "surrogatepass")) <= MOST_URI
 
 
 @dataclass(frozen=True)

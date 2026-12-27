@@ -138,6 +138,9 @@ class ModulePanels:
                 try:
                     if id in made:
                         raise DefinitionRefused(f"{id}: another has this ID")
+                    if not panel.addressed:
+                        raise DefinitionRefused(f"{id}: its address is too "
+                                                f"long")
                     definition = panel_definitions.offered(
                         panel.says, id=id, title=panel.title,
                         icon=panel.icon, tool=_tool(module),
