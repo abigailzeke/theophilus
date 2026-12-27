@@ -66,8 +66,10 @@ export function useFirstMoments({ keys = false }: { keys?: boolean } = {}) {
       onKeydownCapture(event: KeyboardEvent) {
         if (!keys || !PRESS_KEYS.has(event.key)) return
         if (event.repeat) return refuse(event)
+        // One that is refused makes no click, so that no press is on its way.
+        pressedAt = null
+        if (isEarly(event)) return refuse(event)
         pressedAt = event.timeStamp
-        if (isEarly(event)) refuse(event)
       },
       // A click by a key or by a script is told by its `detail`, which counts
       // presses, and is 0 for both.

@@ -161,6 +161,13 @@ describe('the kit’s guard of the first moments', () => {
     expect([key(link), [...heard], key(link)]).toEqual([true, [], false])
   })
 
+  it('takes a click with no pointer and no key behind it, as a screen reader’s may be, once the first moments are over, though a key was refused in them', async () => {
+    const { link, heard } = await view({ keys: true })
+    const early = keydown(link, 'Enter')
+    vi.advanceTimersByTime(3000)
+    expect([early, key(link), heard]).toEqual([true, false, ['link click', 'view click']])
+  })
+
   it('takes a key that is held down once, where it holds keys, however long it stays down', async () => {
     const { link } = await view({ keys: true })
     vi.advanceTimersByTime(400)
