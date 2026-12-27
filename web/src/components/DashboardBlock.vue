@@ -19,24 +19,68 @@
 // message being written, since another panel's questions have the same
 // numbers. `old` is of a panel that could not be read again, whose status is
 // then in grey, since it is a claim about now.
-import { computed } from 'vue'
+//
+// With `opens`, for an opened panel, an item of a list that is a file under
+// outputs/, whosever list it is, is drawn as one: a link to its bytes, with its
+// picture or the icon of its kind, and its kind and its size in place of its
+// time; or, where the server says that it does not open, no link, and why. A
+// press opens it as one on a file anywhere else does, by lib/open.ts's
+// pressed(): a picture is to be viewed and Markdown or text read, which `view`
+// and `read` say with the file, and any other goes where shared() sends it,
+// its row saying so where its bytes could not be read, until the next press.
+// The row has the focus as it is pressed, which a tap gives to nothing in Safari
+// on a phone, so that whatever opens over it can give that back. An item that
+// has neither what it opens by nor why it does not is read as any other, and so
+// is every file without `opens`, as on a tile, whose press opens the panel.
+import { FileTextIcon, FileXIcon, ImageIcon } from '@lucide/vue'
+import { computed, ref } from 'vue'
 import { BlockList, BlockMeter, BlockPairs, BlockQuestions, BlockStatus, BlockText, type BlockItem, type BlockQuestion } from '@/components/ui/block'
 import { shareReading } from '../lib/context'
 import { inTurn, moreAfter, type Block, type ListedItem, type Question } from '../lib/dashboard'
+import { factsOf, refusalOf, unopenedOf } from '../lib/file-words'
+import { isPicture, type AttachedFile } from '../lib/files'
 import { momentWords, type Moment } from '../lib/moments'
+import { pressed, readied } from '../lib/open'
+import { fileFrom } from '../lib/outputs'
 import { W, endsSentence, isolated } from '../lib/words'
 
-const props = withDefaults(defineProps<{ block: Block; now: Date; agent: string; most?: number; count?: number | null; takesReplies?: boolean; quoted?: readonly number[]; old?: boolean }>(), { count: null, quoted: () => [] })
-const emit = defineEmits<{ reply: [number: number]; more: [] }>()
+const props = withDefaults(defineProps<{ block: Block; now: Date; agent: string; most?: number; count?: number | null; takesReplies?: boolean; quoted?: readonly number[]; old?: boolean; opens?: boolean }>(), { count: null, quoted: () => [] })
+const emit = defineEmits<{ reply: [number: number]; view: [file: AttachedFile]; read: [file: AttachedFile]; more: [] }>()
 
 const when = (moment: Moment) => momentWords(moment, props.now, W.dashboard)
+
+// A row of a list, with the object it opens by where it is a file that opens.
+interface Row extends BlockItem {
+  opened?: AttachedFile
+}
 
 // A row's last line: when it is, and its detail; or, where it has a note
 // alone, that note, either isolated from the time before it. A note beside
 // a detail is a line of its own.
-function row({ title, note, detail, time, picture, tone }: ListedItem): BlockItem {
+function plainRow({ title, note, detail, time, picture, tone, file }: ListedItem): Row {
   const last = detail ?? note
-  return { title, picture, tone, note: detail === null ? null : note, facts: time && last !== null ? [when(time), isolated(last)].join(W.dashboard.between) : time ? when(time) : last }
+  return { key: file?.path, title, picture, tone, note: detail === null ? null : note, facts: time && last !== null ? [when(time), isolated(last)].join(W.dashboard.between) : time ? when(time) : last }
+}
+
+// The row of a file that opens, or that the server says does not, or null for
+// any other item. Its last line is the file's own, so that a note and a detail
+// share the one above, each isolated from the other.
+const unopened = ref<string | null>(null)
+function fileRow({ title, note, detail, picture, tone, file, refused }: ListedItem): Row | null {
+  const besides = [note, detail].filter((words) => words !== null)
+  const said = { key: file?.path, title, tone, note: besides.length > 1 ? besides.map(isolated).join(W.dashboard.between) : besides[0] }
+  if (refused !== null) return { ...said, icon: FileXIcon, lost: true, facts: refusalOf(refused) }
+  const opened = file && fileFrom(file)
+  return opened && { ...said, opened, picture, icon: isPicture(opened) ? ImageIcon : FileTextIcon, href: opened.address, facts: factsOf(opened), error: opened.id === unopened.value ? unopenedOf(opened.name) : null }
+}
+const row = (item: ListedItem): Row => (props.opens && fileRow(item)) || plainRow(item)
+
+function open(event: MouseEvent, { opened }: Row) {
+  ;(event.currentTarget as HTMLElement).focus({ preventScroll: true, focusVisible: event.detail === 0 })
+  unopened.value = null
+  void pressed(event, opened!, { view: (file) => emit('view', file), read: (file) => emit('read', file) }).then((isRead) => {
+    if (!isRead) unopened.value = opened!.id
+  })
 }
 
 // The rows made of a block: the same as before, and not a copy of them, while
@@ -49,7 +93,7 @@ interface Made<T> {
 }
 const madeOf = <T>(items: T[], before?: Made<T>): Made<T> => (before?.of === props.block && JSON.stringify(before.items) === JSON.stringify(items) ? before : { of: props.block, items })
 
-const rows = computed<Made<BlockItem>>((before) => madeOf(props.block.kind === 'list' ? props.block.items.map(row) : [], before))
+const rows = computed<Made<Row>>((before) => madeOf(props.block.kind === 'list' ? props.block.items.map(row) : [], before))
 
 // A question in words, with the name of the file it is about, and how it
 // stands.
@@ -89,7 +133,7 @@ const drawn = computed(() => {
     case 'text':
       return { part: BlockText, with: { text: block.text } }
     case 'list':
-      return { part: BlockList, with: { items: rows.value.items, ...part.value, short: props.most !== undefined } }
+      return { part: BlockList, with: { items: rows.value.items, ...part.value, short: props.most !== undefined, onOpen: open, onReady: ({ opened }: Row) => readied(opened!) } }
     case 'questions':
       return { part: BlockQuestions, with: { items: questions.value.items, ...part.value, short: props.most !== undefined, onReply: (number: number) => emit('reply', number) } }
     case 'pairs':

@@ -1,15 +1,19 @@
 // A panel's blocks as jsdom sees them (DashboardBlock, with the kit's
 // parts): each kind given to the part of its kind, in words by this device's
 // calendar, whole, or in part with what the rest are, every string of it as
-// text; and a question that can be pressed only where replies are taken. How
-// each looks is held in a browser, by e2e/kit.mjs.
+// text; a question that can be pressed only where replies are taken; and an item
+// that is a file, whoever's list it is in: what its row says, why it does not
+// open where it does not, and what a press on it does, only where its block
+// opens what it holds. How each looks is held in a browser, by e2e/kit.mjs.
 
 import { h, nextTick, ref } from 'vue'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DashboardBlock from '../../src/components/DashboardBlock.vue'
 import { drawnBlocks, panelsOf } from '../../src/lib/dashboard'
+import type { AttachedFile } from '../../src/lib/files'
 import { isolated } from '../../src/lib/words'
-import { mount } from './kit-mount'
+import { mount, settle } from './kit-mount'
+import { desktop, media } from './media'
 
 const NOW = new Date(2026, 11, 23, 12, 0)
 const here = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString()
@@ -34,7 +38,7 @@ function runs(element: Node): string[] {
 
 // What an opened panel of these blocks draws, each block by its handle and
 // its words, its agent named Lark.
-async function drawn(given: Record<string, unknown>, agent = 'Lark', more: { most?: number; count?: number | null; takesReplies?: boolean; quoted?: number[]; old?: boolean; onReply?: (number: number) => void; onMore?: () => void } = {}) {
+async function drawn(given: Record<string, unknown>, agent = 'Lark', more: { most?: number; count?: number | null; takesReplies?: boolean; quoted?: number[]; old?: boolean; opens?: boolean; onReply?: (number: number) => void; onMore?: () => void; onView?: (file: AttachedFile) => void; onRead?: (file: AttachedFile) => void } = {}) {
   const [panel] = panelsOf({ panels: [{ id: 'one', title: 'One', tool: null, state: null, shown: true, failure: null, ...given }] })!
   made?.unmount()
   made = await mount(() => h('div', drawnBlocks(panel).map((block) => h(DashboardBlock, { block, now: NOW, agent, ...more }))))
@@ -298,9 +302,150 @@ describe('a block of an opened panel', () => {
     expect(rows().map((row) => row.dataset.state)).toEqual(['quoted', 'quoted'])
   })
 
+  it('draws a file’s name as text too, where its row is a link', async () => {
+    const mark = '<img src=x onerror=alert(1)>'
+    await drawn({ blocks: [{ kind: 'list', items: [{ title: mark, note: mark, file: 'a.md', media_type: 'text/markdown', ...VERSION }] }] }, 'Lark', { opens: true })
+    expect([made!.root.querySelector('img'), made!.root.querySelector('a')!.textContent!.split(mark).length]).toEqual([null, 3])
+  })
+
   it('draws every string as text, and none as markup', async () => {
     const mark = '<img src=x onerror=alert(1)>'
     const said = (await drawn({ blocks: [{ kind: 'text', text: mark }, { kind: 'list', items: [{ title: mark, note: mark, detail: mark }] }, { kind: 'pairs', pairs: [{ name: mark, value: mark }] }, { kind: 'meter', label: mark, share: 0.5 }, { kind: 'status', tone: 'good', text: mark, note: mark }, { kind: 'questions', items: [{ number: 1, question: mark, suggestion: mark, why: mark }, { number: 2, question: mark, why: mark, file_name: mark }] }] })).flat()
     expect([made!.root.querySelector('img'), said.filter((words) => words === mark).length]).toEqual([null, 15])
+  })
+})
+
+describe('an item that is a file, in a list of a tool that nobody has heard of', () => {
+  const AT = here(23, 8, 10)
+  const file = (path: string, type: string, more: Record<string, unknown> = {}) => ({ title: path.split('/').at(-1), time: AT, file: path, media_type: type, ...VERSION, ...more })
+  const MAP = file('trips/map.png', 'image/png', { picture: 'trips/map.png' })
+  const PLAN = file('trips/day-2.md', 'text/markdown')
+  const FARES = file('fares.pdf', 'application/pdf', { bytes: 1_363_149 })
+  const lost = (word: unknown, more: Record<string, unknown> = {}) => ({ title: 'boat.zip', time: AT, file: 'boat.zip', refused: word, ...more })
+  const plain = (text: string | null | undefined) => text?.replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ').trim() ?? null
+
+  // A list of these files in a panel of a tool made up as the test runs, in a
+  // place that opens what it holds unless `opens` is false.
+  async function list(items: Record<string, unknown>[], { opens = true, most }: { opens?: boolean; most?: number } = {}) {
+    const said: [string, string][] = []
+    const id = `connection:${Math.random().toString(36).slice(2)}`
+    await drawn({ id, title: id, tool: id, state: 'connected', blocks: [{ kind: 'list', items }] }, 'Lark', { opens, most, onView: ({ address }) => said.push(['view', address]), onRead: ({ address }) => said.push(['read', address]) })
+    const rows = () => [...made!.root.querySelectorAll<HTMLElement>('li')]
+    const link = (at: number) => rows()[at].querySelector('a')
+    return {
+      said,
+      rows,
+      link,
+      // The words of a row, a line at a time, and the sentence under it.
+      lines: (at: number) => [...rows()[at].querySelector('[data-slot=item-content]')!.children].map((line) => plain(line.textContent)),
+      sentence: (at: number) => plain(rows()[at].querySelector('[role=alert]')?.textContent),
+      // Whether the press was stopped, so that the link opens no tab; a link
+      // that is left to itself is stopped here, since jsdom goes nowhere.
+      async press(at: number, more: MouseEventInit = {}) {
+        let wasStopped = null
+        const listens = (event: Event) => {
+          wasStopped = event.defaultPrevented
+          event.preventDefault()
+        }
+        document.addEventListener('click', listens, { once: true })
+        link(at)!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+        link(at)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...more }))
+        await settle()
+        return wasStopped
+      },
+    }
+  }
+  beforeEach(() => void media(desktop))
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is a link to its bytes, with its kind and its size in place of its time, and its picture, or the icon of its kind', async () => {
+    const { rows, link, lines } = await list([MAP, file('large.png', 'image/png'), PLAN, FARES])
+    expect([0, 1, 2, 3].map(lines)).toEqual([['map.png', 'PNG image · 2 KB'], ['large.png', 'PNG image · 2 KB'], ['day-2.md', 'Markdown · 2 KB'], ['fares.pdf', 'PDF · 1.3 MB']])
+    expect(link(0)!.getAttribute('href')).toBe(`/api/outputs/trips%2Fmap.png?version=${VERSIONED}`)
+    expect(rows()[0].querySelector('img')!.getAttribute('src')).toBe(link(0)!.getAttribute('href'))
+    const icons = rows().map((row) => row.querySelector('[data-slot=block-icon]')?.innerHTML ?? null)
+    // One for a picture that is too large to be shown small, and one for every
+    // other.
+    expect([icons[0], icons[1] !== icons[2], icons[2] !== null && icons[2] === icons[3]]).toEqual([null, true, true])
+  })
+
+  it('has a note or a detail that it has besides on the line above that, and both of them there, each isolated from the other', async () => {
+    const turned = 'שלום 12:30'
+    const { lines, rows } = await list([{ ...PLAN, note: 'A note' }, { ...PLAN, detail: 'A detail' }, { ...PLAN, note: 'A note', detail: turned }, lost('gone', { note: 'A note' })])
+    expect([0, 1, 2, 3].map(lines)).toEqual([['day-2.md', 'A note', 'Markdown · 2 KB'], ['day-2.md', 'A detail', 'Markdown · 2 KB'], ['day-2.md', `A note · ${turned}`, 'Markdown · 2 KB'], ['boat.zip', 'A note', 'No longer on the server']])
+    expect(rows()[2].querySelector('[data-slot=item-text]')!.textContent!.trim()).toBe(`${isolated('A note')} · ${isolated(turned)}`)
+  })
+
+  it.each([
+    ['unsupported_type', 'Only JPEG, PNG and WebP images, PDFs and UTF-8 text files can be opened here.'],
+    ['too_large', 'Too large to open here. The limit is 20 MB, or 8 MB for an image.'],
+    ['not_read', 'The server cannot read this file, so it cannot be opened here.'],
+    ['gone', 'No longer on the server'],
+    // Those that it has no sentence for, none of which is ever drawn.
+    ...['not_a_file', 'constructor', 'please_call_this_number', '', 7].map((word) => [word, 'This file cannot be opened here.']),
+  ])('that is refused as %j is no link and says why in place of its time, in grey, though its type, its size and its picture are told besides', async (word, says) => {
+    for (const given of [lost(word), { ...MAP, refused: word }, { title: 'boat.zip', refused: word }]) {
+      const { link, lines, rows } = await list([given])
+      expect([link(0), lines(0).at(-1), lines(0).length, rows()[0].dataset.state, rows()[0].querySelector('img'), rows()[0].querySelector('[data-slot=block-icon] svg') !== null]).toEqual([null, says, 2, 'lost', null, true])
+    }
+  })
+
+  it('that has neither what it opens by nor why it does not is there to be read, as any other item is', async () => {
+    const { link, lines, rows } = await list([{ title: 'a list.md', time: AT }, { title: 'plan.md', time: AT, file: 'plan.md' }, { ...PLAN, media_type: 'Markdown' }])
+    for (const at of [0, 1, 2]) expect([link(at), lines(at)[1], rows()[at].dataset.state, rows()[at].querySelector('[data-slot=block-icon]')]).toEqual([null, 'Today at 08:10', undefined, null])
+  })
+
+  it('is read as it was where its block opens nothing, as on a tile: with its time, no link and no icon, and nothing said of why it does not open', async () => {
+    for (const most of [undefined, 3]) {
+      const { rows, lines } = await list([MAP, { ...PLAN, note: 'A note', detail: 'A detail' }, lost('unsupported_type')], { opens: false, most })
+      expect([made!.root.querySelector('a, [data-slot=block-icon], [data-state]'), rows()[0].querySelector('img') !== null, [0, 1, 2].map(lines)]).toEqual([null, true, [['map.png', 'Today at 08:10'], ['day-2.md', 'A note', 'Today at 08:10 · A detail'], ['boat.zip', 'Today at 08:10']]])
+    }
+  })
+
+  it('says at a press, with the file, that a picture is to be viewed, and Markdown and text to be read; and a press with a key held, and one on a PDF where the device shares none, is the link’s own', async () => {
+    const { said, press } = await list([MAP, PLAN, file('notes.txt', 'text/plain'), FARES])
+    expect([await press(0), await press(1), await press(2)]).toEqual([true, true, true])
+    const addresses = ['trips%2Fmap.png', 'trips%2Fday-2.md', 'notes.txt'].map((path) => `/api/outputs/${path}?version=${VERSIONED}`)
+    expect(said.splice(0)).toEqual([['view', addresses[0]], ['read', addresses[1]], ['read', addresses[2]]])
+    expect([await press(0, { metaKey: true }), await press(1, { button: 1 }), await press(3), said]).toEqual([false, false, false, []])
+  })
+
+  it('has the focus as it is pressed, since a tap gives it to nothing on a phone, and draws no ring for a press by a pointer', async () => {
+    const { link, press } = await list([MAP, PLAN])
+    for (const at of [1, 0]) {
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      const focus = vi.spyOn(link(at)!, 'focus')
+      await press(at)
+      expect([document.activeElement === link(at), focus.mock.calls]).toEqual([true, [[{ preventScroll: true, focusVisible: false }]]])
+    }
+  })
+
+  it('is shared where the device shares it, its bytes read as the finger comes down; and where they could not be read says so under its own row, until the next press on any', async () => {
+    media((query) => query.includes('coarse'))
+    const shared = vi.fn(async () => {})
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { canShare: () => true, share: shared }))
+    const answers = [new Response('', { status: 500 }), new Response('', { status: 500 }), new Response('%PDF-1.4')]
+    const asked = vi.fn(async (_input: string) => answers.shift()!)
+    vi.stubGlobal('fetch', asked)
+    const { said, press, sentence } = await list([FARES, MAP, file('rooms.pdf', 'application/pdf', { title: 'roo…' })])
+    const seen = []
+    for (const at of [0, 1, 2, 2]) seen.push([await press(at), sentence(0), sentence(1), sentence(2)])
+    expect(seen).toEqual([[true, 'Could not open fares.pdf.', null, null], [true, null, null, null], [true, null, null, 'Could not open rooms.pdf.'], [true, null, null, null]])
+    expect([asked.mock.calls.length, shared.mock.calls.length, said.map(([what]) => what)]).toEqual([3, 1, ['view']])
+  })
+
+  it('keeps the focus as a new file comes to the top of its list', async () => {
+    const read = (...items: Record<string, unknown>[]) => panelsOf({ panels: [{ id: 'one', title: 'One', shown: true, blocks: [{ kind: 'list', items }] }] })![0].blocks[0]
+    const block = ref(read(MAP, PLAN))
+    made = await mount(() => h(DashboardBlock, { block: block.value, now: NOW, agent: 'Lark', opens: true }))
+    const links = () => [...made!.root.querySelectorAll('a')]
+    links()[1].focus()
+    block.value = read(FARES, MAP, PLAN)
+    await nextTick()
+    expect([links().indexOf(document.activeElement as HTMLAnchorElement), document.activeElement!.getAttribute('href')]).toEqual([2, `/api/outputs/trips%2Fday-2.md?version=${VERSIONED}`])
+    // Written again it is at another address, and is the same row.
+    block.value = read(MAP, { ...PLAN, bytes: 2049 })
+    await nextTick()
+    expect([links()[1] === document.activeElement, links()[1].getAttribute('href')]).toEqual([true, `/api/outputs/trips%2Fday-2.md?version=${VERSIONED.replace('2048', '2049')}`])
   })
 })

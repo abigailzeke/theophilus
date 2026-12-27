@@ -1508,7 +1508,8 @@ export const W = {
     folder: (folder: string) => `In ${isolated(folder)}`,
     // A file's type, its size and the time it was last changed, in a row.
     facts: (type: string, size: string, time: string) => `${type} · ${size} · ${time}`,
-    // Why a file cannot be opened here, by the server's word for it.
+    // Why a file cannot be opened here, by the server's word for it: one that
+    // is gone since it was listed among them, which a panel's list may have.
     refused: {
       unsupported_type: 'Only JPEG, PNG and WebP images, PDFs and UTF-8 text files can be opened here.',
       too_large: `Too large to open here. The limit is ${sizeWords(MOST_BYTES)}, or ${sizeWords(MOST_PICTURE_BYTES)} for an image.`,
@@ -1516,6 +1517,7 @@ export const W = {
       too_many_pixels: 'This image has more than 4,096 pixels on a side, so it cannot be opened here.',
       bad_name: 'The file name contains an unsupported character, so the file cannot be opened here.',
       not_read: 'The server cannot read this file, so it cannot be opened here.',
+      gone: 'No longer on the server',
     } as Record<string, string>,
     refusedOther: 'This file cannot be opened here.',
     // Deleting a file: its control's name; the question it asks, with

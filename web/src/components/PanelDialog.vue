@@ -43,9 +43,15 @@
 // is on the title.
 //
 // It is open for as long as it is on the page, and says by `close` that it
-// has closed, by `retry` that it is to be read again, and by `reply` which of
-// its questions was pressed, one event whether that is only asked or is
-// quoted already. It does none of these itself.
+// has closed, by `retry` that it is to be read again, by `reply` which of its
+// questions was pressed, one event whether that is only asked or is quoted
+// already, and which file in it was: by `view` a picture, and by `read` Markdown
+// or text, with how far the panel was scrolled. It does none of these itself, and
+// stays open. backToRow() brings it back to where it stood as a file was opened
+// to be read: scrolled as it was, with the focus on that file's row and that in
+// the open; or on its title, which has it as the panel opens, where the row is
+// there no more or opens no more. It rises as it opens, so that no place is
+// measured in the window.
 import { RotateCwIcon } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
 import { computed, onUpdated, provide, reactive, shallowRef, useTemplateRef, watch } from 'vue'
@@ -55,15 +61,17 @@ import { Dialog, DialogBody, DialogClose, DialogTitle } from '@/components/ui/di
 import { Glass } from '@/components/ui/glass'
 import { Spinner } from '@/components/ui/spinner'
 import { drawnBlocks, onlyLine, stateFirst, type HeldPanel } from '../lib/dashboard'
+import type { AttachedFile } from '../lib/files'
 import { asOfWords, secondLine } from '../lib/glance'
 import { usePanelGlance } from '../lib/panel-glance'
+import type { PanelStanding } from '../lib/panel-standing'
 import { W, isolated } from '../lib/words'
 import DashboardBlock from './DashboardBlock.vue'
 import PanelSays from './PanelSays.vue'
 import PanelShapes from './PanelShapes.vue'
 
 const props = withDefaults(defineProps<{ panel: HeldPanel; now: Date; agent?: string; takesReplies?: boolean; quoted?: readonly number[]; retries?: boolean }>(), { agent: '', quoted: () => [], retries: true })
-const emit = defineEmits<{ close: []; retry: []; reply: [number: number] }>()
+const emit = defineEmits<{ close: []; retry: []; reply: [number: number]; view: [file: AttachedFile]; read: [file: AttachedFile, scrolled: number] }>()
 const D = W.dashboard
 
 const { glance, isFirstRead, status } = usePanelGlance(props)
@@ -96,11 +104,12 @@ const rowAtHead = useTemplateRef<HTMLElement>('rowAtHead')
 const rowAtFoot = useTemplateRef<HTMLElement>('rowAtFoot')
 const openPart = shallowRef<OpenPart | null>(null)
 provide(OPEN_PART, openPart)
+const scroller = () => body.value!.$el as HTMLElement
 function readEdges() {
-  const { scrollTop, scrollHeight, clientHeight } = body.value!.$el as HTMLElement
+  const { scrollTop, scrollHeight, clientHeight } = scroller()
   isPassing.head = scrollTop > STILL
   isPassing.foot = scrollHeight - clientHeight - scrollTop > STILL
-  const { top, bottom } = body.value!.$el.getBoundingClientRect()
+  const { top, bottom } = scroller().getBoundingClientRect()
   openPart.value = {
     top: isPassing.head ? rowAtHead.value!.getBoundingClientRect().bottom : top,
     bottom: isPassing.foot ? rowAtFoot.value!.getBoundingClientRect().top : bottom,
@@ -116,6 +125,15 @@ const title = useTemplateRef<InstanceType<typeof DialogTitle>>('title')
 const control = useTemplateRef<InstanceType<typeof Button>>('control')
 watch(hasControl, (isThere) => {
   if (!isThere && control.value && document.activeElement === control.value.$el) (title.value!.$el as HTMLElement).focus({ preventScroll: true })
+})
+
+defineExpose({
+  backToRow({ file, scrolled }: Pick<PanelStanding, 'file' | 'scrolled'>) {
+    scroller().scrollTop = scrolled
+    const link = [...scroller().querySelectorAll<HTMLElement>('a[data-key]')].find(({ dataset }) => dataset.key === file)
+    link?.focus({ preventScroll: true })
+    link?.scrollIntoView({ block: 'nearest' })
+  },
 })
 
 // The row at either edge; and its fade, which is whole up to --half before the
@@ -153,7 +171,7 @@ const FADE = 'absolute inset-x-0 [--whole:calc(100%-var(--half)*2)] from-popover
           <PanelSays v-if="says" :mark="glance.mark" :kind="glance.kind" :ground="glance.ground" :text="says.text" :line="says.line" :old="glance.old" />
           <div v-if="blocks.length" :class="says && 'border-t border-border-subtle'">
             <p v-if="age && isOfATool" data-testid="panel-age" class="px-4 pt-3 text-sm text-muted-foreground">{{ age }}</p>
-            <div class="divide-y divide-border-subtle"><DashboardBlock v-for="(block, index) in blocks" :key="index" :block="block" :now="now" :agent="agent" :takes-replies="takesReplies" :quoted="quoted" :old="panel.failure !== null" @reply="(number) => emit('reply', number)" /></div>
+            <div class="divide-y divide-border-subtle"><DashboardBlock v-for="(block, index) in blocks" :key="index" :block="block" :now="now" :agent="agent" :takes-replies="takesReplies" :quoted="quoted" :old="panel.failure !== null" opens @reply="(number) => emit('reply', number)" @view="(file) => emit('view', file)" @read="(file) => emit('read', file, scroller().scrollTop)" /></div>
           </div>
           <p v-else-if="glance.lead.kind === 'nothing' && glance.failure === null" data-testid="panel-nothing" class="px-4 pt-1 text-sm text-muted-foreground">{{ D.nothing }}</p>
         </template>

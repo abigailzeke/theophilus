@@ -16,9 +16,10 @@ import { useUnread } from './open-part'
 // the mark of how it stands, whose words are in its facts; where any row has a
 // mark, one with none keeps its room, so that their titles start on one line. A
 // long list may be shown in part, by `most` and `rest` (BlockRows.vue). A row is
-// known by its item's key, so that what has the focus, or a press that has
-// begun, is on the same item as another comes above it; and by its place where
-// its item has none, or two have the same.
+// known by its item's key, which its words carry as data-key for whoever looks
+// for them, so that what has the focus, or a press that has begun, is on the
+// same item as another comes above it; and by its place where its item has none,
+// or two have the same.
 //
 // - One with an address, `href`, is a link as wide as its row, in a tab of its
 //   own, with an arrow at its end. The list says that it was pressed, by `open`,
@@ -73,6 +74,7 @@ const sizeOf = (isShort: boolean) => (isShort ? 'size-[min(--spacing(10),100cqh)
       <ItemLink
         :ref="(row) => hold(keyOf(item, index), (row as ComponentPublicInstance | null)?.$el ?? null)"
         :as="leads(item) ? 'a' : 'div'"
+        :data-key="item.key ?? undefined"
         v-bind="leads(item) ? linkOf(item) : {}"
         :class="[!short && 'py-3', leads(item) && ['relative rounded-none after:-inset-x-2.5', ROW_SHADE, isUnread(keyOf(item, index)) && 'pointer-events-none']]"
       >
