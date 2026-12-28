@@ -15,9 +15,10 @@
 // e2e/kit.mjs.
 
 import { h, nextTick, ref, shallowRef } from 'vue'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import PanelDialog from '../../src/components/PanelDialog.vue'
-import { goneFrom, type HeldPanel } from '../../src/lib/dashboard'
+import type { Result } from '../../src/lib/api'
+import { createDashboard, goneFrom, type HeldPanel } from '../../src/lib/dashboard'
 import { isolated } from '../../src/lib/words'
 import { drawnRuns, heldPanel } from './held-panel'
 import { classes, mount, settle } from './kit-mount'
@@ -544,6 +545,47 @@ describe('what is heard of a day while it is open', () => {
   it('leaves the line to that it is being asked for again, and to why that failed', async () => {
     const kept = { ...none, ...day([LOW]) }
     expect(await heard(kept, { ...kept, ...day([HIGH, LOW]) }, { ...kept, ...day([HIGH, LOW]), refreshing: true }, { ...kept, ...day([HIGH, LOW]), failure: 'service_unavailable', reason: 'no_answer' })).toEqual(['Added: High tide, 08:00.', 'Refreshing…', 'Almanac is not responding.'])
+  })
+
+  // What its status line comes to say as the App's own dashboard is read again,
+  // which keeps the very blocks that it had where a read fails: at each reading
+  // every line in turn, those of a read that its own control asked for among them.
+  async function saidOver(first: Given, ...readings: [given: Given, isRetried?: boolean][]) {
+    made?.unmount()
+    let answer: (given: Given) => Promise<void>
+    const read = () => new Promise<Result<unknown>>((resolve) => {
+      answer = (given) => {
+        resolve({ ok: true, data: { panels: [{ id: 'one', title: 'One', tool: null, state: null, shown: true, failure: null, blocks: [], ...none, ...given }] } })
+        return settle()
+      }
+    })
+    const { state, open, refresh } = createDashboard(read, read, read, () => NOW)
+    onTestFinished(open())
+    await answer!(first)
+    made = await mount(() => h(PanelDialog, { panel: state.panels[0]!, now: NOW }))
+    const line = made.root.querySelector('[data-testid=panel-status]')!
+    const said: string[] = []
+    new MutationObserver(() => said.push(line.textContent!.replace(/[\u2068\u2069]/g, '').trim())).observe(line, { characterData: true, childList: true, subtree: true })
+    const seen = []
+    for (const [given, isRetried] of readings) {
+      refresh(isRetried ? 'one' : undefined)
+      await settle()
+      await answer!(given)
+      seen.push(said.splice(0).filter(Boolean))
+    }
+    return seen
+  }
+  const without = (reason: string): Given => ({ failure: 'service_unavailable', reason })
+
+  it('is what changed once, and never again after why it could not be read was said', async () => {
+    const both = day([HIGH, LOW])
+    expect(await saidOver(day([LOW]), [both], [without('no_answer'), true], [without('key_refused')], [without('no_answer'), true], [without('not_understood')], [both], [day([HIGH])])).toEqual([['Added: High tide, 08:00.'], ['Refreshing…', 'Almanac is not responding.'], [], ['Refreshing…', 'Almanac is not responding.'], [], [], ['Removed: Low tide.']])
+  })
+
+  it('is each of several changes in a row that have the same words', async () => {
+    const until = (minute: number) => day([{ ...HIGH, until: at(15, 9, minute) }])
+    expect(await saidOver(day([HIGH]), [until(10)], [until(20)], [until(30)], [until(30)], [until(40)])).toEqual([['Changed: High tide, 08:00.'], ['Changed: High tide, 08:00.'], ['Changed: High tide, 08:00.'], [], ['Changed: High tide, 08:00.']])
+    expect(await saidOver(day([HIGH]), [day([LATER, LOW])], [day([HIGH])], [day([LATER, LOW])])).toEqual([['2 items changed.'], ['2 items changed.'], ['2 items changed.']])
   })
 })
 
