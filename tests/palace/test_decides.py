@@ -1202,9 +1202,10 @@ def test_what_is_asked_about_again_counts_towards_no_failure(runs,
     """Neither among what is refused nor among all that there is, so that each
     run comes to batches that nobody has asked about, and four of those are
     one too many in each. Once there are none of these the run completes, and
-    has asked again about four and no more, which are one too many too: the
+    has asked again about four and no more, where so many are too many: the
     next goes on with the rest."""
     monkeypatch.setattr(limits, "BATCH", 1)
+    monkeypatch.setattr(limits, "AGAIN", 4)
     run = runs(Model(decides_otherwise=NO)).start()
     for said, about, asked in (
             (8, "4 of 8", range(1, 5)), (2, "4 of 6", range(5, 9)),
@@ -1728,9 +1729,8 @@ def test_a_join_that_was_asked_about_by_itself_is_left_after_three(runs):
                                                       "not valid"])
 def test_no_join_that_was_refused_is_lost(runs, error):
     """Sixty things, each told twice, by a model that decides and writes no
-    event, and then by one that does. The next that cannot is asked about four
-    of them in a run, which are one in twenty and more, and the run after it
-    goes on with the others."""
+    event, and then by one that does. The next that cannot is asked about
+    thirty of them in a run, and the run after it goes on with the others."""
     def decides(asked):
         return error if asked.function == "decide_event" else by_topic(asked)
 
@@ -1751,7 +1751,7 @@ def test_no_join_that_was_refused_is_lost(runs, error):
                       if each.function == "decide_event" and
                       len(each.joins) == 1 for episodes in
                       each.joins.values()})
-    assert len(tried[0]) == len(tried[1]) == 4 and not tried[0] & tried[1]
+    assert len(tried[0]) == len(tried[1]) == 30 and not tried[0] & tried[1]
     run.choices.change_settings({"model": "small-2"})
     run.model.decides_otherwise = by_topic
     state = run.run()
@@ -1810,9 +1810,12 @@ def test_a_join_that_a_run_was_refused_is_asked_about_no_more_by_it(
     assert _told(second)[1:] == [("decide_event", [1])]
 
 
-def test_a_run_counts_the_joins_that_it_was_refused_again_over_a_stop(runs):
-    """Four of the eight are one too many, two before the stop and two after
-    it, though each start asks about what is left of them together first."""
+def test_a_run_counts_the_joins_that_it_was_refused_again_over_a_stop(
+        runs, monkeypatch):
+    """Four of the eight are as many as it asks about, two before the stop and
+    two after it, though each start asks about what is left of them together
+    first."""
+    monkeypatch.setattr(limits, "AGAIN", 4)
     first = runs(Model(decides=[decision(*(
         (None, number, number + 1) for number in range(1, 16, 2)))],
         decides_otherwise=NO)).start()

@@ -110,9 +110,9 @@ UNANSWERED = 3
 
 # The messages set aside that a run may have whatever it takes in, and of how
 # many of its messages one more may be one; and the same of the batches that
-# nothing could be kept of. Once so many of the episodes, or of the joins, that
-# are asked about again were refused once more, or AGAIN of them however many
-# there are, the run asks about no more of these.
+# nothing could be kept of. Of the episodes, or of the joins, that are asked
+# about again a run asks about no more once AGAIN of them were refused once
+# more, however many there are.
 ASIDE = 3
 ASIDE_IN = 20
 AGAIN = 30

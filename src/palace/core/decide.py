@@ -12,10 +12,10 @@ after them.
 What is refused to the end waits in the memory and is asked about again by a
 later run: a batch, once this one has asked about all that nobody has asked
 about yet; then a join; and a moment, once every batch is done. A run completes
-over it. It asks about no more of the batches that wait once too many of their
-episodes were refused once more, nor of the joins once too many of them were,
-so that a model which can do nothing with them costs each run a few, and leaves
-the rest to the next.
+over it. It asks about no more of the batches that wait once thirty of their
+episodes were refused once more, nor of the joins once thirty of them were, so
+that a model which can do nothing with them costs each run so many calls, and
+leaves the rest to the next.
 
 What was decided about long since may be why a batch is not taken, as where
 only the model before took it. A batch that is taken with nothing beside it is
@@ -141,7 +141,7 @@ class _Deciding:
         refused once more."""
         while len(self._left) > until and not self._takes_none and not (
                 self._left[0].again and
-                _enough(*self._decided.refused(self._left, again=True))):
+                self._decided.refused_again() >= limits.AGAIN):
             piece = self._left.popleft()
             self._begin(piece, 1)
             self._left.extendleft(reversed(self._decide(piece)))
@@ -279,7 +279,7 @@ class _Deciding:
         left for the next run once too many of them were refused once more."""
         def goes_on() -> bool:
             return not self._takes_none and not (
-                again and _enough(*self._decided.refused_joins()))
+                again and self._decided.joins_refused_again() >= limits.AGAIN)
 
         while goes_on() and (joins := gathered.to_join(
                 self._running, self._decided.joins_left(decision, again))):
@@ -336,7 +336,7 @@ class _Deciding:
                 PROVIDER_UNAVAILABLE,
                 f"The provider {NOT_VALID}, as often as it was asked which of "
                 f"the things in the conversation are the same."))
-        refused, batches = self._decided.refused(self._left, again=False)
+        refused, batches = self._decided.refused(self._left)
         if too_many(refused, batches):
             raise RunFailed(RunFailure(
                 OUTPUT_REFUSED,
@@ -344,12 +344,6 @@ class _Deciding:
                 f"things in the conversation are the same: about {refused} "
                 f"of {batches:,} groups of them it gave nothing that "
                 f"can be kept, so that another model may be needed."))
-
-
-def _enough(refused: int, of: int) -> bool:
-    """Whether a run asks about no more of what was refused before, by how much
-    of it was once more, of all of it."""
-    return refused >= limits.AGAIN or too_many(refused, of)
 
 
 def _write(unit: Unit, run: int, decision: Decision,

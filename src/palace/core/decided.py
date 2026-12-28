@@ -328,11 +328,12 @@ class Decided:
         # each message.
         self._asked: dict[int, set[int]] = {}
         self._calls: Counter[int] = Counter()
-        # All that something came of, and those of which this run could keep
-        # nothing of some piece: of the batches that are asked about for the
-        # first time, and of the episodes that are asked about again.
-        self._came_of: dict[bool, set[Any]] = {False: set(), True: set()}
-        self._refused: dict[bool, set[Any]] = {False: set(), True: set()}
+        # The batches that are asked about for the first time of which
+        # something came, and those of which this run could keep nothing of
+        # some piece; and the episodes that were refused to it again.
+        self._came_of: set[tuple[int, ...]] = set()
+        self._refused: set[tuple[int, ...]] = set()
+        self._refused_again: set[int] = set()
         # The batch that an episode is of which nobody has asked about, where
         # a run has asked about something else of that; and those of these
         # batches of which something was refused to a failed run. That is
@@ -357,11 +358,9 @@ class Decided:
             for decision, numbers in _by_decision(
                 each for each in due(joins, run.provider, run.model)
                 if each.refusal.run != run.number)}
-        self._joins_refused = sum(
+        self._joins_refused_again = sum(
             each.refusal.run == run.number and each.refusal.tries > 1
             for each in joins)
-        self._joins_due = self._joins_refused + sum(
-            len(numbers) for _, numbers in self._joins_again.values())
 
     def add(self, decision: Decision) -> None:
         """Take in what came of a call, as of one that this run has just made:
@@ -375,29 +374,30 @@ class Decided:
             self.beside_none.update(decision.episodes)
         elif decision.answer is not None:
             self.beside_none.difference_update(decision.episodes)
-        counted = self._counts(decision, decision.episodes)
-        self._came_of[decision.again].update(counted)
-        if decision.answer is None:
-            self._refused[decision.again].update(counted)
+        refused = decision.answer is None
+        if decision.again:
+            self._refused_again.update(decision.episodes if refused else ())
+        elif self._counts(decision):
+            self._came_of.add(decision.batch)
+            self._refused.update([decision.batch] if refused else ())
 
-    def _counts(self, asked: Piece | Decision,
-                episodes: tuple[int, ...]) -> Iterable[Any]:
-        """What is counted of episodes that are asked about, where it is
-        looked at whether too much was refused: of those that were refused
-        before each by itself, since each is asked about so in the end; and
-        else their batch, but for one that is counted for a failed run."""
-        if asked.again:
-            return episodes
-        return () if asked.batch is None or asked.batch in self._counted \
-            else (asked.batch,)
+    def _counts(self, asked: Piece | Decision) -> bool:
+        """Whether its batch is one of those by which this run may fail: it is
+        asked about for the first time, and is not counted for a failed run."""
+        return not asked.again and asked.batch is not None and \
+            asked.batch not in self._counted
 
-    def refused(self, left: Iterable[Piece], again: bool) -> tuple[int, int]:
-        """Of how many batches this run could keep nothing of some piece, and
-        of how many in all, those that are done and these, which are left; or
-        again the same of the episodes that were refused before."""
-        return len(self._refused[again]), len(self._came_of[again].union(*(
-            self._counts(each, each.numbers) for each in left
-            if each.again == again)))
+    def refused(self, left: Iterable[Piece]) -> tuple[int, int]:
+        """Of how many of the batches by which this run may fail it could keep
+        nothing of some piece, and of how many in all, those that are done and
+        these, which are left."""
+        return len(self._refused), len(self._came_of.union(
+            each.batch for each in left if self._counts(each)))
+
+    def refused_again(self) -> int:
+        """How many episodes that were refused before were so to this run
+        again."""
+        return len(self._refused_again)
 
     def leave_out(self, each: Event | Episode) -> None:
         """Give it beside no other from now on."""
@@ -474,12 +474,12 @@ class Decided:
         self._joins_again[step.answer["episode"]][1].difference_update(
             step.answer["joins"])
         self._calls[step.first] += 1
-        self._joins_refused += step.answer["answer"] is None
+        self._joins_refused_again += step.answer["answer"] is None
 
-    def refused_joins(self) -> tuple[int, int]:
-        """How many of the joins that this run asks about again it was refused
-        once more, and how many they are in all."""
-        return self._joins_refused, self._joins_due
+    def joins_refused_again(self) -> int:
+        """How many joins that were refused before were so to this run
+        again."""
+        return self._joins_refused_again
 
     def unwritten(self, again: bool = False) -> list[Decision]:
         """The decisions with a join that decide_event is still to be asked

@@ -788,8 +788,10 @@ def test_what_no_model_could_decide_is_decided_once_one_can(
         failure = state["failure"]
         assert (failure and failure["message"].split("about ")[1].split(
             " groups")[0]) == why
-        # Of thirty, twenty-one calls a batch, and four of them at the most.
-        assert len(run.model.decided) - calls <= 6 * 21
+        # Of thirty, twenty-one calls a batch, and four of them at the most;
+        # and of thirty that are asked about again, down to each by itself,
+        # seventy-three.
+        assert len(run.model.decided) - calls <= 4 * 21 + 73
         assert undecided(run) == messages
     run.choices.change_settings({"model": "large"})
     run.model.decides_otherwise = by_topic
@@ -803,13 +805,45 @@ def test_what_no_model_could_decide_is_decided_once_one_can(
         run.ask()
 
 
+def test_a_run_asks_again_until_thirty_are_refused_again_however_many_wait(
+        runs):
+    """A model that decides nothing is asked about one batch of thirty in each
+    run, down to each episode of it, and each time about another. One that is
+    beyond one in six of them, and so beyond more than one in twenty, is asked
+    about all that waits by one run."""
+    run = runs(Model(otherwise=telling, decides_otherwise=DECLINED)).start()
+    places = [*range(3, 61, 6)]
+    run.say(*[f"This is beyond it, {number}" if number in places else
+              f"This is not, {number}" for number in range(1, 61)])
+    until_nothing_is_due(run)
+    run.choices.change_settings({"model": "large"})
+    asked = []
+    for _ in range(2):
+        count = len(run.model.decided)
+        assert run.run()["state"] == "completed"
+        asked.append({number for each in run.model.decided[count:]
+                      for number in each.episodes})
+        # Three times the batch, its halves and its quarters, and once each
+        # smaller piece, down to one.
+        assert len(run.model.decided) - count == 3 * 7 + 52
+    assert asked == [{*range(1, 31)}, {*range(31, 61)}]
+    with pytest.raises(Failure, match="nothing left to try again"):
+        run.ask()
+    run.choices.change_settings({"model": "small-2"})
+    run.model.decides_otherwise = unless("beyond", DECLINED, nothing_joined)
+    assert run.run()["state"] == "completed" and run.loose() == places
+    with pytest.raises(Failure, match="nothing left to try again"):
+        run.ask()
+
+
 def test_a_run_asks_again_about_what_waits_until_too_many_are_refused_again(
         runs, monkeypatch):
-    """As by a second model that decides nothing: it is asked about four
-    batches in each run, of twelve that wait, and each time about others. What
-    is new comes first and is decided about, and each run completes. A model
-    that can decide about most is asked about all."""
+    """As by a second model that decides nothing: where four are too many it
+    is asked about four batches in each run, of twelve that wait, and each time
+    about others. What is new comes first and is decided about, and each run
+    completes. A model that can decide about most is asked about all."""
     monkeypatch.setattr(limits, "BATCH", 1)
+    monkeypatch.setattr(limits, "AGAIN", 4)
     run = runs(Model(decides_otherwise=DECLINED)).start()
     run.say(*["a"] * 12)
     while run.run()["state"] == "failed":
@@ -946,10 +980,8 @@ def test_a_run_completes_over_what_waits_however_much_it_is(
     # Once something else is answered it is known that each of it is why.
     run.say(SAID)
     assert run.run()["state"] == "completed" and run.loose() == waits
-    if count == 5:                      # Of which one run asks about four.
-        run.say(SAID)
-        assert run.run()["state"] == "completed" and run.loose() == waits
-    until_nothing_is_due(run)
+    with pytest.raises(Failure, match="nothing left to try again"):
+        run.ask()
 
 
 def test_a_run_completes_over_the_moments_that_wait(runs):
