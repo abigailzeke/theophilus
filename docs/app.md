@@ -25,15 +25,15 @@ There is one conversation, shared by every device you open the App on. The agent
 
 ## Files
 
-Attach files with the plus button, by pasting, or by dropping them on the conversation. A message takes up to ten, and any other type is refused. The agent reads each file before it answers.
+Attach files with the plus button, by pasting, or by dropping them on the conversation. A message takes up to ten. The agent is told to read each file before it answers.
 
 | | Files you send | Files the agent presents |
 |---|---|---|
 | Types | Pictures, PDFs, and text in UTF-8, such as Markdown and CSV | JPEG, PNG and WebP pictures, PDFs, and text in UTF-8 |
 | Size | At most 20 MiB each | At most 20 MiB each, and 8 MiB for a picture |
-| Kept in | `uploads/` in the Workspace | `outputs/` in the Workspace |
+| Kept in | `uploads/` in the Workspace | The Workspace |
 
-The App sends each picture as a JPEG of at most 2,576 pixels on its long edge, and refuses one the browser cannot open. The agent presents at most ten files with a reply.
+Any other type is refused. The App sends each picture as a JPEG of at most 2,576 pixels on its long edge, and refuses one the browser cannot open. The agent is told to write the files it makes under `outputs/`, and can show you any file of the Workspace that you did not send. It presents at most ten files with a reply.
 
 The Files view, behind the folder button at the top, lists what is under `outputs/`, newest first. A picture opens full screen. Markdown and text of up to 64 KiB open in a reader. A PDF or a longer document opens in a new tab, or in the share sheet on a phone. Delete asks first, and then removes the file from the Workspace for good.
 
@@ -95,7 +95,7 @@ A tool call that needs permission opens a request, with the command, the file or
 
 Settings lists the saved permissions. Remove one and the agent asks again.
 
-Reading a file in the Workspace needs no permission, by Claude Code's own rule. Neither does writing one under `outputs/` there, nor using Theophilus's own tools, which search the memory, present a file and keep the Work queue. Subagents ask as the agent does.
+Reading a file in the Workspace needs no permission, by Claude Code's own rule. Neither does writing one under `outputs/` there, nor using Theophilus's own tools, which search the memory, present a file and keep the Work queue. By Claude Code's own rules the agent also runs some read-only shell commands in the Workspace, such as `ls`, and opens some documentation sites without asking. Subagents ask as the agent does.
 
 > [!WARNING]
 > "Allow all shell commands", in Settings, lets the agent run shell commands without asking. A command can read, change or send any data the agent's account can reach, and content the agent reads, such as a web page, can instruct it to run one. Claude Code's own checks still ask before a few destructive commands, and do not catch every case.
@@ -106,7 +106,7 @@ The agent has Claude Code's tools for the shell, files, web search and web pages
 
 In Settings, under Connections:
 
-- **Add a connection** adds an MCP server, by its program or its URL. Each of its tools asks before its first use. Theophilus cannot sign in to a server that needs a sign-in of its own.
+- **Add a connection** adds an MCP server, by its program or its URL. Each of its tools asks before each use, until you choose Always allow. Theophilus cannot sign in to a server that needs a sign-in of its own.
 - **Found in your Claude Code** offers the servers your own Claude Code has, from source on macOS only. Adding one copies its environment variables.
 - **Account connectors** lets the agent use the connectors of your Claude account, such as Gmail. It is on unless you turn it off.
 
@@ -131,4 +131,4 @@ The weekly usage comes from Claude Code, and is read when the agent replies or t
 
 ## The log
 
-The log keeps 30 days. It holds no message, reply, memory or file text, and no names. It does hold the path of each file the agent reads, writes, edits or presents, the address's host for a web page, and each shell command, with what looks like a secret masked. It is not encrypted.
+The log keeps 30 days. It holds no message, reply, memory or file text, and no names. It does hold the path of each file the agent reads, writes, edits or presents and of each file you delete in the Files view, the address's host for a web page, and each shell command, which can hold short texts, with what looks like a secret masked. It is not encrypted.
