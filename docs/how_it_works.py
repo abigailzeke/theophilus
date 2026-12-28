@@ -6,7 +6,7 @@ them:
 It writes the files of FIGURES beside this one, each for a light page and for
 a dark one, and needs nothing but Python. figure.py holds how a figure is
 drawn, and this file what each shows: its parts, where each stands, and the
-steps between them in the order of their numbers.
+steps between them in the order of their numbers. The two carry one example.
 
 A figure shows what the code of its release does, and nothing that is planned.
 A part that comes, goes or changes its name is changed here, with the steps in
@@ -89,7 +89,67 @@ def message(theme: Theme) -> Figure:
     return draw
 
 
-FIGURES: dict[str, Callable[[Theme], Figure]] = {"how-it-works": message}
+def question(theme: Theme) -> Figure:
+    """How a panel of the dashboard is filled, and how a question on it is
+    answered."""
+    draw = Figure(theme, 1366, "How a question waits on the dashboard", (
+        "The agent, Claude Code, adds a question to the work queue through "
+        "the Tool server. The App loads the dashboard's panels from the API "
+        "server, for which the Dashboard reads the question from the work "
+        "queue, and what the other panels hold, Memory, Context, Usage, "
+        "Subagents and Recent files, from other data. The App quotes "
+        "the question in the message box, and sends the answer to the API "
+        "server, which hands it to the Chat turn. The Chat turn marks the "
+        "question as answered in the work queue, and starts Claude Code, "
+        "which settles the question through the Tool server."))
+    draw.heading()
+
+    draw.screen(58, 312, "App", "web page, on a computer or phone")
+    draw.tile(theme.shown, 18, 112, 376, 100, "Work queue",
+              "Book the 8:15 entry?", titled=True)
+    for name, x, y, width in (
+            ("Memory", 406, 112, 128), ("Context", 544, 112, 122),
+            ("Usage", 676, 112, 106), ("Subagents", 406, 167, 176),
+            ("Recent files", 592, 167, 190)):
+        draw.tile(theme.shown, x, y, width, 45, name)
+    draw.tile(theme.shown, 18, 294, 764, 60, "Book the 8:15 entry?",
+              quoted=True)
+    draw.tile(theme.said, 598, 302, 176, 44, "Yes, for two.")
+
+    draw.frame(466, 684, "Theophilus", "one process", 350)
+    draw.box("server", 18, 504, 764, 60, "API server", "HTTP server")
+    draw.box("code", 18, 626, 400, 118, "Dashboard", "read model",
+             kept="dashboard.json")
+    draw.box("code", 440, 626, 342, 118, "Chat turn", "function")
+    draw.box("folder", 18, 868, 222, 118, "Other data", "memory, usage,",
+             "files, tools", aside=True)
+    draw.box("record", 260, 868, 352, 118, "Work queue", "queue of questions",
+             kept="work_queue.json")
+    draw.box("server", 260, 1064, 352, 60, "Tool server", "MCP server")
+    draw.box("agent", 2, 1250, 796, 60, "Claude Code", "agent")
+
+    draw.step(1, [(296, 1250), (296, 1124)], 1194, "adds", "a question",
+              before=True)
+    draw.step(1, [(296, 1064), (296, 986)], 1034)
+    draw.step(2, [(60, 370), (60, 504)], 416, "loads the panels")
+    draw.step(2, [(60, 564), (60, 626)], 588)
+    draw.step(3, [(296, 744), (296, 868)], 790, "reads", "the question")
+    draw.step(4, [(60, 212), (60, 294)], 246, "quotes the question")
+    draw.step(5, [(686, 370), (686, 504)], 416, "sends the answer",
+              before=True)
+    draw.step(5, [(686, 564), (686, 626)], 588)
+    draw.step(6, [(540, 744), (540, 868)], 790, "marks it", "answered")
+    draw.step(7, [(748, 744), (748, 1250)], 1194, "starts", "Claude Code",
+              before=True)
+    draw.step(8, [(432, 1250), (432, 1124)], 1194, "settles it")
+    draw.step(8, [(432, 1064), (432, 986)], 1034)
+    draw.aside([(60, 744), (60, 868)], (80, 784), "reads", "the rest")
+    draw.key(1342, needed=False)
+    return draw
+
+
+FIGURES: dict[str, Callable[[Theme], Figure]] = {
+    "how-it-works": message, "how-the-dashboard-works": question}
 
 
 def main() -> None:
