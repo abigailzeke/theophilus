@@ -39,7 +39,9 @@ class StandIn:
     joins    whether it answers decide with all that it is given as one
              thing
     waits    the one function of the three that it answers by waiting for
-             ever"""
+             ever
+    hangs    the numbers of messages: extract that is given any of these is
+             answered so too"""
 
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -62,8 +64,8 @@ class StandIn:
         return self
 
     def waits(self):
-        """Whether one waits that was told to by its function."""
-        return bool(list(self._seen.glob("*.waits")))
+        """How many have waited that were told to by what they were asked."""
+        return len(list(self._seen.glob("*.waits")))
 
     def starts(self):
         """How many times it was started."""
@@ -220,7 +222,11 @@ def _run(folder, arguments):
     seen = {"arguments": arguments, "environ": dict(os.environ),
             "folder": os.getcwd(), "inside": os.listdir(), "input": given,
             "process": os.getpid(), "child": child}
-    waits = plan.get("extracts") and plan.get("waits") == _function(given)
+    waits = plan.get("extracts") and (
+        plan.get("waits") == _function(given) or
+        _function(given) == "extract" and any(
+            number in plan.get("hangs", ())
+            for number, _ in _lines(given, "messages")))
     for event in plan["events"] if waits or not plan.get("extracts") else \
             _answered(given, plan.get("joins", False)):
         print(event if isinstance(event, str) else json.dumps(event),

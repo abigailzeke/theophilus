@@ -359,6 +359,73 @@ def test_a_program_that_hangs_is_told_of_and_what_it_left_is_read_later(
     assert service.read() == ["message:1", "message:2", "message:3"]
 
 
+def _late_once_it_waits(service, times):
+    """Have the deadline of a call come once the program has said that it
+    waits, for so many calls of the service that is started, and then no
+    more."""
+    script = f"""if True:
+        import sys
+        from functools import partial
+        from pathlib import Path
+        from palace import composition
+        from palace.core import limits
+
+        seen, late = Path({str(service.program.folder / "seen")!r}), []
+        before = len(list(seen.glob("*.waits")))
+
+        def wait(event, seconds):
+            if seconds != limits.CALL:
+                return event.wait(seconds)
+            while not event.wait(0.01):
+                if len(late) < {times} and len(list(seen.glob(
+                        "*.waits"))) > before + len(late):
+                    late.append(event)
+                    return False
+            return True
+
+        composition.ClaudeCode = partial(composition.ClaudeCode, wait=wait)
+        sys.exit(composition.main(["serve"]))"""
+    service._command = lambda *arguments: [sys.executable, "-c", script]
+
+
+def test_what_a_run_left_of_what_is_late_is_read_by_the_next(service):
+    """Six messages at which the program hangs, by two runs that failed at
+    them. The next run is killed as it asks about the third, and goes on: it
+    leaves the last three, of which it has made no try, and completes. The
+    host is told all the while how many are unread."""
+    service.program.does(extracts=True, hangs=[*range(1, 7)])
+    _late_once_it_waits(service, 99)
+    service.start()
+    for texts in (("a", "b", "c"), ("d", "e", "f")):
+        service.say(*texts)
+        state = service.ended(service.ask(3 if "a" in texts else 6))
+        assert state["failure"]["kind"] == "provider_unavailable"
+    assert state["unread"] == 6
+    service.end()
+    _late_once_it_waits(service, 2)
+    service.start()
+    service.say("g")
+    waited, given = service.program.waits(), service.ask(7)
+    until = time.monotonic() + 30
+    while service.program.waits() < waited + 3:
+        assert time.monotonic() < until
+        time.sleep(0.005)
+    state = service.status(given)
+    assert (state["done"], state["unread"]) == (3, 6)
+    service.kill()
+    _late_once_it_waits(service, 99)
+    service.start()
+    state = service.ended(given)
+    assert (state["state"], state["set_aside"], state["unread"]) == (
+        "completed", 3, 6)
+    assert service.program.waits() == waited + 4
+    assert service.read() == ["message:7"]
+    service.program.does(extracts=True)
+    state = service.ended(service.ask(7))
+    assert (state["state"], state["unread"]) == ("completed", 0)
+    assert service.read() == [f"message:{number}" for number in range(1, 8)]
+
+
 @pytest.mark.parametrize("error, calls", [("max_output_tokens", 3),
                                           ("invalid_request", 6)])
 def test_a_program_that_fails_each_time_is_not_asked_without_end(
