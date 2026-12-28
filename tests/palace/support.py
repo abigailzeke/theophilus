@@ -271,6 +271,30 @@ def told(database, text="Something happened.", *, messages=(1,), about=(1,),
              **dict.fromkeys(mentions_only, False)}, things=things), start))
 
 
+# What was asked for the names that were mentioned before a message, until an
+# index had them in the order of the log.
+_NUMBERED = """SELECT name, first_message, id, text, (
+        SELECT what FROM episode_mentions AS said
+            CROSS JOIN episodes ON episodes.id = said.episode
+        WHERE said.alike = latest.alike AND said.what IS NOT NULL
+            AND first_message < :before
+        ORDER BY first_message DESC, episodes.id DESC LIMIT 1)
+    FROM (SELECT name, alike, first_message, id, text, row_number() OVER (
+            PARTITION BY alike ORDER BY first_message DESC, episodes.id DESC)
+            AS place
+        FROM episode_mentions JOIN episodes ON id = episode
+        WHERE first_message < :before) AS latest
+    WHERE place = 1"""
+
+
+def assert_mentioned_as_when_all_were_numbered(unit, before):
+    """What a unit gives of the names mentioned before a message is what the
+    statement above does, to the letter and in its order."""
+    assert [(each.name, *each.last, each.text, each.what)
+            for each in unit.mentioned(before)] == unit.connection.execute(
+        _NUMBERED, {"before": before}).fetchall()
+
+
 def named(*names):
     """The mentions of a row, each a name, or a name and what the thing is."""
     return [dict(zip(("name", "what"), (each, None) if isinstance(each, str)

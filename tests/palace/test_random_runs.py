@@ -11,9 +11,10 @@ leaves no episode, of its own or of a failed run that it finishes, that was
 decided about by neither, none is decided about twice, none is of two batches,
 and every request waits once. What two failed runs were refused may be left as
 it is, and is loose. What a thing is, is what the last message in the
-log that said it says, in whatever order the messages were read. Once every
-call is answered, the next run completes, and nothing is left that there was
-no answer about.
+log that said it says, in whatever order the messages were read; and what is
+asked of the names that were mentioned before a message is answered as by the
+statement that numbered every mention there is. Once every call is answered,
+the next run completes, and nothing is left that there was no answer about.
 
 Each chain is made of its number alone, so that one that fails is the same
 chain when it is made again."""
@@ -37,6 +38,7 @@ from palace.ports.provider import (
     RequestInvalid,
 )
 from runs import Model, answered, by_topic, decision, known, told_in
+from support import assert_mentioned_as_when_all_were_numbered
 from test_consolidation import Ended
 
 BAD = answered(told_in(999_999))
@@ -176,6 +178,8 @@ class Chain:
         with self.run.database.reading(60, lambda: False) as unit:
             run = unit.run(given["task_id"])
             covered = unit.covered(run.number, "extract")
+            for before in range(1, unit.newest_message() + 2, 3):
+                assert_mentioned_as_when_all_were_numbered(unit, before)
         self.held_together(run)
         if run.state == "completed":
             done = {number for each in covered

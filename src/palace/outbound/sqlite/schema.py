@@ -213,7 +213,14 @@ moments_given has the versions of moments that a run was given to find their
 episodes, and has done so with, whether it found any or not. It is the one
 place that says so, and is asked by the moment, so that no step is read for
 it. The step that brings it fills it from the steps that are there, which said
-it before."""
+it before.
+
+episode_mentions gains message, the first message of its episode, by which an
+index has the mentions of a name in the order of the log. An episode is refused
+where one of its mentions stands at another. By episode_mentions_in_the_log
+the last episode to mention a name before a message is found at once, however
+many do, and by episode_mentions_said_to_be, which now has the same order and
+the words themselves, what the last to say it said that the thing is."""
 
 from collections.abc import Callable
 
@@ -860,6 +867,23 @@ _VERSION_6 = (
     """INSERT INTO moments_given (moment, version)
     SELECT DISTINCT given.value ->> 0, given.value ->> 1
     FROM steps, json_each(answer, '$.moments') AS given""",
+    """ALTER TABLE episode_mentions ADD COLUMN message INTEGER
+        REFERENCES messages (id)""",
+    "DROP TRIGGER episode_mentions_not_changed",
+    """UPDATE episode_mentions SET message = (
+        SELECT first_message FROM episodes WHERE id = episode)""",
+    _unchanged("episode_mentions", "an episode")[1],
+    """CREATE TRIGGER episodes_where_their_mentions_are
+    BEFORE INSERT ON episodes WHEN EXISTS (SELECT 1 FROM episode_mentions
+        WHERE episode = NEW.id AND message IS NOT NEW.first_message)
+    BEGIN SELECT RAISE(ABORT, 'a mention stands where its episode does');
+    END""",
+    """CREATE INDEX episode_mentions_in_the_log
+    ON episode_mentions (alike, message, episode)""",
+    "DROP INDEX episode_mentions_said_to_be",
+    """CREATE INDEX episode_mentions_said_to_be
+    ON episode_mentions (alike, message, episode, what)
+    WHERE what IS NOT NULL""",
 )
 
 STEPS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4, _VERSION_5,

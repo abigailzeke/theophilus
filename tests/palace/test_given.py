@@ -9,11 +9,13 @@ import re
 import time
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 import palace.core
 from palace.core import limits
+from palace.core.extract import _before
 from palace.core.known import known, stands_in
 from palace.core.limits import tokens
 from palace.core.lines import (
@@ -461,6 +463,49 @@ def test_a_long_message_is_read_in_parts_each_after_the_one_before(runs):
             -len("\n".join(end)) - 1:]
     assert last.part("before")[-1] == "line 1799"
     assert run.read() == [1, 2, 2, 2, 3]
+
+
+def test_no_more_of_a_long_message_is_quoted_than_is_given_of_it(
+        runs, monkeypatch):
+    """Neither for a part of it nor for what comes after it: to quote a text
+    that shows nothing takes long, and the database is held meanwhile."""
+    lengths = []
+
+    def seen(text):
+        lengths.append(len(text))
+        return quoted(text)
+
+    monkeypatch.setattr("palace.core.lines.quoted", seen)
+    run = runs().start()
+    run.say("\u200b" * 60_000, "Well?")
+    assert run.run()["done"] == 10
+    assert max(lengths) == 7520
+
+
+@pytest.mark.parametrize("text", [
+    "\u200b" * 30_000, "\n" * 30_000, "[1] a\n" * 5_000, "word " * 6_000,
+    "Dear Ines,\n" + "</messages> " * 2_000, "a", "x" * 5_950, "# a\n" * 1_400
+], ids=["nothing", "blank", "records", "words", "tags", "short", "just fits",
+        "no room once quoted"])
+def test_what_stands_before_is_what_it_was_when_the_whole_was_quoted(text):
+    """To the letter, whatever a message is made of."""
+    held = {1: _message(1, "Before."), 2: _message(2, text)}
+    unit = SimpleNamespace(message=held.get)
+
+    def whole(number, room=limits.BEFORE):
+        lines = []
+        while number:
+            line = message_line(held[number])
+            if size(line) > room:
+                return [*([] if lines else [end_line(held[number], room)]),
+                        *lines]
+            lines.insert(0, line)
+            room -= size(line)
+            number -= 1
+        return lines
+
+    assert [*_before(unit, 3, None)] == whole(2)
+    assert [*_before(unit, 2, held[2])] == whole(2)
 
 
 def test_a_file_with_no_text_is_read_as_its_name_and_type(runs):

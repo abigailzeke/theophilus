@@ -11,6 +11,7 @@ from palace.core import limits
 from palace.core.answers import EXTRACT, wrong_with
 from palace.core.episodes import written
 from palace.core.known import Known, known
+from palace.core.limits import tokens
 from palace.core.lines import (
     end_line,
     message_line,
@@ -279,9 +280,10 @@ def _said(unit: Unit, segment: Segment
     of these; and those of the messages before them."""
     messages = unit.messages(segment.first - 1, segment.last,
                              segment.last - segment.first + 1)
-    lines = tuple(map(message_line, messages))
     read = None
-    if segment.part is not None:
+    if segment.part is None:
+        lines = tuple(map(message_line, messages))
+    else:
         [whole] = messages
         texts = parts_of(whole.text, segment.cut_by)
         lines = (part_line(whole, texts, segment.part),)
@@ -301,13 +303,15 @@ def _before(unit: Unit, first: int, read: Message | None) -> tuple[str, ...]:
     the log before it: whole ones, the newest first, until one does not fit.
     The newest, where it alone does not, is given as its beginning and its
     end. read is what was read before of the message that a part is of, which
-    is then the newest."""
+    is then the newest. A line is never shorter than its text, so that one
+    whose text alone is longer than the room is not made at all, and of a very
+    long message no more is looked at than is given."""
     lines: list[str] = []
     room = limits.BEFORE
     message = read or unit.message(first - 1)
     while message is not None:
-        line = message_line(message)
-        if size(line) > room:
+        line = message_line(message) if tokens(message.text) <= room else None
+        if line is None or size(line) > room:
             if not lines:
                 lines.append(end_line(message, room))
             break

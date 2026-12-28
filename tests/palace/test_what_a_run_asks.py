@@ -518,7 +518,7 @@ def test_every_question_of_what_is_loose_or_current_goes_by_an_index(
                "sqlite_autoindex_event_versions_1 (event=?)")
     its_own = "event_episodes USING PRIMARY KEY (event=? AND version=?)"
     # What a thing is, among the rows alone that say it.
-    said = "said USING INDEX episode_mentions_said_to_be (alike=?)"
+    said = "said USING COVERING INDEX episode_mentions_said_to_be (alike=?"
     for ask, by in (
             (lambda unit: unit.episode(1), [held_by, current, said]),
             (lambda unit: unit.event(1), [current, its_own, said]),
@@ -542,6 +542,26 @@ def test_every_question_of_what_is_loose_or_current_goes_by_an_index(
             assert any(each in step for step in steps), (each, steps)
         assert [step for step in steps if step.startswith("SCAN")
                 and "VIRTUAL TABLE" not in step] == []
+
+
+def test_the_last_to_mention_a_name_is_found_without_the_others(memory,
+                                                                database):
+    """From one name to the next, and of each from the end of what is before a
+    message, so that no mention is numbered, sorted or passed over."""
+    record(memory, "a")
+    told(database, mentions=("the Petrel", "Oslo"))
+    given, steps = _plan(database, lambda unit: unit.mentioned(2))
+    assert len(given) == 2
+    by = "USING COVERING INDEX episode_mentions_in_the_log"
+    for each in (f"SEARCH episode_mentions {by} (alike>?)",
+                 f"SEARCH every {by} (alike=? AND message<?)",
+                 "SEARCH latest USING PRIMARY KEY (episode=? AND place=?)",
+                 "SEARCH episodes USING INTEGER PRIMARY KEY (rowid=?)",
+                 "SEARCH said USING COVERING INDEX "
+                 "episode_mentions_said_to_be (alike=? AND message<?)"):
+        assert each in steps, (each, steps)
+    assert {step for step in steps if step.startswith(("SCAN", "USE"))} == {
+        "SCAN names"}
 
 
 def test_a_moment_is_looked_for_by_itself_and_its_episodes_from_its_message(

@@ -173,12 +173,11 @@ def _said_to_be(name: str, columns: str = "what",
                 within: str = "TRUE") -> str:
     """What the last episode to say it says that the thing of a name is, as
     alike has the name, of those within the bounds. It is looked for among the
-    rows that say it alone, of which a name has few."""
+    rows that say it alone, in the order of the log."""
     return f"""SELECT {columns} FROM episode_mentions AS said
-                CROSS JOIN episodes ON episodes.id = said.episode
                 WHERE said.alike = {name} AND said.what IS NOT NULL
                     AND {within}
-                ORDER BY {_LAST_FIRST} LIMIT 1"""
+                ORDER BY said.message DESC, said.episode DESC LIMIT 1"""
 
 
 class SqliteDatabase(Database):
@@ -709,21 +708,21 @@ class SqliteUnit(Unit):
             self._execute("INSERT INTO episode_entities (episode, entity, "
                           "subject) VALUES (?, ?, ?)",
                           (number, entity, subject))
+        message = min(episode.messages, default=None)
         for place, (name, subject) in enumerate(episode.mentions.items(), 1):
             self._execute("INSERT INTO episode_mentions (episode, place, "
-                          "name, alike, subject, what) "
-                          "VALUES (?, ?, ?, ?, ?, ?)",
+                          "name, alike, subject, what, message) "
+                          "VALUES (?, ?, ?, ?, ?, ?, ?)",
                           (number, place, name, alike(name), subject,
-                           episode.things.get(name)))
+                           episode.things.get(name), message))
         first, last = told or (None, None)
         self._execute(
             "INSERT INTO episodes (id, run, first_message, day, kind, "
             "lasting, said_by, text, told_from, told_to, told_first_day, "
             "told_last_day) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (number, episode.run, min(episode.messages, default=None),
-             _day(day), episode.kind, episode.lasting, episode.said_by,
-             episode.text, episode.told_from, episode.told_to, _day(first),
-             _day(last)))
+            (number, episode.run, message, _day(day), episode.kind,
+             episode.lasting, episode.said_by, episode.text,
+             episode.told_from, episode.told_to, _day(first), _day(last)))
         return number
 
     def newest_episode(self) -> int:
@@ -790,20 +789,37 @@ class SqliteUnit(Unit):
             last=_day(last))]
 
     def mentioned(self, before: int) -> list[Mentioned]:
-        said = _said_to_be("latest.alike", within="first_message < :before")
+        # From each name to the next, and of each to the last that has it, so
+        # that no mention is looked at beside. The two are asked of one index,
+        # since where the last of a name stands the next one begins, and what
+        # is read of the file for the one is there for the other.
+        said = _said_to_be("names.alike", within="said.message < :before")
         return [Mentioned(name, Place(message, episode), text, what)
                 for name, message, episode, text, what in self._execute(
-                    f"""SELECT name, first_message, id, text, ({said}) FROM (
-                SELECT name, alike, first_message, id, text, row_number()
-                    OVER (PARTITION BY alike ORDER BY {_LAST_FIRST}) AS place
-                FROM episode_mentions JOIN episodes ON id = episode
-                WHERE first_message < :before) AS latest
-            WHERE place = 1""", {"before": before})]
+                    f"""WITH RECURSIVE names (alike) AS (
+                SELECT min(alike) FROM episode_mentions
+                    INDEXED BY episode_mentions_in_the_log
+                UNION ALL
+                SELECT (SELECT min(alike) FROM episode_mentions
+                    INDEXED BY episode_mentions_in_the_log
+                    WHERE alike > names.alike)
+                FROM names WHERE alike IS NOT NULL)
+            SELECT name, message, episode, text, ({said})
+            FROM names CROSS JOIN episode_mentions AS latest
+                    ON (latest.episode, latest.place) = (
+                        SELECT episode, place FROM episode_mentions AS every
+                            INDEXED BY episode_mentions_in_the_log
+                        WHERE every.alike = names.alike
+                            AND every.message < :before
+                        ORDER BY every.message DESC, every.episode DESC
+                        LIMIT 1)
+                CROSS JOIN episodes ON episodes.id = latest.episode""",
+                    {"before": before})]
 
     def said_to_be(self, name: str, through: int) -> SaidToBe | None:
         row = self._execute(
-            _said_to_be(":name", "what, first_message, episodes.id",
-                        "first_message <= :through"),
+            _said_to_be(":name", "what, message, episode",
+                        "message <= :through"),
             {"name": alike(name), "through": through}).fetchone()
         return None if row is None else SaidToBe(row[0], Place(*row[1:]))
 

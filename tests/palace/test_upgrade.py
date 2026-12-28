@@ -776,7 +776,26 @@ VERSION_6 = (
     BEGIN SELECT RAISE(ABORT, 'a moment given is never changed'); END""",
     """INSERT INTO moments_given (moment, version)
     SELECT DISTINCT given.value ->> 0, given.value ->> 1
-    FROM steps, json_each(answer, '$.moments') AS given""")
+    FROM steps, json_each(answer, '$.moments') AS given""",
+    """ALTER TABLE episode_mentions ADD COLUMN message INTEGER
+        REFERENCES messages (id)""",
+    """DROP TRIGGER episode_mentions_not_changed""",
+    """UPDATE episode_mentions SET message = (
+        SELECT first_message FROM episodes WHERE id = episode)""",
+    """CREATE TRIGGER episode_mentions_not_changed
+    BEFORE UPDATE ON episode_mentions
+    BEGIN SELECT RAISE(ABORT, 'an episode is never changed'); END""",
+    """CREATE TRIGGER episodes_where_their_mentions_are
+    BEFORE INSERT ON episodes WHEN EXISTS (SELECT 1 FROM episode_mentions
+        WHERE episode = NEW.id AND message IS NOT NEW.first_message)
+    BEGIN SELECT RAISE(ABORT, 'a mention stands where its episode does');
+    END""",
+    """CREATE INDEX episode_mentions_in_the_log
+    ON episode_mentions (alike, message, episode)""",
+    """DROP INDEX episode_mentions_said_to_be""",
+    """CREATE INDEX episode_mentions_said_to_be
+    ON episode_mentions (alike, message, episode, what)
+    WHERE what IS NOT NULL""")
 
 TEXTS = ("The harbour at noon", "She walked to the caf\xe9",
          "\u6628\u65e5\u306f\u6771\u4eac\u99c5\u3067\u4f1a\u3063\u305f")

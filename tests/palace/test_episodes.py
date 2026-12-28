@@ -3,6 +3,7 @@ that they rest on: what the schema refuses whoever writes, tried on the
 connection itself, and what the core's own operations write."""
 
 import json
+import random
 from dataclasses import replace
 from datetime import date, datetime
 
@@ -22,7 +23,17 @@ from palace.ports.db import (
     SaidToBe,
 )
 from palace.ports.names import alike
-from support import MADE, MAKING, RUN, Uncommitted, person, record, said, told
+from support import (
+    MADE,
+    MAKING,
+    RUN,
+    Uncommitted,
+    assert_mentioned_as_when_all_were_numbered,
+    person,
+    record,
+    said,
+    told,
+)
 
 AT = "'2026-12-07T10:15:00.000Z'"
 
@@ -59,8 +70,9 @@ EPISODE = {"id": 1, "run": 1, "first_message": 1, "day": "'2026-12-07'",
 
 
 def _episode(connection, *, messages=(1,), entities=((1, 1),), mentions=(),
-             **changed):
-    """An episode in one transaction, its own row after those beside it."""
+             stands=None, **changed):
+    """An episode in one transaction, its own row after those beside it. Its
+    mentions stand at its first message, or at another."""
     row = {**EPISODE, **changed}
     connection.execute("BEGIN")
     try:
@@ -72,10 +84,10 @@ def _episode(connection, *, messages=(1,), entities=((1, 1),), mentions=(),
                  entity=entity, subject=subject)
         for place, (name, alike, subject, *what) in enumerate(mentions, 1):
             connection.execute(
-                f"INSERT INTO episode_mentions (episode, place, name, alike, "
-                f"subject{', what' if what else ''}) "
-                f"VALUES (?, ?, ?, ?{', ?' * len((subject, *what))})",
-                (row["id"], place, name, alike, subject, *what))
+                "INSERT INTO episode_mentions (episode, place, name, alike, "
+                "subject, what, message) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (row["id"], place, name, alike, subject, *(what or [None]),
+                 row["first_message"] if stands is None else stands))
         _row(connection, "episodes", **row)
         connection.execute("COMMIT")
     finally:
@@ -110,6 +122,8 @@ def test_an_episode_that_keeps_every_rule_is_taken(connection):
     ({"mentions": (("A", "a", 1), ("a", "a", 0))}, "UNIQUE"),
     ({"mentions": (("a", "a", 2),)}, "CHECK"),
     ({"mentions": (("a", "", 1),)}, "CHECK"), ({"run": 2}, "FOREIGN KEY"),
+    ({"mentions": (("a", "a", 1),), "messages": (1, 2), "stands": 2},
+     "stands where its episode does"),
     ({"run": "NULL"}, "NOT NULL"), ({"id": "NULL"}, "NOT NULL")])
 def test_an_episode_rests_on_what_is_there(connection, changed, why):
     """On a message, the first of which is its place, on a run, and on a
@@ -1011,6 +1025,26 @@ def test_a_name_is_read_with_what_was_said_of_it_before_that_message(
         None, SaidToBe("a canoe", Place(1, 2)),
         SaidToBe("a canoe", Place(1, 2)), SaidToBe("a kayak", Place(3, 1))]
     assert _read(database, "said_to_be", "Oslo", 4) is None
+
+
+def test_the_names_mentioned_are_those_of_a_look_at_every_mention(memory,
+                                                                  database):
+    """In whatever order the messages were read, and whoever wrote a name
+    how."""
+    chance = random.Random(6)
+    record(memory, *map(str, range(1, 31)))
+    for number in range(150):
+        names = [chance.choice(("{}", "THE {}", "the  {}")).format(name)
+                 for name in chance.sample(["Boat", "caf\xe9", "\u6771", "Oslo",
+                                            "a", "b"], 3)]
+        told(database, f"Episode {number}.",
+             messages=(chance.randint(2, 30),), mentions=names,
+             things={name: f"Of {number}." for name in names
+                     if chance.random() < 0.2})
+    with database.reading(60, lambda: False) as unit:
+        for before in range(1, 33):
+            assert_mentioned_as_when_all_were_numbered(unit, before)
+        assert len(unit.mentioned(31)) == 12
 
 
 def test_the_names_mentioned_before_a_message_are_the_same_whenever_asked(
