@@ -11,11 +11,11 @@ Theophilus is a personal AI agent for one user. It runs on your own machine, thr
 - **Persistent memory.** Mind Palace, the memory, records every conversation, and consolidates each day into events, summaries, and profiles of you and of the people and things you discuss. Every session starts with that context, and the agent can search past conversations by name, date or full text.
 - **One continuous conversation.** There are no separate chats. The App runs in a browser, on a computer or a phone, and picks up where you left off.
 - **Files.** Send up to ten pictures, PDFs or text files with a message, each at most 20 MiB. Those the agent makes appear in the conversation and the Files view.
-- **Tools and MCP servers.** The agent runs shell commands, works with files, searches the web, and uses the MCP servers you add and your Claude account's connectors.
+- **Tools and MCP servers.** The agent runs shell commands, works with files, searches the web, and uses the MCP servers you add and your Claude account's connectors. It can start subagents for parts of a task, under the same permissions, and a reply waits for all of them.
 - **Approval.** A tool call that needs permission waits for your answer in the App. Allow it once, or always until you remove the saved permission. Reading in the Workspace, the agent's folder, and writing under its `outputs/` need none.
-- **Local memory.** The memory is an encrypted SQLite database on your machine. Your correction supersedes the earlier record.
+- **Local memory.** The memory and the conversation are encrypted SQLite databases on your machine, each with its own key. Your correction supersedes the earlier record.
 - **Models and usage.** Choose the models, and see how much of your plan's weekly limit is used.
-- **Activity log.** The App lists what the agent did. The log holds file paths, but no message content.
+- **Activity log.** The App lists what the agent and its subagents did. The log holds file paths, but no message content.
 
 ## How it works
 
@@ -77,7 +77,7 @@ Every clone uses the Compose project name `theophilus`, and so the same data. A 
 
 Three named volumes, listed by Docker as `theophilus_theophilus-data` and so on:
 
-- `theophilus-data`: the memory and its key, the settings, the agent's photo and the log.
+- `theophilus-data`: the memory and the conversation, each with its key, the settings, the work queue, the agent's photo and the log.
 - `theophilus-sign-in`: Claude Code's sign-in and the records of its runs.
 - `theophilus-workspace`: the Workspace, with the files you send under `uploads/`.
 
@@ -96,7 +96,7 @@ git pull
 docker compose -f deploy/docker/compose.yaml up -d --build
 ```
 
-An update from 0.1.5 or earlier upgrades the memory, which those versions then cannot open, and keeps an encrypted copy of the old one beside it.
+An update from 0.1.5 or earlier upgrades the memory, which those versions then cannot open, and keeps an encrypted copy of the old one beside it. An update from 0.2.7 or earlier copies the conversation out of the memory into a file of its own, and leaves the memory as it was.
 
 Uninstall, and delete the data:
 
@@ -158,7 +158,7 @@ launchctl bootout gui/$(id -u)/local.theophilus
 launchctl bootout gui/$(id -u)/local.theophilus.awake
 ```
 
-To start again, or to update after `git pull`, run the installer again. It keeps the data, and upgrades the memory as in Docker. After an update of Python, add `--consents`.
+To start again, or to update after `git pull`, run the installer again. It keeps the data, and upgrades the memory and copies the conversation as in Docker. After an update of Python, add `--consents`.
 
 Uninstall. The script asks before it deletes any data, and never removes the Workspace.
 
@@ -214,16 +214,17 @@ The App is served on the loopback address only. Another device reaches it over a
 
 - **What leaves your machine.** Your messages, the session's context and what the agent reads go to Anthropic, through Claude Code.
 - **No authentication.** Any program on the machine, and any device you serve the port to, can open the App.
-- **One account.** The agent shares the server's, so the memory, its key and the settings are within its reach.
-- **Encryption.** Only the memory is encrypted. The Workspace, the log and Claude Code's records of the conversation are not.
+- **One account.** The agent shares the server's, so the memory, the conversation, their keys and the settings are within its reach.
+- **Encryption.** Only the memory and the conversation are encrypted. The Workspace, the log, Claude Code's records of the conversation, and the work queue, which holds what the agent asks you and what came of it, are not.
 - **No backup.** A memory without its key cannot be recovered.
-- **Files.** A file moved out of the Workspace no longer opens in the conversation. At each start, files in `uploads/` older than 24 hours and in no message are removed.
+- **Claude Code.** Its background shell commands are turned off, and so is its subagent that reads web pages: the agent reads them itself. A command that reaches its timeout is stopped.
+- **Files.** A file moved out of the Workspace no longer opens in the conversation. In `uploads/`, a file that you never sent is removed once it is more than 24 hours old, at a start or as a day starts, and at each start so is what is left of an upload that was cut off. The files that you sent stay, and so may one whose message was refused or cut off and never sent again. They are yours to remove.
 
 ## Roadmap
 
 In development, in order:
 
-1. **Dashboard.** A panel in the App for each connected tool you select.
+1. **Dashboard.** A panel in the App for each connected tool you select, and a work queue, where what the agent asks waits until you have time to answer.
 2. **Life tools.** A scratch pad and a planner first, as a separate service.
 3. **Memory.** Mind Palace as a separate service, over the Model Context Protocol (MCP).
 4. **Voice.** Dictation in the App first, then replies read aloud.
