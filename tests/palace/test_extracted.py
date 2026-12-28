@@ -342,7 +342,7 @@ def test_an_answer_that_is_too_long_is_not_asked_for_again(runs):
     state = run.run()
     assert [each.numbers for each in run.model.asked] == [[1, 2], [1], [2]]
     assert (state["set_aside"], run.read()) == (1, [1])
-    run.model.answers.append(LONG_ANSWER)
+    run.model.answers.extend([each_told, LONG_ANSWER])
     run.model.otherwise = each_told
     run.say("c")
     assert run.run()["set_aside"] == 0
@@ -822,19 +822,20 @@ def test_three_messages_of_three_may_be_set_aside(runs):
 
 def test_the_run_after_a_failed_one_reads_again_what_that_set_aside(
         runs, database):
-    """Each by itself with its three attempts, before the rest, and it counts
-    from nothing."""
+    """Each by itself with its three attempts, after what was not asked about
+    yet, and it counts from nothing."""
     run = runs(Model(otherwise=BAD)).start()
     run.say(*"abcdefgh")
     failed = run.run()
     assert (failed["state"], failed["set_aside"], failed["messages"]) == (
         "failed", 4, 8)
     count = len(run.model.asked)
-    run.model.answers.extend([each_told, BAD, BAD, each_told, BAD, BAD, BAD])
+    run.model.answers.extend([each_told, each_told, BAD, BAD, each_told, BAD,
+                              BAD, BAD])
     run.model.otherwise = each_told
     state = run.run()
     asked = [each.numbers for each in run.model.asked[count:]]
-    assert asked == [[1], [2], [2], [2], [3], [3], [3], [4], [5, 6, 7, 8]]
+    assert asked == [[5, 6, 7, 8], [1], [2], [2], [2], [3], [3], [3], [4]]
     assert (state["state"], state["set_aside"], state["messages"]) == (
         "completed", 1, 8)
     assert run.read() == [1, 2, 4, 5, 6, 7, 8]
@@ -843,7 +844,7 @@ def test_the_run_after_a_failed_one_reads_again_what_that_set_aside(
 
 def test_a_message_set_aside_is_tried_at_the_next_run_and_at_each_new_model(
         runs, database):
-    """Once each time, alone, before the run's own, with what stands before
+    """Once each time, alone, after the run's own, with what stands before
     it; and by none while nothing has changed."""
     run = runs(Model(BAD, BAD, BAD, each_told, BAD, BAD, each_told)).start()
 
@@ -862,9 +863,9 @@ def test_a_message_set_aside_is_tried_at_the_next_run_and_at_each_new_model(
     assert asked("a", "b", "c") == [[1, 2, 3]] * 3 + [[1], [2, 3], [2], [3]]
     first = run.model.asked[-2]
     assert run.read() == [1, 3]
-    run.model.answers.append(BAD)
-    assert asked("d") == [[2], [4]]
-    again = run.model.asked[-2]
+    run.model.answers.extend([each_told, BAD])
+    assert asked("d") == [[4], [2]]
+    again = run.model.asked[-1]
     assert again.part("before") == first.part("before") == [
         "[1] Monday 2026-12-07 18:15, user, Ines: a"]
     assert again.reasons == []
@@ -881,9 +882,26 @@ def test_a_message_set_aside_is_tried_at_the_next_run_and_at_each_new_model(
     assert aside(database) == [] and run.read() == [1, 2, 3, 4, 5, 6]
 
 
-def test_what_is_tried_again_comes_in_the_order_it_was_said(runs):
-    """What a completed run set aside, then what the failed one did, and then
-    the rest."""
+def test_messages_that_are_always_declined_keep_no_run_from_what_is_new(
+        runs):
+    """Four of the first twenty, by which each run fails, however few the new
+    ones are behind them."""
+    def reads(asked):
+        return RefusedByModel("No.") if {*range(1, 5)} & {*asked.numbers} \
+            else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say(*["a"] * 20)
+    assert run.run()["failure"]["kind"] == "output_refused"
+    for number in range(21, 25):
+        run.say("b")
+        assert run.run()["failure"]["kind"] == "output_refused"
+        assert run.read() == [*range(5, number + 1)]
+
+
+def test_what_is_new_is_read_before_anything_is_tried_again(runs):
+    """Then what the failed run set aside, and then what a completed one did,
+    each in the order it was said."""
     run = runs(Model(BAD, BAD, BAD, otherwise=BAD)).start()
     run.say("a")
     assert run.run()["set_aside"] == 1
@@ -894,7 +912,7 @@ def test_what_is_tried_again_comes_in_the_order_it_was_said(runs):
     count = len(run.model.asked)
     assert run.run()["state"] == "completed"
     assert [each.numbers for each in run.model.asked[count:]] == [
-        [1], [2], [3], [4], [5], [6, 7]]
+        [6, 7], [2], [3], [4], [5], [1]]
 
 
 def test_a_part_that_was_set_aside_is_read_later_by_the_cut_it_had(
@@ -952,13 +970,14 @@ def test_a_run_goes_on_in_a_message_by_the_cut_it_began_with(runs):
 def test_a_failure_in_a_later_run_keeps_the_try_of_what_was_set_aside(runs):
     """A message tried again by a run that then failed is not tried a second
     time by the one that finishes it."""
-    run = runs(Model(BAD, BAD, BAD, BAD, ModelUnavailable("Gone.")))
+    run = runs(Model(BAD, BAD, BAD, each_told, BAD,
+                     decides=[ModelUnavailable("Gone.")]))
     run.start()
     run.say("a")
     run.run()
     run.say("b")
-    assert run.run()["state"] == "failed"
-    assert [each.numbers for each in run.model.asked[3:]] == [[1], [2]]
+    assert run.run()["step"] == "decide"
+    assert [each.numbers for each in run.model.asked[3:]] == [[2], [1]]
     state = run.run()
     assert (state["state"], state["set_aside"]) == ("completed", 0)
-    assert run.model.asked[-1].numbers == [2] and len(run.model.asked) == 6
+    assert len(run.model.asked) == 5

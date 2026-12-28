@@ -8,6 +8,12 @@ one run works at a time, with one call of a model at a time. A run is what the
 database says of it: one that a stop or the end of the service cut off is
 still working there, and goes on by itself at the next start.
 
+A run reads first. It has all that is unread read, and only then all that is
+undecided decided about, and what a failed run before it had left has no turn
+of its own before what is new. So nothing that a model cannot do keeps the
+memory from what was said since. One step alone comes before that order,
+whichever function it is of: the one that is counted.
+
 No run stays as working for ever. Whatever ends its work, but a stop, ends the
 run and says why. Where that itself cannot be written, as on a full disk, it
 is held here and told for as long as the service runs.
@@ -55,7 +61,6 @@ from palace.core.times import given_time, shown_time
 from palace.core.versions import Clock
 from palace.ports.db import (
     OPENING,
-    At,
     Database,
     Gone,
     NewRun,
@@ -207,6 +212,10 @@ class Consolidation:
         begins_after = consolidated or begins or 0
         if failed:
             reaches = max(reaches, failed.through)
+        # One that another release counted is cleared by this one's first
+        # start, even where that could not write it.
+        count = failed.count if failed and failed.release == self._release \
+            else 0
         by = self._choices.running()
         if reaches <= begins_after and not failed and not tried_again(
                 unit.left_aside(), by.name, by.model):
@@ -219,11 +228,8 @@ class Consolidation:
             requested=requested, through=max(reaches, begins_after),
             after=begins, started=self._now(requested.tzinfo),
             provider=chosen.name, model=chosen.model,
-            at=failed and failed.at,
-            # One that another release counted is cleared by this one's first
-            # start, even where that could not write it.
-            count=failed.count if failed and failed.release == self._release
-            else 0, release=self._release,
+            at=failed.at if count else None, count=count,
+            release=self._release,
             day_start=unit.day_start() or self._choices.day_start()), chosen
 
     def consolidation_status(self, task_id: str, *,
@@ -318,7 +324,8 @@ class Consolidation:
 
         def work() -> None:
             running.prepare()
-            for function in self._in_turn(running.at):
+            self._take_up_counted(running)
+            for function in self._functions:
                 function.work(running)
             end = _End(run, self._now(run.requested.tzinfo), None, 0)
             self._tell_end(*self._access.write(
@@ -326,16 +333,14 @@ class Consolidation:
 
         self._guarded(run, work, running)
 
-    def _in_turn(self, at: At | None) -> tuple[Function, ...]:
-        """The functions as a run comes to them that is at this step already,
-        by the failed run that it finishes or since it was cut off. It first
-        goes on from the function that has the step, so that what was begun is
-        finished before anything new is, and then takes them all in their
-        order."""
-        begun = next((place for place, function in enumerate(self._functions)
-                      if at and at.function in function.names), 0)
-        return (*self._functions[begun:], *self._functions) if begun else \
-            self._functions
+    def _take_up_counted(self, running: Running) -> None:
+        """Have the step that has ended the service done before all else,
+        whichever function it is of, so that nothing is counted, and nothing
+        done, between two tries at it. Any other step waits for its turn, since
+        what is new is read first."""
+        for function in self._functions if running.before else ():
+            if running.at and running.at.function in function.names:
+                function.take_up(running)
 
     def _guarded(self, run: Run | None, work: Callable[[], Any],
                  running: Running | None = None) -> Any:

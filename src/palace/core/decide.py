@@ -46,6 +46,9 @@ class Decide(Function):
     def work(self, running: Running) -> None:
         _Deciding(running, self._clock).work()
 
+    def take_up(self, running: Running) -> None:
+        _Deciding(running, self._clock).take_up()
+
 
 class _Deciding:
     """The work on what is left of a run, by what is stored of it."""
@@ -54,7 +57,7 @@ class _Deciding:
         self._running = running
         self._clock = clock
         self._decided = gathered.decided(running)
-        self._left = deque(running.counted_first(self._decided.left()))
+        self._left = deque(self._decided.left())
         # How many batches the run has, those that are done among them.
         self._batches = len(self._decided.batches | {
             each.batch for each in self._left})
@@ -64,13 +67,30 @@ class _Deciding:
         self._see_whether_to_go_on()
         for each in self._decided.unwritten():
             self._write_events(each)
-        if self._running.is_counted(MomentsLeft()):
+        self._decide_all()
+        self._see_to_moments()
+
+    def take_up(self) -> None:
+        """Do the step that has ended the service: a batch, with its halves
+        and its events, the events that are left of a decision, or the
+        moments."""
+        counted = self._running.is_counted
+        for each in self._decided.unwritten():
+            if counted(self._decided.next_call(each, ())):
+                self._write_events(each)
+        if counted(MomentsLeft()):
             self._see_to_moments()
-        while self._left:
+        self._left = deque(self._running.counted_first(self._left))
+        if self._left and counted(self._left[0]):
+            self._decide_all(len(self._left) - 1)
+
+    def _decide_all(self, until: int = 0) -> None:
+        """Have the batches that are left decided about, the first first, until
+        no more than so many are."""
+        while len(self._left) > until:
             piece = self._left.popleft()
             self._running.begin(piece, len(self._left) + 1)
             self._left.extendleft(reversed(self._decide(piece)))
-        self._see_to_moments()
 
     def _decide(self, piece: Piece) -> Sequence[Piece]:
         """Have a batch decided about, and store what came of it, its events

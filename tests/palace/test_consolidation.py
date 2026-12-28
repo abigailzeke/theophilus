@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 import pytest
 
 from palace.core import consolidation, running
+from palace.core.extract import Extract
 from palace.core.failures import Failure
 from palace.core.running import FAILURES
 from palace.ports.db import DayStart, OutOfTime, StorageUnavailable
@@ -963,19 +964,33 @@ def test_nothing_of_the_count_is_said_before_it_is_spent(killer):
 
 def test_the_step_that_is_counted_is_the_first_that_the_next_run_takes_up(
         runs, killer):
-    """Before a message that the failed run set aside, so that nothing else
-    takes the count, or clears it."""
-    each = killer.start(BAD, BAD, BAD)
-    given = each.ask()
-    each.itself._thread.join(30)
+    """Before what is new, though it is a message that a failed run set aside,
+    so that nothing else takes the count, or clears it."""
+    killer.start(BAD, BAD, BAD, otherwise=ModelUnavailable("Gone.")).run()
+    given = killer.ends(each_told, request=True)
     assert killer.count() == 1
     fails = killer.start(otherwise=Fault(SECRET))
     fails.ended(given)
     assert killer.count() == 2
+    fails.say("Three")
     last = killer.start(otherwise=each_told)
     last.run()
-    assert [asked.numbers for asked in last.model.asked] == [[2], [1]]
-    assert last.read() == [1, 2]
+    assert [asked.numbers for asked in last.model.asked] == [[1], [3]]
+    assert last.read() == [1, 2, 3]
+
+
+def test_nothing_but_that_step_is_done_before_the_functions_have_their_turns(
+        killer, monkeypatch):
+    given, asked, work = killer.ends(request=True), [], Extract.work
+
+    def seen(extract, running):
+        asked.append([each.numbers for each in last.model.asked])
+        work(extract, running)
+
+    monkeypatch.setattr(Extract, "work", seen)
+    last = killer.runs(Model(), release=killer.release)
+    assert last.start().ended(given)["state"] == "completed"
+    assert asked == [[[1]]] and last.read() == [1, 2]
 
 
 def test_a_part_of_a_message_is_a_step_by_itself(killer):

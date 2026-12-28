@@ -3,11 +3,11 @@ to do their steps with.
 
 A function goes through its steps by itself. Each step begins by begin, which
 counts it in the database before anything of it is done: what a start still
-finds counted is a step that ended the service, and a function takes it up
-before any other, by counted_first. It asks a model by ask, and what it makes
-is written by store, in one transaction with the step itself, so that a run
-that is cut off anywhere goes on at the first step that is not stored, and
-nothing is there twice.
+finds counted is a step that ended the service, and its function takes it up
+before any function does anything else, by take_up. It asks a model by ask,
+and what it makes is written by store, in one transaction with the step
+itself, so that a run that is cut off anywhere goes on at the first step that
+is not stored, and nothing is there twice.
 
 No transaction is open while a model is called."""
 
@@ -110,9 +110,15 @@ class Function(Protocol):
 
     def work(self, running: "Running") -> None:
         """Do every step of the run's that is this function's and is not
-        stored yet. It may be called again once the functions before it have
-        done more. Raises RunFailed, and lets through whatever running raises,
-        but Refused."""
+        stored yet. Raises RunFailed, and lets through whatever running
+        raises, but Refused."""
+        ...
+
+    def take_up(self, running: "Running") -> None:
+        """Do the step alone that has ended the service, which is this
+        function's, with all that comes of it. It is called before any
+        function works, and does nothing where the run has that step no more.
+        Raises what work does."""
         ...
 
 
@@ -149,8 +155,7 @@ class Running:
 
     def counted_first(self, steps: Iterable[_Step]) -> list[_Step]:
         """The steps that are left, in their order, but for the one that has
-        ended the service, which comes before them all, so that nothing else
-        is counted, and nothing done, between two tries at it."""
+        ended the service, which comes before them all."""
         return sorted(steps, key=lambda each: not self.is_counted(each))
 
     def begin(self, step: Step, left: int) -> None:

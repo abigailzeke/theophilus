@@ -78,26 +78,35 @@ class Extract(Function):
     def work(self, running: Running) -> None:
         # A stop may have come just after the last that was set aside.
         _see_whether_to_go_on(running)
-        left = deque(self._segments(running))
-        while left:
+        self._read_all(running, deque(self._segments(running)))
+
+    def take_up(self, running: Running) -> None:
+        left = deque(running.counted_first(self._segments(running)))
+        if left and running.is_counted(left[0]):
+            self._read_all(running, left, len(left) - 1)
+
+    def _read_all(self, running: Running, left: deque[Segment],
+                  until: int = 0) -> None:
+        """Have what is left read, the first first, until no more than so many
+        segments are."""
+        while len(left) > until:
             segment = left.popleft()
             running.begin(segment, len(left) + 1)
             left.extendleft(reversed(self._read(running, segment)))
 
     def _segments(self, running: Running) -> list[Segment]:
-        """What the run has to read, in its order: what completed runs set
-        aside and is due another try, what the failed runs before it did, and
-        the rest; and then what of the first two was late, so that it holds up
-        nothing."""
+        """What the run has to read, in its order: what no run has asked
+        about; what the failed runs before it set aside; what completed ones
+        did, and is due another try; and then what of these two was late. So
+        what could not be read holds up nothing that is new."""
         run = running.run
         covered, aside = running.read(lambda unit: (
             unit.covered(run.number, FUNCTION), unit.left_aside()))
         read = Read(run.number, run.begins_after, covered)
         own = [each for each in covered if each.run == run.number]
-        segments = [*tried_again(aside, run.provider, run.model, own),
-                    *read.again, *read.rest(_messages(running), self._most)]
-        segments.sort(key=lambda each: each.late)
-        return running.counted_first(segments)
+        segments = [*read.rest(_messages(running), self._most), *read.again,
+                    *tried_again(aside, run.provider, run.model, own)]
+        return sorted(segments, key=lambda each: each.late)
 
     def _read(self, running: Running,
               segment: Segment) -> Sequence[Segment]:
