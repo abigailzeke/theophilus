@@ -636,6 +636,17 @@ def test_a_join_that_is_not_taken_for_what_its_event_states_waits(runs):
     assert events(run) == {1: (1, (1, 2))}
 
 
+def test_a_join_whose_answers_were_not_kept_is_not_asked_about_with_less(runs):
+    """What the event has already is not why it could not be kept."""
+    run = decided_before(runs, "This is of the boat", "That is of the boat")
+    run.model.decides_otherwise = lambda asked: by_topic(asked) \
+        if asked.function == "decide" else known(asked, text=" ")
+    run.say("Hers is of the boat", time=TUESDAY)
+    assert run.run()["undecided"] == 1
+    assert [each.joins for each in run.model.decided
+            if each.function == "decide_event"][1:] == [{1: [1, 2, 3]}] * 3
+
+
 def test_more_of_what_stands_beside_than_a_run_looks_for_is_found_by_the_next(
         runs):
     """Three in a run, after which the batch waits, and nothing of it is cut,
