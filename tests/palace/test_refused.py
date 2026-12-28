@@ -14,6 +14,7 @@ from palace.core.quoting import LEFT_OUT
 from palace.ports.provider import (
     AnswerCutOff,
     DeadlinePassed,
+    ProviderLimited,
     RefusedByModel,
     RequestInvalid,
 )
@@ -30,7 +31,14 @@ from runs import (
     told_in,
     unless,
 )
-from test_decides import events, given_moments, moments, steps, telling
+from test_decides import (
+    events,
+    given_moments,
+    moments,
+    steps,
+    telling,
+    telling_moments,
+)
 
 # The one word that is taken nowhere, and a text of 27 tokens, with it or
 # without.
@@ -606,6 +614,30 @@ def test_a_moment_that_is_taken_nowhere_is_why_no_other_is_refused(runs,
     # There is nothing else to do, and it is due.
     assert run.run()["state"] == "completed"
     assert given_moments(run)[count:] == [([1, 2], [1])]
+
+
+def test_an_episode_that_is_asked_about_again_waits_for_no_moment(runs):
+    """The moment that goes with it is asked about by itself. Else an episode
+    would wait that was refused beside it by a run which ended before it came
+    to the moment, and that is refused beside it by the next too, until the
+    model is another."""
+    run = runs(Model(otherwise=telling, decides=[
+        *[DECLINED] * 3, decision(), *[DECLINED] * 4,
+        ProviderLimited("At its limit.")], decides_otherwise=unless(
+            WORD, DECLINED, nothing_joined))).start()
+    run.say("One", "Two")
+    run.memory.keep_moment(what=f"The {WORD}", note="n")
+    assert run.run()["failure"]["kind"] == "provider_limited"
+    assert run.loose() == [2]
+    until_nothing_is_due(run)
+    assert run.loose() == []
+    assert given_moments(run) == [
+        *[([1, 2], [1])] * 3, ([1], []), *[([2], [1])] * 4, ([1], [1]),
+        ([2], []), *[([1, 2], [1])] * 3, ([1, 2], [1])]
+    run.choices.change_settings({"model": "large"})
+    run.model.decides_otherwise = telling_moments
+    until_nothing_is_due(run)
+    assert moments(run) == {"moment:1": (1, ["episode:1", "episode:2"])}
 
 
 def test_a_moment_that_a_run_was_refused_is_asked_about_no_more_by_it(

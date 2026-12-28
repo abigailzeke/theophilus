@@ -178,8 +178,7 @@ class _Deciding:
     def _ask(self, piece: Piece) -> tuple[ToDecide, Any, bool]:
         """What a call about a batch is given by now, and what _answer has for
         it."""
-        asked = gathered.to_decide(self._running, self._decided,
-                                   piece.episodes)
+        asked = gathered.to_decide(self._running, self._decided, piece)
         return asked, *self._answer(FUNCTION, asked, DECIDE, piece.attempts)
 
     def _why(self, asked: ToDecide) -> Candidate | None:

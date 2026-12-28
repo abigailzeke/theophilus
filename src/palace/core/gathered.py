@@ -18,6 +18,7 @@ from palace.core.decided import (
     EVENTS,
     FUNCTION,
     Decided,
+    Piece,
     as_they_stand,
     due,
     joins_that_wait,
@@ -62,11 +63,13 @@ def is_due(unit: Unit, provider: str, model: str | None) -> bool:
             provider, model))
 
 
-def to_decide(running: Running, so_far: Decided, batch: Batch) -> ToDecide:
+def to_decide(running: Running, so_far: Decided, piece: Piece) -> ToDecide:
     """What a call of decide is given of a batch. Beside it is none of what was
     not taken, or for which something else was not: an episode, an event, or a
-    moment that was refused by itself, which is asked about so again."""
-    read = running.read
+    moment that was refused by itself, which is asked about so again. And no
+    moment stands beside a batch that is asked about again, so that no episode
+    waits for one: what would go with it is asked about by itself."""
+    batch, read = piece.episodes, running.read
     people = read(lambda unit: unit.people())
     named = {number for each in batch for number in each.entities}
     related = read(lambda unit: unit.relationships(named))
@@ -76,8 +79,8 @@ def to_decide(running: Running, so_far: Decided, batch: Batch) -> ToDecide:
     numbers = {each.number for each in batch}
     around = beside(
         batch, people, related,
-        [each for each in moments if each.number not in refused and
-         so_far.goes_with(each) in numbers],
+        [each for each in moments if not piece.again and
+         each.number not in refused and so_far.goes_with(each) in numbers],
         instructions.text if instructions else "")
     before = read(lambda unit: unit.episodes_of_days(
         {each.day for each in batch}, place_of(batch[0])))

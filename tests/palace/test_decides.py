@@ -1445,7 +1445,8 @@ def test_a_new_release_clears_the_count_of_a_decision_too(killer):
 def test_the_call_about_moments_has_a_count_of_its_own(runs, database,
                                                        monkeypatch):
     """Which the batch that was refused, and is asked about again, does not
-    take. The moment that goes with that batch waits for it."""
+    take. The moment that would go with that batch waits for it, and is then
+    asked about by itself."""
     monkeypatch.setattr(limits, "BATCH", 1)
     # The first has room beside its batch, and the second has none.
     monkeypatch.setattr(limits, "MOMENTS_GIVEN", 25)
@@ -1462,7 +1463,7 @@ def test_the_call_about_moments_has_a_count_of_its_own(runs, database,
                        release=killer.release).start()
     assert last.ended(given)["failure"]["retryable"] is False
     last.run()
-    assert given_moments(last) == [([2], [3]), ([1], [1])]
+    assert given_moments(last) == [([2], [3]), ([1], []), ([1], [1])]
 
 
 def test_a_message_that_gives_more_than_a_batch_is_decided_about_in_several(
