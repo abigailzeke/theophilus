@@ -22,17 +22,18 @@
 //   turn's reply_ended, are passed over, but for the reads named in
 //   AFTER_OWN; the rest are read.
 // - Retried: a failed read that a notice asked for is retried after the
-//   next NOTICE_WAITS delay, for as long as it is needed.
+//   next delay of WAITS (lib/waits.ts), for as long as it is needed.
 // - Hidden: sleep() closes the stream, and flush() reads nothing until
 //   wake() opens it again.
 // - Opened: the stream is first requested once a read has returned a
 //   notice number. On open, every read in CAUGHT_UP not known to cover
 //   that number is made again. A number lower than one already heard means
 //   the server restarted, so all of them are. A stream that ends is
-//   reopened after NOTICE_WAITS; the delays restart once a stream has
-//   stayed open for LIVED ms.
+//   reopened after WAITS; the delays restart once a stream has stayed open
+//   for LIVED ms.
 
 import type { Api } from './api'
+import { WAITS } from './waits'
 
 // The reads a notice may need. The store makes them.
 export type Read = 'messages' | 'permissions' | 'unsaved' | 'names' | 'settings' | 'plaques' | 'updates' | 'models' | 'usage' | 'outputs' | 'dashboard'
@@ -98,10 +99,8 @@ export const GATHER = 50
 // step is a notice, for which an open App reads the whole dashboard.
 export const MAY_WAIT: Readonly<Record<string, number>> = { subagents: 1000 }
 
-// NOTICE_WAITS: successive delays, in milliseconds, before reopening the
-// stream; the last repeats. LIVED: how long a stream must stay open for
-// the delays to restart from the first.
-export const NOTICE_WAITS = [1000, 2000, 4000, 8000, 16000, 30000]
+// How long a stream must stay open, in milliseconds, for the delays before it
+// is reopened to restart from the first.
 export const LIVED = 30000
 
 export interface LiveDeps {
@@ -184,7 +183,7 @@ export function createLive(deps: LiveDeps) {
       failures.set(read, count + 1)
       if (needs[read] > holds[read] && !resting.has(read)) {
         resting.add(read)
-        deps.later(NOTICE_WAITS[Math.min(count, NOTICE_WAITS.length - 1)], () => {
+        deps.later(WAITS[Math.min(count, WAITS.length - 1)], () => {
           resting.delete(read)
           flush()
         })
@@ -324,7 +323,7 @@ export function createLive(deps: LiveDeps) {
         atOnce = false
         continue
       }
-      const wait = NOTICE_WAITS[Math.min(tries, NOTICE_WAITS.length - 1)]
+      const wait = WAITS[Math.min(tries, WAITS.length - 1)]
       tries += 1
       await new Promise<void>((resolve) => {
         const cancel = deps.later(wait, () => {

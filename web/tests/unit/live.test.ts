@@ -9,8 +9,9 @@ import type { Api, NoticeHandlers, NoticesOutcome } from '../../src/lib/api'
 import { buildEntries } from '../../src/lib/conversation'
 import { plain } from '../../src/lib/grants'
 import { sentenceOf } from '../../src/lib/log'
-import { AFTER_OWN, GATHER, LIVED, MAY_WAIT, NOTICE_WAITS, OWN, READS_FOR, createLive, type Read } from '../../src/lib/live'
+import { AFTER_OWN, GATHER, LIVED, MAY_WAIT, OWN, READS_FOR, createLive, type Read } from '../../src/lib/live'
 import { STREAM_SILENCE } from '../../src/lib/store'
+import { WAITS } from '../../src/lib/waits'
 import { device } from './device'
 import { fake, request, settle } from './fake'
 import { named } from './named'
@@ -395,7 +396,7 @@ describe('the stream', () => {
     one.server.number += 3
     one.stream().end()
     await settle()
-    one.advance(NOTICE_WAITS[0])
+    one.advance(WAITS[0])
     await settle()
     expect(one.streams.length).toBe(2)
     one.open()
@@ -416,7 +417,7 @@ describe('the stream', () => {
     one.server.number = 2
     one.stream().end()
     await settle()
-    one.advance(NOTICE_WAITS[0])
+    one.advance(WAITS[0])
     await settle()
     one.open()
     one.advance(GATHER)
@@ -449,7 +450,7 @@ describe('the stream', () => {
     one.stream().end()
     await settle()
     const count = one.streams.length
-    one.advance(NOTICE_WAITS[0])
+    one.advance(WAITS[0])
     await settle()
     expect(one.streams.length).toBe(count + 1)
   })
@@ -482,7 +483,7 @@ describe('the stream', () => {
     one.store.checkStream()
     await settle()
     expect(one.streams[0].aborted).toBe(true)
-    one.advance(NOTICE_WAITS[0])
+    one.advance(WAITS[0])
     await settle()
     expect(one.streams.length).toBe(2)
   })

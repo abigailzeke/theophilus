@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from 'vitest'
 import type { NoticeHandlers, NoticesOutcome } from '../../src/lib/api'
-import { GATHER, NOTICE_WAITS } from '../../src/lib/live'
+import { GATHER } from '../../src/lib/live'
+import { WAITS } from '../../src/lib/waits'
 import { fake, settle } from './fake'
 import { named } from './named'
 
@@ -77,7 +78,7 @@ describe('a stream opened again', () => {
       one.stream().end()
       await settle()
       one.server.number += 2
-      one.advance(NOTICE_WAITS[0])
+      one.advance(WAITS[0])
       await settle()
       one.open()
       return { kind: 'reply', text: 'Five days, then.', contextTokens: 1, contextWindow: 2 }
