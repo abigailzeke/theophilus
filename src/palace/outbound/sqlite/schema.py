@@ -220,13 +220,15 @@ refused_episodes has the episodes that wait to be decided about since their
 batch was refused to the end, whichever run it was: batch, the first episode
 of that batch, by which its episodes are together; the run that was last
 refused it, how often it was by now, and the provider and the model that this
-run called then; and not_taken, as set_aside has it. refused_moments has the
-same of each version of a moment that was asked about by itself, and
-refused_joins of each join whose event could not be written, by the step that
-says it and its number among the joins there. A row of any is changed as it is
-refused once more, and deleted once there is an answer. Those that the steps of
-before tell of are taken over, each as one that was refused once and was not
-taken, since no step said more.
+run called then; not_taken, as set_aside has it; and looked_through, whether
+the batch was not taken, though it is by itself, for no one thing of what stood
+beside it, each of which was looked at. refused_moments has a row of the same
+kind, but for these two, for each version of a moment that was asked about by
+itself, and refused_joins for each join whose event could not be written, by
+the step that says it and its number among the joins there. A row of any is
+changed as it is refused once more, and deleted once there is an answer. Those
+that the steps of before tell of are taken over, each as one that was refused
+once and was not taken, since no step said more.
 
 episodes_left_out has the episodes for which something else was not taken that
 they stood beside, though they are decided about, and events_left_out the
@@ -909,7 +911,9 @@ _VERSION_6 = (
         episode INTEGER PRIMARY KEY REFERENCES episodes (id),
         batch INTEGER NOT NULL REFERENCES episodes (id),
         {_REFUSED},
-        not_taken INTEGER NOT NULL CHECK (not_taken IN (0, 1))
+        not_taken INTEGER NOT NULL CHECK (not_taken IN (0, 1)),
+        looked_through INTEGER NOT NULL DEFAULT 0
+            CHECK (looked_through IN (0, 1))
     ) STRICT""",
     # The last that asked about an episode says whether it was refused.
     """INSERT INTO refused_episodes (episode, batch, run, tries, provider,

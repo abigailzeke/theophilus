@@ -13,7 +13,7 @@ No transaction is open while a model is called."""
 
 import json
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any, Protocol, TypeVar
 
 from palace.core import limits
@@ -222,7 +222,7 @@ class Running:
     def store(self, step: NewStep, write: Callable[[Unit], None]) -> int:
         """Write what a step made, by write, and the step, together or not
         at all, and return its number. It is the one way by which a function
-        writes."""
+        writes what it makes."""
         def stored(unit: Unit) -> int:
             write(unit)
             return unit.add_step(self.run.number, step)
@@ -231,6 +231,15 @@ class Running:
         self._done += 1
         self.at, self.before, self.count = None, 0, 0
         return number
+
+    def leave_out(self, episodes: Collection[int],
+                  events: Collection[int]) -> None:
+        """Say that what the run calls now did not take these beside something
+        else. It is no part of what a step makes, and is written at once: it
+        is so whatever comes of the step, and a run that is cut off in that has
+        not to find it again."""
+        self._access.write(lambda unit: unit.leave_out(
+            self.run.number, episodes, events))
 
     def ask(self, function: str, prompt: Callable[[str], str],
             schema: Mapping[str, Any],

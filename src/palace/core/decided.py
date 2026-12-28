@@ -107,12 +107,12 @@ class Piece:
             call=self.call if _message(half[0]) == self.at.message else None)
             for half in halves(self.episodes, down_to_one=self.again))
 
-    def decided(self, answer: Any, kept: Mapping[str, Any],
-                not_taken: bool) -> "Decision":
+    def decided(self, answer: Any, kept: Mapping[str, Any], not_taken: bool,
+                looked_through: bool) -> "Decision":
         """What came of it. answer is None where every one was refused."""
         return Decision(
             self.at, self.episodes[-1].messages[0], self.batch, self.numbers,
-            answer, kept, self.again, not_taken)
+            answer, kept, self.again, not_taken, looked_through)
 
 
 @dataclass(frozen=True)
@@ -139,8 +139,10 @@ class Decision:
     none could be kept; what code kept, in the form of an answer; and whether
     it was asked about again, as Piece has it. One about moments alone has no
     batch and no episode. not_taken is whether there is no answer since the
-    request was not taken. It is said of the episodes where they wait, and is
-    not in the step. number is the step's own, once it is stored."""
+    request was not taken, and looked_through whether that was for no one thing
+    of what stood beside, as RefusedEpisode has the two. They are said of the
+    episodes where they wait, and are not in the step. number is the step's
+    own, once it is stored."""
 
     at: At
     last: int | None
@@ -150,6 +152,7 @@ class Decision:
     kept: Mapping[str, Any]
     again: bool = False
     not_taken: bool = False
+    looked_through: bool = False
     number: int | None = None
 
     @property
@@ -310,6 +313,10 @@ class Decided:
             refused, run.provider, run.model)}
         self._tries = {each.place.episode: each.refusal.tries
                        for each in refused}
+        self._looked_through = {
+            each.place.episode for each in refused if each.looked_through and
+            (each.refusal.provider, each.refusal.model) == (run.provider,
+                                                            run.model)}
         self._beside = sorted(beside, key=place_of)
         # All that waits of each batch, by the first of its episodes.
         self._waits: dict[int, tuple[int, ...]] = {}
@@ -440,6 +447,12 @@ class Decided:
                 begun=lambda each: again[each.number])]
         return first + sorted(waiting, key=lambda each: min(
             self._tries[number] for number in each.numbers))
+
+    def is_looked_through(self, piece: Piece) -> bool:
+        """Whether what the run calls was asked before for which of what stands
+        beside a batch that is not taken, and it was for no one thing of
+        that."""
+        return self._looked_through.issuperset(piece.numbers)
 
     def is_left(self, episode: int | None) -> bool:
         return episode in self._left or episode in self._again

@@ -425,8 +425,9 @@ def test_what_was_refused_and_what_was_settled_before_is_so_after(
     by = 3 if since else 2
     assert database._connection.execute(
         "SELECT * FROM refused_episodes").fetchall() == [
-        (2, 2, 1, 1, "claude_code", None, 1),
-        *((number, 3, by, 1, "claude_code", None, 1) for number in (3, 4))]
+        (2, 2, 1, 1, "claude_code", None, 1, 0),
+        *((number, 3, by, 1, "claude_code", None, 1, 0)
+          for number in (3, 4))]
     assert database._connection.execute(
         "SELECT * FROM refused_moments").fetchall() == [
         (4, 1, 2, 1, "claude_code", None)]

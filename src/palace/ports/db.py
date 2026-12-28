@@ -409,12 +409,15 @@ class RefusedEpisode(NamedTuple):
     """An episode that waits to be decided about since its batch was refused:
     where it stands; the number of the first episode of that batch, by which
     those of one batch are known; whether it was not taken, as Aside has it;
-    whether an event holds it by now, as one that a later batch was given it
-    beside may; and the refusal."""
+    whether its batch was not taken, though it is by itself, for no one thing
+    of what stood beside it, each of which was looked at; whether an event
+    holds it by now, as one that a later batch was given it beside may; and
+    the refusal."""
 
     place: Place
     batch: int
     not_taken: bool
+    looked_through: bool
     held: bool
     refusal: Refusal
 
@@ -965,11 +968,12 @@ class Unit(Protocol):
         ...
 
     def refuse_episodes(self, run: int, batch: int, episodes: Collection[int],
-                        not_taken: bool) -> None:
+                        not_taken: bool, looked_through: bool = False) -> None:
         """Say that this run was refused these episodes to the end, by what it
-        calls now, each once more where it was before, and whether they were
-        not taken. They are of the batch that begins with the episode of the
-        number batch, and wait to be decided about."""
+        calls now, each once more where it was before, and of not_taken and of
+        looked_through what RefusedEpisode has. They are of the batch that
+        begins with the episode of the number batch, and wait to be decided
+        about."""
         ...
 
     def refused_episodes(self) -> list[RefusedEpisode]:

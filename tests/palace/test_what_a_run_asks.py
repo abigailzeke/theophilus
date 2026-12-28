@@ -518,7 +518,8 @@ def _refused(database):
 def test_what_a_batch_was_refused_waits_until_there_is_an_answer(memory,
                                                                  database):
     """In the order of the log, whichever run it was refused to, with what
-    refused it last and how often it was by then."""
+    refused it last, how often it was by then, and whether its batch was looked
+    through."""
     record(memory, "1", "2", "3")
     for message in (3, 1, 2, 2):
         told(database, messages=(message,))
@@ -538,6 +539,11 @@ def test_what_a_batch_was_refused_waits_until_there_is_an_answer(memory,
     assert _refused(database) == [
         (2, 3, 2, False, 2, 2, "claude_code", RUN.model),
         (3, 1, 1, False, 1, 1, "claude_code", "large")]
+    for looked_through in (True, False):
+        with database.writing() as unit:
+            unit.refuse_episodes(2, 1, [1], False, looked_through)
+        assert [each.looked_through for each in _asked(
+            database, "refused_episodes")] == [False, looked_through]
     with pytest.raises(driver.Error, match="FOREIGN KEY"):
         with database.writing() as unit:
             unit.refuse_episodes(2, 1, [9], True)

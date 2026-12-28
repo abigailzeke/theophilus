@@ -1015,18 +1015,21 @@ class SqliteUnit(Unit):
             f"0) FROM runs WHERE state = 'completed') AND {_LOOSE}")]
 
     def refuse_episodes(self, run: int, batch: int, episodes: Collection[int],
-                        not_taken: bool) -> None:
+                        not_taken: bool, looked_through: bool = False) -> None:
         for episode in episodes:
             self._refuse("refused_episodes", run, {"episode": episode},
-                         batch=batch, not_taken=not_taken)
+                         batch=batch, not_taken=not_taken,
+                         looked_through=looked_through)
 
     def refused_episodes(self) -> list[RefusedEpisode]:
         return [RefusedEpisode(Place(message, episode), batch,
-                               bool(not_taken), bool(held), Refusal(*refusal))
-                for message, episode, batch, not_taken, held, *refusal
-                in self._execute(
+                               bool(not_taken), bool(looked_through),
+                               bool(held), Refusal(*refusal))
+                for message, episode, batch, not_taken, looked_through, held,
+                *refusal in self._execute(
                     f"SELECT first_message, episode, batch, not_taken, "
-                    f"NOT {_LOOSE}, refused.run, tries, provider, model "
+                    f"looked_through, NOT {_LOOSE}, refused.run, tries, "
+                    f"provider, model "
                     f"FROM refused_episodes AS refused CROSS JOIN episodes "
                     f"ON episodes.id = episode ORDER BY {_IN_THE_LOG}")]
 

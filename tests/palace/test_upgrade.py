@@ -780,7 +780,9 @@ VERSION_6 = (
         tries INTEGER NOT NULL CHECK (tries > 0),
         provider TEXT NOT NULL CHECK (provider <> ''),
         model TEXT CHECK (model <> ''),
-        not_taken INTEGER NOT NULL CHECK (not_taken IN (0, 1))
+        not_taken INTEGER NOT NULL CHECK (not_taken IN (0, 1)),
+        looked_through INTEGER NOT NULL DEFAULT 0
+            CHECK (looked_through IN (0, 1))
     ) STRICT""",
     """INSERT INTO refused_episodes (episode, batch, run, tries, provider,
         model, not_taken)

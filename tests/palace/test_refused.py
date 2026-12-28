@@ -5,6 +5,8 @@ refuses would be refused again wherever it was given beside something else.
 What of it is read and decided about, in how many runs, what a host is told,
 and when it is asked about again."""
 
+import threading
+
 import pytest
 
 from palace.core import limits
@@ -32,6 +34,7 @@ from runs import (
     told_in,
     unless,
 )
+from test_consolidation import Ended
 from test_decides import (
     events,
     given_moments,
@@ -589,17 +592,13 @@ def test_more_of_what_stands_beside_than_a_run_looks_for_is_found_by_the_next(
     run.model.decides_otherwise = unless(WORD, DECLINED, by_topic)
     run.say("This is of thing3", "This is of thing4", time=MONDAY)
 
-    def left_out():
-        return [number for number, in run.database._connection.execute(
-            "SELECT episode FROM episodes_left_out")]
-
     for found, undecided in (([2, 5, 7], 2), ([2, 5, 7, 11, 13, 14], 2),
                              ([2, 5, 7, 11, 13, 14, 20], 0)):
         count = len(run.model.decided)
         state = run.run()
         assert (state["state"], state["undecided"]) == ("completed",
                                                         undecided)
-        assert left_out() == found
+        assert left_out(run) == found
         # What they say themselves was taken, and is given beside the others.
         assert run.database._connection.execute(
             "SELECT count(*) FROM refused_episodes WHERE not_taken"
@@ -611,18 +610,106 @@ def test_more_of_what_stands_beside_than_a_run_looks_for_is_found_by_the_next(
         run.ask()
 
 
-def test_two_that_are_refused_only_together_are_not_left_out(runs):
-    """No one of them is why. The batch is cut, and waits as one that is
-    refused for its own words."""
+def unless_all(*words):
+    """A model that takes whatever does not hold all of these."""
+    return lambda asked: DECLINED if all(
+        word in asked.prompt for word in words) else nothing_joined(asked)
+
+
+def left_out(run):
+    return [number for number, in run.database._connection.execute(
+        "SELECT episode FROM episodes_left_out ORDER BY episode")]
+
+
+def test_a_batch_that_no_one_thing_is_why_of_waits_whole(runs):
+    """Two that are refused only together: neither is left out, and the batch
+    is not cut, since nothing in it is why. It is asked about once more by the
+    next run, as whatever waits is, and then by another model alone; and it is
+    looked through once for each. It is given beside what is said since, for
+    its own words were taken."""
     run = decided_before(runs, "Of a boat", "Of a pier", "Of a shed")
-    run.model.decides_otherwise = lambda asked: DECLINED \
-        if "Of a boat" in asked.prompt and "Of a shed" in asked.prompt \
-        else decision()
-    run.say("Of a rope", time=MONDAY)
+
+    def asked(*said):
+        """What stands beside the batch in each call of a run about it, and
+        beside what is said since."""
+        count = len(run.model.decided)
+        run.say(*said, time=MONDAY)
+        assert run.run()["state"] == "completed"
+        calls = run.model.decided[count:]
+        assert {(*each.episodes,) for each in calls} <= {(4, 5), (6,), (7,)}
+        return [beside(each) for each in calls if each.episodes == [4, 5]], [
+            beside(each) for each in calls if each.episodes != [4, 5]]
+
+    run.model.decides_otherwise = unless_all("boat", "shed")
+    all_of_it = ["d1", "d2", "d3"]
+    search = [*[all_of_it] * 3, [], ["d1"], ["d2"], ["d3"]]
+    assert asked("Of a rope", "Of a lamp") == (search, [])
+    assert asked() == ([all_of_it] * 3, [])
+    until_nothing_is_due(run)
+    assert run.loose() == [4, 5] and left_out(run) == []
+    run.model.decides_otherwise = nothing_joined
+    assert asked("Of a tarp") == ([], [[*all_of_it, "d4", "d5"]])
+    run.model.decides_otherwise = unless_all("boat", "shed")
+    run.choices.change_settings({"model": "small-2"})
+    assert asked() == (search, []) and left_out(run) == []
+    with pytest.raises(Failure, match="nothing left to try again"):
+        run.ask()
+    run.model.decides_otherwise = nothing_joined
+    run.choices.change_settings({"model": "large"})
+    assert asked() == ([all_of_it], []) and run.loose() == []
+
+
+def test_a_batch_that_was_refused_in_passing_is_decided_by_the_next_run(runs):
+    """Though it was looked through in vain, as where a model declines three
+    times what it takes the fourth: nothing says then what was why."""
+    run = decided_before(runs, "Of a boat", "Of a pier")
+    run.model.decides.extend([DECLINED] * 3)
+    run.model.decides_otherwise = nothing_joined
+    run.say("Of a rope", "Of a lamp", time=MONDAY)
+    assert run.run()["undecided"] == 2 and left_out(run) == []
+    count = len(run.model.decided)
+    assert run.run()["undecided"] == 0
+    assert [each.episodes for each in run.model.decided[count:]] == [[3, 4]]
+
+
+def test_a_batch_beside_which_no_long_prompt_is_taken_costs_one_search(runs):
+    """As by a provider that takes a prompt for one that is not valid by its
+    length. It waits whole, though it might be taken with less beside it: what
+    is left out would be so for no fault of its own."""
+    run = decided_before(runs, *(f"Of thing{number}"
+                                 for number in range(1, 121)))
+    run.model.decides_otherwise = lambda asked: INVALID \
+        if len(asked.part("same_day")) > 60 else decision()
+    count = len(run.model.decided)
+    run.say(*[f"Of rope{number}" for number in range(30)], time=MONDAY)
     state = run.run()
-    assert (state["state"], state["undecided"]) == ("completed", 1)
-    assert [*map(beside, run.model.decided[-7:])] == [
-        ["d1", "d2", "d3"]] * 3 + [[], ["d1"], ["d2"], ["d3"]]
+    assert (state["state"], state["undecided"]) == ("completed", 30)
+    # Four times whole, once by itself, and seven or eight times by halves.
+    assert 12 <= (once := len(run.model.decided) - count) <= 13
+    # And by the next run four times whole, and no more, once anything else is
+    # answered by which the provider is known to take a request.
+    run.say("Of a mast", time=TUESDAY)
+    assert run.run()["state"] == "completed" and left_out(run) == []
+    assert len(run.model.decided) - count - once == 1 + 4
+    with pytest.raises(Failure, match="nothing left to try again"):
+        run.ask()
+
+
+def test_what_one_search_found_is_kept_where_the_next_finds_nothing(runs):
+    """And the batch waits whole, as it was, without it."""
+    run = decided_before(runs, f"Of a {WORD}", "Of a boat", "Of a pier",
+                         "Of a shed")
+    run.model.decides_otherwise = unless(
+        WORD, DECLINED, unless_all("boat", "shed"))
+    count = len(run.model.decided)
+    run.say("Of a rope", "Of a lamp", time=MONDAY)
+    state = run.run()
+    assert (state["state"], state["undecided"]) == ("completed", 2)
+    assert left_out(run) == [1]
+    until_nothing_is_due(run)
+    assert left_out(run) == [1]
+    assert {(*each.episodes,) for each in run.model.decided[count:]} == {
+        (5, 6)}
 
 
 def test_a_moment_with_nothing_beside_it_but_what_is_left_out_is_not_due(
@@ -641,30 +728,43 @@ def test_a_moment_with_nothing_beside_it_but_what_is_left_out_is_not_due(
     assert given_moments(run)[-1] == ([1], [1])
 
 
-def test_what_was_found_beside_a_batch_is_looked_for_again_after_a_stop(runs):
-    """In the batch itself, of which nothing is stored yet; and it is stored
-    with what comes of that."""
-    said = [f"{WORD} is of thing1", *(f"This is of thing{number}"
-                                      for number in range(2, 9))]
-    first = decided_before(runs, *said)
+@pytest.mark.parametrize("how", ["stopped", "ended"])
+def test_what_was_found_beside_a_batch_is_kept_whatever_comes_of_the_batch(
+        runs, monkeypatch, how):
+    """As soon as it is found, so that where the run is cut off as it looks
+    for a second, or just after, only that is looked for again."""
+    monkeypatch.setattr(threading, "excepthook", lambda ended: None)
+    first = decided_before(runs, *(
+        f"{WORD if number in (1, 6) else 'This'} is of thing{number}"
+        for number in range(1, 9)))
     refuses = unless(WORD, DECLINED, by_topic)
-    first.model.decides.extend([refuses] * 7)
-    first.model.decides_otherwise = first.model.waits
+    # Three attempts with all eight, once with none, and three by halves; and
+    # then the same with the seven that are left, up to the first half.
+    first.model.decides.extend([refuses] * (7 + 4))
+    first.model.decides_otherwise = first.model.waits \
+        if how == "stopped" else Ended()
     count = len(first.model.decided)
     first.say("This is of thing5", time=MONDAY)
     given = first.ask()
-    while len(first.model.decided) < count + 8:
+    while len(first.model.decided) < count + 12:
         first.model.deciding()
-    # The last call is the one that has all but what was found.
-    assert beside(first.model.decided[-1]) == [
+    assert beside(first.model.decided[count + 7]) == [
         f"d{number}" for number in range(2, 9)]
-    first.stop()
+    if how == "stopped":
+        first.stop()
+    first.itself._thread.join(30)
+    assert left_out(first) == [1]
     second = runs(Model(otherwise=telling, decides_otherwise=refuses)
                   ).start()
     assert second.ended(given)["state"] == "completed"
+    assert left_out(second) == [1, 6]
+    asked = [beside(each) for each in second.model.decided
+             if each.function == "decide"]
+    assert asked[0] == [f"d{number}" for number in range(2, 9)]
+    assert not any("d1" in each for each in asked)
     assert events(second) == {1: (1, (5, 9))}
     count = len(second.model.decided)
-    second.say("This is of thing6", time=MONDAY)
+    second.say("This is of thing7", time=MONDAY)
     assert second.run()["state"] == "completed"
     assert len(second.model.decided) == count + 2
 

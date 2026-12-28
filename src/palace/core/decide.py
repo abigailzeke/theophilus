@@ -19,9 +19,12 @@ leaves the rest to the next.
 
 What was decided about long since may be why a batch is not taken, as where
 only the model before took it. A batch that is taken with nothing beside it is
-none that is refused: what stood beside is halved until the one is found, which
-is given beside nothing else that this provider and this model are asked about,
-and the batch is then asked about with all the rest.
+not cut: what stood beside is halved until the one is found, which is given
+beside nothing else that this provider and this model are asked about, and the
+batch is then asked about with all the rest. Where no one of them is why, as
+where two are taken only apart, or where a prompt is too long for the provider,
+the batch waits whole, and is looked through again only for another provider or
+another model.
 
 A request that is not valid is an answer that was refused, where the run had
 any answer to a call of these two. Where it had none, nobody can tell whether
@@ -100,11 +103,9 @@ class _Deciding:
         self._held: dict[Any, list[tuple[NewStep, Callable[[Unit], None]]]
                          ] = {}
         self._here_alone = False
-        # What stood beside a batch and was found to be why that was not
-        # taken: how many of them for each batch, and those that are to be
-        # written with the next step.
+        # Of how many of what stood beside each batch it was found that they
+        # are why that was not taken.
         self._found: Counter[tuple[int, ...]] = Counter()
-        self._left_out: list[Candidate] = []
 
     def work(self) -> None:
         # A stop may have come just after the last that was refused.
@@ -151,23 +152,30 @@ class _Deciding:
         too. Returns the halves that are to be asked about in its place, where
         every answer was refused and it can be cut.
 
-        Where it is not taken for what stands beside it, that is found, and it
-        is asked about without it and not cut. Once so many were found for one
-        batch it waits for the next run, which goes on from there: one that
-        waits already is due as it was."""
+        One that is taken with nothing beside it is not cut: the one of that
+        which is why is looked for, and it is asked about again without it.
+        Once so many were found for one batch it waits for the next run, which
+        goes on from there: one that waits already is due as it was. Where no
+        one of them is why, it waits as it is, and is looked through no more by
+        a run that calls the same."""
         asked, answer, not_taken = self._ask(piece)
-        while not_taken and self._found[piece.batch] < limits.BESIDE and (
-                why := self._why(asked)):
-            self._found[piece.batch] += 1
-            self._left_out.append(why)
-            self._decided.leave_out(why)
-            asked, answer, not_taken = self._ask(piece)
+        in_vain = self._decided.is_looked_through(piece)
+        while not_taken and not in_vain and \
+                self._found[piece.batch] < limits.BESIDE and \
+                self._is_taken_alone(asked):
+            if why := self._why(asked):
+                self._leave_out(piece.batch, why)
+                asked, answer, not_taken = self._ask(piece)
+            else:
+                in_vain = True
         crowded = not_taken and self._found[piece.batch] == limits.BESIDE
-        if answer is None and not crowded and (halves := piece.halves()):
+        in_vain = not_taken and in_vain
+        whole = crowded or in_vain
+        if answer is None and not whole and (halves := piece.halves()):
             return halves
         decision = self._store(
             piece.decided(answer, asked.stands(answer),
-                          not_taken and not crowded),
+                          not_taken and not whole, in_vain),
             # Where a batch is refused, the episodes of the moments beside it
             # were not looked for.
             () if answer is None else asked.around.moments, piece.batch,
@@ -182,14 +190,18 @@ class _Deciding:
         asked = gathered.to_decide(self._running, self._decided, piece)
         return asked, *self._answer(FUNCTION, asked, DECIDE, piece.attempts)
 
+    def _is_taken_alone(self, asked: ToDecide) -> bool:
+        """Whether something stands beside a batch that was not taken, and it
+        is taken with nothing beside it."""
+        return bool(asked.beside) and \
+            not self._is_not_taken(asked.beside_only(0, 0))
+
     def _why(self, asked: ToDecide) -> Candidate | None:
         """The one of what stands beside a batch for which that was not taken,
-        found by halves. None where the batch is not taken by itself either,
-        or where no one of them is why. An answer that comes on the way is not
-        kept, since what it was not given may be one thing with the batch."""
+        found by halves, or None where no one of them is why. An answer that
+        comes on the way is not kept, since what it was not given may be one
+        thing with the batch."""
         stood = asked.beside
-        if not stood or self._is_not_taken(asked.beside_only(0, 0)):
-            return None
         first, end, seen = 0, len(stood), True
         while end - first > 1:
             middle = (first + end) // 2
@@ -198,6 +210,15 @@ class _Deciding:
         # A half was not asked about itself where the one before it was taken.
         return stood[first] if seen or self._is_not_taken(
             asked.beside_only(first, end)) else None
+
+    def _leave_out(self, batch: tuple[int, ...], why: Candidate) -> None:
+        """Give what was found to be why a batch is not taken beside no other
+        from now on, and say so at once."""
+        self._found[batch] += 1
+        event = isinstance(why, Event)
+        self._running.leave_out([] if event else [why.number],
+                                [why.number] if event else [])
+        self._decided.leave_out(why)
 
     def _is_not_taken(self, asked: ToDecide) -> bool:
         _, not_taken = self._answer(FUNCTION, asked, DECIDE, 1)
@@ -238,13 +259,10 @@ class _Deciding:
 
     def _store(self, decision: Decision, moments: Sequence[Moment],
                about: Any, waits: bool, as_it_was: bool = False) -> Decision:
-        """Store a decision, with what was found beside its batch, and return
-        it as it is stored."""
-        left_out, self._left_out = self._left_out, []
+        """Store a decision, and return it as it is stored."""
         decision = replace(decision, number=self._keep(decision.step, partial(
             _write, run=self._running.run.number, decision=decision,
-            moments=moments, left_out=left_out, as_it_was=as_it_was),
-            about, waits))
+            moments=moments, as_it_was=as_it_was), about, waits))
         self._decided.add(decision)
         return decision
 
@@ -347,24 +365,18 @@ class _Deciding:
 
 
 def _write(unit: Unit, run: int, decision: Decision,
-           moments: Sequence[Moment], left_out: Sequence[Candidate],
-           as_it_was: bool) -> None:
+           moments: Sequence[Moment], as_it_was: bool) -> None:
     """Write of the moments that their episodes were looked for, and those
     that were found; and the requests that wait. Of what was refused write
     that it waits to be asked about again, unless it waits as it was, and of
-    what was answered that it does no more. And write what was found that is to
-    be given beside no other."""
-    if left_out:
-        events = {each.number for each in left_out if isinstance(each, Event)}
-        unit.leave_out(run, [each.number for each in left_out
-                             if not isinstance(each, Event)], events)
+    what was answered that it does no more."""
     versions = {each.number: each.version for each in moments}
     if decision.answer is None:
         for number, version in versions.items():
             unit.refuse_moment(run, number, version)
         if decision.batch and not as_it_was:
             unit.refuse_episodes(run, decision.batch[0], decision.episodes,
-                                 decision.not_taken)
+                                 decision.not_taken, decision.looked_through)
     else:
         for number, version in versions.items():
             unit.give_moment(number, version)
