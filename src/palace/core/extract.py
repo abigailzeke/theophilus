@@ -20,7 +20,7 @@ Three limits of that are known. Where a model can keep nothing of more than
 three new messages, and of more than one in twenty, each run fails by them and
 nothing is decided: so four do until eighty are waiting. The line of a person
 or of a thing that stands beside every segment, and is not taken, costs each of
-them four calls or more in place of one, and the name of a person that is not
+them some four calls in place of one, and the name of a person that is not
 holds up all reading. And that no answer came in time says nothing of a
 message's words, so that one that is only late is given beside the others:
 where every prompt that holds it takes too long, what is said just after it, up
