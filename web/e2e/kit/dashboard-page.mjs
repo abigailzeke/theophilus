@@ -755,21 +755,26 @@ export default async function dashboardPage(kit) {
 
   // ----- Held by the App's own store, over a server that answers as late as it
   // is told to, or refuses, or is not reached.
-  const ofServer = (fate = null) => page.$eval(root(40), (stand, fate) => {
+  const ofServer = (fate = null, passes = false) => page.$eval(root(40), (stand, fate, passes) => {
     let found = null
     stand.dispatchEvent(new CustomEvent('kit-give', { detail: (_, server) => {
       if (fate) server.answer(fate)
+      if (passes) server.pass()
       found = { waits: server.waits(), order: server.kept().filter(({ shown }) => shown).map(({ id }) => id).join(), sizes: Object.fromEntries(server.kept().map(({ id, size }) => [id, size])) }
     } }))
     return found
-  }, fate)
+  }, fate, passes)
   const answer = async (fate) => {
     await ofServer(fate)
     await settle()
   }
-  // Every request that has no answer, and each that comes of one.
+  // Every request that has no answer, and each that comes of one; and then the
+  // read that is made again of one that failed, by which that is said.
   const answerAll = async (fate) => {
-    while ((await ofServer()).waits) await answer(fate)
+    for (const passes of [false, true]) {
+      await ofServer(null, passes)
+      while ((await ofServer()).waits) await answer(fate)
+    }
   }
   const [ONE, OTHER] = ['5', '8']
   const tapNow = async (handle) => {

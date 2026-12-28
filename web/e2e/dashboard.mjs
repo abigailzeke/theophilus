@@ -789,30 +789,27 @@ async function states(server, mode) {
     go()
     await page.waitForSelector(tileOf('queue'))
 
-    const unreached = () => outOfReach(page)
-    // The App reads it as it opens, and the view as it opens.
-    const refused = (kind) => async () => {
-      for (let each = 0; each < 2; each += 1) {
-        refuse(500, PATH)
-        stub.readDashboard((read) => read.refuse(500, kind))
-      }
-      return async () => {}
-    }
+    // Each for as long as it takes to be seen, since a read that fails is made
+    // again: how often it is refused meanwhile is a matter of timing.
+    const refusals = openRefusals(page, 500, PATH)
     let reached
-    for (const [what, begin, sentence] of [
-      ['not loaded', refused('server_error'), WORDS.failed],
-      ['refused', refused('settings_unreadable'), WORDS.unreadable],
-      ['the server not reached', unreached, WORDS.unreached],
+    for (const [what, kind, sentence] of [
+      ['not loaded', 'server_error', WORDS.failed],
+      ['refused', 'settings_unreadable', WORDS.unreadable],
+      ['the server not reached', null, WORDS.unreached],
     ]) {
-      reached = await begin()
+      stub.state.dashboardFailure = kind
+      if (kind === null) reached = await outOfReach(page)
       await reopened()
       await app.dashboard()
       await app.comes(`${what}: it says so, with Retry`, async () => [await app.says('[data-testid=dashboard-failed] [role=alert]'), await retry()], [sentence, ['Retry', 'false']])
       await app.looks(what)
     }
-    // Retry by a key, held until the answer.
-    await reached()
+    refusals.close()
+    // Retry by a key, held until the answer: that of the press, or of the read
+    // that is made again by itself just before it, which shows nothing meanwhile.
     stub.readDashboard(async (read) => (await new Promise((resolve) => (go = resolve)), await read.answer()))
+    await reached()
     await page.focus('[data-testid=dashboard-failed] button')
     await page.keyboard.press('Enter')
     await app.comes('Retry pressed by a key is on its way', async () => [Boolean(await page.$('[data-testid=dashboard-loading]')) || (await retry())?.[1] === 'true'], [true])
@@ -836,11 +833,12 @@ async function states(server, mode) {
 
     // The server not reached over what is shown.
     await app.back()
-    reached = await unreached()
+    reached = await outOfReach(page)
     await app.dashboard()
     await app.comes('the server not reached over what was read: it alone is said, as an alert, with Retry, over every tile', async () => [(await app.says('[data-testid=dashboard-notice] [role=alert]'))?.startsWith(WORDS.silent), (await retry())?.[0], (await app.tiles()).length > 4], [true, 'Retry', true])
     await app.looks('the server not reached over what was read')
     await reached()
+    await app.comes('and reached again, it goes with nothing pressed', () => app.says('[data-testid=dashboard-notice]'), null, 20000)
 
     // Nothing shown.
     await app.back()

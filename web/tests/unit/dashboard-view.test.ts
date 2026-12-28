@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Result } from '../../src/lib/api'
 import type { AttachedFile } from '../../src/lib/files'
 import type { PanelStanding } from '../../src/lib/panel-standing'
+import { WAITS } from '../../src/lib/waits'
 import { layOut } from './dashboard-stand'
 import { settle } from './fake'
 import { mount, pastTheMountingMillisecond } from './kit-mount'
@@ -59,6 +60,14 @@ function later() {
     give(answer)
     await settle()
   }
+}
+// A clock that goes on by itself, and that a test can have pass the second in
+// which nothing is said of a read that failed, and then one more that fails so.
+const heldClock = () => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true, advanceTimeDelta: 1 })
+async function failsAgain(answer: Result<unknown>) {
+  held.fake!.world.dashboardReads.push(answer)
+  await vi.advanceTimersByTimeAsync(WAITS[0])
+  await settle()
 }
 const answerNow = (): Result<unknown> => ({ ok: true, data: structuredClone(held.fake!.world.dashboard) })
 
@@ -180,6 +189,7 @@ describe('the dashboard’s view', () => {
 
 describe('what its page is given', () => {
   it('is each state of the dashboard: read for the first time; not loaded, and why, with Retry; and its panels, or that none is shown', async () => {
+    heldClock()
     held.fake!.world.dashboardReads = []
     const give = later()
     held.fake!.store.state.phase = 'ready'
@@ -191,11 +201,13 @@ describe('what its page is given', () => {
     // The read that was out, and the one that its opening asked for.
     await give(UNREACHABLE)
     await next(UNREACHABLE)
+    await failsAgain(UNREACHABLE)
     seen.push(view.words('dashboard-failed'))
     const again = later()
     await view.press(view.part('dashboard-failed')!.querySelector('button'))
     seen.push(Boolean(view.part('dashboard-loading')))
     await again(refused('settings_unreadable'))
+    await failsAgain(refused('settings_unreadable'))
     seen.push(view.words('dashboard-failed'))
     await view.press(view.part('dashboard-failed')!.querySelector('button'))
     await settle()
@@ -208,9 +220,11 @@ describe('what its page is given', () => {
   })
 
   it('is that the server is not reached, over its panels, and Retry held from the press until the answer', async () => {
+    heldClock()
     await ready(panel('one'), panel('two'))
     held.fake!.world.dashboardReads.push(UNREACHABLE)
     const view = await opened()
+    await failsAgain(UNREACHABLE)
     const retry = () => view.part('dashboard-notice')!.querySelector('button')!
     const notice = () => [view.part('dashboard-notice')?.querySelector('[role=alert]')?.textContent?.startsWith('The server is not responding. As of today at ') ?? null, view.part('dashboard-notice') && retry().getAttribute('aria-disabled')]
     const seen = [notice()]
@@ -222,6 +236,7 @@ describe('what its page is given', () => {
       await view.press(retry())
       expect(world.dashboardRead - before).toBe(1)
       await give(answer)
+      if (answer === UNREACHABLE) await failsAgain(answer)
       seen.push(notice())
     }
     expect([seen, view.tiles()]).toEqual([[[true, null], [true, 'true'], [true, null], [true, 'true'], [null, null]], ['one', 'two']])
@@ -320,6 +335,7 @@ describe('arranging', () => {
   })
 
   it('is offered by no control before there is a dashboard, nor where that could not be loaded, and is as soon as it is', async () => {
+    heldClock()
     held.fake!.world.dashboardReads = []
     const give = later()
     held.fake!.store.state.phase = 'ready'
@@ -330,6 +346,7 @@ describe('arranging', () => {
     const seen = [[Boolean(view.part('dashboard-loading')), control(view)]]
     await give(UNREACHABLE)
     await next(UNREACHABLE)
+    await failsAgain(UNREACHABLE)
     seen.push([Boolean(view.part('dashboard-failed')), control(view)])
     await view.press(view.part('dashboard-failed')!.querySelector('button'))
     await settle()
@@ -546,10 +563,12 @@ describe('a file in an opened panel', () => {
     ['has gone', () => [panel('one')]],
     ['was hidden', () => [panel('one'), listing({ shown: false, blocks: [] })]],
   ])('whose panel %s has the way back open none, with the focus on the page’s title, and the page says so by its title until the user goes on, and not while the server is not reached', async (_how, gone) => {
+    heldClock()
     await ready(panel('one'), listing())
     await again(...gone())
     held.fake!.world.dashboardReads.push(UNREACHABLE)
     const view = await opened()
+    await failsAgain(UNREACHABLE)
     view.it().backToPanel(STOOD)
     await settle()
     const seen = [found(view)]

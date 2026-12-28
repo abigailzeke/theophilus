@@ -16,7 +16,7 @@
 // createDashboard() holds the panels for every reader of them at once,
 // through three functions given it, one that reads the dashboard, one that
 // changes a panel, whether it is shown or its size, and one that puts the
-// panels in an order, and nothing else of the App:
+// panels in an order, and a clock, and nothing else of the App:
 // - hold() keeps the dashboard for whoever shows nothing of it, and returns the
 //   function that lets go of it. The first to hold it has it read afresh, and
 //   says so while it is read (`reading`), or that it could not be (`failed`, by
@@ -31,13 +31,16 @@
 //   of;
 // - retry() reads all of it again, as the user asks where it could not be
 //   read: one that never came, which is then read as for the first time, or
-//   one that is shown, which is `refreshing` until the answer, or until none
-//   comes. No other read is, so that what asked for this one can be held;
+//   one that is shown, which is `refreshing` until the answer, or until it is
+//   said that none comes. No other read is, so that what asked for this one can
+//   be held;
 // - refresh() reads it again, as a notice asks, with the panels kept as
 //   they are shown until the answer comes. Given a panel's ID, as its own
-//   control asks, that panel is `refreshing` until the answer. The server
-//   gives every panel in one answer, so each is as fresh as the one asked
-//   for, and one that does not come is every panel's `failure`;
+//   control asks, that panel is `refreshing` as the whole is by retry(). The
+//   server gives every panel in one answer, so each is as fresh as the one
+//   asked for, and one that does not come is every panel's `failure`;
+// - reached() says that the server is reached again, as the stream of notices
+//   opens. What could not be read is then read at once, and nothing else is;
 // - choose() shows or hides a panel, at once, which is `saving` until the
 //   server has answered;
 // - resize() gives a panel a size, at once, and the panel is not `saving` by it;
@@ -112,6 +115,18 @@
 // before whose answer a change was answered, is made once that one has, since
 // what it reads may be older; and what a read gives applies only to the
 // dashboard it was asked of.
+//
+// A read that fails and that can heal by itself is made again by itself, six
+// times at the most, after waits that grow (lib/waits.ts). Any other read that
+// is made meanwhile takes the place of the one that waits, and how many have
+// failed goes on from one to the next. They begin anew once one succeeds, as
+// the user asks, by retry() or a panel's own control, as the dashboard is held
+// once more, and as the server is reached again. What a failed read says is said
+// once one more has failed after the first wait, so that nothing moves for one
+// that heals within it, and what was asked for is still `refreshing`. It then
+// stays said until a read succeeds, whatever begins anew. A failure that would
+// come again however often it is asked is said at once, and is not tried again.
+// Nor is a change, nor a panel that an answer says could not be filled.
 
 import { computed, reactive, shallowRef } from 'vue'
 import type { Result } from './api'
@@ -121,6 +136,7 @@ import type { OutputFacts } from './outputs'
 import { kindOf, markOf, type Kind, type Mark } from './panel-mark'
 import { outputAddress } from './paths'
 import { idsOf } from './place'
+import { createTries, type Later } from './waits'
 import { nanosecondOf, timeOf } from './when'
 import { W } from './words'
 
@@ -456,11 +472,19 @@ export function drawnBlocks(panel: Panel): Block[] {
 const UNREACHABLE = 'unreachable'
 const FAILED = 'failed'
 
-// The answer of each route: its panels, or the kind of its failure.
-function answerOf(result: Result<unknown>): { panels: Panel[] } | { kind: string } {
-  if (!result.ok) return { kind: result.kind === 'unreachable' ? UNREACHABLE : result.error }
+// Whether a request that failed may succeed as it is made again: one that had no
+// answer; one that the server could not answer now; and one whose answer was a
+// good one but could not be read, which is all that is known of an answer that
+// broke off. Any other would be refused again.
+const NOT_NOW: ReadonlySet<number> = new Set([408, 429])
+const canHeal = (result: Exclude<Result<unknown>, { ok: true }>): boolean => result.kind === 'unreachable' || result.status < 300 || result.status >= 500 || NOT_NOW.has(result.status)
+
+// The answer of each route: its panels, or the kind of its failure, with
+// whether that can heal by itself, which an answer that is no dashboard cannot.
+function answerOf(result: Result<unknown>): { panels: Panel[] } | { kind: string; heals: boolean } {
+  if (!result.ok) return { kind: result.kind === 'unreachable' ? UNREACHABLE : result.error, heals: canHeal(result) }
   const panels = panelsOf(result.data)
-  return panels ? { panels } : { kind: FAILED }
+  return panels ? { panels } : { kind: FAILED, heals: false }
 }
 
 export type DashboardPhase = 'reading' | 'failed' | 'shown'
@@ -529,7 +553,7 @@ interface Refused {
 
 const nothingRead = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null, refreshing: false })
 
-export function createDashboard(read: ReadDashboard, set: ChangePanel, order: ArrangePanels, now: () => Date = () => new Date()) {
+export function createDashboard(read: ReadDashboard, set: ChangePanel, order: ArrangePanels, later: Later, now: () => Date = () => new Date()) {
   // The panels as the server last confirmed them; the changes it has not
   // answered yet, in the order they were asked for; and those it did not keep,
   // each with why.
@@ -574,23 +598,36 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
   // held, which it is still for a tick after the last of them has let go; the
   // number of the one held, which begins again as it is first held and as it is
   // let go of; whether it is being read, and whether it is to be read once more
-  // after that; how many changes the server has answered; the one it is asked
-  // for now; and the last of them all, once it is answered.
+  // after that; whether the last read of it failed, and the tries of one that
+  // does, since they last began anew; how many changes the server has answered;
+  // the one it is asked for now; and the last of them all, once it is answered.
   let holders = 0
   let views = 0
   let isHeld = false
   let dashboard = 0
   let isReading = false
   let isDue = false
+  let hasFailed = false
+  let tries = newTries()
   let answered = 0
   let sent: Change | null = null
   let sending: Promise<void> = Promise.resolve()
+
+  function newTries() {
+    return createTries(later, () => refresh())
+  }
+  function beginAnew() {
+    tries.end()
+    tries = newTries()
+  }
 
   function begin(isKept: boolean) {
     dashboard += 1
     isHeld = isKept
     isReading = false
     isDue = false
+    hasFailed = false
+    beginAnew()
     confirmed.value = []
     Object.assign(held, nothingRead())
   }
@@ -612,32 +649,60 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
     Object.assign(held, { phase: 'shown', failure: null })
   }
 
+  // Says of the whole dashboard that it could not be read.
+  function say(kind: string) {
+    if (held.phase !== 'shown') Object.assign(held, { phase: 'failed', failure: kind })
+    confirmed.value = confirmed.value.map((panel) => ({ ...panel, ...missedBy(kind) }))
+  }
+
   async function readNow() {
     const mine = dashboard
     const before = answered
+    const its = tries
+    tries.made()
     isReading = true
     isDue = false
     const answer = answerOf(await read())
     if (mine !== dashboard) return
     isReading = false
-    if (before !== answered) isDue = true
-    else if ('panels' in answer) take(answer.panels)
+    hasFailed = 'kind' in answer
+    const isOlder = before !== answered
+    if (isOlder) isDue = true
+    if ('panels' in answer) {
+      beginAnew()
+      if (!isOlder) take(answer.panels)
+    } else if (its !== tries) {
+      // It was out as the tries began anew, and is none of them: it is made
+      // again at once.
+      isDue = true
+    } else if (answer.heals && !tries.failed()) {
+      // Within the first wait nothing is said of it, and what asked for it is
+      // held.
+      if (!isDue) return
+    } else if (!isOlder) say(answer.kind)
     if (isDue) return void readNow()
     held.refreshing = false
-    if ('kind' in answer && held.phase !== 'shown') Object.assign(held, { phase: 'failed', failure: answer.kind })
-    const missed = 'kind' in answer && missedBy(answer.kind)
-    confirmed.value = confirmed.value.map((panel) => ({ ...panel, ...missed, refreshing: false }))
+    confirmed.value = confirmed.value.map((panel) => ({ ...panel, refreshing: false }))
   }
 
   function refresh(id?: string) {
     if (!holders) return
-    if (id !== undefined) confirmed.value = confirmed.value.map((panel) => (panel.id === id ? { ...panel, refreshing: true } : panel))
+    if (id !== undefined) {
+      beginAnew()
+      confirmed.value = confirmed.value.map((panel) => (panel.id === id ? { ...panel, refreshing: true } : panel))
+    }
     if (isReading) isDue = true
     else void readNow()
   }
 
+  function reached() {
+    beginAnew()
+    if (hasFailed && !isReading) refresh()
+  }
+
   function retry() {
     if (!holders) return
+    beginAnew()
     if (held.phase === 'shown') held.refreshing = true
     else Object.assign(held, nothingRead())
     refresh()
@@ -703,7 +768,10 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
       begin(true)
       void readNow()
     } else if (held.phase === 'failed') retry()
-    else refresh()
+    else {
+      beginAnew()
+      refresh()
+    }
     return lettingGo(() => {
       holders -= 1
       return () => {
@@ -733,6 +801,7 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
     open,
     retry,
     refresh,
+    reached,
     choose: (id: string, shown: boolean): Promise<void> => choice({ of: 'panel', id, sets: { shown } }),
     resize: (id: string, size: PanelSize): Promise<void> => choice({ of: 'size', id, sets: { size } }),
     arrange(ids: readonly string[], id: string): Promise<void> {
