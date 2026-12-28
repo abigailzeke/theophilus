@@ -42,7 +42,10 @@ class StandIn:
              ever
     hangs    the numbers of messages: extract that is given any of these is
              answered so too
-    refuses  the functions whose requests it says are not valid"""
+    refuses  the functions whose requests it says are not valid
+    bars     texts that no prompt may hold, wherever in it one stands: it
+             says that such a request is not valid, as a provider does that
+             judges the whole of what it is sent"""
 
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -235,8 +238,9 @@ def _run(folder, arguments):
         _function(given) == "extract" and any(
             number in plan.get("hangs", ())
             for number, _ in _lines(given, "messages")))
-    refuses = plan.get("extracts") and \
-        _function(given) in plan.get("refuses", ())
+    refuses = plan.get("extracts") and (
+        _function(given) in plan.get("refuses", ()) or
+        any(text in given for text in plan.get("bars", ())))
     events = plan["events"]
     if plan.get("extracts") and not waits:
         events = NOT_VALID if refuses else \

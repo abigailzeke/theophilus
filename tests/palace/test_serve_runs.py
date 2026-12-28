@@ -426,10 +426,8 @@ def test_what_a_run_left_of_what_is_late_is_read_by_the_next(service):
     assert service.read() == [f"message:{number}" for number in range(1, 8)]
 
 
-def test_a_day_of_which_no_batch_is_taken_is_decided_once_one_is(service):
-    """The host is told that the run failed and may be tried again, though the
-    service is killed in the middle of it, and nothing of the day is left
-    loose."""
+def _waits_for_nothing(service):
+    """Have the service make a call that failed again at once."""
     service._command = lambda *arguments: [sys.executable, "-c", """if True:
         import sys
         from palace import composition
@@ -437,6 +435,66 @@ def test_a_day_of_which_no_batch_is_taken_is_decided_once_one_is(service):
 
         limits.CALL_AGAIN = (0.0, 0.0, 0.0)
         sys.exit(composition.main(["serve"]))"""]
+
+
+@pytest.mark.parametrize("how", ["killed", "stopped"])
+def test_what_no_prompt_may_hold_is_all_that_waits_however_the_service_ends(
+        service, how):
+    """A message, and an episode, which the provider takes in no prompt. The
+    service is ended again and again in the run, and in the run that asks
+    again, each time once it has made as many calls as it takes to come from a
+    segment, or a batch, to the piece of it that is why: all else is read once
+    and decided about once, and the host is told what waits, until a model
+    takes that too, for which a request makes a run though nothing is new."""
+    ends = []
+
+    def ended_at_times(given):
+        while True:
+            until = service.program.starts() + 5
+            while service.program.starts() < until:
+                state = service.status(given)
+                if state["state"] != "working":
+                    return state
+                time.sleep(0.01)
+            ends.append(state["done"])
+            if how == "killed":
+                service.kill()
+            else:
+                assert service.end()[0] == 0
+            service.start()
+
+    _waits_for_nothing(service)
+    service.program.does(extracts=True, bars=["quagga", "Message 5 told"])
+    service.start()
+    service.say("One", "The quagga", "Three", "Four", "Five", "Six")
+    state = ended_at_times(service.ask(6))
+    rest = [f"message:{number}" for number in (1, 3, 4, 5, 6)]
+    assert (state["state"], state["unread"], state["undecided"]) == (
+        "completed", 1, 1)
+    assert service.read() == rest
+    assert service.host.call("record_message", **said("7", "Seven")).held[
+        "created"]
+    assert len(ends) > 1 and ends == sorted(ends)
+    state = ended_at_times(service.ask(7))
+    assert (state["state"], state["unread"], state["undecided"]) == (
+        "completed", 1, 1)
+    assert service.read() == [*rest, "message:7"]
+    assert "nothing left to try again" in service.host.call(
+        "request_consolidation", through="message:7", time=AT,
+        requested_by="user").failure
+    service.program.does(extracts=True)
+    service.host.call("change_settings", changes={"model": "sonnet"})
+    state = service.ended(service.ask(7))
+    assert (state["state"], state["unread"], state["undecided"]) == (
+        "completed", 0, 0)
+    assert service.read() == [f"message:{number}" for number in range(1, 8)]
+
+
+def test_a_day_of_which_no_batch_is_taken_is_decided_once_one_is(service):
+    """The host is told that the run failed and may be tried again, though the
+    service is killed in the middle of it, and nothing of the day is left
+    loose."""
+    _waits_for_nothing(service)
     service.program.does(extracts=True, refuses=["decide", "decide_event"])
     service.start()
     service.say("The boat", "The pier")
