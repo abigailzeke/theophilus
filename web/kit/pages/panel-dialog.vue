@@ -3,10 +3,10 @@
 // each, in an element named kit-panel-dialog-<state>, and the one dialog that
 // they open, which is on the page only while it is open. Each kind of block,
 // and each at its longest; ten questions, where a reply is taken and where
-// none is; a panel read for the first time, in each of its shapes, one that
-// could not be loaded, and one that could not be read again; a tool in each of
-// its states; one that has gone, as its view gives it then; and one that holds
-// nothing. Its panels are made up, in
+// none is; files that open and files that do not; a panel read for the first
+// time, in each of its shapes, one that could not be loaded, and one that could
+// not be read again; a tool in each of its states; one that has gone, as its
+// view gives it then; and one that holds nothing. Its panels are made up, in
 // kit/panels.ts, but for those that a tile has no use for, which are here.
 //
 // The page says on what holds it what the dialog said, in order. The control
@@ -17,7 +17,7 @@ import { computed, reactive, ref } from 'vue'
 import PanelDialog from '@/components/PanelDialog.vue'
 import { Button } from '@/components/ui/button'
 import { goneFrom, type HeldPanel } from '@/lib/dashboard'
-import { AGENT, CAUSES, KINDS, LONGS, NOW, STATES, TOOLS, held, tenAsked } from '../panels'
+import { AGENT, CAUSES, KINDS, LONGS, NOW, STATES, TOOLS, files, held, tenAsked } from '../panels'
 
 interface Opened {
   panel: HeldPanel
@@ -46,6 +46,7 @@ const PANELS: Record<string, Opened> = {
   'asked': { panel: tenAsked, takesReplies: true, quoted: [4] },
   'asked-to-read': { panel: tenAsked },
   'kept-asked': { panel: kept(tenAsked), takesReplies: true },
+  ...each({ files }),
   ...each({ rows: unread(time), pictures: unread(picture), reading: unread(share) }, {}, 'first-'),
   ...each({ never, neverConnected, neverLongest: CAUSES.longest, neverAgain: { ...never, refreshing: true } }),
   ...each({ long: kept(LONGS.many), again: { ...kept(time), refreshing: true }, well: keptWell }, {}, 'kept-'),
@@ -95,6 +96,6 @@ function answered({ detail }: CustomEvent<'failed' | 'filled'>) {
     <div class="flex flex-wrap items-start gap-2">
       <div v-for="(_, name) in PANELS" :key="name" :data-testid="`kit-panel-dialog-${name}`"><Button variant="outline" aria-haspopup="dialog" @click="open(name)">{{ name.replaceAll('-', ' ') }}</Button></div>
     </div>
-    <PanelDialog v-if="shown" :panel="shown.panel" :now="NOW" :agent="AGENT" :takes-replies="shown.takesReplies" :quoted="shown.quoted" :retries="shown.retries" @close="closed" @retry="retried" @reply="(number) => said.push(`reply-${number}`)" />
+    <PanelDialog v-if="shown" :panel="shown.panel" :now="NOW" :agent="AGENT" :takes-replies="shown.takesReplies" :quoted="shown.quoted" :retries="shown.retries" @close="closed" @retry="retried" @reply="(number) => said.push(`reply-${number}`)" @view="({ name }) => said.push(`view-${name}`)" @read="({ name }) => said.push(`read-${name}`)" />
   </div>
 </template>

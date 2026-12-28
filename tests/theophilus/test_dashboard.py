@@ -11,7 +11,7 @@ import pytest
 from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import DashboardFile
 from theophilus.panel_blocks import Fitted, Given, NotFilled
-from theophilus.panel_definitions import definitions_of
+from theophilus.panel_definitions import SIZES, definitions_of
 from theophilus.tool_registry import (
     ACCOUNT,
     CONNECTED,
@@ -54,6 +54,7 @@ class Kept:
     def __init__(self, **shown):
         self.shown = dict(shown)
         self.order = ()
+        self.size = {}
 
     def read(self):
         return self
@@ -63,6 +64,9 @@ class Kept:
 
     def arrange(self, order):
         self.order = tuple(order)
+
+    def resize(self, panel, size):
+        self.size[panel] = size
 
 
 class World:
@@ -347,6 +351,68 @@ def test_a_panel_back_since_an_app_read_the_order_is_left_out_by_it(world):
     assert world.dashboard.arrange(given[::-1]) is True
     assert world.kept.order == ("weather", "events")
     assert world.ids() == ["weather", "events", FARES.id, TRAINS.id]
+
+
+# The user's sizes.
+
+
+def sizes(world):
+    return {panel["id"]: panel["size"] for panel in world.panels()}
+
+
+@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize("panel", ["weather", "events", FARES.id])
+def test_a_panel_has_the_size_the_user_chose_and_any_other_its_definitions(
+        world, panel, size):
+    # A defined panel's, one's that is hidden, and a tool's with the generic
+    # definition alike.
+    before = world.panels()
+    assert sizes(world) == {"weather": "small", "events": "wide",
+                            FARES.id: "small"}
+    assert world.dashboard.resize(panel, size) is True
+    assert world.kept.size == {panel: size}
+    # Each is the panel it was, but for its size.
+    assert world.panels() == [
+        {**each, "size": size} if each["id"] == panel else each
+        for each in before]
+
+
+@pytest.mark.parametrize("word", ["enormous", "Wide", "", "wide "])
+def test_a_word_that_is_no_size_leaves_a_panel_at_its_definitions(world,
+                                                                  word):
+    # As one that a later version kept.
+    world.kept.size.update({"events": word, FARES.id: word})
+    assert sizes(world) == {"weather": "small", "events": "wide",
+                            FARES.id: "small"}
+    assert world.kept.size == {"events": word, FARES.id: word}
+
+
+@pytest.mark.parametrize("panel", ["", "Weather", "connection:trains",
+                                   "account:claude.ai Unknown"])
+def test_no_size_is_kept_for_a_panel_there_is_not(world, panel):
+    assert world.dashboard.resize(panel, "wide") is False
+    assert world.kept.size == {}
+
+
+def test_a_size_outlives_hiding_and_a_tools_absence(world):
+    assert world.dashboard.resize(FARES.id, "tall")
+    for shown in (True, False, True):
+        assert world.dashboard.show(FARES.id, shown)
+        assert world.panel(FARES.id)["size"] == "tall"
+    world.tools = []
+    assert FARES.id not in world.ids()
+    assert world.dashboard.resize(FARES.id, "small") is False
+    world.tools = [FARES]
+    assert world.panel(FARES.id)["size"] == "tall"
+
+
+def test_a_size_moves_no_panel_and_an_order_resizes_none(world):
+    world.dashboard.arrange(["events", FARES.id, "weather"])
+    assert world.dashboard.resize("weather", "tall")
+    assert world.ids() == ["events", FARES.id, "weather"]
+    world.dashboard.arrange(["weather"])
+    assert sizes(world) == {"weather": "tall", "events": "wide",
+                            FARES.id: "small"}
 
 
 class Together(DashboardFile):

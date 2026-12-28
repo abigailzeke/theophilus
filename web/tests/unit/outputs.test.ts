@@ -114,13 +114,13 @@ describe('a page of files', () => {
     expect(outputOf({ ...given('plan.md', 1), ...changed })).toBeNull()
   })
 
-  it('gives a file that is told of elsewhere the object it opens by, its bytes at its path under outputs/, with its version by when it was changed where that is told, and by its size where it is not', () => {
+  it('gives a file that is told of elsewhere the object it opens by, its bytes at its path under outputs/, with its version by its size and when it was changed, and with none where that is not told', () => {
     const facts = { path: 'trips/a plan & one?.md', name: 'a plan & one?.md', mediaType: 'text/markdown', bytes: 120, changed: null }
     const file = { id: facts.path, name: facts.name, media_type: 'text/markdown', bytes: 120, width: null, height: null, direction: 'presented' }
-    const at = '/api/outputs/trips%2Fa%20plan%20%26%20one%3F.md?version='
-    expect(fileFrom(facts)).toEqual({ ...file, address: `${at}120` })
-    expect(fileFrom({ ...facts, changed: '2026-12-23T01:12:44.123456789+00:00' })).toEqual({ ...file, address: `${at}2026-12-23T01%3A12%3A44.123456789%2B00%3A00` })
-    expect(fileFrom({ ...facts, bytes: 0 })!.address).toBe(`${at}0`)
+    const at = '/api/outputs/trips%2Fa%20plan%20%26%20one%3F.md'
+    expect(fileFrom(facts)).toEqual({ ...file, address: at })
+    expect(fileFrom({ ...facts, changed: '2026-12-23T01:12:44.123456789+00:00' })).toEqual({ ...file, address: `${at}?version=120-1797988364123456789` })
+    expect(fileFrom({ ...facts, bytes: 0, changed: '2026-12-23T01:12:44+00:00' })!.address).toBe(`${at}?version=0-1797988364000000000`)
   })
 
   it('gives none for one that is gone or cannot be opened: with no path, no type or no size, or a path that no address can carry', () => {

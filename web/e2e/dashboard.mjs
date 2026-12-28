@@ -80,13 +80,57 @@
 //    falls, with no reload, and in a panel that is open there the focus goes from
 //    the question to the title; and it waits again on both once the message that
 //    answered it has failed.
-// 18. A double tap on the dashboard's button, on the circle and on a question:
-//    the view comes, and nothing in it is pressed; and one on a question's cross,
-//    which takes out that one alone, with one on Send 200 ms after a cross, which
-//    sends what is left.
+// 18. A double tap on the dashboard's button, on the circle, on that of the
+//    reader, on the real server alone, and on a question: the view comes, and
+//    nothing in it is pressed; and one on a question's cross, which takes out that
+//    one alone, with one on Send 200 ms after a cross, which sends what is left.
 // 19. An update of the memory that ends while the user writes under the first of
 //    two questions, and once the user has pressed outside the box in the middle of
 //    a sentence: the rest of what is written goes where the caret was.
+// 20. A file of each kind, pressed in an opened panel: a picture in the viewer,
+//    over the panel, closed by its control and by Escape; Markdown and text in the
+//    reader, and back by the circle and by Escape; a PDF, to the share sheet or in
+//    a new tab, and one that cannot be read to be shared; and one that does not
+//    open, and one that the server cannot read, each with why and no link, with
+//    one that is gone, on the stub alone. The words and the marks of a row from
+//    pixels, at rest, pressed and with the keyboard's focus.
+// 21. The way back from the reader to an opened panel: the page, the panel and
+//    the row where they stood, from a long page and the panel's end, and the
+//    conversation where it was left; a file that has gone meanwhile; and, on the
+//    real server alone, a panel hidden on another device meanwhile, and the way
+//    back from the viewer, where the picture's row has moved, has gone or opens no
+//    more meanwhile.
+// 22. A picture that is listed and asked about, wherever it is drawn and opened:
+//    one address for all of them, and one new one once it is written again.
+// 23. Files in a panel of a random name, on the stub alone, opened the same way.
+// 24. Arranged by presses: Edit, the last tile made first in two presses, then
+//    later and earlier, each size, one hidden and one shown, and Done; and the
+//    same after a reload, on a second device, on the real server with no reload
+//    there, and after a restart of it. And two quick taps on Edit, which leave the
+//    page arranged.
+// 25. The same by keys alone, on a desktop, with the focus told at each step.
+// 26. Arranged by a drag: a finger that rests on a question as the page is read,
+//    or a mouse in Edit, carries its tile over two others, and nothing is quoted;
+//    and Escape, which puts a tile back, then ends arranging, then leaves.
+// 27. At 40 panels, on the real server: the last made first in two presses, and by
+//    a finger that carries it up the whole page; with the time from a press to the
+//    server's answer, said and not held.
+// 28. Changes on their way: an order asked for while another has no answer, and a
+//    size and a hide behind both, drawn at once and then as the server has them.
+// 29. An order, a size and a hide that are not kept: refused, and refused as of a
+//    newer version, on the stub alone, and the server not reached. Each goes back,
+//    says why and is made by Retry. On the stub alone too: one that the server kept
+//    though its answer was lost, of which nothing is said; an order that names a
+//    panel gone meanwhile, whose Retry keeps the rest; one that was said, and is
+//    not at the next opening; and one lost while the dashboard was closed, which is
+//    said once.
+// 30. On the real server alone, a server taken out of the list on another device
+//    while its tile is in the hand.
+// 31. A permission request that opens while a tile is in the hand, and one while
+//    the page is arranged, answered there.
+// 32. The number on the button, as the panel that counts is hidden and shown again,
+//    with what is said there of hiding one.
+// 33. A server under a random name, shown, sized and moved, and its place kept.
 //
 // Each new state is measured by audit(): the contrast of every word against
 // what is behind it, 4.5 to 1 at the least, every control 44 by 44 points at
@@ -104,11 +148,12 @@
 // runs the journeys that are named, or all of them.
 
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { launchChrome } from './chrome.mjs'
 import { FREE, QUIET, TAKES, goBack, listen, measure, openRefusals, pressSend, quiet, refuse, tapTwice } from './drive.mjs'
+import { handOf } from './kit/wall-look.mjs'
 import { inksBack, inksOff, leastUnder } from './pixels.mjs'
 import { NAMES, SERVERS, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
@@ -155,6 +200,10 @@ const WORDS = {
   answered: `Answered · Waiting for ${NAMES.agent}`,
   suggests: (words) => `${NAMES.agent} suggests: ${words}`,
   tooMany: 'A message can quote at most 10 items.',
+  hiding: `While a panel with questions for you is hidden, ${NAMES.agent} asks new ones in the conversation.`,
+  notSaved: 'Could not save the change.',
+  notArranged: 'The panels have changed. Try again.',
+  newer: 'The dashboard was saved by a newer version of Theophilus, and this version cannot change it.',
 }
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-dashboard-e2e-'))
@@ -249,16 +298,24 @@ const OF_SHUT = [{ kind: 'review', question: 'Are these the photos to print?', f
 // that do not: just started; once a run has reported and a reply is there; as the
 // queue's items are asked, answered and settled; with subagents in each of their
 // states; once the window of the usage that a run reported has passed; as panels
-// are shown and hidden; and as the memory is lost and back. A file's times are
-// the drive's, the same on both; any other is of each server's own, and is taken
-// out.
+// are shown and hidden; as the memory is lost and back; as panels are given a
+// size and put in an order, by this device and by another, of all of them, of
+// some alone and of none, a server among them that is taken out of the list and
+// comes back; and as each of those is refused. A file's times are the drive's,
+// the same on both; any other is of each server's own, and is taken out.
 const ANSWERS = []
 const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/
 const untimed = (panel) => JSON.parse(JSON.stringify(panel, (key, value) => (key !== 'changed' && typeof value === 'string' && TIME.test(value) ? 'a time' : value)))
 async function alike(server) {
   const served = await server.begin({ ...said(), outputs: [...made(), ...SHUT], updates: true })
   const answers = {}
-  const read = async () => (await (await fetch(`${served.url}/api/dashboard`)).json()).panels.map((panel) => (panel.id === 'files' ? panel : untimed(panel)))
+  const told = ({ panels, ...refused }) => panels?.map((panel) => (panel.id === 'files' ? panel : untimed(panel))) ?? refused
+  const read = async () => told(await (await fetch(`${served.url}/api/dashboard`)).json())
+  // A change as the App asks for one: what it was answered.
+  const changed = async (route, body) => {
+    const answer = await fetch(`${served.url}/api/dashboard${route}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    answers[`${route} ${JSON.stringify(body)} ${Object.keys(answers).length}`] = [answer.status, told(await answer.json())]
+  }
   try {
     answers.started = await read()
     await served.connected(TRAINS)
@@ -284,8 +341,33 @@ async function alike(server) {
     answers.lost = await read()
     await served.memoryLost(false)
     answers.back = await read()
+    const trains = `/${encodeURIComponent(`connection:${TRAINS}`)}`
+    for (const size of ['small', 'wide', 'tall']) for (const route of ['/usage', '/files', trains]) await changed(route, { size })
+    await changed('/usage', { shown: true })
+    const ids = answers.back.map(({ id }) => id)
+    await changed('', { order: ids.toReversed() })
+    await changed('', { order: ['files', `connection:${TRAINS}`, 'usage'] })
+    await served.resizes('files', 'small')
+    await served.arranges(['usage', `connection:${TRAINS}`, 'files', 'queue'])
+    answers.elsewhere = await read()
+    for (const body of [null, true, [], {}, { shown: 1 }, { size: 'Wide' }, { size: null }, { shown: true, size: 'wide' }, { on: true }]) await changed('/usage', body)
+    for (const route of ['/Usage', '/', '/%FF', '/usage%00']) for (const body of [{ shown: true }, { size: 'wide' }]) await changed(route, body)
+    for (const body of [null, {}, { order: 'usage' }, { order: ['usage', 1] }, { order: ['usage', 'files', 'usage'] }, { order: ['usage'], size: 'wide' }, { order: ['usage', 'Usage'] }]) await changed('', body)
+    answers.refused = await read()
     await served.disconnected(TRAINS)
     answers.gone = await read()
+    // It has its place again after the one it followed, and its size.
+    await changed('', { order: ['files', 'memory', 'usage'] })
+    await served.connected(TRAINS)
+    answers.again = await read()
+    await changed('', { order: [] })
+    // An order of none, put while it has gone, keeps it no place to come back to.
+    await changed('', { order: [`connection:${TRAINS}`, 'files'] })
+    await served.disconnected(TRAINS)
+    await changed('', { order: [] })
+    await served.connected(TRAINS)
+    answers.anew = await read()
+    await served.disconnected(TRAINS)
     // The next after the five, in a folder, is listed in its place.
     await served.outputGone('florence-itinerary.md')
     answers.fewer = await read()
@@ -297,7 +379,7 @@ async function alike(server) {
   const [stub, real] = ANSWERS
   const at = real.findIndex((line, index) => line !== stub[index])
   const isEachListed = ['"refused": "unsupported_type"', '"refused": "not_read"', '"title": "tide times.md"'].every((words) => real.some((line) => line.includes(words)))
-  record('the stub\'s dashboard is the real server\'s, but for the times that are no file\'s, with a file listed that is refused for its kind, one that cannot be read and one whose path no block takes: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, and once a server is taken out of the user\'s list and a file is gone', at < 0 && real.length === stub.length && real.length > 1000 && isEachListed, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
+  record('the stub\'s dashboard is the real server\'s, but for the times that are no file\'s, with a file listed that is refused for its kind, one that cannot be read and one whose path no block takes: just started, after a run and a reply, as items of the queue are asked, answered and settled, with subagents in each of their states and more than a list holds, once the usage\'s window has passed, as panels are shown and hidden, with the memory lost and back, as panels are given a size and put in an order, here and on another device, and each of those is refused, and once a server is taken out of the user\'s list and a file is gone', at < 0 && real.length === stub.length && real.length > 1000 && isEachListed, `from line ${at}: ${stub.slice(at - 6, at + 6).join('')} | ${real.slice(at - 6, at + 6).join('')}`)
 }
 
 // A conversation longer than any screen, whose last reply the user has had.
@@ -317,6 +399,36 @@ async function filled(served, server) {
   await served.queue({ asked: ASKED })
   await served.subagents(partsIn('working', 'working', 'failed'))
   await served.shows(`connection:${TRAINS}`, true)
+}
+
+const PATH = '/api/dashboard'
+// Every read of the dashboard and every change of it out of the App's reach, until
+// the function that it gives is called: a server that does not answer.
+async function outOfReach(page) {
+  const refusals = openRefusals(page, 'net::ERR_FAILED', PATH)
+  const drop = (request) => (new URL(request.url()).pathname.startsWith(PATH) ? request.abort() : request.continue())
+  await page.setRequestInterception(true)
+  page.on('request', drop)
+  return async () => {
+    page.off('request', drop)
+    await page.setRequestInterception(false)
+    refusals.close()
+  }
+}
+
+// The real server stopped and begun again under the App's `pages`, each of which
+// asks for the permission requests by its clock, every three seconds. One that
+// asks as the server stops has its connection reset, and one that asks before it
+// is there again is refused, or is never connected: which of these, and whether
+// any, is a matter of timing. Each is expected at that one address, until the page
+// has an answer from the server that was begun.
+const POLLED = '/api/permissions'
+const CUT = ['net::ERR_CONNECTION_RESET', 'net::ERR_CONNECTION_REFUSED', 'net::ERR_SOCKET_NOT_CONNECTED']
+async function restarted(served, ...pages) {
+  const spans = pages.flatMap((page) => CUT.map((what) => openRefusals(page, what, POLLED, { mayBeNone: true })))
+  await served.restart()
+  for (const page of pages) await page.evaluate((polled) => fetch(polled).then((answer) => answer.text()), POLLED)
+  for (const span of spans) span.close()
 }
 
 // The App over a server begun as `begun` says, once `before` has been done to
@@ -361,7 +473,7 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
     const element = typeof what === 'string' ? await page.waitForSelector(what) : what
     await element.evaluate((each) => {
       const box = each.getBoundingClientRect()
-      if (!each.closest('[data-testid=top]') && (box.top < window.e2e.topEdge() || box.bottom > window.innerHeight)) each.scrollIntoView({ block: 'center' })
+      if (!each.closest('[data-testid=top], [data-testid=foot]') && (box.top < window.e2e.topEdge() || box.bottom > window.e2e.footEdge())) each.scrollIntoView({ block: 'center' })
     })
     const box = await element.boundingBox()
     const at = [box.x + box.width / 2, box.y + box.height / 2]
@@ -382,10 +494,14 @@ async function openedIn(context, served, server, { size, viewport, theme }) {
     page, where, press, says, holds, comes, focused,
     reads: () => reads,
     button: () => page.$eval(BUTTON, (button) => [button.getAttribute('aria-label'), button.querySelector('[data-slot=count-badge]')?.textContent.trim() ?? null]),
-    // The state measured, and its picture.
+    // The state measured, and its picture. What is inert, as all that a tile holds
+    // while the page is arranged, takes no press, and is no control.
     looks: async (what) => {
       await sleep(SETTLED)
-      const { problems } = await page.evaluate(() => window.e2e.audit())
+      const problems = await page.evaluate(() => {
+        const inert = [...document.querySelectorAll('[inert]')].flatMap((each) => window.e2e.controls(each).problems)
+        return window.e2e.audit().problems.filter((problem) => !inert.includes(problem))
+      })
       record(`${where}: ${what}: every word at 4.5 to 1, every control 44 by 44, nothing past the side`, problems.length === 0, problems.join(' | '))
       await page.screenshot({ path: path.join(SHOTS, server.pictures, `dashboard, ${what}, ${size}, ${theme}.png`) })
     },
@@ -496,7 +612,7 @@ async function wayThere(server, mode) {
     await sleep(SETTLED)
     await app.looks('as it first opens')
     const controls = await page.evaluate(() => [...document.querySelectorAll('[data-testid=app] :is(button, a, input, textarea, [tabindex="0"])')].filter((each) => each.checkVisibility()).map((each) => each.dataset.testid ?? (each.matches('[data-slot=block-question] button') ? null : each.outerHTML)))
-    await app.holds('nothing on it can be pressed but a tile, a question of one and the way back', [...new Set(controls)], ['dashboard-back', 'tile-title', null])
+    await app.holds('nothing on it can be pressed but a tile, a question of one, the way back and Edit', [...new Set(controls)], ['dashboard-back', 'dashboard-edit', 'tile-title', null])
     const start = await page.evaluate(atStart, DASHBOARD)
     record(`${where}: the view reaches up beneath the top, and its first content stands below it`, start.reach === 0 && start.gap >= -0.5, JSON.stringify(start))
     if (mode.size === 'phone') {
@@ -520,7 +636,7 @@ async function wayThere(server, mode) {
     const count = await page.$$eval(`${DASHBOARD} button`, (all) => all.length)
     await page.$eval(DASHBOARD, (view) => (view.scrollTop = view.scrollHeight))
     const walked = await tabBack(page, DASHBOARD, `${tileOf((await app.tiles()).at(-1))} button`)
-    record(`${where}: Tab backwards from the last tile leaves every one of ${count} tiles and questions wholly below the top, with no view moved by the App, and goes on to the way back`, walked.stops === count - 1 && walked.hidden.length === 0 && walked.moved === 0 && walked.left === 'dashboard-back', JSON.stringify(walked))
+    record(`${where}: Tab backwards from the last tile leaves every one of ${count} tiles and questions wholly below the top, with no view moved by the App, and goes on to Edit`, walked.stops === count - 1 && walked.hidden.length === 0 && walked.moved === 0 && walked.left === 'dashboard-edit', JSON.stringify(walked))
   })
 }
 
@@ -577,13 +693,13 @@ async function theRow(server, mode) {
           const card = document.querySelector('[data-testid=composer-card]').getBoundingClientRect()
           const controls = [...document.querySelectorAll('[data-testid=composer-row] button')].map((control) => [control.dataset.testid, control.getBoundingClientRect()])
           const badge = document.querySelector('#open-dashboard [data-slot=count-badge]')?.getBoundingClientRect()
-          const model = document.querySelector('[data-testid=model-menu-trigger] bdi').getBoundingClientRect()
+          const [mark, model] = ['#open-dashboard svg', '[data-testid=model-menu-trigger] bdi'].map((part) => document.querySelector(part).getBoundingClientRect())
           return [
             ...controls.filter(([, box]) => box.width < 43.5 || box.height < 43.5).map(([name, box]) => `${name} is ${box.width} by ${box.height}`),
             ...controls.filter(([, box]) => box.left < card.left || box.right > card.right).map(([name]) => `${name} is past the card`),
             ...controls.slice(1).filter(([, box], at) => box.left < controls[at][1].right - 0.5).map(([name]) => `${name} lies over the one before it`),
             ...(new Set(controls.map(([, box]) => Math.round(box.top + box.height / 2))).size === 1 ? [] : ['the row is on more than one line']),
-            ...(badge && (badge.right > model.left || badge.top < card.top) ? ['the badge is over the name of the model or past the card'] : []),
+            ...(badge && (badge.right > model.left || badge.bottom > mark.top + 0.5 || badge.top < card.top) ? ['the badge is over the dashboard\'s mark or the name of the model, or past the card'] : []),
           ]
         })
         await app.holds(`${waiting} waiting, at ${width}: the row on one line with the longest name of a model, every control 44 by 44, each apart, and nothing past the side`, row, [])
@@ -655,7 +771,6 @@ async function unread(server) {
 
 // 5. The page's states.
 async function states(server, mode) {
-  const PATH = '/api/dashboard'
   await journey([server, mode, FILLED, filled], async (app) => {
     const { page, served } = app
     const { stub } = served
@@ -674,19 +789,7 @@ async function states(server, mode) {
     go()
     await page.waitForSelector(tileOf('queue'))
 
-    // Every read of the dashboard out of the App's reach, until the function that
-    // it gives is called: a server that does not answer.
-    const unreached = async () => {
-      const refusals = openRefusals(page, 'net::ERR_FAILED', PATH)
-      const drop = (request) => (new URL(request.url()).pathname === PATH ? request.abort() : request.continue())
-      await page.setRequestInterception(true)
-      page.on('request', drop)
-      return async () => {
-        page.off('request', drop)
-        await page.setRequestInterception(false)
-        refusals.close()
-      }
-    }
+    const unreached = () => outOfReach(page)
     // The App reads it as it opens, and the view as it opens.
     const refused = (kind) => async () => {
       for (let each = 0; each < 2; each += 1) {
@@ -776,7 +879,7 @@ async function ages(server, mode) {
     record(`${app.where}: a second device says the same`, isOld(second), JSON.stringify(second))
     await context.close()
     if (!served.restart) return
-    await served.restart()
+    await restarted(served, page)
     await page.reload({ waitUntil: 'load' })
     await page.waitForSelector(BUTTON, { visible: true })
     const after = await read(app)
@@ -828,13 +931,7 @@ async function askedAgain(server, mode) {
 
 // 8. At 40 panels, on the real server.
 async function forty(server) {
-  await journey([server, MODES[0], FILLED, async (served) => {
-    await filled(served, server)
-    for (let at = 0; at < 35; at += 1) {
-      await served.connected(`made-up-${at}`)
-      await served.shows(`connection:made-up-${at}`, true)
-    }
-  }], async (app) => {
+  await journey([server, MODES[0], FILLED, filledForty], async (app) => {
     const { page } = app
     const times = []
     for (let round = 0; round < 5; round += 1) {
@@ -1650,6 +1747,24 @@ async function doubleTaps(server, mode) {
     await app.holds('a double tap on the dashboard\'s button, with a tile under the thumb, brings the dashboard and opens no panel', [Boolean(onTile), await views()], [true, onDashboard])
     console.log(`${app.where}: the second tap on the button fell on ${onTile}`)
     await app.holds('a double tap on the circle, where the agent stands, brings the conversation and does not open the agent\'s dialog', [await inTime(BACK, toDashboard), await views()], ['open-agent', inConversation])
+    if (!server.scripted) {
+      // Where the panel that was left is shown no more. Over one that opens again
+      // the second tap is for the guard of the kit's own dialog to take.
+      const left = '#back-to-conversation'
+      const toReader = async () => {
+        await app.served.shows('files', true)
+        await toDashboard()
+        await app.opened('files')
+        await app.press(linkOf('florence-itinerary.md'))
+        await page.waitForSelector(left)
+        await sleep(TAKES)
+        const before = app.reads()
+        await app.served.shows('files', false)
+        for (const until = Date.now() + 5000; app.reads() === before && Date.now() < until; ) await sleep(40)
+        await sleep(SETTLED)
+      }
+      await app.holds('a double tap on the reader\'s circle, where the dashboard\'s own comes under the finger, brings the dashboard and does not leave it', [await inTime(left, toReader), await views()], ['dashboard-back', onDashboard])
+    }
     const QUESTION = `${tileOf('queue')} [data-slot=block-question] button`
     const on = await inTime(QUESTION, async () => (await toDashboard(), await page.$eval(QUESTION, (button) => button.scrollIntoView({ block: 'center' }))))
     await app.holds('a double tap on a question brings its answer once, and presses nothing there', [on !== null, await views(), (await app.box()).quoted], [true, inConversation, [[NIGHT, '']]])
@@ -1706,6 +1821,1019 @@ async function whileUpdating(server, mode) {
   }, 'all ', 'the update ends once the user has pressed outside the box in the middle of a sentence, and what is typed next goes where the caret stood', { quoted: [], own: 'We all leave on Monday.', sends: true, caret: ['own', 7] })
 }
 
+// 20. A file in an opened panel. Five of them, as many as the server's own list
+// holds, the newest first; what each panel's row says, a line at a time, and
+// whether it is a link; and what is over the page.
+const READER = '[data-testid=reader-view]'
+const VIEWER = '[data-testid=picture-viewer][open]'
+const [CHART, TIMES, COSTS, FEES, PHOTOS] = ['harbour-plan.png', 'ferry-times.md', 'papers/sail-costs.csv', 'mooring-fees.pdf', 'harbour-photos.zip']
+const drawing = await chrome.browser.newPage()
+await drawing.setViewport({ width: 900, height: 540 })
+for (const [name, turn] of [['chart', 0], ['chart again', 120]]) {
+  await drawing.setContent(`<style>body{margin:0}svg{display:block;width:900px;height:540px;filter:hue-rotate(${turn}deg)}</style>${await readFile(new URL('./kit/block-picture.svg', import.meta.url), 'utf8')}`)
+  await writeFile(path.join(scratch, name), await drawing.screenshot({ type: 'png' }))
+}
+await drawing.close()
+await writeFile(path.join(scratch, 'times'), `# The ferries\n\n${Array.from({ length: 12 }, (_, at) => `- The ${at + 7}:15, from the ${at % 2 ? 'old' : 'new'} quay.`).join('\n')}\n`)
+await writeFile(path.join(scratch, 'costs'), 'what,cost\nsail,120\nrope,14\n')
+const KINDS = [[CHART, 1, 'chart'], [FEES, 2, 'pdf'], [PHOTOS, 3, 'archive'], [COSTS, 4, 'costs'], [TIMES, 5, 'times']]
+const listed = (files) => files.map(([where, hours, bytes, more]) => ({ path: where, at: path.join(scratch, bytes), changed: NOW - hours * HOUR, ...more }))
+const linkOf = (where) => `${DIALOG} a[data-key="${where}"]`
+const nameOf = (where) => where.split('/').at(-1)
+const sizeOf = async (bytes) => {
+  const { size } = await stat(path.join(scratch, bytes))
+  return size < 1024 ? `${size} bytes` : `${Math.round(size / 1024)} KB`
+}
+const ONLY_KINDS = 'Only JPEG, PNG and WebP images, PDFs and UTF-8 text files can be opened here.'
+const [NOT_READ, GONE_FILE] = ['The server cannot read this file, so it cannot be opened here.', 'No longer on the server']
+
+// What an App does with the files of an opened panel.
+function filesOf(app, { size, viewport }) {
+  const { page } = app
+  const it = {
+    rows: () => page.$$eval(`${DIALOG} [data-slot=block-list] li`, (rows) => rows.map((row) => [row.querySelector('a') ? 'link' : row.dataset.state ?? 'words', ...[...row.querySelector('[data-slot=item-content]').children, ...row.querySelectorAll('[role=alert]')].map((line) => line.textContent.replace(/[\u2068\u2069]/g, '').trim())])),
+    // Whether the panel is open; how far it and the page are scrolled; and what
+    // has the focus: a file's row, by its path, the panel's title or anything
+    // else.
+    stands: () => page.evaluate((dialog, dashboard) => {
+      const [panel, at] = [document.querySelector(dialog), document.activeElement]
+      return { open: Boolean(panel?.open), page: Math.round(document.querySelector(dashboard)?.scrollTop ?? -1), panel: Math.round(panel?.querySelector('[data-testid=panel-body]').scrollTop ?? -1), focus: at === panel?.querySelector('h2') ? 'its title' : at.dataset.key ?? at.dataset.testid ?? at.localName }
+    }, DIALOG, DASHBOARD),
+    over: () => page.evaluate((viewer, reader) => [document.querySelector(viewer) && 'the viewer', document.querySelector(reader) && 'the reader'].filter(Boolean), VIEWER, READER),
+    view: async (where) => {
+      await app.press(linkOf(where))
+      await page.waitForSelector(VIEWER)
+    },
+    read: async (where, words) => {
+      await app.press(linkOf(where))
+      await page.waitForFunction((reader, words) => document.querySelector(reader)?.textContent.includes(words), {}, READER, words)
+      await sleep(SETTLED)
+    },
+    // The two ways out of the reader, and of the viewer.
+    WAYS: [['the circle', () => goBack(page, app.press)], ['Escape', () => goBack(page, () => page.keyboard.press('Escape'))]],
+    CLOSES: [['its control', () => app.press(`${VIEWER} [data-testid=viewer-close]`)], ['Escape', () => page.keyboard.press('Escape')]],
+    viewed: () => page.waitForFunction((viewer) => !document.querySelector(viewer), {}, VIEWER),
+    // A share sheet, which headless Chrome has not, where a phone has one.
+    shares: () => page.evaluate((isPhone) => {
+      window.__shared = []
+      if (!isPhone) return
+      Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ files }) => void window.__shared.push(...files.map(({ name, type, size }) => [name, type, size > 0])) })
+    }, size === 'phone'),
+    // What of a row is too faint on what is drawn behind it, from pixels: a row
+    // that is pressed is shaded over its words too, and so is each ink of it.
+    faint: async (row) => {
+      const shade = await page.$$eval(`${row} a`, (links) => links.map((link) => getComputedStyle(link, '::after').backgroundColor.match(/[\d.]+/g).map(Number)).find(([, , , share = 1]) => share > 0) ?? [0, 0, 0, 0])
+      const shaded = ({ ink, ...each }) => ({ ...each, ink: [...[0, 1, 2].map((at) => ink[at] * (1 - shade[3]) + shade[at] * shade[3]), ink[3]] })
+      const inks = await leastUnder(page, (await inksOff(page, row)).map(shaded))
+      await inksBack(page, row)
+      return inks.length ? inks.filter(({ ratio, held }) => !(ratio >= held)).map(({ name, ratio }) => `${name} at ${ratio.toFixed(2)}`) : ['nothing was read']
+    },
+    // What is wrong at each width a phone may have, and in larger text, or at
+    // this width alone.
+    sides: async () => {
+      const found = []
+      for (const [width, text] of size === 'phone' ? [[320], [360], [390], [430], [320, '200%'], [390, '200%']] : [[viewport.width], [viewport.width, '200%']]) {
+        await page.evaluate((text) => (document.documentElement.style.fontSize = text), text ?? '')
+        await page.setViewport({ ...viewport, width })
+        await sleep(SETTLED)
+        found.push(...await page.evaluate((dialog, where) => {
+          const root = document.querySelector(dialog)
+          const links = [...root.querySelectorAll('a')].map((link) => link.getBoundingClientRect())
+          return [...window.e2e.audit().problems, ...window.e2e.pastTheSide(root.querySelectorAll('*')), ...links.filter(({ width, height }) => width < 44 || height < 44).map(({ width, height }) => `a file ${width} by ${height}`)].map((what) => `${where}: ${what}`)
+        }, DIALOG, `at ${width}${text ? `, in text of ${text}` : ''}`))
+      }
+      await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+      await page.setViewport(viewport)
+      await sleep(SETTLED)
+      return found
+    },
+  }
+  return it
+}
+
+async function eachKind(server, mode) {
+  await journey([server, mode, { ...FILLED, outputs: listed(KINDS) }, filled], async (app) => {
+    const { page } = app
+    const files = filesOf(app, mode)
+    await files.shares()
+    await app.dashboard()
+    await app.holds('on its tile a file is no link', await page.$$eval(`${tileOf('files')} a`, (links) => links.length), 0)
+    await app.opened('files')
+    await app.comes('opened, each file says its kind and its size and is a link, and one that does not open says why and is none', files.rows, [
+      ['link', CHART, `PNG image · ${await sizeOf('chart')}`],
+      ['link', FEES, `PDF · ${await sizeOf('pdf')}`],
+      ['lost', PHOTOS, ONLY_KINDS],
+      ['link', nameOf(COSTS), `CSV · ${await sizeOf('costs')}`],
+      ['link', TIMES, `Markdown · ${await sizeOf('times')}`],
+    ])
+    await page.waitForFunction((link) => document.querySelector(`${link} img`)?.naturalWidth > 0, {}, linkOf(CHART))
+    await app.looks('files in an opened panel')
+    await app.holds('its files at the widths of phones and in text twice as large: every word at 4.5 to 1, every control 44 by 44, nothing past the side', await files.sides(), [])
+
+    // Each row's words and marks, as it stands, pressed, and with the focus of
+    // the keyboard; and its shade and its ring are seen.
+    const row = `${DIALOG} li:has(${linkOf(TIMES).replace(`${DIALOG} `, '')})`
+    const drawn = () => page.$eval(linkOf(TIMES), (link) => { const { backgroundColor, outlineStyle } = getComputedStyle(link, '::after'); return [backgroundColor !== 'rgba(0, 0, 0, 0)', outlineStyle === 'solid'] })
+    const faint = await files.faint(`${DIALOG} [data-slot=block-list]`)
+    const seen = [await drawn()]
+    await page.hover(linkOf(TIMES))
+    await page.mouse.down()
+    await sleep(SETTLED)
+    seen.push(await drawn())
+    faint.push(...(await files.faint(row)).map((what) => `pressed, ${what}`))
+    await app.looks('a file of an opened panel pressed')
+    // Let go of elsewhere it opens nothing.
+    await page.mouse.move(0, 0)
+    await page.mouse.up()
+    await page.$eval(linkOf(TIMES), (link) => (link.blur(), link.focus({ focusVisible: true })))
+    await sleep(SETTLED)
+    seen.push(await drawn())
+    faint.push(...(await files.faint(row)).map((what) => `in focus, ${what}`))
+    await app.looks('a file of an opened panel with the focus of the keyboard')
+    await app.holds('its files, from pixels, at rest, pressed and in focus; a press shades the whole of a row, and the focus of a key rings it', [faint, seen, await files.over()], [[], [[false, false], [true, false], [false, true]], []])
+
+    for (const [how, close] of files.CLOSES) {
+      await files.view(CHART)
+      await app.holds('a picture opens in the viewer over the panel, at the address that it is drawn from and its row leads to', await page.evaluate((viewer, link) => [document.querySelector(`${viewer} [data-testid=viewer-picture]`).getAttribute('src') === document.querySelector(link).getAttribute('href'), document.querySelector(`${link} img`).getAttribute('src') === document.querySelector(link).getAttribute('href')], VIEWER, linkOf(CHART)), [true, true])
+      if (how === 'Escape') await app.looks('a picture of an opened panel in the viewer')
+      await close()
+      await files.viewed()
+      await app.comes(`the viewer closed by ${how}, the panel is open still, with the focus on the picture's row`, files.stands, { open: true, page: 0, panel: 0, focus: CHART })
+    }
+    await page.keyboard.press('Escape')
+    await app.comes('and the next Escape closes the panel, with the focus on its tile', async () => [Boolean(await page.$(DIALOG)), await app.focused(), Boolean(await page.$(DASHBOARD))], [false, 'files', true])
+    await app.opened('files')
+
+    for (const [where, words] of [[TIMES, 'from the new quay'], [COSTS, 'rope']]) {
+      for (const [how, leave] of files.WAYS) {
+        await files.read(where, words)
+        const way = await page.$eval('#back-to-conversation', (circle) => [circle.getAttribute('aria-label'), circle.textContent.trim()])
+        if (where === TIMES && how === 'Escape') await app.looks('a file of an opened panel in the reader')
+        await leave()
+        await app.comes(`${nameOf(where)} opens in the reader, whose way back is named for the dashboard, and ${how} leads to its row in the panel, open again`, async () => [way, await files.over(), await files.stands()], [['Back to the dashboard', ''], [], { open: true, page: 0, panel: 0, focus: where }])
+      }
+    }
+    await app.looks('the panel as the way back leaves it')
+
+    if (mode.size === 'desktop') {
+      const tab = page.browserContext().waitForTarget((target) => target.url().includes(`/api/outputs/${FEES}?version=`), { timeout: 5000 })
+      await app.press(linkOf(FEES))
+      await (await (await tab).page())?.close()
+      await app.holds('a PDF opens in a new tab, where the device shares none, with the panel still open', [await files.stands(), await files.over()], [{ open: true, page: 0, panel: 0, focus: FEES }, []])
+    } else {
+      await app.press(linkOf(FEES))
+      await app.comes('a PDF goes to the share sheet, where the device has one, with the panel still open', async () => [await page.evaluate(() => window.__shared), await files.stands()], [[[FEES, 'application/pdf', true]], { open: true, page: 0, panel: 0, focus: FEES }])
+    }
+    await app.press(`${DIALOG} li:nth-child(3)`)
+    await app.holds('a press on a file that does not open does nothing', [await files.over(), (await files.stands()).open], [[], true])
+    await app.closed()
+    await app.back()
+  })
+}
+
+// Those that do not open, with one that is gone where the server is the stub,
+// whose list keeps it; and one that cannot be read to be shared.
+async function notOpened(server, mode) {
+  const lost = path.join(scratch, `lost-${randomUUID()}`)
+  await copyFile(path.join(scratch, 'words'), lost)
+  const outputs = [...listed([[FEES, 1, 'pdf'], ['old-fees.pdf', 2, 'pdf'], [PHOTOS, 3, 'archive'], ['locked-notes.md', 4, 'words', { unreadable: true }]]), ...(server.scripted ? [{ path: 'lost-notes.md', at: lost, changed: NOW - 5 * HOUR }] : [])]
+  await journey([server, mode, { ...FILLED, outputs }, filled], async (app) => {
+    const { page, served } = app
+    const files = filesOf(app, mode)
+    await files.shares()
+    await rm(lost)
+    await app.dashboard()
+    await app.opened('files')
+    const shut = [['lost', PHOTOS, ONLY_KINDS], ['lost', 'locked-notes.md', NOT_READ], ...(server.scripted ? [['lost', 'lost-notes.md', GONE_FILE]] : [])]
+    await app.comes(`a file refused for its kind, one that the server cannot read${server.scripted ? ' and one that is gone' : ''} each say why, and are no link`, async () => (await files.rows()).slice(2), shut)
+    await app.looks('files that do not open')
+    await app.holds('their words and marks from pixels, and their sides', [await files.faint(`${DIALOG} [data-slot=block-list]`), await files.sides()], [[], []])
+    if (mode.size === 'phone') {
+      const said = async () => (await files.rows()).slice(0, 2).map((row) => row.slice(3))
+      await served.outputGone('old-fees.pdf')
+      refuse(410, '/api/outputs/old-fees.pdf')
+      await app.press(linkOf('old-fees.pdf'))
+      await app.comes('one that cannot be read to be shared says so under its own row', said, [[], ['Could not open old-fees.pdf.']])
+      await app.looks('a file of an opened panel that could not be read to be shared')
+      await app.holds('that sentence from pixels, and its sides', [await files.faint(`${DIALOG} li:nth-child(2)`), await files.sides()], [[], []])
+      await app.press(linkOf(FEES))
+      await app.comes('until the next press, which shares another', async () => [await said(), await page.evaluate(() => window.__shared)], [[[], []], [[FEES, 'application/pdf', true]]])
+    }
+    await app.closed()
+    await app.back()
+  })
+}
+
+// 21. The way back, in a window so low that the panel scrolls, from a page that
+// is long.
+async function backWhereItStood(server, mode) {
+  const low = { ...mode, viewport: { ...mode.viewport, height: 420 } }
+  await journey([server, low, { ...FILLED, ...long(), outputs: listed(KINDS) }, filledFurther], async (app) => {
+    const { page } = app
+    const files = filesOf(app, low)
+    await page.$eval(CONVERSATION, (view) => (view.scrollTop = view.scrollHeight / 2))
+    await sleep(SETTLED)
+    const conversation = () => page.$eval(CONVERSATION, (view) => [view.checkVisibility(), Math.round(view.scrollTop), Math.round(view.querySelectorAll('[data-testid=message-text]')[20]?.getBoundingClientRect().top)])
+    const left = await conversation()
+    await app.dashboard()
+    // Its tile just under the top.
+    await page.$eval(tileOf('files'), (tile) => (tile.closest('main').scrollTop += tile.getBoundingClientRect().top - window.e2e.topEdge() - 8))
+    await sleep(SETTLED)
+    await app.opened('files')
+    await page.$eval(`${DIALOG} [data-testid=panel-body]`, (body) => (body.scrollTop = body.scrollHeight))
+    await sleep(SETTLED)
+    const topOf = () => page.$eval(linkOf(TIMES), (link) => Math.round(link.getBoundingClientRect().top)).catch(() => null)
+    const stood = { ...await files.stands(), focus: TIMES }
+    const top = await topOf()
+    await app.holds('a long page, scrolled, with a panel over it that is scrolled to its end', [stood.page > 40, stood.panel > 40], [true, true])
+    for (const [how, leave] of files.WAYS) {
+      await files.read(TIMES, 'from the new quay')
+      await app.holds('the conversation is on the page beneath the reader, not drawn', await page.$eval(CONVERSATION, (view) => view.checkVisibility()), false)
+      await leave()
+      await sleep(SETTLED)
+      await app.comes(`${how} leads to the panel where it stood: the page, the panel and the row, which has the focus`, async () => [await files.stands(), await topOf()], [stood, top])
+    }
+    await app.looks('the way back to the end of an opened panel')
+    await page.keyboard.press('Escape')
+    await app.comes('the panel closed, the focus is on its tile', async () => [Boolean(await page.$(DIALOG)), await app.focused()], [false, 'files'])
+    await page.keyboard.press('Escape')
+    await sleep(TAKES)
+    await app.comes('and the conversation stands where it was left, its end far below', conversation, left)
+  })
+}
+
+// A file that goes, once its panel has been read, and before it is.
+async function goneMeanwhile(server, mode) {
+  await journey([server, mode, { ...FILLED, outputs: listed(KINDS) }, filled], async (app) => {
+    const { page, served } = app
+    const files = filesOf(app, mode)
+    await app.dashboard()
+    await app.opened('files')
+    await page.waitForSelector(linkOf(TIMES))
+    await served.outputGone(TIMES)
+    refuse(410, `/api/outputs/${TIMES}`)
+    await app.press(linkOf(TIMES))
+    await app.comes('a file that is gone since its panel was read is said to be by the reader', () => app.says('[data-testid=reader-gone] [data-slot=alert-description]'), `${TIMES} is no longer on the server.`)
+    await goBack(page, app.press)
+    await app.comes('and the way back leads to its panel, which has it no more, with the focus on the panel\'s title', async () => [(await files.rows()).map(([, name]) => name), (await files.stands()).open, (await files.stands()).focus], [[CHART, FEES, PHOTOS, nameOf(COSTS)], true, 'its title'])
+    await app.closed()
+    await app.back()
+  })
+}
+
+// A picture whose row moves, goes or opens no more while it is viewed.
+async function viewedMeanwhile(server, mode) {
+  await journey([server, mode, { ...FILLED, outputs: listed(KINDS) }, filled], async (app) => {
+    const { page, served } = app
+    const files = filesOf(app, mode)
+    const TIDES = 'tide-table.md'
+    // Nothing tells of a file written by hand: what a run says has the dashboard
+    // read again. A file that was read once is listed as it was while nothing of it
+    // has changed, so that one that is to open no more is written anew.
+    const written = async (...outputs) => (await served.outputsWritten(listed(outputs)), await served.ran(run()))
+    const gone = async (where) => (await served.outputGone(where), await served.ran(run()))
+    // The picture's row, by its place and whether it is a link, or null for none.
+    const row = async () => {
+      const rows = await files.rows()
+      const at = rows.findIndex(([, name]) => name === CHART)
+      return at < 0 ? null : [at, rows[at][0]]
+    }
+    await app.dashboard()
+    for (const [at, [what, change, is, focus]] of [
+      ['has moved down, as a file came above it, the focus is on it', () => written([TIDES, 0.5, 'words']), [1, 'link'], CHART],
+      ['has gone, the focus is on the panel\'s title', () => gone(CHART), null, 'its title'],
+      ['opens no more, the focus is on the panel\'s title', () => written([CHART, 0.9, 'chart again', { unreadable: true }]), [1, 'lost'], 'its title'],
+    ].entries()) {
+      await written([CHART, 1, 'chart'])
+      await app.opened('files')
+      await files.view(CHART)
+      await change()
+      await app.comes('the panel beneath the viewer is read again', row, is)
+      const [how, close] = files.CLOSES[at % 2]
+      await close()
+      await files.viewed()
+      await app.comes(`the viewer closed by ${how} over a panel where the row of its picture ${what}`, async () => { const { open, focus } = await files.stands(); return [open, focus] }, [true, focus])
+      await page.keyboard.press('Escape')
+      await app.comes('and the next Escape closes the panel alone, with the focus on its tile', async () => [Boolean(await page.$(DIALOG)), await app.focused(), Boolean(await page.$(DASHBOARD))], [false, 'files', true])
+      await sleep(TAKES)
+    }
+    await app.back()
+  })
+}
+
+// A panel that another device hides while a file of it is read.
+async function hiddenMeanwhile(server, mode) {
+  await journey([server, mode, { ...FILLED, outputs: listed(KINDS) }, filled], async (app) => {
+    const { page, served } = app
+    const files = filesOf(app, mode)
+    await app.dashboard()
+    await app.opened('files')
+    await files.read(TIMES, 'from the new quay')
+    const before = app.reads()
+    await served.shows('files', false)
+    for (const until = Date.now() + 5000; app.reads() === before && Date.now() < until; ) await sleep(40)
+    await sleep(SETTLED)
+    await goBack(page, app.press)
+    const now = async () => [(await files.stands()).open, await app.focused(), await app.says('[data-testid=dashboard-refused] [role=alert]')]
+    await app.comes('a panel hidden on another device while a file of it is read is not opened again: the focus is on the page\'s title, and the page says by its title that it has gone', now, [false, 'dashboard-title', WORDS.gone('Recent files')])
+    await app.looks('a panel that was hidden while a file of it was read')
+    await app.opened('memory')
+    await app.holds('which goes as the user goes on', await page.$('[data-testid=dashboard-refused]'), null)
+    await app.closed()
+    await app.back()
+
+    // And where the user goes back at once, with nothing done there.
+    await served.shows('files', true)
+    await app.dashboard()
+    await app.opened('files')
+    await files.read(TIMES, 'from the new quay')
+    const again = app.reads()
+    await served.shows('files', false)
+    for (const until = Date.now() + 5000; app.reads() === again && Date.now() < until; ) await sleep(40)
+    await sleep(SETTLED)
+    await goBack(page, app.press)
+    await app.comes('said once more of another way back', now, [false, 'dashboard-title', WORDS.gone('Recent files')])
+    await app.back()
+    await app.dashboard()
+    await app.holds('it is not said again at the next opening', await page.$('[data-testid=dashboard-refused]'), null)
+    await app.back()
+  })
+}
+
+// 22. One picture, wherever it is.
+async function onePicture(server) {
+  const ASKS = { ...ASKED[1], question: 'Is this the plan to print?', file: CHART }
+  await journey([server, MODES[0], { ...FILLED, outputs: listed(KINDS) }, async (served) => (await filled(served, server), await served.queue({ asked: [ASKS] }))], async (app) => {
+    const { page, served } = app
+    const files = filesOf(app, MODES[0])
+    const asked = new Set()
+    page.on('request', (request) => {
+      const { pathname, search } = new URL(request.url())
+      if (pathname.startsWith('/api/outputs/')) asked.add(pathname + search)
+    })
+    const drawn = []
+    const drawnIn = async (where) => {
+      await page.waitForFunction((where) => [...document.querySelectorAll(`${where} img`)].some((img) => img.naturalWidth > 0), {}, where)
+      drawn.push(...await page.$$eval(`${where} img`, (all) => all.map((img) => img.getAttribute('src'))))
+    }
+    const viewed = async () => {
+      await page.waitForSelector(VIEWER)
+      await drawnIn(VIEWER)
+      await page.keyboard.press('Escape')
+      await files.viewed()
+    }
+    const everywhere = async (isQuoted) => {
+      await app.dashboard()
+      await drawnIn(tileOf('files'))
+      await app.opened('files')
+      await drawnIn(DIALOG)
+      await app.press(linkOf(CHART))
+      await viewed()
+      await app.closed()
+      await app.opened('queue')
+      await drawnIn(DIALOG)
+      if (isQuoted) {
+        await app.press(await app.asked(ASKS.question, DIALOG))
+        await page.waitForSelector('[data-testid=quoted-file]')
+        await sleep(TAKES)
+        await drawnIn('[data-testid=quoted-file]')
+        await app.press('[data-testid=quoted-file]')
+        await viewed()
+      } else {
+        await app.closed()
+        await app.back()
+      }
+      await app.press('#open-files')
+      await app.press(await page.waitForFunction((name) => [...document.querySelectorAll('[data-testid=file-link]')].find((each) => each.textContent.includes(name)), {}, CHART))
+      await viewed()
+      await goBack(page, app.press)
+    }
+    await everywhere(true)
+    const [one] = asked
+    await app.holds('a picture that is listed and asked about is asked for at one address, on the tile, in both panels, quoted in the message box, in the viewer and out of the Files view', [[...asked], [...new Set(drawn)], drawn.length >= 7], [[one], [one], true])
+    // A question that stands in the box is drawn in its panel without its file.
+    await app.press('[data-testid=quoted-remove]')
+    await sleep(TAKES)
+    await served.outputsWritten([{ path: CHART, at: path.join(scratch, 'chart again'), changed: NOW }])
+    asked.clear()
+    drawn.length = 0
+    await everywhere(false)
+    const [again, ...more] = [...asked].filter((address) => address !== one)
+    await app.holds('written again at its path it is asked for at one new one', [again !== undefined, more, [...new Set(drawn)]], [true, [], [again]])
+  })
+}
+
+// 23. Files of a panel that no server has.
+async function filesOfAnyPanel(server, mode) {
+  const { id, title } = strangeOf(0)
+  const outputs = listed(KINDS)
+  const NOTES = { [TIMES]: { note: 'Checked against the board on the quay' }, [COSTS]: { note: 'So far', detail: 'Two bills are to come' } }
+  await journey([server, mode, { ...FILLED, outputs }, async (served) => {
+    await filled(served, server)
+    served.stub.state.listing = [{ id, title, files: outputs.map(({ path: where, changed }) => ({ path: where, changed, ...NOTES[where] })) }]
+  }], async (app) => {
+    const { page } = app
+    const files = filesOf(app, mode)
+    await app.dashboard()
+    await app.opened(id)
+    await app.comes('in a panel of a random name each file opens as in any other, with a note or a detail that it has besides on the line above its kind', async () => (await files.rows()).map((row) => row.slice(0, -1)), [['link', CHART], ['link', FEES], ['lost', PHOTOS], ['link', nameOf(COSTS), 'So far · Two bills are to come'], ['link', TIMES, 'Checked against the board on the quay']])
+    await app.looks('files of a panel of a random name, two with a note')
+    await files.view(CHART)
+    await page.keyboard.press('Escape')
+    await files.viewed()
+    for (const [how, leave] of files.WAYS) {
+      await files.read(TIMES, 'from the new quay')
+      await leave()
+      await app.comes(`and ${how} leads from the reader to that panel and that row`, async () => [await app.says(`${DIALOG} h2`), await files.stands()], [title, { open: true, page: (await files.stands()).page, panel: 0, focus: TIMES }])
+    }
+    await app.closed()
+    await app.back()
+  })
+}
+
+// ----- Arranging.
+
+const EDIT = '[data-testid=dashboard-edit]'
+const BAR = '[data-testid=arrange-bar]'
+const REFUSED = '[data-testid=dashboard-refused]'
+const pickOf = (id) => `${tileOf(id)} [data-testid=tile-pick]`
+const controlOf = (name) => `[data-testid=arrange-${name}]`
+const showOf = (id) => `[data-testid=not-shown] [data-panel="${id}"]`
+const MAIL = 'account:claude.ai Example Mail'
+// How long a finger rests to lift a tile as the page is read, and a little more.
+const RESTS = 580
+
+// What an App's page is arranged by, and how it then stands.
+function arrangingOf(app, server, { size, viewport }) {
+  const { page, served } = app
+  const it = {
+    // Edit or Done, once it takes a press.
+    turn: async () => {
+      await sleep(TAKES)
+      await app.press(EDIT)
+      await sleep(SETTLED)
+    },
+    // A tile picked, where it is not yet, brought midway in the view, clear of the
+    // bar.
+    pick: async (id) => {
+      if ((await it.picked()) === id) return
+      await it.inView(id)
+      await app.press(pickOf(id))
+      await sleep(SETTLED)
+    },
+    inView: async (id) => {
+      await page.$eval(tileOf(id), (tile) => tile.scrollIntoView({ block: 'center' }))
+      await sleep(SETTLED)
+    },
+    // A control of the bar's, by its name, and one that shows a panel.
+    act: async (name) => {
+      await app.press(controlOf(name))
+      await sleep(SETTLED)
+    },
+    show: async (id) => {
+      await app.press(showOf(id))
+      await sleep(SETTLED)
+    },
+    isArranging: () => page.$eval(EDIT, (button) => button.textContent.trim() === 'Done').catch(() => null),
+    isSaving: () => page.$eval(EDIT, (button) => button.querySelector('[data-slot=spinner]') !== null).catch(() => null),
+    picked: () => page.$eval(BAR, (bar) => bar.closest('[data-panel]').dataset.panel).catch(() => null),
+    held: () => page.$eval(`${DASHBOARD} [data-slot=wall-place]`, (place) => place.parentElement.querySelector('[data-panel]').dataset.panel).catch(() => null),
+    // The tiles as they are drawn, in their order, each by its ID and its size.
+    stands: () => page.$$eval(`${DASHBOARD} [data-testid=dashboard-tile]`, (tiles) => tiles.map((tile) => `${tile.dataset.panel}, ${tile.querySelector('[data-testid=panel-tile]').dataset.size}`)),
+    sizeOf: async (id) => (await it.stands()).find((each) => each.startsWith(`${id}, `))?.split(', ')[1] ?? null,
+    // What the server has: every panel in its order, by its ID and its size, those
+    // that are not shown in brackets.
+    kept: async () => (await (await fetch(`${served.url}${PATH}`)).json()).panels.map(({ id, shown, size }) => `${shown ? id : `(${id})`}, ${size}`),
+    // Once every change has its answer.
+    settled: () => page.waitForFunction((edit) => !document.querySelector(`${edit} [data-slot=spinner]`), { timeout: 5000 }, EDIT),
+    refusal: () => app.says(`${REFUSED} [role=alert]`),
+    // The App loaded anew, on its dashboard.
+    reload: async () => {
+      await page.reload({ waitUntil: 'load' })
+      await page.waitForSelector(BUTTON, { visible: true })
+      await sleep(SETTLED)
+      await app.dashboard()
+      await page.waitForSelector(`${DASHBOARD} [data-testid=dashboard-tile]`)
+    },
+    // A state measured at the phone's own width and at the narrowest there is.
+    looks: async (what) => {
+      await app.looks(what)
+      if (size !== 'phone') return
+      await page.setViewport({ ...viewport, width: 320 })
+      await app.looks(`${what}, at 320`)
+      await page.setViewport(viewport)
+      await sleep(SETTLED)
+    },
+  }
+  return it
+}
+
+// 24. By presses.
+async function arrangedByPresses(server, mode) {
+  await journey([server, mode, FILLED, filledFurther], async (app) => {
+    const { page, served } = app
+    const page1 = arrangingOf(app, server, mode)
+    const context = await chrome.browser.createBrowserContext()
+    try {
+      // On the real server a second device has the page open all the while.
+      const elsewhere = async () => {
+        const other = await openedIn(context, served, server, mode)
+        await other.dashboard()
+        await other.page.waitForSelector(`${DASHBOARD} [data-testid=dashboard-tile]`)
+        await other.page.evaluate(() => (window.__same = true))
+        return other
+      }
+      const there = server.scripted ? null : await elsewhere()
+      await app.dashboard()
+      await page.waitForSelector(tileOf('queue'))
+      const last = (await app.tiles()).at(-1)
+      if (mode.viewport.hasTouch) {
+        await app.holds('two quick taps on Edit leave the page arranged', [await tapTwice(page, EDIT), await page1.isArranging()], ['dashboard-edit', true])
+        await page1.turn()
+      }
+      await page1.turn()
+      await app.holds('Edit begins arranging, with no way back until Done', [await page1.isArranging(), await page.$(BACK)], [true, null])
+      await page1.looks('arranging, with no tile picked')
+      await page1.pick(last)
+      await page1.act('first')
+      await app.holds('the last tile is first in two presses, and still picked', [(await app.tiles())[0], await page1.picked()], [last, last])
+      await page1.looks('arranging, with a tile picked')
+      const places = []
+      for (const step of ['later', 'earlier']) {
+        await page1.act(step)
+        places.push((await app.tiles()).indexOf(last))
+      }
+      await app.holds('later takes it from the first place, and earlier back there', [places[0] > 0, places[1]], [true, 0])
+      for (const size of ['wide', 'tall', 'small', 'tall']) {
+        await page1.act(size)
+        await app.holds(`and its size is ${size} as that is pressed`, [await page1.sizeOf(last), await page.$eval(`${BAR} [aria-pressed=true]`, (on) => on.dataset.testid)], [size, `arrange-${size}`])
+        await app.looks(`arranging, a tile made ${size}`)
+      }
+      await page1.pick('memory')
+      await page1.act('hide')
+      await app.holds('a tile that is hidden is under the others, by its title, with none picked', [(await app.tiles()).includes('memory'), await app.says(showOf('memory')), await page1.picked()], [false, 'Memory', null])
+      await page.$eval('[data-testid=not-shown]', (section) => section.scrollIntoView({ block: 'center' }))
+      await page1.looks('what is not shown, under the tiles')
+      await page1.show(MAIL)
+      await app.holds('one that is shown again stands among the tiles, and is picked', [(await app.tiles()).includes(MAIL), await page.$(showOf(MAIL)), await page1.picked()], [true, null, MAIL])
+      await page1.settled()
+      await page1.turn()
+      await app.holds('Done ends arranging, with the way back there again', [await page1.isArranging(), Boolean(await page.$(BACK)), await page.$('[data-testid=dashboard-foot]')], [false, true, null])
+      await page.$eval(DASHBOARD, (view) => (view.scrollTop = 0))
+      await app.looks('arranged, and read again')
+      const [stands, kept] = [await page1.stands(), await page1.kept()]
+      await app.holds('the server has it: that tile first and tall, the one hidden and the one shown', [kept[0], kept.includes('(memory), small'), kept.includes(`${MAIL}, small`)], [`${last}, tall`, true, true])
+      await page1.reload()
+      await app.comes('the same stands there after a reload', page1.stands, stands)
+      const other = there ?? await elsewhere()
+      await other.comes(`and on a second device${there ? ', with no reload there' : ''}`, async () => [await arrangingOf(other, server, mode).stands(), await other.page.evaluate(() => window.__same)], [stands, true])
+      await other.looks('the page as a second device has it')
+      if (!served.restart) return
+      await restarted(served, page, other.page)
+      await page1.reload()
+      await app.comes('and after a restart of the server', page1.stands, stands)
+    } finally {
+      await context.close()
+    }
+  })
+}
+
+// 25. By keys alone.
+async function arrangedByKeys(server, mode) {
+  await journey([server, mode, FILLED, filledFurther], async (app) => {
+    const { page } = app
+    const it = arrangingOf(app, server, mode)
+    const focus = () => page.evaluate(() => [document.activeElement.dataset.testid ?? document.activeElement.id, document.activeElement.closest('[data-panel]')?.dataset.panel ?? null])
+    const wrong = []
+    // Keys pressed, one after another; and what has the focus after, and what else
+    // is then so.
+    const step = async (keys, meant, isSo = () => true) => {
+      for (const key of keys) await page.keyboard.press(key)
+      await sleep(SETTLED)
+      const [found, so] = [await focus(), await isSo()]
+      if (JSON.stringify(found) !== JSON.stringify(meant) || !so) wrong.push(`${keys.slice(0, 3)} gives the focus to ${found}, where ${meant} is meant, and what was asked for is ${so ? '' : 'not '}so`)
+    }
+    const until = async (key, isThere, most = 80) => {
+      for (let press = 0; press < most; press += 1) {
+        await page.keyboard.press(key)
+        if (isThere(await focus())) return
+      }
+    }
+    const back = async (isThere) => {
+      await page.keyboard.down('Shift')
+      await until('Tab', isThere)
+      await page.keyboard.up('Shift')
+    }
+    await app.dashboard()
+    await page.waitForSelector(tileOf('queue'))
+    const tiles = await app.tiles()
+    const last = tiles.at(-1)
+    const isFirst = async () => (await app.tiles())[0] === last
+    await step(['Tab'], ['dashboard-edit', null])
+    await step(['Enter'], ['dashboard-edit', null], it.isArranging)
+    await step(['Tab'], ['tile-pick', tiles[0]])
+    await until('Tab', ([, panel]) => panel === last)
+    await step(['Enter'], ['arrange-first', last], async () => (await it.picked()) === last)
+    await step(['Enter'], ['arrange-first', last], isFirst)
+    await step(['ArrowRight', 'ArrowRight', 'Enter'], ['arrange-later', last], async () => !(await isFirst()))
+    await step(['ArrowLeft', 'Enter'], ['arrange-earlier', last], isFirst)
+    await step(['ArrowRight', 'ArrowRight', 'ArrowRight', 'Enter'], ['arrange-wide', last], async () => (await it.sizeOf(last)) === 'wide')
+    await step(['ArrowRight', 'Space'], ['arrange-tall', last], async () => (await it.sizeOf(last)) === 'tall')
+    await app.looks('arranged by keys, with the focus in the bar')
+    await step(['Escape'], ['tile-pick', last], it.isArranging)
+    await step(['Enter'], ['tile-pick', last], async () => (await it.picked()) === null)
+    await step(['Enter'], ['arrange-later', last])
+    await until('ArrowLeft', ([handle]) => handle === 'arrange-hide', 8)
+    const next = (await app.tiles())[1]
+    await step(['Enter'], ['tile-pick', next], async () => !(await app.tiles()).includes(last))
+    await until('Tab', ([, panel]) => panel === last)
+    await step(['Enter'], ['tile-pick', last], async () => (await app.tiles()).includes(last) && (await it.picked()) === last)
+    await it.settled()
+    await back(([handle]) => handle === 'dashboard-edit')
+    await step(['Enter'], ['dashboard-edit', null], async () => (await it.isArranging()) === false)
+    await app.holds('every arrangement is made by keys alone, from Edit to Done: the last tile first, later and earlier, wide and tall, hidden and shown again, with the focus where it is meant after each step', wrong, [])
+    await app.holds('and the server has it', (await it.kept())[0], `${last}, tall`)
+    await step(['Escape'], ['open-dashboard', null])
+    await app.holds('and the next Escape leaves for the conversation', wrong, [])
+  })
+}
+
+// 26. By a drag.
+async function arrangedByDrag(server, mode) {
+  await journey([server, mode, FILLED, filledFurther], async (app) => {
+    const { page } = app
+    const it = arrangingOf(app, server, mode)
+    const byTouch = mode.viewport.hasTouch
+    const hand = await handOf(page, byTouch)
+    const middleOf = async (what) => {
+      const { x, y, width, height } = await (typeof what === 'string' ? await page.waitForSelector(what) : what).boundingBox()
+      return [x + width / 2, y + height / 2]
+    }
+    // Takes the tile of the questions by the first of them, and carries it to where
+    // a tile stands that is drawn after two others at the least.
+    const carry = async (isRead) => {
+      const by = isRead ? await app.asked(NIGHT, tileOf('queue')) : pickOf('queue')
+      const at = await middleOf(by)
+      if (isRead) await hand.down(...at), await sleep(RESTS)
+      else await hand.lift(...at)
+      const lifted = await it.held()
+      const [x, y] = await middleOf(tileOf((await app.tiles())[4]))
+      // A little below, so that the place it would take is seen from under it.
+      await hand.to(x, y + 40, 16)
+      await sleep(SETTLED)
+      return lifted
+    }
+    await app.dashboard()
+    await page.waitForSelector(tileOf('queue'))
+    const before = await it.stands()
+    if (!byTouch) await it.turn()
+    const lifted = await carry(byTouch)
+    await app.holds(byTouch ? 'a finger that rests on a question as the page is read lifts its tile, and begins arranging with it in the hand' : 'a mouse lifts a tile in Edit', [lifted, await it.held(), await it.isArranging()], ['queue', 'queue', true])
+    await app.looks('a tile in the hand, over the place it would take')
+    await hand.up()
+    await sleep(SETTLED)
+    const after = await it.stands()
+    await app.holds('let go, it stands there, past two others at the least, is the one picked, and nothing was opened, quoted or left', [(await app.tiles()).indexOf('queue') >= 2, after.length, await it.picked(), await page.$(DIALOG), (await app.box()).quoted, Boolean(await page.$(DASHBOARD))], [true, before.length, 'queue', null, [], true])
+    await app.looks('a tile let go, and picked')
+    await it.settled()
+
+    // Escape, with a tile in the hand, and twice after.
+    await it.inView('queue')
+    const kept = await it.kept()
+    const at = await middleOf(pickOf('queue'))
+    await hand.lift(...at)
+    await hand.to(...await middleOf(tileOf((await app.tiles()).find((id) => id !== 'queue'))), 12)
+    const inHand = await it.held()
+    const seen = []
+    for (let time = 0; time < 3; time += 1) {
+      await page.keyboard.press('Escape')
+      await sleep(SETTLED)
+      if (time === 0) await hand.up(), await sleep(SETTLED)
+      seen.push([await it.held(), await it.isArranging(), Boolean(await page.$(DASHBOARD))])
+      if (time === 0) await app.holds('Escape puts a tile that is carried back where it was, and asks for nothing', [inHand, await it.stands(), await it.kept(), await page.$(DIALOG)], ['queue', after, kept, null])
+    }
+    await app.holds('and then ends arranging, and then leaves for the conversation', [seen, await app.focused()], [[[null, true, true], [null, false, true], [null, null, false]], 'open-dashboard'])
+    await sleep(TAKES)
+    await app.dashboard()
+    await app.comes('where the page opens again as it was arranged, to be read', async () => [await it.stands(), await it.isArranging()], [after, false])
+  })
+}
+
+// 27. At 40 panels.
+const filledForty = async (served, server) => {
+  await filled(served, server)
+  for (let at = 0; at < 35; at += 1) {
+    await served.connected(`made-up-${at}`)
+    await served.shows(`connection:made-up-${at}`, true)
+  }
+}
+async function fortyArranged(server) {
+  await journey([server, MODES[0], FILLED, filledForty], async (app) => {
+    const { page } = app
+    const it = arrangingOf(app, server, MODES[0])
+    await app.dashboard()
+    await page.waitForSelector(tileOf('queue'))
+    const [count, last] = [(await app.tiles()).length, (await app.tiles()).at(-1)]
+    await it.turn()
+    await it.pick(last)
+    await it.act('first')
+    await it.settled()
+    await app.holds('at 40 panels and more, the last is made first in two presses, brought into view there', [count >= 40, (await app.tiles())[0], (await it.kept())[0].split(', ')[0], await page.$eval(tileOf(last), (tile) => tile.getBoundingClientRect().top >= window.e2e.topEdge() - 1)], [true, last, last, true])
+    await app.looks('at 40 panels, the last made first')
+    // From a press to the server's answer.
+    const times = []
+    for (const step of ['later', 'earlier', 'later', 'earlier', 'later']) {
+      await page.evaluate(() => {
+        performance.clearResourceTimings()
+        addEventListener('click', ({ timeStamp }) => (window.__pressed = timeStamp), { capture: true, once: true })
+      })
+      await it.act(step)
+      await it.settled()
+      times.push(await (await page.waitForFunction((path) => {
+        const [first] = performance.getEntriesByType('resource').filter(({ name, startTime, responseEnd }) => new URL(name).pathname === path && startTime >= window.__pressed && responseEnd > 0)
+        return first && first.responseEnd - window.__pressed
+      }, {}, PATH)).jsonValue())
+    }
+    console.log(`at 40 panels, on ${server.name}, from the press on a step to the server's answer: ${times.map(Math.round).join(', ')} ms, the median ${Math.round(times.toSorted((a, b) => a - b)[2])} ms`)
+
+    // The one that is last now, by a finger that carries it to the top of what is
+    // seen, where the page moves by itself until its beginning.
+    const end = (await app.tiles()).at(-1)
+    await page.$eval(DASHBOARD, (view) => (view.scrollTop = view.scrollHeight))
+    await it.inView(end)
+    const hand = await handOf(page, true)
+    const { x, y, width } = await (await page.$(pickOf(end))).boundingBox()
+    await hand.lift(x + width / 2, y + 20)
+    const from = await page.$eval(DASHBOARD, (view) => view.scrollTop)
+    const edge = await page.evaluate(() => window.e2e.topEdge())
+    await hand.to(x + width / 2, edge + 12, 20)
+    await page.waitForFunction((view) => document.querySelector(view).scrollTop === 0, { timeout: 15000 }, DASHBOARD)
+    await hand.to(80, edge + 24, 10)
+    await sleep(SETTLED)
+    await hand.up()
+    await sleep(SETTLED)
+    await it.settled()
+    await app.holds('and one is carried from the page\'s end to its beginning by one finger, the page moving under it', [from > 1000, (await app.tiles())[0], (await it.kept())[0].split(', ')[0]], [true, end, end])
+  })
+}
+
+// 28. Changes on their way.
+async function onTheirWay(server, mode) {
+  await journey([server, mode, FILLED, filledFurther], async (app) => {
+    const { page } = app
+    const it = arrangingOf(app, server, mode)
+    await app.dashboard()
+    await page.waitForSelector(tileOf('queue'))
+    // The first change is held on its way to the server until it is let go.
+    const puts = []
+    let letGo
+    const gate = new Promise((resolve) => (letGo = resolve))
+    const hold = async (request) => {
+      if (request.method() === 'PUT') puts.push(`${new URL(request.url()).pathname.slice(PATH.length)} ${Object.keys(JSON.parse(request.postData()))}`)
+      if (request.method() === 'PUT' && puts.length === 1) await gate
+      await request.continue()
+    }
+    await page.setRequestInterception(true)
+    page.on('request', hold)
+    const tiles = await app.tiles()
+    await it.turn()
+    await it.pick(tiles.at(-1))
+    await it.act('first')
+    await it.pick(tiles.at(-2))
+    await it.act('first')
+    await it.act('tall')
+    await it.pick('usage')
+    await it.act('hide')
+    const drawn = await it.stands()
+    await app.holds('an order, another over it, a size and a hide are each there as they are asked for, with the first alone on its way and Done saying that they are being saved', [drawn.slice(0, 2), drawn.some((each) => each.startsWith('usage, ')), puts, await it.isSaving()], [[`${tiles.at(-2)}, tall`, `${tiles.at(-1)}, small`], false, [' order'], true])
+    await app.looks('changes on their way')
+    letGo()
+    await it.settled()
+    await app.holds('once each is answered, in its turn, nothing has moved', [await it.stands(), puts, await it.refusal()], [drawn, [' order', ' order', `/${encodeURIComponent(tiles.at(-2))} size`, '/usage shown'], null])
+    page.off('request', hold)
+    await page.setRequestInterception(false)
+    const kept = await it.kept()
+    await app.holds('and the server has them all', [kept[0], kept[1].split(', ')[0], kept.includes('(usage), small')], [`${tiles.at(-2)}, tall`, tiles.at(-1), true])
+    await it.reload()
+    await app.comes('as the page then loaded anew has', it.stands, drawn)
+  })
+}
+
+// 29. What is not kept.
+async function notKept(server, mode) {
+  await journey([server, mode, FILLED, filledFurther], async (app) => {
+    const { page, served } = app
+    const { stub } = served
+    const it = arrangingOf(app, server, mode)
+    await app.dashboard()
+    await page.waitForSelector(tileOf('queue'))
+    const last = (await app.tiles()).at(-1)
+    // Each change by a tile of its own and a control of the bar's, and the route
+    // that it is asked for by.
+    const CHANGES = { order: [last, 'first', PATH], size: ['context', 'tall', `${PATH}/context`], hide: ['memory', 'hide', `${PATH}/memory`] }
+    // How each comes to nothing, which gives what ends that.
+    const refusedBy = (status, kind) => async (route) => {
+      refuse(status, route)
+      stub.changeDashboard((change) => change.refuse(status, kind))
+      return async () => {}
+    }
+    const FATES = {
+      ...(server.scripted && { 'refused': [refusedBy(500, 'failed'), WORDS.notSaved], 'refused as of a newer version': [refusedBy(409, 'newer_version'), WORDS.newer] }),
+      'not reached': [() => outOfReach(page), `${WORDS.notSaved} ${WORDS.silent}`],
+    }
+    await it.turn()
+    for (const [fate, [comes, says]] of Object.entries(FATES)) for (const [what, [id, control, route]] of Object.entries(CHANGES)) {
+      const [before, kept] = [await it.stands(), await it.kept()]
+      await it.pick(id)
+      const ends = await comes(route)
+      await it.act(control)
+      await app.comes(`${what} ${fate}: every tile is as it was, and why is said over the bar`, async () => [await it.stands(), (await it.refusal())?.startsWith(says) ?? null], [before, true])
+      if (what === 'size') await it.looks(`a change that was not kept, ${fate}`)
+      await ends()
+      await app.holds(`${what} ${fate}: the server has nothing of it`, await it.kept(), kept)
+      await sleep(TAKES)
+      await app.press(`${REFUSED} button`)
+      await sleep(SETTLED)
+      await it.settled()
+      const made = await it.stands()
+      const isMade = what === 'order' ? made[0].startsWith(`${last}, `) : what === 'size' ? made.includes('context, tall') : !made.some((each) => each.startsWith('memory, '))
+      await app.comes(`${what} ${fate}: Retry makes it, and nothing more is said`, async () => [isMade, await it.refusal(), JSON.stringify(await it.kept()) === JSON.stringify(kept)], [true, null, false])
+      // As it was, for the next.
+      if (what === 'order') await it.pick(last), await it.act('later'), await it.act('later')
+      if (what === 'size') await it.act('small')
+      if (what === 'hide') await it.show('memory')
+      await it.settled()
+    }
+    if (!server.scripted) return
+
+    // A panel that is gone, of which the App has not heard.
+    await served.disconnected(TRAINS)
+    refuse(404, PATH)
+    await it.pick(last)
+    const names = (await app.tiles()).filter((id) => id !== `connection:${TRAINS}`)
+    await it.act('first')
+    await app.comes('an order that names a panel gone meanwhile is refused whole, with why, and the panel is there no more', async () => [await it.refusal(), (await app.tiles()).includes(`connection:${TRAINS}`), (await app.tiles())[0] === last], [WORDS.notArranged, false, false])
+    await sleep(TAKES)
+    await app.press(`${REFUSED} button`)
+    await sleep(SETTLED)
+    await it.settled()
+    await app.holds('and its Retry makes it of the ones there are, and keeps the rest', [(await app.tiles())[0], (await app.tiles()).toSorted(), await it.refusal(), (await it.kept())[0].split(', ')[0]], [last, names.toSorted(), null, last])
+
+    // Said while the view is open, and not at the next opening.
+    await (await refusedBy(500, 'failed'))(`${PATH}/context`)
+    await it.pick('context')
+    await it.act('tall')
+    await app.comes('one more is refused, and said', it.refusal, WORDS.notSaved)
+    await it.turn()
+    await app.holds('after Done too', await it.refusal(), WORDS.notSaved)
+    await app.looks('a change that was not kept, after Done')
+    await app.back()
+    await app.dashboard()
+    await app.holds('and is not said again at the next opening', [await it.refusal(), await it.sizeOf('context')], [null, 'small'])
+
+    // Refused only once the view was left.
+    let answer
+    refuse(500, `${PATH}/context`)
+    stub.changeDashboard(async (change) => (await new Promise((resolve) => (answer = resolve)), change.refuse(500, 'failed')))
+    await it.turn()
+    await it.pick('context')
+    await it.act('tall')
+    await it.turn()
+    await app.back()
+    answer()
+    await sleep(SETTLED)
+    const said = []
+    for (let time = 0; time < 2; time += 1) {
+      await app.dashboard()
+      said.push(await it.refusal())
+      await app.back()
+    }
+    await app.holds('one that is lost while the dashboard is closed is said at the next opening, and not at the one after', said, [WORDS.notSaved, null])
+
+    // Kept, though its answer was lost, however often the browser asks again on a
+    // connection that broke.
+    refuse('net::ERR_EMPTY_RESPONSE', `${PATH}/context`)
+    for (let each = 0; each < 12; each += 1) stub.changeDashboard((change) => (change.keep(), change.drop()))
+    await app.dashboard()
+    await it.turn()
+    await it.pick('context')
+    await it.act('tall')
+    await it.settled()
+    await app.comes('a size that the server kept, though its answer was lost, is there once the server is reached again, and nothing is said of it', async () => [await it.sizeOf('context'), await it.refusal(), (await it.kept()).includes('context, tall')], ['tall', null, true])
+  })
+}
+
+// 30. Gone while it is held.
+async function goneWhileHeld(server, mode) {
+  await journey([server, mode, FILLED, filledFurther], async (app) => {
+    const { page, served } = app
+    const it = arrangingOf(app, server, mode)
+    const [ID, puts] = [`connection:${TRAINS}`, []]
+    page.on('request', (request) => request.method() === 'PUT' && puts.push(request.url()))
+    await app.dashboard()
+    await it.turn()
+    await it.inView(ID)
+    const hand = await handOf(page, mode.viewport.hasTouch)
+    const { x, y, width, height } = await (await page.$(pickOf(ID))).boundingBox()
+    await hand.lift(x + width / 2, y + height / 2)
+    await hand.to(x + width / 2, y + height / 2 - 60, 6)
+    const held = await it.held()
+    await served.disconnected(TRAINS)
+    await app.comes('a server taken out of the list on another device while its tile is in the hand takes the tile with it', async () => [held, await it.held(), (await app.tiles()).includes(ID)], [ID, null, false])
+    await hand.up()
+    await sleep(TAKES)
+    await app.holds('and the finger that lets go presses nothing and asks for no order: the page is arranged still, with none picked', [puts, await it.isArranging(), await it.picked(), await page.$(DIALOG)], [[], true, null, null])
+    await app.looks('a tile that went while it was in the hand')
+  })
+}
+
+// 31. A permission request over a page that is arranged, each by itself, since a
+// server asks once.
+async function askedMeanwhile(server, mode) {
+  for (const isHeld of [true, false]) {
+    await journey([server, mode, FILLED, filledFurther], async (app) => {
+      const { page, served } = app
+      const it = arrangingOf(app, server, mode)
+      const hand = await handOf(page, mode.viewport.hasTouch)
+      await app.dashboard()
+      await it.turn()
+      await it.inView('usage')
+      if (isHeld) {
+        const { x, y, width, height } = await (await page.$(pickOf('usage'))).boundingBox()
+        await hand.lift(x + width / 2, y + height / 2)
+        await hand.to(x + width / 2, y + height / 2 + 40, 6)
+      }
+      const before = await it.held()
+      const answeredThere = await served.asking()
+      await page.waitForSelector(`[data-testid=answer-allow]${FREE}`, { timeout: 8000 })
+      if (isHeld) await hand.up()
+      await sleep(TAKES)
+      const what = isHeld ? 'that opens while a tile is in the hand' : 'over a page that is arranged'
+      await app.looks(`a permission request ${what}`)
+      await app.press('[data-testid=answer-allow]')
+      await answeredThere()
+      await page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'))
+      await app.holds(`a permission request ${what} is answered there, and leaves nothing held, and arranging goes on`, [before, await it.held(), await it.isArranging(), Boolean(await page.$(DASHBOARD))], [isHeld ? 'usage' : null, null, true, true])
+      await it.pick('context')
+      await it.act('tall')
+      await app.holds('with a tile picked and sized after it as before', [await it.picked(), await it.sizeOf('context')], ['context', 'tall'])
+      await it.settled()
+    })
+  }
+}
+
+// 32. The number, with the panel that counts hidden.
+async function theNumberHidden(server, mode) {
+  await journey([server, mode, FILLED, filled], async (app) => {
+    const { page } = app
+    const it = arrangingOf(app, server, mode)
+    const seen = [await app.button()]
+    await app.dashboard()
+    await it.turn()
+    await it.pick('queue')
+    await it.act('hide')
+    await app.comes('as what asks is looked for under the tiles, what hiding it does is said there', () => app.says('[data-testid=not-shown] h2 + p'), WORDS.hiding)
+    await page.$eval('[data-testid=not-shown]', (section) => section.scrollIntoView({ block: 'center' }))
+    await it.looks('what hiding a panel does')
+    await it.settled()
+    await it.turn()
+    await app.holds('and nothing of it as the page is read', await page.$('[data-testid=not-shown]'), null)
+    await app.back()
+    seen.push(await app.button())
+    await app.dashboard()
+    await it.turn()
+    await it.show('queue')
+    await it.settled()
+    await it.turn()
+    await app.back()
+    seen.push(await app.button())
+    await app.holds('the number on the button goes as the panel that counts is hidden, and is back as it is shown again', seen, [[WORDS.open(3), '3'], [WORDS.title, null], [WORDS.open(3), '3']])
+  })
+}
+
+// 33. A server nobody has heard of.
+async function randomArranged(server, mode) {
+  const name = `x${randomUUID().slice(0, 8)}`
+  const ID = `connection:${name}`
+  await journey([server, mode, FILLED, async (served) => (await filled(served, server), await served.connected(name))], async (app) => {
+    const { page } = app
+    const it = arrangingOf(app, server, mode)
+    await app.dashboard()
+    await it.turn()
+    await page.waitForSelector(showOf(ID))
+    await it.show(ID)
+    await it.act('wide')
+    await it.act('first')
+    await app.holds('a server under a random name is shown, sized and moved as any other', [(await it.stands())[0], await it.picked(), await app.says(`${tileOf(ID)} [data-testid=tile-title]`)], [`${ID}, wide`, ID, name])
+    await app.looks('a server under a random name, shown, wide and first')
+    await it.settled()
+    await it.turn()
+    await it.reload()
+    await app.comes('and has its place and its size after a reload', async () => (await it.stands())[0], `${ID}, wide`)
+  })
+}
+
 const ANNOUNCES = 'the stub keeps no stream of notices, by which an App hears of a change'
 const JOURNEYS = [
   { run: alike, once: true },
@@ -1736,6 +2864,24 @@ const JOURNEYS = [
   { run: onTwoPages, realAlone: ANNOUNCES },
   { run: doubleTaps, sizes: ['phone'] },
   { run: whileUpdating, sizes: ['desktop'] },
+  { run: eachKind },
+  { run: notOpened },
+  { run: backWhereItStood },
+  { run: goneMeanwhile, sizes: ['phone'] },
+  { run: viewedMeanwhile, realAlone: ANNOUNCES },
+  { run: hiddenMeanwhile, realAlone: ANNOUNCES },
+  { run: onePicture, once: true },
+  { run: filesOfAnyPanel, stubAlone: 'no server has another panel that lists files' },
+  { run: arrangedByPresses },
+  { run: arrangedByKeys, sizes: ['desktop'] },
+  { run: arrangedByDrag },
+  { run: onTheirWay },
+  { run: notKept },
+  { run: goneWhileHeld, realAlone: ANNOUNCES },
+  { run: askedMeanwhile },
+  { run: theNumberHidden },
+  { run: randomArranged },
+  { run: fortyArranged, once: true, realAlone: 'what is timed is the server\'s own answer' },
   { run: unread, once: true, realAlone: ANNOUNCES },
   { run: forty, once: true, realAlone: 'what is timed is the server\'s own answer' },
 ]

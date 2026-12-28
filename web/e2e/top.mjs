@@ -328,24 +328,21 @@ async function walk(theme, viewport, name) {
       focus: 'update-cancel',
       box: 'none',
     })
-    // The model stays in view under the question, which stands in place of
-    // the box it is shown in.
-    const under = await tab.evaluate(() => {
-      const row = document.querySelector('[data-testid=foot-facts]')
-      const box = row?.getBoundingClientRect()
-      const question = document.querySelector('#update-question').getBoundingClientRect()
-      return {
-        model: row?.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent ?? null,
-        under: Boolean(box && box.top >= question.bottom - 1),
-        inView: Boolean(box && box.top >= 0 && box.bottom <= innerHeight),
-      }
-    })
-    assert.deepEqual(under, { model: 'Opus', under: true, inView: true }, 'the model under the question')
+    // The question stands in the foot alone, with nothing of the box it stands in
+    // the place of, the model's control among it, and as far over the window's
+    // foot as the box does.
+    const foot = () => tab.evaluate(() => ({
+      controls: [...document.querySelectorAll('[data-testid=foot] button')].filter((button) => !window.e2e.unseen(button)).map((button) => button.dataset.testid ?? button.id),
+      over: innerHeight - ['#update-question', '[data-testid=composer-card]'].map((part) => document.querySelector(part)?.getBoundingClientRect()).find((box) => box?.height).bottom,
+    }))
+    const asking = await foot()
     await looks(tab, 'question')
     await screen('05-question', 'the question Update now asks')
     await tab.keyboard.press('Escape')
     await tab.waitForFunction(() => !document.querySelector('#update-question'))
-    assert.equal(await tab.$('[data-testid=foot-facts]'), null, 'the model goes back into the box with the question gone')
+    const answered = await foot()
+    assert.deepEqual([asking.controls, answered.controls], [['update-cancel', 'update-go'], ['composer-attach', 'open-dashboard', 'model-menu-trigger', 'composer-send']], 'the question alone, and the box again with the question gone')
+    assert.equal(asking.over, answered.over, 'the question as far over the foot as the box')
     assert.equal(await tab.evaluate(() => document.activeElement?.id), 'update-now')
     assert.equal(stub.log.filter((entry) => entry.path === '/api/new-session').length, 0, 'Cancel starts nothing')
 

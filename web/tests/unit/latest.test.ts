@@ -61,7 +61,7 @@ describe('when the way back is offered', () => {
     expect(farFromEnd({ clientHeight: 600, scrollHeight: 400, scrollTop: 0 })).toBe(false)
   })
 
-  it('counts a screen as what the scroller shows below the App\'s top, where it passes under it', () => {
+  it('counts a screen as what the scroller shows between the App\'s top and its foot, where it passes under them', () => {
     const view = (below: number) => ({ clientHeight: 670, scrollHeight: 5000, scrollTop: 5000 - 670 - below })
     expect([599, 600, 601].map((below) => farFromEnd(view(below), 70))).toEqual([false, false, true])
   })
@@ -95,10 +95,12 @@ describe('a travel to the end', () => {
     }).toEqual({ places: true, onward: true, last: 9400, ended: 1, took: true })
   })
 
-  it('takes the time of its distance in screens below the App\'s top, where the scroller passes under it', () => {
-    // 2,400 from the end: four screens of the 600 seen below a top of 70.
-    const { element } = scroller(670, 3070)
+  it('takes the time of its distance in screens between the App\'s top and its foot, where the scroller passes under them', () => {
+    // 2,400 from the end: four screens of the 600 seen between a top of 70 and a
+    // foot of 140.
+    const { element } = scroller(810, 3210)
     element.style.setProperty('scroll-padding-top', '70px')
+    element.style.setProperty('scroll-padding-bottom', '140px')
     const ended = vi.fn()
     const begun = performance.now()
     travelToEnd(element, ended)
@@ -174,6 +176,19 @@ describe('the way back for a scroller', () => {
     look()
     scope.stop()
     expect(seen).toEqual([false, true, false, false])
+  })
+
+  it('is shown past one screen of what the scroller shows between the App\'s top and its foot, and not at it', () => {
+    const seen = [600, 601].map((below) => {
+      const { latest, element, scope } = way(810, 5000, 5000 - 810 - below)
+      element.style.setProperty('scroll-padding-top', '70px')
+      element.style.setProperty('scroll-padding-bottom', '140px')
+      latest.see(false, false)
+      vi.advanceTimersToNextFrame()
+      scope.stop()
+      return latest.shown.value
+    })
+    expect(seen).toEqual([false, true])
   })
 
   it('is shown however near the end the view is once something has arrived below, until the conversation follows its end again', () => {

@@ -10,17 +10,19 @@
 // place; when the message's own field gives way to them, and when it does not;
 // what makes a message to send, and from where; where a press on the card and a
 // suggested first answer lead; and what a question that is taken out leaves.
-// While a reply can be stopped, Stop in Send's place: what Enter then does, that
-// the focus and the caret stay where they are, and where a stop that failed is
-// said.
+// While a reply can be stopped, Stop in Send's place: what Enter then does, and
+// that the focus and the caret stay where they are. And where the box says what
+// went wrong with it, a stop that failed and a model that was not saved, and that
+// it is scrolled for that, and not as a reply begins or ends.
 
 import { createApp, h, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { buttonVariants } from '../../src/components/ui/button'
 import type { Outcome } from '../../src/lib/api'
 import type { Quoted } from '../../src/lib/quoted'
 import { W } from '../../src/lib/words'
 import { settle } from './fake'
-import { pastTheMountingMillisecond } from './kit-mount'
+import { classes, mount, pastTheMountingMillisecond } from './kit-mount'
 import { desktop, media } from './media'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
@@ -30,6 +32,8 @@ vi.mock('../../src/app', async () => {
   return { store: held.fake.store, api: held.fake.api }
 })
 
+const GLASS_ROUND = buttonVariants({ variant: 'glass', size: 'round' }).split(' ')
+
 let unmount = () => {}
 afterEach(async () => {
   unmount()
@@ -38,6 +42,7 @@ afterEach(async () => {
   const { store } = held.fake!
   for (const each of [...store.quoted.state.things]) store.quoted.remove(each)
   for (const item of [...store.tray.state.items]) store.tray.remove(item.key)
+  store.state.modelSentence = null
   await settle()
 })
 
@@ -71,6 +76,21 @@ describe('the box to type in', () => {
       [9, 9, 'forward'],
       [4, 8, 'backward'],
     ])
+  })
+})
+
+describe('the two round controls before the model', () => {
+  it('ask for the kit’s glass, which the box is their ground of, and for nothing else of a look', async () => {
+    const { default: MessageComposer } = await import('../../src/components/MessageComposer.vue')
+    const { root, unmount } = await mount(() => h(MessageComposer, { agent: 'Rowan' }))
+    const look = (control: string) => {
+      const button = root.querySelector<HTMLElement>(`[data-testid=${control}]`)!
+      return { variant: button.dataset.variant, own: classes(button).filter((name) => !GLASS_ROUND.includes(name)), on: button.closest<HTMLElement>('[data-testid=composer-card]')?.dataset.slot }
+    }
+    const seen = ['composer-attach', 'open-dashboard'].map(look)
+    unmount()
+    const bare = { variant: 'glass', own: [], on: 'glass-pane' }
+    expect(seen).toEqual([bare, bare])
   })
 })
 
@@ -400,10 +420,10 @@ describe('while a reply can be stopped', () => {
   })
 
   it.each([
-    ['nothing quoted', [], ['composer-not-stopped', 'grow-field']],
-    ['a question, where the message’s own field has given way', [NIGHT], ['composer-quoted', 'composer-not-stopped']],
-    ['a question and what asks nothing', [NIGHT, BOOK], ['composer-quoted', 'composer-not-stopped', 'grow-field']],
-  ])('a stop that failed is said in the box, heard as it comes, under all that is quoted and right over the message’s own field: with %s', async (_name, things, order) => {
+    ['nothing quoted', [], [[], ['grow-field']]],
+    ['a question, where the message’s own field has given way', [NIGHT], [['composer-quoted'], []]],
+    ['a question and what asks nothing', [NIGHT, BOOK], [['composer-quoted'], ['grow-field']]],
+  ])('a stop that failed and a model that was not saved are each said in the box, on a band of its own that is heard as it comes, under all that is quoted and right over the message’s own field, the stop’s first: with %s', async (_name, things, [over, under]) => {
     const { root, own, end } = await replying()
     const { store, world } = held.fake!
     own()!.blur()
@@ -414,7 +434,19 @@ describe('while a reply can be stopped', () => {
     await nextTick()
     root.querySelector<HTMLTextAreaElement>('[data-testid=quoted-answer]')?.focus()
     await nextTick()
-    const says = () => root.querySelector<HTMLElement>('[data-testid=composer-not-stopped]')
+    const [says, saysModel] = ['composer-not-stopped', 'model-sentence'].map((name) => () => root.querySelector<HTMLElement>(`[data-testid=${name}]`))
+    const inTheBox = () => [...root.querySelector('[data-testid=composer-above]')!.children].map((each) => (each as HTMLElement).dataset.testid).filter((name) => name && name !== 'file-tray')
+    const band = (each: HTMLElement | null) => [each?.textContent?.trim(), each?.getAttribute('role'), each?.dataset.slot, each?.parentElement?.dataset.testid]
+    const notSaved = () => {
+      world.modelWrites.push({ ok: false, kind: 'unreachable' })
+      return store.chooseModel('haiku')
+    }
+    await notSaved()
+    await nextTick()
+    expect([band(saysModel()), inTheBox()]).toEqual([['Could not change the model.', 'alert', 'alert', 'composer-above'], [...over!, 'model-sentence', ...under!]])
+    await store.chooseModel('haiku')
+    await nextTick()
+    expect([saysModel(), inTheBox()]).toEqual([null, [...over!, ...under!]])
     const seen = []
     for (const [answer, sentence] of [
       [{ ok: false, kind: 'refused', status: 500, error: 'failed', message: '' }, 'Could not stop the reply.'],
@@ -423,12 +455,80 @@ describe('while a reply can be stopped', () => {
       world.stopAnswers.push(answer)
       await store.stop()
       await nextTick()
-      expect([says()?.textContent?.trim(), says()?.getAttribute('role'), says()?.parentElement?.dataset.testid]).toEqual([sentence, 'alert', 'composer-above'])
-      seen.push([...says()!.parentElement!.children].map((each) => (each as HTMLElement).dataset.testid).filter((name) => name && name !== 'file-tray'))
+      expect(band(says())).toEqual([sentence, 'alert', 'alert', 'composer-above'])
+      seen.push(inTheBox())
     }
+    const order = [...over!, 'composer-not-stopped', ...under!]
     expect(seen).toEqual([order, order])
+    await notSaved()
+    await nextTick()
+    expect(inTheBox()).toEqual([...over!, 'composer-not-stopped', 'model-sentence', ...under!])
     await end()
-    expect(says()).toBeNull()
+    expect([says(), band(saysModel())[0]]).toEqual([null, 'Could not change the model.'])
+  })
+
+  // What of the box is scrolled as something happens, in turn, each by its handle:
+  // a part that is brought into view, and what scrolls in the card where a place is
+  // set there.
+  async function scrolled(root: Element, happens: () => unknown) {
+    await settle()
+    const seen: string[] = []
+    const native = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
+      if (root.contains(this) && this.dataset.testid) seen.push(this.dataset.testid)
+    }
+    const above = root.querySelector<HTMLElement>('[data-testid=composer-above]')!
+    Object.defineProperty(above, 'scrollTop', { configurable: true, get: () => 0, set: () => seen.push('composer-above') })
+    try {
+      await happens()
+      await settle()
+    } finally {
+      Element.prototype.scrollIntoView = native
+      Reflect.deleteProperty(above, 'scrollTop')
+    }
+    return seen
+  }
+
+  it('each of the two is brought into view as it comes, and then the field that has the caret', async () => {
+    const { root, type, answers, end } = await replying(NIGHT)
+    const { store, world } = held.fake!
+    await type(answers()[0], 'Tuesday')
+    const seen = []
+    for (const fail of [() => (world.stopAnswers.push({ ok: false, kind: 'unreachable' }), store.stop()), () => (world.modelWrites.push({ ok: false, kind: 'unreachable' }), store.chooseModel('haiku'))]) {
+      const shown = await scrolled(root, fail)
+      seen.push(shown.filter((name) => ['composer-not-stopped', 'model-sentence'].includes(name)), shown.at(-1))
+    }
+    await end()
+    expect(seen).toEqual([['composer-not-stopped'], 'quoted-answer', ['composer-not-stopped', 'model-sentence'], 'quoted-answer'])
+  })
+
+  it('and again as its words change, however often, and nothing of it once it has gone', async () => {
+    const { root, type, answers, end } = await replying(NIGHT)
+    const { store } = held.fake!
+    await type(answers()[0], 'Tuesday')
+    const seen = []
+    for (const sentence of ['It was not saved.', 'It was not saved. The server is not responding.', 'It was not saved.', null]) {
+      const shown = await scrolled(root, () => (store.state.modelSentence = sentence))
+      seen.push([root.querySelector('[data-testid=model-sentence]')?.textContent?.trim() ?? null, shown.filter((name) => name === 'model-sentence').length])
+    }
+    await end()
+    expect(seen).toEqual([['It was not saved.', 1], ['It was not saved. The server is not responding.', 1], ['It was not saved.', 1], [null, 0]])
+  })
+
+  it.each([
+    ['an answer', [NIGHT], 'quoted-answer'],
+    ['the message’s own field', [NIGHT, BOOK], 'composer-text'],
+  ])('with nothing wrong nothing in the box is scrolled as a reply ends, nor as another device’s begins and ends, with the caret in %s', async (_where, things, field) => {
+    const { root, type, end, send } = await replying(...things)
+    const { store, world } = held.fake!
+    await type(root.querySelector<HTMLTextAreaElement>(`[data-testid=${field}]`)!, 'Tuesday')
+    const theirs = (answering: string | null) => () => {
+      world.messages = { session: 's1', messages: answering ? [{ id: answering, sender: 'user', text: 'Hi.', time: '2026-12-27T10:00:00.000+08:00' }] : [], answering }
+      return store.readMessages()
+    }
+    const seen = []
+    for (const happens of [end, theirs('b1'), theirs(null)]) seen.push([await scrolled(root, happens), send().dataset.state])
+    expect(seen).toEqual([[[], 'send'], [[], 'stop'], [[], 'send']])
   })
 })
 
@@ -439,7 +539,7 @@ describe('a press on the card', () => {
     answers()[1].setSelectionRange(3, 3)
     const row = root.querySelector('[data-testid=composer-row]')!
     const seen = []
-    for (const on of [row, root.querySelectorAll('[data-testid=quoted-words]')[0]]) {
+    for (const on of [row, root.querySelector('[data-slot=glass-pane]')!, root.querySelectorAll('[data-testid=quoted-words]')[0]]) {
       ;(document.activeElement as HTMLElement).blur()
       await press(on)
       seen.push(caret())
@@ -450,7 +550,7 @@ describe('a press on the card', () => {
     ;(document.activeElement as HTMLElement).blur()
     await press(row)
     seen.push(caret())
-    expect(seen).toEqual([[1, 13, 13], [1, 13, 13], ['composer-text', 8, 8]])
+    expect(seen).toEqual([[1, 13, 13], [1, 13, 13], [1, 13, 13], ['composer-text', 8, 8]])
   })
 
   it('on a link in it is the link’s, as one on a button is the button’s', async () => {
@@ -580,16 +680,16 @@ describe('the cross', () => {
 })
 
 describe('what the box says of what is quoted', () => {
-  it('stands under the tray of files, heard as an alert, for as long as it is so', async () => {
+  it('stands on a band under the tray of files and over all that is quoted, heard as an alert, for as long as it is so', async () => {
     const { root } = await box()
     const { quoted } = held.fake!.store
     const says = () => root.querySelector('[data-testid=quoted-sentences]')
     const seen = [says()?.textContent ?? null]
     for (let number = 1; number <= 11; number += 1) quoted.quote(thing(number, `Question ${number}?`))
     await nextTick()
-    seen.push(says()!.textContent!.trim(), says()!.getAttribute('role'), String(root.querySelectorAll('[data-testid=quoted]').length))
+    seen.push(says()!.textContent!.trim(), says()!.getAttribute('role'), (says() as HTMLElement).dataset.slot!, (says()!.nextElementSibling as HTMLElement).dataset.testid!, String(root.querySelectorAll('[data-testid=quoted]').length))
     quoted.remove(thing(1, ''))
     await nextTick()
-    expect([...seen, says()]).toEqual([null, 'A message can quote at most 10 items.', 'alert', '10', null])
+    expect([...seen, says()]).toEqual([null, 'A message can quote at most 10 items.', 'alert', 'alert', 'composer-quoted', '10', null])
   })
 })

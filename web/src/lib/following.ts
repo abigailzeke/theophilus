@@ -25,12 +25,12 @@
 //
 // What the user reads stays where it stands as older messages are added above
 // it, or those above it are drawn anew. It is known by the first message that
-// begins in view, below the App's top, or, where none does, by the one that
-// fills it: by how far into the content it stood, and stands. A message carries
-// data-place, its name, which it keeps where it is drawn again by another
-// element, as an earlier session's is. A note's data-place is empty, since it
-// may go as its session ends: it is known by its element alone, and only where
-// there is no message. A day's heading carries none, since it moves when what
+// begins in view, between the App's top and its foot, or, where none does, by
+// the one that fills it: by how far into the content it stood, and stands. A
+// message carries data-place, its name, which it keeps where it is drawn again
+// by another element, as an earlier session's is. A note's data-place is empty,
+// since it may go as its session ends: it is known by its element alone, and only
+// where there is no message. A day's heading carries none, since it moves when what
 // is added holds more of its day.
 //
 // Where the messages leave the page before they are drawn anew, a browser that
@@ -63,14 +63,15 @@ const ROUNDING = 1
 const endOf = (scroller: HTMLElement) => scroller.scrollHeight - scroller.clientHeight
 const hidden = (scroller: HTMLElement) => scroller.clientHeight === 0
 
-// A box's padding, over what it holds and under it: the view's over it is the
-// App's top, which it passes under.
+// A box's padding, over what it holds and under it: the view's are the App's top
+// and its foot, which it passes under.
 function paddingOf(box: HTMLElement) {
   const { paddingTop, paddingBottom } = getComputedStyle(box)
   return { over: parseFloat(paddingTop) || 0, under: parseFloat(paddingBottom) || 0 }
 }
 // The height a box has for what it holds, within its padding, as its
-// observer reads it: of the view, what it shows below the App's top.
+// observer reads it: of the view, what it shows between the App's top and its
+// foot.
 function roomOf(box: HTMLElement): number {
   const { over, under } = paddingOf(box)
   return box.clientHeight - over - under
@@ -155,13 +156,14 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     stood = element.scrollTop
     shifted = false
     const { top, bottom } = element.getBoundingClientRect()
-    const edge = top + paddingOf(element).over
+    const { over, under } = paddingOf(element)
+    const [edge, foot] = [top + over, bottom - under]
     const below = placesIn(element).filter((each) => each.getBoundingClientRect().bottom > edge)
     const messages = below.filter((each) => each.dataset.place)
     const known = messages.length ? messages : below
     reading = knownIn(element, known.find((each) => {
       const begins = each.getBoundingClientRect().top
-      return begins >= edge && begins < bottom
+      return begins >= edge && begins < foot
     }) ?? known[0])
   }
   // Where one is drawn now: by its name, since its element may have gone, or be

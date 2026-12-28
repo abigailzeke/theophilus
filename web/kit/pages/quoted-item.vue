@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // One thing quoted in the message box (QuotedItem), as it stands on the box's
-// card in each of its states, each in an element named kit-quoted-item-<state>:
+// pane of glass in each of its states, each in an element named kit-quoted-item-<state>:
 // a question, with an answer suggested, with none and with one; about a file
 // that opens, about a picture, which may be lost, and about one that is gone; at
 // its longest; and a thing that asks nothing. What each says is done to it, as
@@ -8,6 +8,7 @@
 // placeholders. e2e/kit/quoted-item.mjs drives it.
 import { reactive } from 'vue'
 import QuotedItem from '@/components/QuotedItem.vue'
+import { GlassPane } from '@/components/ui/glass'
 import type { Quoted, QuotedFile } from '@/lib/quoted'
 
 const LINE = `A line of as many words as one may have, ${'and then some more words of it, '.repeat(6)}`.slice(0, 199).trimEnd()
@@ -38,7 +39,7 @@ const hear = (state: string, what: string) => void (said[state] = [...(said[stat
   <div class="mx-auto flex max-w-column flex-col gap-3 px-4 py-8">
     <h2 class="text-xl font-semibold">quoted item</h2>
     <div v-for="(items, state) in states" :key="state" :data-testid="`kit-quoted-item-${state}`" class="p-2" :data-said="(said[state] ?? []).join(' | ')">
-      <div class="rounded-composer border border-input bg-card text-card-foreground">
+      <GlassPane class="rounded-composer">
         <QuotedItem
           v-for="item in items"
           :key="item.number"
@@ -50,7 +51,7 @@ const hear = (state: string, what: string) => void (said[state] = [...(said[stat
           @view="(opened) => hear(String(state), `view ${opened.name}`)"
           @read="(opened) => hear(String(state), `read ${opened.name}`)"
         />
-      </div>
+      </GlassPane>
     </div>
   </div>
 </template>

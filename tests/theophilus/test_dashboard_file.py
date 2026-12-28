@@ -1,6 +1,7 @@
 """The dashboard's own file (theophilus.dashboard_file): what the user has
-chosen to show and to hide, and in what order, kept beside the settings,
-written whole; and each thing in its place that counts as no choice made."""
+chosen to show and to hide, in what order and in what size, kept beside the
+settings, written whole; and each thing in its place that counts as no
+choice made."""
 
 import json
 import os
@@ -200,19 +201,142 @@ def test_a_broken_file_is_replaced_by_an_order_as_by_any_choice(kept):
     assert held(kept) == {"version": 1, "shown": {}, "order": ["usage"]}
 
 
-def test_choices_of_both_kinds_made_at_once_are_all_kept(kept):
-    panels = [f"connection:server-{at}" for at in range(12)]
-    makers = [threading.Thread(target=kept.show, args=(panel, True))
-              for panel in panels] + [
-        threading.Thread(target=kept.arrange, args=([panel],))
-        for panel in panels]
+def test_choices_of_every_kind_made_at_once_are_all_kept(kept):
+    panels = [f"connection:server-{at}" for at in range(8)]
+    makers = [threading.Thread(target=choose, args=given)
+              for panel in panels for choose, given in (
+                  (kept.show, (panel, True)), (kept.arrange, ([panel],)),
+                  (kept.resize, (panel, "wide")))]
+    assert len(makers) == 24
     for maker in makers:
         maker.start()
     for maker in makers:
         maker.join()
     chosen = kept.read()
     assert chosen.shown == dict.fromkeys(panels, True)
+    assert chosen.size == dict.fromkeys(panels, "wide")
     assert len(chosen.order) == 1 and chosen.order[0] in panels
+
+
+# The sizes.
+
+
+def test_a_size_is_read_back_by_another_start_beside_the_other_two(
+        kept, tmp_path):
+    kept.show("usage", False)
+    kept.arrange([MAIL, "usage"])
+    kept.resize(MAIL, "tall")
+    kept.resize("usage", "wide")
+    kept.resize(MAIL, "small")
+    assert DashboardFile(tmp_path).read() == Chosen(
+        {"usage": False}, order=(MAIL, "usage"),
+        size={MAIL: "small", "usage": "wide"})
+    assert held(kept) == {"version": 1, "shown": {"usage": False},
+                          "order": [MAIL, "usage"],
+                          "size": {MAIL: "small", "usage": "wide"}}
+
+
+def test_a_size_chosen_first_makes_a_file_every_version_reads(kept):
+    kept.resize("files", "tall")
+    assert held(kept) == {"version": 1, "shown": {},
+                          "size": {"files": "tall"}}
+    assert kept.read() == Chosen({}, size={"files": "tall"})
+
+
+def test_each_of_the_three_choices_keeps_the_others(kept):
+    kept.path.write_text(json.dumps({
+        "version": 1, "shown": {"usage": False}, "order": ["usage"],
+        "size": {"usage": "wide"}, "interval": 15}))
+    first = held(kept)
+    kept.show("files", True)
+    kept.arrange(["files"])
+    kept.resize("files", "tall")
+    assert held(kept) == {
+        **first, "shown": {"usage": False, "files": True},
+        "order": ["files"], "size": {"usage": "wide", "files": "tall"}}
+
+
+@pytest.mark.parametrize("earlier", [
+    {"version": 1, "shown": {"usage": False}},
+    {"version": 1, "shown": {"usage": False}, "order": ["files", "usage"]}],
+    ids=["shown alone", "shown and an order"])
+def test_a_file_of_an_earlier_shape_is_of_no_size_and_takes_one(kept,
+                                                                earlier):
+    kept.path.write_text(json.dumps(earlier))
+    chosen = Chosen({"usage": False}, order=tuple(earlier.get("order", ())))
+    assert kept.read() == chosen and chosen.size == {}
+    kept.resize("usage", "wide")
+    assert held(kept) == {**earlier, "size": {"usage": "wide"}}
+    assert kept.read() == Chosen(chosen.shown, order=chosen.order,
+                                 size={"usage": "wide"})
+
+
+@pytest.mark.parametrize("size", [
+    None, "wide", ["wide"], 7, True, {"usage": 2}, {"usage": None},
+    {"usage": "wide", "files": ["tall"]}], ids=repr)
+def test_sizes_of_another_shape_are_none_told_once_and_the_rest_holds(
+        tmp_path, size):
+    told = []
+    kept = DashboardFile(tmp_path, size_ignored=lambda: told.append(1))
+    first = {"version": 1, "shown": {"usage": False}, "order": ["usage"],
+             "size": size}
+    kept.path.write_text(json.dumps(first))
+    for _ in range(3):
+        # It is no failed read: the other two hold, with no reason.
+        assert kept.read() == Chosen({"usage": False}, None, ("usage",), {})
+    # Any other choice leaves it as it is.
+    kept.show("memory", False)
+    kept.arrange(["memory"])
+    assert held(kept) == {**first, "shown": {"usage": False, "memory": False},
+                          "order": ["memory"]}
+    assert kept.read().size == {} and told == [1]
+    # The next size takes its place.
+    kept.resize("memory", "tall")
+    assert held(kept)["size"] == {"memory": "tall"}
+    assert kept.read().size == {"memory": "tall"}
+
+
+def test_an_order_and_sizes_of_another_shape_are_told_apart(tmp_path):
+    told = []
+    for text in ('"order": 3', '"size": 3', '"order": 3, "size": 3'):
+        kept = DashboardFile(tmp_path, lambda: told.append("order"),
+                             lambda: told.append("size"))
+        kept.path.write_text(f'{{"version": 1, "shown": {{}}, {text}}}')
+        kept.read()
+        kept.read()
+    assert told == ["order", "size", "order", "size"]
+
+
+@pytest.mark.parametrize("text", [
+    None, '{"version": 1, "shown": {}}', '{"version": 1, "size": 3}',
+    '{"version": 1, "shown": {}, "size": {}}',
+    '{"version": 2, "shown": {}, "size": 3}'], ids=str)
+def test_no_size_and_a_file_that_counts_as_none_are_no_size_ignored(
+        tmp_path, text):
+    told = []
+    kept = DashboardFile(tmp_path, size_ignored=lambda: told.append(1))
+    if text is not None:
+        kept.path.write_text(text)
+    assert kept.read().size == {} and told == []
+
+
+def test_a_word_that_is_no_size_here_is_kept_as_it_is(kept):
+    # As a later version's: this file knows no size by name.
+    sizes = {MAIL: "enormous", "account:two\nlines": "", "usage": "wide"}
+    kept.path.write_text(json.dumps({"version": 1, "shown": {},
+                                     "size": sizes}))
+    assert kept.read() == Chosen({}, size=sizes)
+    kept.show("usage", False)
+    kept.resize("usage", "tall")
+    assert held(kept)["size"] == {**sizes, "usage": "tall"}
+
+
+def test_a_broken_file_is_replaced_by_a_size_as_by_any_choice(kept):
+    kept.path.write_text('{"version": 1, "size": {"memory": "wide"}}')
+    assert kept.read() == Chosen({}, NOT_CHOICES)
+    kept.resize("usage", "tall")
+    assert held(kept) == {"version": 1, "shown": {},
+                          "size": {"usage": "tall"}}
 
 
 @pytest.mark.parametrize("text", [
@@ -279,6 +403,8 @@ def test_a_read_that_fails_once_erases_no_choice(kept, monkeypatch):
         kept.show("files", False)
     with pytest.raises(OSError, match="Too many open files"):
         kept.arrange(["files"])
+    with pytest.raises(OSError, match="Too many open files"):
+        kept.resize("files", "wide")
     monkeypatch.undo()
     assert kept.read() == Chosen({"memory": False, "usage": False})
 
@@ -291,7 +417,8 @@ def test_a_file_of_a_newer_version_is_no_choice_here_and_is_kept(kept, text):
     kept.path.write_bytes(text)
     assert kept.read() == Chosen({}, NEWER_VERSION)
     for choose in (lambda: kept.show("memory", True),
-                   lambda: kept.arrange(["memory"])):
+                   lambda: kept.arrange(["memory"]),
+                   lambda: kept.resize("memory", "wide")):
         with pytest.raises(ChoiceRefused) as refused:
             choose()
         assert refused.value.reason == NEWER_VERSION

@@ -10,12 +10,17 @@
 // thing's own, and a second finger beside it ends the rest. A mouse has no
 // page to scroll by, and lifts a thing once it has moved PULL points with it.
 //
-// Near the upper or the lower edge of what scrolls, the page moves under the
-// thing, the faster the nearer, and by nothing else: a browser that scrolls to
-// hold still what it shows, as something under a wall that grows, does not
-// while a thing is held. Nor does an edge move it before the finger has gone
-// more than SLACK points from where it lifted the thing, so that one lifted
-// there and held still stays where it is. Let go, the thing is dropped where it
+// A drag begins only once the finger has gone more than SLACK points from where
+// it lifted the thing, since a hand that only trembles has moved nothing. Until
+// then the thing is carried nowhere, and nobody is told that it is, whatever the
+// wall does under it: it is drawn under the finger, and its place is its own.
+// Once the finger has gone the thing is carried wherever it goes, and where it
+// comes back too.
+//
+// Near the upper or the lower edge of what scrolls, the page moves under a thing
+// that is carried, the faster the nearer, and by nothing else: a browser that
+// scrolls to hold still what it shows, as something under a wall that grows, does
+// not while a thing is held. Let go, the thing is dropped where it
 // stands; Escape, or a gesture the system takes over, as for a call, puts it
 // back.
 //
@@ -74,7 +79,8 @@ export interface Carrying {
   // How high the one lifted is by itself, and not as its place stretched it.
   ownHeight: (id: string) => number
   // How far the thing in the hand has come on the wall from where it was
-  // lifted: nowhere, while the finger is where it came down.
+  // lifted, told in each frame once the finger has gone from there: nowhere,
+  // where that is back.
   carry: (by: Point) => void
   drop: () => void
   putBack: () => void
@@ -201,8 +207,10 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, ownHeight, carry, 
     if (push) scroller!.scrollTop += (push * SPEED * Math.min(50, now - before)) / 1000
     before = now
     hand.drawn = drawnFor(at, hand)
-    const here = onWall(hand.drawn)
-    carry({ x: here.x - stood.x, y: here.y - stood.y })
+    if (hasGone) {
+      const here = onWall(hand.drawn)
+      carry({ x: here.x - stood.x, y: here.y - stood.y })
+    }
     // Its place may be another now: the part is put in the hand from there,
     // once the wall is drawn so and before the frame is seen.
     await nextTick()

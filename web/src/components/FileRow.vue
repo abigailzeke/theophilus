@@ -39,6 +39,7 @@ import { Button } from '@/components/ui/button'
 import { CardDescription } from '@/components/ui/card'
 import { FieldError } from '@/components/ui/field'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemLink, ItemTitle } from '@/components/ui/item'
+import { factsOf, refusalOf, unopenedOf } from '../lib/file-words'
 import { isPicture, type AttachedFile } from '../lib/files'
 import { pressed, readied } from '../lib/open'
 import type { Output } from '../lib/outputs'
@@ -60,12 +61,8 @@ const ids = computed(() => {
 })
 const file = computed(() => props.output.file)
 const mark = computed(() => (file.value === null ? FileIcon : isPicture(file.value) ? ImageIcon : FileTextIcon))
-const facts = computed(() => W.outputs.facts(W.files.type(file.value?.media_type ?? ''), W.files.size(props.output.bytes), clockTime(props.output.changed, undefined, false)))
-const refusal = computed(() => {
-  const kind = props.output.refused
-  if (kind === null) return null
-  return Object.hasOwn(W.outputs.refused, kind) ? W.outputs.refused[kind] : W.outputs.refusedOther
-})
+const facts = computed(() => W.outputs.facts(factsOf({ media_type: file.value?.media_type ?? '', bytes: props.output.bytes }), clockTime(props.output.changed, undefined, false)))
+const refusal = computed(() => (props.output.refused === null ? null : refusalOf(props.output.refused)))
 
 // Whether its bytes could not be read to share it, at its last press.
 const unopened = ref(false)
@@ -131,7 +128,7 @@ defineExpose({
         <Trash2Icon aria-hidden="true" />
       </Button>
     </ItemActions>
-    <FieldError v-if="unopened" data-testid="file-unopened" class="basis-full px-4 pb-3 wrap-anywhere">{{ W.files.notOpened(output.name) }}</FieldError>
+    <FieldError v-if="unopened" data-testid="file-unopened" class="basis-full px-4 pb-3 wrap-anywhere">{{ unopenedOf(output.name) }}</FieldError>
     <!-- The question before a deletion, on a line of its own under the
          row, on the sunken fill, as Settings asks before it removes a
          connection. -->

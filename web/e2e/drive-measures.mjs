@@ -1,8 +1,11 @@
 // The shared measures of e2e/drive.mjs and e2e/pixels.mjs held to what they
 // say, on small pages of their own: `unseen` calls drawn what is drawn and
 // unseen what is not, `controls` measures every control a press can land on,
-// `listen` hears a policy violation, and each measure that takes a picture
-// reads what is whole in the window with the window as it stands. Headless
+// `audit` reads words and a placeholder in a colour that is mixed, on a ground
+// that is, `footEdge` is the foot's upper edge, or the screen's own end where
+// there is no foot, `listen` hears a policy violation, and each measure that
+// takes a picture reads what is whole in the window with the window as it
+// stands. Headless
 // Chrome with a profile of its own; no App and no server. Each check is named,
 // and one that fails says what it found. Run: node e2e/drive-measures.mjs.
 
@@ -42,6 +45,7 @@ async function open(body) {
 }
 
 const STYLE = `
+  body { background: #fff; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .static-clip { clip: rect(0 0 0 0); }
   .hidden { visibility: hidden; }
@@ -50,6 +54,10 @@ const STYLE = `
   .on-black { background: #000; color: #fff; }
   .lined { width: 120px; height: 40px; outline: 1px solid #000; background: #fff; }
   .on-grey { background: #767676; color: #fff; margin-top: 200vh; }
+  .on-mixed { background: color-mix(in oklab, #000 60%, transparent); color: #fff; }
+  .mixed, .mixed::placeholder { color: color-mix(in oklab, #fff 80%, transparent); }
+  .mixed { min-width: 44px; min-height: 44px; border: 0; background: none; }
+  .foot { position: fixed; inset: auto 0 0; height: 80px; }
 `
 
 try {
@@ -70,6 +78,20 @@ try {
 
   const small = await page.evaluate(() => window.e2e.controls().problems)
   record('controls: a menu item of 120 by 20, which a press lands on, is measured', small.some((line) => line.includes('Opus')), JSON.stringify(small))
+
+  // White on black let through to the page's white by two fifths, a grey of 102,
+  // is 5.74 to 1, and white let through to that by a fifth is 4.37.
+  const tinted = await open('<div class="on-mixed"><p>Whole</p><p class="mixed">Let through</p><input class="mixed" placeholder="A placeholder"></div><footer data-testid="foot" class="foot"></footer>')
+  const { problems, mixed, whole } = await tinted.evaluate(() => {
+    const [whole, mixed] = document.querySelectorAll('p')
+    const lowest = (element) => window.e2e.contrast([element]).lowest.toFixed(2)
+    return { problems: window.e2e.audit().problems, whole: lowest(whole), mixed: lowest(mixed) }
+  })
+  record('contrast: words on a ground that is mixed, and in an ink that is, have the contrast of what is seen', whole === '5.74' && mixed === '4.37', JSON.stringify({ whole, mixed }))
+  record('audit: words and a placeholder in an ink that is mixed, short of 4.5 to 1 on a ground that is, are each said so', JSON.stringify(problems) === JSON.stringify(['contrast 4.37: "Let through" (p)', 'contrast 4.37: the placeholder "A placeholder"']), JSON.stringify(problems))
+  const edges = [await tinted.evaluate(() => innerHeight - window.e2e.footEdge()), await page.evaluate(() => innerHeight - window.e2e.footEdge())]
+  record('footEdge: the foot\'s upper edge, and the screen\'s own end on a page that has none', JSON.stringify(edges) === '[80,0]', JSON.stringify(edges))
+  await tinted.close()
 
   await page.evaluate(() => document.body.setAttribute('style', 'outline: 0'))
   await new Promise((resolve) => setTimeout(resolve, 200))

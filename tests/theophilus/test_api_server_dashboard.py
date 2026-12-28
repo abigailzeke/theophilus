@@ -1,10 +1,10 @@
 """The dashboard's routes, over real HTTP: GET /api/dashboard, which gives
 the panels as the Dashboard joins them; PUT /api/dashboard/<id>, which
-shows or hides one; and PUT /api/dashboard, which puts them in an order,
-each refusal by its own case; all held to the checks of every other route,
-and none with a word of a panel in the log. The Dashboard is the real one,
-over the definitions that ship, tools made up here, and a file of its
-own."""
+shows, hides or resizes one; and PUT /api/dashboard, which puts them in an
+order, each refusal by its own case; all held to the checks of every other
+route, and none with a word of a panel in the log. The Dashboard is the
+real one, over the definitions that ship, tools made up here, and a file of
+its own."""
 
 import json
 import os
@@ -28,7 +28,7 @@ from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import FILE_NAME, DashboardFile
 from theophilus.notices import NoticeBoard
 from theophilus.panel_blocks import Given, NotFilled
-from theophilus.panel_definitions import shipped
+from theophilus.panel_definitions import SIZES, shipped
 from theophilus.ports.log import refused
 from theophilus.recording import Recorder
 from theophilus.tool_registry import (
@@ -76,6 +76,10 @@ class Panels(World):
     def show(self, panel, shown, **given):
         return self.request("PUT", f"/api/dashboard/{quote(panel, safe='')}",
                             {"shown": shown}, **given)
+
+    def resize(self, panel, size, **given):
+        return self.request("PUT", f"/api/dashboard/{quote(panel, safe='')}",
+                            {"size": size}, **given)
 
     def arrange(self, *order, **given):
         return self.request("PUT", "/api/dashboard", {"order": order},
@@ -149,16 +153,37 @@ def test_a_panel_is_shown_and_hidden_and_the_dashboard_given_back(world):
     assert kept["shown"] == {MAIL: True, "usage": False}
 
 
+@pytest.mark.parametrize("size", SIZES)
+def test_a_panel_is_resized_and_the_dashboard_given_back(world, size):
+    before = world.panels()
+    status, headers, body = world.resize(MAIL, size)
+    assert status == 200 and body == {"panels": world.panels()}
+    assert headers["Cache-Control"] == "no-store"
+    assert body["panels"] == [
+        {**panel, "size": size} if panel["id"] == MAIL else panel
+        for panel in before]
+    assert json.loads((world.folder / FILE_NAME).read_text()) == {
+        "version": 1, "shown": {}, "size": {MAIL: size}}
+    assert world.server.notices.number() == 1
+
+
 @pytest.mark.parametrize("body", [
-    None, True, [], {}, {"shown": 1}, {"shown": None}, {"shown": "true"},
-    {"on": True}, {"shown": True, "id": "memory"}])
+    None, True, [], ["size"], {}, {"shown": 1}, {"shown": None},
+    {"shown": "true"}, {"on": True}, {"shown": True, "id": "memory"},
+    {"size": "Wide"}, {"size": "enormous"}, {"size": ""}, {"size": None},
+    {"size": 2}, {"size": True}, {"size": ["wide"]}, {"size": {}},
+    {"size": "wide", "id": "memory"},
+    # Two choices are two requests, so that neither is half kept.
+    {"shown": True, "size": "wide"}, {"shown": True, "size": "enormous"},
+    {"shown": 1, "size": "wide"}], ids=json.dumps)
 def test_a_body_of_another_shape_is_refused_and_nothing_kept(world, body):
     status, _, data = world.request("PUT", "/api/dashboard/memory",
                                     raw=json.dumps(body).encode())
     assert (status, data) == (400, {
-        "error": "bad_request", "message": "The body is a JSON object with "
-                                           "exactly shown, which is true or "
-                                           "false."})
+        "error": "bad_request",
+        "message": "The body is a JSON object with exactly one of shown, "
+                   "which is true or false, and size, which is small, wide "
+                   "or tall."})
     assert not (world.folder / FILE_NAME).exists()
     assert world.server.notices.number() == 0
 
@@ -213,9 +238,11 @@ def test_an_order_with_an_id_no_panel_has_is_refused_and_not_logged(world):
     f"/api/dashboard/{WORD}", "/api/dashboard/", "/api/dashboard/%FF",
     "/api/dashboard/memory%00", "/api/dashboard/Memory",
     f"/api/dashboard/account%3Aclaude.ai%20{WORD}"])
-def test_an_id_no_panel_has_is_refused_kept_nowhere_and_not_logged(world,
-                                                                   path):
-    status, _, data = world.request("PUT", path, {"shown": True})
+@pytest.mark.parametrize("body", [{"shown": True}, {"size": "wide"}],
+                         ids=json.dumps)
+def test_an_id_no_panel_has_is_refused_kept_nowhere_and_not_logged(
+        world, path, body):
+    status, _, data = world.request("PUT", path, body)
     assert (status, data) == (404, {"error": "unknown_panel",
                                     "message": "No panel has that ID now."})
     assert not (world.folder / FILE_NAME).exists()
@@ -242,6 +269,8 @@ def test_all_are_held_to_the_host_and_the_writes_to_the_origin(world):
     assert world.request("GET", "/api/dashboard", headers=elsewhere)[0] == 421
     assert world.show("memory", False, headers=elsewhere)[0] == 421
     assert world.show("memory", False, headers=another)[0] == 403
+    assert world.resize("memory", "wide", headers=elsewhere)[0] == 421
+    assert world.resize("memory", "wide", headers=another)[0] == 403
     assert world.arrange("memory", headers=elsewhere)[0] == 421
     assert world.arrange("memory", headers=another)[0] == 403
     assert not (world.folder / FILE_NAME).exists()
@@ -258,6 +287,7 @@ def test_a_settings_file_that_cannot_be_read_is_said_as_everywhere(world):
 def test_a_choice_that_cannot_be_kept_fails_and_announces_nothing(world):
     (world.folder / FILE_NAME).mkdir()
     for status, _, data in (world.show("memory", False),
+                            world.resize("memory", "wide"),
                             world.arrange("memory")):
         assert (status, data["error"]) == (500, "failed")
         assert str(world.folder) not in data["message"]
@@ -289,6 +319,7 @@ def test_a_file_of_a_newer_version_is_kept_and_the_choice_refused(world):
     (world.folder / FILE_NAME).write_bytes(newer)
     assert [panel["shown"] for panel in world.panels()][:4] == [True] * 4
     for status, _, data in (world.show("memory", False),
+                            world.resize("memory", "wide"),
                             world.arrange("memory")):
         assert (status, data) == (409, {
             "error": "newer_version",
@@ -296,9 +327,8 @@ def test_a_file_of_a_newer_version_is_kept_and_the_choice_refused(world):
                        "Theophilus, and this version cannot change them."})
     assert (world.folder / FILE_NAME).read_bytes() == newer
     assert world.server.notices.number() == 0
-    [shown], [arranged] = (world.logged("dashboard.show"),
-                           world.logged("dashboard.arrange"))
-    for entry in (shown, arranged):
+    for name in ("show", "resize", "arrange"):
+        [entry] = world.logged(f"dashboard.{name}")
         assert (entry.level, entry.outcome, entry.fields["reason"]) == (
             "warning", "ChoiceRefused", "newer_version")
 
@@ -314,6 +344,15 @@ def test_a_choice_is_logged_by_the_panels_id_and_what_was_chosen(world):
     assert requests_logged(world.log) == ["PUT /api/dashboard/<id> 200"]
     # A file that was read, or is missing, leaves no entry of its reading.
     assert world.logged("dashboard.read") == []
+
+
+def test_a_size_is_logged_by_the_panels_id_and_the_size(world):
+    assert world.resize(MAIL, "tall")[0] == 200
+    [entry] = world.logged("dashboard.resize")
+    assert (entry.level, entry.outcome, dict(entry.fields)) == (
+        "info", "ok", {"caller": "api_server", "panel": MAIL,
+                       "size": "tall"})
+    assert requests_logged(world.log) == ["PUT /api/dashboard/<id> 200"]
 
 
 def test_an_order_is_logged_by_how_many_it_names_and_none_of_their_ids(

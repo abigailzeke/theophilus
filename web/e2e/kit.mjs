@@ -282,13 +282,9 @@ async function pictureAround(page, selectors, file) {
 // Runs in the page before its own scripts: what the kit's checks read of a
 // look, as window.kit.
 function looks() {
-  // A colour as { r, g, b, a }.
-  function parse(colour) {
-    const found = colour.match(/rgba?\(([^)]+)\)/)
-    if (!found) return { r: 0, g: 0, b: 0, a: 0 }
-    const parts = found[1].split(/[ ,/]+/).filter(Boolean).map(Number)
-    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
-  }
+  // A colour as { r, g, b, a }, as every drive reads one, and none of any for
+  // what is no colour.
+  const parse = (colour) => window.e2e.parse(colour) ?? { r: 0, g: 0, b: 0, a: 0 }
   const blend = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 })
   function luminance({ r, g, b }) {
     const linear = (v) => {

@@ -82,8 +82,9 @@
 //   any, each {panel, number, revision}, or null before one has;
 // - connected(name) and disconnected(name), a server of that name put in the
 //   user's own list, as another device's Settings puts it there, or taken out;
-// - shows(id, shown), a panel shown or hidden, as another device's dashboard
-//   does it;
+// - shows(id, shown), a panel shown or hidden, resizes(id, size), one given
+//   another size, and arranges(order), the panels put in an order, by their
+//   IDs, each as another device's dashboard does it;
 // - asking(), a message sent by another device that asks for a command to
 //   be run, its permission request waiting; it resolves, once the request
 //   is answered in the App, by the function it resolves to;
@@ -434,6 +435,12 @@ export const stubServer = {
       shows: async (id, shown) => {
         stub.state.panelsShown[id] = shown
       },
+      resizes: async (id, size) => {
+        stub.state.panelsSize[id] = size
+      },
+      arranges: async (order) => {
+        stub.state.panelsOrder = [...order]
+      },
       asking: async () => {
         stub.script(async (turn) => {
           turn.record()
@@ -525,6 +532,8 @@ export const realServer = {
       connected: (name) => done('POST')(url, '/api/connections', { name, command: '/opt/made-up/server', args: [], env: {} }),
       disconnected: (name) => done('DELETE')(url, `/api/connections/${encodeURIComponent(name)}`),
       shows: (id, shown) => done('PUT')(url, `/api/dashboard/${encodeURIComponent(id)}`, { shown }),
+      resizes: (id, size) => done('PUT')(url, `/api/dashboard/${encodeURIComponent(id)}`, { size }),
+      arranges: (order) => done('PUT')(url, '/api/dashboard', { order }),
       restart: () => server.command({ restart: {} }),
       end: () => server.stop(),
     }

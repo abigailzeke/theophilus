@@ -277,12 +277,11 @@ async function run(theme) {
 async function inView(page, what, selector) {
   await sleep(200)
   const placed = await page.evaluate((where) => {
-    const view = document.querySelector('[data-testid=conversation-view]').getBoundingClientRect()
     const all = [...document.querySelectorAll(where)]
     const last = all[all.length - 1]
     if (!last) return null
     const box = last.getBoundingClientRect()
-    return { top: box.top, bottom: box.bottom, viewTop: window.e2e.topEdge(), viewBottom: view.bottom }
+    return { top: box.top, bottom: box.bottom, viewTop: window.e2e.topEdge(), viewBottom: window.e2e.footEdge() }
   }, selector)
   assert.ok(placed && placed.top >= placed.viewTop - 0.5 && placed.bottom <= placed.viewBottom + 0.5, `${what}: ${JSON.stringify(placed)}`)
 }

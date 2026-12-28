@@ -517,19 +517,21 @@ async function beneathTheStatusArea({ size, viewport, theme }) {
 
     // Every view, by way of one another, and last the conversation with the
     // banner under its row, each with the least that its top holds: the way back
-    // alone is two, a glass and its control, and any other top holds more.
+    // alone is two, a glass and its control; the reader's has its share control
+    // beside it, which is two more; and the conversation's two glasses hold four
+    // controls, the initial, the name and the two halves of the memory's line.
     const held = {}
     const read = async (view, least) => {
       await sleep(SETTLED)
       held[view] = { least, ...(await heldClear(page, TOP)) }
     }
-    await read('the conversation', 3)
+    await read('the conversation', 10)
     await page.click('#open-files')
     await page.waitForSelector('[data-testid=file-link]')
     await read('the Files view', 2)
     await page.click('[data-testid=file-link]')
     await page.waitForSelector(`${TOP} [data-testid=reader-share]`)
-    await read('the reader', 3)
+    await read('the reader', 4)
     await goBack(page)
     await page.waitForSelector('[data-testid=file-link]')
     await goBack(page)
@@ -748,6 +750,9 @@ try {
         tile.dataset.asked = 'yes'
         return tile.closest('[data-place]').querySelector('[data-testid=message-more]').id
       })
+      // In the middle, since the lowest of what is in the window lies beneath
+      // the box.
+      await page.$eval('[data-asked=yes]', (tile) => tile.scrollIntoView({ block: 'center' }))
       await page.click('[data-asked=yes]')
       await page.waitForSelector('[data-testid=message-menu] button')
       await page.click('[data-testid=message-menu] button')
@@ -763,7 +768,7 @@ try {
         return {
           focus: document.activeElement === control,
           tile: tile ? Math.round((tile.getBoundingClientRect().top - edge) * 10) / 10 : null,
-          view: Math.round(document.querySelector('main[data-testid=conversation-view]').getBoundingClientRect().bottom - edge),
+          view: Math.round(window.e2e.footEdge() - edge),
         }
       }, asked)
       record(`${mode}: back from the log opened from a message far up the conversation, that message is in view again, its start at the top's lower edge, with the focus on its control`,

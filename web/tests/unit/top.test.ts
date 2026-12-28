@@ -6,7 +6,7 @@
 // now", hidden until there is something to update, held while a reply is
 // being written, and asking first, word for word.
 
-import { createApp, nextTick } from 'vue'
+import { createApp, h, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GATHER, READS_FOR } from '../../src/lib/live'
 import { conversationModel, memoryLine, memoryOf, nextWords, updateHeld, type MemoryUpdates } from '../../src/lib/top'
@@ -229,14 +229,16 @@ async function top(set: (made: NonNullable<typeof held.fake>) => void = () => {}
   return { root, app, made, events }
 }
 
-// The model and the context, as the box to type in holds them in its row,
+// The model, as the box to type in holds it in its row, and what the box says of
+// one that was not saved: the box with the model in it, as the frame has them,
 // mounted on the held fake's store.
 async function facts(set: (made: NonNullable<typeof held.fake>) => void = () => {}) {
   await ready(set)
   const { default: ConversationFacts } = await import('../../src/components/ConversationFacts.vue')
+  const { default: MessageComposer } = await import('../../src/components/MessageComposer.vue')
   const root = document.createElement('div')
   document.body.append(root)
-  const app = createApp(ConversationFacts)
+  const app = createApp({ render: () => h(MessageComposer, null, { default: ({ card }: { card: HTMLElement | null }) => h(ConversationFacts, { reference: card }) }) })
   app.mount(root)
   await flush()
   return { root, app }
@@ -390,7 +392,7 @@ describe('the model, in the row of the box to type in', () => {
     expect(seen).toEqual({ says: 'Model: Opus', opens: 'menu', meters: 0 })
   })
 
-  it('holds an alert among the facts that a save of the model failed, and none once the next save is made', async () => {
+  it('has the box hold an alert that a save of the model failed, and none once the next save is made', async () => {
     const choices = [
       { name: null, label: 'Default' },
       { name: 'opus', label: 'Opus' },

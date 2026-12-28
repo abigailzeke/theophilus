@@ -43,10 +43,11 @@
 //
 // Each new state is measured by audit(): the contrast of every word, every
 // control 44 by 44 points at the least, and nothing past the window's side, at
-// 320, 360, 390 and 430; and Stop's square, at rest, pressed and stopping, from
-// pixels. A state is pictured in E2E_SHOTS, or in e2e/shots, the real server's in
-// its folder `real` there. The real server is started with PYTHON, as servers.mjs
-// says. Run after `npm run build`:
+// 320, 360, 390 and 430; and Stop's square, at rest, pressed and stopping, and its
+// edge against the box's glass, at rest and pressed, from pixels. A state is
+// pictured in E2E_SHOTS, or in e2e/shots, the real server's in its folder `real`
+// there. The real server is started with PYTHON, as servers.mjs says. Run after
+// `npm run build`:
 //
 //   node e2e/stop.mjs [journey ...]
 //
@@ -56,10 +57,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { apart, outOfView, stopEdge, stopRing } from './box-look.mjs'
 import { launchChrome } from './chrome.mjs'
 import { FREE, QUIET, TAKES, listen, measure, pressSend, quiet, refuse, tapTwice } from './drive.mjs'
 import { endedLook, repliesLook } from './messages-look.mjs'
-import { drawnAt, inksBack, inksOff, leastUnder, ratioOf, ringSeen } from './pixels.mjs'
+import { inksBack, inksOff, leastUnder, ringSeen } from './pixels.mjs'
 import { FIRST_WORDS, SERVERS, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
 
@@ -354,21 +356,21 @@ function hearThePress() {
 }
 
 // Stop's square, or the arrow, against all that is beneath it, and its ring, where
-// it has one, against the disc inside it and the card outside it at sixteen points
-// of its round, from pixels: the least of each, at 3 to 1 or more.
+// it has one, against the disc inside it and the glass outside it at sixteen points
+// of its round, from pixels; and, of Stop at rest and pressed, the edge of its disc,
+// which is as pale as the glass, against that 3 outside it, at each of its four
+// sides: the least of each, at 3 to 1 or more.
 async function markSeen(app, what) {
   const { page } = app
-  const inks = await inksOff(page, CONTROL)
-  const [marks, [ring]] = [inks.filter(({ width }) => width < 40), inks.filter(({ width }) => width >= 40)]
+  const { marks, ring } = apart(await inksOff(page, CONTROL))
   const least = [Math.min(...(await leastUnder(page, marks)).map(({ ratio }) => ratio))]
-  if (ring) {
-    // Its line lies from 15 to 18 from the middle of the 44 that it is across.
-    const round = [13, 20].flatMap((radius) => Array.from({ length: 16 }, (_, at) => (at * Math.PI) / 8).map((turn) => ({ x: Math.round(ring.x + ring.width / 2 - 0.5 + radius * Math.cos(turn)), y: Math.round(ring.y + ring.height / 2 - 0.5 + radius * Math.sin(turn)) })))
-    least.push(Math.min(...(await drawnAt(page, round)).map((under) => ratioOf(ring.ink.slice(0, 3), under))))
-  }
+  const edge = await stopEdge(page)
+  if (edge !== null) least.push(edge)
+  if (ring) least.push(await stopRing(page, ring))
   await inksBack(page, CONTROL)
-  const said = least.map((each) => each.toFixed(2)).join(', and its ring ')
-  record(`${app.where}: ${what}: the mark of the control${ring ? ', and its ring,' : ''} at 3 to 1 on what is beneath and beside it`, marks.length > 0 && least.every((each) => each >= 3), said)
+  const round = ring ? 'ring' : 'edge'
+  const said = least.map((each) => each.toFixed(2)).join(`, and its ${round} `)
+  record(`${app.where}: ${what}: the mark of the control${ring || edge !== null ? `, and its ${round},` : ''} at 3 to 1 on what is beneath and beside it`, marks.length > 0 && least.every((each) => each >= 3), said)
   console.log(`  ${app.where}: ${what}: ${said} to 1`)
 }
 
@@ -657,25 +659,6 @@ async function eachEnding(server, mode) {
   }
 }
 
-// Runs in the page: what of the sentence, the row and the line with the caret is
-// out of view in the box.
-function outOfView() {
-  const boxOf = (selector) => document.querySelector(selector).getBoundingClientRect()
-  const [above, row, sentence, top] = ['composer-above', 'composer-row', 'composer-not-stopped', 'top'].map((name) => boxOf(`[data-testid=${name}]`))
-  const at = document.activeElement
-  const field = at.getBoundingClientRect()
-  const [line, padding] = ['lineHeight', 'paddingTop'].map((name) => parseFloat(getComputedStyle(at)[name]))
-  const caret = field.top + padding + (at.value.slice(0, at.selectionStart).split('\n').length - 1) * line - at.scrollTop
-  // The browser leaves a little of a line's leading below.
-  const seen = Math.min(caret + line, field.bottom, above.bottom) - Math.max(caret, field.top, above.top)
-  const upper = Math.max(above.top, top.bottom)
-  return [
-    ...(sentence.top < upper - 0.5 || sentence.bottom > above.bottom + 0.5 ? [`the sentence from ${sentence.top} to ${sentence.bottom}, in view from ${upper} to ${above.bottom}`] : []),
-    ...(row.bottom > window.innerHeight + 0.5 || row.top < above.bottom - 0.5 ? [`the row from ${row.top} to ${row.bottom} of ${window.innerHeight}`] : []),
-    ...(seen < line * 0.75 ? [`the line with the caret from ${caret}, ${seen} of it in view`] : []),
-  ]
-}
-
 // 10. A stop that is refused, and one with no answer.
 async function notStopped(server, mode) {
   const app = await open(server, mode)
@@ -718,7 +701,7 @@ async function notStopped(server, mode) {
           await app.stop()
           await page.waitForSelector('[data-testid=composer-not-stopped]')
           await sleep(100)
-          const found = await page.evaluate(outOfView)
+          const found = await page.evaluate(outOfView, ['composer-not-stopped'])
           app.holds(`three quoted at ${width} by ${height}, ${what}, the caret in ${where}: the sentence, the row and the line with the caret are in view`, [await page.evaluate((field) => document.activeElement === document.querySelector(field), field), found], [true, []])
           await page.screenshot({ path: path.join(SHOTS, `stop, a stop refused with three quoted, ${what}, the caret in ${where.replace('\'s', '')}, ${width} by ${height}, ${mode.theme}.png`) })
         }

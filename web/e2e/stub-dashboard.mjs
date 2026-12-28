@@ -7,17 +7,28 @@
 // the real server's answer.
 //
 // A panel is shown by its definition, or as state.panelsShown has it, by its
-// ID. One that is hidden holds nothing, and neither does one that could not be
-// filled: for a memory that is down, a conversation that cannot be opened, or
-// state.panelFailures, which gives a word for it, by its ID.
+// ID, and has its definition's size, or the one that state.panelsSize has. Those
+// that state.panelsOrder names come first, in its order. One that is hidden holds
+// nothing, and neither does one that could not be filled: for a memory that is
+// down, a conversation that cannot be opened, or state.panelFailures, which gives
+// a word for it, by its ID. The three are changed as the server changes what the
+// user chose, by panelChanged() and panelsArranged(), each of which takes the
+// body of its route.
 //
 // Beside those, state.asking holds panels that no server has, each {id, title,
 // items}, which ask as the work queue's does: each is drawn by that one's
-// definition, under its own ID and title, and its items are as that one's.
+// definition, under its own ID and title, and its items are as that one's. And
+// state.listing holds more, each {id, title, files}, which list files as the
+// server's own list of the newest does: each file there is by its path and when
+// it was changed, with a note and a detail where it has them.
 
 import { readFileSync } from 'node:fs'
+import { toSecond } from './stub.mjs'
 
 const { panels: DEFINED, tool: GENERIC } = JSON.parse(readFileSync(new URL('../../src/theophilus/panel_definitions.json', import.meta.url), 'utf8'))
+
+// How large a tile may be (theophilus/panel_definitions.py).
+const SIZES = ['small', 'wide', 'tall']
 
 // Claude Code's own tools, as the server has a run given them, with the titles
 // of those whose names are no words; and what the Tool server offers.
@@ -67,8 +78,6 @@ const said = (members) => Object.fromEntries(Object.entries(members).filter(([, 
 // and whether a block takes its path.
 const nameOf = (where) => where.split('/').at(-1).replace(NOT_PLAIN, ' ').trim().replace(/\s+/g, ' ')
 const isTaken = (where) => [...where].length <= LINE_LENGTH && where === where.trim() && where.search(NOT_PLAIN) < 0
-// When a file was last changed, given in milliseconds, to the second.
-const toSecond = (changed) => new Date(Math.floor(changed / 1000) * 1000).toISOString().replace('.000Z', '+00:00')
 
 // What each of the server's own panels holds: its blocks; how many things in it
 // wait for the user; and the time that they are of. `found` gives a file under
@@ -120,10 +129,15 @@ const OWN = {
   files: async ({ outputs }, found) => {
     const newest = outputs.toSorted((one, other) => other.changed - one.changed).slice(0, FILES_SHOWN)
     if (!newest.length) return { blocks: text('No files yet.') }
-    const items = []
-    for (const { path, changed } of newest) items.push({ title: nameOf(path), time: toSecond(changed), ...await openedOf(path, found) })
-    return { blocks: [{ kind: 'list', items }] }
+    return { blocks: [await listOf(newest, found)] }
   },
+}
+
+// Files as a list of a panel holds them.
+async function listOf(files, found) {
+  const items = []
+  for (const { path, changed, note, detail } of files) items.push(said({ title: nameOf(path), note, detail, time: toSecond(changed), ...await openedOf(path, found) }))
+  return { kind: 'list', items }
 }
 
 // What a press on a file opens, with its picture, where it is one that a panel
@@ -145,18 +159,62 @@ function failureOf(id, { memoryDown, conversationShut, panelFailures }) {
   return memoryDown && id === 'memory' ? { failure: 'memory_unavailable' } : null
 }
 
+// Every panel there is, in the default order: its definition, the tool it shows,
+// or null, and what it holds, asked for as it is shown.
+function panelsOf(state, found) {
+  const like = (given) => DEFINED.find(({ id }) => id === given)
+  return [
+    ...state.asking.map(({ id, title, items }) => [{ ...like('queue'), id, title }, null, () => OWN.queue({ queue: items }, found)]),
+    ...state.listing.map(({ id, title, files }) => [{ ...like('files'), id, title }, null, async () => ({ blocks: [await listOf(files, found)] })]),
+    ...DEFINED.map((definition) => [definition, null, () => OWN[definition.id](state, found)]),
+    ...toolsOf(state).map((tool) => [{ ...GENERIC, id: tool.id, title: tool.title }, tool, async () => ({ blocks: tool.count === null ? [] : text(tool.count === 1 ? '1 tool' : `${tool.count} tools`) })]),
+  ]
+}
+
+// The body's one member and its value, or none for a body of another shape.
+const memberOf = (body) => (body !== null && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 1 ? Object.entries(body)[0] : [])
+const isPanel = (state, given) => panelsOf(state).some(([{ id }]) => id === given)
+
+// PUT /api/dashboard/<id>: a panel shown or hidden, or given a size. Null once it
+// is kept, or why nothing is: the refusal's status, its kind and its words.
+export function panelChanged(state, id, body) {
+  const [member, value] = memberOf(body)
+  const kept = member === 'shown' && typeof value === 'boolean' ? state.panelsShown : member === 'size' && SIZES.includes(value) ? state.panelsSize : null
+  if (!kept) return [400, 'bad_request', 'The body is a JSON object with exactly one of shown, which is true or false, and size, which is small, wide or tall.']
+  if (!isPanel(state, id)) return [404, 'unknown_panel', 'No panel has that ID now.']
+  kept[id] = value
+  return null
+}
+
+// PUT /api/dashboard: the panels put in an order. The same. An ID of the order
+// before that no panel has now keeps its place, after the one it followed, but
+// where none is named.
+export function panelsArranged(state, body) {
+  const [member, order] = memberOf(body)
+  if (member !== 'order' || !Array.isArray(order) || !order.every((id) => typeof id === 'string') || new Set(order).size !== order.length) return [400, 'bad_request', "The body is a JSON object with exactly order, a list of panels' IDs, each once."]
+  if (!order.every((id) => isPanel(state, id))) return [404, 'unknown_panel', 'No panel has one of those IDs now.']
+  const kept = [...order]
+  let at = 0
+  for (const id of order.length ? state.panelsOrder : []) {
+    if (kept.includes(id)) at = kept.indexOf(id) + 1
+    else if (isPanel(state, id)) at = kept.length
+    else kept.splice(at++, 0, id)
+  }
+  state.panelsOrder = kept
+  return null
+}
+
 // What GET /api/dashboard answers, by the stub's state.
 export async function dashboardOf(state, found) {
-  const panel = async ({ id, title, mark, lead = null, size, rows = null, shown: byDefault }, tool, holds) => {
+  const panel = async ([{ id, title, mark, lead = null, size, rows = null, shown: byDefault }, tool, holds]) => {
     const shown = state.panelsShown[id] ?? byDefault
     const failure = shown ? failureOf(id, state) : null
     const { blocks, count = 0, as_of = null } = shown && !failure ? await holds() : { blocks: [] }
-    return { id, title, mark, lead, size, rows, tool: tool?.id ?? null, kind: tool?.kind ?? null, state: tool?.state ?? null, shown, failure: null, ...failure, count: count || null, as_of, blocks }
+    return { id, title, mark, lead, size: state.panelsSize[id] ?? size, rows, tool: tool?.id ?? null, kind: tool?.kind ?? null, state: tool?.state ?? null, shown, failure: null, ...failure, count: count || null, as_of, blocks }
   }
+  const { panelsOrder: order } = state
+  const placeOf = ([{ id }]) => (order.includes(id) ? order.indexOf(id) : order.length)
   const panels = []
-  const queue = DEFINED.find(({ id }) => id === 'queue')
-  for (const { id, title, items } of state.asking) panels.push(await panel({ ...queue, id, title }, null, () => OWN.queue({ queue: items }, found)))
-  for (const definition of DEFINED) panels.push(await panel(definition, null, () => OWN[definition.id](state, found)))
-  for (const tool of toolsOf(state)) panels.push(await panel({ ...GENERIC, id: tool.id, title: tool.title }, tool, async () => ({ blocks: tool.count === null ? [] : text(tool.count === 1 ? '1 tool' : `${tool.count} tools`) })))
+  for (const each of panelsOf(state, found).toSorted((one, other) => placeOf(one) - placeOf(other))) panels.push(await panel(each))
   return { panels }
 }

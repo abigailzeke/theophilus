@@ -36,6 +36,12 @@
 // panels, is the table of lib/panel-mark.ts, which nothing else may take a
 // word out of, but for the table of their icons in PanelMark.vue, which is
 // held to have a row for each mark and for nothing else.
+//
+// A word may be a panel's ID and stand there for something else, as a message
+// has files too. Each such word is in a table here, by its file and by how often
+// it stands there, with why it is innocent, and what is found is held to that
+// table whole: no file is passed over, so that one more of the same word in the
+// same file is found out, and so is one that has gone.
 
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -74,6 +80,14 @@ const CARRIED = /data-(?:panel|\[panel)(?![\w\]-])/
 const ICONS = 'src/components/PanelMark.vue'
 // The table of icons, its rows apart.
 const ROWS = /^(const ICONS: Record<Mark, Component> = \{)([^}]*)\}/m
+
+// The words found that tell no panel from another, each as it stands in its file
+// and as often as it does.
+const INNOCENT = [
+  { file: 'src/lib/files.ts', said: '/api/files/', times: 1, why: 'the route that serves a file of a message' },
+  { file: 'src/lib/files.ts', said: 'files', times: 2, why: 'the field of a message that holds its files: left out of its type, and put back once they are shaped' },
+  { file: 'src/lib/open.ts', said: 'files', times: 2, why: 'the field that the browser’s own canShare() and share() ask for' },
+]
 
 // A file as the compilers have it: its script, and its template's.
 function codeOf(file, source) {
@@ -229,9 +243,9 @@ function wordsTakenBy(drawn, files) {
 // selector.
 const styled = (source) => source.replace(/\/\*[\s\S]*?\*\//g, ' ').match(/"[^"\n]*"|'[^'\n]*'|[\w-]+/g).map((each) => each.replace(/^["']|["']$/g, ''))
 
-// What the code every panel is drawn from says of one panel or one tool,
-// each by its file and the name or the literal.
-function saidOfOne(given) {
+// The words in the code every panel is drawn from that are of one panel or one
+// tool, or innocent, each by its file and the name or the literal.
+function foundIn(given) {
   const files = new Map(given).set(ICONS, given.get(ICONS).replace(ROWS, '$1}'))
   const table = files.get(TABLE)
   const cut = new Map(files).set(TABLE, table.replace(/^export const MARKS = \[[^\]]*\]/m, 'export const MARKS = []'))
@@ -247,10 +261,44 @@ function saidOfOne(given) {
   return [...inCode, ...byName]
 }
 
+// What that code says of one panel or one tool: each that is found beyond the
+// table of the innocent, and each of those that is found no more.
+function saidOfOne(given) {
+  const found = foundIn(given)
+  const timesOf = (said, among = found) => among.filter((each) => each === said).length
+  const innocent = new Map(INNOCENT.map(({ file, said, times }) => [`${file}: ${said}`, times]))
+  return [
+    ...found.filter((said, at) => timesOf(said, found.slice(0, at)) >= (innocent.get(said) ?? 0)),
+    ...[...innocent].flatMap(([said, times]) => Array(Math.max(0, times - timesOf(said))).fill(`${said}, no more`)),
+  ]
+}
+
 describe('the code every panel is drawn from', () => {
   it('names no panel the server ships, and no tool', () => {
     expect([NAMES.length > 7, KINDS]).toEqual([true, ['built-in', 'own', 'module', 'connection', 'account']])
     expect(saidOfOne(SRC)).toEqual([])
+  })
+
+  it('has of words that are a panel’s and innocent those of the table, as often as it says and with why, and no other', () => {
+    expect(foundIn(SRC).toSorted()).toEqual(INNOCENT.flatMap(({ file, said, times }) => Array(times).fill(`${file}: ${said}`)).toSorted())
+    expect(INNOCENT.filter(({ why }) => !why)).toEqual([])
+  })
+
+  // One more of the same word in a file that the table has, and one in a file
+  // that it has not.
+  it.each(['src/lib/open.ts', 'src/lib/files.ts', 'src/components/DashboardBlock.vue'])('would be found out by a branch on an ID that is innocent elsewhere, in %s', (file) => {
+    const line = "const isOwn = (id: string) => id === 'files'\n"
+    const source = SRC.get(file)
+    const added = file.endsWith('.vue') ? source.replace('const props =', () => `${line}const props =`) : `${source}\n${line}`
+    expect(added).not.toBe(source)
+    expect(saidOfOne(new Map(SRC).set(file, added))).toEqual([`${file}: files`])
+  })
+
+  it('is found out where an innocent word has gone, so that the table lets nothing stand in its place', () => {
+    const file = 'src/lib/files.ts'
+    const without = SRC.get(file).replace('/api/files/', '/api/kept/')
+    expect(without).not.toBe(SRC.get(file))
+    expect(saidOfOne(new Map(SRC).set(file, without))).toEqual([`${file}: /api/files/, no more`])
   })
 
   it('is found by what it imports: the four it all comes from, what takes from them or draws a panel, and the components those draw with', () => {
@@ -361,7 +409,7 @@ describe('the code every panel is drawn from', () => {
   // Each a helper that a file above runs, or one that such a helper runs.
   it('is followed into the helpers of lib that it runs, and theirs, but not into the App’s words', () => {
     const helpers = drawnFrom(SRC).flatMap(([file, , isHelper]) => (isHelper ? [file] : []))
-    expect(helpers).toEqual(expect.arrayContaining(['context', 'moments', 'when', 'paths', 'meter', 'utils'].map((name) => `src/lib/${name}.ts`)))
+    expect(helpers).toEqual(expect.arrayContaining(['context', 'moments', 'when', 'paths', 'meter', 'utils', 'open', 'outputs', 'files', 'file-words'].map((name) => `src/lib/${name}.ts`)))
     // The dashboard takes a type from it, and runs none of it.
     expect(helpers).not.toContain('src/lib/api.ts')
   })

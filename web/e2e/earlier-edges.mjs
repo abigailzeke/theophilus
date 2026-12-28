@@ -132,10 +132,9 @@ try {
       await page.waitForFunction(() => document.querySelectorAll('[data-testid=earlier] [data-testid=message-text]').length === 60, { polling: 50, timeout: 10000 })
       await new Promise((resolve) => setTimeout(resolve, 400))
       const placed = await page.evaluate(() => {
-        const view = document.querySelector('[data-testid=conversation-view]').getBoundingClientRect()
         const mine = [...document.querySelectorAll('[data-testid=user-message] [data-testid=message-text]')].filter((bubble) => !bubble.closest('[data-testid=earlier]')).at(-1)
         const box = mine.getBoundingClientRect()
-        return { top: Math.round(box.top), bottom: Math.round(box.bottom), viewTop: Math.round(window.e2e.topEdge()), viewBottom: Math.round(view.bottom) }
+        return { top: Math.round(box.top), bottom: Math.round(box.bottom), viewTop: Math.round(window.e2e.topEdge()), viewBottom: Math.round(window.e2e.footEdge()) }
       })
       assert.ok(placed.bottom > placed.viewTop && placed.top < placed.viewBottom, `the user’s message is off the page: ${JSON.stringify(placed)}`)    } finally {
       await close()

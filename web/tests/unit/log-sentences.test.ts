@@ -150,10 +150,12 @@ const LISTED: Array<[string, string]> = [
   ['user_settings', 'user_settings.set_paced_bubbles'],
   ['dashboard', 'panel_filled'],
   ['dashboard', 'order_ignored'],
+  ['dashboard', 'size_ignored'],
   ['dashboard', 'answers_unchecked'],
   ['dashboard', 'dashboard.show'],
   ['dashboard', 'dashboard.read'],
   ['dashboard', 'dashboard.arrange'],
+  ['dashboard', 'dashboard.resize'],
   ['dashboard', 'user_settings.read'],
   ['dashboard', 'memory.open_session'],
   ['dashboard', 'conversation.latest_updates'],
@@ -261,7 +263,7 @@ describe('a sentence for every entry of the design', () => {
     expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'usage', on: true }, 'ok')).toBe('The API server showed the dashboard panel usage.')
     expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'connection:fares', on: false }, 'ok')).toBe('The API server hid the dashboard panel connection:fares.')
     expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'usage', on: false, reason: 'newer_version' }, 'ChoiceRefused')).toBe('Could not hide the dashboard panel usage: the dashboard’s file was saved by a newer version of Theophilus.')
-    expect(says('dashboard', 'dashboard.read', { caller: 'api_server', reason: 'not_choices' }, 'ok')).toBe('The API server could not read the saved dashboard choices (the dashboard’s file is damaged), so the default panels and order are shown.')
+    expect(says('dashboard', 'dashboard.read', { caller: 'api_server', reason: 'not_choices' }, 'ok')).toBe('The API server could not read the saved dashboard choices (the dashboard’s file is damaged), so the default panels, order and sizes are used.')
     expect(says('dashboard', 'panel_filled', { panel: 'files', dropped: 0 }, 'ok')).toBe('Filled the dashboard panel files.')
     expect(says('dashboard', 'panel_filled', { panel: 'files', dropped: 1 }, 'ok')).toBe('Filled the dashboard panel files, leaving out 1 item that did not fit.')
     expect(says('dashboard', 'panel_filled', { panel: 'memory', reason: 'memory_unavailable' }, 'NotFilled')).toBe('Could not fill the dashboard panel memory: the memory is unavailable.')
@@ -273,6 +275,14 @@ describe('a sentence for every entry of the design', () => {
     expect(says('dashboard', 'dashboard.arrange', { caller: 'api_server', count: 4 }, 'ok')).toBe('The API server changed the order of the dashboard panels.')
     expect(says('dashboard', 'dashboard.arrange', { caller: 'api_server', count: 4, reason: 'newer_version' }, 'ChoiceRefused')).toBe('Could not change the order of the dashboard panels: the dashboard’s file was saved by a newer version of Theophilus.')
     expect(says('dashboard', 'order_ignored')).toBe('The saved order of the dashboard panels could not be read, so the default order is used.')
+  })
+
+  it('says of the dashboard which panel was given which size, or was not', () => {
+    expect(says('dashboard', 'dashboard.resize', { caller: 'api_server', panel: 'usage', size: 'wide' }, 'ok')).toBe('The API server changed the size of the dashboard panel usage to wide.')
+    expect(says('dashboard', 'dashboard.resize', { caller: 'api_server', panel: 'usage' }, 'ok')).toBe('The API server changed the size of the dashboard panel usage.')
+    expect(says('dashboard', 'dashboard.resize', { panel: 'usage', size: 'wide' })).toBe('Changing the size of the dashboard panel usage to wide, outcome unknown.')
+    expect(says('dashboard', 'dashboard.resize', { caller: 'api_server', panel: 'usage', size: 'wide', reason: 'newer_version' }, 'ChoiceRefused')).toBe('Could not change the size of the dashboard panel usage: the dashboard’s file was saved by a newer version of Theophilus.')
+    expect(says('dashboard', 'size_ignored')).toBe('The saved sizes of the dashboard panels could not be read, so the default sizes are used.')
   })
 
   it('says of a panel that it did not hear a quote, and of one that it could not be checked, each as what it is', () => {
@@ -295,7 +305,8 @@ describe('a sentence for every entry of the design', () => {
     for (const [reason, words] of Object.entries(reasons)) {
       expect(says('dashboard', 'dashboard.show', { panel: 'usage', on: true, reason }, 'ChoiceRefused')).toBe(`Could not show the dashboard panel usage: ${words}.`)
       expect(says('dashboard', 'dashboard.arrange', { count: 4, reason }, 'ChoiceRefused')).toBe(`Could not change the order of the dashboard panels: ${words}.`)
-      expect(says('dashboard', 'dashboard.read', { reason }, 'ok')).toBe(`Could not read the saved dashboard choices (${words}), so the default panels and order are shown.`)
+      expect(says('dashboard', 'dashboard.resize', { panel: 'usage', size: 'tall', reason }, 'ChoiceRefused')).toBe(`Could not change the size of the dashboard panel usage: ${words}.`)
+      expect(says('dashboard', 'dashboard.read', { reason }, 'ok')).toBe(`Could not read the saved dashboard choices (${words}), so the default panels, order and sizes are used.`)
       expect(says('dashboard', 'panel_filled', { panel: 'usage', reason }, 'NotFilled')).toBe(`Could not fill the dashboard panel usage: ${words}.`)
     }
     expect(says('dashboard', 'dashboard.show', { panel: 'usage', on: false }, 'OSError')).toBe('Could not hide the dashboard panel usage: the system reported an error.')
@@ -351,6 +362,7 @@ describe('a sentence for every entry of the design', () => {
     expect(entries.length).toBe(recording.split('self.record(').length - 2)
     expect(recording).toContain('self.record(component, table.entry(name)')
     expect(entries).toContainEqual(['dashboard', 'order_ignored'])
+    expect(entries).toContainEqual(['dashboard', 'size_ignored'])
     expect(entries.filter(([part, name]) => says(part, name).startsWith(UNKNOWN))).toEqual([])
   })
 

@@ -5,15 +5,15 @@
 // It is offered once something has arrived below since the user left the
 // end, however near it they are, and otherwise while more than one whole
 // screen of the conversation lies below what is shown, a screen being what
-// the scroller shows below the App's top; and never while the conversation
-// follows its end or travels there. The travel is a smooth scroll that reads
+// the scroller shows between the App's top and its foot; and never while the
+// conversation follows its end or travels there. The travel is a smooth scroll that reads
 // the end afresh on every frame, so that a reply arriving, or anything else
 // that changes the conversation's height, never leaves it short of the end;
 // a scroll of the user's own takes over at once; and under reduced motion it
 // arrives on its first frame.
 import { onScopeDispose, readonly, ref, type Ref } from 'vue'
 import { reducedMotion } from './motion'
-import { underTop } from './viewport'
+import { underEdges } from './viewport'
 
 // What the way back reads of a scroller.
 export interface Scrolled {
@@ -23,7 +23,8 @@ export interface Scrolled {
 }
 
 // Whether more than one whole screen of the conversation lies below what
-// is shown, when `under` of the scroller's height lies under the App's top.
+// is shown, when `under` of the scroller's height lies under the App's top and
+// its foot.
 export const farFromEnd = (view: Scrolled, under = 0) => view.scrollHeight - view.scrollTop - view.clientHeight > view.clientHeight - under
 
 // How long a travel takes, in milliseconds, for a distance measured in
@@ -47,7 +48,7 @@ export function travelToEnd(element: HTMLElement, ended: () => void, reduced = f
   const end = () => element.scrollHeight - element.clientHeight
   const from = element.scrollTop
   const begun = performance.now()
-  const duration = reduced ? 0 : travelTime((end() - from) / (element.clientHeight - underTop(element)))
+  const duration = reduced ? 0 : travelTime((end() - from) / (element.clientHeight - underEdges(element)))
   let placed = from
   let id = 0
   const step = () => {
@@ -84,7 +85,7 @@ export function useLatest(scroller: Ref<HTMLElement | null>) {
     reading ||= requestAnimationFrame(() => {
       reading = 0
       const element = scroller.value
-      shown.value = !stop && !follows && element !== null && (below || farFromEnd(element, underTop(element)))
+      shown.value = !stop && !follows && element !== null && (below || farFromEnd(element, underEdges(element)))
     })
   }
   function travel(ended: () => void) {

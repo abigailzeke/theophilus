@@ -7,9 +7,10 @@ panels, since there are more kinds than one panel has blocks; and a tool
 with no definition has the generic one. And no part of the dashboard names a
 panel that ships, nor does what reads and hears a message's quotes of their
 things, nor what passes those on, the route of a message and the Chat turn;
-and the join passes on a panel's mark, its lead, its size and its rows and
-reads none of them, so that none is drawn, filled or ordered by a case of
-its own."""
+and the join passes on a panel's mark, its lead and its rows and reads none
+of them, and gives its definition's size where the user has chosen none and
+reads it for nothing else, so that none is drawn, filled or ordered by a
+case of its own."""
 
 import ast
 import re
@@ -178,6 +179,28 @@ def test_one_with_no_definition_has_the_generic_panel_and_can_be_first(
         "as_of": None, "blocks": [{"kind": "text", "text": line}]}
 
 
+@pytest.mark.parametrize("size", SIZES)
+def test_one_given_another_size_over_the_wire_is_read_with_it(tmp_path,
+                                                              size):
+    id, title = f"connection:{drawn()}", drawn()
+    entry = Entry(id, CONNECTION, title, CONNECTED, (Tool("a", "b"),))
+    world = World([], dashboard=Dashboard(
+        shipped(kind_and_name), registry=lambda: [entry],
+        unseen=lambda id: None, choices=DashboardFile(tmp_path),
+        fill=partial(fill, {"own": lambda definition, tool: Given([]),
+                            "tool": lambda definition, tool: Given([])})))
+    try:
+        before = world.request("GET", "/api/dashboard")[2]["panels"]
+        status, _, body = world.request("PUT", f"/api/dashboard/{id}",
+                                        {"size": size})
+        after = world.request("GET", "/api/dashboard")[2]
+    finally:
+        world.server.stop()
+    assert status == 200 and body == after
+    assert (before[-1]["id"], before[-1]["size"]) == (id, "small")
+    assert after["panels"] == [*before[:-1], {**before[-1], "size": size}]
+
+
 # No panel is named in the code.
 
 
@@ -284,7 +307,7 @@ def test_the_route_and_the_chat_turn_pass_quotes_on_and_name_no_panel(module):
 
 
 # What the join passes on of a definition.
-PASSED = ["mark", "lead", "size", "rows"]
+PASSED = ["mark", "lead", "rows"]
 
 
 def passed_on(source, words=PASSED):
@@ -319,13 +342,34 @@ def test_the_join_passes_on_how_a_panel_is_drawn_and_reads_none_of_it():
                  "first = [each for each in panels if each[0].lead]",
                  'first = getattr(definition, "lead")',
                  'wide = panel["mark"]',
-                 'if definition.size == "wide": pass',
                  "shown = held.blocks[:definition.rows]",
                  'def least(it): return {"rows": it.rows or 1}',
                  'made = replace(definition, mark="tool")',
                  "match definition:\n    case Definition(mark=word): pass",
                  'def again(definition): return {"mark": "tool"}'):
         assert passed_on(f"{source}\n{case}\n") != (PASSED, [])
+
+
+def of_the_definitions_size(source):
+    """Every place of source's code that reads a size of anything but what
+    the user chose, by its syntax tree."""
+    return [ast.unparse(node) for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Attribute) and node.attr == "size"
+            and ast.unparse(node.value) != "chosen"]
+
+
+def test_the_join_gives_the_definitions_size_where_none_is_chosen_alone():
+    source = KNOWN["theophilus.dashboard"].read_text(encoding="utf-8")
+    assert of_the_definitions_size(source) == ["definition.size"]
+    [given] = [node for node in ast.walk(ast.parse(source))
+               if isinstance(node, ast.IfExp)
+               and "definition.size" in ast.unparse(node)]
+    assert ast.unparse(given) == \
+        "size if size in SIZES else definition.size"
+    # A case by one would be found.
+    for case in ('if definition.size == "wide": pass',
+                 "tall = [each for each in panels if each[0].size]"):
+        assert len(of_the_definitions_size(f"{source}\n{case}\n")) == 2
 
 
 def test_the_table_of_marks_is_the_one_place_that_holds_them():

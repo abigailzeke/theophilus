@@ -685,8 +685,7 @@ async function run(variant) {
     await waitText(page, '[data-testid=message-failure][data-state=waiting]', 'Updating memory. This message is sent again shortly')
     await page.waitForFunction(() => {
       const waiting = document.querySelector('[data-testid=message-failure][data-state=waiting]')?.getBoundingClientRect()
-      const view = document.querySelector('[data-testid=conversation-view]')?.getBoundingClientRect()
-      return waiting && view && waiting.bottom <= view.bottom + 1
+      return waiting && waiting.bottom <= window.e2e.footEdge() + 1
     })
     await check(page, 'a message waiting for a wrap-up')
     await shot(page, '06b-waiting-for-wrap-up')

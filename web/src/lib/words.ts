@@ -419,6 +419,11 @@ const panelOf = (f: Facts): Said => {
   const panel = f.text('panel')
   return panel !== null ? [t(' '), s(panel)] : []
 }
+// The size it was given, as the words after the panel.
+const sizeOf = (f: Facts): Said => {
+  const size = f.text('size')
+  return size !== null ? [t(' to '), s(size)] : []
+}
 
 // An item of the work queue, by its number, which is all the log keeps of
 // one; and why a change of the queue, or a read of it, came to nothing, by
@@ -540,6 +545,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
       return [t('Filled the dashboard panel'), ...panelOf(f), ...(dropped ? [t(`, leaving out ${counted(dropped, 'item', 'items')} that did not fit`)] : []), t('.')]
     },
     order_ignored: () => [t('The saved order of the dashboard panels could not be read, so the default order is used.')],
+    size_ignored: () => [t('The saved sizes of the dashboard panels could not be read, so the default sizes are used.')],
     // A panel could not be looked through for what a message with no reply
     // had answered, as a message ends or is heard, or as the server starts.
     answers_unchecked: (f) => [t('Could not check the dashboard panel'), ...panelOf(f), t(' for answers whose message has no reply'), ...(f.outcome !== null ? [t(': '), failure(f.outcome)] : []), t('.')],
@@ -1226,12 +1232,17 @@ const CALLS: Record<string, Call> = {
   // Recorded only where the choices kept could not be read, and count as
   // none made.
   'dashboard.read': {
-    done: (f) => [t('Could not read the saved dashboard choices'), ...(f.text('reason') !== null ? [t(' ('), why(f, DASHBOARD_REFUSED), t(')')] : []), t(', so the default panels and order are shown')],
+    done: (f) => [t('Could not read the saved dashboard choices'), ...(f.text('reason') !== null ? [t(' ('), why(f, DASHBOARD_REFUSED), t(')')] : []), t(', so the default panels, order and sizes are used')],
     doing: () => [t('Reading the saved dashboard choices')],
   },
   'dashboard.arrange': {
     ...plainCall('Changed the order of the dashboard panels', 'Changing the order of the dashboard panels'),
     failed: (f) => [t('Could not change the order of the dashboard panels'), ...dashboardRefused(f)],
+  },
+  'dashboard.resize': {
+    done: (f) => [t('Changed the size of the dashboard panel'), ...panelOf(f), ...sizeOf(f)],
+    doing: (f) => [t('Changing the size of the dashboard panel'), ...panelOf(f), ...sizeOf(f)],
+    failed: (f) => [t('Could not change the size of the dashboard panel'), ...panelOf(f), ...dashboardRefused(f)],
   },
   // An item by its number alone. An item added has a reason where the queue
   // before it could not be read and was set aside.
@@ -1560,9 +1571,11 @@ export const W = {
     yesterday: 'Yesterday',
     // The folder a file lies in under outputs/.
     folder: (folder: string) => `In ${isolated(folder)}`,
-    // A file's type, its size and the time it was last changed, in a row.
-    facts: (type: string, size: string, time: string) => `${type} · ${size} · ${time}`,
-    // Why a file cannot be opened here, by the server's word for it.
+    // A file's type and its size, as any row says them, and the time it was last
+    // changed, in a row.
+    facts: (typeAndSize: string, time: string) => `${typeAndSize} · ${time}`,
+    // Why a file cannot be opened here, by the server's word for it: one that
+    // is gone since it was listed among them, which a panel's list may have.
     refused: {
       unsupported_type: 'Only JPEG, PNG and WebP images, PDFs and UTF-8 text files can be opened here.',
       too_large: `Too large to open here. The limit is ${sizeWords(MOST_BYTES)}, or ${sizeWords(MOST_PICTURE_BYTES)} for an image.`,
@@ -1570,6 +1583,7 @@ export const W = {
       too_many_pixels: 'This image has more than 4,096 pixels on a side, so it cannot be opened here.',
       bad_name: 'The file name contains an unsupported character, so the file cannot be opened here.',
       not_read: 'The server cannot read this file, so it cannot be opened here.',
+      gone: 'No longer on the server',
     } as Record<string, string>,
     refusedOther: 'This file cannot be opened here.',
     // Deleting a file: its control's name; the question it asks, with
@@ -1594,8 +1608,10 @@ export const W = {
     open: (waiting: number) => `Dashboard, ${figure(waiting)} for you`,
     // Of a panel that the dashboard no longer has, or no longer shows.
     gone: (title: string) => `${isolated(title)} is no longer on the dashboard.`,
-    // The name of the way back to the conversation.
+    // The name of the way back to the conversation, and, from a file opened
+    // out of a panel, of the way back to it.
     back: 'Back to the conversation',
+    backTo: 'Back to the dashboard',
     loading: 'Loading…',
     // One panel, being read for the first time, as a screen reader hears it.
     loadingOf: (title: string) => `${isolated(title)} is loading`,
@@ -1707,6 +1723,7 @@ export const W = {
     hide: 'Hide',
     place: (at: number, of: number) => `${figure(at)} of ${figure(of)}`,
     notShown: 'Not shown',
+    whileHidden: (agent: string) => `While a panel with questions for you is hidden, ${agent ? isolated(agent) : 'the agent'} asks new ones in the conversation.`,
     kinds: { 'module': 'Installed services', 'account': 'Account connectors', 'connection': 'Connections', 'built-in': 'Built-in tools', 'own': 'Theophilus', 'other': 'Other tools' },
     show: (title: string) => `Show ${isolated(title)}`,
   },

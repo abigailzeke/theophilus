@@ -56,7 +56,8 @@ export function blocksLook(root, isShort = false) {
 }
 
 // The words of a card's blocks: a title in the control's size and semibold,
-// as a question is, but for one that is answered, in grey and lighter; a
+// as a question is, but for one that is answered or of an item that is lost, in
+// grey and lighter; a
 // note, a value and a line of text in the text's colour, facts and names and
 // what stands under a question in grey, and in short a note too, each of
 // these in the small size; and what says that a question is in the message in
@@ -73,7 +74,8 @@ export function wordsLook(root, isShort = false) {
     }
   }
   want('[data-slot=block-text]', { size: small, weight: '400', colour: colour('foreground') })
-  want('[data-slot=block-list] [data-slot=item-title]', { size: themed('font-size', '--text-control'), weight: '600', colour: colour('foreground') })
+  want('[data-slot=block-list] [data-slot=item]:not([data-state=lost]) [data-slot=item-title]', { size: themed('font-size', '--text-control'), weight: '600', colour: colour('foreground') })
+  want('[data-slot=block-list] [data-slot=item][data-state=lost] [data-slot=item-title]', { size: themed('font-size', '--text-control'), weight: '500', colour: colour('muted-foreground') })
   want('[data-slot=block-list] [data-slot=item-text]', { size: small, weight: '400', colour: colour(isShort ? 'muted-foreground' : 'foreground') })
   want('[data-slot=block-list] [data-slot=item-description]', { size: small, weight: '400', colour: colour('muted-foreground') })
   want('[data-slot=block-question]:not([data-state=answered]) h3 bdi', { size: themed('font-size', '--text-control'), weight: '600', colour: colour('foreground') })

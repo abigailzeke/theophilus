@@ -4,7 +4,7 @@
 // What e2e/drive.mjs forgives of the refusals a drive declares, heard from
 // pages that stand in for Chrome's: a span opened with openRefusals takes
 // every refusal of its kind under its path from its page while it is open,
-// and nothing else.
+// and nothing else, and has to have taken one unless it says that it may not.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -87,6 +87,24 @@ describe('a span of refusals', () => {
     const phone = await page()
     drive.openRefusals(phone, DISCONNECTED, '/api/').close()
     expect(drive.quiet()).toEqual([`refusals declared and none logged: ${DISCONNECTED} under /api/`])
+  })
+
+  it('may have nothing refused in it where it says so, and hears what comes after it all the same', async () => {
+    const phone = await page()
+    drive.openRefusals(phone, DISCONNECTED, '/api/', { mayBeNone: true }).close()
+    expect(drive.quiet()).toEqual([])
+    const away = drive.openRefusals(phone, DISCONNECTED, '/api/', { mayBeNone: true })
+    phone.log(failed(DISCONNECTED), '/api/permissions')
+    away.close()
+    expect(drive.quiet()).toEqual([])
+    phone.log(failed(DISCONNECTED), '/api/permissions')
+    expect(drive.quiet()).toEqual([`console error: ${failed(DISCONNECTED)} (at /api/permissions)`])
+  })
+
+  it('fails when it was never closed, though it may have nothing refused in it', async () => {
+    const phone = await page()
+    drive.openRefusals(phone, DISCONNECTED, '/api/', { mayBeNone: true })
+    expect(drive.quiet()).toEqual([`refusals declared and never closed: ${DISCONNECTED} under /api/`])
   })
 
   it('fails when it was never closed', async () => {

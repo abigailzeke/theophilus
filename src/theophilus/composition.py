@@ -1462,7 +1462,8 @@ class Theophilus:
             unseen=lambda id: tool_sources.unseen(id, off()),
             choices=recorder.proxy(
                 DashboardFile(self.configuration.settings_dir,
-                              recorder.order_ignored), "api_server",
+                              recorder.order_ignored,
+                              recorder.size_ignored), "api_server",
                 "dashboard"),
             fill=recorder.filling(partial(fill, sources)))
 

@@ -2,21 +2,27 @@
 // one dashboard and the fake API: its row in the place that the frame gives
 // it, and the way back that says; that it has the dashboard read as it opens,
 // and once more as a share's window starts again; each of the states given
-// through to its page, and Retry held until the answer; and that nothing on it
-// can be pressed but a tile, a question, Retry and the way back. How it stands
+// through to its page, and Retry held until the answer; that nothing on it can
+// be pressed but a tile, a question, Retry, the way back and Edit; and arranging,
+// from Edit to Done, with each change asked of the server once. How it stands
 // in the App is held by frame-under-the-top.test.ts, what the App does with a
 // question that was pressed, by answering.test.ts, and how it looks, by
 // e2e/dashboard.mjs. Then a panel opened from its tile, whose modal dialog is a
 // stand-in's (modal-dialogs.ts): what is read while it is open; asked for
 // again; where the focus is once it has closed; and one that goes meanwhile.
-// And a question, pressed on its tile and in its panel: what is quoted, and
-// what is marked.
+// A file, pressed in its panel: what is said with it, and the way back to it. And
+// a question, pressed on its tile and in its panel: what is quoted, and what is
+// marked.
 
 import { h, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Result } from '../../src/lib/api'
+import type { AttachedFile } from '../../src/lib/files'
+import type { PanelStanding } from '../../src/lib/panel-standing'
+import { layOut } from './dashboard-stand'
 import { settle } from './fake'
 import { mount, pastTheMountingMillisecond } from './kit-mount'
+import { desktop, media } from './media'
 import { modalDialogs } from './modal-dialogs'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
@@ -33,6 +39,8 @@ const panel = (id: string, more: Given = {}) => ({ id, title: `The ${id}`, shown
 const question = (number: number, words: string, more: Given = {}) => ({ number, revision: 1, asks: 'answer', question: words, ...more })
 const asking = (...items: Given[]) => ({ size: 'wide', rows: 3, count: items.length, blocks: [{ kind: 'questions', items }] })
 const QUESTIONS = { ...asking(question(1, 'Which night?'), question(2, 'Which train?')), rows: 1 }
+const LISTED = [['trips/map.png', 'image/png'], ['trips/day-2.md', 'text/markdown']].map(([path, type]) => ({ title: path.split('/')[1], file: path, media_type: type, bytes: 2048, changed: '2026-12-23T19:31:07.123456789+00:00' }))
+const FILES = { kind: 'list', items: [...LISTED, { title: 'boat.zip', file: 'boat.zip', refused: 'unsupported_type' }] }
 const UNREACHABLE: Result<unknown> = { ok: false, kind: 'unreachable' }
 const refused = (error: string): Result<unknown> => ({ ok: false, kind: 'refused', status: 500, error, message: '' })
 
@@ -56,9 +64,10 @@ const answerNow = (): Result<unknown> => ({ ok: true, data: structuredClone(held
 
 let made: Awaited<ReturnType<typeof mount>> | null = null
 async function opened() {
-  const said: string[] = []
+  const said: unknown[] = []
   const isShown = ref(true)
-  made = await mount(() => [h('div', { id: 'views-row' }), ...(isShown.value ? [h(DashboardView, { agent: 'Rowan', top: '#views-row', onBack: () => said.push('back'), onReply: ({ panel, number }: { panel: string; number: number }) => said.push(`reply to ${number} of ${panel}`) })] : [])])
+  const it = ref<InstanceType<typeof DashboardView> | null>(null)
+  made = await mount(() => [h('div', { id: 'views-row' }), ...(isShown.value ? [h(DashboardView, { ref: it, agent: 'Rowan', top: '#views-row', onBack: () => said.push('back'), onView: ({ id }: AttachedFile) => said.push(`view ${id}`), onRead: ({ id }: AttachedFile, stood: PanelStanding) => said.push(`read ${id}`, stood), onReply: ({ panel, number }: { panel: string; number: number }) => said.push(`reply to ${number} of ${panel}`) })] : [])])
   await settle()
   const { root } = made
   const part = (name: string) => root.querySelector<HTMLElement>(`[data-testid=${name}]`)
@@ -66,6 +75,7 @@ async function opened() {
     root,
     said,
     part,
+    it: () => it.value!,
     words: (name: string) => part(name)?.textContent?.replace(/[\u2068\u2069]/g, '').trim() ?? null,
     tiles: () => [...root.querySelectorAll<HTMLElement>('[data-testid=dashboard-tile]')].map((tile) => tile.dataset.panel),
     press: async (element: Element | null) => {
@@ -217,12 +227,127 @@ describe('what its page is given', () => {
     expect([seen, view.tiles()]).toEqual([[[true, null], [true, 'true'], [true, null], [true, 'true'], [null, null]], ['one', 'two']])
   })
 
-  it('offers nothing to press but a tile, a question, Retry and the way back: neither arranging, nor a control that would do nothing', async () => {
+  it('offers nothing to press but a tile, a question, Retry, the way back and Edit: no control that would do nothing', async () => {
     await ready(panel('one', { failure: 'failed', blocks: [] }), panel('two', { failure: 'failed', blocks: [] }), panel('asked', QUESTIONS), panel('away', { shown: false, blocks: [] }))
     const view = await opened()
     const controls = [...view.root.querySelectorAll<HTMLElement>('button, a, input, select, textarea')]
-    expect(controls.map((control) => control.dataset.testid ?? control.dataset.slot ?? control.getAttribute('aria-label')?.replace(/[\u2068\u2069]/g, '')).toSorted()).toEqual(['Reply: Which night?', 'block-more', 'button', 'dashboard-back', 'tile-title', 'tile-title', 'tile-title'])
-    expect(view.part('dashboard-edit')).toBeNull()
+    expect(controls.map((control) => control.dataset.testid ?? control.dataset.slot ?? control.getAttribute('aria-label')?.replace(/[\u2068\u2069]/g, '')).toSorted()).toEqual(['Reply: Which night?', 'block-more', 'button', 'dashboard-back', 'dashboard-edit', 'tile-title', 'tile-title', 'tile-title'])
+  })
+})
+
+describe('arranging', () => {
+  type View = Awaited<ReturnType<typeof opened>>
+  beforeEach(() => layOut())
+  afterEach(() => void vi.restoreAllMocks())
+  // Edit or Done pressed, once its first moments are over.
+  const turn = async (view: View) => {
+    const press = new MouseEvent('click', { bubbles: true, cancelable: true })
+    Object.defineProperty(press, 'timeStamp', { value: performance.now() + 1000 })
+    view.part('dashboard-edit')!.dispatchEvent(press)
+    await nextTick()
+    await nextTick()
+  }
+  const control = (view: View) => view.words('dashboard-edit')
+  const pick = async (view: View, id: string) => view.press([...view.root.querySelectorAll<HTMLElement>('[data-testid=tile-pick]')].find((each) => each.closest<HTMLElement>('[data-panel]')!.dataset.panel === id)!)
+  const isSaving = (view: View) => view.part('dashboard-edit')!.querySelector('[data-slot=spinner]') !== null
+  const PANELS = [panel('one', { size: 'small' }), panel('two', QUESTIONS), panel('three'), panel('away', { shown: false, blocks: [] })]
+
+  it('begins by Edit, while a press on a tile or on a question of it picks the tile, and opens and quotes nothing, with no way back; and ends by Done', async () => {
+    await ready(...PANELS)
+    const view = await opened()
+    const seen = [[control(view), Boolean(view.part('dashboard-back')), Boolean(view.part('arrange-hint'))]]
+    await turn(view)
+    seen.push([control(view), Boolean(view.part('dashboard-back')), Boolean(view.part('arrange-hint'))])
+    const answers = [...view.root.querySelectorAll<HTMLElement>('[data-testid=dashboard-tile] :is(button, a)')].filter((each) => !each.closest('[inert]')).map((each) => each.dataset.testid)
+    await pick(view, 'two')
+    const picked = view.part('arrange-bar')!.querySelector('bdi')!.textContent
+    await turn(view)
+    seen.push([control(view), Boolean(view.part('dashboard-back')), Boolean(view.part('arrange-bar'))])
+    expect([seen, answers, picked, view.said, view.part('panel-dialog')]).toEqual([[['Edit', true, false], ['Done', false, true], ['Edit', true, false]], Array(3).fill('tile-pick'), 'The two', [], null])
+  })
+
+  it('asks the server once for an order, a size, a hide and a show, each in its turn, with what was asked for there at once and still as each is answered; and Done has a spinner until the last answer', async () => {
+    // Each small, so that they are drawn in their order.
+    const SMALL = PANELS.map((each) => ({ ...each, size: 'small' }))
+    await ready(...SMALL)
+    const { world } = held.fake!
+    const gives: ((answer: Result<unknown>) => void)[] = []
+    Object.assign(world, { chosen: [], arranged: [], dashboardWrites: Array.from({ length: 4 }, () => new Promise<Result<unknown>>((resolve) => gives.push(resolve))) })
+    const view = await opened()
+    await turn(view)
+    await pick(view, 'one')
+    const now = () => [view.tiles().join(' '), dashboard.state.panels.find(({ id }) => id === 'one')!.size, isSaving(view)]
+    const [seen, asked] = [[now()], [] as string[][]]
+    for (const press of ['arrange-later', 'arrange-tall', 'arrange-hide']) {
+      await view.press(view.part(press))
+      seen.push(now())
+    }
+    await view.press(view.part('not-shown')!.querySelector('[data-panel=away]'))
+    const last = now()
+    const [ONE, TWO, THREE, AWAY] = SMALL
+    const [SIZED, HIDDEN] = [{ ...ONE!, size: 'tall' }, { ...ONE!, size: 'tall', shown: false, blocks: [] }]
+    const answers = [[TWO, ONE, THREE, AWAY], [TWO, SIZED, THREE, AWAY], [TWO, HIDDEN, THREE, AWAY], [TWO, HIDDEN, THREE, panel('away')]]
+    for (const [at, panels] of answers.entries()) {
+      await settle()
+      asked.push([...world.arranged.map((order) => order.join(' ')), ...world.chosen.map(({ id, ...sets }) => `${id} ${Object.values(sets)[0]}`)])
+      expect(now()).toEqual(last)
+      // Any reading made meanwhile has what the server had by then.
+      world.dashboard = { panels: panels as Given[] }
+      gives[at]!(answerNow())
+    }
+    await settle()
+    expect(seen).toEqual([['one two three', 'small', false], ['two one three', 'small', true], ['two one three', 'tall', true], ['two three', 'tall', true]])
+    expect([last, now()]).toEqual([['two three away', 'tall', true], ['two three away', 'tall', false]])
+    const ALL = ['two one three away', 'one tall', 'one false', 'away true']
+    expect(asked).toEqual([1, 2, 3, 4].map((count) => ALL.slice(0, count)))
+  })
+
+  it('has a change that the server refuses gone, with why over the bar, and asked for again by its Retry', async () => {
+    await ready(...PANELS)
+    const { world } = held.fake!
+    Object.assign(world, { chosen: [], dashboardWrites: [refused('failed')] })
+    const view = await opened()
+    await turn(view)
+    await pick(view, 'one')
+    await view.press(view.part('arrange-wide'))
+    await settle()
+    const sizeNow = () => [view.part('arrange-bar')!.querySelector('[aria-pressed=true]')!.getAttribute('aria-label'), view.part('dashboard-refused')?.querySelector('[role=alert]')?.textContent ?? null]
+    const gone = sizeNow()
+    await pastTheMountingMillisecond()
+    await view.press(view.part('dashboard-refused')!.querySelector('button'))
+    await settle()
+    expect([gone, sizeNow(), world.chosen]).toEqual([['Small', 'Could not save the change.'], ['Wide', null], Array(2).fill({ id: 'one', size: 'wide' })])
+  })
+
+  it('is offered by no control before there is a dashboard, nor where that could not be loaded, and is as soon as it is', async () => {
+    held.fake!.world.dashboardReads = []
+    const give = later()
+    held.fake!.store.state.phase = 'ready'
+    await settle()
+    held.fake!.world.dashboard = { panels: PANELS }
+    const next = later()
+    const view = await opened()
+    const seen = [[Boolean(view.part('dashboard-loading')), control(view)]]
+    await give(UNREACHABLE)
+    await next(UNREACHABLE)
+    seen.push([Boolean(view.part('dashboard-failed')), control(view)])
+    await view.press(view.part('dashboard-failed')!.querySelector('button'))
+    await settle()
+    seen.push([view.tiles().length === 3, control(view)])
+    expect(seen).toEqual([[true, null], [true, null], [true, 'Edit']])
+  })
+
+  it('is over once the view is left, which opens again to be read, with what was asked for', async () => {
+    await ready(...PANELS)
+    held.fake!.world.dashboardWrites = []
+    const first = await opened()
+    await turn(first)
+    await pick(first, 'one')
+    await first.press(first.part('arrange-later'))
+    await first.close()
+    made!.unmount()
+    const view = await opened()
+    expect([control(view), view.part('arrange-bar'), view.tiles(), view.part('dashboard-back') !== null]).toEqual(['Edit', null, ['two', 'one', 'three'], true])
   })
 })
 
@@ -266,16 +391,16 @@ describe('a panel opened', () => {
     expect([...seen, view.part('panel-dialog')]).toEqual([true, null, true, null, true, null, true, 1, true, null])
   })
 
-  it('offers a reply to each question of it, and nothing else to press but what closes it, and what asks for it again where it could not be read', async () => {
-    await ready(...panels())
+  it('offers a reply to each question of it and each file of it that opens, and nothing else to press but what closes it, and what asks for it again where it could not be read', async () => {
+    await ready(panel('three', { ...QUESTIONS, blocks: [...QUESTIONS.blocks, FILES] }))
     const view = await opened()
     await view.press(tile(view, 'three'))
-    const controls = () => [...view.part('panel-dialog')!.querySelectorAll('button, a')].map((control) => (control as HTMLElement).dataset.testid ?? control.getAttribute('aria-label')?.replace(/[\u2068\u2069]/g, ''))
+    const controls = () => [...view.part('panel-dialog')!.querySelectorAll('button, a')].map((control) => (control as HTMLElement).dataset.testid ?? control.getAttribute('aria-label')?.replace(/[\u2068\u2069]/g, '') ?? control.querySelector('bdi')!.textContent)
     const seen = [controls()]
     await again(panel('three', { ...QUESTIONS, blocks: [], failure: 'queue_unread' }))
     seen.push(controls())
-    const questions = ['Reply: Which night?', 'Reply: Which train?']
-    expect(seen).toEqual([[...questions, 'panel-close'], ['panel-refresh', ...questions, 'panel-close']])
+    const held = ['Reply: Which night?', 'Reply: Which train?', 'map.png', 'day-2.md']
+    expect(seen).toEqual([[...held, 'panel-close'], ['panel-refresh', ...held, 'panel-close']])
   })
 
   it('is asked for again by its ID, held until the answer, with nothing said of the page', async () => {
@@ -342,6 +467,109 @@ describe('a panel opened', () => {
     const before = focus()
     await again()
     expect([before, view.part('panel-dialog')!.querySelector('h2') === document.activeElement]).toEqual(['panel-refresh', true])
+  })
+})
+
+describe('a file in an opened panel', () => {
+  type View = Awaited<ReturnType<typeof opened>>
+  const tile = (view: View, id: string) => [...view.root.querySelectorAll<HTMLElement>('[data-testid=dashboard-tile]')].find((each) => each.dataset.panel === id)!.querySelector('button')
+  const row = (view: View, words: string) => [...view.part('panel-dialog')!.querySelectorAll<HTMLElement>('li a')].find((link) => link.textContent!.includes(words))!
+  const again = async (...panels: Given[]) => {
+    held.fake!.world.dashboard = { panels }
+    held.fake!.store.state.dashboardNoticed += 1
+    await settle()
+  }
+  const listing = (more: Given = {}) => panel('two', { title: 'Notes', blocks: [FILES], ...more })
+  const close = async (view: View) => {
+    await pastTheMountingMillisecond()
+    view.part('panel-close')!.click()
+    await settle()
+  }
+  beforeEach(() => void media(desktop))
+
+  it('that is pressed is said, a picture to be viewed, and Markdown to be read with where it stood: its panel, its path, and how far the page and the panel were scrolled; and the panel stays open', async () => {
+    await ready(panel('one'), listing())
+    const view = await opened()
+    view.part('dashboard-view')!.scrollTop = 420
+    await view.press(tile(view, 'two'))
+    view.part('panel-body')!.scrollTop = 70
+    await pastTheMountingMillisecond()
+    await view.press(row(view, 'map.png'))
+    await view.press(row(view, 'day-2.md'))
+    expect([view.said, view.part('panel-dialog') !== null]).toEqual([['view trips/map.png', 'read trips/day-2.md', { panel: 'two', file: 'trips/day-2.md', page: 420, scrolled: 70 }], true])
+  })
+
+  const STOOD: PanelStanding = { panel: 'two', file: 'trips/day-2.md', page: 420, scrolled: 70 }
+  // What the way back finds: whether the panel is open, how far each is
+  // scrolled, what has the focus, and what the page says.
+  const found = (view: View) => {
+    const at = document.activeElement as HTMLElement
+    const focused = at === view.part('dashboard-title') ? 'the page’s title' : at === view.part('panel-dialog')?.querySelector('h2') ? 'the panel’s title' : at.querySelector('bdi')?.textContent
+    return [view.part('panel-dialog') !== null, view.part('dashboard-view')!.scrollTop, view.part('panel-body')?.scrollTop ?? null, focused, view.words('dashboard-refused')]
+  }
+
+  it('is where the way back leads: its panel open again, the page and the panel scrolled as they were, with the focus on its row, and, once that is closed, on its tile', async () => {
+    await ready(panel('one'), listing())
+    const view = await opened()
+    view.it().backToPanel(STOOD)
+    await settle()
+    const back = found(view)
+    await close(view)
+    expect([back, view.part('panel-dialog'), document.activeElement === tile(view, 'two')]).toEqual([[true, 420, 70, 'day-2.md', null], null, true])
+  })
+
+  it.each([
+    ['is there no more', [LISTED[0]]],
+    ['opens no more', [LISTED[0], { title: 'day-2.md', file: 'trips/day-2.md', refused: 'gone' }]],
+  ])('that %s has the way back lead to its panel’s title, as it is then or a moment later', async (_how, items) => {
+    const without = listing({ blocks: [{ kind: 'list', items }] })
+    await ready(panel('one'), without)
+    let view = await opened()
+    view.it().backToPanel(STOOD)
+    await settle()
+    const seen = [found(view)]
+    made!.unmount()
+    // It is there as the view comes, and gone by the view's own fresh read.
+    await again(panel('one'), listing())
+    const give = later()
+    view = await opened()
+    view.it().backToPanel(STOOD)
+    await settle()
+    seen.push(found(view))
+    held.fake!.world.dashboard = { panels: [panel('one'), without] }
+    await give(answerNow())
+    seen.push(found(view))
+    expect(seen).toEqual([[true, 420, 70, 'the panel’s title', null], [true, 420, 70, 'day-2.md', null], [true, 420, 70, 'the panel’s title', null]])
+  })
+
+  it.each([
+    ['has gone', () => [panel('one')]],
+    ['was hidden', () => [panel('one'), listing({ shown: false, blocks: [] })]],
+  ])('whose panel %s has the way back open none, with the focus on the page’s title, and the page says so by its title until the user goes on, and not while the server is not reached', async (_how, gone) => {
+    await ready(panel('one'), listing())
+    await again(...gone())
+    held.fake!.world.dashboardReads.push(UNREACHABLE)
+    const view = await opened()
+    view.it().backToPanel(STOOD)
+    await settle()
+    const seen = [found(view)]
+    expect(view.words('dashboard-notice')).toContain('The server is not responding.')
+    await again(...gone())
+    seen.push(found(view))
+    expect([view.part('dashboard-notice'), view.part('dashboard-refused')!.querySelector('button')]).toEqual([null, null])
+    await view.press(tile(view, 'one'))
+    seen.push(found(view))
+    const said = 'Notes is no longer on the dashboard.'
+    expect(seen).toEqual([[false, 420, null, 'the page’s title', null], [false, 420, null, 'the page’s title', said], [true, 420, 0, 'the panel’s title', null]])
+  })
+
+  it('whose panel has gone, and is shown again after the way back, has that open by no hand but the user’s', async () => {
+    await ready(panel('one'))
+    const view = await opened()
+    view.it().backToPanel(STOOD)
+    await settle()
+    await again(panel('one'), listing())
+    expect([view.tiles(), found(view)]).toEqual([['one', 'two'], [false, 420, null, 'the page’s title', null]])
   })
 })
 
