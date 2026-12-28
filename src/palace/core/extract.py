@@ -12,20 +12,20 @@ beside no other until it is read, since each prompt that held it would be
 refused as well, and no older one is given in its place. What stands beside a
 segment may be such a thing all the same, as a message that only the model
 before took. So a segment that is not taken is asked about once more with
-nothing beside it but the people, and then with no more of these than their
-names, before it is cut. And so neither a message that no model can read nor a
-provider that hangs keeps a run from what is new, or from its end.
+nothing beside it but the people, and then with no more than the names of those
+whom it may name, before it is cut. And so neither a message that no model can
+read nor a provider that hangs keeps a run from what is new, or from its end.
 
 Three limits of that are known. Where a model can keep nothing of more than
 three new messages, and of more than one in twenty, each run fails by them and
 nothing is decided: so four do until eighty are waiting. The line of a person
 or of a thing that stands beside every segment, and is not taken, costs each of
-them some four calls in place of one, and the name of a person that is not
-holds up all reading. And that no answer came in time says nothing of a
-message's words, so that one that is only late is given beside the others:
-where every prompt that holds it takes too long, what is said just after it, up
-to where it no longer fits beside a segment, is late as well until a model is
-quick enough."""
+them some four calls in place of one; and the name of a person that is not
+holds up what may name them, and that of the user or the agent all reading. And
+that no answer came in time says nothing of a message's words, so that one that
+is only late is given beside the others: where every prompt that holds it takes
+too long, what is said just after it, up to where it no longer fits beside a
+segment, is late as well until a model is quick enough."""
 
 from collections import deque
 from collections.abc import Container, Iterable, Iterator, Sequence
@@ -36,7 +36,7 @@ from typing import Any, NamedTuple
 from palace.core import limits
 from palace.core.answers import EXTRACT, wrong_with
 from palace.core.episodes import written
-from palace.core.known import Known, known
+from palace.core.known import Known, known, who_may_be_named
 from palace.core.limits import tokens
 from palace.core.lines import (
     end_line,
@@ -331,16 +331,17 @@ def _messages(running: Running) -> Iterator[Message]:
 
 def _less_and_less(running: Running, segment: Segment) -> Iterator[_Given]:
     """What a call is given of a segment, and what the next is each time that
-    it was not taken: all there is; nothing beside it but the people; and of
-    these no more than their names. What is no less than the one before it is
-    left out."""
+    it was not taken: all there is; nothing beside it but the people; and no
+    more than the names of those whom it may name, since a name may be why
+    too. What is no less than the one before it is left out."""
     given = _given(running, segment)
     yield given
     alone = _given(running, segment, alone=True)
     if alone != given:
         yield alone
     named = alone._replace(known=known(
-        map(_by_name, alone.people), (), alone.messages))
+        map(_by_name, who_may_be_named(alone.people, alone.messages)), (),
+        alone.messages))
     if named != alone:
         yield named
 

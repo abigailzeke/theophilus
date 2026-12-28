@@ -42,9 +42,9 @@ def telling_words(text: str, names: Iterable[str]) -> tuple[str, ...]:
     each two characters that stand side by side are a word there, as search
     engines have it, and one that stands alone is one."""
     left_out = COMMON | {_plain(word) for name in names
-                         for word in _divided(name)}
+                         for word in divided(name)}
     once: dict[str, str] = {}
-    for word in _divided(text):
+    for word in divided(text):
         if _plain(word) not in left_out and not _has_too_many_parts(word):
             once.setdefault(word.casefold(), word)
     return tuple(once.values())
@@ -64,7 +64,7 @@ def _plain(word: str) -> str:
     return word.casefold().replace("\u2019", "'")
 
 
-def _divided(text: str) -> Iterator[str]:
+def divided(text: str) -> Iterator[str]:
     """The words of a text, each run of a script written without spaces in
     them as its characters two by two, each with the marks that go on with
     it."""
