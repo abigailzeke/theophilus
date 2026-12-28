@@ -49,7 +49,8 @@ it('gives its place to an icon of the panel’s own, which is the mask of one el
   const [drawn] = root.children
   expect([root.childElementCount, drawn.localName, drawn.childNodes.length, drawn.getAttribute('aria-hidden'), drawn.dataset.testid, drawn.dataset.mark]).toEqual([1, 'span', 0, 'true', 'panel-mark', 'icon'])
   expect(drawn.style.getPropertyValue('--icon')).toBe(`url(${ICON})`)
-  expect([...drawn.classList]).toEqual(expect.arrayContaining(['bg-current', 'mask-(--icon)', 'size-9']))
+  // Where the user's own colours take the place of a page's, in one of theirs.
+  expect([...drawn.classList]).toEqual(expect.arrayContaining(['bg-current', 'forced-colors:bg-[CanvasText]', 'mask-(--icon)', 'size-9']))
   expect(asked.map(({ src }) => src)).toEqual([ICON])
   unmount()
 })
