@@ -20,7 +20,13 @@
 // definition, under its own ID and title, and its items are as that one's. And
 // state.listing holds more, each {id, title, files}, which list files as the
 // server's own list of the newest does: each file there is by its path and when
-// it was changed, with a note and a detail where it has them.
+// it was changed, with a note and a detail where it has them. And state.offered
+// holds the panels of a service that is installed with the server, after the
+// server's own: each whole, as the server would answer it, its icon, what it says
+// while it holds nothing and why it could not be read among it, since what a
+// service gives, and how that is held, is no part of the stub. The user's choices
+// are kept of one as of any other, and one that is hidden holds nothing and has no
+// failure, whatever its service does.
 
 import { readFileSync } from 'node:fs'
 import { toSecond } from './stub.mjs'
@@ -160,13 +166,15 @@ function failureOf(id, { memoryDown, conversationShut, panelFailures }) {
 }
 
 // Every panel there is, in the default order: its definition, the tool it shows,
-// or null, and what it holds, asked for as it is shown.
+// or null, and what it holds, asked for as it is shown; but of one that is given
+// whole, that alone.
 function panelsOf(state, found) {
   const like = (given) => DEFINED.find(({ id }) => id === given)
   return [
     ...state.asking.map(({ id, title, items }) => [{ ...like('queue'), id, title }, null, () => OWN.queue({ queue: items }, found)]),
     ...state.listing.map(({ id, title, files }) => [{ ...like('files'), id, title }, null, async () => ({ blocks: [await listOf(files, found)] })]),
     ...DEFINED.map((definition) => [definition, null, () => OWN[definition.id](state, found)]),
+    ...state.offered.map((whole) => [whole]),
     ...toolsOf(state).map((tool) => [{ ...GENERIC, id: tool.id, title: tool.title }, tool, async () => ({ blocks: tool.count === null ? [] : text(tool.count === 1 ? '1 tool' : `${tool.count} tools`) })]),
   ]
 }
@@ -204,10 +212,15 @@ export function panelsArranged(state, body) {
   return null
 }
 
+// What is left out of a panel that is given whole while it is hidden.
+const HIDDEN = { failure: null, reason: undefined, why: undefined, as_of: null, blocks: [] }
+
 // What GET /api/dashboard answers, by the stub's state.
 export async function dashboardOf(state, found) {
-  const panel = async ([{ id, title, mark, lead = null, size, rows = null, shown: byDefault }, tool, holds]) => {
+  const panel = async ([whole, tool, holds]) => {
+    const { id, title, mark, lead = null, size, rows = null, shown: byDefault } = whole
     const shown = state.panelsShown[id] ?? byDefault
+    if (!holds) return { ...whole, shown, size: state.panelsSize[id] ?? size, ...(!shown && HIDDEN) }
     const failure = shown ? failureOf(id, state) : null
     const { blocks, count = 0, as_of = null } = shown && !failure ? await holds() : { blocks: [] }
     return { id, title, mark, lead, size: state.panelsSize[id] ?? size, rows, tool: tool?.id ?? null, kind: tool?.kind ?? null, state: tool?.state ?? null, shown, failure: null, ...failure, count: count || null, as_of, blocks }
