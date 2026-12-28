@@ -33,10 +33,11 @@
 <rect x="440" y="626" width="342" height="118" rx="14" fill="#35260b" stroke="#d97706" stroke-width="2"/>
 <text x="456" y="678" text-anchor="start"><tspan font-size="30" fill="#fde68a" font-weight="700">Chat turn</tspan></text>
 <text x="456" y="710" text-anchor="start"><tspan font-size="25" fill="#fde68a">function</tspan></text>
-<rect x="18" y="868" width="228" height="118" rx="14" fill="#1c232d" stroke="#8b98a9" stroke-width="2" stroke-dasharray="9 7"/>
-<text x="34" y="904" text-anchor="start"><tspan font-size="30" fill="#d5dde6" font-weight="700">Other data</tspan></text>
-<text x="34" y="936" text-anchor="start"><tspan font-size="25" fill="#d5dde6">memory, usage,</tspan></text>
-<text x="34" y="968" text-anchor="start"><tspan font-size="25" fill="#d5dde6">files, tools</tspan></text>
+<rect x="18" y="868" width="228" height="118" rx="14" fill="#35260b" stroke="#d97706" stroke-width="2" stroke-dasharray="9 7"/>
+<text x="34" y="904" text-anchor="start"><tspan font-size="30" fill="#fde68a" font-weight="700">Agent status</tspan></text>
+<text x="34" y="936" text-anchor="start"><tspan font-size="25" fill="#fde68a">read model</tspan></text>
+<path d="M35,953 v12 a8,4 0 0 0 16,0 v-12 a8,4 0 0 0 -16,0 a8,4 0 0 0 16,0" fill="none" stroke="#fde68a" stroke-width="2"/>
+<text x="59" y="968" text-anchor="start"><tspan font-size="25" fill="#fde68a">in each source</tspan></text>
 <rect x="264" y="868" width="352" height="118" rx="14" fill="#1e2148" stroke="#818cf8" stroke-width="2"/>
 <text x="280" y="904" text-anchor="start"><tspan font-size="30" fill="#c7d2fe" font-weight="700">Work queue</tspan></text>
 <text x="280" y="936" text-anchor="start"><tspan font-size="25" fill="#c7d2fe">queue of questions</tspan></text>

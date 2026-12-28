@@ -123,8 +123,8 @@ def question(theme: Theme) -> Figure:
     dashboard = draw.box("code", 18, api.bottom + 62, 400, 118, *DASHBOARD,
                          kept="dashboard.json")
     turn = draw.box("code", 440, dashboard.y, 342, 118, *CHAT_TURN)
-    status = draw.box("folder", 18, dashboard.bottom + 124, 228, 118,
-                      "Other data", "memory, usage,", "files, tools",
+    status = draw.box("code", 18, dashboard.bottom + 124, 228, 118,
+                      "Agent status", "read model", kept="in each source",
                       aside=True)
     queue = draw.box("record", 264, status.y, 352, 118, "Work queue",
                      "queue of questions", kept="work_queue.json")
