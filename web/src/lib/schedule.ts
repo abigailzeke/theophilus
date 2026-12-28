@@ -13,9 +13,11 @@
 //
 // A thing may have begun on another day than the one it is listed on, or end on
 // another, by this device's clock: that day then stands in its hour's place, so
-// that no hour of another day is read as one of this.
+// that no hour of another day is read as one of this. The midnight that a day ends
+// with is an hour of it to a thing that ends then.
 
 import type { ScheduleBlock, Scheduled } from './dashboard'
+import type { Moment } from './moments'
 import { clockTime, dayKey } from './when'
 
 export const itemsOf = ({ groups }: ScheduleBlock): Scheduled[] => groups.flatMap(({ items }) => items)
@@ -106,17 +108,22 @@ export interface When {
 const dayIn = (month: 'short' | 'long', date: Date): string => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month }).format(date)
 export const dayAlone = (date: Date): When => ({ drawn: dayIn('short', date), heard: dayIn('long', date), isHour: false })
 
-function whenOf({ day }: ScheduleBlock, time: Scheduled['time']): When | null {
-  if (time === null) return null
-  if (!isSameDay(time.date, day.date)) return dayAlone(time.date)
+function whenOf(time: Moment, isOfTheDay: boolean): When | null {
+  if (!isOfTheDay) return dayAlone(time.date)
   if (time.whole) return null
   const hour = clockTime(time.date, undefined, false)
   return { drawn: hour, heard: hour, isHour: true }
 }
 // The same of a thing's beginning and of its end, on the day of its block; or
-// null where that is of the day itself and has no hour, or is not there.
-export const beginsAs = (block: ScheduleBlock, item: Scheduled): When | null => whenOf(block, item.time)
-export const endsAs = (block: ScheduleBlock, item: Scheduled): When | null => whenOf(block, endOf(item))
+// null where that is of the day itself and has no hour, or is not there. An end is
+// of the day too where the last moment before it is.
+export const beginsAs = ({ day }: ScheduleBlock, { time }: Scheduled): When | null => time && whenOf(time, isSameDay(time.date, day.date))
+export function endsAs({ day }: ScheduleBlock, item: Scheduled): When | null {
+  const until = endOf(item)
+  if (until === null) return null
+  const justBefore = new Date(until.date.getTime() - 1)
+  return whenOf(until, isSameDay(until.date, day.date) || (!until.whole && isSameDay(justBefore, day.date)))
+}
 
 // What became of a thing of a day from one reading of it to the next.
 export interface Change {

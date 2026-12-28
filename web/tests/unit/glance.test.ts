@@ -377,6 +377,11 @@ describe('a day in rows at a glance', () => {
     expect(led({ ...given, failure: 'failed', at: new Date(2027, 3, 15, 9, 35) })[0]).toEqual(['09:30', 'Collect the spare key', null])
   })
 
+  it('says of one that ends at midnight that it does by its hour, and not by the day that begins then', () => {
+    const given = { ...day([thing(5, 'Night watch', { time: at(15, 22), until: at(16, 0) })]), ...clock(23) }
+    expect([led(given)[0], says(given)]).toEqual([['Now', 'Night watch', 'Until 00:00'], 'Night watch, now, until 00:00.'])
+  })
+
   it('has of a thing of several days that it is under way, until the day it ends on, or else the day it began on, whether it has an hour or a date alone', () => {
     expect([led(day([SAILS]))[0], says(day([SAILS, LOW]))]).toEqual([['Now', 'Dry the sails', 'Until 17 Apr'], 'Dry the sails, now, until 17 April. 1 more.'])
     const open = { ...SAILS, until: undefined }

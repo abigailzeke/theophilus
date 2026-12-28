@@ -204,6 +204,14 @@ describe('what stands where a thing’s hour would, and its end’s', () => {
     expect([stands(from(1, [9], [8])), stands(thing(1, { time: DAY, until: '2027-04-14' })), stands(thing(1, { time: iso(9), until: '2027-04-14' })), stands(thing(1, { until: iso(10) })), stands(thing(1, { until: '2027-04-17' }))]).toEqual([[hour('09:00'), null], [null, null], [hour('09:00'), null], [null, hour('10:00')], [null, date('17 Apr', '17 April')]])
   })
 
+  it('is, of an end at the midnight that its day ends with, 00:00, and of one at a later midnight, or past it, the day that begins then', () => {
+    expect([stands(from(1, [22], [0, 0, 16])), stands(from(1, [22], [0, 1, 16])), stands(thing(1, { time: iso(22), until: '2027-04-16' })), stands(from(1, [22, 0, 14], [0, 0, 15]))]).toEqual([[hour('22:00'), hour('00:00')], [hour('22:00'), date('16 Apr', '16 April')], [hour('22:00'), date('16 Apr', '16 April')], [date('14 Apr', '14 April'), hour('00:00')]])
+    const three = from(1, [9, 0, 14], [0, 0, 17])
+    expect(['2027-04-14', '2027-04-15', '2027-04-16'].map((on) => stands(three, on)[1])).toEqual([date('17 Apr', '17 April'), date('17 Apr', '17 April'), hour('00:00')])
+    // One that begins then is of the day after.
+    expect(stands(from(1, [0, 0, 16]))).toEqual([date('16 Apr', '16 April'), null])
+  })
+
   it('is a day by this device’s clock, where the source’s is on another', () => {
     const late = thing(1, { time: iso(23, 30, 14), until: iso(0, 30, 15) })
     expect(stands(late)).toEqual([date('14 Apr', '14 April'), hour('00:30')])
