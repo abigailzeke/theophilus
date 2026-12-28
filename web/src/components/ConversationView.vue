@@ -48,7 +48,7 @@ import { RING, toneClasses, toneOf } from '../lib/tiles'
 import { useFollowing } from '../lib/following'
 import { useLatest } from '../lib/latest'
 import type { About } from '../lib/log'
-import { replyTiles } from '../lib/markdown'
+import { firstLine, replyTiles } from '../lib/markdown'
 import { usePace } from '../lib/pace'
 import { marksAcross, type Timed } from '../lib/timeline'
 import type { Pending } from '../lib/store'
@@ -223,7 +223,7 @@ function messageWhen(time: string | null): string {
 const FIRST = 40
 function firstWords(text: string, files: readonly AttachedFile[] = []): string {
   if (!text.trim() && files.length) return firstNames(files)
-  const line = [...(text.split('\n')[0] ?? '').trim()]
+  const line = [...firstLine(text).trim()]
   return line.length > FIRST ? `${line.slice(0, FIRST).join('')}…` : line.join('')
 }
 function firstNames(files: readonly AttachedFile[]): string {

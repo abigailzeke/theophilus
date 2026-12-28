@@ -1759,10 +1759,11 @@ class _Handler(BaseHTTPRequestHandler):
         agent is told what is quoted, and which of it has changed since;
         one of a thing that is gone is passed over. A question so answered
         waits again where the message ends with no reply. The text holds the
-        words of what is quoted, each line after "> ", for whoever reads the
-        message: the server reads none of them, and GET /api/messages gives
-        no quotes, so a message sent again brings its quotes again, and one
-        that an App sends again after a reload, having kept none, has none.
+        words of what is quoted, each line after "> " and its marks escaped
+        as Markdown escapes them, for whoever reads the message: the server
+        reads none of them, and GET /api/messages gives no quotes, so a
+        message sent again brings its quotes again, and one that an App
+        sends again after a reload, having kept none, has none.
 
         Responds with server-sent events: "recorded", {"sender", "time"},
         once the message is recorded, before the reply begins, so that the

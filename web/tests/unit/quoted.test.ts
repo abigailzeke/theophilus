@@ -159,6 +159,12 @@ describe('the message as it is sent', () => {
     expect(quoted.state.things).toEqual([two])
   })
 
+  it('has the marks in a question escaped, and those in the user’s own words as they were typed', () => {
+    const asked = { ...thing({ question: 'Is __init__.py kept?' }), answer: 'Yes, __all__ of it.' }
+    const spoken = spokenOf({ words: '# of guests' })
+    expect(textOf([asked, spoken], '# And *thanks*.')).toBe('> Is \\_\\_init\\_\\_.py kept?\nYes, __all__ of it.\n\n> \\# of guests\n\n# And *thanks*.')
+  })
+
   it('is the user’s own words as they are where nothing goes with them', () => {
     expect([textOf([], '  two\n'), textOf([thing()], '  two\n'), textOf([], '')]).toEqual(['  two\n', '  two\n', ''])
     expect(quotesOf([thing()])).toEqual([])

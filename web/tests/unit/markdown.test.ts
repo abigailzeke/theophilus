@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { documentHtml, HEADING_ID, messageHtml, replyTiles, slugOf, sureSoFar } from '../../src/lib/markdown'
+import { documentHtml, firstLine, HEADING_ID, messageHtml, quotationOf, replyTiles, slugOf, sureSoFar } from '../../src/lib/markdown'
 import { MOST_DRAWN } from '../../src/lib/reader'
+import { codePoint } from '../../src/lib/visible'
 
 // HTML in a fresh element, as the App puts it on the page.
 function element(html: string): HTMLElement {
@@ -426,6 +427,120 @@ const numbers = (text: string) => [...said(text).querySelectorAll('ol')].flatMap
 // The lines a message is drawn on, as her tile keeps them: each block's, a
 // box of line breaks alone being as many blank ones.
 const lines = (text: string) => [...said(text).querySelectorAll('p, div, pre')].flatMap((block) => block.textContent!.replace(/\n$/, '').split('\n'))
+
+// A question quoted over an answer, as it is drawn: how many quotations there
+// are, the words of the first, less where a link in it leads, each link of it,
+// whatever else is in it, and the answer's bold.
+function quoting(question: string) {
+  const box = said(`${quotationOf(question)}\nYes, **do**.`)
+  const quotation = box.querySelector('blockquote')!
+  for (const to of quotation.querySelectorAll('[data-testid=link-to]')) to.remove()
+  const links = [...quotation.querySelectorAll('a')]
+  return {
+    quotations: box.querySelectorAll('blockquote').length,
+    words: quotation.textContent!.slice(1, -1),
+    links: links.map((link) => [link.textContent, link.getAttribute('href')]),
+    others: [...quotation.querySelectorAll(':not(p, a, bdi)')].map((each) => each.localName),
+    answer: box.querySelector('blockquote + p > strong')?.textContent,
+  }
+}
+
+describe('a question that a message quotes', () => {
+  // Each question, and the line it stands in the message as.
+  const AT = 'https://example.com'
+  const QUESTIONS: Array<[question: string, line: string, link?: string]> = [
+    ['Is __init__.py kept?', '> Is \\_\\_init\\_\\_.py kept?'],
+    ['Does it take *args?', '> Does it take \\*args?'],
+    ['~~', '> \\~\\~'],
+    ['Is ` a mark?', '> Is \\` a mark?'],
+    ['```', '> \\`\\`\\`'],
+    ['# of guests for dinner?', '> \\# of guests for dinner?'],
+    ['## of guests?', '> #\\# of guests?'],
+    ['1) Pool or sea?', '> 1\\) Pool or sea?'],
+    ['1.', '> 1\\.'],
+    ['- none', '> \\- none'],
+    ['+ one', '> \\+ one'],
+    ['> nested', '> \\> nested'],
+    ['Is <b> bold?', '> Is \\<b> bold?'],
+    ['\\*', '> \\\\\\*'],
+    ['Is it C:\\_new\\files?', '> Is it C:\\\\\\_new\\\\files?'],
+    [`[a](${AT})`, `> \\[a](${AT})`, AT],
+    [`Is ${AT}/_a_b*c/__x__ up?`, `> Is ${AT}/_a_b*c/__x__ up?`, `${AT}/_a_b*c/__x__`],
+    [`Is it there (${AT}/a_)?`, `> Is it there (${AT}/a_)?`, `${AT}/a_`],
+    [`Is it ${AT}/a*`, `> Is it ${AT}/a\\*`, `${AT}/a`],
+    [`Is it *${AT}/a*`, `> Is it \\*${AT}/a\\*`, `${AT}/a`],
+    // As it is, where nothing in it would be read as a mark.
+    ...['Which train?', 'snake_case_name', '2*3 and 2**3?', '#1 or #2?', '-5 or +5?', '3.5 metres?', '>.>', 'Is &amp; a sign?', 'AT&T | O2 = ?', '---', '1.2)', 'هل نلتقي عند الميناء؟', '港はどこ？'].map((question): [string, string] => [question, `> ${question}`]),
+  ]
+  it.each(QUESTIONS)('is drawn as it was asked: %s', (question, line, link) => {
+    expect(quotationOf(question)).toBe(line)
+    expect(quoting(question)).toEqual({ quotations: 1, words: question, links: link ? [[link, link]] : [], others: [], answer: 'do' })
+  })
+
+  it('has for a link an http or https address with no backslash in it, and no other', () => {
+    for (const question of ['Write to mailto:help@example.net?', 'Is it <help@example.net>?', 'Is ftp://example.com up?', 'Is www.example.com up?', 'Is //example.com up?', `Is ${AT}/a\\_b up?`, `Is ${AT}/a\\b_c up?`]) expect(quoting(question), question).toMatchObject({ words: question, links: [] })
+    // Shown where it leads as any link is.
+    expect(said(quotationOf(`Is ${AT}@example.net up?`)).querySelector('blockquote [data-testid=link-to]')?.textContent).toBe(said(`Is ${AT}@example.net up?`).querySelector('[data-testid=link-to]')?.textContent)
+  })
+
+  it('is drawn as it was asked whatever it is made of, five thousand of them at random', () => {
+    // The same numbers at every run.
+    let at = 20261228
+    const below = (count: number) => {
+      at = (Math.imul(at, 1664525) + 1013904223) >>> 0
+      return Math.floor((at / 2 ** 32) * count)
+    }
+    const MARKS = ['`', '```', '~', '~~', '[', ']', '(', ')', '<', '>', '*', '**', '_', '__', '\\', '\\_', '#', '##', '-', '+', '.', '!', '&', '|', '=', ':', '"', '1.', '2)', '&amp;', '![', '](', '> ', '# ', '- ']
+    const OTHERS = ['a', 'cat', '7', 'snake_case', 'é', 'هل', 'الميناء', '港', '\u200f', '🙂', AT, `${AT}/a_b*c`, `${AT}/x_`, `${AT}/x*`, `(${AT}/(b))`, `<${AT}>`, `[a](${AT})`, `${AT}/\\_x`, 'http://', 'mailto:me@example.net', 'ftp://example.com']
+    const lists = [MARKS, OTHERS, [' ']]
+    const wrong: unknown[] = []
+    let linked = 0
+    for (let made = 0; made < 5000; ) {
+      const question = Array.from({ length: 1 + below(9) }, () => lists[below(3)]).map((list) => list[below(list.length)]).join('').trim()
+      if (!question) continue
+      made += 1
+      const drawn = quoting(question)
+      if (drawn.links.length) linked += 1
+      // A mark of direction is shown where a link stands beside it.
+      const words = drawn.links.length ? question.replaceAll('\u200f', codePoint(0x200f)) : question
+      const isRight = drawn.quotations === 1 && drawn.words === words && !drawn.others.length && drawn.answer === 'do' && drawn.links.every(([, href]) => /^https?:/.test(href!)) && firstLine(`${quotationOf(question)}\nYes.`) === `> ${question}`
+      if (!isRight) wrong.push([question, drawn])
+    }
+    expect(wrong).toEqual([])
+    expect(linked).toBeGreaterThan(1000)
+  })
+
+  // Each typed by hand, or sent before a question was escaped, and what it is
+  // drawn as inside its quotation.
+  it.each([
+    ['> **hey**', '<p><strong>hey</strong></p>'],
+    ['> - One', '<ul>\n<li><div>One</div>\n</li>\n</ul>'],
+    ['> > Two', '<blockquote>\n<p>Two</p>\n</blockquote>'],
+    ['> ¯\\_(ツ)_/¯', '<p>¯\\_(ツ)_/¯</p>'],
+    ['> C:\\_new\\files', '<p>C:\\_new\\files</p>'],
+    ['> Is __init__.py kept?', '<p>Is <strong>init</strong>.py kept?</p>'],
+    ['> # of guests for dinner?', '<p><strong>of guests for dinner?</strong></p>'],
+    ['>  Open daily.  ', '<p>Open daily.</p>'],
+    ['>     make', '<pre><code>make\n</code></pre>'],
+    ['> \\*One\\*\n> Two', '<p>\\*One\\*\nTwo</p>'],
+    ['> One\n> \\*Two\\*', '<p>One\n\\*Two\\*</p>'],
+    ['> \\*One\\*\n  > Two', '<p>\\*One\\*\nTwo</p>'],
+    ['> > \\*One\\*', '<blockquote>\n<p>\\*One\\*</p>\n</blockquote>'],
+  ])('is no other quotation, whose marks are read and whose backslashes stand: %j', (text, drawn) => {
+    expect(messageHtml(text)).toBe(`<blockquote>\n${drawn}\n</blockquote>\n`)
+  })
+  it('is none in a list', () => {
+    expect(said('- > \\*One\\*').querySelector('li > blockquote')?.textContent?.trim()).toBe('\\*One\\*')
+  })
+})
+
+describe('a message’s first line as plain text', () => {
+  it('has the words of the question it quotes, and is as it is where it quotes none', () => {
+    expect(firstLine(`${quotationOf('Is __init__.py kept?')}\nYes.`)).toBe('> Is __init__.py kept?')
+    for (const text of ['> **hey**', '> ¯\\_(ツ)_/¯', '\\*One\\*\nTwo', 'One', '', '\nTwo']) expect(firstLine(text), text).toBe(text.split('\n')[0])
+    expect(firstLine('> \\*One\\*\n> Two')).toBe('> \\*One\\*')
+  })
+})
 
 describe('a message of the user’s', () => {
   it('means by each mark what a reply means by it', () => {

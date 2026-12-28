@@ -27,6 +27,10 @@
 //   document lacks is drawn as its words;
 // - a relative picture is drawn as a reply draws a picture it does not
 //   load, "Image: " and its alternative text, and is no link.
+//
+// It also writes the line by which a message quotes a question, whose words are
+// plain text (quotationOf()), and has that line drawn, and read for whoever names
+// the message by it (firstLine()), as the question was asked.
 
 import markdownIt, { type Env, type MarkdownIt, type StateBlock, type Token } from 'markdown-it'
 import { codePoint, isHidden } from './visible'
@@ -382,10 +386,15 @@ function readOnce<T>(state: StateBlock, what: string, end: number, read: () => T
   return now
 }
 
+// What makes a line of a message a quotation, for whoever reads one and for
+// whoever writes one: a > and a space, after any spaces of its own.
+const QUOTED = /^[ \t]*> /
+export const isQuoted = (line: string): boolean => QUOTED.test(line)
+
 // The lines that a mark's run goes on through, each as lineOf() gives it, and
 // those of them it may end with.
 const RUNS = {
-  quotation: { through: /^> /, last: /[^> \t]/ },
+  quotation: { through: QUOTED, last: /[^> \t]/ },
   list: { through: new RegExp(`^${LIST_MARK}(?:[ \\t]|$)|^$`), last: /./ },
 }
 
@@ -553,6 +562,73 @@ function asTyped(tokens: Token[]): void {
       if (before === words) for (const mark of [opening, token]) Object.assign(mark, { type: 'text', nesting: 0, content: mark.markup })
     }
   }
+}
+
+// A question that a message quotes stands in it as a line that begins with > and
+// a space (lib/quoted.ts). Its words are plain text and the message is Markdown,
+// so what would be a mark in them is escaped as it is put there, by
+// quotationOf(), and the line is read back by the exact inverse of that: one
+// that is, letter for letter, what quotationOf() writes of a question is that
+// question, and is drawn as its words, in which no mark is read. Every other
+// line that is quoted is a quotation like any, whose marks are read and whose
+// backslashes stand (as_typed), so that nothing typed by hand is taken
+// for an escape but a line in which each mark has one.
+//
+// Of a question's words only an http or https address is read, found as any in
+// a message is: it is a link by the rules there are, and is written as it is,
+// since an escape in it would cut it short. One that holds a backslash is none.
+const asked = markdownIt('zero', { linkify: true }).enable('linkify')
+asked.linkify = typed.linkify
+asked.normalizeLinkText = typed.normalizeLinkText
+asked.normalizeLink = (address) => (address.includes('\\') ? '' : typed.normalizeLink(address))
+asked.validateLink = (address) => /^https?:/i.test(address) && whereTo(address) !== ''
+const partsOf = (question: string): Token[] => asked.parseInline(question, {})[0].children ?? []
+
+// The marks of a question's words: each of these wherever it stands, but a * or
+// a _, or several of one, between two letters or numbers, where they are none
+// (scanDelims()); and what would begin a heading, a quotation or a list at the
+// question's start, whose last character is the one that is escaped.
+const MARK = /[\p{L}\p{N}]([*_])\1*(?=[\p{L}\p{N}])|[\\`~[<*_]/gu
+const BEGINS = /^(?:#{1,6}|[>+-]|\d{1,9}[.)])(?=[ \t]|$)/
+const ESCAPED = /\\([\\`~[<*_#>+.)-])/g
+
+// The line that quotes a question.
+export function quotationOf(question: string): string {
+  const words = partsOf(question).map(({ level, content }) => (level ? content : content.replace(MARK, (mark) => (mark.length > 1 ? mark : `\\${mark}`))))
+  return `> ${words.join('').replace(BEGINS, (mark) => `${mark.slice(0, -1)}\\${mark.slice(-1)}`)}`
+}
+
+// The question that a line quotes, by the line and the one under it; or null
+// where it is no such line, or the first of a longer quotation. A question has
+// no space round it.
+function questionIn(line: string, next: string): string | null {
+  if (!isQuoted(line) || isQuoted(next)) return null
+  const question = line.slice(2).replace(ESCAPED, '$1')
+  return question && !/^[ \t]|[ \t]$/.test(question) && quotationOf(question) === line ? question : null
+}
+
+typed.block.ruler.before('marks_alone', 'question', (state, line, end, silent) => {
+  if (silent || state.level) return false
+  const [own, next] = [line, line + 1].map((each) => (each < end ? state.src.slice(state.bMarks[each], state.eMarks[each]) : ''))
+  const question = questionIn(own, next)
+  if (question === null) return false
+  state.line = line + 1
+  const map: [number, number] = [line, state.line]
+  state.push('blockquote_open', 'blockquote', 1).map = map
+  state.push('paragraph_open', 'p', 1).map = map
+  Object.assign(state.push('question', '', 0), { content: question, map })
+  state.push('paragraph_close', 'p', -1)
+  state.push('blockquote_close', 'blockquote', -1)
+  return true
+})
+typed.renderer.rules.question = (tokens, index, options, env, self) => self.renderInline(partsOf(tokens[index].content), options, env)
+
+// A message's first line as plain text, for whoever names the message by it: one
+// that quotes a question has that question's words, and any other is as it is.
+export function firstLine(text: string): string {
+  const [line, next = ''] = text.split('\n', 2)
+  const question = questionIn(line, next)
+  return question === null ? line : `> ${question}`
 }
 
 // A message of the user's as the HTML of its one tile, its line breaks in

@@ -35,7 +35,7 @@ function workOf(act: () => void): number {
   return work
 }
 
-const LINES = ['- a', '+ b', '  - c', '1. d', '3) e', '- ', '> f', '> ', '> > g', '> - h', '>', '# i', '```', '```j', '````', '~~~ k', '    l', 'm', '', '*n', 'o** `', '[p](https://a.co)', '![q](', '[](', ']r[ https://a.co']
+const LINES = ['- a', '+ b', '  - c', '1. d', '3) e', '- ', '> f', '> ', '> > g', '> - h', '> \\# n\\*', '>', '# i', '```', '```j', '````', '~~~ k', '    l', 'm', '', '*n', 'o** `', '[p](https://a.co)', '![q](', '[](', ']r[ https://a.co']
 
 // How much more work each character of a message is once the message has
 // grown: 1 where the work grows in step with the message.
