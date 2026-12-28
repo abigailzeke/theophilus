@@ -1346,6 +1346,37 @@ def test_an_answer_is_one_though_nothing_of_it_was_kept_and_over_a_stop(runs):
     assert answered_by(second) == [(1, "decide"), (1, "extract")]
 
 
+@pytest.mark.parametrize("stopped_in", ["extract", "decide"])
+def test_an_answer_of_the_model_before_says_nothing_of_the_next(
+        runs, monkeypatch, stopped_in):
+    """Where a run goes on after a start with another, which takes no request:
+    that is said of the provider, and not that the model could not read or
+    decide, and nothing is said to have been refused."""
+    monkeypatch.setattr(limits, "BATCH", 1)
+    first = runs(Model(), segment=20).start()
+    if stopped_in == "extract":
+        first.model.answers.append(each_told)
+        first.model.otherwise = first.model.waits
+        begun = first.model.begun
+    else:
+        first.model.decides.append(decision())
+        first.model.decides_otherwise = first.model.waits
+        begun = first.model.deciding
+    first.say(*["word " * 14] * 8)
+    given = first.ask()
+    begun(), begun()
+    first.stop()
+    first.choices.change_settings({"model": "large"})
+    second = runs(Model(otherwise=INVALID, decides_otherwise=INVALID)).start()
+    failure = second.ended(given)["failure"]
+    assert failure["kind"] == "provider_unavailable"
+    assert "is not valid" in failure["message"]
+    assert second.database._connection.execute(
+        "SELECT count(*) FROM set_aside WHERE tries > 0").fetchone() == (0,)
+    assert second.database._connection.execute(
+        "SELECT count(*) FROM refused_episodes").fetchone() == (0,)
+
+
 # The settings during a run.
 
 def test_a_run_keeps_the_model_that_it_started_with(runs):

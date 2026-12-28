@@ -608,6 +608,9 @@ class SqliteUnit(Unit):
                              "'completed'").fetchone()[0]
 
     def choose(self, run: int, provider: str, model: str | None) -> None:
+        self._execute("DELETE FROM functions_answered WHERE run IN (SELECT id "
+                      "FROM runs WHERE id = ? AND (provider, model) IS NOT "
+                      "(?, ?))", (run, provider, model))
         self._execute("UPDATE runs SET provider = ?, model = ? WHERE id = ?",
                       (provider, model, run))
 

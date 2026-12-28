@@ -180,10 +180,11 @@ class Running:
         self._counted(self.at, self._total)
 
     def had_answer(self, names: Iterable[str]) -> bool:
-        """Whether the model has answered any call of a function, by the names
-        of its steps, in this run, whatever became of that answer. Where it
-        has not, and the provider takes a request for one that is not valid,
-        nobody can tell whether what was asked or the provider is why."""
+        """Whether the model that the run calls now has answered any call of a
+        function, by the names of its steps, in this run, whatever became of
+        that answer. Where it has not, and the provider takes a request for one
+        that is not valid, nobody can tell whether what was asked or the
+        provider is why."""
         return not self._answered.isdisjoint(names)
 
     def is_counted(self, step: Step) -> bool:

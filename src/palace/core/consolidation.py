@@ -328,10 +328,12 @@ class Consolidation:
         except Failure as failure:
             raise RunFailed(RunFailure(SETTINGS_UNREADABLE,
                                        failure.message)) from failure
-        self._access.write(lambda unit: unit.choose(
-            run.number, chosen.name, chosen.model))
-        self._runs.put((replace(run, provider=chosen.name,
-                                model=chosen.model), chosen.provider))
+
+        def choose(unit: Unit) -> Run:
+            unit.choose(run.number, chosen.name, chosen.model)
+            return unit.last_run()
+
+        self._runs.put((self._access.write(choose), chosen.provider))
 
     def _work(self, run: Run, provider: Provider) -> None:
         running = Running(run, provider, self._access, self._log,

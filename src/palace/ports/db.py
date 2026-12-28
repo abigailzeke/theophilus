@@ -292,7 +292,8 @@ class Run(NewRun):
     completed run before it took in, or where none has completed the one that
     after names, or 0. done is how many calls it has stored, and total how
     many it is known to need. answered has the functions of which the model
-    answered a call, whatever became of that answer. unanswered is how many
+    that it calls now answered a call, whatever became of that answer.
+    unanswered is how many
     messages in a row, each asked about by itself, have come to no answer
     since one was, of which not_valid were in a request that the provider took
     for one that is not valid. leaves_late is whether it asks no more about
@@ -686,7 +687,8 @@ class Unit(Protocol):
 
     def choose(self, run: int, provider: str, model: str | None) -> None:
         """Have a run that is working call this provider and this model from
-        then on, each as NewRun has it."""
+        then on, each as NewRun has it. Where either is another than before,
+        no function had an answer of these yet."""
         ...
 
     def begin_step(self, run: int, at: At | None, count: int, release: str,
