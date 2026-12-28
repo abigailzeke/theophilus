@@ -1040,7 +1040,7 @@ function saysLook(dialog, meant) {
   const FILLS = { well: 'niche-top', plain: 'niche-top', wanting: 'warning-subtle', wrong: 'destructive-subtle', old: 'muted' }
   const INKS = { well: 'niche-foreground', plain: 'niche-foreground', wanting: 'warning', wrong: 'destructive', old: 'muted-foreground' }
   const which = ground.replace(/-old$/, '')
-  if (!getComputedStyle(niche).backgroundImage.includes(colour(FILLS[which])) || getComputedStyle(niche.querySelector('svg')).color !== colour(INKS[which])) problems.push(`its niche ${getComputedStyle(niche).backgroundImage}, its mark ${getComputedStyle(niche.querySelector('svg')).color}`)
+  if (!getComputedStyle(niche).backgroundImage.includes(colour(FILLS[which])) || getComputedStyle(niche.querySelector('[data-testid=panel-mark]')).color !== colour(INKS[which])) problems.push(`its niche ${getComputedStyle(niche).backgroundImage}, its mark ${getComputedStyle(niche.querySelector('[data-testid=panel-mark]')).color}`)
   const look = getComputedStyle(words)
   const [size, ink] = isOld ? [themed('font-size', '--text-base'), colour('muted-foreground')] : [themed('font-size', '--text-xl'), colour('popover-foreground')]
   if (look.fontSize !== size || look.fontWeight !== '600' || look.color !== ink) problems.push(`its words ${look.fontSize} ${look.fontWeight} ${look.color}, for ${size} 600 ${ink}`)

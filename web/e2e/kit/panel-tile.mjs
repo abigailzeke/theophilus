@@ -19,7 +19,7 @@
 // against what is behind them, from pixels, at rest and, on a laptop, under the
 // pointer and pressed; and, on a phone, its controls and its sides at each
 // width.
-import { drawnAt, ratioOf } from '../pixels.mjs'
+import { drawnAt } from '../pixels.mjs'
 import { rowRing } from './block-look.mjs'
 import { capsuleSeen } from './block-schedule.mjs'
 import { atWidths, causes, fixtures, givesWay, keptToRows, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
@@ -34,7 +34,7 @@ const EACH = SIZES.flatMap((size) => KINDS.map((kind) => ({ state: `tile-${kind}
 // they ask for, where there are fewer.
 const ROWS = { 'one-of-three': [1, null, 3], 'three-asked': [3, null], 'ten-asked': [3, '5 more questions · 2 answered'], standing: [3, null], 'all-answered': [3, null], club: [2, '2 more questions'], agenda: [3, '3 more items'], errands: [3, '1 more item'], letters: [3, '31 more items'], 'asked-kept': [1, null, 3], 'one-asked': [1, '9 more questions'], 'one-kept': [1, '9 more questions'], 'one-file': [1, '1 more item'], 'asked-to-read': [3, null] }
 // Each other state, and the ground it stands on.
-const STATES = { loading: 'plain', kept: 'plain', 'kept-well': 'plain', 'kept-below': 'plain', 'kept-again': 'plain', again: 'plain', never: 'plain', 'never-connected': 'plain', 'never-seen': 'plain', 'connected-again': 'plain', nothing: 'plain', wanting: 'wanting', wrong: 'wrong', 'wanting-kept': 'wanting', 'wrong-kept': 'wrong', 'wanting-silent': 'wanting', unlit: 'wrong', lost: 'plain', aged: 'plain', counted: 'plain', 'counted-line': 'plain', working: 'plain', 'kept-small': 'plain', 'kept-told': 'plain', 'lost-wide': 'plain', ...Object.fromEntries(['empty', 'empty-wide', 'never-pending', 'connected', 'connected-wide', 'connected-kept', 'connected-first', 'off', 'tool-account', 'tool-connection', 'tool-built-in', 'tool-own', 'tool-new', 'empty-kept', 'empty-again', 'connected-kept-again', 'connected-named', 'empty-kept-wide', 'connected-kept-wide', 'none-asked'].map((each) => [each, 'plain'])), 'working-tall': 'plain', 'connected-tall': 'plain', ...Object.fromEntries(Object.keys(ROWS).map((each) => [each, 'plain'])) }
+const STATES = { loading: 'plain', kept: 'plain', 'kept-well': 'plain', 'kept-below': 'plain', 'kept-again': 'plain', again: 'plain', never: 'plain', 'never-connected': 'plain', 'never-seen': 'plain', 'connected-again': 'plain', nothing: 'plain', wanting: 'wanting', wrong: 'wrong', 'wanting-kept': 'wanting', 'wrong-kept': 'wrong', 'wanting-silent': 'wanting', unlit: 'wrong', lost: 'plain', aged: 'plain', counted: 'plain', 'counted-line': 'plain', working: 'plain', 'kept-small': 'plain', 'kept-told': 'plain', 'lost-wide': 'plain', ...Object.fromEntries(['empty', 'empty-wide', 'never-pending', 'connected', 'connected-wide', 'connected-kept', 'connected-first', 'off', 'tool-module', 'tool-account', 'tool-connection', 'tool-built-in', 'tool-own', 'tool-new', 'empty-kept', 'empty-again', 'connected-kept-again', 'connected-named', 'empty-kept-wide', 'connected-kept-wide', 'none-asked'].map((each) => [each, 'plain'])), 'working-tall': 'plain', 'connected-tall': 'plain', ...Object.fromEntries(Object.keys(ROWS).map((each) => [each, 'plain'])) }
 const WIDE = ['kept', 'again', 'lost-wide', 'empty-wide', 'connected-wide', 'empty-kept-wide', 'connected-kept-wide', 'none-asked', ...Object.keys(ROWS)]
 // What each that is empty says, in one sentence; and those that say how they
 // stand, at their foot.
@@ -71,14 +71,14 @@ const DAY_ROWS = {
   'day-two': [['09:40 Fill the water tank', 'Today Paint the hull'], null],
   'day-six': [['06:30 Read the forecast', '08:00 High tide Now', '14 Apr Dry the sails Now', '09:40 Fill the water tank', 'Today Paint the hull', 'Today Order rope for the mainsail'], null],
   'day-twelve': [['08:00 High tide Now', '14 Apr Dry the sails Now', '09:40 Fill the water tank', '11:00 Meet the pilot at the outer quay', '12:15 Cast off'], '5 more items · 2 done'],
-  'day-done': [['06:30 Read the forecast', '08:00 High tide', '14 Apr Dry the sails', '09:40 Fill the water tank', 'Today Paint the hull'], '2 items done'],
+  'day-done': [['08:00 High tide', '14 Apr Dry the sails', '09:40 Fill the water tank', 'Today Paint the hull', 'Today Order rope for the mainsail'], '2 items done'],
   'day-untimed': [['Today Paint the hull', 'Today Order rope for the mainsail', 'Today Pay the harbour fee', 'Today Return the borrowed chart'], null],
   'day-kept': [['08:00 High tide', '14 Apr Dry the sails', '09:40 Fill the water tank', '11:00 Meet the pilot at the outer quay', '12:15 Cast off'], '5 more items · 2 done'],
 }
 const DAY_LEADS = {
-  'none': [['No sailing today.'], ['No sailing today.', 'Tell Lark when the boat goes out.']],
+  'none': [['No sailing today.', 'Tell Lark when the boat goes out.'], ['No sailing today.', 'Tell Lark when the boat goes out.']],
   'two': [['09:40', 'Fill the water tank', '1 more'], ['09:40', 'Fill the water tank', '1 more', 'No time set', 'Paint the hull']],
-  'six': [['Now', 'High tide', 'Until 08:50', '·', '3 more'], ['Now', 'High tide', 'Until 08:50', '·', '3 more', '14 Apr', 'Dry the sails', '09:40', 'Fill the water tank']],
+  'six': [['Now', 'High tide', 'Until 08:50', '·', '3 more'], ['Now', 'High tide', 'Until 08:50', '·', '3 more', '14 Apr', 'Dry the sails', '09:40', 'Fill the water tank', 'No time set', 'Paint the hull']],
   'twelve': [['Now', 'High tide', 'Until 08:50', '·', '9 more'], ['Now', 'High tide', 'Until 08:50', '·', '9 more', '14 Apr', 'Dry the sails', '09:40', 'Fill the water tank']],
   'done': [['All done', '7 items'], ['All done', '7 items']],
   'untimed': [['Paint the hull', 'No time set', '·', '2 more'], ['Paint the hull', 'No time set', '·', '2 more', 'No time set', 'Pay the harbour fee', 'No time set', 'Return the borrowed chart']],
@@ -471,7 +471,8 @@ async function daysHeld(kit, high) {
   check('small, it has what is under way, or what is next, large, over what it is and, small, until when and how many more are left; tall, what follows too, as many as there is room for, each whole; and with nothing in it its own words, the second line where there is room for all of it', leads.length === 0, leads.join(' | '))
 
   // Its icon, from pixels: the middle of its stem, and a corner of its place,
-  // where nothing is drawn.
+  // where nothing is drawn. The stem is little more than a point wide and lies over
+  // two, each of which is then drawn in its colour by more than a half.
   const icons = []
   for (const each of ['day-twelve-wide', 'day-none-small', 'day-past-tall']) {
     const { points, ink } = await page.$eval(`${at(each)} [data-testid=tile-head] [data-testid=panel-mark]`, (mark) => {
@@ -479,12 +480,19 @@ async function daysHeld(kit, high) {
       const box = mark.getBoundingClientRect()
       const [left, top] = [box.left + scrollX, box.top + scrollY]
       const { r, g, b } = window.e2e.parse(getComputedStyle(mark.closest('[data-testid=tile-head]')).color)
-      return { points: [{ x: left + 7.5, y: top + 8 }, { x: left, y: top }], ink: [r, g, b] }
+      return { points: [{ x: left, y: top }, { x: left + 7, y: top + 8 }], ink: [r, g, b] }
     })
-    const [stem, corner] = await drawnAt(page, points)
-    if (ratioOf(stem, corner) < 3 || ratioOf(stem, ink) > 1.6) icons.push(`${each}: its stem ${stem} and its corner ${corner}, where the words are ${ink}`)
+    const [corner, stem] = await drawnAt(page, points)
+    const shares = stem.map((value, at) => (value - corner[at]) / (ink[at] - corner[at]))
+    if (Math.min(...shares) < 0.5 || Math.max(...shares) > 1.01 || Math.max(...shares) - Math.min(...shares) > 0.05) icons.push(`${each}: its stem ${stem} and its corner ${corner}, where the words are ${ink}`)
   }
   check('its own icon stands in its mark\'s place, its shape alone, in the colour of the words beside it, from pixels', icons.length === 0, icons.join(' | '))
+  // And where a service gives none, the mark of its kind stands there.
+  const marks = await page.evaluate((selectors) => selectors.map((selector) => {
+    const mark = document.querySelector(`${selector} [data-testid=tile-head] [data-testid=panel-mark]`)
+    return [mark.localName, mark.dataset.mark, mark.getAttribute('class').includes('lucide-package')]
+  }), [at('day-twelve-wide'), at('tool-module')])
+  check('and where it has none, the mark of an installed service stands there', JSON.stringify(marks) === JSON.stringify([['span', 'icon', false], ['svg', 'tool', true]]), JSON.stringify(marks))
   await capsuleSeen(kit, 'tile-day-twelve-wide', at('day-twelve-wide'))
 
   const heard = await page.accessibility.snapshot({ root: await page.$(at('day-twelve-wide')), interestingOnly: false })
