@@ -28,17 +28,18 @@ FUNCTION = "extract"
 class Segment:
     """The messages from first to last, by their numbers, or for a part the
     one message, with the number of the part and the size, in tokens, that it
-    is cut by. attempts is how often its answer is asked for. again is what
-    is said of a message that a completed run set aside, for one that is read
-    again. late is the number of the last step about it, where the call of
-    that came to no answer, or 0: so by their late what is not late comes
-    first, and then what was tried longest ago."""
+    is cut by. attempts is how often its answer is asked for. waits is whether
+    a run before set it aside, and again what is said of it, where that run
+    has completed. late is the number of the last step about it, where the
+    call of that came to no answer, or 0: so by their late what is not late
+    comes first, and then what was tried longest ago."""
 
     first: int
     last: int
     part: int | None = None
     cut_by: int | None = None
     attempts: int = limits.ATTEMPTS
+    waits: bool = False
     again: Aside | None = None
     late: int = 0
 
@@ -103,7 +104,7 @@ class Read:
                 left.pop(key, None)
             else:
                 left[key] = Segment(each.first, each.last, each.part,
-                                    each.cut_by,
+                                    each.cut_by, waits=True,
                                     late=each.number if each.late else 0)
         self.again = [left[key] for key in sorted(
             left, key=lambda key: (key[0], key[1] or 0))]
@@ -200,6 +201,7 @@ def tried_again(aside: Sequence[Aside], provider: str, model: str | None,
     stored already, for one that goes on, since none is tried twice in one."""
     tried = {(each.first, each.part) for each in stored}
     return [Segment(each.message, each.message, each.part, each.cut_by, 1,
-                    each, each.tried if each.late else 0) for each in aside
+                    True, each, each.tried if each.late else 0)
+            for each in aside
             if (each.message, each.part) not in tried and (
                 each.late or due_again(each, provider, model))]

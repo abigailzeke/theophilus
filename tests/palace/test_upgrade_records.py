@@ -464,7 +464,7 @@ def test_what_was_refused_and_what_was_settled_before_is_so_after(
                          "DROP VIEW episode_texts",
                          "CREATE VIEW episode_texts AS\n    SELECT id, text, ("
                          "\n        SELECT coalesce(group_concat(\n")),
-    *product((1, 4, 5), ("ALTER TABLE runs ADD COLUMN leaves_late ",
+    *product((1, 4, 5), ("ALTER TABLE runs ADD COLUMN leaves_aside ",
                          "ALTER TABLE runs DROP COLUMN answered",
                          "UPDATE set_aside SET not_taken ",
                          "INSERT INTO refused_episodes ",

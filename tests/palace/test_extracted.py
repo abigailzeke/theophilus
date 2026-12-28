@@ -414,20 +414,22 @@ INVALID = RequestInvalid("The provider refused the request as not valid.")
 def test_a_request_that_is_not_valid_keeps_nothing_behind_it_from_being_read(
         runs, database):
     """Its segment is halved down to the one message that it is about, each
-    half asked about once, and the first request alone after the waits. The
-    message was tried, since others were answered: it is tried once more, and
-    then with another model alone."""
+    half asked about once, and once more by itself where it is not taken and
+    something stands beside it, and the first request alone after the waits.
+    The message was tried, since others were answered: it is tried once more,
+    and then with another model alone."""
     run = runs(Model(otherwise=unless("quagga", INVALID, each_told))).start()
     run.say("a", "b", "quagga", "d", "e", "c" * 7520)
     state = run.run()
     assert [each.numbers for each in run.model.asked] == [
-        [1, 2, 3, 4, 5]] * 4 + [[1, 2], [3, 4, 5], [3], [4, 5], [6]]
+        [1, 2, 3, 4, 5]] * 4 + [
+        [1, 2], *[[3, 4, 5]] * 2, *[[3]] * 2, [4, 5], [6]]
     assert run.waits.asked == [10, 60, 300]
     assert (state["state"], state["set_aside"]) == ("completed", 1)
     assert run.read() == [1, 2, 4, 5, 6]
     assert aside(database) == [(3, None, None, 1, None)]
     assert [each["function"] for kind, each in run.log.lines
-            if kind == "model_called"] == ["extract"] * 9 + ["decide"]
+            if kind == "model_called"] == ["extract"] * 11 + ["decide"]
     run.say("d")
     assert run.run()["state"] == "completed" and 7 in run.read()
     assert aside(database) == [(3, None, None, 2, None)]
@@ -466,7 +468,7 @@ def test_what_three_in_a_row_came_to_is_told_of_as_it_was(runs):
         "The provider did not answer in time, or took what it was asked for "
         "a request that is not valid, 3 times in a row.")
     assert [each.numbers for each in run.model.asked] == [
-        [1, 2, 3, 4], [1, 2], [1], [2], *[[3, 4]] * 4, [3]]
+        [1, 2, 3, 4], [1, 2], [1], [2], *[[3, 4]] * 5, *[[3]] * 2]
 
 
 def test_a_message_that_reaches_the_deadline_by_itself_is_due_at_every_run(
@@ -566,14 +568,15 @@ def test_a_run_asks_about_what_is_late_until_three_in_a_row_come_to_nothing(
     assert run.read() == [*range(1, 49)]
 
 
-def test_a_run_that_is_answered_nothing_ends_at_three_and_the_next_goes_on(
+def test_a_run_that_is_answered_nothing_asks_about_three_and_the_next_goes_on(
         runs):
     """With the three that were tried longest ago, whichever those before it
-    were."""
+    were. A run of which none is new completes over them, since nothing is lost
+    by it, and one of which any is fails."""
     slow = {*range(2, 12, 2)}
     run, asked = slow_ones(runs, slow, *["a"] * 10)
     for late in ([2, 4, 6], [8, 10, 2], [4, 6, 8]):
-        assert asked() == ("provider_unavailable", [[each] for each in late])
+        assert asked() == ("completed", [[each] for each in late])
     # What is new, and late, is among the three in a row, and comes first.
     slow |= {11, 12}
     assert asked("b") == ("provider_unavailable", [[11], [10], [2]])
@@ -740,8 +743,8 @@ def test_messages_that_always_take_too_long_hold_up_nothing_behind_them(
         runs, behind):
     """A long letter each of whose parts is too much for a slow model, and
     what was said after it. A run may end at them, and the next goes on behind
-    them, until all else is read. Then a run completes once anything new is
-    answered, and so does every run after it."""
+    them, until all else is read. Then every run completes, whether anything
+    new is answered or there is nothing new."""
     def reads(asked):
         return LATE if 2 in asked.numbers else each_told(asked)
 
@@ -750,10 +753,12 @@ def test_messages_that_always_take_too_long_hold_up_nothing_behind_them(
     states = []
     while not states or states[-1]["state"] == "failed" and len(states) < 6:
         states.append(run.run())
+    # Three of the parts end a run as long as any is asked about for the first
+    # time, which could be a hang.
+    assert {each["failure"]["kind"] for each in states[:-1]} == {
+        "provider_unavailable"}
     if not behind:
-        # Nothing was answered in the last of these, which could be a hang.
-        assert {each["failure"]["kind"] for each in states[-3:]} == {
-            "provider_unavailable"}
+        assert len(states) == 4 and states[-1]["unread"] == 1
         run.say("c")
         states.append(run.run())
     assert states[-1]["state"] == "completed"

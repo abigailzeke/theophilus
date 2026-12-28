@@ -885,14 +885,15 @@ INVALID = RequestInvalid("The provider refused the request as not valid.")
 
 
 def test_a_provider_that_takes_no_request_for_a_valid_one_is_told_of(killer):
-    """Once it was so of three messages, each asked about by itself: the first
-    call is made again after the waits, and no other. It counts against no
-    step, however many runs end so, and all is read once a request is taken
-    again."""
+    """Once it was so of three messages, each asked about by itself, of which
+    one is new: the first call is made again after the waits, and no other. It
+    counts against no step, however many runs end so, and all is read once a
+    request is taken again."""
     each = killer.start(otherwise=INVALID)
     each.say("Three", "Four")
     for asked in ([1, 1, 1, 1, 2, [3, 4], 3], [4, 4, 4, 4, 1, 2],
-                  [3, 3, 3, 3, 4, 1], [2, 2, 2, 2, 3, 4]):
+                  [5, 5, 5, 5, 3, 4]):
+        each.say(*["Five"] * (asked[0] == 5))
         count = len(each.model.asked)
         failure = each.run()["failure"]
         assert (failure["kind"], failure["retryable"], failure["message"]) \
@@ -903,9 +904,12 @@ def test_a_provider_that_takes_no_request_for_a_valid_one_is_told_of(killer):
             number if isinstance(number, list) else [number]
             for number in asked]
         assert killer.count() == 0
-    assert each.waits.asked == [10, 60, 300] * 4
+    assert each.waits.asked == [10, 60, 300] * 3
+    # A run of which none is new loses nothing by it, and completes.
+    assert each.run()["state"] == "completed" and each.read() == []
     each.model.otherwise = each_told
-    assert each.run()["state"] == "completed" and each.read() == [1, 2, 3, 4]
+    assert each.run()["state"] == "completed"
+    assert each.read() == [1, 2, 3, 4, 5]
 
 
 @pytest.mark.parametrize("error", [
@@ -923,14 +927,15 @@ def test_a_request_that_is_valid_the_next_time_is_as_good_as_any(killer):
     """Within the waits of a run, which are for the first such request of it
     alone, though that was then taken; and in the run after it, which has
     waits of its own."""
-    each = killer.start(INVALID, INVALID, INVALID, each_told, INVALID)
+    each = killer.start(INVALID, INVALID, INVALID, each_told, INVALID,
+                        INVALID)
     state = each.run()
     assert (state["state"], state["set_aside"]) == ("completed", 1)
     assert each.waits.asked == [10, 60, 300]
     each.model.answers.extend([INVALID, each_told])
     assert each.run()["state"] == "completed"
     assert [asked.numbers for asked in each.model.asked] == [
-        [1], [1], [1], [1], [2], [2], [2]]
+        [1], [1], [1], [1], [2], [2], [2], [2]]
     assert each.waits.asked == [10, 60, 300, 10]
     assert each.read() == [1, 2] and killer.count() == 0
 

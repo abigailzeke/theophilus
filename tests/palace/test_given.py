@@ -503,7 +503,7 @@ def test_what_stands_before_is_what_it_was_when_the_whole_was_quoted(text):
             number -= 1
         return lines
 
-    assert [*_before(map(held.get, (2, 1)))] == whole(2)
+    assert [*_before((held[number],) * 2 for number in (2, 1))] == whole(2)
 
 
 def test_a_file_with_no_text_is_read_as_its_name_and_type(runs):
@@ -641,8 +641,7 @@ def test_a_message_tried_again_is_given_what_things_were_until_then(runs):
             asked.numbers[0], f"Ines saw Rex, {asked.numbers[0]}.",
             mentions=["Rex"], things=[{"name": "Rex", "what": what}]))
 
-    run = runs(Model(says("a pup"), RefusedByModel("No."),
-                     RefusedByModel("No."), RefusedByModel("No."),
+    run = runs(Model(says("a pup"), *[RefusedByModel("No.")] * 4,
                      says("a dog"), NOTHING, says("a wolf")),
                segment=20).start()
     run.say("word " * 14, "word " * 14, "word " * 14)
@@ -651,7 +650,7 @@ def test_a_message_tried_again_is_given_what_things_were_until_then(runs):
     run.run()
     asked = [(each.numbers, each.part("mentions")) for each in
              run.model.asked]
-    assert asked[4:] == [
+    assert asked[5:] == [
         ([3], ["Rex (a pup): Ines saw Rex, 1."]),
         ([4], ["Rex (a dog): Ines saw Rex, 3."]),
         ([2], ["Rex (a pup): Ines saw Rex, 1."])]

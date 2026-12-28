@@ -2,17 +2,28 @@
 at a time, and writes down the episodes in them, with the people it meets for
 the first time.
 
-What is new is read before anything that could not be read when it was asked
-about before, and what came to no answer then is asked about last, and only
-until too many in a row come to none again. And a message that the provider
-did not take, or that the model declined, is given beside no other until it is
-read, since each prompt that held it would be refused as well. So neither a
-message that no model can read nor a provider that hangs keeps a run from what
-is new, or from its end.
+What is new is read before anything that a run before it set aside, and what
+came to no answer then is asked about last. A run asks about no more of all
+that waits so once too many in a row come to no answer, and goes on: nothing is
+lost by that, and only what is new ends a run by it.
 
-That no answer came in time says nothing of a message's words, and one that is
-only late is given beside the others. A message with which every prompt that
-holds it takes too long is the one that holds up what is said after it."""
+A message that the provider did not take, or that the model declined, is given
+beside no other until it is read, since each prompt that held it would be
+refused as well, and no older one is given in its place. What stands beside a
+segment may be such a thing all the same, as a message that only the model
+before took. So a segment that is not taken is asked about once more with
+nothing beside it but the people, before it is cut. And so neither a message
+that no model can read nor a provider that hangs keeps a run from what is new,
+or from its end.
+
+Three limits of that are known. Where a model can keep nothing of more than
+three new messages, and of more than one in twenty, each run fails by them and
+nothing is decided: so four do until eighty are waiting. The line of a person
+stands beside every segment, though it be why that is not taken. And that no
+answer came in time says nothing of a message's words, so that one that is only
+late is given beside the others: where every prompt that holds it takes too
+long, what is said just after it, up to where it no longer fits beside a
+segment, is late as well until a model is quick enough."""
 
 from collections import deque
 from collections.abc import Container, Iterable, Iterator, Sequence
@@ -70,6 +81,11 @@ from palace.ports.db import (
 from palace.ports.names import alike
 
 
+# A message before a segment, as it stands in the log, and what of it was
+# taken, or None where nothing was.
+_Stands = tuple[Message, Message | None]
+
+
 class _Given(NamedTuple):
     """What a call is given of a segment: its messages, a part as a message
     of that text; the lines of these, and of those before them; what the
@@ -110,13 +126,13 @@ class Extract(Function):
     def _read_all(self, running: Running, left: deque[Segment],
                   until: int = 0) -> None:
         """Have what is left read, the first first, until no more than so many
-        segments are. What is late stands last, and is left for the next run
+        segments are. What waits stands last, and is left for the next run
         once this one asks no more about any."""
         while len(left) > until and not (
-                left[0].late and _leaves_late(running)):
+                left[0].waits and _leaves_aside(running)):
             segment = left.popleft()
-            # Of what is late only this one is known to be asked about.
-            running.begin(segment, 1 + sum(not each.late for each in left))
+            # Of what waits only this one is known to be asked about.
+            running.begin(segment, 1 + sum(not each.waits for each in left))
             left.extendleft(reversed(self._read(running, segment)))
 
     def _segments(self, running: Running) -> list[Segment]:
@@ -140,15 +156,8 @@ class Extract(Function):
         """Have a segment read, and store what came of it. Returns the halves
         that are to be read in its place, where its answer was refused and it
         has more than one message."""
-        hour = running.run.day_start.hour
-        given = _given(running, segment)
         try:
-            answer = running.ask(
-                FUNCTION, lambda reasons: self._prompt(given, hour, reasons),
-                EXTRACT, lambda answer, numbers: wrong_with(
-                    answer, given.messages, given.known.numbers | numbers,
-                    given.people, hour),
-                segment.attempts, cut_when_too_much=True)
+            given, answer = self._answered(running, segment)
         except Refused as error:
             halves = segment.halves()
             if not halves:
@@ -157,6 +166,30 @@ class Extract(Function):
         running.store(_step(segment, answer), lambda unit: self._write(
             unit, running, segment, given.messages, answer))
         return ()
+
+    def _answered(self, running: Running,
+                  segment: Segment) -> tuple[_Given, Any]:
+        """What a segment was given, and the answer about it. Where it was
+        not taken, what stands beside it may be why: so it is asked about once
+        more, with nothing beside it but the people. Raises Refused as ask
+        does, for what is asked about last."""
+        given = _given(running, segment)
+        try:
+            return given, self._ask(running, given, segment.attempts)
+        except NotTaken:
+            alone = _given(running, segment, alone=True)
+            if alone == given:
+                raise
+        return alone, self._ask(running, alone, 1)
+
+    def _ask(self, running: Running, given: _Given, attempts: int) -> Any:
+        hour = running.run.day_start.hour
+        return running.ask(
+            FUNCTION, lambda reasons: self._prompt(given, hour, reasons),
+            EXTRACT, lambda answer, numbers: wrong_with(
+                answer, given.messages, given.known.numbers | numbers,
+                given.people, hour),
+            attempts, cut_when_too_much=True)
 
     def _prompt(self, given: _Given, hour: int, reasons: str) -> str:
         return self._template.filled(
@@ -202,8 +235,8 @@ class Extract(Function):
 
         def write(unit: Unit) -> None:
             if late:
-                _tell_unanswered(unit, run.number, not_valid,
-                                 segment.late and answered)
+                _tell_unanswered(unit, run, not_valid, segment.waits and (
+                    answered or not _has_asked_of_new(unit, run)))
             not_taken = isinstance(why, NotTaken) or \
                 isinstance(why, Unanswered) and \
                 segment.part in _not_taken(unit, segment.first)
@@ -222,15 +255,26 @@ class Extract(Function):
         _see_whether_to_go_on(running)
 
 
-def _tell_unanswered(unit: Unit, run: int, not_valid: bool,
-                     says_nothing: bool) -> None:
+def _tell_unanswered(unit: Unit, run: Run, not_valid: bool,
+                     goes_on: bool) -> None:
     """Count that a call about one message, or a part of one, came to no
     answer, or that its request was not valid. Too many such in a row end the
-    run, as a provider that does not answer: but not where that one says
-    nothing of the provider, since it was late before and the run had an
-    answer. The run asks no more about what is late then, and goes on."""
-    if _hangs(unit.tell_unanswered(run, not_valid)) and says_nothing:
-        unit.leave_late(run)
+    run, as a provider that does not answer. But where the last of them was
+    set aside before, and the run had an answer or nothing that is new was
+    among them, nothing is lost by it: the run asks no more about what waits,
+    and goes on."""
+    if _hangs(unit.tell_unanswered(run.number, not_valid)) and goes_on:
+        unit.leave_aside(run.number)
+
+
+def _has_asked_of_new(unit: Unit, run: Run) -> bool:
+    """Whether a run has set anything aside, or read it, that none before it
+    had set aside."""
+    steps = unit.covered(run.number, FUNCTION)
+    waited = {(each.first, each.part) for each in steps
+              if each.run != run.number and not each.read}
+    return any(each.run == run.number and each.last > run.begins_after and
+               (each.first, each.part) not in waited for each in steps)
 
 
 def _hangs(unanswered: int) -> bool:
@@ -239,9 +283,9 @@ def _hangs(unanswered: int) -> bool:
     return unanswered >= limits.UNANSWERED
 
 
-def _leaves_late(running: Running) -> bool:
+def _leaves_aside(running: Running) -> bool:
     return running.read(
-        lambda unit: unit.run(running.run.task)).leaves_late
+        lambda unit: unit.run(running.run.task)).leaves_aside
 
 
 def _see_whether_to_go_on(running: Running) -> None:
@@ -284,13 +328,17 @@ def _messages(running: Running) -> Iterator[Message]:
         after = found[-1].number
 
 
-def _given(running: Running, segment: Segment) -> _Given:
-    """Everybody there is and all that was mentioned are each asked for in a
-    unit of its own, since in the memory of years either takes long, and a
-    tool that waits for its turn has it between the two."""
-    messages, lines, before = running.read(lambda unit: _said(unit, segment))
+def _given(running: Running, segment: Segment,
+           alone: bool = False) -> _Given:
+    """What a call is given of a segment, or alone, with nothing beside it but
+    the people. Everybody there is and all that was mentioned are each asked
+    for in a unit of its own, since in the memory of years either takes long,
+    and a tool that waits for its turn has it between the two."""
+    messages, lines, before = running.read(
+        lambda unit: _said(unit, segment, alone))
     people = running.read(lambda unit: unit.people())
-    mentioned = running.read(lambda unit: unit.mentioned(segment.first))
+    mentioned = () if alone else running.read(
+        lambda unit: unit.mentioned(segment.first))
     return _Given(
         messages, lines, before,
         # A message's parts are read without the names of one another, since
@@ -298,28 +346,30 @@ def _given(running: Running, segment: Segment) -> _Given:
         known(people, mentioned, messages), tuple(people))
 
 
-def _said(unit: Unit, segment: Segment
+def _said(unit: Unit, segment: Segment, alone: bool
           ) -> tuple[tuple[Message, ...], tuple[str, ...], tuple[str, ...]]:
     """The messages of a segment, a part as a message of that text; the lines
-    of these; and those of the messages before them. What a part is given of
-    its own message, the first line and what stands before it, is of the parts
-    that were taken."""
+    of these; and those of the messages before them, or none where it is to
+    stand alone. What a part is given of its own message, the first line and
+    what stands before it, is of the parts that were taken."""
     messages = unit.messages(segment.first - 1, segment.last,
                              segment.last - segment.first + 1)
-    earlier: Iterable[Message] = ()
+    earlier: Iterable[_Stands] = ()
     if segment.part is None:
         lines = tuple(map(message_line, messages))
     else:
         [whole] = messages
         texts = parts_of(whole.text, segment.cut_by)
         out = _not_taken(unit, whole.number)
-        lines = (part_line(whole, texts, segment.part,
+        lines = (part_line(whole, texts, segment.part, "" if alone else
                            first_line(_joined(texts, out))),)
         messages = [_of_text(whole, texts[segment.part - 1])]
-        if read := _joined(texts[:segment.part - 1], out):
-            earlier = [_of_text(whole, read)]
-    return tuple(messages), lines, _before(
-        chain(earlier, _that_were_taken(unit, segment.first)))
+        if before := texts[:segment.part - 1]:
+            read = _joined(before, out)
+            earlier = [(_of_text(whole, "".join(before)),
+                        _of_text(whole, read) if read else None)]
+    return tuple(messages), lines, () if alone else _before(
+        chain(earlier, _that_stand(unit, segment.first)))
 
 
 def _of_text(message: Message, text: str) -> Message:
@@ -341,12 +391,11 @@ def _joined(texts: Sequence[str], out: Container[int | None]) -> str:
                    if part not in out)
 
 
-def _that_were_taken(unit: Unit, first: int) -> Iterator[Message]:
-    """The messages before the first of a segment, the newest first, but for
-    what of them was not taken."""
+def _that_stand(unit: Unit, first: int) -> Iterator[_Stands]:
+    """The messages before the first of a segment, the newest first."""
     for number in range(first - 1, 0, -1):
-        if message := _as_taken(unit, unit.message(number)):
-            yield message
+        message = unit.message(number)
+        yield message, _as_taken(unit, message)
 
 
 def _as_taken(unit: Unit, message: Message) -> Message | None:
@@ -365,24 +414,37 @@ def _as_taken(unit: Unit, message: Message) -> Message | None:
         if text or files else None
 
 
-def _before(messages: Iterable[Message]) -> tuple[str, ...]:
+def _before(messages: Iterable[_Stands]) -> tuple[str, ...]:
     """The lines of the messages before a segment, of which these are all, the
     newest first: whole ones, until one does not fit. The newest, where it
-    alone does not, is given as its beginning and its end. A line is never
-    shorter than its text, so that one whose text alone is longer than the
-    room is not made at all, and of a very long message no more is looked at
-    than is given."""
+    alone does not, is given as its beginning and its end. What of them was
+    not taken is not given, and takes its room all the same: an older one in
+    its place would stand before every segment to come, and might be why they
+    are not taken."""
     lines: list[str] = []
     room = limits.BEFORE
-    for message in messages:
-        line = message_line(message) if tokens(message.text) <= room else None
-        if line is None or size(line) > room:
-            if not lines:
-                lines.append(end_line(message, room))
+    for whole, taken in messages:
+        takes = _size(whole, room)
+        if takes is None and room < limits.BEFORE:
             break
-        lines.append(line)
-        room -= size(line)
+        if taken:
+            lines.append(message_line(taken) if _size(taken, room)
+                         else end_line(taken, room))
+        if takes is None:
+            break
+        room -= takes
     return tuple(reversed(lines))
+
+
+def _size(message: Message, room: int) -> int | None:
+    """The tokens of a message's line, or None where it does not fit into so
+    many. A line is never shorter than its text, so that one whose text alone
+    is longer is not made at all, and of a very long message no more is looked
+    at than is given."""
+    if tokens(message.text) > room:
+        return None
+    takes = size(message_line(message))
+    return takes if takes <= room else None
 
 
 def _step(segment: Segment, answer: Any) -> NewStep:

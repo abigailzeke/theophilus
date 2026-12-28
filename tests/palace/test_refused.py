@@ -150,6 +150,116 @@ def test_what_is_not_valid_where_nothing_is_answered_is_given_beside_nothing(
         ) == [(1, 0, 1, 1)]
 
 
+# What stands beside a message, and is why that is not taken.
+
+@BOTH
+def test_a_word_on_the_cut_of_a_long_message_holds_up_no_other(runs, error):
+    """Each of its two parts is taken, and has a half of the word. What is
+    said after it is given the end of it, with the whole."""
+    run = runs(Model(otherwise=unless(WORD, error, each_told))).start()
+    for number in range(3):
+        run.say(*["x" * 7517 + WORD + "x" * 401] * (not number), *saying(20))
+        state = run.run()
+        assert (state["state"], state["unread"]) == ("completed", 0)
+    assert run.read() == [1, *range(1, 62)]
+
+
+@BOTH
+def test_a_message_that_only_the_model_before_took_holds_up_no_other(runs,
+                                                                     error):
+    """Each segment that it stands beside is asked about once more without it,
+    and read then."""
+    run = runs().start()
+    run.say(*saying(60, 58))
+    run.run()
+    run.choices.change_settings({"model": "large"})
+    run.model.otherwise = unless(WORD, error, each_told)
+    calls = []
+    for number in range(4):
+        count = len(run.model.asked)
+        run.say(*saying(20))
+        state = run.run()
+        assert (state["state"], state["unread"]) == ("completed", 0)
+        calls.append(len(run.model.asked) - count)
+    first = 5 if error is INVALID else 4
+    assert calls == [first, first, 1, 1]
+    assert run.read() == [*range(1, 141)]
+
+
+@BOTH
+def test_an_episode_that_nobody_was_asked_about_yet_holds_up_no_reading(
+        runs, error):
+    """As the last to name a thing, whose line it is. What is asked about once
+    more has nothing beside it but the people."""
+    run = runs(Model(answered(told_in(1, f"The boat is a {WORD}.",
+                                      mentions=["the Petrel"])),
+                     otherwise=unless(WORD, error, each_told),
+                     decides_otherwise=unless(WORD, error, nothing_joined)),
+               segment=20).start()
+    run.say("The boat came at noon, and it rained.",
+            "The boat left again, and it still rained.")
+    state = run.run()
+    assert (state["state"], state["unread"]) == ("completed", 0)
+    beside, alone = run.model.asked[-2:]
+    assert beside.numbers == alone.numbers == [2]
+    assert beside.part("mentions") == [f"the Petrel: The boat is a {WORD}."]
+    assert len(beside.part("before")) == 1
+    assert alone.part("mentions") == alone.part("before") == []
+    assert alone.part("entities") == beside.part("entities") != []
+
+
+def test_a_part_stands_alone_without_the_first_line_of_its_message(runs):
+    """Which the model before took, and this one does not."""
+    run = runs(Model(each_told, DeadlinePassed("Late."))).start()
+    run.say(f"The {WORD}\n" + "x" * 7600)
+    assert run.run()["unread"] == 1
+    run.choices.change_settings({"model": "large"})
+    run.model.otherwise = unless(WORD, DECLINED, each_told)
+    assert run.run()["unread"] == 0
+    beside, alone = run.model.asked[-2:]
+    begins = ', part 2 of 2 of a message that begins "{}": x'
+    assert begins.format(f"The {WORD}") in beside.part("messages")[0]
+    assert begins.format("") in alone.part("messages")[0]
+
+
+def test_what_is_taken_alone_is_not_set_aside_as_not_taken(runs):
+    """Whatever becomes of it: it is late where it then came to its deadline,
+    and tried where its answer could not be kept."""
+    run = runs().start()
+    run.say("a", "b")
+    run.run()
+    for last in (DeadlinePassed("Late."), answered(told_in(999_999))):
+        run.model.answers.extend([DECLINED] * 3 + [last])
+        run.say("c")
+        assert run.run()["set_aside"] == 1
+    assert run.database._connection.execute(
+        "SELECT message, tries, late, not_taken FROM set_aside").fetchall(
+        ) == [(4, 1, 0, 0)]
+
+
+def test_what_was_not_taken_takes_its_room_all_the_same(runs):
+    """No older message stands in its place, which would stand there before
+    all that is said from then on, whatever it is."""
+    long = "word " * 800                    # Of 1,500 tokens it takes 1,000.
+    run = runs(Model(otherwise=unless(WORD, DECLINED, each_told))).start()
+
+    run.say("a", long, long + WORD)
+    run.run()
+    count = len(run.model.asked)
+    run.say("b")
+    run.run()
+    assert run.model.asked[count].numbers == [4]
+    assert run.model.asked[count].part("before") == []
+    # Where there is room beside it the older ones are given as ever.
+    run.say(WORD)
+    run.run()
+    count = len(run.model.asked)
+    run.say("c")
+    run.run()
+    assert [number_of(line) for line in run.model.asked[count].part(
+        "before")] == [4]
+
+
 # An episode.
 
 def day_of(number, run, error, *places, said=120):

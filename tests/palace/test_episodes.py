@@ -422,7 +422,7 @@ def test_a_run_is_added_as_it_starts(connection, database):
         "count": 0, "counted_by": "0.5.0", "failure": None,
         "failure_message": None, "failure_until": None,
         "failure_until_offset": None, "day_start_hour": 4,
-        "day_start_set_by": "default", "leaves_late": 0, "not_valid": 0,
+        "day_start_set_by": "default", "leaves_aside": 0, "not_valid": 0,
         "waited": 0}
 
 
@@ -515,7 +515,7 @@ def test_a_failure_has_one_of_seven_kinds_and_its_sentence(connection, kind):
     {"day_start_set_by": "'user'"}, {"day_start_set_by": "NULL"},
     {"total": -1}, {"total": "NULL"}, {"unanswered": -1},
     {"unanswered": "NULL"},
-    {"leaves_late": 2}, {"leaves_late": "NULL"},
+    {"leaves_aside": 2}, {"leaves_aside": "NULL"},
     # Of those that came to no answer.
     {"not_valid": 1}, {"unanswered": 2, "not_valid": -1},
     {"not_valid": "NULL"}, {"waited": 2}, {"waited": "NULL"},

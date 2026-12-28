@@ -200,15 +200,16 @@ alone, finds it. The indexes of an episode hold what it gave in the column of
 the names, each after its name and behind the same divider. An episode of
 before gave nothing, and stands in them as it did.
 
-Version 6. runs gains leaves_late, whether the run asks no more about what is
-late, since three such in a row came to no answer; not_valid, how many of
-those that unanswered counts were so since the provider took the request for
-one that is not valid; and waited, whether such a request was waited for and
-made again, which is done once in a run. It loses answered to
-functions_answered, which has for each run the functions of which the model
-answered a call. When a message that is set aside was last tried is said by
-the steps alone, by their numbers, and steps_of_what_is_set_aside, an index of
-those that read nothing, finds the last about one.
+Version 6. runs gains leaves_aside, whether the run asks no more about what a
+run before it set aside, since three calls in a row came to no answer;
+not_valid, how many of those that unanswered counts were so since the provider
+took the request for one that is not valid; and waited, whether such a request
+was waited for and made again, which is done once in a run. It loses answered
+to functions_answered, which has for each run the functions of which the model
+that it calls answered a call, and has none again once it calls another. When
+a message that is set aside was last tried is said by the steps alone, by
+their numbers, and steps_of_what_is_set_aside, an index of those that read
+nothing, finds the last about one.
 
 set_aside gains not_taken, whether nothing came of the message since the
 provider took the request for one that is not valid, or since the model
@@ -863,8 +864,8 @@ _REFUSED = """run INTEGER NOT NULL REFERENCES runs (id),
         model TEXT CHECK (model <> '')"""
 
 _VERSION_6 = (
-    """ALTER TABLE runs ADD COLUMN leaves_late INTEGER NOT NULL DEFAULT 0
-        CHECK (leaves_late IN (0, 1))""",
+    """ALTER TABLE runs ADD COLUMN leaves_aside INTEGER NOT NULL DEFAULT 0
+        CHECK (leaves_aside IN (0, 1))""",
     """ALTER TABLE runs ADD COLUMN not_valid INTEGER NOT NULL DEFAULT 0
         CHECK (not_valid BETWEEN 0 AND unanswered)""",
     """ALTER TABLE runs ADD COLUMN waited INTEGER NOT NULL DEFAULT 0
@@ -884,7 +885,7 @@ _VERSION_6 = (
     """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
         id, task, state, requested_by, requested_at, requested_offset,
         through, after, started_at, started_offset, ended_at, ended_offset,
-        provider, model, last_model, usage, total, unanswered, leaves_late,
+        provider, model, last_model, usage, total, unanswered, leaves_aside,
         not_valid, waited, function, at_message, at_part, at_call, failure,
         failure_message, failure_until, failure_until_offset, day_start_hour,
         day_start_set_by

@@ -296,10 +296,10 @@ class Run(NewRun):
     unanswered is how many
     messages in a row, each asked about by itself, have come to no answer
     since one was, of which not_valid were in a request that the provider took
-    for one that is not valid. leaves_late is whether it asks no more about
-    what is late, and leaves that for the next, and waited whether a request
-    that was not valid has been waited for, and made again. last_model and
-    usage are what its last call that told of each told."""
+    for one that is not valid. leaves_aside is whether it asks no more about
+    what a run before it set aside, and leaves that for the next, and waited
+    whether a request that was not valid has been waited for, and made again.
+    last_model and usage are what its last call that told of each told."""
 
     number: int
     state: str
@@ -309,7 +309,7 @@ class Run(NewRun):
     answered: frozenset[str]
     unanswered: int
     not_valid: int
-    leaves_late: bool
+    leaves_aside: bool
     waited: bool
     last_model: str | None
     usage: Usage | None
@@ -721,9 +721,9 @@ class Unit(Protocol):
         makes it again."""
         ...
 
-    def leave_late(self, run: int) -> None:
-        """Have the run ask no more about what is late, for good, and count
-        anew what comes to no answer."""
+    def leave_aside(self, run: int) -> None:
+        """Have the run ask no more about what a run before it set aside, for
+        good, and count anew what comes to no answer."""
         ...
 
     def add_step(self, run: int, step: NewStep) -> None:

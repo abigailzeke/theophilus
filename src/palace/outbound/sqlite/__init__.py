@@ -106,7 +106,7 @@ _OF_A_RUN = {
         "requested_offset", "through", "after", "started_at",
         "started_offset", "ended_at", "ended_offset", "provider", "model",
         "last_model", "usage", "total", "unanswered", "not_valid",
-        "leaves_late", "waited", "function", "at_message",
+        "leaves_aside", "waited", "function", "at_message",
         "at_part", "at_call", "count", "counted_by", "failure",
         "failure_message",
         "day_start_hour", "day_start_set_by")},
@@ -640,8 +640,8 @@ class SqliteUnit(Unit):
     def tell_waited(self, run: int) -> None:
         self._execute("UPDATE runs SET waited = 1 WHERE id = ?", (run,))
 
-    def leave_late(self, run: int) -> None:
-        self._execute("UPDATE runs SET leaves_late = 1, unanswered = 0, "
+    def leave_aside(self, run: int) -> None:
+        self._execute("UPDATE runs SET leaves_aside = 1, unanswered = 0, "
                       "not_valid = 0 WHERE id = ?", (run,))
 
     def add_step(self, run: int, step: NewStep) -> None:
@@ -1190,7 +1190,7 @@ def _run(row: Sequence[Any]) -> Run:
         begins_after=held["begins_after"], done=held["done"],
         total=held["total"], answered=frozenset(json.loads(held["answered"])),
         unanswered=held["unanswered"], not_valid=held["not_valid"],
-        leaves_late=bool(held["leaves_late"]), waited=bool(held["waited"]),
+        leaves_aside=bool(held["leaves_aside"]), waited=bool(held["waited"]),
         last_model=held["last_model"], usage=usage and Usage(**{
             **usage, "resets_at": datetime.fromisoformat(
                 usage["resets_at"])}),
