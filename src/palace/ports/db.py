@@ -291,17 +291,20 @@ class Run(NewRun):
     is the last message that it need not take in: the last one that the last
     completed run before it took in, or where none has completed the one that
     after names, or 0. done is how many calls it has stored, and total how
-    many it is known to need. unanswered is how many messages in a row, each
-    asked about by itself, have come to a call's deadline since a call was
-    last answered, but for those that tell_unanswered leaves out. last_model
-    and usage are what its last call that told of each told."""
+    many it is known to need. answered is whether any of its calls was, and
+    unanswered how many messages in a row, each asked about by itself, have
+    come to no answer since one was. leaves_late is whether it asks no more
+    about what is late, and leaves that for the next. last_model and usage are
+    what its last call that told of each told."""
 
     number: int
     state: str
     begins_after: int
     done: int
     total: int
+    answered: bool
     unanswered: int
+    leaves_late: bool
     last_model: str | None
     usage: Usage | None
     ended: datetime | None
@@ -343,8 +346,9 @@ class Stored(NamedTuple):
 
 class Covered(NamedTuple):
     """The messages of a step that a run has stored, as NewStep has them;
-    whether they were read, and not set aside; and whether what is set aside
-    is late, as Aside has it."""
+    whether they were read, and not set aside; whether what is set aside is
+    late, as Aside has it; and the step's number, which is above that of every
+    step that was stored before it."""
 
     run: int
     first: int
@@ -353,6 +357,7 @@ class Covered(NamedTuple):
     cut_by: int | None
     read: bool
     late: bool = False
+    number: int = 0
 
 
 @dataclass(frozen=True)
@@ -361,7 +366,10 @@ class Aside:
     one; how often the model answered about it, and nothing of that could be
     kept; the provider and the model of the last such time, or of the first
     time it was asked about, as a run has them; and whether it is late, which
-    is that the last call about it came to its deadline."""
+    is that the last call about it came to its deadline. tried is the number
+    of the last step that was about it, as Covered has a step's, by which that
+    which was tried longest ago is known. It is the memory's own, and is not
+    looked at in what is written."""
 
     message: int
     part: int | None
@@ -370,6 +378,7 @@ class Aside:
     provider: str
     model: str | None
     late: bool
+    tried: int = 0
 
 
 @dataclass(frozen=True)
@@ -653,10 +662,14 @@ class Unit(Protocol):
         where it is None. None is unanswered from then on."""
         ...
 
-    def tell_unanswered(self, run: int, was_late: bool) -> None:
+    def tell_unanswered(self, run: int) -> None:
         """Count one message more in a row that the run came to no answer
-        about. One that was late before says nothing of the provider where a
-        call of the run was answered, and is then not counted."""
+        about."""
+        ...
+
+    def leave_late(self, run: int) -> None:
+        """Have the run ask no more about what is late, for good, and count
+        anew what comes to no answer."""
         ...
 
     def add_step(self, run: int, step: NewStep) -> None:
@@ -694,8 +707,10 @@ class Unit(Protocol):
         ...
 
     def left_aside(self) -> list[Aside]:
-        """What the runs that have completed set aside and none has read
-        since, in the order of the log."""
+        """What is set aside of the messages that completed runs took in, and
+        that none has read since, in the order of the log. A failed run may
+        have set it aside, where the one that finished it left it as it
+        was."""
         ...
 
     def end_run(self, run: int, ended: datetime, failure: RunFailure | None,

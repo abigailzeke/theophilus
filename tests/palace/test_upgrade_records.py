@@ -187,15 +187,15 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
                                 "entities", "relationships", "day_start")))
     database = _opened(tmp_path)
     after = _rows(database._connection)
-    # What is new is empty, and so is what a row has more.
+    # What is new is empty, and what a row has more says nothing.
     assert {table for table in after.keys() - before.keys()
             if after[table]} == set()
     assert after.keys() - before.keys() == {
         "event_versions", "event_episodes", "moment_episodes",
         "pending_requests"}
     for table, rows in before.items():
-        more = ((None,) if table in ("runs", "steps", "episode_mentions")
-                else ())
+        more = {"runs": (None, 0), "steps": (None,),
+                "episode_mentions": (None,)}.get(table, ())
         assert after[table] == [(*row, *more) for row in rows], table
     assert database._connection.execute("PRAGMA foreign_key_check"
                                         ).fetchall() == []
@@ -283,8 +283,9 @@ def test_a_memory_of_the_release_before_is_gone_on_with(tmp_path, cut_off,
     database = _opened(tmp_path)
     assert _version(tmp_path / COPY) == 4
     connection = database._connection
-    assert _rows(connection) == {table: [
-        (*row, None) if table == "episode_mentions" else row for row in rows]
+    more = {"runs": (0,), "episode_mentions": (None,)}
+    assert _rows(connection) == {
+        table: [(*row, *more.get(table, ())) for row in rows]
         for table, rows in before.items()}
 
     def whole():

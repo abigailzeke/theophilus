@@ -18,6 +18,7 @@ from palace.ports.db import (
     NewStep,
     Place,
     Profile,
+    RunFailure,
     SaidToBe,
 )
 from palace.ports.names import alike
@@ -404,7 +405,7 @@ def test_a_run_is_added_as_it_starts(connection, database):
         "count": 0, "counted_by": "0.5.0", "failure": None,
         "failure_message": None, "failure_until": None,
         "failure_until_offset": None, "day_start_hour": 4,
-        "day_start_set_by": "default"}
+        "day_start_set_by": "default", "leaves_late": 0}
 
 
 def test_one_run_works_at_a_time(connection, database):
@@ -496,6 +497,7 @@ def test_a_failure_has_one_of_seven_kinds_and_its_sentence(connection, kind):
     {"day_start_set_by": "'user'"}, {"day_start_set_by": "NULL"},
     {"total": -1}, {"total": "NULL"}, {"unanswered": -1},
     {"unanswered": "NULL"}, {"answered": 2}, {"answered": "NULL"},
+    {"leaves_late": 2}, {"leaves_late": "NULL"},
     {"at_message": 1},
     {"function": "'extract'", "at_message": 9},
     {"function": "'extract'", "at_part": 1},
@@ -864,6 +866,26 @@ def test_what_completed_runs_took_in_is_read_but_for_what_they_set_aside(
     told(database, messages=(5,), mentions=("Gannet",),
          things={"Gannet": "a canoe"})
     assert _gave(database)[1] == ({"Gannet": "a canoe"} if kept else {})
+
+
+def test_what_a_completed_run_left_of_a_failed_one_is_still_to_be_read(
+        memory, database):
+    """So that what is said again after it is kept."""
+    record(memory, *map(str, range(1, 7)))
+    told(database, mentions=("Gannet",), things={"Gannet": "a canoe"})
+    _covered(database, (1, 2, None), (3, 3, None, "aside"))
+    with database.writing() as unit:
+        unit.end_run(1, MADE, RunFailure("output_refused", "It ended."), 0)
+        unit.add_run(replace(RUN, task="1" * 32, through=5))
+    _covered(database, (4, 5, None), run=2)
+    with database.writing() as unit:
+        unit.end_run(2, MADE, None, 0)
+        unit.add_run(replace(RUN, task="2" * 32, through=6))
+    for message in (6, 2):
+        told(database, messages=(message,), mentions=("Gannet",),
+             things={"Gannet": "a canoe"})
+    assert _gave(database) == [{"Gannet": "a canoe"}, {"Gannet": "a canoe"},
+                               {}]
 
 
 def test_the_first_message_is_so_by_its_place_and_not_by_its_time(memory,

@@ -447,6 +447,152 @@ def test_a_message_that_reaches_the_deadline_by_itself_is_due_at_every_run(
     assert aside(database) == [] and run.read() == [1, 2, 3, 4]
 
 
+def slow_ones(runs, slow, *said, **more):
+    """A run that has completed, each of whose messages in slow came to its
+    deadline and is late, with what stops being slow taken out of the set; and
+    what each run after it asks about: with these new messages, how it ends
+    and the messages of each call."""
+    def reads(asked):
+        return LATE if slow & {*asked.numbers} else each_told(asked)
+
+    run = runs(Model(otherwise=reads), **more).start()
+    run.say(*said)
+    assert run.run()["state"] == "completed"
+
+    def asked(*said):
+        before = len(run.model.asked)
+        run.say(*said)
+        state = run.run()
+        return (state["failure"] or state)[
+            "kind" if state["failure"] else "state"], [
+            each.numbers for each in run.model.asked[before:]]
+
+    return run, asked
+
+
+def test_a_run_asks_about_what_is_late_until_three_in_a_row_come_to_nothing(
+        runs):
+    """And then goes on to what comes after, where anything of it was
+    answered. The rest is the next run's, and is asked about in turn, what was
+    tried longest ago first, so that seven runs try all twenty."""
+    slow = {*range(2, 42, 2)}
+    run, asked = slow_ones(runs, slow, *["a"] * 40)
+    tried = []
+    for number in range(41, 48):
+        ended, (new, *late) = asked("b")
+        assert (ended, new, len(late)) == ("completed", [number], 3)
+        tried += [message for [message] in late]
+    assert tried == [*sorted(slow), 2]
+    assert run.model.decided[-1].episodes == [27]
+    # One that is answered between them begins the count anew.
+    slow -= {8}
+    assert asked("b") == ("completed", [[48], [4], [6], [8], [10], [12],
+                                        [14]])
+    slow.clear()
+    assert asked() == ("completed", [[number] for number in (
+        16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 2, 4, 6, 10, 12,
+        14)])
+    assert run.read() == [*range(1, 49)]
+
+
+def test_a_run_that_is_answered_nothing_ends_at_three_and_the_next_goes_on(
+        runs):
+    """With the three that were tried longest ago, whichever those before it
+    were."""
+    slow = {*range(2, 12, 2)}
+    run, asked = slow_ones(runs, slow, *["a"] * 10)
+    for late in ([2, 4, 6], [8, 10, 2], [4, 6, 8]):
+        assert asked() == ("provider_unavailable", [[each] for each in late])
+    # What is new, and late, is among the three in a row, and comes first.
+    slow |= {11, 12}
+    assert asked("b") == ("provider_unavailable", [[11], [10], [2]])
+    # Three that are new end a run that was answered.
+    slow |= {13, 14, 15}
+    run.say("c" * 7520)
+    run.say("d" * 7520, "e" * 7520, "f" * 7520)
+    slow.discard(12)
+    assert asked() == ("provider_unavailable", [[12], [13], [14], [15]])
+    slow.clear()
+    assert asked()[0] == "completed" and run.read() == [*range(1, 16)]
+
+
+def test_a_call_about_what_is_late_is_told_of_as_it_is_made(runs):
+    """Since the run may leave it: so all that was said to be needed was made,
+    once the run has ended."""
+    run, _ = slow_ones(runs, {2, 4, 6, 8, 10}, *["a"] * 10)
+    given, totals = {}, []
+
+    def told(answer):
+        def seen(asked):
+            given.update(run.ask())
+            totals.append(run.status(given)["total"])
+            return answer
+        return seen
+
+    run.say("b", "c" * 7520)
+    run.model.answers.extend(map(told, [NOTHING, NOTHING, *[LATE] * 3]))
+    state = run.run()
+    assert totals == [2, 2, 3, 4, 5]
+    assert (state["state"], state["done"], state["total"]) == (
+        "completed", 5, 5)
+
+
+@pytest.mark.parametrize("stopped_in", [2, 3, "decide"])
+def test_what_a_run_leaves_of_the_late_it_leaves_over_a_stop_too(
+        runs, stopped_in):
+    """After the second of three, with the third to come; just after the
+    third; and in the function after, though that was answered."""
+    slow = {2, 4, 6, 8, 10}
+    first, _ = slow_ones(runs, slow, *["a"] * 10, segment=20)
+    first.say("b", "c")
+    store, lone = Running.store, []
+
+    def stops(running, step, write):
+        store(running, step, write)
+        lone.append(step.function if step.function == "decide" else
+                    step.first)
+        if lone.count("decide") or len(lone) == 1 + (
+                stopped_in if stopped_in != "decide" else 99):
+            first.itself.stop()
+
+    Running.store = stops
+    try:
+        given = first.ask()
+        first.itself._thread.join(30)
+    finally:
+        Running.store = store
+    second = runs(Model(otherwise=LATE)).start()
+    assert second.ended(given)["state"] == "completed"
+    assert [each.numbers for each in second.model.asked] == [[6]] * (
+        stopped_in == 2)
+
+
+def test_what_a_failed_run_set_aside_and_the_next_left_is_read_by_the_one_after(
+        runs):
+    """The run that finished the failed ones completed without a try at it."""
+    slow, asks = {*range(1, 7)}, []
+
+    def reads(asked):
+        asks.append(asked.numbers)
+        return LATE if slow & {*asked.numbers} else each_told(asked)
+
+    run = runs(Model(otherwise=reads), segment=20).start()
+    for _ in range(2):
+        run.say(*["a " * 40] * 3)
+        assert run.run()["failure"]["kind"] == "provider_unavailable"
+    asks.clear()
+    run.say("b")
+    state = run.run()
+    assert (state["state"], state["set_aside"]) == ("completed", 3)
+    assert asks == [[7], [1], [2], [3]] and run.read() == [7]
+    slow.clear()
+    asks.clear()
+    # There is nothing else to do, and it is due.
+    assert run.run()["state"] == "completed"
+    assert asks == [[4], [5], [6], [1], [2], [3]]
+    assert run.read() == [*range(1, 8)]
+
+
 def test_a_try_that_came_to_no_answer_is_made_once_in_a_run(runs):
     """Also where the run is stopped after it, and goes on."""
     first = runs(Model(otherwise=LATE)).start()

@@ -135,6 +135,42 @@ def test_what_a_run_has_stored_is_given_with_the_answers(memory, database):
     assert _asked(database, "stored", 3, "decide_event") == []
 
 
+def test_what_is_left_aside_is_what_completed_runs_took_in(memory, database):
+    """Whichever run set it aside, each with the last step that was about it:
+    but not what the last run did, while it has not completed, nor what stands
+    before the message that the first to complete began after."""
+    record(memory, *"abcde")
+
+    def aside(run, message, part=None, again=False):
+        given = Aside(message, part, part and 9, 0, "claude_code", None, True)
+        with database.writing() as unit:
+            unit.tried_again(given) if again else unit.put_aside(run, given)
+            unit.add_step(run, NewStep("extract", message, message, part,
+                                       part and 9, None))
+
+    def left():
+        return [(each.message, each.part, each.tried) for each in
+                _asked(database, "left_aside")]
+
+    with database.writing() as unit:
+        unit.add_run(RUN)
+    for message in (1, 4):
+        aside(1, message)
+    assert left() == []
+    with database.writing() as unit:
+        unit.end_run(1, RUN.started, RunFailure("storage_failed", "a"), 0)
+        unit.add_run(replace(RUN, task="1" * 32, through=4, after=1))
+    aside(2, 3, 2), aside(2, 3, 1)
+    assert left() == []
+    _ended(database, through=5)
+    assert left() == [(3, 1, 4), (3, 2, 3), (4, None, 2)]
+    aside(3, 3, 2, again=True), aside(3, 5)
+    assert left() == [(3, 1, 4), (3, 2, 5), (4, None, 2)]
+    assert [(each.first, each.number, each.late) for each in
+            _asked(database, "covered", 3, "extract")] == [
+        (3, 5, True), (5, 6, True)]
+
+
 # What it has to decide about.
 
 def test_the_episodes_of_a_run_are_its_own_and_of_those_it_finishes(memory,
@@ -423,6 +459,21 @@ def test_a_request_is_left_to_wait_once(memory, database):
 
 # How it is found.
 
+def _plan(database, ask):
+    """What a unit answers this with, and the steps of every statement by
+    which it does."""
+    said, connection = [], database._connection
+    with database.reading(60, lambda: False) as unit:
+        connection.set_trace_callback(said.append)
+        try:
+            given = ask(unit)
+        finally:
+            connection.set_trace_callback(None)
+    return given, [row[3] for statement in said if statement.lstrip()
+            .startswith(("SELECT", "WITH")) for row in connection.execute(
+                f"EXPLAIN QUERY PLAN {statement}")]
+
+
 def test_every_question_of_what_is_loose_or_current_goes_by_an_index(
         memory, database):
     """Whatever a run or a tool asks: the rows of a year's joins are never
@@ -433,21 +484,7 @@ def test_every_question_of_what_is_loose_or_current_goes_by_an_index(
                 lasting=True, things={"the Petrel": "a ferry"})
            for _ in range(4)]
     joined(database, *ids[:2], text="A boat.")
-    connection, to_come = database._connection, {1: Place(1, 4)}
-
-    def plan(ask):
-        """The steps of every statement by which a unit answers this."""
-        said_to_be = []
-        with database.reading(60, lambda: False) as unit:
-            connection.set_trace_callback(said_to_be.append)
-            try:
-                assert ask(unit)
-            finally:
-                connection.set_trace_callback(None)
-        return [row[3] for statement in said_to_be if statement.lstrip()
-                .startswith(("SELECT", "WITH")) for row in connection.execute(
-                    f"EXPLAIN QUERY PLAN {statement}")]
-
+    to_come = {1: Place(1, 4)}
     held_by = "event_episodes USING COVERING INDEX event_episodes_by_episode"
     current = ("event_versions USING COVERING INDEX "
                "sqlite_autoindex_event_versions_1 (event=?)")
@@ -471,8 +508,16 @@ def test_every_question_of_what_is_loose_or_current_goes_by_an_index(
                                        to_come=to_come),
              [held_by, current, its_own, "episode_entities_by_entity",
               "episode_mentions_by_name"])):
-        steps = plan(ask)
+        given, steps = _plan(database, ask)
+        assert given
         for each in by:
             assert any(each in step for step in steps), (each, steps)
         assert [step for step in steps if step.startswith("SCAN")
                 and "VIRTUAL TABLE" not in step] == []
+
+
+def test_when_something_was_last_tried_goes_by_an_index(memory, database):
+    """And the steps of years are not read through for it."""
+    _, steps = _plan(database, lambda unit: unit.left_aside())
+    assert "SEARCH steps USING COVERING INDEX steps_of_what_is_set_aside " \
+        "(first_message=? AND part=?)" in steps

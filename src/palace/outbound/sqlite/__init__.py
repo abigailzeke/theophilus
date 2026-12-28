@@ -103,9 +103,9 @@ _OF_A_RUN = {
         "id", "task", "state", "requested_by", "requested_at",
         "requested_offset", "through", "after", "started_at",
         "started_offset", "ended_at", "ended_offset", "provider", "model",
-        "last_model", "usage", "total", "unanswered", "function",
-        "at_message", "at_part", "at_call", "count", "counted_by",
-        "failure", "failure_message",
+        "last_model", "usage", "total", "answered", "unanswered",
+        "leaves_late", "function", "at_message", "at_part", "at_call",
+        "count", "counted_by", "failure", "failure_message",
         "day_start_hour", "day_start_set_by")},
     "until_at": "failure_until", "until_offset": "failure_until_offset",
     "begins_after": _BEGINS_AFTER,
@@ -588,10 +588,13 @@ class SqliteUnit(Unit):
                 **asdict(usage), "resets_at": usage.resets_at.isoformat()}),
              run))
 
-    def tell_unanswered(self, run: int, was_late: bool) -> None:
+    def tell_unanswered(self, run: int) -> None:
         self._execute("UPDATE runs SET unanswered = unanswered + 1 "
-                      "WHERE id = ? AND NOT (? AND answered)",
-                      (run, was_late))
+                      "WHERE id = ?", (run,))
+
+    def leave_late(self, run: int) -> None:
+        self._execute("UPDATE runs SET leaves_late = 1, unanswered = 0 "
+                      "WHERE id = ?", (run,))
 
     def add_step(self, run: int, step: NewStep) -> None:
         self._execute(
@@ -602,11 +605,12 @@ class SqliteUnit(Unit):
         self._execute("UPDATE runs SET count = 0 WHERE id = ?", (run,))
 
     def covered(self, run: int, function: str) -> list[Covered]:
-        return [Covered(*held, read != "null", bool(late))
-                for *held, read, late in self._execute(
+        return [Covered(*held, read != "null", bool(late), number)
+                for *held, read, late, number in self._execute(
                     "SELECT run, first_message, last_message, part, cut_by, "
                     "substr(answer, 1, 4), (SELECT late FROM set_aside "
-                    "WHERE message = first_message AND part IS steps.part) "
+                    "WHERE message = first_message AND part IS steps.part), "
+                    "id "
                     f"FROM steps WHERE {_ITS_RUNS} "
                     f"AND function = :function ORDER BY id",
                     {"run": run, "function": function})]
@@ -644,10 +648,19 @@ class SqliteUnit(Unit):
                       (message, part))
 
     def left_aside(self) -> list[Aside]:
-        return [Aside(*row, bool(late)) for *row, late in self._execute(
-            "SELECT message, part, cut_by, tries, set_aside.provider, "
-            "set_aside.model, late FROM set_aside JOIN runs ON runs.id = run "
-            "WHERE state = 'completed' ORDER BY message, part")]
+        # The last completed run took in all up to there, whichever run set it
+        # aside, but for what stands before the after of the first.
+        return [Aside(*row, bool(late), tried)
+                for *row, late, tried in self._execute(
+                    """SELECT message, part, cut_by, tries, provider, model,
+                late, (SELECT max(id) FROM steps
+                    WHERE first_message = message
+                        AND part IS set_aside.part AND answer = 'null')
+            FROM set_aside
+            WHERE run <= (SELECT max(id) FROM runs WHERE state = 'completed')
+                AND message > (SELECT ifnull(after, 0) FROM runs
+                    WHERE state = 'completed' ORDER BY id LIMIT 1)
+            ORDER BY message, part""")]
 
     def end_run(self, run: int, ended: datetime, failure: RunFailure | None,
                 count: int) -> None:
@@ -1051,7 +1064,8 @@ def _run(row: Sequence[Any]) -> Run:
         day_start=DayStart(held["day_start_hour"], held["day_start_set_by"]),
         number=held["id"], state=held["state"],
         begins_after=held["begins_after"], done=held["done"],
-        total=held["total"], unanswered=held["unanswered"],
+        total=held["total"], answered=bool(held["answered"]),
+        unanswered=held["unanswered"], leaves_late=bool(held["leaves_late"]),
         last_model=held["last_model"], usage=usage and Usage(**{
             **usage, "resets_at": datetime.fromisoformat(
                 usage["resets_at"])}),

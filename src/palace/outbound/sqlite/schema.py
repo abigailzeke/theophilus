@@ -103,8 +103,7 @@ at a time:
                last call to report the account's usage told of it
   total        how many calls it is known to need
   unanswered   how many messages in a row, each asked about by itself, have
-               come to the deadline of a call since one was last answered,
-               but for those that were late before, once one was answered
+               come to no answer since a call was last answered
   answered     whether any call of it was answered
   function, at_message, at_part
                the step it is at: the function, the first of the messages that
@@ -200,7 +199,13 @@ name is the one that the last episode to give any gave, by the order of the
 log, and is said nowhere: episode_mentions_said_to_be, an index of those rows
 alone, finds it. The indexes of an episode hold what it gave in the column of
 the names, each after its name and behind the same divider. An episode of
-before gave nothing, and stands in them as it did."""
+before gave nothing, and stands in them as it did.
+
+Version 6. runs gains leaves_late, whether the run asks no more about what is
+late, since three such in a row came to no answer. When a message that is set
+aside was last tried is said by the steps alone, by their numbers, and
+steps_of_what_is_set_aside, an index of those that read nothing, finds the
+last about one."""
 
 from collections.abc import Callable
 
@@ -817,7 +822,25 @@ _VERSION_5 = (
     FROM episodes""",
 )
 
-STEPS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4, _VERSION_5)
+_VERSION_6 = (
+    """ALTER TABLE runs ADD COLUMN leaves_late INTEGER NOT NULL DEFAULT 0
+        CHECK (leaves_late IN (0, 1))""",
+    "DROP TRIGGER runs_not_changed_once_ended",
+    """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
+        id, task, state, requested_by, requested_at, requested_offset,
+        through, after, started_at, started_offset, ended_at, ended_offset,
+        provider, model, last_model, usage, total, unanswered, answered,
+        leaves_late, function, at_message, at_part, at_call, failure,
+        failure_message, failure_until, failure_until_offset, day_start_hour,
+        day_start_set_by
+    ON runs WHEN OLD.state <> 'working'
+    BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
+    """CREATE INDEX steps_of_what_is_set_aside ON steps (first_message, part)
+    WHERE answer = 'null'""",
+)
+
+STEPS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4, _VERSION_5,
+         _VERSION_6)
 
 VERSION = len(STEPS)
 

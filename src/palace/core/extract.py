@@ -45,6 +45,7 @@ from palace.ports.db import (
     NewStep,
     Person,
     Profile,
+    Run,
     RunFailure,
     Unit,
 )
@@ -88,17 +89,22 @@ class Extract(Function):
     def _read_all(self, running: Running, left: deque[Segment],
                   until: int = 0) -> None:
         """Have what is left read, the first first, until no more than so many
-        segments are."""
-        while len(left) > until:
+        segments are. What is late stands last, and is left for the next run
+        once this one asks no more about any."""
+        while len(left) > until and not (
+                left[0].late and _leaves_late(running)):
             segment = left.popleft()
-            running.begin(segment, len(left) + 1)
+            # Of what is late only this one is known to be asked about.
+            running.begin(segment, 1 + sum(not each.late for each in left))
             left.extendleft(reversed(self._read(running, segment)))
 
     def _segments(self, running: Running) -> list[Segment]:
         """What the run has to read, in its order: what no run has asked
         about; what the failed runs before it set aside; what completed ones
-        did, and is due another try; and then what of these two was late. So
-        what could not be read holds up nothing that is new."""
+        did, and is due another try; and then what of these two was late, that
+        which was tried longest ago first. So what could not be read holds up
+        nothing that is new, and of what is late nothing waits for ever behind
+        the rest of it."""
         run = running.run
         covered, aside = running.read(lambda unit: (
             unit.covered(run.number, FUNCTION), unit.left_aside()))
@@ -169,7 +175,7 @@ class Extract(Function):
 
         def write(unit: Unit) -> None:
             if unanswered:
-                unit.tell_unanswered(run.number, segment.late)
+                _tell_unanswered(unit, run.number, segment)
             if again is None:
                 unit.put_aside(run.number, Aside(
                     segment.first, segment.part, segment.cut_by,
@@ -185,6 +191,28 @@ class Extract(Function):
         _see_whether_to_go_on(running)
 
 
+def _tell_unanswered(unit: Unit, run: int, segment: Segment) -> None:
+    """Count that a call about one message, or a part of one, came to no
+    answer. Too many such in a row end the run, as a provider that does not
+    answer: but not where that one was late before and the run had an answer,
+    since it says nothing of the provider then. The run asks no more about
+    what is late, and goes on."""
+    unit.tell_unanswered(run)
+    held = unit.last_run()
+    if segment.late and held.answered and _hangs(held):
+        unit.leave_late(run)
+
+
+def _hangs(run: Run) -> bool:
+    """Whether the provider is taken for one that does not answer."""
+    return run.unanswered >= limits.UNANSWERED
+
+
+def _leaves_late(running: Running) -> bool:
+    return running.read(
+        lambda unit: unit.run(running.run.task)).leaves_late
+
+
 def _see_whether_to_go_on(running: Running) -> None:
     """Raises RunFailed, by what is stored, where the provider does not
     answer, and where the messages of the run's own are too many that nothing
@@ -192,7 +220,7 @@ def _see_whether_to_go_on(running: Running) -> None:
     these."""
     run, refused = running.read(lambda unit: (
         unit.run(running.run.task), unit.refused(running.run.number)))
-    if run.unanswered >= limits.UNANSWERED:
+    if _hangs(run):
         raise RunFailed(RunFailure(
             PROVIDER_UNAVAILABLE,
             f"The provider did not answer in time, {run.unanswered} times in "
