@@ -246,6 +246,7 @@ class Figure:
     # The colours of each box, and the lanes, each by where it begins.
     _colours: dict[Area, Colours] = field(default_factory=dict)
     _lanes: dict[Area, Lane] = field(default_factory=dict)
+    # How high the figure is: as far down as anything in it.
     _foot: float = 0
 
     def heading(self) -> None:
@@ -410,17 +411,15 @@ class Figure:
         (x, from_y), (_, to_y) = ends
         self._says(x + BADGE, (from_y + to_y) / 2, says, self.theme.quiet)
 
-    def key(self, under: Area, dashes: bool = True) -> None:
+    def key(self, under: Area) -> None:
         """Draw what the marks mean that no word beside them says, at the
-        figure's foot, under its last part. dashes is whether the figure has
-        dashed arrows and dashed boxes."""
+        figure's foot, under its last part."""
         quiet, x, y = self.theme.quiet, 2.0, under.bottom + 44
-        if dashes:
-            self._arrow(((x, y), (x + 56, y)), self.theme.step, dashed=True)
-            x = self._told(x + 68, y, "only when needed")
-            self._rect(Area(x, y - 14, 44, 28), "none", self.theme.line,
-                       corner=8, dashed=True)
-            x = self._told(x + 56, y, "outside this journey")
+        self._arrow(((x, y), (x + 56, y)), self.theme.step, dashed=True)
+        x = self._told(x + 68, y, "only when needed")
+        self._rect(Area(x, y - 14, 44, 28), "none", self.theme.line,
+                   corner=8, dashed=True)
+        x = self._told(x + 56, y, "outside this journey")
         self._store(x, y - 10, quiet)
         self._told(x + STORE + 3, y, "its state")
         self._foot = y + SMALL
@@ -533,6 +532,7 @@ class Figure:
               corner: int = 14, dashed: bool = False,
               onto: list[str] | None = None) -> None:
         """Draw a rectangle, onto the shapes or onto another list of them."""
+        self._foot = max(self._foot, area.bottom + 2)
         (self._shapes if onto is None else onto).append(
             f'<rect x="{area.x:g}" y="{area.y:g}" width="{area.width:g}" '
             f'height="{area.height:g}" rx="{corner}" fill="{ground}" '

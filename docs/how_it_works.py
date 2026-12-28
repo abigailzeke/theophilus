@@ -151,8 +151,7 @@ def question(theme: Theme) -> Figure:
     settled = started + 76
     draw.across(8, asks, waits, settled, "settles it", at=left)
 
-    draw.key(draw.frame(queue.y, settled + 12, sum(sides) / 2, THEOPHILUS,
-                        sides=sides), dashes=False)
+    draw.frame(queue.y, settled + 12, sum(sides) / 2, THEOPHILUS, sides=sides)
     return draw
 
 
