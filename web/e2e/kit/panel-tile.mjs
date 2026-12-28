@@ -11,12 +11,17 @@
 // room for all of it, and the failure's mark on those two alone; what is left
 // of what leads a small tile under a head as high as any is; its one control,
 // which is the whole of it, but for its rows', and what a press on each says;
-// its title, which gives up its second line as a question is quoted; its name
+// its title, which gives up its second line as a question is quoted; a day of a
+// service in each of its states, at each size: its rows, what leads it, what it
+// says while it holds nothing and where it could not be read, its own icon and
+// the word for what is under way, from pixels, and what is heard of it; its name
 // and its ring, and how it gives under the finger; its words and its marks
 // against what is behind them, from pixels, at rest and, on a laptop, under the
 // pointer and pressed; and, on a phone, its controls and its sides at each
 // width.
+import { drawnAt, ratioOf } from '../pixels.mjs'
 import { rowRing } from './block-look.mjs'
+import { capsuleSeen } from './block-schedule.mjs'
 import { atWidths, causes, fixtures, givesWay, keptToRows, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
 import { gridOf, highOf } from './wall-look.mjs'
 
@@ -44,18 +49,41 @@ const AGES = { kept: ['20m ago', 'failed'], 'kept-small': ['20m ago', 'failed'],
 // which nothing could be loaded, all of it there to be read, and what is heard
 // of them in place of that, where the App has words for why.
 const FAILED = ['kept', 'kept-well', 'kept-below', 'kept-small', 'connected-kept', 'empty-kept', 'connected-named', 'empty-kept-wide', 'connected-kept-wide', 'asked-kept', 'one-kept', 'wanting-silent', 'cause-longer', 'cause-longest', 'cause-longest-tall', 'cause-state', 'cause-empty', 'never', 'never-connected', 'never-seen', 'long', 'long-wide', 'long-picture', 'long-asked', 'long-one-kept', 'long-rows', 'long-one-item', ...['time', 'who', 'picture', 'title', 'share', 'status', 'pair'].map((kind) => `under-${kind}`)]
+const REASONS = ['no-answer', 'key-missing', 'key-refused', 'not-understood', 'store-unavailable']
+FAILED.push(...SIZES.flatMap((size) => ['kept', 'past', 'long', ...REASONS].map((each) => `day-${each}-${size}`)))
 const UNREAD = { never: ['Could not load.'], 'never-connected': ['Connected', 'Could not load.'], 'never-seen': ['Not checked yet', 'Could not load.'], 'cause-told': ['Not checked yet', 'Could not load.'] }
 const WHY = { never: 'The memory is unavailable.', 'cause-told': 'Not checked yet. The server is not responding.' }
 // Those with a cause that has words, that have the room for all of it at the
 // page's own width, and that have not; the one on a page that says it once for
 // every tile is neither.
-const CAUSED = { drawn: ['never', 'cause-longer', 'cause-longest-tall', 'cause-state', 'cause-empty'], gone: ['cause-longest'] }
+const CAUSED = { drawn: ['never', 'cause-longer', 'cause-longest-tall', 'cause-state', 'cause-empty', ...SIZES.flatMap((size) => ['past', ...REASONS].map((each) => `day-${each}-${size}`))], gone: ['cause-longest'] }
 // What is left on a small tile, by what leads it, under a head as high as any
 // is.
 const UNDER = { time: ['Today', '18:30', 'Call with Nina'], who: ['Casa Lucerna', '07:52', 'Your arrival on Monday'], picture: [], title: ['The Stones of Florence', 'Mary McCarthy', '2 more', 'Yesterday 21:00'], share: ['24%', 'Resets', 'Sunday at 09:00'], status: ['Up to date', 'Next update', 'tomorrow at 04:00'], pair: ['£366', 'Left to spend'] }
 const COUNTS = { 'three-asked': '3', 'ten-asked': '8', standing: '2', 'all-answered': null, club: '4', counted: '4', 'counted-line': '2', 'questions-small': '3', kept: null }
 // Those whose words are as long as the server lets any be.
 const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', 'long-line', 'long-pair', 'long-picture', 'long-asked', 'long-one', 'long-one-kept', 'long-rows', 'long-one-item', 'long-brief', 'long-wide', 'long-who-wide']
+
+// A day of a service, on Thursday 15 April at 08:16: the rows of each on a wide
+// tile, and the line under them; and what is drawn of each on a small one, and
+// on a tall one, of what leads it and then of what follows.
+const DAY_ROWS = {
+  'day-two': [['09:40 Fill the water tank', 'Today Paint the hull'], null],
+  'day-six': [['06:30 Read the forecast', '08:00 High tide Now', '14 Apr Dry the sails Now', '09:40 Fill the water tank', 'Today Paint the hull', 'Today Order rope for the mainsail'], null],
+  'day-twelve': [['08:00 High tide Now', '14 Apr Dry the sails Now', '09:40 Fill the water tank', '11:00 Meet the pilot at the outer quay', '12:15 Cast off'], '5 more items · 2 done'],
+  'day-done': [['06:30 Read the forecast', '08:00 High tide', '14 Apr Dry the sails', '09:40 Fill the water tank', 'Today Paint the hull'], '2 items done'],
+  'day-untimed': [['Today Paint the hull', 'Today Order rope for the mainsail', 'Today Pay the harbour fee', 'Today Return the borrowed chart'], null],
+  'day-kept': [['08:00 High tide', '14 Apr Dry the sails', '09:40 Fill the water tank', '11:00 Meet the pilot at the outer quay', '12:15 Cast off'], '5 more items · 2 done'],
+}
+const DAY_LEADS = {
+  'none': [['No sailing today.'], ['No sailing today.', 'Tell Lark when the boat goes out.']],
+  'two': [['09:40', 'Fill the water tank', '1 more'], ['09:40', 'Fill the water tank', '1 more', 'No time set', 'Paint the hull']],
+  'six': [['Now', 'High tide', 'Until 08:50', '·', '3 more'], ['Now', 'High tide', 'Until 08:50', '·', '3 more', '14 Apr', 'Dry the sails', '09:40', 'Fill the water tank']],
+  'twelve': [['Now', 'High tide', 'Until 08:50', '·', '9 more'], ['Now', 'High tide', 'Until 08:50', '·', '9 more', '14 Apr', 'Dry the sails', '09:40', 'Fill the water tank']],
+  'done': [['All done', '7 items'], ['All done', '7 items']],
+  'untimed': [['Paint the hull', 'No time set', '·', '2 more'], ['Paint the hull', 'No time set', '·', '2 more', 'No time set', 'Pay the harbour fee', 'No time set', 'Return the borrowed chart']],
+  'kept': [['08:00', 'High tide', '9 more'], ['08:00', 'High tide', '9 more', '14 Apr', 'Dry the sails', '09:40', 'Fill the water tank']],
+}
 
 export default async function panelTile(kit) {
   const { page, mode, check, state, section, press, tabTo, settle, shoot } = kit
@@ -128,6 +156,8 @@ export default async function panelTile(kit) {
   const alone = await Promise.all(['one-asked', 'one-kept', 'one-file'].map((each) => page.$eval(`${state(`tile-${each}`)} [data-testid=tile-head]`, oneLine)))
   check('one that is asked for one row and holds more has a head of one line, its title ended by an ellipsis and its age beside it, so that the row keeps its whole height', alone.flat().length === 0, alone.flat().join(' | '))
   check('a wide tile that is asked for rows has the first of them from the start of its head to its end, each as high as the next, each question with one line under it and a circle at its end where a reply is taken, then how many more there are, and of what, by its source\'s number where that is more than it holds; where there are fewer than it asks for, each is as high as among as many as that, and the rest of the tile is empty; and none of them the control the title is', rows.length === 0, rows.join(' | '))
+
+  await daysHeld(kit, high)
 
   // What is heard of a tile, as Chrome's accessibility tree has it.
   const heardOf = async (name) => {
@@ -205,7 +235,7 @@ export default async function panelTile(kit) {
 
   // Words and marks, from pixels: at rest, and with the mouse on the tile,
   // then pressed, and on a control among its rows. A phone has no hover.
-  const drawn = [...EACH.map((one) => one.state), ...Object.keys(STATES).map((one) => `tile-${one}`), 'tile-long-status', 'tile-long-wanting', 'tile-long-well', 'tile-long', 'tile-long-asked'].map(state)
+  const drawn = [...EACH.map((one) => one.state), ...Object.keys(STATES).map((one) => `tile-${one}`), 'tile-long-status', 'tile-long-wanting', 'tile-long-well', 'tile-long', 'tile-long-asked', 'tile-day-twelve-wide', 'tile-day-kept-wide', 'tile-day-twelve-small', 'tile-day-twelve-tall', 'tile-day-none-tall', 'tile-day-past-small'].map(state)
   const hold = async (how, words, selectors, at) => {
     const found = await lowestOf(page, selectors, { at })
     console.log(`  panel-tile, ${mode.name}: from pixels, ${how}, the lowest words ${found.words.toFixed(2)} to 1, the lowest marks ${found.marks.toFixed(2)} to 1`)
@@ -404,6 +434,88 @@ function emptyLook(root, says) {
   if (room.textContent.trim() !== says || parts.length !== 1) problems.push(`it says "${room.textContent.trim()}"`)
   if (Math.abs(under - 8) > 0.5 || !(above > 8)) problems.push(`its sentence ${under} under its head, and ${above} above the foot of its room`)
   if (getComputedStyle(room.firstElementChild).color !== window.e2e.colour('muted-foreground')) problems.push(`its sentence in ${getComputedStyle(room.firstElementChild).color}`)
+  return problems
+}
+
+// A day of a service at each size, in each of its states.
+async function daysHeld(kit, high) {
+  const { page, check, state } = kit
+  const at = (each) => state(`tile-${each}`)
+  const tiles = await page.$$eval(`[data-testid^=kit-tile-day-]:not([data-testid=kit-tile-day-narrow])`, (each) => each.map((one) => one.dataset.testid.replace('kit-tile-', '')))
+  const looks = []
+  for (const each of tiles) {
+    const size = each.split('-').at(-1)
+    const problems = [...await page.$eval(at(each), tileLook, { size, ground: 'plain', faint: false, height: high(size === 'small' ? 2 : 4) }), ...await page.$eval(at(each), wholeWords, !each.startsWith('day-long'))]
+    looks.push(...problems.map((problem) => `${each}: ${problem}`))
+  }
+  check('a day of a service is a tile as any other of its size, one height at that size with nothing in it and with twelve things, read or not, no word of it cut or broken', tiles.length === 42 && looks.length === 0, looks.join(' | ') || `${tiles.length} tiles`)
+
+  const rows = []
+  for (const [each, [shown, rest]] of Object.entries(DAY_ROWS)) rows.push(...(await page.$eval(at(`${each}-wide`), dayRows, { shown, rest })).map((problem) => `${each}: ${problem}`))
+  check('wide, it has a line for each thing, as high as the next, from the start of its head to its end: when it is in one column, what it is, and "Now" or a tick at its end, six of them, or five from the first that is not past over a row that counts the rest, those done apart', rows.length === 0, rows.join(' | '))
+  const narrow = await page.$eval(at('day-narrow'), dayRows, { shown: ['08:00 High tide Now', '14 Apr Dry the sails Now'], rest: '8 more items · 2 done', isStacked: true })
+  check('and on a wall of one column half as many, when each is over what it is', narrow.length === 0, narrow.join(' | '))
+
+  const leads = []
+  for (const [each, drawn] of Object.entries(DAY_LEADS)) {
+    for (const [at_, size] of ['small', 'tall'].entries()) {
+      const found = await page.$eval(at(`day-${each}-${size}`), (root) => [...root.querySelector('[data-testid=tile-lead]').children].filter((part) => !window.kit.cutAway(part)).flatMap((part) => {
+        const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT)
+        const words = []
+        while (walker.nextNode()) if (walker.currentNode.data.trim() && walker.currentNode.parentElement.getClientRects().length) words.push(walker.currentNode.data.trim())
+        return words
+      }))
+      if (JSON.stringify(found) !== JSON.stringify(drawn[at_])) leads.push(`${each}, ${size}: ${JSON.stringify(found)}`)
+    }
+  }
+  check('small, it has what is under way, or what is next, large, over what it is and, small, until when and how many more are left; tall, what follows too, as many as there is room for, each whole; and with nothing in it its own words, the second line where there is room for all of it', leads.length === 0, leads.join(' | '))
+
+  // Its icon, from pixels: the middle of its stem, and a corner of its place,
+  // where nothing is drawn.
+  const icons = []
+  for (const each of ['day-twelve-wide', 'day-none-small', 'day-past-tall']) {
+    const { points, ink } = await page.$eval(`${at(each)} [data-testid=tile-head] [data-testid=panel-mark]`, (mark) => {
+      mark.scrollIntoView({ block: 'center' })
+      const box = mark.getBoundingClientRect()
+      const [left, top] = [box.left + scrollX, box.top + scrollY]
+      const { r, g, b } = window.e2e.parse(getComputedStyle(mark.closest('[data-testid=tile-head]')).color)
+      return { points: [{ x: left + 7.5, y: top + 8 }, { x: left, y: top }], ink: [r, g, b] }
+    })
+    const [stem, corner] = await drawnAt(page, points)
+    if (ratioOf(stem, corner) < 3 || ratioOf(stem, ink) > 1.6) icons.push(`${each}: its stem ${stem} and its corner ${corner}, where the words are ${ink}`)
+  }
+  check('its own icon stands in its mark\'s place, its shape alone, in the colour of the words beside it, from pixels', icons.length === 0, icons.join(' | '))
+  await capsuleSeen(kit, 'tile-day-twelve-wide', at('day-twelve-wide'))
+
+  const heard = await page.accessibility.snapshot({ root: await page.$(at('day-twelve-wide')), interestingOnly: false })
+  const words = (node) => (node.role === 'StaticText' ? [node.name] : (node.children ?? []).flatMap(words))
+  const said = (node) => (node.role === 'button' ? [node.name] : node.role === 'listitem' ? [words(node).join(' ').replace(/\s+/g, ' ').trim()] : (node.children ?? []).flatMap(said))
+  const lines = said(heard).map((line) => line.replace(/[\u2068\u2069]/g, ''))
+  check('and wide it is heard by its title and how many are left and done, then each line by when it is, what it is and how it stands, and the row that counts the rest', JSON.stringify(lines) === JSON.stringify(['Sailing: 10 left, 2 done.', '08:00 to 08:50, High tide Now', '14 April to 16 April, Dry the sails Now', '09:40, Fill the water tank', '11:00 to 11:30, Meet the pilot at the outer quay', '12:15, Cast off', '5 more items · 2 done']), JSON.stringify(lines))
+}
+
+// Runs in the page, on the state of a wide tile that shows a day: its rows, by
+// their words and where they stand, and what the row under them says.
+function dayRows(root, { shown, rest, isStacked = false }) {
+  const problems = []
+  const tile = root.querySelector('[data-testid=panel-tile]')
+  const box = tile.getBoundingClientRect()
+  const rows = [...tile.querySelectorAll('[data-testid=tile-rows] li')]
+  const more = tile.querySelector('[data-testid=tile-rows] > [data-slot=block-more]')
+  const partsOf = (row) => ['block-when', 'block-what', 'block-stands'].map((slot) => row.querySelector(`[data-slot=${slot}]`)).filter(Boolean)
+  const wordsOf = (row) => partsOf(row).map((part) => (part.dataset.slot === 'block-stands' ? part.querySelector('[data-slot=badge]')?.textContent.trim() : part.textContent.trim())).filter(Boolean).join(' ')
+  if (JSON.stringify(rows.map(wordsOf)) !== JSON.stringify(shown) || (more?.textContent.trim() ?? null) !== rest) problems.push(`it says ${JSON.stringify(rows.map(wordsOf))} and "${more?.textContent.trim()}"`)
+  const head = tile.querySelector('[data-testid=tile-head]').getBoundingClientRect()
+  const boxes = rows.map((row) => row.getBoundingClientRect())
+  if (Math.abs(boxes[0].top - head.bottom - 4) > 0.6) problems.push(`its rows ${boxes[0].top - head.bottom} under its head`)
+  for (const [at, row] of boxes.entries()) {
+    const [when, what, stands] = ['block-when', 'block-what', 'block-stands'].map((slot) => rows[at].querySelector(`[data-slot=${slot}]`)?.getBoundingClientRect())
+    if (Math.abs(row.left - box.left - 16) > 0.5 || Math.abs(box.right - row.right - 16) > 0.5 || Math.abs(row.height - boxes[0].height) > 0.6 || row.height < 34 || row.height > (isStacked ? 76.5 : 38.5)) problems.push(`row ${at + 1} ${row.width} by ${row.height}`)
+    if (Math.abs(when.left - row.left) > 0.5 || (isStacked ? when.bottom > what.top + 0.5 || Math.abs(what.left - row.left) > 0.5 : Math.abs(what.left - row.left - 60) > 0.5)) problems.push(`row ${at + 1}: when it is from ${when.left - row.left}, what it is from ${what.left - row.left}`)
+    if (stands && Math.abs(stands.right - row.right) > 0.5) problems.push(`row ${at + 1}: how it stands ${row.right - stands.right} from its end`)
+  }
+  const last = (more ?? rows.at(-1)).getBoundingClientRect().bottom
+  if (last > box.bottom - 5.5 || (more && Math.abs(box.bottom - last - 6) > 1)) problems.push(`its last line ends ${box.bottom - last} above its foot`)
   return problems
 }
 

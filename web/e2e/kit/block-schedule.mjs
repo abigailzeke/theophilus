@@ -66,8 +66,9 @@ export async function capsuleSeen({ page, mode, check }, named, where) {
   const [{ ratio }] = await leastUnder(page, inks)
   await inksBack(page, held)
   const line = isDark ? await lineSeen(page, capsule) : null
+  console.log(`  ${named}, ${mode.name}: from pixels, the word for what is under way ${ratio.toFixed(2)} to 1${isDark ? `, and the line round it ${line} to 1` : ''}`)
   const isBare = await page.$eval(capsule, (badge) => getComputedStyle(badge).boxShadow === 'none')
-  check(`${named}: the word for what is under way has 4.5 to 1 on its capsule${isDark ? ', and the line round that 3 to 1 with what is on either side of it' : ', which has no line round it'}, from pixels, ${ratio.toFixed(2)}${isDark ? ` and ${line}` : ''}`, ratio >= 4.5 && (isDark ? line >= 3 : isBare), JSON.stringify({ ratio, line, isBare }))
+  check(`${named}: the word for what is under way has 4.5 to 1 on its capsule${isDark ? ', and the line round that 3 to 1 with what is on either side of it' : ', which has no line round it'}, from pixels`, ratio >= 4.5 && (isDark ? line >= 3 : isBare), JSON.stringify({ ratio, line, isBare }))
 }
 
 // The words of a part of the accessibility tree, a heading, a list, an item or
