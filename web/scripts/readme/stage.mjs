@@ -53,7 +53,7 @@ export const row = (...screens) => (width) => {
 // over it. An arch is [its radius, the height at which its curve begins].
 const DOORWAYS = {
   wide: { height: 419, middle: 600, far: [216, 242], near: [162, 236], phone: [244, 125], mark: 'left: 42px; top: 92px', name: 'left: 46px; top: 144px; font-size: 64px', line: 'left: 47px; top: 232px; font-size: 25px' },
-  narrow: { height: 634, middle: 195, far: [186, 386], near: [156, 378], phone: [264, 262], mark: 'left: 174px; top: 30px', name: 'inset: 80px 0 auto; font-size: 54px', line: 'inset: 148px 0 auto; font-size: 20px' },
+  narrow: { height: 646, middle: 195, far: [186, 398], near: [156, 390], phone: [264, 274], mark: 'left: 174px; top: 30px', name: 'inset: 80px 0 auto; font-size: 54px', line: 'inset: 148px 0 auto; font-size: 20px' },
 }
 export const doorway = (screen, name, lines) => (width) => {
   const { height, middle, far, near, phone: [wide, top], ...at } = DOORWAYS[isWide(width) ? 'wide' : 'narrow']
