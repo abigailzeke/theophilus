@@ -320,7 +320,7 @@ class Chain:
         """What is left once a model has answered all that it was asked about
         but these words, and nothing is due with it any more. A message before
         each run is answered, by which the words are known for why the rest is
-        not."""
+        not. Returns the state that a host is then told of."""
         self.run.stop()
         self.run = self.runs(Model(
             otherwise=self.answers_all_but_the_words,
@@ -339,7 +339,7 @@ class Chain:
             self.run.ended(given)
         else:
             pytest.fail("Something is due still.")
-        self.leaves_only_the_words(given)
+        return self.leaves_only_the_words(given)
 
     def leaves_only_the_words(self, given):
         begins = self.run.database._connection.execute(
@@ -354,6 +354,7 @@ class Chain:
             each.number for each in self.run.episodes()
             if UNDECIDABLE in each.text]
         assert state["undecided"] == len(self.run.loose())
+        return state
 
     def ends_well(self):
         self.run.stop()
@@ -406,8 +407,8 @@ def test_what_no_provider_takes_is_all_that_is_left_in_the_end(
     for text in (f"w {UNREADABLE}", "w", "w " * 60 + UNREADABLE + " w" * 60):
         chain.step()
         chain.run.say(text)
-    chain.ends_but_for_the_words()
-    assert chain.run.loose()
+    state = chain.ends_but_for_the_words()
+    assert state["unread"] > 0 and state["undecided"] > 0
     chain.ends_well()
 
 
