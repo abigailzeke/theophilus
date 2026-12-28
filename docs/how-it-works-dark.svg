@@ -18,7 +18,7 @@
 <text x="34" y="530" text-anchor="start"><tspan font-size="25" fill="#fde68a">function</tspan></text>
 <rect x="504" y="446" width="240" height="118" rx="14" fill="#35260b" stroke="#d97706" stroke-width="2" stroke-dasharray="9 7"/>
 <text x="520" y="482" text-anchor="start"><tspan font-size="30" fill="#fde68a" font-weight="700">Dashboard</tspan></text>
-<text x="520" y="514" text-anchor="start"><tspan font-size="25" fill="#fde68a">read model</tspan></text>
+<text x="520" y="514" text-anchor="start"><tspan font-size="25" fill="#fde68a">set of panels</tspan></text>
 <path d="M521,531 v12 a8,4 0 0 0 16,0 v-12 a8,4 0 0 0 -16,0 a8,4 0 0 0 16,0" fill="none" stroke="#fde68a" stroke-width="2"/>
 <text x="545" y="546" text-anchor="start"><tspan font-size="25" fill="#fde68a">dashboard.json</tspan></text>
 <rect x="64" y="704" width="404" height="150" rx="14" fill="#271c47" stroke="#8b5cf6" stroke-width="2"/>
@@ -32,9 +32,10 @@
 <text x="504" y="788" text-anchor="start"><tspan font-size="25" fill="#c7d2fe">encrypted record</tspan></text>
 <path d="M505,805 v12 a8,4 0 0 0 16,0 v-12 a8,4 0 0 0 -16,0 a8,4 0 0 0 16,0" fill="none" stroke="#c7d2fe" stroke-width="2"/>
 <text x="529" y="820" text-anchor="start"><tspan font-size="25" fill="#c7d2fe">conversation.db</tspan></text>
-<rect x="64" y="942" width="194" height="118" rx="14" fill="#0c2a3d" stroke="#0ea5e9" stroke-width="2"/>
-<text x="80" y="994" text-anchor="start"><tspan font-size="30" fill="#bae6fd" font-weight="700">Scheduler</tspan></text>
-<text x="80" y="1026" text-anchor="start"><tspan font-size="25" fill="#bae6fd">timer, worker</tspan></text>
+<rect x="64" y="942" width="194" height="118" rx="14" fill="#35260b" stroke="#d97706" stroke-width="2"/>
+<text x="80" y="978" text-anchor="start"><tspan font-size="30" fill="#fde68a" font-weight="700">Scheduler</tspan></text>
+<text x="80" y="1010" text-anchor="start"><tspan font-size="25" fill="#fde68a">daily timer,</tspan></text>
+<text x="80" y="1042" text-anchor="start"><tspan font-size="25" fill="#fde68a">worker</tspan></text>
 <rect x="274" y="942" width="238" height="118" rx="14" fill="#0c2a3d" stroke="#0ea5e9" stroke-width="2"/>
 <text x="290" y="994" text-anchor="start"><tspan font-size="30" fill="#bae6fd" font-weight="700">Tool server</tspan></text>
 <text x="290" y="1026" text-anchor="start"><tspan font-size="25" fill="#bae6fd">MCP server</tspan></text>
@@ -47,9 +48,9 @@
 <text x="570" y="295" text-anchor="middle"><tspan font-size="25" fill="#0e1f17" font-weight="700">Theophilus</tspan><tspan font-size="25" fill="#0e1f17" dx="10">one process</tspan></text>
 <rect x="2" y="1184" width="796" height="118" rx="14" fill="#1f2e0d" stroke="#84cc16" stroke-width="2"/>
 <text x="18" y="1220" text-anchor="start"><tspan font-size="30" fill="#d9f99d" font-weight="700">Claude Code</tspan></text>
-<text x="18" y="1252" text-anchor="start"><tspan font-size="25" fill="#d9f99d">agent, in its own process</tspan></text>
+<text x="18" y="1252" text-anchor="start"><tspan font-size="25" fill="#d9f99d">agent harness, in its own process</tspan></text>
 <path d="M19,1269 v12 a8,4 0 0 0 16,0 v-12 a8,4 0 0 0 -16,0 a8,4 0 0 0 16,0" fill="none" stroke="#d9f99d" stroke-width="2"/>
-<text x="43" y="1284" text-anchor="start"><tspan font-size="25" fill="#d9f99d">its sign-in to the Claude plan</tspan></text>
+<text x="43" y="1284" text-anchor="start"><tspan font-size="25" fill="#d9f99d">its sign-in, its own record</tspan></text>
 <rect x="574" y="1199" width="210" height="88" rx="14" fill="#1f2e0d" stroke="#84cc16" stroke-width="2" stroke-dasharray="9 7"/>
 <text x="590" y="1236" text-anchor="start"><tspan font-size="30" fill="#d9f99d" font-weight="700">Subagents</tspan></text>
 <text x="590" y="1268" text-anchor="start"><tspan font-size="25" fill="#d9f99d">agents it starts</tspan></text>
@@ -59,6 +60,9 @@
 <rect x="242" y="1382" width="224" height="84" rx="14" fill="#1c232d" stroke="#8b98a9" stroke-width="2" stroke-dasharray="9 7"/>
 <text x="258" y="1417" text-anchor="start"><tspan font-size="30" fill="#d5dde6" font-weight="700">Workspace</tspan></text>
 <text x="258" y="1449" text-anchor="start"><tspan font-size="25" fill="#d5dde6">folder</tspan></text>
+<rect x="482" y="1382" width="316" height="84" rx="14" fill="#3a1c0c" stroke="#f97316" stroke-width="2" stroke-dasharray="9 7"/>
+<text x="498" y="1417" text-anchor="start"><tspan font-size="30" fill="#fed7aa" font-weight="700">MCP servers, web</tspan></text>
+<text x="498" y="1449" text-anchor="start"><tspan font-size="25" fill="#fed7aa">tools and pages</tspan></text>
 <path d="M60,190 L60,309" fill="none" stroke="#a6cdb8" stroke-width="3"/>
 <path d="M60,324 L52,309 L68,309 z" fill="#a6cdb8"/>
 <rect x="40" y="218" width="40" height="40" rx="20" fill="#a6cdb8" stroke="none" stroke-width="2"/>
@@ -147,6 +151,9 @@
 <path d="M290,1302 L290,1367" fill="none" stroke="#6e7d77" stroke-width="3" stroke-dasharray="9 7"/>
 <path d="M290,1382 L282,1367 L298,1367 z" fill="#6e7d77"/>
 <text x="310" y="1351" text-anchor="start"><tspan font-size="25" fill="#9eaca6">reads and writes files</tspan></text>
+<path d="M590,1302 L590,1367" fill="none" stroke="#6e7d77" stroke-width="3" stroke-dasharray="9 7"/>
+<path d="M590,1382 L582,1367 L598,1367 z" fill="#6e7d77"/>
+<text x="610" y="1351" text-anchor="start"><tspan font-size="25" fill="#9eaca6">uses them</tspan></text>
 <path d="M2,1510 L43,1510" fill="none" stroke="#a6cdb8" stroke-width="3" stroke-dasharray="9 7"/>
 <path d="M58,1510 L43,1502 L43,1518 z" fill="#a6cdb8"/>
 <text x="70" y="1519" text-anchor="start"><tspan font-size="25" fill="#9eaca6">only when needed</tspan></text>

@@ -27,7 +27,7 @@
 <text x="34" y="543" text-anchor="start"><tspan font-size="30" fill="#bae6fd" font-weight="700">API server</tspan><tspan font-size="25" fill="#bae6fd" dx="10">HTTP server</tspan></text>
 <rect x="18" y="626" width="400" height="118" rx="14" fill="#35260b" stroke="#d97706" stroke-width="2"/>
 <text x="34" y="662" text-anchor="start"><tspan font-size="30" fill="#fde68a" font-weight="700">Dashboard</tspan></text>
-<text x="34" y="694" text-anchor="start"><tspan font-size="25" fill="#fde68a">read model</tspan></text>
+<text x="34" y="694" text-anchor="start"><tspan font-size="25" fill="#fde68a">set of panels</tspan></text>
 <path d="M35,711 v12 a8,4 0 0 0 16,0 v-12 a8,4 0 0 0 -16,0 a8,4 0 0 0 16,0" fill="none" stroke="#fde68a" stroke-width="2"/>
 <text x="59" y="726" text-anchor="start"><tspan font-size="25" fill="#fde68a">dashboard.json</tspan></text>
 <rect x="440" y="626" width="342" height="118" rx="14" fill="#35260b" stroke="#d97706" stroke-width="2"/>
@@ -47,7 +47,7 @@
 <rect x="189.475" y="445" width="321.05" height="42" rx="21" fill="#9eaca6" stroke="none" stroke-width="2"/>
 <text x="350" y="475" text-anchor="middle"><tspan font-size="25" fill="#0e1f17" font-weight="700">Theophilus</tspan><tspan font-size="25" fill="#0e1f17" dx="10">one process</tspan></text>
 <rect x="2" y="1244" width="796" height="60" rx="14" fill="#1f2e0d" stroke="#84cc16" stroke-width="2"/>
-<text x="18" y="1283" text-anchor="start"><tspan font-size="30" fill="#d9f99d" font-weight="700">Claude Code</tspan><tspan font-size="25" fill="#d9f99d" dx="10">agent, in its own process</tspan></text>
+<text x="18" y="1283" text-anchor="start"><tspan font-size="30" fill="#d9f99d" font-weight="700">Claude Code</tspan><tspan font-size="25" fill="#d9f99d" dx="10">agent harness, in its own process</tspan></text>
 <path d="M300,1244 L300,1139" fill="none" stroke="#a6cdb8" stroke-width="3"/>
 <path d="M300,1124 L308,1139 L292,1139 z" fill="#a6cdb8"/>
 <rect x="280" y="1174" width="40" height="40" rx="20" fill="#a6cdb8" stroke="none" stroke-width="2"/>

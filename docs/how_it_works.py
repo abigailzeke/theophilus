@@ -24,8 +24,8 @@ APP = "App", "web page, on a computer or phone"
 API_SERVER = "API server", "HTTP server"
 TOOL_SERVER = "Tool server", "MCP server"
 CHAT_TURN = "Chat turn", "function"
-DASHBOARD = "Dashboard", "read model"
-CLAUDE_CODE = "Claude Code", "agent, in its own process"
+DASHBOARD = "Dashboard", "set of panels"
+CLAUDE_CODE = "Claude Code", "agent harness, in its own process"
 THEOPHILUS = "Theophilus", "one process"
 
 
@@ -51,21 +51,23 @@ def message(theme: Theme) -> Figure:
                       kept="palace.db, encrypted")
     record = draw.box("record", 488, palace.y, 256, 150, "Conversation",
                       "encrypted record", kept="conversation.db")
-    scheduler = draw.box("server", 64, palace.bottom + 88, 194, 118,
-                         "Scheduler", "timer, worker")
+    scheduler = draw.box("code", 64, palace.bottom + 88, 194, 118,
+                         "Scheduler", "daily timer,", "worker")
     tools = draw.box("server", 274, scheduler.y, 238, 118, *TOOL_SERVER)
     guardrails = draw.box("code", 580, scheduler.y, 208, 118, "Guardrails",
                           "policy check", kept="settings.json")
     theophilus = draw.frame(*THEOPHILUS, (api, scheduler), middle=570)
 
     agent = draw.box("agent", 2, theophilus.bottom + 104, 796, 118,
-                     *CLAUDE_CODE, kept="its sign-in to the Claude plan")
+                     *CLAUDE_CODE, kept="its sign-in, its own record")
     draw.box("agent", 574, agent.y + 15, 210, 88, "Subagents",
              "agents it starts", aside=True)
     model = draw.box("outside", 2, agent.bottom + 80, 224, 84, "Model",
                      "remote API")
     workspace = draw.box("folder", 242, model.y, 224, 84, "Workspace",
                          "folder", aside=True)
+    beyond = draw.box("outside", 482, model.y, 316, 84, "MCP servers, web",
+                      "tools and pages", aside=True)
 
     over, under = (app, theophilus), (theophilus, agent)
     draw.step(1, app, api, 58, "sends a message", between=over)
@@ -91,6 +93,7 @@ def message(theme: Theme) -> Figure:
     draw.step(10, scheduler, palace, 46, "wraps up", "the session")
     draw.step(10, scheduler, agent, 170, between=under)
     draw.aside(agent, workspace, 288, "reads and writes files")
+    draw.aside(agent, beyond, 588, "uses them")
     draw.key(model)
     return draw
 
