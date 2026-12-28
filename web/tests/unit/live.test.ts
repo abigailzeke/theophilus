@@ -429,6 +429,45 @@ describe('the stream', () => {
     expect(one.calls.messages).toBe(read.messages + 2)
   })
 
+  it('is said to have opened each time it does, once: with the number it had, on a server started again, and while this device holds a stream of its own', async () => {
+    const one = device()
+    await one.store.start()
+    await settle()
+    const seen = [one.store.state.noticesOpened]
+    const open = async () => {
+      one.open()
+      one.advance(GATHER)
+      await settle()
+      seen.push(one.store.state.noticesOpened)
+    }
+    const openAgain = async () => {
+      one.stream().end()
+      await settle()
+      one.advance(WAITS.at(-1)!)
+      await settle()
+      await open()
+    }
+    await open()
+    await openAgain()
+    one.server.number = 1000
+    one.announce('message')
+    one.server.number = 2
+    await openAgain()
+    await new Promise<void>((ends) => {
+      one.world.steps.push(async () => {
+        await openAgain()
+        ends()
+        return { kind: 'reply', text: 'Five days, then.', contextTokens: 1, contextWindow: 2 }
+      })
+      one.store.send('Plan.')
+    })
+    // What waited for it to end is read now, the opening among it.
+    await settle()
+    one.advance(GATHER)
+    await settle()
+    expect([...seen, one.store.state.noticesOpened]).toEqual([0, 1, 2, 3, 4, 4])
+  })
+
   it('that ends is opened again after a wait that grows to half a minute, and begins again once one stays open', async () => {
     const one = await opened()
     const waited: number[] = []
@@ -630,6 +669,7 @@ function readsOnItsOwnTurn(kind: string): Read[] {
       asked.push(read)
       return false
     },
+    opened: () => {},
     silence: STREAM_SILENCE,
   })
   for (const read of EVERY) live.ended(read, live.began(read), 'shown', 0)

@@ -30,7 +30,8 @@
 //   that number is made again. A number lower than one already heard means
 //   the server restarted, so all of them are. A stream that ends is
 //   reopened after WAITS; the delays restart once a stream has stayed open
-//   for LIVED ms.
+//   for LIVED ms. Each opening is told to deps.opened too, for a read that
+//   this module only hands on, and so never hears the end of.
 
 import type { Api } from './api'
 import { WAITS } from './waits'
@@ -112,6 +113,8 @@ export interface LiveDeps {
   // as for a screen not shown. A failed read reports through ended() and
   // never throws.
   read: (read: Read) => boolean
+  // Told each time the stream opens, once, whatever waits meanwhile.
+  opened: () => void
   // A stream silent for this many milliseconds is treated as broken.
   silence: number
   // Whether the page is hidden. If omitted, the page is never hidden.
@@ -267,6 +270,7 @@ export function createLive(deps: LiveDeps) {
 
   function opened(number: number): void {
     if (current) current.opened = deps.now()
+    deps.opened()
     // A restarted server numbers notices from its start again, so what was
     // known of the previous numbering no longer applies.
     if (number < heard) {
