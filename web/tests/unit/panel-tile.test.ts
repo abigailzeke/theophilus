@@ -685,6 +685,11 @@ describe('a tile of a day', () => {
     expect(rows.every((row) => row.querySelector('[aria-hidden=true][data-slot=block-when]'))).toBe(true)
   })
 
+  it('says by the row under its rows how many are done, of what, where no more than those is left', async () => {
+    const { root } = await tile(day([{ items: [thing(8, 'Read the forecast', { time: at(15, 6), until: at(15, 6, 30), done: true }), ...(TWELVE[0]!.items as Given[]).filter(({ title }) => title !== SAILS.title)] }]), 'wide')
+    expect([...root.querySelectorAll('[data-slot=block-scheduled], [data-slot=block-more]')].map((row) => drawnRuns(row).join(' '))).toEqual(['08:00 High tide Now', '09:30 Low tide', '12:00 Fill the tank', '14:00 Meet the pilot', '16:00 Cast off', '2 items done'])
+  })
+
   it('has each title in the direction that it is written in by itself, so that a long one is cut at its end', async () => {
     const { root } = await tile(day([{ items: [HIGH, thing(2, 'לקרוא את התחזית', { time: at(15, 9) })] }]), 'wide')
     // What stands in an element that is isolated by itself, as a bdi, counts for
