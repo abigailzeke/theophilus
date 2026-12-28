@@ -16,7 +16,7 @@ collection.
                both times, and the statuses that are still open
   shown   where it has a panel, how that is drawn:
     icon       the name of its icon's file, which ends in .svg
-    size       small, wide or tall
+    size       how large it is before the user has chosen: small, wide or tall
     shown      whether it is shown before the user has chosen
     rows       how many rows it has, from 1 to MOST_ROWS
     as         what it holds of a day: under schedule the statuses of the
@@ -88,10 +88,10 @@ class Day:
 @dataclass(frozen=True)
 class Shown:
     """How a collection is shown on its panel: the file of its icon; how large
-    the panel is, whether it is shown before the user has chosen, and its
-    rows; the statuses whose items a day has there, and those of them that are
-    done; what heads the items of a date alone; and what the panel says while
-    it holds nothing."""
+    the panel is and whether it is shown, each before the user has chosen, and
+    its rows; the statuses whose items a day has there, and those of them that
+    are done; what heads the items of a date alone; and what the panel says
+    while it holds nothing."""
 
     icon: bytes
     size: str

@@ -34,8 +34,8 @@ class Operation:
 class Panel:
     """What a tool shows of what it keeps, to whoever draws it: its ID, a word
     by which it is read; its title; its icon, which is an SVG's file; how
-    large it is, small, wide or tall, whether it is shown before the user has
-    chosen, and how many rows it has; the kinds of block that it may hold,
+    large it is, small, wide or tall, and whether it is shown, each before the
+    user has chosen; how many rows it has; the kinds of block that it may hold,
     each with what a thing of it may have; whether it is read for a day; and
     what it says while it holds nothing. {agent} in a line of it stands for
     the agent's name."""
