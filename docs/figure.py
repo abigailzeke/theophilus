@@ -6,11 +6,14 @@ they are written as. What a figure shows is not known here.
   a box     A part: its name; what kind of thing it is, in a few words and by
             its colour; and where it keeps its state, after the mark of a
             store. One that is outside the figure's journey is dashed.
-  a screen  The part the user sees, with tiles on it: what is said there and
-            what is shown.
+  a screen  The part the user sees, with tiles on it, or along its lane: what
+            is said there and what is shown.
   a step    An arrow from the part that acts to the part it acts on, with the
             step's number on it. One that is taken only when it is needed is
             dashed.
+  a lane    A line down from a part, along which time runs. A step across,
+            from one lane to another, has its number and its words over its
+            arrow, the number first whichever way the arrow goes.
   a frame   Round the parts that run as one.
 
 Where a part stands is said once, as it is drawn: each is given back as the
@@ -29,8 +32,9 @@ That typeface is one of FONT, and not known here, so each text is measured as
 the widest of them, Noto Sans, is wide. NoRoom, which says what has not the
 room it needs, is raised by a text that is wider or higher than its room, by a
 number that would stand on a part or on another number, by a label that would
-stand on any of these, on an arrow or on another label, and by an arrow that
-would miss its part or go through another. Nothing else is refused: where one
+stand on any of these, on an arrow, on a lane, on a frame's edge or on another
+label, and by an arrow that would miss its part or go through another. An arrow
+goes through a lane, which is open there. Nothing else is refused: where one
 part lies on another, the words of the lower one can run on under it, so a
 figure whose words are changed is looked at."""
 
@@ -66,6 +70,14 @@ CLEAR = 4
 BADGE = 20
 HEAD = 15
 SPREAD = 8
+
+# How wide a lane is, how far it runs on under its last step, how far it is
+# open to each side of an arrow that goes through it, and from an arrow across
+# to the words over it.
+LANE = 5
+TAIL = 16
+OPEN = 9
+LIFT = 9
 
 # From a frame to the parts in it, over them and under them; and from the line
 # that joins some steps to the parts they all reach.
@@ -120,6 +132,11 @@ class Area:
     @property
     def bottom(self) -> float:
         return self.y + self.height
+
+    @property
+    def middle(self) -> float:
+        """Half way down it."""
+        return self.y + self.height / 2
 
     def meets(self, other: "Area") -> bool:
         """Whether the two share more than an edge."""
@@ -201,6 +218,15 @@ class Run:
 
 
 @dataclass
+class Lane:
+    """What is known of a lane while its figure is drawn: the colours of its
+    part, how far down its last step is, and where arrows go through it."""
+    colours: Colours
+    last: float
+    through: list[float] = field(default_factory=list)
+
+
+@dataclass
 class Figure:
     """One figure, in one theme. Each shape is drawn over those before it, and
     a frame under all. title says what the figure shows, in a line, and
@@ -211,11 +237,16 @@ class Figure:
     _frames: list[str] = field(default_factory=list)
     _shapes: list[str] = field(default_factory=list)
     # What stands where, for the look at the whole: the parts, the stretches
-    # of the arrows, the numbers, and the words outside every part.
+    # of the arrows, the numbers, the words outside every part, and the edges
+    # of the frames.
     _parts: list[Area] = field(default_factory=list)
     _lines: list[Area] = field(default_factory=list)
     _numbers: list[Area] = field(default_factory=list)
     _labels: list[tuple[str, Area]] = field(default_factory=list)
+    _edges: list[Area] = field(default_factory=list)
+    # The colours of each box, and the lanes, each by where it begins.
+    _colours: dict[Area, Colours] = field(default_factory=dict)
+    _lanes: dict[Area, Lane] = field(default_factory=dict)
     _foot: float = 0
 
     def heading(self) -> None:
@@ -238,19 +269,19 @@ class Figure:
 
     def tile(self, colours: Colours, screen: Area, x: float, y: float,
              width: float, height: float, *rows: str, titled: bool = False,
-             quoted: bool = False) -> Area:
+             quoted: int = 0) -> Area:
         """Draw what a screen holds, x and y from its corner, line under line:
-        with a title as the first of them, or behind the bar of a
-        quotation."""
+        with a title as the first of them, or with the first of them, as many
+        as quoted, behind the bar of a quotation."""
         area = Area(screen.x + x, screen.y + y, width, height)
         self._rect(area, colours.ground, colours.edge, corner=12)
         self._parts.append(area)
-        begins = area.x + TILE_PAD
+        baselines = list(_rows(area, len(rows)))
         if quoted:
-            self._rect(Area(begins, area.y + 11, 4, height - 22),
-                       self.theme.step, corner=2)
-            begins += TILE_PAD
-        for row, (at, words) in enumerate(zip(_rows(area, len(rows)), rows)):
+            self._rect(Area(area.x + TILE_PAD, baselines[0] - SMALL + 2, 4,
+                            quoted * LEADING - 4), self.theme.step, corner=2)
+        for row, (at, words) in enumerate(zip(baselines, rows)):
+            begins = area.x + TILE_PAD * (2 if row < quoted else 1)
             self._line(begins, at, area.right - TILE_PAD - begins,
                        Run(words, colours.words, bold=titled and row == 0))
         return area
@@ -266,6 +297,7 @@ class Figure:
         area = Area(x, y, width, height)
         self._rect(area, colours.ground, colours.edge, dashed=aside)
         self._parts.append(area)
+        self._colours[area] = colours
         rows = [[Run(name, colours.words, NAME, True)],
                 *([Run(line, colours.words)] for line in lines)]
         if height < 2 * LEADING:
@@ -281,17 +313,22 @@ class Figure:
                        Run(kept, colours.words))
         return area
 
-    def frame(self, name: str, what: str, parts: Sequence[Area],
-              middle: float) -> Area:
-        """Draw a frame across the figure round parts, with its name and what
-        it is on its upper edge, about middle."""
-        y = min(part.y for part in parts) - OVER
-        area = Area(2, y, WIDTH - 4,
-                    max(part.bottom for part in parts) + UNDER - y)
+    def frame(self, first: float, last: float, middle: float, name: str,
+              *what: str, sides: tuple[float, float] = (2, WIDTH - 2)
+              ) -> Area:
+        """Draw a frame between sides round the parts that stand from first
+        down to last, with its name and what it is on its upper edge, about
+        middle."""
+        (x, right), y = sides, first - OVER
+        area = Area(x, y, right - x, last + UNDER - y)
         self._rect(area, self.theme.frame, self.theme.line, corner=20,
                    onto=self._frames)
+        self._edges += [Area(x, y, area.width, 0),
+                        Area(x, area.bottom, area.width, 0),
+                        Area(x, y, 0, area.height),
+                        Area(right, y, 0, area.height)]
         runs = (Run(name, self.theme.on, bold=True),
-                Run(what, self.theme.on))
+                *(Run(words, self.theme.on) for words in what))
         room = _width(runs)
         tab = Area(middle - room / 2 - PAD, y - 21, room + 2 * PAD, 42)
         self._rect(tab, self.theme.quiet, corner=21)
@@ -299,7 +336,38 @@ class Figure:
         self._line(middle, y + 9, room, *runs, anchor="middle")
         return area
 
+    def lane(self, part: Area, at: float, width: float = LANE) -> Area:
+        """Draw the lane of a box, in its colour, about at from its left edge,
+        or, below 0, from its right, down to the last step across that begins
+        or ends on it. Gives back where it begins."""
+        x = at + (part.x if at >= 0 else part.right)
+        area = Area(x - width / 2, part.bottom, width, 0)
+        self._lanes[area] = Lane(self._colours[part], part.bottom)
+        return area
+
     # What the parts do.
+
+    def across(self, number: int, acts: Area, on: Area, y: float, *says: str,
+               at: float) -> None:
+        """Draw a step from acts to on, each a lane or a box, straight across,
+        at y. Its number and what it does stand over it, from at on."""
+        begins, tip = (acts.right, on.x) if on.x > acts.x else \
+            (acts.x, on.right)
+        for area, lane in self._lanes.items():
+            if area in (acts, on):
+                lane.last = y
+            elif min(begins, tip) < area.x < max(begins, tip):
+                lane.through.append(y)
+        self._arrow(((begins, y), (tip, y)), self.theme.step)
+        high = max(2 * BADGE, len(says) * LEADING)
+        middle = y - LIFT - high / 2
+        self._number(number, at + BADGE, middle)
+        self._says(at + 2 * BADGE + BESIDE, middle, says, self.theme.ink)
+
+    def meanwhile(self, lane: Area, y: float, *says: str, at: float) -> None:
+        """Draw what is so of the part of a lane while time runs on, about y,
+        from at on."""
+        self._says(at, y, says, self._lanes[lane].colours.words)
 
     def step(self, number: int, acts: Area, on: Area, at: float, *says: str,
              between: tuple[Area, Area] | None = None, before: bool = False,
@@ -344,17 +412,17 @@ class Figure:
         (x, from_y), (_, to_y) = ends
         self._says(x + BADGE, (from_y + to_y) / 2, says, self.theme.quiet)
 
-    def key(self, under: Area, needed: bool = True) -> None:
+    def key(self, under: Area, dashes: bool = True) -> None:
         """Draw what the marks mean that no word beside them says, at the
-        figure's foot, under its last part. needed is whether the figure has a
-        step that is not always taken."""
+        figure's foot, under its last part. dashes is whether the figure has
+        dashed arrows and dashed boxes."""
         quiet, x, y = self.theme.quiet, 2.0, under.bottom + 44
-        if needed:
+        if dashes:
             self._arrow(((x, y), (x + 56, y)), self.theme.step, dashed=True)
             x = self._told(x + 68, y, "only when needed")
-        self._rect(Area(x, y - 14, 44, 28), "none", self.theme.line,
-                   corner=8, dashed=True)
-        x = self._told(x + 56, y, "outside this journey")
+            self._rect(Area(x, y - 14, 44, 28), "none", self.theme.line,
+                       corner=8, dashed=True)
+            x = self._told(x + 56, y, "outside this journey")
         self._store(x, y - 10, quiet)
         self._told(x + STORE + 3, y, "its state")
         self._foot = y + SMALL
@@ -363,6 +431,8 @@ class Figure:
         """Return the figure as a file that stands alone. Raises NoRoom where
         anything in it stands on what it should not."""
         self._look()
+        lanes = [shape for area, lane in self._lanes.items()
+                 for shape in self._drawn(area, lane)]
         return "\n".join([
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" '
             f'height="{self._foot:g}" viewBox="0 0 {WIDTH} {self._foot:g}" '
@@ -370,12 +440,12 @@ class Figure:
             f'font-family="{FONT}">',
             f'<title id="title">{escape(self.title)}</title>',
             f'<desc id="description">{escape(self.description)}</desc>',
-            *self._frames, *self._shapes, "</svg>", ""])
+            *self._frames, *lanes, *self._shapes, "</svg>", ""])
 
     def _look(self) -> None:
         """Look at the whole: no arrow goes through a part, and no number and
         no label stands on a part, on another of them or, a label, on an
-        arrow."""
+        arrow, a lane or a frame's edge."""
         for line in self._lines:
             if any(line.meets(part) for part in self._parts):
                 raise NoRoom(f"an arrow at {line.x:g}, {line.y:g} goes "
@@ -385,13 +455,15 @@ class Figure:
                    [*self._parts, *self._numbers[:at]]):
                 raise NoRoom(f"a number at {number.x:g}, {number.y:g} stands "
                              "on something else")
+        lanes = [Area(area.x, area.y, area.width, lane.last - area.y)
+                 for area, lane in self._lanes.items()]
         for at, (words, label) in enumerate(self._labels):
             others = [other for _, other in self._labels[:at]]
             if label.x < 0 or label.right > WIDTH or any(
                     label.meets(each) for each in
-                    [*self._parts, *self._numbers, *self._lines, *others]):
-                raise NoRoom(f"{words!r} is wider than the room beside its "
-                             "arrow")
+                    [*self._parts, *self._numbers, *self._lines, *lanes,
+                     *self._edges, *others]):
+                raise NoRoom(f"{words!r} is wider than the room it has")
 
     # What the shapes are made of.
 
@@ -409,14 +481,18 @@ class Figure:
         head = HEAD + BADGE + 3
         x = _before(middle_x, to_x, across, head) if across else to_x
         y = _before(middle_y, to_y, down, head) if down else to_y
+        self._number(number, x, y)
+        self._says(x - BADGE - BESIDE if before else x + BADGE + BESIDE, y,
+                   says, self.theme.ink, before)
+
+    def _number(self, number: int, x: float, y: float) -> None:
+        """Draw a step's number about a point."""
         area = Area(x - BADGE, y - BADGE, 2 * BADGE, 2 * BADGE)
         self._rect(area, self.theme.step, corner=BADGE)
         self._numbers.append(area)
         self._line(x, y + 9, area.width,
                    Run(str(number), self.theme.on, bold=True),
                    anchor="middle")
-        self._says(x - BADGE - BESIDE if before else x + BADGE + BESIDE, y,
-                   says, self.theme.ink, before)
 
     def _says(self, x: float, middle: float, says: Sequence[str],
               colour: str, before: bool = False) -> None:
@@ -460,6 +536,19 @@ class Figure:
             f'<rect x="{area.x:g}" y="{area.y:g}" width="{area.width:g}" '
             f'height="{area.height:g}" rx="{corner}" fill="{ground}" '
             f'stroke="{edge}" stroke-width="2"{_dashes(dashed)}/>')
+
+    def _drawn(self, area: Area, lane: Lane) -> list[str]:
+        """A lane's shapes: one line, or as many as are left of it by the
+        arrows that go through it above its last step."""
+        shapes: list[str] = []
+        begins = area.y
+        through = [y for y in lane.through if y < lane.last]
+        for ends, after in [*((y - OPEN, y + OPEN) for y in through),
+                            (lane.last + TAIL, 0)]:
+            self._rect(Area(area.x, begins, area.width, ends - begins),
+                       lane.colours.edge, corner=2, onto=shapes)
+            begins = after
+        return shapes
 
     def _arrow(self, ends: tuple[Point, Point], colour: str,
                headed: bool = True, dashed: bool = False) -> None:

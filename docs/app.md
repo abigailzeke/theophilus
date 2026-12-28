@@ -70,7 +70,7 @@ Built-in tools, MCP servers and connectors have panels too, hidden until you sho
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="how-the-dashboard-works-dark.svg">
-    <img src="how-the-dashboard-works.svg" alt="How a question waits on the dashboard, in eight numbered steps. Claude Code, the agent harness, adds it to the work queue, and the App shows it on a panel of the dashboard, beside the panels Memory, Context, Usage, Subagents and Recent files. Your answer goes back to Claude Code as a message that quotes it. The steps are listed below." width="520">
+    <img src="how-the-dashboard-works.svg" alt="How a question waits on the dashboard, in eight numbered steps, one under the other. Claude Code, the agent harness, adds it to the work queue, where it waits for you, and the App shows it on a panel of the dashboard. Your answer goes back to Claude Code as a message that quotes it. The steps are listed below." width="520">
   </picture>
 </p>
 

@@ -6,8 +6,9 @@ question in app.md, and the command that draws them:
 It writes the files of FIGURES beside this one, each for a light page and for
 a dark one, and needs nothing but Python, 3.11 or later. figure.py holds how a
 figure is drawn, and this file what each shows: its parts, each placed by the
-one over it, and the steps between them in the order of their numbers. The two
-carry one example.
+one over it, and the steps between them in the order of their numbers. Each
+carries the example of the readme's pictures: the message that of the header,
+and the question the one that is answered from the dashboard.
 
 A figure shows what the code of its release does, and nothing that is planned.
 A part that comes, goes or changes its name is changed here, with the steps
@@ -20,13 +21,12 @@ from figure import DARK, LIGHT, Figure, Theme
 
 THEMES = {"": LIGHT, "-dark": DARK}
 
-APP = "App", "web page, on a computer or phone"
-API_SERVER = "API server", "HTTP server"
-TOOL_SERVER = "Tool server", "MCP server"
+# What both figures show.
+APP = "App"
 CHAT_TURN = "Chat turn", "function"
 DASHBOARD = "Dashboard", "set of panels"
-CLAUDE_CODE = "Claude Code", "agent harness, in its own process"
-THEOPHILUS = "Theophilus", "one process"
+CLAUDE_CODE = "Claude Code"
+THEOPHILUS = "Theophilus"
 
 
 def message(theme: Theme) -> Figure:
@@ -37,12 +37,13 @@ def message(theme: Theme) -> Figure:
         "ten numbered steps."))
     draw.heading()
 
-    app = draw.screen(58, 132, *APP)
+    app = draw.screen(58, 132, APP, "web page, on a computer or phone")
     draw.tile(theme.said, app, 16, 60, 256, 54, "A gift for Mum?")
     draw.tile(theme.shown, app, 286, 60, 282, 54, "She misses painting.")
     draw.tile(theme.shown, app, 582, 60, 198, 54, "Fetch a page?")
 
-    api = draw.box("server", 18, app.bottom + 134, 764, 60, *API_SERVER)
+    api = draw.box("server", 18, app.bottom + 134, 764, 60,
+                   "API server", "HTTP server")
     turn = draw.box("code", 18, api.bottom + 62, 472, 118, *CHAT_TURN)
     draw.box("code", 504, turn.y, 240, 118, *DASHBOARD,
              kept="dashboard.json", aside=True)
@@ -53,13 +54,16 @@ def message(theme: Theme) -> Figure:
                       "encrypted record", kept="conversation.db")
     scheduler = draw.box("code", 64, palace.bottom + 88, 194, 118,
                          "Scheduler", "daily timer,", "worker")
-    tools = draw.box("server", 274, scheduler.y, 238, 118, *TOOL_SERVER)
+    tools = draw.box("server", 274, scheduler.y, 238, 118,
+                     "Tool server", "MCP server")
     guardrails = draw.box("code", 580, scheduler.y, 208, 118, "Guardrails",
                           "policy check", kept="settings.json")
-    theophilus = draw.frame(*THEOPHILUS, (api, scheduler), middle=570)
+    theophilus = draw.frame(api.y, scheduler.bottom, 570, THEOPHILUS,
+                            "one process")
 
     agent = draw.box("agent", 2, theophilus.bottom + 104, 796, 118,
-                     *CLAUDE_CODE, kept="its sign-in, its own record")
+                     CLAUDE_CODE, "agent harness, in its own process",
+                     kept="its sign-in, its own record")
     draw.box("agent", 574, agent.y + 15, 210, 88, "Subagents",
              "agents it starts", aside=True)
     model = draw.box("outside", 2, agent.bottom + 80, 224, 84, "Model",
@@ -99,57 +103,56 @@ def message(theme: Theme) -> Figure:
 
 
 def question(theme: Theme) -> Figure:
-    """How a panel of the dashboard is filled, and how a question on it is
-    answered."""
+    """How a question of the agent's waits for the user, and how it is
+    answered. Time runs down: each part has a lane, and the steps go from lane
+    to lane, one under the other."""
     draw = Figure(theme, "How a question waits on the dashboard", (
         "A question of the agent's waits in the work queue, is shown on the "
         "dashboard, and is answered by a message that quotes it, in eight "
         "numbered steps."))
     draw.heading()
 
-    app = draw.screen(58, 312, *APP)
-    asked = draw.tile(theme.shown, app, 16, 54, 376, 100, "Work queue",
-                      "Book the 8:15 entry?", titled=True)
-    for name, x, y, width in (
-            ("Memory", 404, 54, 128), ("Context", 542, 54, 122),
-            ("Usage", 674, 54, 106), ("Subagents", 404, 109, 176),
-            ("Recent files", 590, 109, 190)):
-        draw.tile(theme.shown, app, x, y, width, 45, name)
-    typed = draw.tile(theme.shown, app, 16, 236, 764, 60,
-                      "Book the 8:15 entry?", quoted=True)
-    draw.tile(theme.said, app, 594, 244, 178, 44, "Yes, for two.")
+    sides = 234, 537
+    agent = draw.box("agent", 2, 79, 219, 84, CLAUDE_CODE, "agent harness")
+    app = draw.box("screen", 548, agent.y, 250, 84, APP, "web page")
+    queue = draw.box("record", 248, agent.y + 38, 275, 84, "Work queue",
+                     kept="work_queue.json")
+    asks = draw.lane(agent, 28)
+    waits = draw.lane(queue, 14, width=16)
+    shows = draw.lane(app, -28)
+    left, middle, right = asks.right + 12, waits.right + 14, sides[1] + 12
 
-    api = draw.box("server", 18, app.bottom + 134, 764, 60, *API_SERVER)
-    dashboard = draw.box("code", 18, api.bottom + 62, 400, 118, *DASHBOARD,
-                         kept="dashboard.json")
-    turn = draw.box("code", 440, dashboard.y, 342, 118, *CHAT_TURN)
-    others = draw.box("code", 18, dashboard.bottom + 124, 228, 118,
-                      "Other panels", "read model", kept="in each source",
-                      aside=True)
-    queue = draw.box("record", 264, others.y, 352, 118, "Work queue",
-                     "queue of questions", kept="work_queue.json")
-    tools = draw.box("server", 264, queue.bottom + 78, 352, 60, *TOOL_SERVER)
-    theophilus = draw.frame(*THEOPHILUS, (api, tools), middle=350)
-    agent = draw.box("agent", 2, theophilus.bottom + 100, 796, 60,
-                     *CLAUDE_CODE)
+    added = queue.bottom + 58
+    draw.across(1, asks, waits, added, "adds", "a question", at=left)
+    dashboard = draw.box("code", 314, added + 50, 195, 84, *DASHBOARD)
+    draw.across(2, shows, dashboard, dashboard.middle, "loads", "the panels",
+                at=right)
+    fills = draw.lane(dashboard, -14)
+    read = dashboard.bottom + 68
+    draw.across(3, fills, waits, read, "reads it", at=middle)
 
-    over, under = (app, theophilus), (theophilus, agent)
-    draw.step(1, agent, tools, 298, "adds", "a question", between=under,
-              before=True)
-    draw.step(1, tools, queue, 36)
-    draw.step(2, app, api, 58, "loads the panels", between=over)
-    draw.step(2, api, dashboard, 42)
-    draw.step(3, dashboard, queue, 282, "reads", "the question")
-    draw.step(4, asked, typed, 42, "quotes the question")
-    draw.step(5, app, api, 684, "sends the answer", between=over, before=True)
-    draw.step(5, api, turn, 668)
-    draw.step(6, turn, queue, 100, "marks it", "answered")
-    draw.step(7, turn, agent, -34, "starts", "Claude Code", between=under,
-              before=True)
-    draw.step(8, agent, tools, 430, "settles it", between=under)
-    draw.step(8, tools, queue, 168)
-    draw.aside(dashboard, others, 42, "reads", "the rest")
-    draw.key(agent, needed=False)
+    asked = draw.tile(theme.shown, app, 0, read - 16 - app.y, 250, 118,
+                      "Work queue", "Which night suits", "dinner with Nina?",
+                      titled=True)
+    typed = draw.tile(theme.shown, app, 0, asked.bottom + 84 - app.y, 250,
+                      118, "Which night suits", "dinner with Nina?",
+                      "Thursday at 19:30", quoted=2)
+    draw.step(4, asked, typed, 22, "quotes it")
+
+    turn = draw.box("code", 334, typed.bottom + 60, 175, 84, *CHAT_TURN)
+    draw.across(5, shows, turn, turn.middle, "sends", "the answer", at=right)
+    draw.meanwhile(waits, (asked.y + typed.bottom) / 2, "waits for you",
+                   at=middle)
+    answers = draw.lane(turn, -14)
+    marked = turn.bottom + 92
+    draw.across(6, answers, waits, marked, "marks it", "answered", at=middle)
+    started = marked + 100
+    draw.across(7, answers, asks, started, "starts", "Claude Code", at=middle)
+    settled = started + 76
+    draw.across(8, asks, waits, settled, "settles it", at=left)
+
+    draw.key(draw.frame(queue.y, settled + 12, sum(sides) / 2, THEOPHILUS,
+                        sides=sides), dashes=False)
     return draw
 
 
