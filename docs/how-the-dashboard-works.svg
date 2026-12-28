@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1366" viewBox="0 0 800 1366" role="img" aria-labelledby="title description" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1373" viewBox="0 0 800 1373" role="img" aria-labelledby="title description" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
 <title id="title">How a question waits on the dashboard</title>
-<desc id="description">The agent, Claude Code, adds a question to the work queue through the Tool server. The App loads the dashboard&#x27;s panels from the API server, for which the Dashboard reads the question from the work queue, and what the other panels hold, Memory, Context, Usage, Subagents and Recent files, from other data. The App quotes the question in the message box, and sends the answer to the API server, which hands it to the Chat turn. The Chat turn marks the question as answered in the work queue, and starts Claude Code, which settles the question through the Tool server.</desc>
+<desc id="description">A question of the agent&#x27;s waits in the work queue, is shown on the dashboard, and is answered by a message that quotes it, in eight numbered steps.</desc>
+<rect x="2" y="466" width="796" height="678" rx="20" fill="#f6f8f7" stroke="#7b8984" stroke-width="2"/>
 <text x="2" y="34" text-anchor="start"><tspan font-size="34" fill="#141b18" font-weight="700">How a question waits on the dashboard</tspan></text>
 <rect x="2" y="58" width="796" height="312" rx="14" fill="#e1ece6" stroke="#5b8a75" stroke-width="2"/>
 <text x="18" y="97" text-anchor="start"><tspan font-size="30" fill="#1d3d30" font-weight="700">App</tspan><tspan font-size="25" fill="#1d3d30" dx="10">web page, on a computer or phone</tspan></text>
@@ -20,11 +21,8 @@
 <rect x="18" y="294" width="764" height="60" rx="12" fill="#ffffff" stroke="#7b8984" stroke-width="2"/>
 <rect x="32" y="305" width="4" height="38" rx="2" fill="#1d3d30" stroke="none" stroke-width="2"/>
 <text x="46" y="333" text-anchor="start"><tspan font-size="25" fill="#141b18">Book the 8:15 entry?</tspan></text>
-<rect x="598" y="302" width="176" height="44" rx="12" fill="#1d3d30" stroke="#1d3d30" stroke-width="2"/>
-<text x="612" y="333" text-anchor="start"><tspan font-size="25" fill="#f2f7f4">Yes, for two.</tspan></text>
-<rect x="2" y="466" width="796" height="684" rx="20" fill="#f6f8f7" stroke="#7b8984" stroke-width="2"/>
-<rect x="188.178" y="445" width="323.644" height="42" rx="21" fill="#4f5c57" stroke="none" stroke-width="2"/>
-<text x="350" y="475" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">Theophilus</tspan><tspan font-size="25" fill="#ffffff" dx="10">one process</tspan></text>
+<rect x="596" y="302" width="178" height="44" rx="12" fill="#1d3d30" stroke="#1d3d30" stroke-width="2"/>
+<text x="610" y="333" text-anchor="start"><tspan font-size="25" fill="#f2f7f4">Yes, for two.</tspan></text>
 <rect x="18" y="504" width="764" height="60" rx="14" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
 <text x="34" y="543" text-anchor="start"><tspan font-size="30" fill="#0c4a6e" font-weight="700">API server</tspan><tspan font-size="25" fill="#0c4a6e" dx="10">HTTP server</tspan></text>
 <rect x="18" y="626" width="400" height="118" rx="14" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
@@ -35,85 +33,87 @@
 <rect x="440" y="626" width="342" height="118" rx="14" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
 <text x="456" y="678" text-anchor="start"><tspan font-size="30" fill="#78350f" font-weight="700">Chat turn</tspan></text>
 <text x="456" y="710" text-anchor="start"><tspan font-size="25" fill="#78350f">function</tspan></text>
-<rect x="18" y="868" width="222" height="118" rx="14" fill="#f1f5f9" stroke="#64748b" stroke-width="2" stroke-dasharray="9 7"/>
+<rect x="18" y="868" width="228" height="118" rx="14" fill="#f1f5f9" stroke="#64748b" stroke-width="2" stroke-dasharray="9 7"/>
 <text x="34" y="904" text-anchor="start"><tspan font-size="30" fill="#0f172a" font-weight="700">Other data</tspan></text>
 <text x="34" y="936" text-anchor="start"><tspan font-size="25" fill="#0f172a">memory, usage,</tspan></text>
 <text x="34" y="968" text-anchor="start"><tspan font-size="25" fill="#0f172a">files, tools</tspan></text>
-<rect x="260" y="868" width="352" height="118" rx="14" fill="#e0e7ff" stroke="#6366f1" stroke-width="2"/>
-<text x="276" y="904" text-anchor="start"><tspan font-size="30" fill="#1e1b4b" font-weight="700">Work queue</tspan></text>
-<text x="276" y="936" text-anchor="start"><tspan font-size="25" fill="#1e1b4b">queue of questions</tspan></text>
-<path d="M277,953 v12 a8,4 0 0 0 16,0 v-12 a8,4 0 0 0 -16,0 a8,4 0 0 0 16,0" fill="none" stroke="#1e1b4b" stroke-width="2"/>
-<text x="301" y="968" text-anchor="start"><tspan font-size="25" fill="#1e1b4b">work_queue.json</tspan></text>
-<rect x="260" y="1064" width="352" height="60" rx="14" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
-<text x="276" y="1103" text-anchor="start"><tspan font-size="30" fill="#0c4a6e" font-weight="700">Tool server</tspan><tspan font-size="25" fill="#0c4a6e" dx="10">MCP server</tspan></text>
-<rect x="2" y="1250" width="796" height="60" rx="14" fill="#ecfccb" stroke="#4d7c0f" stroke-width="2"/>
-<text x="18" y="1289" text-anchor="start"><tspan font-size="30" fill="#365314" font-weight="700">Claude Code</tspan><tspan font-size="25" fill="#365314" dx="10">agent</tspan></text>
-<path d="M296,1250 L296,1139" fill="none" stroke="#1d3d30" stroke-width="3"/>
-<path d="M296,1124 L304,1139 L288,1139 z" fill="#1d3d30"/>
-<rect x="276" y="1174" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
-<text x="296" y="1203" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">1</tspan></text>
-<text x="268" y="1187" text-anchor="end"><tspan font-size="25" fill="#141b18">adds</tspan></text>
-<text x="268" y="1219" text-anchor="end"><tspan font-size="25" fill="#141b18">a question</tspan></text>
-<path d="M296,1064 L296,1001" fill="none" stroke="#1d3d30" stroke-width="3"/>
-<path d="M296,986 L304,1001 L288,1001 z" fill="#1d3d30"/>
-<rect x="276" y="1014" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
-<text x="296" y="1043" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">1</tspan></text>
+<rect x="264" y="868" width="352" height="118" rx="14" fill="#e0e7ff" stroke="#6366f1" stroke-width="2"/>
+<text x="280" y="904" text-anchor="start"><tspan font-size="30" fill="#1e1b4b" font-weight="700">Work queue</tspan></text>
+<text x="280" y="936" text-anchor="start"><tspan font-size="25" fill="#1e1b4b">queue of questions</tspan></text>
+<path d="M281,953 v12 a8,4 0 0 0 16,0 v-12 a8,4 0 0 0 -16,0 a8,4 0 0 0 16,0" fill="none" stroke="#1e1b4b" stroke-width="2"/>
+<text x="305" y="968" text-anchor="start"><tspan font-size="25" fill="#1e1b4b">work_queue.json</tspan></text>
+<rect x="264" y="1064" width="352" height="60" rx="14" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="280" y="1103" text-anchor="start"><tspan font-size="30" fill="#0c4a6e" font-weight="700">Tool server</tspan><tspan font-size="25" fill="#0c4a6e" dx="10">MCP server</tspan></text>
+<rect x="189.475" y="445" width="321.05" height="42" rx="21" fill="#4f5c57" stroke="none" stroke-width="2"/>
+<text x="350" y="475" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">Theophilus</tspan><tspan font-size="25" fill="#ffffff" dx="10">one process</tspan></text>
+<rect x="2" y="1244" width="796" height="60" rx="14" fill="#ecfccb" stroke="#4d7c0f" stroke-width="2"/>
+<text x="18" y="1283" text-anchor="start"><tspan font-size="30" fill="#365314" font-weight="700">Claude Code</tspan><tspan font-size="25" fill="#365314" dx="10">agent, in its own process</tspan></text>
+<path d="M300,1244 L300,1139" fill="none" stroke="#1d3d30" stroke-width="3"/>
+<path d="M300,1124 L308,1139 L292,1139 z" fill="#1d3d30"/>
+<rect x="280" y="1174" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
+<text x="300" y="1203" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">1</tspan></text>
+<text x="272" y="1187" text-anchor="end"><tspan font-size="25" fill="#141b18">adds</tspan></text>
+<text x="272" y="1219" text-anchor="end"><tspan font-size="25" fill="#141b18">a question</tspan></text>
+<path d="M300,1064 L300,1001" fill="none" stroke="#1d3d30" stroke-width="3"/>
+<path d="M300,986 L308,1001 L292,1001 z" fill="#1d3d30"/>
+<rect x="280" y="1005" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
+<text x="300" y="1034" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">1</tspan></text>
 <path d="M60,370 L60,489" fill="none" stroke="#1d3d30" stroke-width="3"/>
 <path d="M60,504 L52,489 L68,489 z" fill="#1d3d30"/>
-<rect x="40" y="396" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
-<text x="60" y="425" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">2</tspan></text>
-<text x="88" y="425" text-anchor="start"><tspan font-size="25" fill="#141b18">loads the panels</tspan></text>
+<rect x="40" y="398" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
+<text x="60" y="427" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">2</tspan></text>
+<text x="88" y="427" text-anchor="start"><tspan font-size="25" fill="#141b18">loads the panels</tspan></text>
 <path d="M60,564 L60,611" fill="none" stroke="#1d3d30" stroke-width="3"/>
 <path d="M60,626 L52,611 L68,611 z" fill="#1d3d30"/>
 <rect x="40" y="568" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
 <text x="60" y="597" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">2</tspan></text>
-<path d="M296,744 L296,853" fill="none" stroke="#1d3d30" stroke-width="3"/>
-<path d="M296,868 L288,853 L304,853 z" fill="#1d3d30"/>
-<rect x="276" y="770" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
-<text x="296" y="799" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">3</tspan></text>
-<text x="324" y="783" text-anchor="start"><tspan font-size="25" fill="#141b18">reads</tspan></text>
-<text x="324" y="815" text-anchor="start"><tspan font-size="25" fill="#141b18">the question</tspan></text>
+<path d="M300,744 L300,853" fill="none" stroke="#1d3d30" stroke-width="3"/>
+<path d="M300,868 L292,853 L308,853 z" fill="#1d3d30"/>
+<rect x="280" y="786" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
+<text x="300" y="815" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">3</tspan></text>
+<text x="328" y="799" text-anchor="start"><tspan font-size="25" fill="#141b18">reads</tspan></text>
+<text x="328" y="831" text-anchor="start"><tspan font-size="25" fill="#141b18">the question</tspan></text>
 <path d="M60,212 L60,279" fill="none" stroke="#1d3d30" stroke-width="3"/>
 <path d="M60,294 L52,279 L68,279 z" fill="#1d3d30"/>
-<rect x="40" y="226" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
-<text x="60" y="255" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">4</tspan></text>
-<text x="88" y="255" text-anchor="start"><tspan font-size="25" fill="#141b18">quotes the question</tspan></text>
+<rect x="40" y="233" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
+<text x="60" y="262" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">4</tspan></text>
+<text x="88" y="262" text-anchor="start"><tspan font-size="25" fill="#141b18">quotes the question</tspan></text>
 <path d="M686,370 L686,489" fill="none" stroke="#1d3d30" stroke-width="3"/>
 <path d="M686,504 L678,489 L694,489 z" fill="#1d3d30"/>
-<rect x="666" y="396" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
-<text x="686" y="425" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">5</tspan></text>
-<text x="658" y="425" text-anchor="end"><tspan font-size="25" fill="#141b18">sends the answer</tspan></text>
+<rect x="666" y="398" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
+<text x="686" y="427" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">5</tspan></text>
+<text x="658" y="427" text-anchor="end"><tspan font-size="25" fill="#141b18">sends the answer</tspan></text>
 <path d="M686,564 L686,611" fill="none" stroke="#1d3d30" stroke-width="3"/>
 <path d="M686,626 L678,611 L694,611 z" fill="#1d3d30"/>
 <rect x="666" y="568" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
 <text x="686" y="597" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">5</tspan></text>
 <path d="M540,744 L540,853" fill="none" stroke="#1d3d30" stroke-width="3"/>
 <path d="M540,868 L532,853 L548,853 z" fill="#1d3d30"/>
-<rect x="520" y="770" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
-<text x="540" y="799" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">6</tspan></text>
-<text x="568" y="783" text-anchor="start"><tspan font-size="25" fill="#141b18">marks it</tspan></text>
-<text x="568" y="815" text-anchor="start"><tspan font-size="25" fill="#141b18">answered</tspan></text>
-<path d="M748,744 L748,1235" fill="none" stroke="#1d3d30" stroke-width="3"/>
-<path d="M748,1250 L740,1235 L756,1235 z" fill="#1d3d30"/>
+<rect x="520" y="786" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
+<text x="540" y="815" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">6</tspan></text>
+<text x="568" y="799" text-anchor="start"><tspan font-size="25" fill="#141b18">marks it</tspan></text>
+<text x="568" y="831" text-anchor="start"><tspan font-size="25" fill="#141b18">answered</tspan></text>
+<path d="M748,744 L748,1229" fill="none" stroke="#1d3d30" stroke-width="3"/>
+<path d="M748,1244 L740,1229 L756,1229 z" fill="#1d3d30"/>
 <rect x="728" y="1174" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
 <text x="748" y="1203" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">7</tspan></text>
 <text x="720" y="1187" text-anchor="end"><tspan font-size="25" fill="#141b18">starts</tspan></text>
 <text x="720" y="1219" text-anchor="end"><tspan font-size="25" fill="#141b18">Claude Code</tspan></text>
-<path d="M432,1250 L432,1139" fill="none" stroke="#1d3d30" stroke-width="3"/>
+<path d="M432,1244 L432,1139" fill="none" stroke="#1d3d30" stroke-width="3"/>
 <path d="M432,1124 L440,1139 L424,1139 z" fill="#1d3d30"/>
 <rect x="412" y="1174" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
 <text x="432" y="1203" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">8</tspan></text>
 <text x="460" y="1203" text-anchor="start"><tspan font-size="25" fill="#141b18">settles it</tspan></text>
 <path d="M432,1064 L432,1001" fill="none" stroke="#1d3d30" stroke-width="3"/>
 <path d="M432,986 L440,1001 L424,1001 z" fill="#1d3d30"/>
-<rect x="412" y="1014" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
-<text x="432" y="1043" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">8</tspan></text>
+<rect x="412" y="1005" width="40" height="40" rx="20" fill="#1d3d30" stroke="none" stroke-width="2"/>
+<text x="432" y="1034" text-anchor="middle"><tspan font-size="25" fill="#ffffff" font-weight="700">8</tspan></text>
 <path d="M60,744 L60,853" fill="none" stroke="#7b8984" stroke-width="3" stroke-dasharray="9 7"/>
 <path d="M60,868 L52,853 L68,853 z" fill="#7b8984"/>
-<text x="80" y="784" text-anchor="start"><tspan font-size="25" fill="#4f5c57">reads</tspan></text>
-<text x="80" y="816" text-anchor="start"><tspan font-size="25" fill="#4f5c57">the rest</tspan></text>
-<rect x="2" y="1328" width="44" height="28" rx="8" fill="none" stroke="#7b8984" stroke-width="2" stroke-dasharray="9 7"/>
-<text x="58" y="1351" text-anchor="start"><tspan font-size="25" fill="#4f5c57">outside this journey</tspan></text>
-<path d="M309.144,1336 v12 a8,4 0 0 0 16,0 v-12 a8,4 0 0 0 -16,0 a8,4 0 0 0 16,0" fill="none" stroke="#4f5c57" stroke-width="2"/>
-<text x="337.144" y="1351" text-anchor="start"><tspan font-size="25" fill="#4f5c57">its state</tspan></text>
+<text x="80" y="799" text-anchor="start"><tspan font-size="25" fill="#4f5c57">reads</tspan></text>
+<text x="80" y="831" text-anchor="start"><tspan font-size="25" fill="#4f5c57">the rest</tspan></text>
+<rect x="2" y="1334" width="44" height="28" rx="8" fill="none" stroke="#7b8984" stroke-width="2" stroke-dasharray="9 7"/>
+<text x="58" y="1357" text-anchor="start"><tspan font-size="25" fill="#4f5c57">outside this journey</tspan></text>
+<path d="M316.05,1342 v12 a8,4 0 0 0 16,0 v-12 a8,4 0 0 0 -16,0 a8,4 0 0 0 16,0" fill="none" stroke="#4f5c57" stroke-width="2"/>
+<text x="344.05" y="1357" text-anchor="start"><tspan font-size="25" fill="#4f5c57">its state</tspan></text>
 </svg>
