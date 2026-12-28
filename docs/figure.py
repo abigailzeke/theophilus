@@ -34,12 +34,12 @@ room it needs, is raised by a text that is wider or higher than its room, by a
 number that would stand on a part or on another number, by a label that would
 stand on any of these, on an arrow, on a lane, on a frame's edge or on another
 label, and by an arrow that would miss its part or go through another. An arrow
-goes through a lane, which is open there. Nothing else is refused: where one
-part lies on another, the words of the lower one can run on under it, so a
+passes behind a lane that it does not end on. Nothing else is refused: where
+one part lies on another, the words of the lower one can run on under it, so a
 figure whose words are changed is looked at."""
 
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from html import escape
 from math import ceil
 
@@ -71,12 +71,10 @@ BADGE = 20
 HEAD = 15
 SPREAD = 8
 
-# How wide a lane is, how far it runs on under its last step, how far it is
-# open to each side of an arrow that goes through it, and from an arrow across
-# to the words over it.
+# How wide a lane is, how far it runs on under its last step, and from an arrow
+# across to the words over it.
 LANE = 5
 TAIL = 16
-OPEN = 9
 LIFT = 9
 
 # From a frame to the parts in it, over them and under them; and from the line
@@ -220,21 +218,22 @@ class Run:
 @dataclass
 class Lane:
     """What is known of a lane while its figure is drawn: the colours of its
-    part, how far down its last step is, and where arrows go through it."""
+    part, and how far down its last step is."""
     colours: Colours
     last: float
-    through: list[float] = field(default_factory=list)
 
 
 @dataclass
 class Figure:
-    """One figure, in one theme. Each shape is drawn over those before it, and
-    a frame under all. title says what the figure shows, in a line, and
-    description in a sentence, to whoever cannot see it."""
+    """One figure, in one theme. Each shape is drawn over those before it, the
+    lanes under all of them, the arrows across under those, and a frame under
+    all. title says what the figure shows, in a line, and description in a
+    sentence, to whoever cannot see it."""
     theme: Theme
     title: str
     description: str
     _frames: list[str] = field(default_factory=list)
+    _behind: list[str] = field(default_factory=list)
     _shapes: list[str] = field(default_factory=list)
     # What stands where, for the look at the whole: the parts, the stretches
     # of the arrows, the numbers, the words outside every part, and the edges
@@ -356,9 +355,8 @@ class Figure:
         for area, lane in self._lanes.items():
             if area in (acts, on):
                 lane.last = y
-            elif min(begins, tip) < area.x < max(begins, tip):
-                lane.through.append(y)
-        self._arrow(((begins, y), (tip, y)), self.theme.step)
+        self._arrow(((begins, y), (tip, y)), self.theme.step,
+                    onto=self._behind)
         high = max(2 * BADGE, len(says) * LEADING)
         middle = y - LIFT - high / 2
         self._number(number, at + BADGE, middle)
@@ -431,8 +429,10 @@ class Figure:
         """Return the figure as a file that stands alone. Raises NoRoom where
         anything in it stands on what it should not."""
         self._look()
-        lanes = [shape for area, lane in self._lanes.items()
-                 for shape in self._drawn(area, lane)]
+        lanes: list[str] = []
+        for area, lane in self._lanes.items():
+            self._rect(replace(area, height=lane.last + TAIL - area.y),
+                       lane.colours.edge, corner=2, onto=lanes)
         return "\n".join([
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" '
             f'height="{self._foot:g}" viewBox="0 0 {WIDTH} {self._foot:g}" '
@@ -440,7 +440,8 @@ class Figure:
             f'font-family="{FONT}">',
             f'<title id="title">{escape(self.title)}</title>',
             f'<desc id="description">{escape(self.description)}</desc>',
-            *self._frames, *lanes, *self._shapes, "</svg>", ""])
+            *self._frames, *self._behind, *lanes, *self._shapes, "</svg>",
+            ""])
 
     def _look(self) -> None:
         """Look at the whole: no arrow goes through a part, and no number and
@@ -455,7 +456,7 @@ class Figure:
                    [*self._parts, *self._numbers[:at]]):
                 raise NoRoom(f"a number at {number.x:g}, {number.y:g} stands "
                              "on something else")
-        lanes = [Area(area.x, area.y, area.width, lane.last - area.y)
+        lanes = [replace(area, height=lane.last - area.y)
                  for area, lane in self._lanes.items()]
         for at, (words, label) in enumerate(self._labels):
             others = [other for _, other in self._labels[:at]]
@@ -537,35 +538,25 @@ class Figure:
             f'height="{area.height:g}" rx="{corner}" fill="{ground}" '
             f'stroke="{edge}" stroke-width="2"{_dashes(dashed)}/>')
 
-    def _drawn(self, area: Area, lane: Lane) -> list[str]:
-        """A lane's shapes: one line, or as many as are left of it by the
-        arrows that go through it above its last step."""
-        shapes: list[str] = []
-        begins = area.y
-        through = [y for y in lane.through if y < lane.last]
-        for ends, after in [*((y - OPEN, y + OPEN) for y in through),
-                            (lane.last + TAIL, 0)]:
-            self._rect(Area(area.x, begins, area.width, ends - begins),
-                       lane.colours.edge, corner=2, onto=shapes)
-            begins = after
-        return shapes
-
     def _arrow(self, ends: tuple[Point, Point], colour: str,
-               headed: bool = True, dashed: bool = False) -> None:
-        """Draw a line across or down, with a head at its end, or with none
-        where it joins another, whose corner it then fills."""
+               headed: bool = True, dashed: bool = False,
+               onto: list[str] | None = None) -> None:
+        """Draw a line across or down, onto the shapes or onto another list of
+        them, with a head at its end, or with none where it joins another,
+        whose corner it then fills."""
+        shapes = self._shapes if onto is None else onto
         (from_x, from_y), (x, y) = ends
         across, down = _sign(x - from_x), _sign(y - from_y)
         base_x, base_y = (x - across * HEAD, y - down * HEAD) if headed \
             else (x, y)
         self._lines.append(Area(min(from_x, x), min(from_y, y),
                                 abs(x - from_x), abs(y - from_y)))
-        self._shapes.append(
+        shapes.append(
             f'<path d="M{from_x:g},{from_y:g} L{base_x:g},{base_y:g}" '
             f'fill="none" stroke="{colour}" stroke-width="3"'
             f'{"" if headed else _SQUARE}{_dashes(dashed)}/>')
         if headed:
-            self._shapes.append(
+            shapes.append(
                 f'<path d="M{x:g},{y:g} '
                 f'L{base_x - down * SPREAD:g},{base_y - across * SPREAD:g} '
                 f'L{base_x + down * SPREAD:g},{base_y + across * SPREAD:g} '
