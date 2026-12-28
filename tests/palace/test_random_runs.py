@@ -8,13 +8,13 @@ completes leaves none of its own that was neither read nor set aside. No
 episode is in two events, no version of an event says again what the one
 before it did, and what is in an event is one thing. No episode is decided
 about twice, none is of two batches, and every request waits once. A run that
-completes leaves none that nobody was asked about: what is loose for want of
-an answer waits, and a host is told how many do. What a thing is, is what the
-last message in the log that said it says, in whatever order the messages were
-read; and what is asked of the names that were mentioned before a message, and
-of the people, is answered as by the statements that numbered every one there
-is. Once every call is answered, the next run completes, and nothing is left
-that there was no answer about.
+completes leaves none that nobody was asked about, and no join: what is loose
+for want of an answer waits, and a host is told how many do. What a thing is,
+is what the last message in the log that said it says, in whatever order the
+messages were read; and what is asked of the names that were mentioned before
+a message, and of the people, is answered as by the statements that numbered
+every one there is. Once every call is answered, the next run completes, and
+nothing is left that there was no answer about.
 
 Some messages and some episodes no provider takes, wherever in a prompt they
 stand. What stands beside them is read and decided about all the same, and
@@ -272,12 +272,43 @@ class Chain:
         waits = {episode for episode, in read(
             "SELECT episode FROM refused_episodes")}
         assert waits == {episode for _, episode in refused} - stands
+        held = dict(read("SELECT episode, event FROM joined").fetchall())
+        unwritten, refused_joins = self.joins(read, held)
+        assert {*read("SELECT step, number FROM refused_joins")} == \
+            refused_joins.keys()
         with self.run.database.reading(60, lambda: False) as unit:
-            assert undecided(unit) == len(made - stands)
+            assert undecided(unit) == len((made - stands).union(
+                *refused_joins.values()) - held.keys())
         if run.state == "completed":
-            assert made == stands | waits
+            assert made == stands | waits and not unwritten
             assert asks == {episode for episode, in read(
                 "SELECT id FROM episodes WHERE kind = 'asked'")}
+
+    def joins(self, read, held):
+        """Of the joins of every decision, each by its step and its number
+        there: those that stand and that nobody was asked for the event of;
+        and those of which the last answer about that was refused, with the
+        episodes of each that stands."""
+        answers, unwritten, refused = {}, set(), {}
+        for answer, in read("SELECT answer FROM steps WHERE function = "
+                            "'decide_event' ORDER BY id"):
+            answer = json.loads(answer)
+            for number in answer["joins"]:
+                answers[answer["episode"], number] = answer["answer"]
+        for step, answer in read("SELECT id, answer FROM steps WHERE function "
+                                 "= 'decide'").fetchall():
+            answer = json.loads(answer)
+            for number, join in enumerate(answer["kept"]["joins"], 1):
+                key = answer["episodes"][0], number
+                loose = {*join["episodes"]} - held.keys()
+                events = {join["event"], *map(held.get, join["episodes"])
+                          } - {None}
+                stands = len(events) < 2 and len(loose) + len(events) > 1
+                if key not in answers and stands and loose:
+                    unwritten.add((step, number))
+                elif key in answers and answers[key] is None:
+                    refused[step, number] = loose if stands else set()
+        return unwritten, refused
 
     def answers_all_but_the_words(self, asked):
         reads = asked.function == "extract"
@@ -286,34 +317,43 @@ class Chain:
             by_topic(asked)
 
     def ends_but_for_the_words(self):
-        """What is left once two models after each other have answered all
-        that they were asked about but these words, since each cuts what it
-        was refused twice."""
+        """What is left once a model has answered all that it was asked about
+        but these words, and nothing is due with it any more. A message before
+        each run is answered, by which the words are known for why the rest is
+        not."""
         self.run.stop()
         self.run = self.runs(Model(
             otherwise=self.answers_all_but_the_words,
             decides_otherwise=self.answers_all_but_the_words), segment=20
             ).start()
-        for model in ("well", "well-2"):
-            self.run.choices.change_settings({"model": model})
+        self.run.choices.change_settings({"model": "well"})
+        for _ in range(30):
             self.run.say("w")
-            for _ in range(30):
-                try:
-                    given = self.run.ask()
-                except Failure:
-                    break
-                self.run.ended(given)
+            given = self.run.ask()
+            self.run.ended(given)
             self.held(given)
+            try:
+                given = self.run.ask()
+            except Failure:
+                break
+            self.run.ended(given)
+        else:
+            pytest.fail("Something is due still.")
+        self.leaves_only_the_words(given)
+
+    def leaves_only_the_words(self, given):
         begins = self.run.database._connection.execute(
             "SELECT coalesce(after, 0) FROM runs WHERE state = 'completed' "
             "ORDER BY id LIMIT 1").fetchone()[0]
-        assert self.run.status(given)["unread"] == \
+        state = self.run.status(given)
+        assert state["unread"] == \
             self.run.database._connection.execute(
                 "SELECT count(*) FROM messages WHERE id > ? AND instr(text, "
-                "?)", (begins, UNREADABLE)).fetchone()[0] > 0
+                "?)", (begins, UNREADABLE)).fetchone()[0]
         assert self.run.loose() == [
             each.number for each in self.run.episodes()
-            if UNDECIDABLE in each.text] != []
+            if UNDECIDABLE in each.text]
+        assert state["undecided"] == len(self.run.loose())
 
     def ends_well(self):
         self.run.stop()
@@ -366,5 +406,22 @@ def test_what_no_provider_takes_is_all_that_is_left_in_the_end(
     for text in (f"w {UNREADABLE}", "w", "w " * 60 + UNREADABLE + " w" * 60):
         chain.step()
         chain.run.say(text)
+    chain.ends_but_for_the_words()
+    assert chain.run.loose()
+    chain.ends_well()
+
+
+# In each of these a message or an episode that only a model before took, or
+# three things that waited, once held up all that was said since.
+@pytest.mark.parametrize("seed", [880015, 880016, 880018, 880019, 880031,
+                                  880034])
+def test_a_run_is_asked_for_until_nothing_is_due(runs, monkeypatch, seed):
+    """And all is read and decided about by then but what no provider takes."""
+    monkeypatch.setattr(limits, "BATCH", 6)
+    monkeypatch.setattr(limits, "JOINS", 130)
+    monkeypatch.setattr(threading, "excepthook", lambda ended: None)
+    chain = Chain(runs, seed)
+    for _ in range(6):
+        chain.step()
     chain.ends_but_for_the_words()
     chain.ends_well()

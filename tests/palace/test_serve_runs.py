@@ -49,6 +49,25 @@ class Consolidating(Service):
             time.sleep(0.05)
         return held
 
+    def ended_at_times(self, given, how, calls):
+        """The state of a run once it has ended, though the service is ended
+        again and again until then, each time once it has made so many calls
+        more; and how far the run was each time."""
+        ends = []
+        while True:
+            until = self.program.starts() + calls
+            while self.program.starts() < until:
+                state = self.status(given)
+                if state["state"] != "working":
+                    return state, ends
+                time.sleep(0.03)        # As in ended.
+            ends.append(state["done"])
+            if how == "killed":
+                self.kill()
+            else:
+                assert self.end()[0] == 0
+            self.start()
+
     def read(self):
         """The messages of every episode, one for each."""
         rows = self.agent.call("list_episodes").held["rows"]
@@ -449,19 +468,9 @@ def test_what_no_prompt_may_hold_is_all_that_waits_however_the_service_ends(
     ends = []
 
     def ended_at_times(given):
-        while True:
-            until = service.program.starts() + 5
-            while service.program.starts() < until:
-                state = service.status(given)
-                if state["state"] != "working":
-                    return state
-                time.sleep(0.01)
-            ends.append(state["done"])
-            if how == "killed":
-                service.kill()
-            else:
-                assert service.end()[0] == 0
-            service.start()
+        state, ended = service.ended_at_times(given, how, calls=7)
+        ends.extend(ended)
+        return state
 
     _waits_for_nothing(service)
     service.program.does(extracts=True, bars=["quagga", "Message 5 told"])
@@ -488,6 +497,32 @@ def test_what_no_prompt_may_hold_is_all_that_waits_however_the_service_ends(
     assert (state["state"], state["unread"], state["undecided"]) == (
         "completed", 0, 0)
     assert service.read() == [f"message:{number}" for number in range(1, 8)]
+
+
+@pytest.mark.parametrize("how", ["killed", "stopped"])
+def test_what_only_the_model_before_took_holds_up_nothing_that_is_new(service,
+                                                                      how):
+    """A message and an episode that stand beside what is said since. The run
+    is ended in the search for that episode, and begins it anew; and it ends
+    with all read and all decided about, each once, and with nothing due."""
+    _waits_for_nothing(service)
+    service.extracts()
+    service.start()
+    service.say("One", "The quagga", "Three", "Four")
+    assert service.ended(service.ask(4))["state"] == "completed"
+    service.host.call("change_settings", changes={"model": "sonnet"})
+    service.program.does(extracts=True, bars=["quagga", "Message 3 told"])
+    for number in (5, 6):
+        assert service.host.call("record_message", **said(
+            f"{number}", f"Again {number}")).held["created"]
+    state, ends = service.ended_at_times(service.ask(6), how, calls=9)
+    assert (state["state"], state["unread"], state["undecided"]) == (
+        "completed", 0, 0)
+    assert ends == [1]
+    assert service.read() == [f"message:{number}" for number in range(1, 7)]
+    assert "nothing left to try again" in service.host.call(
+        "request_consolidation", through="message:6", time=AT,
+        requested_by="user").failure
 
 
 def test_a_day_of_which_no_batch_is_taken_is_decided_once_one_is(service):
