@@ -817,15 +817,15 @@ VERSION_6 = (
         PRIMARY KEY (step, number)
     ) STRICT, WITHOUT ROWID""",
     """INSERT INTO refused_joins (step, number, run, tries, provider, model)
+    WITH decided AS MATERIALIZED (
+        SELECT id, first_message, answer ->> '$.episodes[0]' AS episode
+        FROM steps WHERE json_type(answer, '$.answer') <> 'null')
     SELECT decided.id, asked.value, runs.id, 1, provider, model
     FROM steps AS refused JOIN runs ON runs.id = refused.run
         JOIN json_each(refused.answer, '$.joins') AS asked
-        JOIN steps AS decided
-            ON decided.first_message = refused.first_message
-                AND decided.answer ->> '$.episodes[0]'
-                    = refused.answer ->> '$.episode'
-    WHERE json_type(refused.answer, '$.answer') = 'null'
-        AND json_type(decided.answer, '$.answer') <> 'null'""",
+        JOIN decided ON decided.first_message = refused.first_message
+            AND decided.episode = refused.answer ->> '$.episode'
+    WHERE json_type(refused.answer, '$.answer') = 'null'""",
     """CREATE TABLE episodes_left_out (
         episode INTEGER PRIMARY KEY REFERENCES episodes (id),
         provider TEXT NOT NULL CHECK (provider <> ''),

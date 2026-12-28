@@ -456,10 +456,34 @@ def test_what_was_refused_and_what_was_settled_before_is_so_after(
     database.close()
 
 
-def _joined(id, first, episode, joins, answer):
+def _joined(id, first, episode, joins, answer, run=1):
     held = json.dumps({"episode": episode, "joins": joins, "answer": answer})
-    return (f"INSERT INTO steps VALUES ({id}, 1, 'decide_event', {first}, "
+    return (f"INSERT INTO steps VALUES ({id}, {run}, 'decide_event', {first}, "
             f"{first}, NULL, NULL, '{held}', {id})")
+
+
+def _decided_as_joins(*episodes):
+    """What a step of decide says of these, of which each two that follow one
+    another are one thing."""
+    kept = {"joins": [{"event": None, "episodes": [*pair]} for pair in
+                      zip(episodes[::2], episodes[1::2], strict=True)],
+            "relationships": [], "moments": [], "pending": []}
+    return json.dumps({"batch": episodes, "episodes": episodes,
+                       "moments": [], "answer": kept, "kept": kept})
+
+
+def _made_of_5(folder, texts, statements):
+    """A memory of version 5 that holds these messages, and what these
+    statements write, each with what it is given."""
+    make_older(folder, 5, *((USER, "Ines", text) for text in texts))
+    connection = driver.connect(folder / "memory.db", MEMORY_KEY)
+    sqlite._configure(connection)
+    connection.execute("BEGIN")
+    for statement in statements:
+        connection.execute(*([statement] if isinstance(statement, str) else
+                             statement))
+    connection.execute("COMMIT")
+    connection.close()
 
 
 def test_a_join_that_was_refused_before_waits_after(tmp_path):
@@ -499,6 +523,79 @@ def test_a_join_that_was_refused_before_waits_after(tmp_path):
                                                          3: [3, 6]}]
     assert [each.event for each in run.episodes()] == [1, None, 2] * 2
     run.stop()
+    database.close()
+
+
+def test_a_join_of_a_batch_that_was_refused_before_is_of_its_answer(tmp_path):
+    """The batch was refused to a run that failed, and decided about by the
+    next, which was refused the event of one of its joins. The step that has
+    no answer says of no join, though it stands at the same message and is of
+    the same episodes."""
+    _made_of_5(tmp_path, "abcdef", [
+        REFUSED_5[0], _failed(1), CUT_OFF[1].replace(
+            f"1, '{'1' * 32}'", f"2, '{'2' * 32}'").replace(
+            "2, NULL", "6, NULL", 1), *_told_by(1, *range(1, 7)),
+        *(_EXTRACTED.format(id, 1, id) for id in range(1, 7)),
+        _decided(7, 1, 1, 6, [*range(1, 7)], [], None),
+        ("INSERT INTO steps VALUES (8, 2, 'decide', 1, 6, NULL, NULL, ?, "
+         "NULL)", [_decided_as_joins(*range(1, 7))]),
+        _joined(9, 1, 1, [1, 3], {"events": [
+            {"join": number, "one_thing": False} for number in (1, 3)]},
+            run=2), _joined(10, 1, 1, [2], None, run=2)])
+    database = _opened(tmp_path)
+    assert database._connection.execute(
+        "SELECT * FROM refused_joins").fetchall() == [
+        (8, 2, 2, 1, "claude_code", None)]
+    run = Runs(database, tmp_path / "settings.json").start()
+    assert run.run()["undecided"] == 0
+    assert [each.joins for each in run.model.calls] == [{2: [3, 4]}]
+    run.stop()
+    database.close()
+
+
+def test_the_joins_that_were_refused_are_found_without_a_look_at_every_step(
+        tmp_path, monkeypatch):
+    """For each of them: what the upgrade does for that grows with the steps
+    there are, and not with these as often as there are joins. It is counted by
+    what SQLite does, a hundred for each step at the most, whatever the
+    machine is."""
+    joins, looks = 500, []
+    firsts = range(1, 2 * joins, 2)
+    _made_of_5(tmp_path, ["a"] * 2 * joins, [
+        REFUSED_5[0], CUT_OFF[1].replace("2, NULL", f"{2 * joins}, NULL", 1),
+        *_told_by(1, *range(1, 2 * joins + 1)),
+        *(_EXTRACTED.format(id, 1, id) for id in range(1, 2 * joins + 1)),
+        *(("INSERT INTO steps VALUES (NULL, 1, 'decide', ?, ?, NULL, NULL, ?, "
+           "NULL)", [first, first + 1, _decided_as_joins(first, first + 1)])
+          for first in firsts),
+        *(_joined("NULL", first, first, [1], None) for first in firsts)])
+
+    class Looked:
+        """A connection that says how much SQLite does for the joins."""
+
+        def __init__(self, connection):
+            self.held = connection
+
+        def __getattr__(self, name):
+            return getattr(self.held, name)
+
+        def execute(self, statement, *given):
+            if not statement.startswith("INSERT INTO refused_joins"):
+                return self.held.execute(statement, *given)
+            self.held.set_progress_handler(lambda: looks.append(1), 1000)
+            try:
+                return self.held.execute(statement, *given)
+            finally:
+                self.held.set_progress_handler(None, 0)
+
+    upgrade = schema.upgrade
+    monkeypatch.setattr(schema, "upgrade", lambda connection, keep: upgrade(
+        Looked(connection), keep))
+    database = _opened(tmp_path)
+    count = database._connection.execute
+    assert count("SELECT count(*) FROM refused_joins").fetchone() == (joins,)
+    steps, = count("SELECT count(*) FROM steps").fetchone()
+    assert steps == 4 * joins and 1000 * len(looks) < 100 * steps
     database.close()
 
 
