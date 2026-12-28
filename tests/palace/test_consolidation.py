@@ -886,13 +886,14 @@ INVALID = RequestInvalid("The provider refused the request as not valid.")
 
 def test_a_provider_that_takes_no_request_for_a_valid_one_is_told_of(killer):
     """Once it was so of three messages, each asked about by itself, of which
-    one is new: the first call is made again after the waits, and no other. It
-    counts against no step, however many runs end so, and all is read once a
-    request is taken again."""
+    one is new: the first call is made again after the waits, and no other, and
+    each is made once more with the names alone. It counts against no step,
+    however many runs end so, and all is read once a request is taken
+    again."""
     each = killer.start(otherwise=INVALID)
     each.say("Three", "Four")
-    for asked in ([1, 1, 1, 1, 2, [3, 4], 3], [4, 4, 4, 4, 1, 2],
-                  [5, 5, 5, 5, 3, 4]):
+    for asked in ([*[1] * 5, 2, 2, [3, 4], [3, 4], 3, 3],
+                  [*[4] * 5, 1, 1, 2, 2], [*[5] * 5, 3, 3, 4, 4]):
         each.say(*["Five"] * (asked[0] == 5))
         count = len(each.model.asked)
         failure = each.run()["failure"]
@@ -927,15 +928,14 @@ def test_a_request_that_is_valid_the_next_time_is_as_good_as_any(killer):
     """Within the waits of a run, which are for the first such request of it
     alone, though that was then taken; and in the run after it, which has
     waits of its own."""
-    each = killer.start(INVALID, INVALID, INVALID, each_told, INVALID,
-                        INVALID)
+    each = killer.start(*[INVALID] * 3, each_told, *[INVALID] * 3)
     state = each.run()
     assert (state["state"], state["set_aside"]) == ("completed", 1)
     assert each.waits.asked == [10, 60, 300]
     each.model.answers.extend([INVALID, each_told])
     assert each.run()["state"] == "completed"
     assert [asked.numbers for asked in each.model.asked] == [
-        [1], [1], [1], [1], [2], [2], [2], [2]]
+        *[[1]] * 4, *[[2]] * 5]
     assert each.waits.asked == [10, 60, 300, 10]
     assert each.read() == [1, 2] and killer.count() == 0
 
@@ -956,7 +956,7 @@ def test_the_waits_of_a_run_for_a_request_are_not_begun_anew_by_a_stop(
         assert time.monotonic() < until
         time.sleep(0.002)
     each.stop()
-    last = killer.start(INVALID, otherwise=each_told)
+    last = killer.start(INVALID, INVALID, otherwise=each_told)
     assert last.ended(given)["state"] == "completed"
     assert last.waits.asked == [] and last.read() == [2]
 

@@ -470,7 +470,7 @@ def test_what_no_prompt_may_hold_is_all_that_waits_however_the_service_ends(
     ends = []
 
     def ended_at_times(given):
-        state, ended = service.ended_at_times(given, how, calls=7)
+        state, ended = service.ended_at_times(given, how, calls=9)
         ends.extend(ended)
         return state
 
@@ -582,12 +582,13 @@ def test_a_day_of_which_no_batch_is_taken_is_decided_once_one_is(service):
 
 
 @pytest.mark.parametrize("error, calls", [("max_output_tokens", 3),
-                                          ("invalid_request", 6)])
+                                          ("invalid_request", 9)])
 def test_a_program_that_fails_each_time_is_not_asked_without_end(
         service, error, calls):
     """It is asked for halves, down to each message, which is set aside: of an
     answer that is cut off at once, and where the request is not valid after
-    it was made again three times. The waits are not waited for here."""
+    it was made again three times, and each once more with the names alone. The
+    waits are not waited for here."""
     script = """if True:
         import sys
         from palace import composition
