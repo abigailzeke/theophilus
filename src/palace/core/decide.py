@@ -11,11 +11,12 @@ after them.
 
 What is refused to the end waits in the memory and is asked about again by a
 later run: a batch, once this one has asked about all that nobody has asked
-about yet; then a join; and a moment, once every batch is done. A run completes
-over it. It asks about no more of the batches that wait once thirty of their
-episodes were refused once more, nor of the joins once thirty of them were, so
-that a model which can do nothing with them costs each run so many calls, and
-leaves the rest to the next.
+about yet, and beside no moment, for which no episode is to wait; then a join;
+and a moment, once every batch is done. A run completes over it. It asks about
+no more of the batches that wait once thirty of their episodes were refused
+once more, nor of the joins once thirty of them were, so that a model which can
+do nothing with them costs each run so many calls, and leaves the rest to the
+next.
 
 What was decided about long since may be why a batch is not taken, as where
 only the model before took it. A batch that is taken with nothing beside it is
@@ -24,8 +25,8 @@ beside nothing else that this provider and this model are asked about, and the
 batch is then asked about with all the rest. Where no one of them is why, as
 where two are taken only apart, or where a prompt is too long for the provider,
 the batch waits whole, and is looked through again only for another provider or
-another model. And a join is asked about without the episodes that its event has
-already, where it is not taken beside them.
+another model. And a join is asked about without the episodes that its event
+has already, where it is not taken beside them.
 
 A request that is not valid is an answer that was refused, where the run had
 any answer to a call of these two. Where it had none, nobody can tell whether
@@ -33,9 +34,17 @@ the batch or the provider is why. So what came of such a call is held back
 until one is answered, and is stored then. Where none is, the run fails, and
 all of it is asked about anew by the next; but where all of it waits in the
 memory already, nothing is lost by it, and the run completes. In either case it
-asks about no more after the third thing in a row, which is a limit that is
-known: three that are each refused for their own words, however they are cut,
-hold up what stands behind them for as long as nothing else is answered."""
+asks about no more after the third thing in a row.
+
+Four limits of that are known. Three things in a row that are not valid for
+their own words, however they are cut, hold up what stands behind them, as good
+episodes, joins and new moments, for as long as nothing else is answered: one
+fixed question before the third is held back would tell them from a provider
+that takes nothing, and is not asked. The user's instructions stand beside
+every batch, so that where they are not taken nothing is decided. Neither they
+nor the people beside a batch, nor what stands beside a moment, is looked
+through for why that is not taken. And a join that ends the service is counted
+anew by each start where another of its decision, before it, was held back."""
 
 from collections import Counter, deque
 from collections.abc import Callable, Mapping, Sequence
@@ -122,9 +131,9 @@ class _Deciding:
 
     def take_up(self) -> None:
         """Do the step that has ended the service: a batch, with its halves
-        and its events, the events that are left of a decision, or that are
-        asked about again, or the moments. What is held back of it is asked about again in its turn,
-        once the messages are read."""
+        and its events, the events that are left of a decision, or those that
+        are asked about again, or the moments. What is held back of it is asked
+        about again in its turn, once the messages are read."""
         counted = self._running.is_counted
         for again in (False, True):
             for each in self._decided.unwritten(again):

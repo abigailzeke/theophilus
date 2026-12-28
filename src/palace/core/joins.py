@@ -77,7 +77,8 @@ class Join:
             sorted((*self.earlier, *self.joining), key=place_of))
 
     def without_earlier(self) -> "Join":
-        """The same join, with every episode of its event left out."""
+        """The same join with every episode of its event left out, one of
+        which may be why it is not taken."""
         out = self.left_out or LeftOut(0, self.earlier[0], ())
         return replace(self, earlier=(), left_out=LeftOut(
             out.count + len(self.earlier), out.first,

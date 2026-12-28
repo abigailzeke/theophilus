@@ -20,8 +20,10 @@ time that a run calls another provider or another model than the last that
 refused it. What is asked about again comes after all that is asked about for
 the first time, since it may be refused again. It is the batch that it was,
 with nothing new in it, and is cut down to one episode, so that none waits for
-what is said beside it. And it is none of those that a run may fail by: a model
-that cannot decide about it has said so already.
+what is said beside it; but one that is not taken for no one thing of what
+stands beside it, though it is by itself, stays whole. And it is none of those
+that a run may fail by: a model that cannot decide about it has said so
+already.
 
 A join is held to what is in an event as it is asked about again. What a later
 batch made an event of meanwhile leaves nothing of it to write, or less, and an
@@ -382,11 +384,12 @@ class Decided:
         elif decision.answer is not None:
             self.beside_none.difference_update(decision.episodes)
         refused = decision.answer is None
-        if decision.again:
-            self._refused_again.update(decision.episodes if refused else ())
-        elif self._counts(decision):
+        if refused and decision.again:
+            self._refused_again.update(decision.episodes)
+        if self._counts(decision):
             self._came_of.add(decision.batch)
-            self._refused.update([decision.batch] if refused else ())
+            if refused:
+                self._refused.add(decision.batch)
 
     def _counts(self, asked: Piece | Decision) -> bool:
         """Whether its batch is one of those by which this run may fail: it is

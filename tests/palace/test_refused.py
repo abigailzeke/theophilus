@@ -1124,6 +1124,10 @@ def test_a_run_completes_over_what_waits_however_much_it_is(
         asked = len(run.model.decided)
         run.say(*said)
         state = run.run()
+        # Of what is not stored it says that it was to be done, and not that it
+        # was.
+        assert (state["done"], state["total"]) == (
+            len(said), len(said) + min(count, 3))
         # It asks about no more than three, as where the provider takes none.
         assert len({(*each.episodes,) for each in
                     run.model.decided[asked:]}) == min(count, 3)
