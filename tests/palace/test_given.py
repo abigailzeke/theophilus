@@ -641,7 +641,7 @@ def test_a_message_tried_again_is_given_what_things_were_until_then(runs):
             asked.numbers[0], f"Ines saw Rex, {asked.numbers[0]}.",
             mentions=["Rex"], things=[{"name": "Rex", "what": what}]))
 
-    run = runs(Model(says("a pup"), *[RefusedByModel("No.")] * 4,
+    run = runs(Model(says("a pup"), *[RefusedByModel("No.")] * 5,
                      says("a dog"), NOTHING, says("a wolf")),
                segment=20).start()
     run.say("word " * 14, "word " * 14, "word " * 14)
@@ -650,7 +650,7 @@ def test_a_message_tried_again_is_given_what_things_were_until_then(runs):
     run.run()
     asked = [(each.numbers, each.part("mentions")) for each in
              run.model.asked]
-    assert asked[5:] == [
+    assert asked[6:] == [
         ([3], ["Rex (a pup): Ines saw Rex, 1."]),
         ([4], ["Rex (a dog): Ines saw Rex, 3."]),
         ([2], ["Rex (a pup): Ines saw Rex, 1."])]

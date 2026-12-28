@@ -87,12 +87,13 @@ def first_line(text: str) -> str:
 
 def entity_line(number: int, profile: Profile) -> str:
     """A person. Of many other names the last are given, which were given
-    last."""
+    last. One whose line is left out is known by the names alone."""
     names = on_one_line(profile.name)
     if profile.other_names:
         others = profile.other_names[-limits.OTHER_NAMES:]
         names += f", also {', '.join(map(on_one_line, others))}"
-    return f"[{number}] {names}: {on_one_line(profile.line)}"
+    line = profile.line and f": {on_one_line(profile.line)}"
+    return f"[{number}] {names}{line}"
 
 
 def names_of_the_parties(entities: Iterable[Entity]) -> dict[str, str]:

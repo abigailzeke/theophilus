@@ -414,22 +414,23 @@ INVALID = RequestInvalid("The provider refused the request as not valid.")
 def test_a_request_that_is_not_valid_keeps_nothing_behind_it_from_being_read(
         runs, database):
     """Its segment is halved down to the one message that it is about, each
-    half asked about once, and once more by itself where it is not taken and
-    something stands beside it, and the first request alone after the waits.
+    half asked about once, and where it is not taken once more beside the
+    people alone, if anything else stands there, and once beside their names;
+    and the first request alone is made again after the waits.
     The message was tried, since others were answered: it is tried once more,
     and then with another model alone."""
     run = runs(Model(otherwise=unless("quagga", INVALID, each_told))).start()
     run.say("a", "b", "quagga", "d", "e", "c" * 7520)
     state = run.run()
     assert [each.numbers for each in run.model.asked] == [
-        [1, 2, 3, 4, 5]] * 4 + [
-        [1, 2], *[[3, 4, 5]] * 2, *[[3]] * 2, [4, 5], [6]]
+        [1, 2, 3, 4, 5]] * 5 + [
+        [1, 2], *[[3, 4, 5]] * 3, *[[3]] * 3, [4, 5], [6]]
     assert run.waits.asked == [10, 60, 300]
     assert (state["state"], state["set_aside"]) == ("completed", 1)
     assert run.read() == [1, 2, 4, 5, 6]
     assert aside(database) == [(3, None, None, 1, None)]
     assert [each["function"] for kind, each in run.log.lines
-            if kind == "model_called"] == ["extract"] * 11 + ["decide"]
+            if kind == "model_called"] == ["extract"] * 14 + ["decide"]
     run.say("d")
     assert run.run()["state"] == "completed" and 7 in run.read()
     assert aside(database) == [(3, None, None, 2, None)]
@@ -446,7 +447,8 @@ def test_the_only_message_whose_request_is_not_valid_is_due_at_every_run(
     for _ in range(2):
         assert run.run()["state"] == "completed"
         assert aside(database) == [(1, None, None, 0, None)]
-    assert [each.numbers for each in run.model.asked] == [[1]] * 8
+    # Four times, for the waits, and with the name alone of who is known.
+    assert [each.numbers for each in run.model.asked] == [[1]] * 10
     run.model.otherwise = each_told
     assert run.run()["state"] == "completed" and run.read() == [1]
 
@@ -468,7 +470,7 @@ def test_what_three_in_a_row_came_to_is_told_of_as_it_was(runs):
         "The provider did not answer in time, or took what it was asked for "
         "a request that is not valid, 3 times in a row.")
     assert [each.numbers for each in run.model.asked] == [
-        [1, 2, 3, 4], [1, 2], [1], [2], *[[3, 4]] * 5, *[[3]] * 2]
+        [1, 2, 3, 4], [1, 2], [1], [2], *[[3, 4]] * 6, *[[3]] * 3]
 
 
 def test_a_message_that_reaches_the_deadline_by_itself_is_due_at_every_run(
@@ -815,7 +817,9 @@ def test_the_three_in_a_row_are_counted_over_a_stop(runs, error, says):
         failure = second.ended(given)["failure"]
         assert failure["kind"] == "provider_unavailable"
         assert says in failure["message"]
-        assert len(second.model.asked) == 3 - stopped_at
+        # What is not valid is asked about with the names alone as well.
+        assert len(second.model.asked) == (3 - stopped_at) * (
+            1 if error is LATE else 2)
         second.model.otherwise = each_told
         assert second.run()["state"] == "completed"
         assert second.read() == list(range(1, begins + 4))

@@ -26,6 +26,7 @@ from runs import (
     decision,
     each_told,
     known,
+    new,
     nothing_joined,
     number_of,
     told_in,
@@ -230,6 +231,95 @@ def test_an_episode_that_nobody_was_asked_about_yet_holds_up_no_reading(
     assert len(beside.part("before")) == 1
     assert alone.part("mentions") == alone.part("before") == []
     assert alone.part("entities") == beside.part("entities") != []
+
+
+def naming(asked):
+    """An answer by which each message that names Mara, or Mum, who is she,
+    tells of her: by her number where the prompt says that name of anybody,
+    and else as somebody new."""
+    people, told = {}, []
+    for number, line in zip(asked.numbers, asked.part("messages"),
+                            strict=True):
+        text = line.split("Ines: ", 1)[1]
+        name = "Mum" if "Mum" in text else "Mara"
+        there = [number_of(each) for each in asked.part("entities")
+                 if name in each.split(": ")[0]]
+        if name not in text:
+            told.append(told_in(number, text))
+        elif there:
+            told.append(told_in(number, text, entities=[1, *there]))
+        else:
+            people[name] = new(name)
+            told.append(told_in(number, text, new_entities=[name]))
+    return answered(*told, people=people.values())
+
+
+def people_of(run):
+    """The people that the memory knows, each by the names that it has."""
+    with run.database.reading(60, lambda: False) as unit:
+        return [(each.profile.name, *each.profile.other_names)
+                for each in unit.entities()]
+
+
+@BOTH
+@pytest.mark.parametrize("said", [1, 3, 4, 20])
+def test_a_line_of_a_person_that_is_not_taken_holds_up_no_reading(runs, error,
+                                                                  said):
+    """Which the model before took, and which stands beside every segment. One
+    that is not taken beside the people alone is asked about once more with no
+    more of these than their names, and read then; and she whose line it is
+    stays the one that she is, by any of her names."""
+    run = runs(Model(answered(told_in(1, new_entities=["Mara"]), people=[
+        new("Mara", "Mum", line=f"She keeps a {WORD}.")]))).start()
+    run.say("Hello")
+    run.run()
+    run.choices.change_settings({"model": "large"})
+    run.model.otherwise = unless(WORD, error, naming)
+    for number, name in enumerate(("Mara", "Mum", "Nobody"), 1):
+        count = len(run.model.asked)
+        run.say(*[f"{name} came"] * said)
+        state = run.run()
+        assert (state["state"], state["unread"], state["set_aside"]) == (
+            "completed", 0, 0)
+        # Once with all there is, for each attempt; with the people; and with
+        # their names.
+        assert len(run.model.asked) - count == (6 if error is INVALID else 5)
+        *_, alone, last = run.model.asked
+        assert alone.part("entities") == [
+            "[1] Ines: The user.", f"[2] Mara, also Mum: She keeps a {WORD}."]
+        assert last.part("entities") == ["[1] Ines", "[2] Mara, also Mum"]
+        assert last._replace(prompt="") == alone._replace(prompt="")
+        assert last.part("messages") == alone.part("messages")
+        assert last.part("before") == last.part("mentions") == []
+    assert run.read() == [*range(1, 3 * said + 2)]
+    assert people_of(run) == [("Ines",), ("Mara", "Mum")]
+    assert [sorted(each.entities) for each in run.episodes()] == [
+        *[[1, 2]] * (2 * said + 1), *[[1]] * said]
+
+
+def test_nobody_is_made_twice_where_the_names_of_the_people_alone_are_given(
+        runs):
+    """Though the model says that she is somebody new, by her name or by
+    another of hers, whose line it was not given: that is refused, and what it
+    says so of waits for a model which takes the line. What is said beside it
+    is read."""
+    run = runs(Model(answered(told_in(1, new_entities=["Mara"]), people=[
+        new("Mara", "Mum", line=f"She keeps a {WORD}.")]))).start()
+    run.say("Hello")
+    run.run()
+    run.choices.change_settings({"model": "large"})
+    run.model.otherwise = unless(WORD, DECLINED, lambda asked: naming(
+        asked._replace(prompt=asked.prompt.replace(
+            "[2] Mara, also Mum\n", ""))))
+    run.say("Mara came", "It rained", "Mum left", "It snowed")
+    state = run.run()
+    assert (state["state"], state["unread"]) == ("completed", 2)
+    assert run.read() == [1, 3, 5]
+    assert people_of(run) == [("Ines",), ("Mara", "Mum")]
+    run.choices.change_settings({"model": "small-2"})
+    run.model.otherwise = naming
+    assert run.run()["unread"] == 0 and run.read() == [1, 2, 3, 4, 5]
+    assert people_of(run) == [("Ines",), ("Mara", "Mum")]
 
 
 def test_a_part_stands_alone_without_the_first_line_of_its_message(runs):
