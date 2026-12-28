@@ -13,12 +13,16 @@ undecided decided about, and what a failed run before it had left has no turn
 of its own before what is new. In either function what nobody has asked about
 comes before what was refused once and is asked about again, and what the
 provider did not take, or the model declined, is given beside nothing else
-until there is an answer about it. So one thing that is taken nowhere keeps
-the memory from nothing that was said beside it or since: neither a message,
-nor a part of one, nor an episode. A run fails, and says why, where the
-provider takes nothing or gives no answer, and where a model can do nothing
-with too much. One step alone comes before that order, whichever function it
-is of: the one that is counted.
+until there is an answer about it. What is not taken for something else that
+stands beside it is asked about without that. So one thing that is taken
+nowhere, or that only the model before took, keeps the memory from nothing that
+was said beside it or since: neither a message, nor a part of one, nor an
+episode, nor an event. The limits of that are said by each function. A run
+fails, and says why, where the provider takes nothing or gives no answer, and
+where a model can do nothing with too much of what is new. But where all that
+came to nothing so waits already, nothing is lost, and the run completes. One
+step alone comes before that order, whichever function it is of: the one that
+is counted.
 
 What is unread or undecided waits in the memory, whichever run left it, and a
 request makes a run wherever a function has any of it to ask about again, as
