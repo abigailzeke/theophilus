@@ -426,6 +426,46 @@ def test_what_a_run_left_of_what_is_late_is_read_by_the_next(service):
     assert service.read() == [f"message:{number}" for number in range(1, 8)]
 
 
+def test_a_day_of_which_no_batch_is_taken_is_decided_once_one_is(service):
+    """The host is told that the run failed and may be tried again, though the
+    service is killed in the middle of it, and nothing of the day is left
+    loose."""
+    service._command = lambda *arguments: [sys.executable, "-c", """if True:
+        import sys
+        from palace import composition
+        from palace.core import limits
+
+        limits.CALL_AGAIN = (0.0, 0.0, 0.0)
+        sys.exit(composition.main(["serve"]))"""]
+    service.program.does(extracts=True, refuses=["decide", "decide_event"])
+    service.start()
+    service.say("The boat", "The pier")
+
+    def told(given):
+        state = service.ended(given)
+        failure = state["failure"]
+        assert (state["state"], state["step"], state["unread"]) == (
+            "failed", "decide", 0)
+        assert (failure["kind"], failure["retryable"]) == (
+            "provider_unavailable", True)
+        assert "for a request that is not valid" in failure["message"]
+
+    told(service.ask(2))
+    # The messages, and the batch four times and in halves.
+    assert service.program.starts() == 7
+    given = service.ask(2)
+    until = time.monotonic() + 30
+    while service.program.starts() < 9:
+        assert time.monotonic() < until
+        time.sleep(0.002)
+    service.kill()
+    service.start()
+    told(given)
+    service.program.does(extracts=True, joins=True)
+    assert service.ended(service.ask(2))["state"] == "completed"
+    assert _happened(service) == {"event:1": ["message:1", "message:2"]}
+
+
 @pytest.mark.parametrize("error, calls", [("max_output_tokens", 3),
                                           ("invalid_request", 6)])
 def test_a_program_that_fails_each_time_is_not_asked_without_end(

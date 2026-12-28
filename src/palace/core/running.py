@@ -50,6 +50,10 @@ FAILURES = (PROVIDER_UNAVAILABLE, MODEL_UNAVAILABLE, PROVIDER_LIMITED,
             OUTPUT_REFUSED, SETTINGS_UNREADABLE, STORAGE_FAILED,
             SERVICE_FAULT)
 
+# What a provider did that took no request for a valid one, for the sentence of
+# a failure.
+NOT_VALID = "took what it was asked for a request that is not valid"
+
 _NO_ANSWER = Reason("There was no answer in the form that was asked for.")
 _CUT_OFF = Reason(f"The answer was cut off for its length, and may be "
                   f"{limits.ANSWER:,} tokens long at most.")
@@ -208,7 +212,8 @@ class Running:
         by the call's deadline, is not asked for again: it was too much. Where
         it does not, the first two are answers that are refused, and the last
         is a call that failed. Raises Refused, for an answer that did not come
-        Unanswered, and for a request that is not valid NotTaken."""
+        Unanswered, and NotTaken for a request that is not valid where the
+        model had answered none of this before."""
         reasons: list[Reason] = []
         for attempt in range(1, attempts + 1):
             text, numbers = told(reasons)
@@ -218,6 +223,8 @@ class Running:
             except _NoOutput as none:
                 reasons = [none.reason]
                 continue
+            except NotTaken as error:
+                raise error if attempt == 1 else Refused from error
             reasons = list(check(answer, numbers))
             size = _size(answer)
             if size > limits.ANSWER:

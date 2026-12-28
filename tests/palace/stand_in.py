@@ -41,7 +41,8 @@ class StandIn:
     waits    the one function of the three that it answers by waiting for
              ever
     hangs    the numbers of messages: extract that is given any of these is
-             answered so too"""
+             answered so too
+    refuses  the functions whose requests it says are not valid"""
 
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -131,6 +132,13 @@ def gone(process):
         time.sleep(0.005)
     return True
 
+
+# What Claude Code prints of a request that its provider refuses as one that is
+# not valid, before it ends with 1.
+NOT_VALID = (
+    {"type": "system", "subtype": "init", "model": "small"},
+    {"type": "assistant", "error": "invalid_request", "message": {}},
+    {"type": "result", "subtype": "success", "is_error": True})
 
 # Seconds after which the system ends a program, or a child, that is left.
 _LEFT = 180
@@ -227,8 +235,13 @@ def _run(folder, arguments):
         _function(given) == "extract" and any(
             number in plan.get("hangs", ())
             for number, _ in _lines(given, "messages")))
-    for event in plan["events"] if waits or not plan.get("extracts") else \
-            _answered(given, plan.get("joins", False)):
+    refuses = plan.get("extracts") and \
+        _function(given) in plan.get("refuses", ())
+    events = plan["events"]
+    if plan.get("extracts") and not waits:
+        events = NOT_VALID if refuses else \
+            _answered(given, plan.get("joins", False))
+    for event in events:
         print(event if isinstance(event, str) else json.dumps(event),
               flush=True)
     new = folder / "seen" / f"{os.getpid()}.new"
@@ -242,7 +255,7 @@ def _run(folder, arguments):
             signal.pause()
     while then in ("floods", "pours"):
         sys.stdout.write("and more of it" + "\n" * (then == "floods"))
-    os._exit(plan.get("code", 0))
+    os._exit(1 if refuses else plan.get("code", 0))
 
 
 if __name__ == "__main__":

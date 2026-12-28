@@ -1727,6 +1727,249 @@ def test_a_batch_whose_request_is_not_valid_is_cut_and_stays_loose(runs):
         f"episode:{number}" for number in range(7, 0, -1)]
 
 
+def _not_taken(state):
+    """That a run failed since the provider took no request of the deciding
+    for a valid one, as a host is told of it."""
+    failure = state["failure"]
+    assert (state["state"], failure and failure["kind"]) == (
+        "failed", "provider_unavailable")
+    assert (failure["retryable"], failure["until"], failure["message"]) == (
+        True, None, "The provider took what it was asked for a request that "
+        "is not valid, as often as it was asked which of the things in the "
+        "conversation are the same.")
+    assert (state["unread"], state["set_aside"]) == (0, 0)
+    return True
+
+
+def test_a_provider_that_takes_no_request_of_the_deciding_leaves_none_loose(
+        runs):
+    """Whether the batches or the provider is why, nobody can tell. The run
+    says that it failed, and keeps nothing of the batches; and the next, which
+    is answered, joins all that is told twice in them."""
+    run = runs(Model(otherwise=telling, decides_otherwise=INVALID)).start()
+    run.say(*[f"This is of the thing{number % 40}" for number in range(60)])
+    assert _not_taken(run.run())
+    assert steps(run) == [] and events(run) == {}
+    run.model.decides_otherwise = by_topic
+    count = len(run.model.calls)
+    assert run.run()["state"] == "completed"
+    assert events(run) == {number: (1, (number, number + 40))
+                           for number in range(1, 21)}
+    assert [numbers for name, numbers in _told(run)[count:]
+            if name == "decide"] == [[*range(1, 31)], [*range(31, 61)]]
+
+
+@pytest.mark.parametrize("batches, calls", [(1, 6), (2, 9), (3, 11), (9, 11)])
+def test_a_run_of_which_no_batch_is_taken_fails_however_few_they_are(
+        runs, monkeypatch, batches, calls):
+    """Each is cut as any other is, since a smaller one may be taken, and
+    after the third in a row the run asks about no more."""
+    monkeypatch.setattr(limits, "BATCH", 2)
+    run = runs(Model(decides_otherwise=INVALID)).start()
+    run.say(*["a"] * 2 * batches)
+    assert _not_taken(run.run())
+    assert len(run.model.decided) == calls
+    assert [each.episodes for each in run.model.decided[:6]] == [
+        *[[1, 2]] * 4, [1], [2]]
+    assert run.waits.asked == [10, 60, 300]
+    run.model.decides_otherwise = nothing_joined
+    assert run.run()["state"] == "completed"
+    assert [each.episodes for each in run.model.decided[calls:]] == [
+        [number, number + 1] for number in range(1, 2 * batches, 2)]
+
+
+def test_what_goes_with_a_batch_that_was_not_taken_is_not_settled_by_it(
+        runs, monkeypatch):
+    """Its moment is asked about by the run after it, and is not said to have
+    been given, and its requests wait once they are decided about. So is a
+    moment that is asked about by itself."""
+    monkeypatch.setattr(limits, "BATCH", 2)
+    run = runs(Model(otherwise=_asks_all, decides_otherwise=INVALID)).start()
+
+    def given():
+        return run.database._connection.execute(
+            "SELECT * FROM moments_given").fetchall()
+
+    run.say("One", "Two")
+    run.memory.keep_moment(what="After two", note="n")
+    assert _not_taken(run.run())
+    assert given() == [] and waiting(run) == []
+    run.model.decides_otherwise = telling_moments
+    assert run.run()["state"] == "completed"
+    assert moments(run) == {"moment:1": (1, ["episode:1", "episode:2"])}
+    assert [id for id, _ in waiting(run)] == ["episode:2", "episode:1"]
+    run.memory.keep_moment(what="After two too", note="n")
+    run.say("Good night")
+    run.model.answers.append(NOTHING)
+    run.model.decides_otherwise = INVALID
+    assert _not_taken(run.run())
+    assert given() == [(1, 1)]
+    run.model.decides_otherwise = telling_moments
+    assert run.run()["state"] == "completed"
+    assert given_moments(run)[-1] == ([1, 2], [2])
+    assert moments(run)["moment:2"] == (1, ["episode:1", "episode:2"])
+
+
+@pytest.mark.parametrize("how", ["stopped", "ended"])
+@pytest.mark.parametrize("then", [INVALID, nothing_joined],
+                         ids=["still not valid", "valid"])
+def test_what_was_not_taken_is_as_it_was_after_a_stop_and_an_end(
+        runs, database, monkeypatch, how, then):
+    """In the second of three batches: the start after it asks about all of
+    them, and waits no more for a request. Nothing is counted of it but the
+    end."""
+    monkeypatch.setattr(limits, "BATCH", 1)
+    first = runs(Model(decides=[INVALID] * 4, decides_otherwise=Ended()))
+    if how == "stopped":
+        first.model.decides_otherwise = first.model.waits
+    else:
+        monkeypatch.setattr(threading, "excepthook", lambda ended: None)
+    first.say(*"abc")
+    given = first.start().ask()
+    for _ in range(5):
+        first.model.deciding()
+    if how == "stopped":
+        first.stop()
+    first.itself._thread.join(30)
+    assert first.status(given)["state"] == "working" and steps(first) == []
+    second = runs(Model(decides_otherwise=then)).start()
+    state = second.ended(given)
+    asked = [each.episodes for each in second.model.decided]
+    # The batch that the service ended in is begun before the others.
+    if then is INVALID:
+        assert _not_taken(state) and steps(second) == []
+        assert asked == [[2]] * (how == "ended") + [[1], [2], [3]]
+        assert second.waits.asked == []
+        second.model.decides_otherwise = nothing_joined
+        state = second.run()
+        asked = [each.episodes for each in second.model.decided[-1:]]
+        assert asked == [[1]] or asked == [[3]]
+    else:
+        assert asked == ([[2], [1], [3]] if how == "ended" else
+                         [[1], [2], [3]])
+    assert state["state"] == "completed"
+    assert sorted(each["episodes"] for each in steps(second)) == [
+        [1], [2], [3]]
+    with database.reading(60, lambda: False) as unit:
+        assert unit.last_run().count == 0
+
+
+def test_where_the_deciding_was_answered_before_a_stop_the_batch_is_why(
+        runs, monkeypatch):
+    """What is stored of it says so. The rest stays loose, and the run
+    completes."""
+    monkeypatch.setattr(limits, "BATCH", 1)
+    first = runs(Model(decides=[decision()])).start()
+    first.model.decides_otherwise = first.model.waits
+    first.say(*"abc")
+    given = first.ask()
+    first.model.deciding(), first.model.deciding()
+    first.stop()
+    second = runs(Model(decides_otherwise=INVALID)).start()
+    assert second.ended(given)["state"] == "completed"
+    assert [(each["episodes"], each["answer"] is None)
+            for each in steps(second)] == [
+        ([1], False), ([2], True), ([3], True)]
+
+
+def test_a_provider_that_takes_none_costs_a_few_calls_a_run_and_spends_nothing(
+        runs, monkeypatch):
+    """However often it is asked for: what is said meanwhile is read by each
+    run, and none counts against a step, so that no hand is needed once the
+    provider takes a request again."""
+    monkeypatch.setattr(limits, "BATCH", 1)
+    run = runs(Model(decides_otherwise=INVALID)).start()
+    for number in range(1, 9):
+        run.say("a")
+        count = len(run.model.decided)
+        assert _not_taken(run.run())
+        assert run.read() == [*range(1, number + 1)]
+        assert len(run.model.decided) - count == 3 + min(number, 3)
+        with run.database.reading(60, lambda: False) as unit:
+            assert unit.last_run().count == 0
+    run.model.decides_otherwise = nothing_joined
+    assert run.run()["state"] == "completed"
+    assert [each["episodes"] for each in steps(run)] == [
+        [number] for number in range(1, 9)]
+
+
+def test_a_join_that_is_not_taken_where_nothing_is_answered_is_not_left(
+        runs):
+    """That of a decision which a failed run had made. The run that has it to
+    write reads what is new all the same, though that step had ended the
+    service, and the run after it writes the event."""
+    run = runs(Model(decides=[decision((None, 1, 2)), KeyError("a fault")],
+                     decides_otherwise=INVALID)).start()
+    run.say("One", "Two")
+    assert run.run()["failure"]["kind"] == "service_fault"
+    run.say("Three")
+    assert _not_taken(run.run())
+    assert _told(run)[3:] == [*[("decide_event", [1])] * 4, ("extract", [3]),
+                              ("decide_event", [1]), ("decide", [3])]
+    assert len(steps(run)) == 1 and steps(run, "decide_event") == []
+    run.model.decides_otherwise = nothing_joined
+    assert run.run()["state"] == "completed"
+    assert events(run) == {1: (1, (1, 2))}
+
+
+def test_many_joins_that_are_not_taken_end_the_run_once_it_has_read(runs):
+    """Each asked about alone, and no more than three of them, also where that
+    step had ended the service and is taken up first."""
+    joins = decision(*[(None, number, number + 1) for number in (1, 3, 5, 7)])
+    run = runs(Model(decides=[joins, KeyError("a fault")],
+                     decides_otherwise=INVALID)).start()
+    run.say(*"abcdefgh")
+    run.run()
+    run.say("i")
+    assert _not_taken(run.run())
+    alone = [("decide_event", [number]) for number in (1, 2, 3)]
+    assert _told(run)[3:] == [
+        *[("decide_event", [1, 2, 3, 4])] * 4, *alone, ("extract", [9]),
+        ("decide_event", [1, 2, 3, 4]), *alone]
+
+
+def test_a_batch_that_is_not_taken_beside_one_that_is_stays_loose_as_any(
+        runs, monkeypatch):
+    """That the batch is why is known once any call of the deciding is
+    answered, though it be the last. What is loose of it is a candidate to the
+    batches after it, and its calls are known to be needed all the while."""
+    monkeypatch.setattr(limits, "BATCH", 2)
+    totals = []
+
+    def decides(asked):
+        state = run.status(run.ask())
+        totals.append((state["done"], state["total"]))
+        return INVALID if asked.function == "decide" and {1, 2, 3, 4} & {
+            *asked.episodes} else by_topic(asked)
+
+    run = runs(Model(otherwise=telling, decides_otherwise=decides)).start()
+    run.say("The boat", "The pier", "The shed", "The lamp", "A boat",
+            "A shed")
+    state = run.run()
+    assert (state["state"], state["done"], state["total"]) == (
+        "completed", 7, 7)
+    assert events(run) == {1: (1, (1, 5)), 2: (1, (3, 6))}
+    assert [(each["episodes"], each["answer"] is None)
+            for each in steps(run)] == [
+        ([1], True), ([2], True), ([3], True), ([4], True), ([5, 6], False)]
+    assert totals == [*[(1, 4)] * 4, (1, 5), (1, 5), (1, 5), (1, 6), (1, 6),
+                      (1, 6), (6, 7)]
+    run.say("The rope")
+    count = len(run.model.calls)
+    run.run()
+    assert _told(run)[count:] == [("extract", [7]), ("decide", [7])]
+
+
+def test_a_batch_that_had_an_answer_once_is_why_it_is_not_taken_after(runs):
+    """An answer that was refused is one, though what is asked again with its
+    reasons is not valid."""
+    run = runs(Model(decides=[decision((None, 1, 9))],
+                     decides_otherwise=INVALID)).start()
+    run.say("One")
+    assert run.run()["state"] == "completed"
+    assert [each["answer"] for each in steps(run)] == [None]
+
+
 def test_a_join_whose_request_is_not_valid_is_asked_about_alone_and_left(
         runs):
     """And one that was asked about by itself is left as it is."""

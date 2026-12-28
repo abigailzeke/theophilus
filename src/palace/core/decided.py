@@ -198,9 +198,13 @@ class Decided:
 
     def __init__(self, run: Run, episodes: Sequence[Episode],
                  read: Iterable[Covered], decisions: Sequence[Stored],
-                 events: Iterable[Stored]) -> None:
+                 events: Sequence[Stored]) -> None:
         self._run = run
         self._episodes = episodes
+        # Whether a call about these was answered in this run already: what
+        # came of one is stored only then.
+        self.answered = any(by == run.number for by, _ in (*decisions,
+                                                           *events))
         # Those of the messages that no run before had taken in.
         self._new = [each for each in episodes
                      if each.messages[0] > run.begins_after]
