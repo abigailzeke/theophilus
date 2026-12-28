@@ -53,13 +53,14 @@ const middleOf = async (page, what) => {
   return [x + width / 2, y + height / 2]
 }
 
-// A view scrolled until what is named stands just below the App's top.
-const scrolledTo = (page, view, what) =>
-  page.evaluate((view, what) => {
+// A view scrolled until what is named has passed `under` points beneath the foot of
+// the App's top.
+const scrolledTo = (page, view, what, under) =>
+  page.evaluate((view, what, under) => {
     const scroller = document.querySelector(view)
     const foot = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
-    scroller.scrollBy(0, document.querySelector(what).getBoundingClientRect().top - foot)
-  }, view, what)
+    scroller.scrollBy(0, document.querySelector(what).getBoundingClientRect().top - foot + under)
+  }, view, what, under)
 
 // Each view by its name: the moment of the life that it begins from, `booked`
 // where none is named, and how it is reached from the conversation.
@@ -69,6 +70,9 @@ const VIEWS = {
   // the morning: over its start there is nothing that could pass beneath the App's
   // top and show there.
   recalling: { moment: 'asked', reach: ({ page }) => page.evaluate((view) => document.querySelector(view).scrollTo(0, 0), CONVERSATION) },
+  // The same moment at the conversation's end, where a user finds it: the first reply
+  // of the morning, whole.
+  recalled: { moment: 'asked', reach: async () => {} },
   dashboard: { reach: dashboard },
   // A tile in the hand, over the place that it would take.
   moving: {
@@ -82,13 +86,14 @@ const VIEWS = {
       await mouse.move(x + 90, y + 34, { steps: 20 })
     },
   },
-  // A tile picked, with the sizes it can have.
+  // A tile picked, with the sizes it can have; and the words of the tile over the
+  // first that is seen, gone from beneath the App's top.
   sizing: {
     reach: async (context) => {
       await editing(context)
       await press(context.page, `${tileOf('files')} [data-testid=tile-pick]`)
       await context.page.waitForSelector('[data-testid=arrange-bar]')
-      await scrolledTo(context.page, DASHBOARD, tileOf('memory'))
+      await scrolledTo(context.page, DASHBOARD, tileOf('memory'), 11)
     },
   },
   // The first question, quoted in the message box, and what the agent suggests

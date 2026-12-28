@@ -37,15 +37,15 @@ const onPhone = (view, height) => ({ view, width: 393, height, isPhone: true })
 const LINE = { wide: ['A self-hosted', 'personal AI agent', 'that never forgets.'], narrow: ['A self-hosted personal AI agent', 'that never forgets.'] }
 const header = doorway(onPhone('conversation', 785), 'Theophilus', LINE)
 
-// Each picture: what stands in it, wide and narrow. A phone's window is as high as
-// leaves nothing cut by the App's top; and the conversation's, on either, ends
-// between two of its messages.
+// Each picture: what stands in it, wide and narrow. A window is as high as leaves
+// no word cut by the App's top, though the edge of a tile may show there; and the
+// conversation's ends, on a phone, between two of its messages.
 const PICTURES = {
   header: { wide: header, narrow: header },
   dashboard: { wide: row(inWindow('dashboard', 900, 508)), narrow: row(onPhone('dashboard', 852)) },
-  conversation: { wide: row(inWindow('recalling', 900, 816)), narrow: row(onPhone('recalling', 898)) },
-  arranging: { wide: row(inWindow('moving', 760, 640), onPhone('sizing', 785)), narrow: row(onPhone('sizing', 785)) },
-  answering: { wide: row(onPhone('answering', 604), onPhone('stopping', 604)), narrow: row(onPhone('answering', 604)) },
+  conversation: { wide: row(inWindow('recalled', 900, 672)), narrow: row(onPhone('recalling', 898)) },
+  arranging: { wide: row(inWindow('moving', 760, 640), onPhone('sizing', 771)), narrow: row(onPhone('sizing', 771)) },
+  answering: { wide: row(onPhone('answering', 597), onPhone('stopping', 585)), narrow: row(onPhone('answering', 597)) },
 }
 const FORMS = [
   { form: 'wide', width: WIDE, ending: '' },
