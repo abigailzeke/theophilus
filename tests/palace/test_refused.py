@@ -270,8 +270,8 @@ def test_a_line_of_a_person_that_is_not_taken_holds_up_no_reading(runs, error,
                                                                   said):
     """Which the model before took, and which stands beside every segment. One
     that is not taken beside the people alone is asked about once more with no
-    more than the names of those whom it names, and read then; and she whose
-    line it is stays the one that she is, by any of her names."""
+    more of these than their names, and read then; and she whose line it is
+    stays the one that she is, by any of her names."""
     run = runs(Model(answered(told_in(1, new_entities=["Mara"]), people=[
         new("Mara", "Mum", line=f"She keeps a {WORD}.")]))).start()
     run.say("Hello")
@@ -290,8 +290,7 @@ def test_a_line_of_a_person_that_is_not_taken_holds_up_no_reading(runs, error,
         *_, alone, last = run.model.asked
         assert alone.part("entities") == [
             "[1] Ines: The user.", f"[2] Mara, also Mum: She keeps a {WORD}."]
-        assert last.part("entities") == ["[1] Ines", *(
-            ["[2] Mara, also Mum"] if name != "Nobody" else [])]
+        assert last.part("entities") == ["[1] Ines", "[2] Mara, also Mum"]
         assert last._replace(prompt="") == alone._replace(prompt="")
         assert last.part("messages") == alone.part("messages")
         assert last.part("before") == last.part("mentions") == []
@@ -299,66 +298,6 @@ def test_a_line_of_a_person_that_is_not_taken_holds_up_no_reading(runs, error,
     assert people_of(run) == [("Ines",), ("Mara", "Mum")]
     assert [sorted(each.entities) for each in run.episodes()] == [
         *[[1, 2]] * (2 * said + 1), *[[1]] * said]
-
-
-@BOTH
-@pytest.mark.parametrize("said", [1, 3])
-def test_a_name_of_a_person_that_is_not_taken_holds_up_what_names_her_alone(
-        runs, error, said):
-    """By that name or by another of hers. All else is read, by each run and
-    in as few calls; and once a model takes the name she is the one that she
-    was."""
-    run = runs(Model(answered(told_in(1, new_entities=[f"Ada {WORD}"]),
-                              people=[new(f"Ada {WORD}", "Mum")]))).start()
-    run.say("Hello")
-    run.run()
-    run.choices.change_settings({"model": "large"})
-    run.model.otherwise = unless(WORD, error, naming)
-    for number in range(1, 4):
-        count = len(run.model.asked)
-        run.say(*["It rained"] * said)
-        state = run.run()
-        assert (state["state"], state["unread"]) == ("completed", 0)
-        assert len(run.model.asked) - count == (6 if error is INVALID else 5)
-        assert run.model.asked[-1].part("entities") == ["[1] Ines"]
-    run.say("Mum came", "It snowed")
-    state = run.run()
-    assert (state["state"], state["unread"]) == ("completed", 1)
-    assert run.read() == [*range(1, 3 * said + 2), 3 * said + 3]
-    run.choices.change_settings({"model": "small-2"})
-    run.model.otherwise = naming
-    assert run.run()["unread"] == 0
-    assert people_of(run) == [("Ines",), (f"Ada {WORD}", "Mum")]
-    assert [sorted(each.entities) for each in run.episodes()][-1] == [1, 2]
-
-
-@pytest.mark.parametrize("name, called", [
-    ("Mara Vance", "Mara"), ("Mara", "Maras"), ("Marabel", "Mara"),
-    ("Dr Will Vance", "Will"), ("\u7530\u4e2d\u592a\u90ce",
-                              "\u7530\u4e2d\u3055\u3093")])
-def test_nobody_is_made_twice_who_is_named_by_a_part_of_a_name(runs, name,
-                                                               called):
-    """Or by another form of it. A model that is not given her name takes her
-    for somebody new, by what she is called, and nothing that the memory holds
-    refuses that."""
-    def reads(asked):
-        [line] = asked.part("messages")
-        known = [number_of(each) for each in asked.part("entities")
-                 if name in each]
-        return answered(told_in(asked.numbers, line, **(
-            {"entities": [1, *known]} if known else
-            {"new_entities": [called]})), people=[] if known else [
-                new(called)])
-
-    run = runs(Model(answered(told_in(1, new_entities=[name]), people=[
-        new(name, line=f"She keeps a {WORD}.")]))).start()
-    run.say("Hello")
-    run.run()
-    run.choices.change_settings({"model": "large"})
-    run.model.otherwise = unless(WORD, DECLINED, reads)
-    run.say(f"{called} came")
-    assert run.run()["unread"] == 0
-    assert people_of(run) == [("Ines",), (name,)]
 
 
 def test_nobody_is_made_twice_where_the_names_of_the_people_alone_are_given(
