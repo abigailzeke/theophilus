@@ -5,18 +5,17 @@ size, its rows, where its tool comes from, how many things in it wait for
 the user, the time it is of, and its blocks; and a tool with no definition
 has the generic one. And no part of the dashboard names a panel that ships,
 nor does what reads and hears a message's quotes of their things, nor what
-passes those on, the route of a message and the Chat turn, with whatever they
-call, in their own module and in those it takes from; and the join passes on a
-panel's mark, its lead and its rows and reads none of them, and gives its
-definition's size where the user has chosen none and reads it for nothing
-else, so that none is drawn, filled or ordered by a case of its own.
+passes those on, the route of a message and the Chat turn, with what they call
+in their own module and in those it takes from, as far as called() follows
+that; and the join passes on a panel's mark, its lead and its rows and reads
+none of them, and gives its definition's size where the user has chosen none
+and reads it for nothing else, so that none is drawn, filled or ordered by a
+case of its own.
 
 A panel is found by its ID or its title, as a word in any string of the code,
 and by what is read of a quote. A name put together from pieces of which none
 is a name is not found, nor one given by its letters' codes, nor a panel told
-by its position; nor is what a part is handed as it is made, by the
-composition root, which the code that calls it does not say. Whoever writes
-one of those means to."""
+by its position. Whoever writes one of those means to."""
 
 import ast
 import functools
@@ -272,10 +271,17 @@ def called(sources, module, first):
     """The source of the function first of a module of sources, and of each
     function and method that it calls, or that one of those does, in that
     module or in one that it takes from: every one whose name, or whose
-    class's, the code of one holds. So none that is called so is left out,
-    whatever holds it, though another of the same name may be taken with it.
+    class's, the code of one holds. So no method of its own module is left
+    out, whatever holds it, though another of the same name may be taken with
+    it.
+
     OF_QUOTES is not gone into. Nor is what a function is given, and calls a
-    method of: whose that is, only the composition root says."""
+    method of: whose that is, only the composition root says. And these are
+    not followed, each of which could be written by chance: of another
+    module's class, a method that is called on what is made of it, and an
+    __init__ that it inherits; an async def; a lambda, or a table of
+    functions, that a module gives a name; and what is taken by a relative
+    import, or by an import that is not from a module."""
     found, seen, places = {}, set(), [(module, first)]
     while places:
         place = at, name = places.pop()

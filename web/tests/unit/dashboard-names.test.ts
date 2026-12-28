@@ -33,9 +33,21 @@
 // other words too, as .tile-queue does; and of a selector that is cut in two
 // strings, whichever of them has the value, or the beginning of it.
 //
-// It does not find a name put together from pieces of which none is a name, or a
-// beginning that is asked for so, one given by its letters' codes, or a tile told
-// by its position. Whoever writes one of those means to.
+// These pass it, and all but the last are as easily written by chance:
+// - in a file that no panel is drawn from, a member that has a panel's name,
+//   asked for as byId.memory is or taken out as ({ queue }) does; a name made of
+//   one, the file's own too, as usageTile and QueueTile.vue are; and one among
+//   other words in a string that asks for no attribute, as in the class
+//   tile-queue, in a template or a query, or in 'queue:3';
+// - in any file, the beginning of a name that is held in a constant, as in
+//   startsWith(OWN), or cut and compared, as by slice(); a pattern that parts its
+//   first three letters, as /[Qq]ueue/ does; and its end or its middle, as in
+//   endsWith('agents');
+// - in a stylesheet, a class named by the beginning of one, as .subagent-row is,
+//   and an ID or a property that holds one among other words, as --queue-ink;
+// - in any, what says no name: one put together from pieces of which none is a
+//   name or such a beginning, one given by its letters' codes or known by its
+//   length, a tool's kind without its colon, and a tile told by its position.
 //
 // The code is read as the compilers read it, a component's template among it, so
 // that no comment counts and no string is passed over but the path of an
