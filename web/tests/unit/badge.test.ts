@@ -1,5 +1,5 @@
 // The kit's Badge, as jsdom sees it: a span by default, its variant named
-// in data-variant, and the classes each of A's four variants carries; and the
+// in data-variant, and the classes each of its five variants carries; and the
 // count of what waits, CountBadge.
 
 import { createApp, h } from 'vue'
@@ -36,6 +36,12 @@ describe('the badge', () => {
   it('names the quiet variant, for a state neither well, wanting nor failed, and carries its classes alone', () => {
     expect(drawn({ variant: 'quiet' }, 'Still connecting')).toMatchObject({ variant: 'quiet', classes: expect.arrayContaining(['bg-muted', 'text-muted-foreground']) })
     expect(drawn({ variant: 'quiet' }).classes).not.toContain('bg-primary-subtle')
+  })
+
+  it('names the variant of what is so at this minute, in the default’s colours, with a line round it in dark alone', () => {
+    const seen = drawn({ variant: 'current' }, 'Now')
+    expect(seen).toMatchObject({ variant: 'current', classes: expect.arrayContaining(['bg-primary-subtle', 'text-primary-text', 'dark:inset-ring', 'dark:inset-ring-primary-edge']) })
+    expect([seen, drawn({})].map(({ classes }) => classes.filter((name) => name.startsWith('inset-ring') || name.startsWith('dark:')).length)).toEqual([2, 0])
   })
 
   it('renders another element when asked', () => {
