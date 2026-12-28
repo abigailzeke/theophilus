@@ -12,18 +12,19 @@ moment, whichever run it was.
 
 A decision with an answer stands. What was refused to the end waits in the
 memory, whichever run it was refused to, one that has completed among them: the
-episodes of a batch, which are loose until there is an answer about them, and
-a join whose event could not be written. The memory says of each what refused
-it, and of an episode whether it was not taken, by which it is given beside no
+episodes of a batch, which are loose until there is an answer about them, and a
+join whose event could not be written. The memory says of each what refused it,
+and of an episode whether it was not taken, by which it is given beside no
 other. It is asked about once more by the next run, and from then on once each
 time that a run calls another provider or another model than the last that
-refused it. What is asked about again comes after all that is asked about for
-the first time, since it may be refused again. It is the batch that it was,
-with nothing new in it, and is cut down to one episode, so that none waits for
-what is said beside it; but one that is not taken for no one thing of what
-stands beside it, though it is by itself, stays whole. And it is none of those
-that a run may fail by: a model that cannot decide about it has said so
-already.
+refused it. Where it is not valid, and that run had no answer of these
+functions, it had no try: each run asks about it again until one has. What is
+asked about again comes after all that is asked about for the first time, since
+it may be refused again. It is the batch that it was, with nothing new in it,
+and is cut down to one episode, so that none waits for what is said beside it;
+but one that is not taken for no one thing of what stands beside it, though it
+is by itself, stays whole. And it is none of those that a run may fail by: a
+model that cannot decide about it has said so already.
 
 A join is held to what is in an event as it is asked about again. What a later
 batch made an event of meanwhile leaves nothing of it to write, or less, and an
