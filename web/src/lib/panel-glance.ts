@@ -16,7 +16,8 @@
 // nothing to say then, and it is heard by its title, and that it is
 // loading by `status`. Any other is heard by its `name`, its title and its
 // glance's sentence; or, where the surface has its rows heard by themselves,
-// by its `short` name, its title and how it stands.
+// by its `short` name, its title and how it stands, with how many of a day are
+// left and done.
 //
 // Its first read, and each that was asked for by its own control, is said as
 // it goes on; and where one of these fails, `status` says why, until a later

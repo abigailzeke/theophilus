@@ -225,9 +225,9 @@ export function glanceOf(panel: ReadPanel, now: Date): Glance {
   const isUnread = failure !== null && (state ? isLost : !first)
   const cause = isUnread && failure !== unread(panel) ? failure : null
   const after = afterOf(first, now) ?? footOf(second, now)
-  const counts = first?.kind === 'schedule' ? countsOf(first) : null
-  const more = lead.kind === 'item' ? moreAfter(1, 1 + after.length, count) : counts && turnsAt(first as ScheduleBlock, now).length ? counts.left - 1 : 0
-  const has = first?.kind === 'list' || first?.kind === 'questions' ? first.items.length : counts ? Infinity : 0
+  const day = first?.kind === 'schedule' ? first : null
+  const more = lead.kind === 'item' ? moreAfter(1, 1 + after.length, count) : day && turnsAt(day, now).length ? countsOf(day).left - 1 : 0
+  const has = first?.kind === 'list' || first?.kind === 'questions' ? first.items.length : day ? Infinity : 0
   const rows = panel.rows !== null && has ? Math.min(panel.rows, has) : null
   const asOf = panel.asOf ?? (panel.failure !== null && panel.blocks.length ? panel.at : null)
   const aged = asOf && !state ? relativeTime(asOf, now, 'behind') : null
@@ -238,7 +238,7 @@ export function glanceOf(panel: ReadPanel, now: Date): Glance {
   // hear.
   const said = first || failure === null ? sentenceOf(led, after, more, SAY_WHEN.has(panel.lead), isNext(first)) : null
   const since = aged && closed(W.dashboard.asOf(aged.long))
-  const tally = first?.kind === 'schedule' ? closed(tallyOf(first)) : null
+  const tally = day && closed(tallyOf(day))
   return { title, mark, icon, kind, lead, after, more, rows, count, asOf, age: aged?.short ?? null, ground: groundOf(panel, lead, old), quiet, failure, cause, advice: adviceFor(panel), wasRead, old, sentence: joined(waits, said, failure, since), standing: joined(waits, tally, failure, since) }
 }
 
@@ -288,8 +288,9 @@ function footOf(block: Block | undefined, now: Date): Following[] {
 }
 
 // What leads a day, by the clock, but that nothing of an `old` one, which could
-// not be read again, is said to be under way. One of which all that is here is done has no more to say than that,
-// or, where the day has more, how many those are.
+// not be read again, is said to be under way. One of which all that is here is
+// done has no more to say than that, or, where the day has more, how many those
+// are.
 function turnOf(block: ScheduleBlock, now: Date, old: boolean): Lead {
   const [item] = turnsAt(block, now)
   if (!item) {
@@ -376,7 +377,7 @@ function sentenceOf(lead: Lead, after: readonly Following[], more: number, when:
     case 'nothing':
       return lead.invites === null ? lead.text : [lead.text, lead.invites].map((words) => closed(isolated(words))).join(' ')
     case 'turn':
-      return [lead.heard, more && spoken.more(more)].filter(Boolean).map((words) => closed(words as string)).join(' ')
+      return joined(closed(lead.heard), more ? closed(spoken.more(more)) : null)
     case 'line':
       return closed(isolated(lead.text))
     case 'pair':
