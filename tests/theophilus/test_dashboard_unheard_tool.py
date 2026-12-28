@@ -271,17 +271,18 @@ def called(sources, module, first):
     """The source of the function first of a module of sources, and of each
     function and method that it calls, or that one of those does, in that
     module or in one that it takes from: every one whose name, or whose
-    class's, the code of one holds. So no method of its own module is left
-    out, whatever holds it, though another of the same name may be taken with
-    it.
+    class's, the code of one holds. So no method of its own module that is
+    called by its name is left out, whatever holds it, though another of the
+    same name may be taken with it.
 
     OF_QUOTES is not gone into. Nor is what a function is given, and calls a
     method of: whose that is, only the composition root says. And these are
-    not followed, each of which could be written by chance: of another
-    module's class, a method that is called on what is made of it, and an
-    __init__ that it inherits; an async def; a lambda, or a table of
-    functions, that a module gives a name; and what is taken by a relative
-    import, or by an import that is not from a module."""
+    not followed, each of which could be written by chance: of a class, in
+    its own module too, an __init__ that it inherits, a __call__ and a
+    __post_init__; of another module's class, a method that is called on what
+    is made of it; an async def; a lambda, or a table of functions, that a
+    module gives a name; and what is taken by import *, by a relative import,
+    or by an import that is not from a module."""
     found, seen, places = {}, set(), [(module, first)]
     while places:
         place = at, name = places.pop()

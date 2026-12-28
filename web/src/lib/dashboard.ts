@@ -123,11 +123,12 @@
 // one succeeds, as the user asks, by retry() or a panel's own control, as the
 // dashboard is held once more, and as the server is reached again. What a failed
 // read says is said once the first try has failed too, or has been out for a
-// moment with no answer, so that nothing moves for what heals by that try, and
-// what was asked for is still `refreshing`. It then stays said until a read
-// succeeds, whatever begins anew. A failure that would come again however often it
-// is asked is said at once, and is not tried again. Nor is a change, nor a panel
-// that an answer says could not be filled.
+// moment with no answer, so that nothing moves for what heals by that try within
+// the moment, and what was asked for is still `refreshing`. It then stays said
+// until a read succeeds, or a change is answered with the whole dashboard,
+// whatever begins anew. A failure that would come again however often it is asked
+// is said at once, and is not tried again. Nor is a change, nor a panel that an
+// answer says could not be filled.
 
 import { computed, reactive, shallowRef } from 'vue'
 import type { Result } from './api'

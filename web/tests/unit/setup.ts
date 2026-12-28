@@ -19,7 +19,8 @@ if (globalThis.Range) Range.prototype.getClientRects = () => [] as unknown as DO
 // alone, and passes over every other as one that was added while it was on its
 // way: the second of the two that the kit's button has, or one of what the button
 // stands in. So each press, and whatever else a test sends an element, waits here
-// for the next millisecond, by the machine's own clock, whichever a test holds.
+// for the next millisecond, by the machine's own clock. Under a clock that a test
+// holds the wait does nothing, since Vue goes by that one, which stands still.
 const { now } = Date
 function nextMillisecond(): void {
   const from = now()
