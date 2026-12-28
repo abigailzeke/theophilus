@@ -8,9 +8,11 @@
 // setting's warning and the line under it; a permission request; the
 // Log's labels with its filters open; a message of the user's written with
 // marks, drawn formatted in its one tile, in the open session and in an
-// earlier one; where each link leads, drawn next to it whatever turns the
-// words round it, in a message of the user's, a reply and a document; and
-// the icons a phone asks for at the site's root. At each screen it measures the
+// earlier one, and one that answers questions, each drawn as it was asked and
+// every line in the direction of its own words; where each link leads, drawn
+// next to it whatever turns the words round it, in a message of the user's, a
+// reply and a document; and the icons a phone asks for at the site's root. At
+// each screen it measures the
 // contrast of every piece of text against what is behind it, and fails
 // below 4.5 to 1, the size of every control, and fails below 44 by 44
 // points, and the page's width, and it fails on any message in the
@@ -27,7 +29,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { FREE, QUIET, heard, listen, measure, openSections, pressSend, quiet, tileSays } from './drive.mjs'
-import { TOO_LONG, TURNED, TYPED, codeLinesLook, herWidthLook, hostsLook, typedLook } from './messages-look.mjs'
+import { ANSWERED, TOO_LONG, TURNED, TYPED, answeredLook, codeLinesLook, herWidthLook, hostsLook, typedLook } from './messages-look.mjs'
 import { fileObject } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
@@ -88,9 +90,14 @@ try {
     console.log(`passed: the words, ${variant.name} ${variant.theme}; lowest contrast ${lowest.contrast.toFixed(2)} (${lowest.contrastWhere}); smallest control ${lowest.control}`)
   }
   for (const variant of VARIANTS) {
-    const lowest = await typed(variant)
+    const lowest = await typed(variant, { text: TYPED, more: TOO_LONG, quotations: 2, looks: { 'a message of hers written with marks': typedLook, 'the lines of her code': codeLinesLook, 'the width of her bubbles': herWidthLook }, shots: ['10-typed-earlier', '11-typed'] })
     passed += 1
     console.log(`passed: a message of the user's written with marks, ${variant.name} ${variant.theme}; lowest contrast ${lowest.toFixed(2)}`)
+  }
+  for (const variant of VARIANTS) {
+    const lowest = await typed(variant, { text: ANSWERED, quotations: 4, looks: { 'a message of hers that answers questions': answeredLook }, shots: ['12-answered-earlier', '13-answered'] })
+    passed += 1
+    console.log(`passed: a message of the user's that answers questions, ${variant.name} ${variant.theme}; lowest contrast ${lowest.toFixed(2)}`)
   }
   for (const variant of VARIANTS.filter(({ theme }) => theme === 'light')) {
     await turned(variant)
@@ -465,18 +472,20 @@ async function run({ name, viewport, theme }) {
   }
 }
 
-// Messages of the user's written with every mark a tile draws, in the open
-// session and in an earlier one, each brought into view and measured.
-async function typed({ name, viewport, theme }) {
+// A message of the user's, `text`, with as many `quotations`, in the open session,
+// before `more` of hers there, and in an earlier one: how each is drawn, by
+// `looks`, and each brought into view, measured and kept as a picture, by the
+// two names of `shots`, the earlier one's first.
+async function typed({ name, viewport, theme }, { text, more = [], quotations, looks, shots }) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
   const at = (minutes) => new Date(Date.now() + minutes * MINUTE).toISOString()
   stub.state.messages = [
-    { id: 'a1', sender: 'user', text: TYPED, time: at(-4) },
+    { id: 'a1', sender: 'user', text, time: at(-4) },
     { id: null, sender: 'agent', text: 'Noted.', time: at(-3) },
-    ...TOO_LONG.map((text, index) => ({ id: `long${index}`, sender: 'user', text, time: at(index - 2) })),
+    ...more.map((text, index) => ({ id: `long${index}`, sender: 'user', text, time: at(index - 2) })),
   ]
-  stub.state.earlier = [{ session: 's-1', id: 'e1', sender: 'user', text: TYPED, time: at(-24 * 60) }]
+  stub.state.earlier = [{ session: 's-1', id: 'e1', sender: 'user', text, time: at(-24 * 60) }]
   stub.state.earlierSessions = { 's-1': { consolidation: 'done', wrapped_up_at: at(-23 * 60), wrapped_up_by: 'user' } }
   await stub.start()
   const context = await browser.createBrowserContext()
@@ -488,11 +497,10 @@ async function typed({ name, viewport, theme }) {
     await listen(page, { label: `${name} ${theme}` })
     await measure(page)
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
-    await page.waitForFunction(() => document.querySelectorAll('[data-testid=user-message] blockquote').length === 4)
-    assert.deepEqual(await page.evaluate(typedLook), [], `${name} ${theme}, a message of hers written with marks`)
-    assert.deepEqual(await page.evaluate(codeLinesLook), [], `${name} ${theme}, the lines of her code`)
-    assert.deepEqual(await page.evaluate(herWidthLook), [], `${name} ${theme}, the width of her bubbles`)
-    for (const [shot, selector] of [['10-typed-earlier', '[data-testid=earlier] [data-testid=user-message]'], ['11-typed', '[data-testid=user-message]:not([data-testid=earlier] *)']]) {
+    await page.waitForFunction((count) => document.querySelectorAll('[data-testid=user-message] blockquote').length === count, {}, 2 * quotations)
+    for (const [what, look] of Object.entries(looks)) assert.deepEqual(await page.evaluate(look), [], `${name} ${theme}, ${what}`)
+    for (const [index, selector] of ['[data-testid=earlier] [data-testid=user-message]', '[data-testid=user-message]:not([data-testid=earlier] *)'].entries()) {
+      const shot = shots[index]
       await page.$eval(selector, (message) => message.scrollIntoView({ block: 'center' }))
       await sleep(250)
       const found = await page.evaluate(() => window.e2e.audit())
