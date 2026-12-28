@@ -204,8 +204,8 @@ Version 6. runs gains leaves_late, whether the run asks no more about what is
 late, since three such in a row came to no answer; not_taken, how many of
 those that unanswered counts were so since the provider took the request for
 one that is not valid; and waited, whether such a request was waited for and
-made again, as one of each run is. When a message that is set aside was last
-tried is said by the steps alone, by their numbers, and
+made again, which is done once in a run. When a message that is set aside was
+last tried is said by the steps alone, by their numbers, and
 steps_of_what_is_set_aside, an index of those that read nothing, finds the
 last about one.
 

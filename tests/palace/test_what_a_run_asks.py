@@ -470,6 +470,21 @@ def test_the_episodes_of_a_moment_are_of_that_version_alone(memory,
             unit.link_moment(1, 2, [3])
 
 
+def test_that_a_run_was_given_a_moment_is_said_for_good(memory, database):
+    """Of a version that there is."""
+    memory.keep_moment("The harbour", "Why")
+    with database.writing() as unit:
+        unit.give_moment(1, 1)
+    write = database._connection.execute
+    with pytest.raises(driver.Error, match="is never changed"):
+        write("UPDATE moments_given SET version = 2")
+    with pytest.raises(driver.Error, match="is never deleted"):
+        write("DELETE FROM moments_given")
+    with pytest.raises(driver.Error, match="FOREIGN KEY"):
+        with database.writing() as unit:
+            unit.give_moment(1, 2)
+
+
 def test_a_request_is_left_to_wait_once(memory, database):
     record(memory, "a")
     told(database, kind="asked", lasting=True)

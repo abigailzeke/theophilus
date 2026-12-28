@@ -239,6 +239,8 @@ class Running:
         alone is made again so, since a provider may say it in passing. Raises
         _NoOutput where the model declined, or gave nothing that fits or that
         is whole, and Refused as ask does."""
+        # As it was before this request, which may be the one that is waited
+        # for.
         waited = self._waited
         for again in (*limits.CALL_AGAIN, None):
             self._access.go_on()
