@@ -24,7 +24,7 @@ def batches(own: Iterable[Episode], late: Iterable[Episode] = (),
     those of messages that an earlier run had set aside, which are in no batch
     with the run's own: what was said between the two is known to the one,
     and not to the other. begun says of which batch an episode is that was
-    decided about in part, or None, and what is left of one is by itself."""
+    asked about before, or None, and what is left of one is by itself."""
     return [batch for part in (late, own)
             for _, held in groupby(sorted(part, key=place_of), begun)
             for batch in _together(held)]

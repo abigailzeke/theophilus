@@ -9,7 +9,8 @@ episode is in two events, no version of an event says again what the one
 before it did, and what is in an event is one thing. A run that completes
 leaves no episode, of its own or of a failed run that it finishes, that was
 decided about by neither, none is decided about twice, none is of two batches,
-and every request waits once. What a thing is, is what the last message in the
+and every request waits once. What two failed runs were refused may be left as
+it is, and is loose. What a thing is, is what the last message in the
 log that said it says, in whatever order the messages were read. Once every
 call is answered, the next run completes, and nothing is left that there was
 no answer about.
@@ -76,6 +77,9 @@ class Chain:
         # In some chains nearly every run fails, so that the first of them to
         # complete has many before it to finish.
         self.goes_well = self.chance.choice((0.4, 0.5, 0.85))
+        # In some there are episodes that no model can decide about.
+        self.beyond = random.Random(f"beyond {seed}").choice(
+            (None, None, 2, 5))
         self.runs = runs
         self.run = None
         self.start()
@@ -88,6 +92,9 @@ class Chain:
 
     def answer(self, asked):
         reads = asked.function == "extract"
+        if self.beyond and asked.function == "decide" and any(
+                number % self.beyond == 0 for number in asked.episodes):
+            return RefusedByModel("No.")
         good = (_each_part if reads else by_topic)(asked)
         what = self.chance.random()
         if what < 0.1:
@@ -193,7 +200,7 @@ class Chain:
         assert len(current) == len(set(current))
         # What is decided about: by the last run that has, whatever came of
         # it, and by a run before it where there was an answer.
-        stands, batches, asks = {}, {}, set()
+        stands, batches, asks, refused = {}, {}, set(), {}
         steps = read("SELECT steps.run, state, answer FROM steps JOIN runs "
                      "ON runs.id = steps.run WHERE steps.function = 'decide' "
                      "ORDER BY steps.id").fetchall()
@@ -208,11 +215,16 @@ class Chain:
                 for episode in held["batch"] or ():
                     assert batches.setdefault(
                         episode, held["batch"]) == held["batch"]
+            else:
+                for episode in held["episodes"]:
+                    refused.setdefault(episode, set()).add(by)
         assert {episode for episode, in read(
             "SELECT episode FROM pending_requests")} == asks
         if run.state == "completed":
             made = {episode for episode, in read("SELECT id FROM episodes")}
-            assert made == set(stands)
+            assert all(len(refused[episode]) > 1
+                       for episode in made - set(stands))
+            assert not set(stands) - made
             assert asks == {episode for episode, in read(
                 "SELECT id FROM episodes WHERE kind = 'asked'")}
 

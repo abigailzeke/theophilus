@@ -58,9 +58,7 @@ class _Deciding:
         self._clock = clock
         self._decided = gathered.decided(running)
         self._left = deque(self._decided.left())
-        # How many batches the run has, those that are done among them.
-        self._batches = len(self._decided.batches | {
-            each.batch for each in self._left})
+        self._batches = self._decided.count_with(self._left)
 
     def work(self) -> None:
         # A stop may have come just after the last that was refused.
@@ -103,6 +101,7 @@ class _Deciding:
             return halves
         # What was refused has settled no moment that stood beside it.
         decision = piece.decided(
+            self._running.run,
             () if answer is None else asked.around.moments, answer,
             asked.stands(answer))
         self._store(decision)

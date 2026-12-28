@@ -3,13 +3,19 @@
 A run decides about the episodes that it made, and about those of the failed
 runs that it finishes, a batch at a time. What came of a batch is a decision,
 and a step of decide holds it whole: which batch it is of, which episodes it
-was about, which moments it settled, the model's answer, and what code kept of
-that. What is left is read from the steps alone, so that a run which was cut
-off goes on as if it had not been, and nothing is decided about twice.
+was about, which moments it settled, the model's answer, what code kept of
+that, and where every answer was refused what refused it. What is left is read
+from the steps alone, so that a run which was cut off goes on as if it had not
+been, and nothing is decided about twice.
 
 A decision of the run's own stands, whatever it came to. One of a failed run
-stands where there was an answer to keep: what that run was refused, this one
-asks about again."""
+stands where there was an answer to keep. What that run was refused is asked
+about once more, by the run that finishes it, and from then on only by a run
+that calls another provider or another model than the last that refused it.
+Until one does it is left loose, as what was refused to a run that completed
+is for good. A batch that is asked about again is the batch that it was, with
+nothing new in it, and is none of those that a run may fail by: a model that
+cannot decide about it has said so already."""
 
 from bisect import bisect_left, bisect_right
 from collections import Counter
@@ -70,15 +76,15 @@ class Piece:
                              call=self.call if place == 0 else None)
                      for place, half in enumerate(halves(self.episodes)))
 
-    def decided(self, moments: Iterable[Moment], answer: Any,
+    def decided(self, run: Run, moments: Iterable[Moment], answer: Any,
                 kept: Mapping[str, Any]) -> "Decision":
-        """What came of it, with these moments beside it. answer is None where
-        every one was refused."""
+        """What came of it in this run, with these moments beside it. answer
+        is None where every one was refused."""
         return Decision(
             self.at, self.episodes[-1].messages[0], self.batch,
             tuple(each.number for each in self.episodes),
             tuple((each.number, each.version) for each in moments), answer,
-            kept)
+            kept, _called(run) if answer is None else None)
 
 
 @dataclass(frozen=True)
@@ -106,8 +112,10 @@ class Decision:
     last of its episodes; the batch that these are, or are of, by the numbers
     of all that it has; their own numbers; the moments that it was given and
     settled, each by its number and its version; the model's answer, or None
-    where none could be kept; and what code kept, in the form of an answer.
-    One about moments alone has no batch and no episode."""
+    where none could be kept; what code kept, in the form of an answer; and of
+    a batch with no answer the provider and the model that refused it, as a
+    run has them, or None where that is not known. One about moments alone has
+    no batch and no episode."""
 
     at: At
     last: int | None
@@ -116,38 +124,46 @@ class Decision:
     moments: tuple[tuple[int, int], ...]
     answer: Any
     kept: Mapping[str, Any]
+    refused_by: tuple[str, str | None] | None = None
 
     @property
     def step(self) -> NewStep:
         return NewStep(FUNCTION, self.at.message, self.last, None, None, {
             "batch": self.batch, "episodes": self.episodes,
             "moments": self.moments, "answer": self.answer,
-            "kept": self.kept}, self.at.call)
+            "kept": self.kept, "refused_by": self.refused_by}, self.at.call)
 
 
 def moments_of(run: int, decisions: Iterable[Stored]
                ) -> set[tuple[int, int]]:
     """The moments that a run settled, each by its number and its version.
     decisions are its own, and those of the failed runs that it finished."""
-    return {moment for each in _standing(run, decisions)
-            for moment in each.moments}
+    return {moment for by, decision in map(_of, decisions)
+            if _stands(run, by, decision) for moment in decision.moments}
 
 
-def _standing(run: int, decisions: Iterable[Stored]) -> list[Decision]:
-    """Those that stand for a run, of its own and of the failed runs that it
-    finishes."""
-    return [decision for by, decision in (
-        (by, _of(step)) for by, step in decisions)
-        if by == run or decision.answer is not None]
+def _stands(run: int, by: int, decision: Decision) -> bool:
+    """Whether what a run decided stands for this one, which it is itself or
+    which finishes it."""
+    return by == run or decision.answer is not None
 
 
-def _of(step: NewStep) -> Decision:
+def _called(run: Run) -> tuple[str, str | None]:
+    """What a run calls, by which one that calls another is known."""
+    return run.provider, run.model
+
+
+def _of(stored: Stored) -> tuple[int, Decision]:
+    """A decision, and the number of the run that made it."""
+    by, step = stored
     held = step.answer
-    return Decision(
+    # A step of before said nothing of what refused it.
+    refused_by = held.get("refused_by")
+    return by, Decision(
         At(FUNCTION, step.first, None, step.call), step.last,
         None if held["batch"] is None else tuple(held["batch"]),
         tuple(held["episodes"]), tuple(map(tuple, held["moments"])),
-        held["answer"], held["kept"])
+        held["answer"], held["kept"], refused_by and tuple(refused_by))
 
 
 @dataclass(frozen=True)
@@ -213,18 +229,42 @@ class Decided:
         # each message.
         self._asked: dict[int, set[int]] = {}
         self._calls: Counter[int] = Counter()
-        # The batches that anything stands of, and those of them of which this
-        # run could keep nothing of some piece.
-        self.batches: set[tuple[int, ...]] = set()
+        # The batches of which something was refused to a failed run. Of all
+        # others those that anything stands of, and those of them of which
+        # this run could keep nothing of some piece.
+        self._again: set[tuple[int, ...]] = set()
+        self._batches: set[tuple[int, ...]] = set()
         self.refused: set[tuple[int, ...]] = set()
+        # The batch that an episode is of, where any run has asked about it.
+        self._batch_of: dict[int, tuple[int, ...]] = {}
         # The requests that were left to wait, by their episodes, also by a
         # decision that does not stand.
-        self.waiting = {episode for _, step in decisions
-                        for episode in _of(step).kept["pending"]}
-        for each in _standing(run.number, decisions):
-            self.add(each)
+        self.waiting: set[int] = set()
+        self._take_in([*map(_of, decisions)])
         for _, step in events:
             self.add_events(step)
+
+    def _take_in(self, decisions: Sequence[tuple[int, Decision]]) -> None:
+        """Take in what is stored: what stands, and what was refused to the
+        failed runs, of which only that is left which is to be asked about
+        again."""
+        refused = [each for each in decisions
+                   if not _stands(self._run.number, *each)]
+        self._again = {decision.batch for _, decision in refused}
+        # By which runs an episode was refused, and to what each called.
+        by: dict[int, dict[int, tuple[str, str | None] | None]] = {}
+        for run, decision in refused:
+            self.waiting.update(decision.kept["pending"])
+            for episode in decision.episodes:
+                by.setdefault(episode, {})[run] = decision.refused_by
+        self._left -= {
+            episode for episode, runs in by.items() if len(runs) > 1 and
+            [*runs.values()][-1] == _called(self._run)}
+        for run, decision in decisions:
+            for episode in decision.batch or ():
+                self._batch_of[episode] = decision.batch
+            if _stands(self._run.number, run, decision):
+                self.add(decision)
 
     def add(self, decision: Decision) -> None:
         """Take in a decision that stands, as one that this run has just
@@ -233,10 +273,17 @@ class Decided:
         self._left.difference_update(decision.episodes)
         self._moments.update(decision.moments)
         self._standing.append(decision)
-        if decision.batch is not None:
-            self.batches.add(decision.batch)
+        if decision.batch is not None and decision.batch not in self._again:
+            self._batches.add(decision.batch)
             if decision.answer is None:
                 self.refused.add(decision.batch)
+
+    def count_with(self, left: Iterable[Piece]) -> int:
+        """How many batches a run has by which it may fail, those that are
+        done and these, which are left. One that a failed run was refused is
+        none of them."""
+        return len((self._batches | {each.batch for each in left})
+                   - self._again)
 
     # The episodes.
 
@@ -256,10 +303,10 @@ class Decided:
 
     def left(self) -> list[Piece]:
         """What is to be decided about, a batch at a time, what was read late
-        first and in batches of its own. What is left of a batch that is
-        decided about in part is of that batch still."""
+        first and in batches of its own. What is left of a batch that was
+        asked about before is of that batch still."""
         late, own = self._parted()
-        begun = {number: batch for batch in self.batches for number in batch}
+        begun = self._batch_of
         return [Piece(batch, begun.get(batch[0].number) or tuple(
             each.number for each in batch), call=self._call_of(batch[0]))
             for batch in batches(own, late,
