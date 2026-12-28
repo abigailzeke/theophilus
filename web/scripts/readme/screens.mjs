@@ -65,8 +65,10 @@ const scrolledTo = (page, view, what) =>
 // where none is named, and how it is reached from the conversation.
 const VIEWS = {
   conversation: { reach: async () => {} },
-  // The conversation from the evening before to the first reply of the morning.
-  recalling: { moment: 'asked', reach: ({ page }) => scrolledTo(page, CONVERSATION, `${CONVERSATION} h2`) },
+  // The conversation from its very start, the evening before, to the first reply of
+  // the morning: over its start there is nothing that could pass beneath the App's
+  // top and show there.
+  recalling: { moment: 'asked', reach: ({ page }) => page.evaluate((view) => document.querySelector(view).scrollTo(0, 0), CONVERSATION) },
   dashboard: { reach: dashboard },
   // A tile in the hand, over the place that it would take.
   moving: {
