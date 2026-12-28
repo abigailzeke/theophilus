@@ -5,12 +5,12 @@
 <text x="2" y="34" text-anchor="start"><tspan font-size="34" fill="#141b18" font-weight="700">How a message is answered</tspan></text>
 <rect x="2" y="58" width="796" height="132" rx="14" fill="#e1ece6" stroke="#5b8a75" stroke-width="2"/>
 <text x="18" y="97" text-anchor="start"><tspan font-size="30" fill="#1d3d30" font-weight="700">App</tspan><tspan font-size="25" fill="#1d3d30" dx="10">web page, on a computer or phone</tspan></text>
-<rect x="18" y="118" width="256" height="54" rx="12" fill="#1d3d30" stroke="#1d3d30" stroke-width="2"/>
-<text x="32" y="154" text-anchor="start"><tspan font-size="25" fill="#f2f7f4">A gift for Mum?</tspan></text>
-<rect x="288" y="118" width="282" height="54" rx="12" fill="#ffffff" stroke="#7b8984" stroke-width="2"/>
-<text x="302" y="154" text-anchor="start"><tspan font-size="25" fill="#141b18">She misses painting.</tspan></text>
-<rect x="584" y="118" width="198" height="54" rx="12" fill="#ffffff" stroke="#7b8984" stroke-width="2"/>
-<text x="598" y="154" text-anchor="start"><tspan font-size="25" fill="#141b18">Fetch a page?</tspan></text>
+<rect x="18" y="118" width="168" height="54" rx="12" fill="#1d3d30" stroke="#1d3d30" stroke-width="2"/>
+<text x="32" y="154" text-anchor="start"><tspan font-size="25" fill="#f2f7f4">Mum&#x27;s gift?</tspan></text>
+<rect x="200" y="118" width="374" height="54" rx="12" fill="#ffffff" stroke="#7b8984" stroke-width="2"/>
+<text x="214" y="154" text-anchor="start"><tspan font-size="25" fill="#141b18">January: she misses painting.</tspan></text>
+<rect x="588" y="118" width="194" height="54" rx="12" fill="#ffffff" stroke="#7b8984" stroke-width="2"/>
+<text x="602" y="154" text-anchor="start"><tspan font-size="25" fill="#141b18">Fetch a page?</tspan></text>
 <rect x="18" y="324" width="764" height="60" rx="14" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
 <text x="34" y="363" text-anchor="start"><tspan font-size="30" fill="#0c4a6e" font-weight="700">API server</tspan><tspan font-size="25" fill="#0c4a6e" dx="10">HTTP server</tspan></text>
 <rect x="18" y="446" width="472" height="118" rx="14" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>

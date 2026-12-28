@@ -38,9 +38,10 @@ def message(theme: Theme) -> Figure:
     draw.heading()
 
     app = draw.screen(58, 132, APP, "web page, on a computer or phone")
-    draw.tile(theme.said, app, 16, 60, 256, 54, "A gift for Mum?")
-    draw.tile(theme.shown, app, 286, 60, 282, 54, "She misses painting.")
-    draw.tile(theme.shown, app, 582, 60, 198, 54, "Fetch a page?")
+    draw.tile(theme.said, app, 16, 60, 168, 54, "Mum's gift?")
+    draw.tile(theme.shown, app, 198, 60, 374, 54,
+              "January: she misses painting.")
+    draw.tile(theme.shown, app, 586, 60, 194, 54, "Fetch a page?")
 
     api = draw.box("server", 18, app.bottom + 134, 764, 60,
                    "API server", "HTTP server")
