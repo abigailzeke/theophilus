@@ -1,5 +1,5 @@
-"""The figures of the readme's part How it works, and the command that draws
-them:
+"""The figures of how it works, that of a message in the readme and that of a
+question in app.md, and the command that draws them:
 
     python3 docs/how_it_works.py
 
@@ -10,8 +10,8 @@ one over it, and the steps between them in the order of their numbers. The two
 carry one example.
 
 A figure shows what the code of its release does, and nothing that is planned.
-A part that comes, goes or changes its name is changed here, with the steps in
-the readme beside the figure, and the command is run again."""
+A part that comes, goes or changes its name is changed here, with the steps
+under the figure on its page, and the command is run again."""
 
 from collections.abc import Callable
 from pathlib import Path
