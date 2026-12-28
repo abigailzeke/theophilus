@@ -325,6 +325,38 @@ def test_nobody_is_made_twice_where_the_names_of_the_people_alone_are_given(
     assert people_of(run) == [("Ines",), ("Mara", "Mum")]
 
 
+@pytest.mark.parametrize("name, called", [
+    ("Alan", "Al"), ("Robert", "Bob"), ("Zo\xeb", "Zoe"), ("Mara", "Maras"),
+    ("Marabel", "Mara"), ("Mara Vance", "Mara"), ("Dr Will Vance", "Will"),
+    ("\u7530\u4e2d\u592a\u90ce", "\u7530\u4e2d\u3055\u3093")])
+def test_nobody_is_made_twice_who_is_called_otherwise_than_the_memory_does(
+        runs, name, called):
+    """Where a line of a person is not taken, the last that a segment is asked
+    about with has the name of everybody, whether or not the messages are
+    found to name them. A model that lacks a name takes who is so called for
+    somebody new, which nothing that the memory holds refuses."""
+    def reads(asked):
+        [line] = asked.part("messages")
+        known = [number_of(each) for each in asked.part("entities")
+                 if name in each]
+        return answered(told_in(asked.numbers, line, **(
+            {"entities": [1, *known]} if known else
+            {"new_entities": [called]})), people=[] if known else [
+                new(called)])
+
+    run = runs(Model(answered(told_in(1, new_entities=[name]), people=[
+        new(name, line=f"She keeps a {WORD}.")]))).start()
+    run.say("Hello")
+    run.run()
+    run.choices.change_settings({"model": "large"})
+    run.model.otherwise = unless(WORD, DECLINED, reads)
+    run.say(f"{called} came")
+    assert run.run()["unread"] == 0
+    assert run.model.asked[-1].part("entities") == [
+        "[1] Ines", f"[2] {name}"]
+    assert people_of(run) == [("Ines",), (name,)]
+
+
 def test_a_part_stands_alone_without_the_first_line_of_its_message(runs):
     """Which the model before took, and this one does not."""
     run = runs(Model(each_told, DeadlinePassed("Late."))).start()
