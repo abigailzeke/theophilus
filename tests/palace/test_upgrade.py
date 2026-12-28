@@ -760,7 +760,23 @@ VERSION_6 = (
     ON runs WHEN OLD.state <> 'working'
     BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
     """CREATE INDEX steps_of_what_is_set_aside ON steps (first_message, part)
-    WHERE answer = 'null'""")
+    WHERE answer = 'null'""",
+    """CREATE TABLE moments_given (
+        moment INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        PRIMARY KEY (moment, version),
+        FOREIGN KEY (moment, version)
+            REFERENCES moment_versions (moment, version)
+    ) STRICT, WITHOUT ROWID""",
+    """CREATE TRIGGER moments_given_not_deleted
+    BEFORE DELETE ON moments_given
+    BEGIN SELECT RAISE(ABORT, 'a moment given is never deleted'); END""",
+    """CREATE TRIGGER moments_given_not_changed
+    BEFORE UPDATE ON moments_given
+    BEGIN SELECT RAISE(ABORT, 'a moment given is never changed'); END""",
+    """INSERT INTO moments_given (moment, version)
+    SELECT DISTINCT given.value ->> 0, given.value ->> 1
+    FROM steps, json_each(answer, '$.moments') AS given""")
 
 TEXTS = ("The harbour at noon", "She walked to the caf\xe9",
          "\u6628\u65e5\u306f\u6771\u4eac\u99c5\u3067\u4f1a\u3063\u305f")

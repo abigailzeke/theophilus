@@ -239,7 +239,7 @@ def test_the_decision_and_all_it_was_asked_about_are_in_its_step(runs):
         told_in(1), told_in(2, said_by="agent", entities=[2], subjects=[2])))
     run.run()
     assert steps(run) == [{
-        "batch": [1, 2], "episodes": [1, 2], "moments": [], "answer": answer,
+        "batch": [1, 2], "episodes": [1, 2], "answer": answer,
         "kept": decision((None, 1, 2), relationships=[pair]),
         "refused_by": None}]
     [held] = steps(run, "decide_event")
@@ -553,6 +553,21 @@ def test_a_moment_kept_since_a_failed_run_waits_for_what_was_said_since(
     assert given_moments(run) == [([1, 2], []), ([1, 2, 3], [1])]
 
 
+def test_a_batch_that_is_taken_up_first_is_given_no_moment_of_what_is_unread(
+        runs):
+    """Which was kept after what the run has still to read."""
+    run = runs(Model(decides=[KeyError("a fault")],
+                     decides_otherwise=telling_moments)).start()
+    run.say("One")
+    assert run.run()["failure"]["kind"] == "service_fault"
+    run.say("Two")
+    run.memory.keep_moment(what="After two", note="A note.")
+    run.run()
+    assert _told(run)[2:] == [("decide", [1]), ("extract", [2]),
+                              ("decide", [2])]
+    assert given_moments(run)[1:] == [([1], []), ([2], [1])]
+
+
 def test_a_moment_of_a_run_with_no_episode_has_those_of_the_run_before(runs):
     """And one is asked about by nobody where there is none before it."""
     run = runs(Model(otherwise=answered(),
@@ -645,6 +660,91 @@ def test_a_moment_is_asked_about_once_however_many_runs_end_at_its_message(
     run.say("Three")
     run.run()
     assert given_moments(run) == [([1], [1]), ([1], [2]), ([2], [])]
+
+
+def test_a_moment_replaced_before_a_run_and_restored_after_it_is_asked_about(
+        runs):
+    """Once, however old it is by then, and beside the episodes that stand
+    before it in the log, and nothing that was said since."""
+    run = runs(Model(decides_otherwise=telling_moments)).start()
+    run.say("One")
+    run.memory.keep_moment(what="After one", note="n")
+    run.say("Two", "Three")
+    run.memory.keep_moment(what="After three", note="n", replaces="moment:1")
+    run.run()
+    restore(run.database, lambda: MADE, "moment:1", 1)
+    for text in ("Four", "Five"):
+        run.say(text)
+        run.run()
+    assert given_moments(run) == [([1, 2, 3], [1]), ([4], []), ([1], [1]),
+                                  ([5], [])]
+    assert [(each["version"], each["what"], each["episodes"]) for each in
+            run.memory.read_moments(id="moment:1")["rows"]] == [
+        (3, "After one", ["episode:1"]),
+        (2, "After three", ["episode:1", "episode:3"]), (1, "After one", [])]
+
+
+@pytest.mark.parametrize("told", [True, False], ids=["told of", "not told of"])
+def test_a_moment_that_a_run_was_given_stays_given_when_it_is_restored(
+        runs, told):
+    """Under a later number too, whether anything told of it or not. The same
+    words that are kept once more was said are another moment."""
+    run = runs(Model(decides_otherwise=telling_moments if told else
+                     nothing_joined)).start()
+    run.say("One")
+    run.memory.keep_moment(what="After one", note="n")
+    run.run()
+    run.memory.keep_moment(what="Otherwise", note="n", replaces="moment:1")
+    restore(run.database, lambda: MADE, "moment:1", 1)
+    run.say("Two")
+    run.run()
+    assert given_moments(run) == [([1], [1]), ([2], [])]
+    run.memory.keep_moment(what="Otherwise", note="n", replaces="moment:1")
+    run.memory.keep_moment(what="After one", note="n", replaces="moment:1")
+    run.say("Three")
+    run.run()
+    assert given_moments(run)[2:] == [([3], []), ([1, 2], [1])]
+    assert moments(run)["moment:1"] == (
+        5, ["episode:1", "episode:2"] if told else [])
+
+
+def test_a_moment_that_nothing_tells_of_is_asked_about_once(runs):
+    """Whatever is said since, and though a run after that has nothing new."""
+    def reads(asked):
+        return BAD if 1 in asked.numbers else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say("One", "Two")
+    run.memory.keep_moment(what="After two", note="n")
+    for text in ("", "Three", "Four"):
+        run.run()
+        run.say(*filter(None, [text]))
+    run.run()
+    assert [given for given in given_moments(run) if given[1]] == [([1], [1])]
+
+
+def test_a_moment_by_itself_is_given_the_nearest_of_all_that_was_said(
+        runs, monkeypatch):
+    """As many as a batch has, of whichever run and joined or not, and by the
+    log: what was read late of a message before it is among them, and what was
+    said after it is not, though it was read before that."""
+    monkeypatch.setattr(limits, "BATCH", 3)
+
+    def reads(asked):
+        return BAD if 3 in asked.numbers else each_told(asked)
+
+    run = runs(Model(otherwise=reads, decides=[decision((None, 1, 2))],
+                     decides_otherwise=telling_moments)).start()
+    run.say("One", "Two", "Three")
+    run.run()
+    run.memory.keep_moment(what="After three", note="n")
+    run.memory.keep_moment(what="Otherwise", note="n", replaces="moment:1")
+    run.model.otherwise = each_told
+    run.say("Four")
+    run.run()
+    assert [each.messages for each in run.episodes()] == [
+        (1,), (2,), (4,), (3,)]
+    assert given_moments(run)[-1] == ([1, 2, 4], [1])
 
 
 def test_a_moment_that_is_replaced_while_it_is_asked_about_is_not_mistaken(

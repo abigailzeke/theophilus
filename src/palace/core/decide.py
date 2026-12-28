@@ -32,7 +32,7 @@ from palace.core.running import (
     too_many,
 )
 from palace.core.versions import Clock
-from palace.ports.db import RunFailure, Unit
+from palace.ports.db import Moment, RunFailure, Unit
 
 
 class Decide(Function):
@@ -99,12 +99,10 @@ class _Deciding:
         answer = self._answer(FUNCTION, asked, DECIDE)
         if answer is None and (halves := piece.halves()):
             return halves
-        # What was refused has settled no moment that stood beside it.
-        decision = piece.decided(
-            self._running.run,
-            () if answer is None else asked.around.moments, answer,
-            asked.stands(answer))
-        self._store(decision)
+        decision = piece.decided(self._running.run, answer,
+                                 asked.stands(answer))
+        # Where a batch is refused, what stood beside it was not looked for.
+        self._store(decision, () if answer is None else asked.around.moments)
         self._see_whether_to_go_on()
         self._write_events(decision)
         return ()
@@ -118,8 +116,8 @@ class _Deciding:
             self._running.begin(MomentsLeft(),
                                 len(left) + 1 + len(self._left))
             answer = self._answer(FUNCTION, asked, DECIDE)
-            self._store(MomentsLeft().decided(
-                asked.around.moments, answer, asked.stands(answer)))
+            self._store(MomentsLeft().decided(answer, asked.stands(answer)),
+                        asked.around.moments)
 
     def _answer(self, function: str, asked: ToDecide | ToJoin,
                 schema: Mapping[str, Any],
@@ -133,10 +131,10 @@ class _Deciding:
         except Refused:
             return None
 
-    def _store(self, decision: Decision) -> None:
+    def _store(self, decision: Decision, moments: Sequence[Moment]) -> None:
         waiting = frozenset(self._decided.waiting)
         self._running.store(decision.step, lambda unit: _write(
-            unit, decision, waiting))
+            unit, decision, moments, waiting))
         self._decided.add(decision)
 
     def _write_events(self, decision: Decision) -> None:
@@ -193,10 +191,14 @@ class _Deciding:
                 f"can be kept, so that another model may be needed."))
 
 
-def _write(unit: Unit, decision: Decision, waiting: Collection[int]) -> None:
-    """Write the episodes of the moments, and the requests that wait, but for
-    those that wait already."""
-    versions = dict(decision.moments)
+def _write(unit: Unit, decision: Decision, moments: Sequence[Moment],
+           waiting: Collection[int]) -> None:
+    """Write of the moments that their episodes were looked for, and those
+    that were found; and the requests that wait, but for those that wait
+    already."""
+    versions = {each.number: each.version for each in moments}
+    for number, version in versions.items():
+        unit.give_moment(number, version)
     for each in decision.kept["moments"]:
         unit.link_moment(each["moment"], versions[each["moment"]],
                          each["episodes"])

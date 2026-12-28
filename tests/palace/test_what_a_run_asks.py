@@ -93,25 +93,6 @@ def test_a_step_that_reads_no_message_sets_none_aside(memory, database):
     assert counted() == (1, 2)
 
 
-def test_the_runs_that_completed_at_a_message_are_none_that_failed_or_works(
-        memory, database):
-    """All of them, and none that ended at another message."""
-    record(memory, "a", "b")
-
-    def completed(through):
-        return [each.number for each in
-                _asked(database, "completed", through)]
-
-    assert completed(1) == []
-    with database.writing() as unit:
-        unit.add_run(RUN)
-    assert completed(1) == []
-    assert [_ended(database), _ended(database), _ended(
-        database, completed=False), _ended(database, through=2), _ended(
-        database)] == [2, 3, 4, 5, 6]
-    assert (completed(1), completed(2)) == ([1, 2, 4], [5])
-
-
 def test_what_a_run_has_stored_is_given_with_the_answers(memory, database):
     """Its own and that of the failed runs that it finishes, of the one
     function, in the order it was stored in."""
@@ -395,8 +376,10 @@ def test_the_relationships_of_some_people_are_those_between_two_of_them(
     assert _asked(database, "relationships", []) == []
 
 
-def test_the_moments_of_a_span_are_as_they_are_now(memory, database):
-    """By the message that was the newest when each was kept."""
+def test_the_moments_to_look_for_are_those_that_no_run_was_given(memory,
+                                                                 database):
+    """As they are now, in the order of the messages that were the newest as
+    they were kept, and none that was kept before anything was said."""
     memory.keep_moment("Before all", "Why")
     record(memory, "1", "2")
     memory.keep_moment("At two", "Why")
@@ -405,15 +388,60 @@ def test_the_moments_of_a_span_are_as_they_are_now(memory, database):
     memory.keep_moment("At four", "Why", "moment:2")
     memory.keep_moment("Late", "Why")
 
-    def kept(after, through):
-        return [(each.number, each.version, each.what) for each in
-                _asked(database, "moments_kept", after, through)]
+    def left(through):
+        return [(each.number, each.version) for each in
+                _asked(database, "open_moments", through)]
 
-    assert kept(0, 9) == [(3, 1, "Also at two"), (2, 2, "At four"),
-                          (4, 1, "Late")]
-    assert kept(1, 2) == [(3, 1, "Also at two")]
-    assert kept(2, 4) == [(2, 2, "At four"), (4, 1, "Late")]
-    assert kept(2, 3) == kept(4, 9) == []
+    assert left(9) == [(3, 1), (2, 2), (4, 1)]
+    assert (left(3), left(1)) == ([(3, 1)], [])
+    told(database, messages=(2,))
+    with database.writing() as unit:
+        unit.give_moment(3, 1)
+        unit.link_moment(4, 1, [1])
+    assert left(9) == [(2, 2)]
+    with pytest.raises(driver.Error, match="UNIQUE"):
+        with database.writing() as unit:
+            unit.give_moment(3, 1)
+
+
+@pytest.mark.parametrize("again, given", [
+    (("Words", "Why"), True), (("Words", "Why not"), False),
+    (("Other words", "Why"), False)])
+@pytest.mark.parametrize("since", [0, 1])
+def test_a_moment_is_the_one_that_was_given_by_its_words_and_its_message(
+        memory, database, again, given, since):
+    """Whichever version of it a run was given, and of that moment alone."""
+    record(memory, "1")
+    memory.keep_moment("Words", "Why")
+    memory.keep_moment("Words", "Why, too")
+    with database.writing() as unit:
+        unit.give_moment(1, 1)
+    memory.keep_moment("Between", "Why", "moment:1")
+    record(memory, *["2"] * since)
+    memory.keep_moment(*again, "moment:1")
+    left = [each.number for each in _asked(database, "open_moments", 9)]
+    assert (1 in left) is not (given and not since) and 2 in left
+
+
+def test_the_episodes_before_a_message_are_the_nearest_of_all_there_are(
+        memory, database):
+    """That one's own among them, joined or not, the last in the log first,
+    whichever run wrote each and whenever."""
+    record(memory, *map(str, range(1, 6)))
+    for message in (1, 2, 4):
+        told(database, messages=(message,))
+    joined(database, "episode:1", "episode:2")
+    _ended(database)
+    for message in (5, 2, 1):
+        told(database, messages={message, 5})
+
+    def before(message, most=9):
+        return [each.number for each in _asked(
+            database, "episodes_before", message, most=most)]
+
+    assert before(4) == [3, 5, 2, 6, 1] and before(3) == before(2) == [
+        5, 2, 6, 1]
+    assert before(5, 2) == [4, 3] and before(0) == []
 
 
 # What it writes beside the events.
@@ -514,6 +542,26 @@ def test_every_question_of_what_is_loose_or_current_goes_by_an_index(
             assert any(each in step for step in steps), (each, steps)
         assert [step for step in steps if step.startswith("SCAN")
                 and "VIRTUAL TABLE" not in step] == []
+
+
+def test_a_moment_is_looked_for_by_itself_and_its_episodes_from_its_message(
+        memory, database):
+    """No step is read for it, nor what other moments were given, and of the
+    episodes no more than are given."""
+    _, steps = _plan(database, lambda unit: unit.open_moments(9))
+    for each in ("SEARCH moments_given USING PRIMARY KEY (moment=?",
+                 "SEARCH given USING INDEX sqlite_autoindex_moment_versions_1 "
+                 "(moment=?",
+                 "SEARCH moment_episodes USING PRIMARY KEY (moment=? AND "
+                 "version=?)"):
+        assert any(each in step for step in steps), (each, steps)
+    # Of the few moments that there are every version is looked at, as by all
+    # that asks for the current ones.
+    assert [step for step in steps if step.startswith("SCAN")] == [
+        "SCAN moment_versions"]
+    _, steps = _plan(database, lambda unit: unit.episodes_before(9, most=9))
+    assert steps == ["SEARCH episodes USING COVERING INDEX "
+                     "episodes_in_the_log (first_message<?)"]
 
 
 def test_when_something_was_last_tried_goes_by_an_index(memory, database):

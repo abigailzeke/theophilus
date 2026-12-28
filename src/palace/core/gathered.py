@@ -14,14 +14,14 @@ from typing import Any
 from palace.core import limits, segments
 from palace.core.batches import Batch
 from palace.core.candidates import SEARCHED, Found, Sought, chosen, sought
-from palace.core.decided import EVENTS, FUNCTION, Decided, moments_of
+from palace.core.decided import EVENTS, FUNCTION, Decided
 from palace.core.deciding import Day, ToDecide, beside, the_day
 from palace.core.episodes import place_of
 from palace.core.joins import Join, LeftOut, Stated, earlier_given
 from palace.core.lines import fitting, moment_line, names_of_the_parties
 from palace.core.running import Running
 from palace.core.standing import joins_that_stand
-from palace.ports.db import Episode, Moment, Unit
+from palace.ports.db import Episode, Unit
 
 
 def decided(running: Running) -> Decided:
@@ -31,14 +31,10 @@ def decided(running: Running) -> Decided:
             run.number, most=limits.RUN_EPISODES, after=after)):
         episodes += found
         after = place_of(found[-1])
-    settled: set[tuple[int, int]] = set()
-    for each in running.read(lambda unit: unit.completed(run.begins_after)):
-        settled |= moments_of(each.number, running.read(
-            lambda unit: unit.stored(each.number, FUNCTION)))
     return Decided(run, episodes, *running.read(lambda unit: (
         unit.covered(run.number, segments.FUNCTION),
         unit.stored(run.number, FUNCTION),
-        unit.stored(run.number, EVENTS))), settled)
+        unit.stored(run.number, EVENTS))))
 
 
 def to_decide(running: Running, so_far: Decided, batch: Batch) -> ToDecide:
@@ -48,7 +44,7 @@ def to_decide(running: Running, so_far: Decided, batch: Batch) -> ToDecide:
     named = {number for each in batch for number in each.entities}
     related = read(lambda unit: unit.relationships(named))
     moments, instructions = read(lambda unit: (
-        _open_moments(unit, so_far), unit.instructions()))
+        unit.open_moments(so_far.read_to), unit.instructions()))
     numbers = {each.number for each in batch}
     around = beside(
         batch, people, related,
@@ -73,11 +69,10 @@ def about_moments(running: Running, so_far: Decided) -> list[ToDecide]:
     beside the episodes that stand nearest before them, whichever run made
     these. One before which there is none is not asked about."""
     moments = [each for each in running.read(
-        lambda unit: _open_moments(unit, so_far))
+        lambda unit: unit.open_moments(so_far.read_to))
         if not so_far.is_left(so_far.goes_with(each))]
-    nearest = {each.number: running.read(lambda unit: unit.episodes(
-        newest=unit.newest_episode(), most=limits.BATCH,
-        after=so_far.first_after(each), joined=True)) for each in moments}
+    nearest = {each.number: running.read(lambda unit: unit.episodes_before(
+        each.last_message, most=limits.BATCH)) for each in moments}
     moments = [each for each in moments if nearest[each.number]]
     people = running.read(lambda unit: unit.people()) if moments else []
     asked = []
@@ -128,11 +123,6 @@ def _join(unit: Unit, number: int, event: int | None,
         tuple(map(unit.episode, held.episodes[has - given:])),
         tuple(joining), LeftOut(has - given, unit.episode(held.episodes[0]),
                                 held.days) if has > given else None)
-
-
-def _open_moments(unit: Unit, so_far: Decided) -> list[Moment]:
-    return [each for each in unit.moments_kept(*so_far.span)
-            if so_far.is_open(each)]
 
 
 def _found(unit: Unit, by: Sought, to_come: Mapping, events: Collection[int],

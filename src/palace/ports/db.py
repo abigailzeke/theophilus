@@ -551,10 +551,17 @@ class Unit(Protocol):
         `most`."""
         ...
 
-    def moments_kept(self, after: int, through: int) -> list[Moment]:
-        """The current version of every moment that was kept when the newest
-        message was one of those that follow the one of the number after, up to
-        the one of the number through, in the order of these messages."""
+    def open_moments(self, through: int) -> list[Moment]:
+        """The moments whose episodes are still to be looked for, in the order
+        of the messages that were the newest as they were kept: of those that
+        were kept by the message of this number, each that belongs to no
+        episode now, and that no run was given. Another version of a moment is
+        the same one where its words, its note and that message are."""
+        ...
+
+    def give_moment(self, number: int, version: int) -> None:
+        """Say that a run was given that version of a moment, to find its
+        episodes, and has done so, once and for good."""
         ...
 
     def link_moment(self, number: int, version: int,
@@ -635,12 +642,6 @@ class Unit(Protocol):
     def consolidated(self) -> int | None:
         """The last message that a completed run took in, or None while no run
         has completed."""
-        ...
-
-    def completed(self, through: int) -> list[Run]:
-        """The runs that have completed and took in the messages up to this
-        one, in the order they were added. They are several where one had no
-        new message to take in."""
         ...
 
     def choose(self, run: int, provider: str, model: str | None) -> None:
@@ -769,6 +770,12 @@ class Unit(Protocol):
         of the entities any one of which will do. first and last bound an
         episode's days, both included: it is one of them when the day it was
         said on is, or a day of the time it tells of."""
+        ...
+
+    def episodes_before(self, message: int, *, most: int) -> list[Episode]:
+        """At most `most` of all the episodes there are, joined or not, whose
+        first message is one up to that of this number, the last in the order
+        of the log first."""
         ...
 
     def search_episodes(self, words: Sequence[str], *, newest: int,

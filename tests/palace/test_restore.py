@@ -117,8 +117,7 @@ def test_a_restored_moment_is_searched_for_by_its_words(memory, database):
 
 def test_a_restored_moment_keeps_the_episodes_it_belongs_to(memory,
                                                             database):
-    """Of the version it is equal to. No run looks for them again, since it
-    was kept when it was."""
+    """Of the version it is equal to, so that no run looks for them again."""
     record(memory, "a")
     ids = [told(database) for _ in range(3)]
     ended(database)

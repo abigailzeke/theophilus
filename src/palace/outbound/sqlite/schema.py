@@ -207,7 +207,13 @@ one that is not valid; and waited, whether such a request was waited for and
 made again, as one of each run is. When a message that is set aside was last
 tried is said by the steps alone, by their numbers, and
 steps_of_what_is_set_aside, an index of those that read nothing, finds the
-last about one."""
+last about one.
+
+moments_given has the versions of moments that a run was given to find their
+episodes, and has done so with, whether it found any or not. It is the one
+place that says so, and is asked by the moment, so that no step is read for
+it. The step that brings it fills it from the steps that are there, which said
+it before."""
 
 from collections.abc import Callable
 
@@ -843,6 +849,17 @@ _VERSION_6 = (
     BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
     """CREATE INDEX steps_of_what_is_set_aside ON steps (first_message, part)
     WHERE answer = 'null'""",
+    """CREATE TABLE moments_given (
+        moment INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        PRIMARY KEY (moment, version),
+        FOREIGN KEY (moment, version)
+            REFERENCES moment_versions (moment, version)
+    ) STRICT, WITHOUT ROWID""",
+    *_unchanged("moments_given", "a moment given"),
+    """INSERT INTO moments_given (moment, version)
+    SELECT DISTINCT given.value ->> 0, given.value ->> 1
+    FROM steps, json_each(answer, '$.moments') AS given""",
 )
 
 STEPS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4, _VERSION_5,

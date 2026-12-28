@@ -420,11 +420,23 @@ class SqliteUnit(Unit):
             f"version <= ? ORDER BY version DESC LIMIT ? OFFSET ?", number,
             newest, most, skip)
 
-    def moments_kept(self, after: int, through: int) -> list[Moment]:
+    def open_moments(self, through: int) -> list[Moment]:
         return self._moments(
-            f"SELECT {_CURRENT_MOMENT} FROM moments WHERE last_message > ? "
-            f"AND last_message <= ? ORDER BY last_message, id", after,
-            through)
+            f"""SELECT {_CURRENT_MOMENT} FROM moments
+            WHERE last_message <= ?
+                AND NOT EXISTS (SELECT 1 FROM moment_episodes
+                    WHERE moment = moments.id
+                        AND version = moments.version)
+                AND NOT EXISTS (SELECT 1 FROM moments_given
+                    JOIN moment_versions AS given USING (moment, version)
+                    WHERE moment = moments.id AND given.what = moments.what
+                        AND given.note = moments.note
+                        AND given.last_message = moments.last_message)
+            ORDER BY last_message, id""", through)
+
+    def give_moment(self, number: int, version: int) -> None:
+        self._execute("INSERT INTO moments_given (moment, version) "
+                      "VALUES (?, ?)", (number, version))
 
     def link_moment(self, number: int, version: int,
                     episodes: Collection[int]) -> None:
@@ -558,11 +570,6 @@ class SqliteUnit(Unit):
     def consolidated(self) -> int | None:
         return self._execute("SELECT max(through) FROM runs WHERE state = "
                              "'completed'").fetchone()[0]
-
-    def completed(self, through: int) -> list[Run]:
-        return [_run(row) for row in self._execute(
-            f"{_RUN} WHERE state = 'completed' AND through = ? ORDER BY id",
-            (through,))]
 
     def choose(self, run: int, provider: str, model: str | None) -> None:
         self._execute("UPDATE runs SET provider = ?, model = ? WHERE id = ?",
@@ -768,6 +775,11 @@ class SqliteUnit(Unit):
             ORDER BY {_LAST_FIRST} LIMIT :most""",
             newest=newest, after=after, kind=kind, lasting=lasting,
             joined=joined, first=_day(first), last=_day(last), most=most)
+
+    def episodes_before(self, message: int, *, most: int) -> list[Episode]:
+        return self._episodes(
+            f"SELECT id FROM episodes WHERE first_message <= :message "
+            f"ORDER BY {_LAST_FIRST} LIMIT :most", message=message, most=most)
 
     def search_episodes(self, words: Sequence[str], *, newest: int,
                         skip: int, most: int, first: date | None = None,
