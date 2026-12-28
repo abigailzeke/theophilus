@@ -114,10 +114,21 @@ describe('the part of a day for so many lines', () => {
     for (const asked of [at(7), at(12), at(23)]) expect([part(hours(6), 6, asked), part(hours(2, [1]), 6, asked)]).toEqual([[[1, 2, 3, 4, 5, 6], 0, 0], [[1, 2], 0, 0]])
   })
 
-  it('is one line fewer where it does not, from the first that was not past as it was asked for, and as many as fit at the end of the day', () => {
+  it('is one line fewer where it does not, of what was not past as it was asked for, and as many as fit at the end of the day', () => {
     expect([at(7), at(8, 45), at(9, 45), at(23)].map((asked) => part(hours(7), 6, asked))).toEqual([[[1, 2, 3, 4, 5], 2, 0], [[2, 3, 4, 5, 6], 2, 0], [[3, 4, 5, 6, 7], 2, 0], [[1, 2, 3, 4, 5], 2, 0]])
     expect([at(7), at(12, 30), at(12, 50), at(17), at(18, 50)].map((asked) => part(hours(12), 6, asked)[0])).toEqual([[1, 2, 3, 4, 5], [5, 6, 7, 8, 9], [6, 7, 8, 9, 10], [8, 9, 10, 11, 12], [8, 9, 10, 11, 12]])
     expect(part(hours(12), 3, at(12, 30))).toEqual([[5, 6], 10, 0])
+  })
+
+  it('goes on through the day under one thing that lies over all of it, and has, where too few are not past, the last before them, each in its place', () => {
+    // One from 08:00 to 19:00, and twelve after it, one an hour from 08:30, each of
+    // 45 minutes.
+    const over = whole({ total: 13, groups: [{ items: [from(1, [8], [19]), ...Array.from({ length: 12 }, (_, index) => from(index + 2, [8 + index, 30], [9 + index, 15]))] }] })
+    expect([at(8, 40), at(12, 40), at(16, 40), at(17, 40), at(18, 50), at(19)].map((asked) => part(over, 6, asked))).toEqual([[1, 2, 3, 4, 5], [1, 6, 7, 8, 9], [1, 10, 11, 12, 13], [1, 10, 11, 12, 13], [1, 10, 11, 12, 13], [9, 10, 11, 12, 13]].map((shown) => [shown, 8, 0]))
+    expect(part(over, 3, at(17, 40))).toEqual([[1, 11], 11, 0])
+    // Once that alone is not past, it stands over the last of the day.
+    expect(part(whole({ total: 13, groups: [{ items: [from(1, [8], [23]), ...Array.from({ length: 12 }, (_, index) => from(index + 2, [8 + index, 30], [9 + index, 15], { done: true }))] }] }), 6, at(22))).toEqual([[1, 10, 11, 12, 13], 0, 8])
+    expect(part(hours(3, [], 5), 6, at(9, 50))).toEqual([[1, 2, 3], 2, 0])
   })
 
   it('counts the rest, those done apart, and leaves one that is done before its time is past in its place', () => {

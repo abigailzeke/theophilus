@@ -70,20 +70,22 @@ export function countsOf(block: ScheduleBlock): { left: number; done: number } {
 }
 
 // The part of a day for a place with room for `lines` things, or for one fewer
-// over a line that counts the rest: all of it where that fits; and else from the
-// first whose time was not past at `asked`, or, where every one's was, from the
-// first that is not done, and as many as fit at the end of the day. So one that
-// is done before its time is past keeps its place. And how many of the rest are
-// left, and how many are done.
+// over a line that counts the rest: all of it where that fits; and else those
+// whose time was not past at `asked`, or, where every one's was, those from the
+// first that is not done on, as many as fit; and, where they are too few, the last
+// of the others. Each stands in its own place among them. So one that is done
+// before its time is past is there still, and one that lies over the whole day
+// keeps none of what comes after it away. And how many of the rest are left, and
+// how many are done.
 export function partOf(block: ScheduleBlock, lines: number, asked: Date): { shown: Scheduled[]; left: number; done: number } {
   const items = itemsOf(block)
   if (block.total === items.length && items.length <= lines) return { shown: items, left: 0, done: 0 }
   const most = Math.max(1, lines - 1)
-  const first = items.findIndex((item) => !isPast(block, item, asked))
-  const from = first === -1 ? items.findIndex(({ done }) => !done) : first
-  const last = Math.max(0, items.length - most)
-  const start = from === -1 ? last : Math.min(from, last)
-  const shown = items.slice(start, start + most)
+  const due = items.filter((item) => !isPast(block, item, asked))
+  const undone = items.findIndex(({ done }) => !done)
+  const ahead = due.length || undone === -1 ? due : items.slice(undone)
+  const wanted = [...ahead, ...items.filter((item) => !ahead.includes(item)).reverse()].slice(0, most)
+  const shown = items.filter((item) => wanted.includes(item))
   const all = countsOf(block)
   const done = all.done - doneAmong(shown)
   return { shown, left: block.total - shown.length - done, done }

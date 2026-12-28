@@ -203,10 +203,15 @@ export function rowsOf(panel: Given): { rows: string[]; rest: string; most: numb
   if (first.kind === 'schedule') {
     const { things, count: all, on } = thingsOf(first)
     const lines = 2 * (most as number)
-    const isWhole = all === things.length && all <= lines
-    const from = [things.findIndex(({ isPast }) => !isPast), things.findIndex(({ done }) => !done), things.length].find((at) => at >= 0)!
-    const start = isWhole ? 0 : Math.max(0, Math.min(from, things.length - lines + 1))
-    const over = things.slice(start, isWhole ? undefined : start + lines - 1)
+    const room = all === things.length && all <= lines ? lines : lines - 1
+    // Those that go before the others, in the order of the day: what is not past;
+    // or, where all of it is, what there is from the first that is not done on.
+    // Those that are past are left out from the first on, and only once those are
+    // all out are any of the rest, from the last back.
+    const isFirst = things.some(({ isPast }) => !isPast) ? things.map(({ isPast }) => !isPast) : things.map((_, at) => things.slice(0, at + 1).some(({ done }) => !done))
+    const places = [...things.keys()]
+    const out = [...places.filter((at) => !isFirst[at]), ...places.filter((at) => isFirst[at]).reverse()].slice(0, Math.max(0, things.length - room))
+    const over = things.filter((_, at) => !out.includes(at))
     const under = things.filter((each) => !over.includes(each))
     const done = under.filter((each) => each.done).length
     const left = all - over.length - done

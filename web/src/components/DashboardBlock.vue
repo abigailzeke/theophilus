@@ -14,10 +14,10 @@
 //
 // Of a day in rows a tile draws the part that lib/schedule.ts gives of it, two of
 // its things in the room of one of those `most` rows, or one, of two lines, where
-// the tile is too `narrow` for its text: from what was next as the panel was
-// `asked` for, so that nothing moves under a reader as the clock goes. What is
-// under way is said by the clock, as `now` is given. An opened panel has it whole,
-// under the name of the day, with how many more there are than it is given.
+// the tile is too `narrow` for its text: what was not past as the panel was `asked`
+// for, so that nothing moves under a reader as the clock goes. What is under way is
+// said by the clock, as `now` is given. An opened panel has it whole, under the
+// name of the day, with how many more there are than it is given.
 //
 // With `takesReplies`, for whoever does something with one, a question can
 // be pressed, which `reply` says with its number, whether it is only asked or
