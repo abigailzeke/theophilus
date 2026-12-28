@@ -13,7 +13,8 @@ they are written as. What a figure shows is not known here.
             dashed.
   a lane    A line down from a part, along which time runs. A step across,
             from one lane to another, has its number and its words over its
-            arrow, the number first whichever way the arrow goes.
+            arrow, the number first whichever way the arrow goes. What a step
+            gives back is an arrow with no number.
   a frame   Round the parts that run as one.
 
 Where a part stands is said once, as it is drawn: each is given back as the
@@ -71,8 +72,8 @@ BADGE = 20
 HEAD = 15
 SPREAD = 8
 
-# How wide a lane is, how far it runs on under its last step, and from an arrow
-# across to the words over it.
+# How wide a lane is, how far it runs on under its last arrow, and from an
+# arrow across to the words over it.
 LANE = 5
 TAIL = 16
 LIFT = 9
@@ -218,7 +219,7 @@ class Run:
 @dataclass
 class Lane:
     """What is known of a lane while its figure is drawn: the colours of its
-    part, and how far down its last step is."""
+    part, and how far down its last arrow is."""
     colours: Colours
     last: float
 
@@ -338,7 +339,7 @@ class Figure:
 
     def lane(self, part: Area, at: float, width: float = LANE) -> Area:
         """Draw the lane of a box, in its colour, about at from its left edge,
-        or, below 0, from its right, down to the last step across that begins
+        or, below 0, from its right, down to the last arrow across that begins
         or ends on it. Gives back where it begins."""
         x = at + (part.x if at >= 0 else part.right)
         area = Area(x - width / 2, part.bottom, width, 0)
@@ -351,17 +352,19 @@ class Figure:
                at: float) -> None:
         """Draw a step from acts to on, each a lane or a box, straight across,
         at y. Its number and what it does stand over it, from at on."""
-        begins, tip = (acts.right, on.x) if on.x > acts.x else \
-            (acts.x, on.right)
-        for area, lane in self._lanes.items():
-            if area in (acts, on):
-                lane.last = y
-        self._arrow(((begins, y), (tip, y)), self.theme.step,
-                    onto=self._behind)
+        self._crossing(acts, on, y)
         high = max(2 * BADGE, len(says) * LEADING)
         middle = y - LIFT - high / 2
         self._number(number, at + BADGE, middle)
         self._says(at + 2 * BADGE + BESIDE, middle, says, self.theme.ink)
+
+    def reply(self, lane: Area, to: Area, *says: str) -> None:
+        """Draw what a step gives back, which is no step of its own and has no
+        number: from the lane of what the step acted on, to the middle of
+        what is then shown, with its words before it."""
+        self._crossing(lane, to, to.middle)
+        self._says(lane.x - BESIDE, to.middle, says, self.theme.ink,
+                   before=True)
 
     def meanwhile(self, lane: Area, y: float, *says: str, at: float) -> None:
         """Draw what is so of the part of a lane while time runs on, about y,
@@ -466,6 +469,17 @@ class Figure:
                 raise NoRoom(f"{words!r} is wider than the room it has")
 
     # What the shapes are made of.
+
+    def _crossing(self, acts: Area, on: Area, y: float) -> None:
+        """Draw an arrow straight across, at y, and take each lane it begins
+        or ends on down to there."""
+        begins, tip = (acts.right, on.x) if on.x > acts.x else \
+            (acts.x, on.right)
+        for area, lane in self._lanes.items():
+            if area in (acts, on):
+                lane.last = y
+        self._arrow(((begins, y), (tip, y)), self.theme.step,
+                    onto=self._behind)
 
     def _numbered(self, number: int, ends: tuple[Point, Point],
                   between: tuple[Area, Area], says: Sequence[str],

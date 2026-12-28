@@ -131,9 +131,10 @@ def question(theme: Theme) -> Figure:
     read = dashboard.bottom + 68
     draw.across(3, fills, waits, read, "reads it", at=middle)
 
-    asked = draw.tile(theme.shown, app, 0, read - 16 - app.y, 250, 118,
+    asked = draw.tile(theme.shown, app, 0, read - 6 - app.y, 250, 118,
                       "Work queue", "Which night suits", "dinner with Nina?",
                       titled=True)
+    draw.reply(fills, asked, "returns it")
     typed = draw.tile(theme.shown, app, 0, asked.bottom + 84 - app.y, 250,
                       118, "Which night suits", "dinner with Nina?",
                       "Thursday at 19:30", quoted=2)
