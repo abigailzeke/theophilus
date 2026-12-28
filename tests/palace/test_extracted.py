@@ -20,6 +20,7 @@ from palace.ports.provider import (
     DeadlinePassed,
     ModelUnavailable,
     RefusedByModel,
+    RequestInvalid,
 )
 from runs import NOTHING, Model, answered, each_told, new, told_in
 from support import person
@@ -398,6 +399,73 @@ def test_a_segment_whose_answer_was_cut_off_is_halved_as_a_late_one_is(runs):
     assert run.run()["failure"]["kind"] == "output_refused"
 
 
+INVALID = RequestInvalid("The provider refused the request as not valid.")
+
+
+def test_a_request_that_is_not_valid_keeps_nothing_behind_it_from_being_read(
+        runs, database):
+    """Its segment is halved down to the one message that it is about, each
+    half asked about once, and the first request alone after the waits. The
+    message was tried, since others were answered: it is tried once more, and
+    then with another model alone."""
+    def reads(asked):
+        return INVALID if 3 in asked.numbers else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say(*"abcde", "c" * 7520)
+    state = run.run()
+    assert [each.numbers for each in run.model.asked] == [
+        [1, 2, 3, 4, 5]] * 4 + [[1, 2], [3, 4, 5], [3], [4, 5], [6]]
+    assert run.waits.asked == [10, 60, 300]
+    assert (state["state"], state["set_aside"]) == ("completed", 1)
+    assert run.read() == [1, 2, 4, 5, 6]
+    assert aside(database) == [(3, None, None, 1, None)]
+    assert [each["function"] for kind, each in run.log.lines
+            if kind == "model_called"] == ["extract"] * 9 + ["decide"]
+    run.say("d")
+    assert run.run()["state"] == "completed" and 7 in run.read()
+    assert aside(database) == [(3, None, None, 2, None)]
+    with pytest.raises(Failure, match="no message left"):
+        run.ask()
+
+
+def test_the_only_message_whose_request_is_not_valid_is_due_at_every_run(
+        runs, database):
+    """Since nobody can tell whether it or the provider is why, where the run
+    had no answer. That it is late uses up no try."""
+    run = runs(Model(otherwise=INVALID)).start()
+    run.say("a")
+    for _ in range(2):
+        assert run.run()["state"] == "completed"
+        assert aside(database) == [(1, None, None, 0, None)]
+    assert [each.numbers for each in run.model.asked] == [[1]] * 8
+    run.model.otherwise = each_told
+    assert run.run()["state"] == "completed" and run.read() == [1]
+
+
+def test_a_part_whose_request_is_not_valid_is_set_aside_by_itself(runs,
+                                                                  database):
+    def reads(asked):
+        return INVALID if re_part(asked) == 2 else each_told(asked)
+
+    run = runs(Model(otherwise=reads)).start()
+    run.say("x" * 60_000, "a")
+    assert run.run()["set_aside"] == 1
+    assert aside(database) == [(1, 2, 1880, 1, None)]
+    assert run.read() == [*[1] * 7, 2]
+
+
+def test_what_three_in_a_row_came_to_is_told_of_as_it_was(runs):
+    run = runs(Model(otherwise=INVALID)).start()
+    run.model.answers.extend([LATE] * 4)
+    run.say(*"abcd")
+    assert run.run()["failure"]["message"] == (
+        "The provider did not answer in time, or took what it was asked for "
+        "a request that is not valid, 3 times in a row.")
+    assert [each.numbers for each in run.model.asked] == [
+        [1, 2, 3, 4], [1, 2], [1], [2], *[[3, 4]] * 4, [3]]
+
+
 def test_a_message_that_reaches_the_deadline_by_itself_is_due_at_every_run(
         runs, database):
     """It holds up nothing behind it, and costs one call a run, however often
@@ -567,7 +635,7 @@ def test_what_a_run_leaves_of_the_late_it_leaves_over_a_stop_too(
         stopped_in == 2)
 
 
-def test_what_a_failed_run_set_aside_and_the_next_left_is_read_by_the_one_after(
+def test_what_a_failed_run_set_aside_and_the_next_left_is_read_after_both(
         runs):
     """The run that finished the failed ones completed without a try at it."""
     slow, asks = {*range(1, 7)}, []
@@ -710,11 +778,13 @@ def test_any_answer_between_them_shows_that_the_provider_does_not_hang(
         "completed", 2 if answer is each_told else 4)
 
 
-def test_the_three_in_a_row_are_counted_over_a_stop(runs):
+@pytest.mark.parametrize("error, says", [
+    (LATE, "did not answer in time, 3"), (INVALID, "is not valid, 3")])
+def test_the_three_in_a_row_are_counted_over_a_stop(runs, error, says):
     """From what is stored: two before it and one after, and a stop just
-    after the third."""
+    after the third. So is why."""
     for stopped_at in (2, 3):
-        first = runs(Model(otherwise=LATE)).start()
+        first = runs(Model(otherwise=error)).start()
         with first.database.reading(60, lambda: False) as unit:
             begins = unit.newest_message()
         store, lone = Running.store, []
@@ -733,9 +803,10 @@ def test_the_three_in_a_row_are_counted_over_a_stop(runs):
         finally:
             Running.store = store
         assert first.status(given)["set_aside"] == stopped_at
-        second = runs(Model(otherwise=LATE)).start()
+        second = runs(Model(otherwise=error)).start()
         failure = second.ended(given)["failure"]
         assert failure["kind"] == "provider_unavailable"
+        assert says in failure["message"]
         assert len(second.model.asked) == 3 - stopped_at
         second.model.otherwise = each_told
         assert second.run()["state"] == "completed"

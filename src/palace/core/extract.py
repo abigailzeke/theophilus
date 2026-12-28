@@ -22,6 +22,7 @@ from palace.core.running import (
     OUTPUT_REFUSED,
     PROVIDER_UNAVAILABLE,
     Function,
+    NotTaken,
     Refused,
     RunFailed,
     Running,
@@ -131,8 +132,7 @@ class Extract(Function):
         except Refused as error:
             halves = segment.halves()
             if not halves:
-                self._put_aside(running, segment,
-                                isinstance(error, Unanswered))
+                self._put_aside(running, segment, error)
             return halves
         running.store(_step(segment, answer), lambda unit: self._write(
             unit, running, segment, given.messages, answer))
@@ -166,23 +166,27 @@ class Extract(Function):
             unit.take_back(segment.first, segment.part)
 
     def _put_aside(self, running: Running, segment: Segment,
-                   unanswered: bool) -> None:
+                   why: Refused) -> None:
         """Set aside a message, or a part of one, that no answer could be
-        kept of, or, where it is unanswered, that there was none about, which
-        is no try of it and leaves it late. Raises RunFailed where the run is
-        not to go on."""
+        kept of, or that there was none about, which is no try of it and
+        leaves it late. A request about it that is not valid is a try as any
+        other is, where the run had an answer. Where it had none, nobody can
+        tell whether the message or the provider is why, and it is late.
+        Raises RunFailed where the run is not to go on."""
         run, again = running.run, segment.again
+        not_taken = isinstance(why, NotTaken)
 
         def write(unit: Unit) -> None:
-            if unanswered:
-                _tell_unanswered(unit, run.number, segment)
+            late = isinstance(why, Unanswered) or \
+                not_taken and not unit.last_run().answered
+            if late:
+                _tell_unanswered(unit, run.number, segment, not_taken)
             if again is None:
                 unit.put_aside(run.number, Aside(
                     segment.first, segment.part, segment.cut_by,
-                    0 if unanswered else 1, run.provider, run.model,
-                    unanswered))
+                    0 if late else 1, run.provider, run.model, late))
             else:
-                unit.tried_again(replace(again, late=True) if unanswered else
+                unit.tried_again(replace(again, late=True) if late else
                                  replace(again, tries=again.tries + 1,
                                          provider=run.provider,
                                          model=run.model, late=False))
@@ -191,13 +195,14 @@ class Extract(Function):
         _see_whether_to_go_on(running)
 
 
-def _tell_unanswered(unit: Unit, run: int, segment: Segment) -> None:
+def _tell_unanswered(unit: Unit, run: int, segment: Segment,
+                     not_taken: bool) -> None:
     """Count that a call about one message, or a part of one, came to no
-    answer. Too many such in a row end the run, as a provider that does not
-    answer: but not where that one was late before and the run had an answer,
-    since it says nothing of the provider then. The run asks no more about
-    what is late, and goes on."""
-    unit.tell_unanswered(run)
+    answer, or that the request was not taken. Too many such in a row end the
+    run, as a provider that does not answer: but not where that one was late
+    before and the run had an answer, since it says nothing of the provider
+    then. The run asks no more about what is late, and goes on."""
+    unit.tell_unanswered(run, not_taken)
     held = unit.last_run()
     if segment.late and held.answered and _hangs(held):
         unit.leave_late(run)
@@ -223,8 +228,7 @@ def _see_whether_to_go_on(running: Running) -> None:
     if _hangs(run):
         raise RunFailed(RunFailure(
             PROVIDER_UNAVAILABLE,
-            f"The provider did not answer in time, {run.unanswered} times in "
-            f"a row."))
+            f"The provider {_why(run)}, {run.unanswered} times in a row."))
     if too_many(refused, run.messages):
         raise RunFailed(RunFailure(
             OUTPUT_REFUSED,
@@ -232,6 +236,17 @@ def _see_whether_to_go_on(running: Running) -> None:
             f"of {refused} of its {run.messages:,} new messages it gave "
             f"nothing that can be kept, so that another model may be "
             f"needed."))
+
+
+def _why(run: Run) -> str:
+    """Why the calls in a row came to no answer, as the middle of a
+    sentence."""
+    late = "did not answer in time"
+    not_taken = "took what it was asked for a request that is not valid"
+    if not run.not_taken:
+        return late
+    return not_taken if run.not_taken == run.unanswered else \
+        f"{late}, or {not_taken}"
 
 
 def _messages(running: Running) -> Iterator[Message]:

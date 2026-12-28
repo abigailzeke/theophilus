@@ -56,14 +56,11 @@ _CUT_OFF = Reason(f"The answer was cut off for its length, and may be "
 
 
 class RunFailed(Exception):
-    """The run ends here, for this failure. counted is whether it counts
-    against the step, as one does that would come again however often the step
-    were begun."""
+    """The run ends here, for this failure."""
 
-    def __init__(self, failure: RunFailure, counted: bool = False) -> None:
+    def __init__(self, failure: RunFailure) -> None:
         super().__init__(failure.kind)
         self.failure = failure
-        self.counted = counted
 
 
 class Refused(Exception):
@@ -73,6 +70,11 @@ class Refused(Exception):
 class Unanswered(Refused):
     """There was none: the call came to its deadline, and is not made
     again."""
+
+
+class NotTaken(Refused):
+    """There was none: the provider took the request for one that is not
+    valid, and it is not made again as it is."""
 
 
 class _NoOutput(Exception):
@@ -138,6 +140,8 @@ class Running:
         self.before = run.count
         self.count = run.count
         self._done, self._total = run.done, run.total
+        # Whether a request was made again once it had been called not valid.
+        self._waited = run.waited
         self._provider = provider
         self._access = access
         self._log = log
@@ -203,8 +207,8 @@ class Running:
         answer that is too long, or was cut off for that, or that did not come
         by the call's deadline, is not asked for again: it was too much. Where
         it does not, the first two are answers that are refused, and the last
-        is a call that failed. Raises Refused, and for an answer that did not
-        come Unanswered."""
+        is a call that failed. Raises Refused, for an answer that did not come
+        Unanswered, and for a request that is not valid NotTaken."""
         reasons: list[Reason] = []
         for attempt in range(1, attempts + 1):
             text, numbers = told(reasons)
@@ -230,9 +234,12 @@ class Running:
                    schema: Mapping[str, Any], attempt: int,
                    cut_when_too_much: bool) -> Any:
         """What a call gave. One that fails is made again, after the waits
-        there are, and any other end of one is the run's. Raises _NoOutput
-        where the model declined, or gave nothing that fits or that is whole,
-        and Refused as ask does."""
+        there are, and any other end of one is the run's. Of the requests that
+        the provider takes for ones that are not valid the first of the run
+        alone is made again so, since a provider may say it in passing. Raises
+        _NoOutput where the model declined, or gave nothing that fits or that
+        is whole, and Refused as ask does."""
+        waited = self._waited
         for again in (*limits.CALL_AGAIN, None):
             self._access.go_on()
             began = time.monotonic()
@@ -263,15 +270,28 @@ class Running:
                            else Refused) from error
                 if isinstance(error, AnswerCutOff):
                     raise _NoOutput(_CUT_OFF) from error
+                not_valid = isinstance(error, RequestInvalid)
+                if not_valid and (waited or again is None):
+                    self._have_waited()
+                    raise NotTaken from error
                 if again is None:
-                    raise RunFailed(
-                        RunFailure(PROVIDER_UNAVAILABLE, str(error)),
-                        isinstance(error, RequestInvalid)) from error
+                    raise RunFailed(RunFailure(
+                        PROVIDER_UNAVAILABLE, str(error))) from error
                 self._access.pause(again)
+                if not_valid:
+                    self._have_waited()
             else:
                 self._called(function, attempt, began, given)
                 self._answered(given.model, given.usage)
                 return given.output
+
+    def _have_waited(self) -> None:
+        """Say that a request of the run which was not valid has been waited
+        for, so that no later one is."""
+        if not self._waited:
+            self._access.write(
+                lambda unit: unit.tell_waited(self.run.number))
+            self._waited = True
 
     def _answered(self, model: str | None, usage: Usage | None) -> None:
         self._access.write(lambda unit: unit.tell_answer(

@@ -104,8 +104,9 @@ _OF_A_RUN = {
         "requested_offset", "through", "after", "started_at",
         "started_offset", "ended_at", "ended_offset", "provider", "model",
         "last_model", "usage", "total", "answered", "unanswered",
-        "leaves_late", "function", "at_message", "at_part", "at_call",
-        "count", "counted_by", "failure", "failure_message",
+        "not_taken", "leaves_late", "waited", "function", "at_message",
+        "at_part", "at_call", "count", "counted_by", "failure",
+        "failure_message",
         "day_start_hour", "day_start_set_by")},
     "until_at": "failure_until", "until_offset": "failure_until_offset",
     "begins_after": _BEGINS_AFTER,
@@ -581,20 +582,24 @@ class SqliteUnit(Unit):
     def tell_answer(self, run: int, model: str | None,
                     usage: Usage | None) -> None:
         self._execute(
-            "UPDATE runs SET unanswered = 0, answered = 1, "
+            "UPDATE runs SET unanswered = 0, not_taken = 0, answered = 1, "
             "last_model = coalesce(?, last_model), "
             "usage = coalesce(?, usage) WHERE id = ?",
             (model, None if usage is None else _json({
                 **asdict(usage), "resets_at": usage.resets_at.isoformat()}),
              run))
 
-    def tell_unanswered(self, run: int) -> None:
-        self._execute("UPDATE runs SET unanswered = unanswered + 1 "
-                      "WHERE id = ?", (run,))
+    def tell_unanswered(self, run: int, not_taken: bool) -> None:
+        self._execute("UPDATE runs SET unanswered = unanswered + 1, "
+                      "not_taken = not_taken + ? WHERE id = ?",
+                      (not_taken, run))
+
+    def tell_waited(self, run: int) -> None:
+        self._execute("UPDATE runs SET waited = 1 WHERE id = ?", (run,))
 
     def leave_late(self, run: int) -> None:
-        self._execute("UPDATE runs SET leaves_late = 1, unanswered = 0 "
-                      "WHERE id = ?", (run,))
+        self._execute("UPDATE runs SET leaves_late = 1, unanswered = 0, "
+                      "not_taken = 0 WHERE id = ?", (run,))
 
     def add_step(self, run: int, step: NewStep) -> None:
         self._execute(
@@ -1065,7 +1070,8 @@ def _run(row: Sequence[Any]) -> Run:
         number=held["id"], state=held["state"],
         begins_after=held["begins_after"], done=held["done"],
         total=held["total"], answered=bool(held["answered"]),
-        unanswered=held["unanswered"], leaves_late=bool(held["leaves_late"]),
+        unanswered=held["unanswered"], not_taken=held["not_taken"],
+        leaves_late=bool(held["leaves_late"]), waited=bool(held["waited"]),
         last_model=held["last_model"], usage=usage and Usage(**{
             **usage, "resets_at": datetime.fromisoformat(
                 usage["resets_at"])}),

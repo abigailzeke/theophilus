@@ -1433,7 +1433,6 @@ LATE = DeadlinePassed("The call was ended at its deadline.")
     (ProviderUnavailable("Busy."), "provider_unavailable", 4),
     (CallFailed("It ended."), "provider_unavailable", 4),
     (LATE, "provider_unavailable", 4),
-    (RequestInvalid("Not valid."), "provider_unavailable", 4),
     (GONE, "model_unavailable", 1),
     (ProviderLimited("At its limit."), "provider_limited", 1),
     (KeyError("a fault"), "service_fault", 1)],
@@ -1459,6 +1458,63 @@ def test_a_call_that_fails_ends_the_run_and_leaves_nothing_loose(
     assert events(run) == {1: (1, (1, 2))}
     with run.database.reading(60, lambda: False) as unit:
         assert unit.last_run().unanswered == 0
+
+
+INVALID = RequestInvalid("Not valid.")
+
+
+def test_a_batch_whose_request_is_not_valid_is_cut_and_stays_loose(runs):
+    """As one that is refused to the end is, though nothing is asked for again
+    as it was: but for the first such request of the run, after the waits. The
+    batch after it is decided about."""
+    def decides(asked):
+        if asked.function == "decide_event":
+            return known(asked)
+        return INVALID if 3 in asked.episodes else decision(
+            (None, *asked.episodes), pending=[])
+
+    run = runs(Model(otherwise=_asks_all, decides_otherwise=decides)).start()
+    run.memory.edit_instructions(0, added("Do it all."))
+    run.say(*map(str, range(1, 33)))
+    state = run.run()
+    asked = [numbers for name, numbers in _told(run) if name == "decide"]
+    assert asked[:7] == [[*range(1, 31)]] * 4 + [
+        [*range(1, 16)], [*range(1, 8)], [*range(8, 16)]]
+    assert asked[7:] == [[*range(16, 31)], [31, 32]]
+    assert run.waits.asked == [10, 60, 300]
+    assert (state["state"], state["failure"]) == ("completed", None)
+    assert events(run) == {1: (1, (*range(8, 16),)), 2: (
+        1, (*range(16, 31),)), 3: (1, (31, 32))}
+    assert [id for id, _ in waiting(run)] == [
+        f"episode:{number}" for number in range(7, 0, -1)]
+
+
+def test_a_join_whose_request_is_not_valid_is_asked_about_alone_and_left(
+        runs):
+    """And one that was asked about by itself is left as it is."""
+    def decides(asked):
+        if asked.function == "decide":
+            return decision((None, 1, 2), (None, 3, 4), (None, 5, 6)) \
+                if 6 in asked.episodes else decision((None, *asked.episodes))
+        return INVALID if {3, 7} & {*asked.joins[max(asked.joins)]} else \
+            known(asked)
+
+    run = runs(Model(decides_otherwise=decides)).start()
+    run.say(*map(str, range(1, 7)))
+    run.model.decides_otherwise = lambda asked: INVALID \
+        if asked.function == "decide_event" and 2 in asked.joins \
+        else decides(asked)
+    assert run.run()["state"] == "completed"
+    assert [numbers for name, numbers in _told(run)
+            if name == "decide_event"] == [[1, 2, 3]] * 4 + [[1], [2], [3]]
+    assert events(run) == {1: (1, (1, 2)), 2: (1, (5, 6))}
+    run.model.decides_otherwise = decides
+    run.say(*"ab")
+    count = len(run.model.calls)
+    assert run.run()["state"] == "completed"
+    assert _told(run)[count:] == [("extract", [7, 8]), ("decide", [7, 8]),
+                                  *[("decide_event", [1])] * 4]
+    assert len(events(run)) == 2
 
 
 @pytest.mark.parametrize("during", ["decide", "decide_event"])

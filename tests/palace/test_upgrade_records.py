@@ -194,7 +194,7 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
         "event_versions", "event_episodes", "moment_episodes",
         "pending_requests"}
     for table, rows in before.items():
-        more = {"runs": (None, 0), "steps": (None,),
+        more = {"runs": (None, 0, 0, 0), "steps": (None,),
                 "episode_mentions": (None,)}.get(table, ())
         assert after[table] == [(*row, *more) for row in rows], table
     assert database._connection.execute("PRAGMA foreign_key_check"
@@ -283,7 +283,7 @@ def test_a_memory_of_the_release_before_is_gone_on_with(tmp_path, cut_off,
     database = _opened(tmp_path)
     assert _version(tmp_path / COPY) == 4
     connection = database._connection
-    more = {"runs": (0,), "episode_mentions": (None,)}
+    more = {"runs": (0, 0, 0), "episode_mentions": (None,)}
     assert _rows(connection) == {
         table: [(*row, *more.get(table, ())) for row in rows]
         for table, rows in before.items()}

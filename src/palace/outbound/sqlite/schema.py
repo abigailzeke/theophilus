@@ -110,8 +110,7 @@ at a time:
                are given, and the part, from 1, of one that is read in parts
   count, counted_by
                how often that step has ended the service, or ended in a fault
-               of the service's own or in a request that is not valid, and the
-               release that counted it
+               of the service's own, and the release that counted it
   failure, failure_message, failure_until, failure_until_offset
                its failure's kind, the sentence that says it, and when a limit
                ends, where that was told
@@ -127,9 +126,9 @@ JSON value, which is the model's of a step that reads messages, and null where
 they could not be read, and of any other what its function keeps. set_aside
 has the messages that could not be, each with the part and cut_by, where it
 was read in parts, the run that set it aside, how often the model answered
-about it, which is not at all where each call came to its deadline, the
-provider and the model of the last such time, or of the first call, as the run
-has them, and late, whether the last call about it came to its deadline.
+about it, which is not at all where each call came to no answer, the provider
+and the model of the last such time, or of the first call, as the run has
+them, and late, whether the last call about it came to no answer.
 
 day_start holds, in its one row, the hour a day starts and what gave it, as it
 was with the first episode, which is refused without it. Until that row is
@@ -202,8 +201,11 @@ the names, each after its name and behind the same divider. An episode of
 before gave nothing, and stands in them as it did.
 
 Version 6. runs gains leaves_late, whether the run asks no more about what is
-late, since three such in a row came to no answer. When a message that is set
-aside was last tried is said by the steps alone, by their numbers, and
+late, since three such in a row came to no answer; not_taken, how many of
+those that unanswered counts were so since the provider took the request for
+one that is not valid; and waited, whether such a request was waited for and
+made again, as one of each run is. When a message that is set aside was last
+tried is said by the steps alone, by their numbers, and
 steps_of_what_is_set_aside, an index of those that read nothing, finds the
 last about one."""
 
@@ -825,14 +827,18 @@ _VERSION_5 = (
 _VERSION_6 = (
     """ALTER TABLE runs ADD COLUMN leaves_late INTEGER NOT NULL DEFAULT 0
         CHECK (leaves_late IN (0, 1))""",
+    """ALTER TABLE runs ADD COLUMN not_taken INTEGER NOT NULL DEFAULT 0
+        CHECK (not_taken BETWEEN 0 AND unanswered)""",
+    """ALTER TABLE runs ADD COLUMN waited INTEGER NOT NULL DEFAULT 0
+        CHECK (waited IN (0, 1))""",
     "DROP TRIGGER runs_not_changed_once_ended",
     """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
         id, task, state, requested_by, requested_at, requested_offset,
         through, after, started_at, started_offset, ended_at, ended_offset,
         provider, model, last_model, usage, total, unanswered, answered,
-        leaves_late, function, at_message, at_part, at_call, failure,
-        failure_message, failure_until, failure_until_offset, day_start_hour,
-        day_start_set_by
+        leaves_late, not_taken, waited, function, at_message, at_part, at_call,
+        failure, failure_message, failure_until, failure_until_offset,
+        day_start_hour, day_start_set_by
     ON runs WHEN OLD.state <> 'working'
     BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
     """CREATE INDEX steps_of_what_is_set_aside ON steps (first_message, part)

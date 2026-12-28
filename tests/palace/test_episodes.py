@@ -405,7 +405,8 @@ def test_a_run_is_added_as_it_starts(connection, database):
         "count": 0, "counted_by": "0.5.0", "failure": None,
         "failure_message": None, "failure_until": None,
         "failure_until_offset": None, "day_start_hour": 4,
-        "day_start_set_by": "default", "leaves_late": 0}
+        "day_start_set_by": "default", "leaves_late": 0, "not_taken": 0,
+        "waited": 0}
 
 
 def test_one_run_works_at_a_time(connection, database):
@@ -498,6 +499,9 @@ def test_a_failure_has_one_of_seven_kinds_and_its_sentence(connection, kind):
     {"total": -1}, {"total": "NULL"}, {"unanswered": -1},
     {"unanswered": "NULL"}, {"answered": 2}, {"answered": "NULL"},
     {"leaves_late": 2}, {"leaves_late": "NULL"},
+    # Of those that came to no answer.
+    {"not_taken": 1}, {"unanswered": 2, "not_taken": -1},
+    {"not_taken": "NULL"}, {"waited": 2}, {"waited": "NULL"},
     {"at_message": 1},
     {"function": "'extract'", "at_message": 9},
     {"function": "'extract'", "at_part": 1},

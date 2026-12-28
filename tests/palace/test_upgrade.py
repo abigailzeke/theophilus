@@ -745,14 +745,18 @@ VERSION_5 = (
 VERSION_6 = (
     """ALTER TABLE runs ADD COLUMN leaves_late INTEGER NOT NULL DEFAULT 0
         CHECK (leaves_late IN (0, 1))""",
+    """ALTER TABLE runs ADD COLUMN not_taken INTEGER NOT NULL DEFAULT 0
+        CHECK (not_taken BETWEEN 0 AND unanswered)""",
+    """ALTER TABLE runs ADD COLUMN waited INTEGER NOT NULL DEFAULT 0
+        CHECK (waited IN (0, 1))""",
     """DROP TRIGGER runs_not_changed_once_ended""",
     """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
         id, task, state, requested_by, requested_at, requested_offset,
         through, after, started_at, started_offset, ended_at, ended_offset,
         provider, model, last_model, usage, total, unanswered, answered,
-        leaves_late, function, at_message, at_part, at_call, failure,
-        failure_message, failure_until, failure_until_offset, day_start_hour,
-        day_start_set_by
+        leaves_late, not_taken, waited, function, at_message, at_part, at_call,
+        failure, failure_message, failure_until, failure_until_offset,
+        day_start_hour, day_start_set_by
     ON runs WHEN OLD.state <> 'working'
     BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
     """CREATE INDEX steps_of_what_is_set_aside ON steps (first_message, part)

@@ -359,12 +359,13 @@ def test_a_program_that_hangs_is_told_of_and_what_it_left_is_read_later(
     assert service.read() == ["message:1", "message:2", "message:3"]
 
 
-@pytest.mark.parametrize("error, halved", [("max_output_tokens", True),
-                                           ("invalid_request", False)])
+@pytest.mark.parametrize("error, calls", [("max_output_tokens", 3),
+                                          ("invalid_request", 6)])
 def test_a_program_that_fails_each_time_is_not_asked_without_end(
-        service, error, halved):
-    """An answer that is cut off is asked for in halves. The waits after a
-    call that failed are not waited for here."""
+        service, error, calls):
+    """It is asked for halves, down to each message, which is set aside: of an
+    answer that is cut off at once, and where the request is not valid after
+    it was made again three times. The waits are not waited for here."""
     script = """if True:
         import sys
         from palace import composition
@@ -379,15 +380,9 @@ def test_a_program_that_fails_each_time_is_not_asked_without_end(
         {"type": "result", "subtype": "success", "is_error": True}, code=1)
     service.start()
     service.say("The boat", "The pier")
-    asked = [service.ended(service.ask(2))]
-    while asked[-1]["failure"] and asked[-1]["failure"]["retryable"]:
-        assert len(asked) < 5
-        asked.append(service.ended(service.ask(2)))
-    if halved:
-        assert (len(asked), asked[0]["set_aside"]) == (1, 2)
-        assert service.program.starts() == 3
-    else:
-        assert len(asked) == 3 and service.program.starts() == 12
+    state = service.ended(service.ask(2))
+    assert (state["state"], state["set_aside"]) == ("completed", 2)
+    assert service.program.starts() == calls
 
 
 def test_the_prompt_goes_in_by_standard_input_and_no_argument(service):

@@ -98,9 +98,8 @@ CALL = 300.0
 CALL_AGAIN = (10.0, 60.0, 300.0)
 ATTEMPTS = 3
 
-# How often a step may end the service, or fail by a fault of the service's own
-# or by a request that is not valid, before nothing but its user's hand begins
-# it again.
+# How often a step may end the service, or fail by a fault of the service's
+# own, before nothing but its user's hand begins it again.
 FAULTS = 3
 
 # How many messages in a row, each asked about by itself, come to no answer

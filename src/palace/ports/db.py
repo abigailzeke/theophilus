@@ -293,9 +293,11 @@ class Run(NewRun):
     after names, or 0. done is how many calls it has stored, and total how
     many it is known to need. answered is whether any of its calls was, and
     unanswered how many messages in a row, each asked about by itself, have
-    come to no answer since one was. leaves_late is whether it asks no more
-    about what is late, and leaves that for the next. last_model and usage are
-    what its last call that told of each told."""
+    come to no answer since one was, of which not_taken were in a request that
+    the provider took for one that is not valid. leaves_late is whether it
+    asks no more about what is late, and leaves that for the next, and waited
+    whether a request that was not valid has been waited for, and made again.
+    last_model and usage are what its last call that told of each told."""
 
     number: int
     state: str
@@ -304,7 +306,9 @@ class Run(NewRun):
     total: int
     answered: bool
     unanswered: int
+    not_taken: int
     leaves_late: bool
+    waited: bool
     last_model: str | None
     usage: Usage | None
     ended: datetime | None
@@ -366,7 +370,7 @@ class Aside:
     one; how often the model answered about it, and nothing of that could be
     kept; the provider and the model of the last such time, or of the first
     time it was asked about, as a run has them; and whether it is late, which
-    is that the last call about it came to its deadline. tried is the number
+    is that the last call about it came to no answer. tried is the number
     of the last step that was about it, as Covered has a step's, by which that
     which was tried longest ago is known. It is the memory's own, and is not
     looked at in what is written."""
@@ -659,12 +663,17 @@ class Unit(Protocol):
     def tell_answer(self, run: int, model: str | None,
                     usage: Usage | None) -> None:
         """Keep what a call of a run that the model answered told, each but
-        where it is None. None is unanswered from then on."""
+        where it is None. No message is unanswered from then on."""
         ...
 
-    def tell_unanswered(self, run: int) -> None:
+    def tell_unanswered(self, run: int, not_taken: bool) -> None:
         """Count one message more in a row that the run came to no answer
-        about."""
+        about, and whether that was since the request was not valid."""
+        ...
+
+    def tell_waited(self, run: int) -> None:
+        """Say that the run has waited for a request that was not valid, and
+        makes it again."""
         ...
 
     def leave_late(self, run: int) -> None:

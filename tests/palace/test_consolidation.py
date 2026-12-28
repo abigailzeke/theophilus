@@ -5,6 +5,7 @@ a run waits passes as the test says."""
 
 import json
 import threading
+import time
 from datetime import UTC, datetime
 
 import pytest
@@ -868,29 +869,28 @@ def test_a_spent_count_stays_so_when_the_step_fails_otherwise(killer):
 INVALID = RequestInvalid("The provider refused the request as not valid.")
 
 
-def test_a_request_that_is_not_valid_is_not_made_again_without_end(killer):
-    """Each run that it ends counts against the step, so that a host which
-    goes by retryable asks for three. No start begins it again, and the user's
-    own hand does, once."""
+def test_a_provider_that_takes_no_request_for_a_valid_one_is_told_of(killer):
+    """Once it was so of three messages, each asked about by itself: the first
+    call is made again after the waits, and no other. It counts against no
+    step, however many runs end so, and all is read once a request is taken
+    again."""
     each = killer.start(otherwise=INVALID)
-    states = [each.run()]
-    while states[-1]["failure"]["retryable"]:
-        assert len(states) < 10
-        states.append(each.run())
-    assert len(states) == 3 and killer.count() == 3
-    assert len(each.model.asked) == 12
-    assert each.waits.asked == [10, 60, 300] * 3
-    assert {state["failure"]["kind"] for state in states} == {
-        "provider_unavailable"}
-    first, _, last = (state["failure"]["message"] for state in states)
-    assert first == str(INVALID) and BY_ITSELF in last
-    each.stop()
-    after = killer.start(otherwise=INVALID)
-    assert after.itself._begun.wait(30) and after.model.asked == []
-    assert after.run()["failure"]["retryable"] is False
-    assert len(after.model.asked) == 4
-    after.model.otherwise = each_told
-    assert after.run()["state"] == "completed" and after.read() == [1, 2]
+    each.say("Three", "Four")
+    for asked in ([1, 1, 1, 1, 2, [3, 4], 3], [4, 4, 4, 4, 1, 2],
+                  [3, 3, 3, 3, 4, 1], [2, 2, 2, 2, 3, 4]):
+        count = len(each.model.asked)
+        failure = each.run()["failure"]
+        assert (failure["kind"], failure["retryable"], failure["message"]) \
+            == ("provider_unavailable", True,
+                "The provider took what it was asked for a request that is "
+                "not valid, 3 times in a row.")
+        assert [each.numbers for each in each.model.asked[count:]] == [
+            number if isinstance(number, list) else [number]
+            for number in asked]
+        assert killer.count() == 0
+    assert each.waits.asked == [10, 60, 300] * 4
+    each.model.otherwise = each_told
+    assert each.run()["state"] == "completed" and each.read() == [1, 2, 3, 4]
 
 
 @pytest.mark.parametrize("error", [
@@ -904,16 +904,41 @@ def test_any_other_call_that_fails_may_be_made_again_by_itself(killer, error):
         assert killer.count() == 0
 
 
-def test_a_request_that_is_valid_the_next_time_counts_nothing(killer):
-    """Within the waits of one run, and in the run after it."""
-    each = killer.start(INVALID, INVALID, INVALID, each_told, INVALID,
-                        INVALID, INVALID, INVALID)
+def test_a_request_that_is_valid_the_next_time_is_as_good_as_any(killer):
+    """Within the waits of a run, which are for the first such request of it
+    alone, though that was then taken; and in the run after it, which has
+    waits of its own."""
+    each = killer.start(INVALID, INVALID, INVALID, each_told, INVALID)
     state = each.run()
-    assert (state["done"], state["failure"]["retryable"]) == (1, True)
-    assert killer.count() == 1
-    each.model.otherwise = each_told
+    assert (state["state"], state["set_aside"]) == ("completed", 1)
+    assert each.waits.asked == [10, 60, 300]
+    each.model.answers.extend([INVALID, each_told])
     assert each.run()["state"] == "completed"
-    assert killer.count() == 0
+    assert [asked.numbers for asked in each.model.asked] == [
+        [1], [1], [1], [1], [2], [2], [2]]
+    assert each.waits.asked == [10, 60, 300, 10]
+    assert each.read() == [1, 2] and killer.count() == 0
+
+
+def test_the_waits_of_a_run_for_a_request_are_not_begun_anew_by_a_stop(
+        killer):
+    """Once it was made again: then it is over, as any later one is."""
+    each = killer.start(INVALID)
+
+    def holds(asked):
+        each.waits.held = True
+        return INVALID
+
+    each.model.otherwise = holds
+    given = each.ask()
+    until = time.monotonic() + 30
+    while each.waits.asked != [10, 60]:
+        assert time.monotonic() < until
+        time.sleep(0.002)
+    each.stop()
+    last = killer.start(INVALID, otherwise=each_told)
+    assert last.ended(given)["state"] == "completed"
+    assert last.waits.asked == [] and last.read() == [2]
 
 
 def test_a_spent_count_is_cleared_when_the_step_is_stored(killer):
