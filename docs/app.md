@@ -10,12 +10,14 @@ Enter your name and the agent's. Neither can be changed later. The agent's photo
 
 There is one conversation, shared by every device you open the App on. The agent answers one message at a time.
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark) and (min-width: 481px)" srcset="app/conversation-dark.webp">
   <source media="(prefers-color-scheme: dark)" srcset="app/conversation-phone-dark.webp">
   <source media="(max-width: 480px)" srcset="app/conversation-phone.webp">
   <img src="app/conversation.webp" alt="The conversation. Yesterday evening's messages are followed by a note that the memory was updated at 04:00, and by this morning's messages.">
 </picture>
+</p>
 
 - **Stop a reply.** While the agent replies, Send becomes Stop. What was already written stays in the conversation, marked as stopped, and any changes the agent made remain. The agent is told with your next message.
 - **Limits.** A reply is ended after an hour, or when Claude Code has written nothing for fifteen minutes. The time a permission request waits for you does not count towards the fifteen minutes.
@@ -52,16 +54,18 @@ Built-in tools, MCP servers and connectors have panels too, hidden until you sho
 
 **Arrange it.** Press Edit. Drag a panel to move it, or select it to move it a step at a time, to make it small, wide or tall, or to hide it. Hidden panels are listed under Not shown. Press Done to finish.
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark) and (min-width: 481px)" srcset="app/arranging-dark.webp">
   <source media="(prefers-color-scheme: dark)" srcset="app/arranging-phone-dark.webp">
   <source media="(max-width: 480px)" srcset="app/arranging-phone.webp">
   <img src="app/arranging.webp" alt="The dashboard while it is arranged. A tile is picked, and the controls under it move it, hide it or give it one of three sizes. In a wide window, a tile is also dragged to a new place.">
 </picture>
+</p>
 
 **Answer a question.** Press the question. It is quoted in the message box, with a field for your answer and the agent's suggestion if it has one. One message can answer up to ten. An answer never counts as a permission. While the Work queue is hidden, the agent asks its new questions in the conversation.
 
-### How a question waits on the dashboard
+### How it works
 
 <p align="center">
   <picture>
