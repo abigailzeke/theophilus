@@ -675,16 +675,65 @@ def test_a_modules_kind_is_known_and_no_state_though_nothing_knows_it(
     assert (panel["kind"], panel["state"]) == ("module", None)
 
 
-def test_a_modules_panel_is_hidden_and_moved_as_any_other(almanac):
+def test_a_modules_panel_is_hidden_sized_and_moved_as_any_other(almanac):
     assert almanac.dashboard.show(TIDES.id, False) is True
+    assert almanac.dashboard.resize(TIDES.id, "tall") is True
     assert almanac.dashboard.arrange([FARES.id, TIDES.id]) is True
     assert almanac.ids() == [FARES.id, TIDES.id, "weather", "events"]
     panel = almanac.panel(TIDES.id)
-    assert (panel["shown"], panel["blocks"]) == (False, [])
+    assert (panel["shown"], panel["size"], panel["blocks"]) == (
+        False, "tall", [])
     # It keeps its place while the module offers none.
     almanac.modules = no_modules
     assert TIDES.id not in almanac.ids()
     assert almanac.dashboard.show(TIDES.id, True) is False
+
+
+def test_a_modules_panel_stands_where_the_user_put_it_beside_every_other_kind(
+        almanac):
+    # Beside the server's own, one that a definition gives a tool, and one of
+    # each kind of tool by the generic definition, another module's among
+    # them.
+    trains = [Entry(tool_id(kind, "trains"), kind, "trains", CONNECTED, ())
+              for kind in KINDS]
+    almanac.tools = [ALMANAC, *trains]
+    before = {panel["id"]: panel for panel in almanac.panels()}
+    default = ["weather", "events", TIDES.id, *(each.id for each in trains)]
+    assert list(before) == default
+    assert {panel["kind"] for panel in before.values()} == {None, *KINDS}
+    others = [id for id in default if id != TIDES.id]
+    for order in (default[::-1], [TIDES.id, *others], [*others, TIDES.id],
+                  [*others[4:], TIDES.id, *others[:4]]):
+        assert almanac.dashboard.arrange(order) is True
+        # Each is the panel it was, but for its place.
+        assert almanac.panels() == [before[id] for id in order]
+
+
+def test_what_was_chosen_for_a_panel_a_module_offers_no_more_is_of_nothing(
+        almanac):
+    moon = replace(TIDES, id="almanac.moon")
+    almanac.modules = offering(almanac, TIDES, moon)
+    assert almanac.dashboard.arrange(["events", moon.id, TIDES.id, "weather"])
+    assert almanac.dashboard.resize(moon.id, "tall")
+    assert almanac.dashboard.show(moon.id, True)
+    before = almanac.panels()
+    almanac.modules = offering(almanac, TIDES)
+    # Every other is the panel it was, and in its place.
+    assert almanac.panels() == [panel for panel in before
+                                if panel["id"] != moon.id]
+    # There is none to choose for, and what was chosen stays.
+    assert almanac.dashboard.show(moon.id, False) is False
+    assert almanac.dashboard.resize(moon.id, "wide") is False
+    assert almanac.dashboard.arrange([moon.id, "weather"]) is False
+    assert (almanac.kept.shown, almanac.kept.size, almanac.kept.order) == (
+        {moon.id: True}, {moon.id: "tall"},
+        ("events", moon.id, TIDES.id, "weather"))
+    # So it is the panel it was, after the one it followed, once it is
+    # offered again.
+    assert almanac.dashboard.arrange(["weather", "events", TIDES.id])
+    almanac.modules = offering(almanac, TIDES, moon)
+    assert almanac.ids() == ["weather", "events", moon.id, TIDES.id, FARES.id]
+    assert almanac.panel(moon.id) == before[1]
 
 
 def test_the_modules_are_asked_once_for_each_read_and_what_fills_is_its_own(

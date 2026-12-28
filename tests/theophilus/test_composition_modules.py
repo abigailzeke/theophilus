@@ -680,6 +680,44 @@ def test_after_a_restart_with_the_module_down_its_panels_stand_and_say_why(
     app.until(lambda: how(theophilus, almanac) == filled(almanac))
 
 
+def test_a_modules_panels_stay_as_the_user_put_them_with_the_module_down(
+        house, almanac):
+    """One that is hidden, sized and moved, and one that is sized and moved,
+    both while Theophilus runs and after a restart, and once it is back."""
+    house.write(almanac.entry)
+    house.start()
+    eventually(lambda: how(house.theophilus, almanac) == filled(almanac))
+    first, other = (f"{almanac.id}.{panel.id}" for panel in almanac.panels)
+
+    def put(path, body):
+        status, given = request(house.theophilus, "PUT",
+                                f"/api/dashboard{path}", body)
+        assert status == 200, given
+    put(f"/{other}", {"shown": False})
+    put(f"/{other}", {"size": "tall"})
+    put(f"/{first}", {"size": "small"})
+    put("", {"order": [other, "usage", first]})
+
+    def stand():
+        return [(id, panel["shown"], panel["size"]) for id, panel in
+                board(house.theophilus).items()][:4]
+    as_put = [(other, False, "tall"), ("usage", True, "small"),
+              (first, True, "small"), ("queue", True, "wide")]
+    assert stand() == as_put
+    down = {almanac.panels[0].id: ("service_unavailable", "no_answer"),
+            almanac.panels[1].id: (None,)}
+    almanac.stop()
+    eventually(lambda: how(house.theophilus, almanac) == down)
+    assert stand() == as_put
+    house.stop()
+    house.start()
+    assert (how(house.theophilus, almanac), stand()) == (down, as_put)
+    almanac.start()
+    put(f"/{other}", {"shown": True})
+    eventually(lambda: how(house.theophilus, almanac) == filled(almanac))
+    assert stand() == [(other, True, "tall"), *as_put[1:]]
+
+
 def test_what_a_module_offers_is_kept_though_nobody_opened_the_dashboard(
         house, almanac):
     house.write(almanac.entry)
