@@ -245,7 +245,7 @@ TOOLS = (
          "completed run took in, up to through. While one is working that "
          "run comes back, with created false and its own through, whatever "
          "is asked for, and the request is not kept: ask again once it has "
-         "ended. After a run that failed, the new one finishes it first, and "
+         "ended. After a run that failed, the new one finishes that too, and "
          "so reaches at least as far. nothing_to_consolidate where there is "
          "no new message, no run that failed and no message left to try "
          "again. settings_unreadable while the settings file has a fault and "
@@ -275,30 +275,37 @@ TOOLS = (
          "Gives the state of a run, by its task ID: the one that works, and "
          "any that has ended. messages is how many messages up to through no "
          "completed run had taken in, 0 for a run that only tries again what "
-         "was set aside. step is the function that the run is at, or was at "
-         "when it failed, and null before its first and once it has "
-         "completed: extract reads the messages and writes the episodes, "
-         "decide says which of these are one thing, and decide_event writes "
-         "what is known of it. In a run that finishes a failed one, step can "
-         "return from decide or decide_event to extract. done counts the "
-         "calls of a model that are stored, and total those known to be "
-         "needed so far. total grows when the input of a call is split in "
-         "two, once the messages are read, for each batch of episodes in "
-         "which some are one thing, and for the calls about moments, so the "
-         "share of done in total can fall. model and usage are what the last "
-         "call to tell of them told. failure says why a run failed, in a "
-         "sentence for the user, with until where a limit ends by itself, "
-         "and retryable, which is false when no timer may ask for the run "
-         "again and only the user's own hand may. set_aside counts the run's "
-         "messages that could not be read, and nothing else that was "
-         "refused.",
+         "was set aside. unread is how many messages the memory has not read "
+         "as you ask, whichever run you name: those that no run has taken "
+         "in, those that a failed run or the one that works has still to "
+         "read, and those set aside. step is the function that the run is "
+         "at, or was at when it failed, and null before its first and once "
+         "it has completed: extract reads the messages and writes the "
+         "episodes, decide says which of these are one thing, and "
+         "decide_event writes what is known of it. A run first reads "
+         "whatever is unread, and then decides, over what a failed run had "
+         "left too. Only a step that ended the service, or met a fault of "
+         "its own, comes before that, and step can then return from decide "
+         "or decide_event to extract. done counts the calls of a model that "
+         "are stored, and total those known to be needed so far. total grows "
+         "when the input of a call is split in two, once the messages are "
+         "read, for each batch of episodes in which some are one thing, for "
+         "each message asked about again that had no answer in time, and for "
+         "the calls about moments, so the share of done in total can fall. "
+         "model and usage are what the last call to tell of them told. "
+         "failure says why a run failed, in a sentence for the user, with "
+         "until where a limit ends by itself, and retryable, which is false "
+         "when no timer may ask for the run again and only the user's own "
+         "hand may. set_aside counts the run's messages that could not be "
+         "read, and nothing else that was refused.",
          _object({"task_id": {"type": "string"}}),
          _object({
              "task_id": {"type": "string"},
              "state": {"type": "string",
                        "enum": ["working", "completed", "failed"]},
              "requested_by": _REQUESTED_BY, "through": {"type": "string"},
-             "messages": _COUNT, "step": {"type": ["string", "null"]},
+             "messages": _COUNT, "unread": _COUNT,
+             "step": {"type": ["string", "null"]},
              "done": _COUNT, "total": _COUNT,
              "started": {"type": "string"}, "ended": _TIME_OR_NULL,
              "model": {"type": ["string", "null"]},

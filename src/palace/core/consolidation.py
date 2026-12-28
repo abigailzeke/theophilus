@@ -54,7 +54,7 @@ from palace.core.running import (
     Running,
     shown_usage,
 )
-from palace.core.segments import set_aside, tried_again
+from palace.core.segments import set_aside, tried_again, unread
 from palace.core.storage import read, stored, waiting
 from palace.core.times import given_time, shown_time
 from palace.core.versions import Clock
@@ -233,11 +233,13 @@ class Consolidation:
 
     def consolidation_status(self, task_id: str, *,
                              gone: Gone = waiting) -> dict[str, Any]:
-        """The state of a run, of the one that works and of any that ended."""
+        """The state of a run, of the one that works and of any that ended,
+        with how many messages the memory has not read by now."""
         with read(_LATE, then=""), self._database.reading(limits.READING,
                                                           gone) as unit:
             run = unit.run(task_id)
             aside = run and set_aside(unit, run)
+            left = run and unread(unit)
         if run is None:
             raise Failure(UNKNOWN_TASK, "There is no run with this task ID.")
         held = self._held
@@ -249,7 +251,7 @@ class Consolidation:
             "task_id": run.task, "state": run.state,
             "requested_by": run.requested_by,
             "through": shown_id(MESSAGE, run.through),
-            "messages": run.messages,
+            "messages": run.messages, "unread": left,
             "step": run.at and run.at.function,
             "done": run.done, "total": max(run.done, run.total),
             "started": shown_time(run.started),

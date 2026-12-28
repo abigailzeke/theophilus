@@ -34,8 +34,8 @@ And the consolidation, in which a model turns the messages into records:
   access         the database as a run uses it, which waits for its turn
   extract        the first of its functions, which writes the episodes
   segments       how the messages of a run are cut into what one call reads,
-                 which of them could not be read, and what has been read by
-                 now
+                 which of them could not be read, what has been read by now,
+                 and how much is not
   known          the people and the names that are given beside them
   decide         the second, which says which episodes are one thing, and
                  writes the events

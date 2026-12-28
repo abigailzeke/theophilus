@@ -71,8 +71,9 @@ def test_a_host_is_told_that_a_run_may_go_back_and_its_share_fall(host):
     grows."""
     [told] = [tool["description"] for tool in _listed(host)
               if tool["name"] == "consolidation_status"]
-    assert "In a run that finishes a failed one, step can return from " \
-        "decide or decide_event to extract." in told
+    assert "Only a step that ended the service, or met a fault of its own, " \
+        "comes before that, and step can then return from decide or " \
+        "decide_event to extract." in told
     assert "and for the calls about moments, so the share of done in total " \
         "can fall." in told
 

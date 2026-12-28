@@ -1,5 +1,6 @@
 """How the messages of a run are cut into what one call of extract is given,
-which of them could not be read, and what has been read by now.
+which of them could not be read, what has been read by now, and how much is
+not.
 
 A segment is whole messages that follow each other, each of whose texts is
 counted alone, or one part of a message that is longer than a segment. A part
@@ -9,6 +10,7 @@ parts put together are the message. By which size a message was cut is kept
 with whatever is stored of its parts, and it is cut by that size from then on:
 the third part is then the same words, whatever a segment may hold later."""
 
+from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 
@@ -142,6 +144,31 @@ def set_aside(unit: Unit, run: Run) -> int:
     return len({each.first for each in unit.covered(run.number, FUNCTION)
                 if each.run == run.number and not each.read and
                 each.first > run.begins_after})
+
+
+def unread(unit: Unit) -> int:
+    """How many messages the memory has not read, each once: what no run has
+    taken in, up to the newest of the log; what the last run has still to
+    read, or had as it failed; and what is set aside. One that is read in
+    parts is not read until every part of it is. None is counted that stands
+    before where the first run was told to begin."""
+    begins, last, done = unit.consolidated() or 0, unit.last_run(), {}
+    if last is not None:
+        begins = max(begins, last.begins_after)
+        # What was set aside may be read since, by the last step about it.
+        done = {(each.first, each.part): each
+                for each in unit.covered(last.number, FUNCTION)
+                if each.last > begins}
+    read, parts = set(), Counter()
+    for each in done.values():
+        if each.read and each.part is None:
+            read.update(range(max(each.first, begins + 1), each.last + 1))
+        elif each.read:
+            parts[each.first, each.cut_by] += 1
+    read.update(number for (number, cut_by), count in parts.items()
+                if count == len(parts_of(unit.message(number).text, cut_by)))
+    return unit.newest_message() - begins - len(read) + len(
+        {each.message for each in unit.left_aside()})
 
 
 def all_read(unit: Unit, since: int, before: int) -> bool:

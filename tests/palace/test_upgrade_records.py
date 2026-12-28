@@ -354,12 +354,15 @@ def _kept(moment, version, source, what, last):
             f"'keep_moment', {source}, '{what}', 'n', {AT}, {last})")
 
 
+def _failed(run):
+    return (f"INSERT INTO runs VALUES ({run}, '{f'{run}' * 32}', 'failed', "
+            f"'clock', {AT}, 6, NULL, {AT}, {AT}, 'claude_code', NULL, "
+            f"'small', NULL, 3, 0, 1, 'decide', 5, NULL, 0, '0.5.0', "
+            f"'model_unavailable', 'Gone.', NULL, NULL, 4, 'file', NULL)")
+
+
 REFUSED_5 = (
-    "INSERT INTO day_start VALUES (1, 4, 'file')", CUT_OFF[1],
-    f"INSERT INTO runs VALUES (2, '{'2' * 32}', 'failed', 'clock', {AT}, 6, "
-    f"NULL, {AT}, {AT}, 'claude_code', NULL, 'small', NULL, 3, 0, 1, "
-    f"'decide', 5, NULL, 0, '0.5.0', 'model_unavailable', 'Gone.', NULL, "
-    f"NULL, 4, 'file', NULL)",
+    "INSERT INTO day_start VALUES (1, 4, 'file')", CUT_OFF[1], _failed(2),
     *_told_by(1, 1, 2), *_told_by(2, 3, 4, 5, 6),
     *(_EXTRACTED.format(id, 1 + (id > 2), id) for id in range(1, 7)),
     _kept(1, 1, "NULL", "After b", 2), _kept(2, 1, "NULL", "After a", 1),
@@ -370,9 +373,12 @@ REFUSED_5 = (
     _decided(9, 2, "NULL", "NULL", None, [[3, 1]], True))
 
 
+@pytest.mark.parametrize("since", [
+    (), (_failed(3), _decided(10, 3, 3, 4, [3, 4], [], None))],
+    ids=["refused once", "refused twice"])
 def test_what_was_refused_and_what_was_settled_before_is_so_after(
-        tmp_path, monkeypatch):
-    """The batch is asked about once more, though its step does not say what
+        tmp_path, monkeypatch, since):
+    """The batch is asked about once more, since its steps do not say what
     refused it, and then no more; and of the moments that alone which no run
     was given."""
     monkeypatch.setattr(limits, "BATCH", 2)
@@ -380,7 +386,7 @@ def test_what_was_refused_and_what_was_settled_before_is_so_after(
     connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
     sqlite._configure(connection)
     connection.execute("BEGIN")
-    for statement in REFUSED_5:
+    for statement in (*REFUSED_5, *since):
         connection.execute(statement)
     connection.execute("COMMIT")
     connection.close()

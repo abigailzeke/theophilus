@@ -14,6 +14,7 @@ from palace.core import consolidation, running
 from palace.core.extract import Extract
 from palace.core.failures import Failure
 from palace.core.running import FAILURES
+from palace.core.segments import unread
 from palace.ports.db import DayStart, OutOfTime, StorageUnavailable
 from palace.ports.provider import (
     CallFailed,
@@ -59,15 +60,15 @@ def test_a_run_is_returned_before_its_work_and_told_until_it_ends(runs):
     gate.wait()
     state = {"task_id": given["task_id"], "state": "working",
              "requested_by": "share", "through": "message:2", "messages": 2,
-             "step": "extract", "done": 0, "total": 2,
+             "unread": 2, "step": "extract", "done": 0, "total": 2,
              "started": "2026-12-07T20:30:00.000+08:00", "ended": None,
              "model": None, "usage": None, "failure": None, "left_stale": 0,
              "set_aside": 0, "poll_interval_ms": 5000}
     assert run.status(given) == state
     gate.opened.set()
     assert run.ended(given) == {
-        **state, "state": "completed", "step": None, "done": 3, "total": 3,
-        "ended": "2026-12-07T20:30:00.000+08:00", "model": "small",
+        **state, "state": "completed", "unread": 0, "step": None, "done": 3,
+        "total": 3, "ended": "2026-12-07T20:30:00.000+08:00", "model": "small",
         "usage": {"window_seconds": 604_800, "used": 0.25,
                   "resets_at": "2026-12-09T08:00:00.000+08:00"}}
     assert run.read() == [1, 2] and run.told == []
@@ -576,7 +577,8 @@ def test_a_run_that_failed_twice_is_finished_by_a_third(runs):
             for each in states] == [
         ("failed", 3, 1, 3), ("failed", 3, 1, 2), ("completed", 3, 2, 2)]
     assert run.read() == [1, 2, 3]
-    assert run.status({"task_id": tasks.pop()}) == states[0]
+    # But for what is unread, which is told as it now is.
+    assert run.status({"task_id": tasks.pop()}) == {**states[0], "unread": 0}
 
 
 class Full(Uncommitted):
@@ -618,7 +620,7 @@ def test_a_disk_with_no_room_fails_the_run_and_is_told_until_it_is_written(
     again = run.ask()
     assert again["created"] is True and again["task_id"] != given["task_id"]
     assert run.ended(again)["state"] == "completed"
-    assert run.status(given) == state and run.read() == [1]
+    assert run.status(given) == {**state, "unread": 0} and run.read() == [1]
     assert [facts["state"] for kind, facts in run.log.lines
             if kind == "consolidation_ended"] == ["failed", "completed"]
 
@@ -1072,6 +1074,126 @@ def test_what_a_run_does_before_its_first_step_is_counted_too(
     failure = last.ended(given)["failure"]
     assert (failure["kind"], failure["retryable"]) == ("service_fault", False)
     assert last.run()["state"] == "completed"
+
+
+# How much is unread.
+
+class Unread:
+    """A run whose model says, as each of its calls comes, how many messages
+    are unread by then: in seen, beside what the call was about. reads gives
+    the answer of each call of extract."""
+
+    def __init__(self, runs, reads=each_told, **more):
+        self.reads, self.seen, self.given = reads, [], None
+        self.run = runs(Model(otherwise=self.answer), **more).start()
+
+    def answer(self, asked):
+        given = self.run.ask()
+        assert given["created"] is False
+        self.seen.append((*asked.numbers, self.run.status(given)["unread"]))
+        return self.reads(asked)
+
+    def after(self, *said, **more):
+        """How many are unread once a run has ended, after these were said."""
+        self.run.say(*said)
+        self.seen.clear()
+        self.given = self.run.ask(**more)
+        self.run.ended(self.given)
+        return self.run.status(self.given)["unread"]
+
+
+def test_what_is_unread_is_told_while_a_run_works_and_once_it_has_ended(
+        runs):
+    """Of the whole log, whichever run is asked for: what it was not asked to
+    take in, and what was said since, are among it."""
+    unread = Unread(runs)
+    assert unread.after(LONG, "a", LONG, "b", "c", through=4) == 1
+    assert unread.seen == [(1, 5), (2, 4), (3, 3), (4, 2)]
+    first = unread.given
+    unread.run.say("d", "e")
+    assert unread.run.status(first)["unread"] == 3
+    assert unread.after() == 0
+    assert unread.run.status(first)["unread"] == 0
+
+
+def test_what_a_failed_run_had_left_is_unread_until_it_is_read(runs):
+    """What it stored is read, whether the run that finishes it has begun or
+    not."""
+    unread = Unread(runs, lambda asked: ModelUnavailable("Gone.") if
+                    3 in asked.numbers else each_told(asked))
+    assert unread.after(LONG, LONG, LONG, "a") == 2
+    unread.run.say("b")
+    assert unread.run.status(unread.given)["unread"] == 3
+    unread.reads = each_told
+    assert unread.after() == 0
+    assert unread.seen == [(3, 3), (4, 5, 2)]
+
+
+@pytest.mark.parametrize("error", [DeadlinePassed("Late."), BAD],
+                         ids=["late", "refused"])
+def test_what_is_set_aside_is_unread_until_a_later_run_reads_it(runs, error):
+    """Each once, by whichever run it was set aside, one that failed among
+    them, and though it is tried no more."""
+    slow = {2, 4}
+    unread = Unread(runs, lambda asked: error if slow & {*asked.numbers} else
+                    each_told(asked))
+    assert unread.after(*"abcd") == unread.after("e") == 2
+    slow |= {6, 7, 8, 9}
+    assert unread.after(*"fghi", "j" * 7520) == 7
+    assert unread.run.status(unread.given)["state"] == "failed"
+    slow.clear()
+    unread.run.choices.change_settings({"model": "large"})
+    assert unread.after("k") == 0
+
+
+def test_a_message_in_parts_is_unread_until_all_of_them_are_read(runs):
+    """And where some of them are set aside, until those are, as the one
+    message that it is."""
+    def reads(asked):
+        return BAD if bad and ", part " in asked.part("messages")[0] \
+            else each_told(asked)
+
+    bad = [True]
+    unread = Unread(runs, reads)
+    assert unread.after("a", "x" * 20_000, "b") == 1
+    assert unread.seen == [(1, 3), (2, 2), *[(2, 2)] * 6, (3, 2)]
+    bad.clear()
+    assert unread.after() == 0
+    assert unread.seen == [(2, 1), (2, 1)]
+    assert unread.after("y" * 20_000) == 0
+    assert unread.seen == [(4, 1)] * 3
+
+
+def test_what_an_after_left_out_is_not_counted_among_the_unread(runs):
+    """Nor what a failed run had set aside of it, before a later request moved
+    where the first begins."""
+    unread = Unread(runs, lambda asked: BAD)
+    assert unread.after(*"abcdefgh", after="message:1") == 7
+    assert unread.run.status(unread.given)["state"] == "failed"
+    unread.reads = each_told
+    assert unread.after("i", through=8, after="message:3") == 1
+    assert unread.seen == [(6, 7, 8, 6), (4, 3), (5, 2)]
+
+
+def test_an_after_in_what_was_read_takes_no_more_from_the_unread(runs):
+    """Than what stands after it."""
+    unread = Unread(runs, segment=4)
+    unread.reads = lambda asked: ModelUnavailable("Gone.") \
+        if 5 in asked.numbers else each_told(asked)
+    assert unread.after(*"abcde") == 1
+    unread.reads = each_told
+    assert unread.after(after="message:2") == 0
+    assert unread.seen == [(5, 1)]
+
+
+def test_a_log_that_is_being_read_by_nobody_is_unread_but_for_what_was(
+        runs, database):
+    with database.reading(60, lambda: False) as unit:
+        assert unread(unit) == 0
+    run = runs()
+    run.say("a", "b")
+    with database.reading(60, lambda: False) as unit:
+        assert unread(unit) == 2
 
 
 # The settings during a run.
