@@ -219,16 +219,18 @@ class Running:
                 self.run.number, self.at, self.before, self._release,
                 self._total))
 
-    def store(self, step: NewStep, write: Callable[[Unit], None]) -> None:
+    def store(self, step: NewStep, write: Callable[[Unit], None]) -> int:
         """Write what a step made, by write, and the step, together or not
-        at all. It is the one way by which a function writes."""
-        def stored(unit: Unit) -> None:
+        at all, and return its number. It is the one way by which a function
+        writes."""
+        def stored(unit: Unit) -> int:
             write(unit)
-            unit.add_step(self.run.number, step)
+            return unit.add_step(self.run.number, step)
 
-        self._access.write(stored)
+        number = self._access.write(stored)
         self._done += 1
         self.at, self.before, self.count = None, 0, 0
+        return number
 
     def ask(self, function: str, prompt: Callable[[str], str],
             schema: Mapping[str, Any],

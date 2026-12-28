@@ -1261,7 +1261,7 @@ def test_what_is_undecided_is_told_while_a_run_works_and_once_it_has_ended(
     # A batch that is refused is undecided, and one that is held back.
     held.decides = unless("message 4.", INVALID, nothing_joined)
     assert held.after("c", "d", "e") == 1
-    assert held.seen == [("extract", 0), *[("decide", 3)] * 6, ("decide", 2)]
+    assert held.seen == [("extract", 0), *[("decide", 3)] * 8, ("decide", 2)]
     assert held.run.status(first)["undecided"] == 1
     held.run.say("f")
     assert held.told() == 1
@@ -1291,7 +1291,24 @@ def test_what_is_undecided_is_told_over_a_stop_and_an_end(runs, monkeypatch):
     after.given = held.given
     after.run.ended(after.given)
     assert after.told() == 1
-    assert after.seen == [("decide", 2), *[("decide", 1)] * 3]
+    assert after.seen == [("decide", 2), *[("decide", 1)] * 4]
+
+
+def test_an_episode_is_undecided_no_more_once_an_event_holds_it(
+        runs, monkeypatch):
+    """That a later batch made, which was given it beside; whether the run
+    completed or failed."""
+    monkeypatch.setattr(limits, "BATCH", 1)
+    bad = [decision((None, 98, 99))] * 3
+    run = runs(Model(decides=[*bad, decision((None, 1, 2))])).start()
+    run.say("a", "b")
+    assert run.run()["undecided"] == 0
+    run = runs(Model(decides=[*bad, decision((None, 3, 4)), known,
+                              ModelUnavailable("Gone.")])).start()
+    run.say("c", "d", "e")
+    state = run.run()
+    assert (state["state"], state["undecided"]) == ("failed", 1)
+    assert [each.event for each in run.episodes()] == [1, 1, 2, 2, None]
 
 
 # Whether a run had an answer.

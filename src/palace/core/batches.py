@@ -30,10 +30,13 @@ def batches(own: Iterable[Episode], late: Iterable[Episode] = (),
             for batch in _together(held)]
 
 
-def halves(batch: Batch) -> tuple[Batch, ...]:
+def halves(batch: Batch, down_to_one: bool = False) -> tuple[Batch, ...]:
     """The two halves of a batch, cut between two messages at the middle one,
-    or none for the episodes of one message, which are not parted."""
+    or none for the episodes of one message, which are not parted but where
+    it is cut down to one episode."""
     messages = list(_by_message(batch))
+    if len(messages) == 1 and down_to_one:
+        messages = [(each,) for each in batch]
     if len(messages) == 1:
         return ()
     middle = len(messages) // 2

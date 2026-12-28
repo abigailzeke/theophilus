@@ -109,10 +109,12 @@ UNANSWERED = 3
 
 # The messages set aside that a run may have whatever it takes in, and of how
 # many of its messages one more may be one; and the same of the batches that
-# nothing could be kept of, and of those that are asked about again, before the
-# run asks about no more of these.
+# nothing could be kept of. Once so many of the episodes, or of the joins, that
+# are asked about again were refused once more, or AGAIN of them however many
+# there are, the run asks about no more of these.
 ASIDE = 3
 ASIDE_IN = 20
+AGAIN = 30
 
 # An episode's text, the line that says who a person is, and the one that says
 # what a thing is, in characters; and the names of an episode, its people's and
@@ -132,8 +134,12 @@ BATCH = 30
 BY_WORDS = 4
 BY_NAME = 3
 
-# How often a batch whose answers are refused is cut in two.
+# How often a batch whose answers are refused is cut in two, where it is asked
+# about for the first time; and for how many of what stands beside a batch,
+# each of which is why that is not taken, a run looks before it leaves the
+# batch to the next.
 CUTS = 2
+BESIDE = 3
 
 # The episodes of an event that decide_event is given all of, those that join
 # it now among them, and how many of a larger one's it is given beside these.

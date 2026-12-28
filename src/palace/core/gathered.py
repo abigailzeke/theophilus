@@ -14,19 +14,25 @@ from typing import Any
 from palace.core import limits, segments
 from palace.core.batches import Batch
 from palace.core.candidates import SEARCHED, Found, Sought, chosen, sought
-from palace.core.decided import EVENTS, FUNCTION, Decided, due
+from palace.core.decided import (
+    EVENTS,
+    FUNCTION,
+    Decided,
+    as_they_stand,
+    due,
+    joins_that_wait,
+)
 from palace.core.deciding import Day, ToDecide, beside, the_day
 from palace.core.episodes import place_of
 from palace.core.joins import Join, LeftOut, Stated, earlier_given
 from palace.core.lines import fitting, moment_line, names_of_the_parties
 from palace.core.running import Running, due_again
-from palace.core.standing import joins_that_stand
 from palace.ports.db import Episode, Moment, Unit
 
 
 def decided(running: Running) -> Decided:
-    """The episodes of the run, and what is decided of them so far; and those
-    that wait since they were refused."""
+    """The episodes of the run, and what is decided of them so far; what waits
+    since it was refused; and what is given beside nothing else."""
     run, episodes, after = running.run, [], None
     while found := running.read(lambda unit: unit.episodes_of_run(
             run.number, most=limits.RUN_EPISODES, after=after)):
@@ -36,16 +42,30 @@ def decided(running: Running) -> Decided:
         unit.covered(run.number, segments.FUNCTION),
         unit.stored(run.number, FUNCTION),
         unit.stored(run.number, EVENTS), unit.refused_episodes()))
+    joins, left_out = running.read(lambda unit: (
+        unit.refused_joins(), unit.left_out(run.provider, run.model)))
     beside = [each for message in dict.fromkeys(
         each.place.message for each in due(refused, run.provider, run.model))
         for each in running.read(lambda unit: unit.episodes_at(message))]
-    return Decided(run, episodes, *held, refused, beside)
+    return Decided(run, episodes, *held, refused, joins, left_out, beside)
+
+
+def is_due(unit: Unit, provider: str, model: str | None) -> bool:
+    """Whether a run that calls this provider and this model would ask again
+    about anything that was refused to one before it, or about a moment."""
+    refused = unit.refused_episodes()
+    return bool(due(refused, provider, model) or joins_that_wait(
+        unit, due(unit.refused_joins(), provider, model))) or any(
+        due_moments(unit, unit.consolidated() or 0, {
+            each.place.episode for each in refused if each.not_taken
+            }.union(unit.left_out(provider, model).episodes),
+            provider, model))
 
 
 def to_decide(running: Running, so_far: Decided, batch: Batch) -> ToDecide:
-    """What a call of decide is given of a batch. What was not taken is given
-    beside none: an episode, or a moment that was refused by itself, which is
-    asked about so again."""
+    """What a call of decide is given of a batch. Beside it is none of what was
+    not taken, or for which something else was not: an episode, an event, or a
+    moment that was refused by itself, which is asked about so again."""
     read = running.read
     people = read(lambda unit: unit.people())
     named = {number for each in batch for number in each.entities}
@@ -63,30 +83,31 @@ def to_decide(running: Running, so_far: Decided, batch: Batch) -> ToDecide:
         {each.day for each in batch}, place_of(batch[0])))
     day = the_day(around, [each for each in before
                            if not so_far.is_left(each.number) and
-                           each.number not in so_far.not_taken])
+                           each.number not in so_far.beside_none])
     loose, events = day.no_candidates(read(lambda unit: {
         number: unit.event(number).episodes for number in day.events}))
     to_come = so_far.to_come()
-    left_out = loose | to_come.numbers | so_far.not_taken
+    events |= so_far.events_beside_none
+    loose |= to_come.numbers | so_far.beside_none
     found = [read(lambda unit: _found(
-        unit, each, to_come.places, events, left_out))
+        unit, each, to_come.places, events, loose))
         for each in (sought(episode, people) for episode in batch)]
     return ToDecide(around, day, chosen(found, day.room))
 
 
-def due_moments(unit: Unit, read_to: int, not_taken: Collection[int],
+def due_moments(unit: Unit, read_to: int, beside_none: Collection[int],
                 provider: str, model: str | None, run: int | None = None
                 ) -> tuple[list[Moment], list[Moment]]:
     """The moments that a run which calls this provider and this model asks
     about, of those that were kept by the message read_to: those that nobody
     has asked about by themselves, and those that were refused so and are
     asked about again. run is the run's number, once it is there. One before
-    which no episode stands, but for those that were not taken, is not asked
-    about."""
+    which no episode stands, but for those that are given beside none, is not
+    asked about."""
     refused = unit.refused_moments()
     moments = [each for each in unit.open_moments(read_to)
                if unit.episodes_before(each.last_message, most=1,
-                                       without=not_taken)]
+                                       without=beside_none)]
     return ([each for each in moments if each.number not in refused],
             [each for each in moments
              if (last := refused.get(each.number)) and last.run != run and
@@ -99,13 +120,14 @@ def about_moments(running: Running, so_far: Decided
     often its answer is asked for: those that no batch which is still to come
     goes with, as many in each call as have room, beside the episodes that
     stand nearest before them, whichever run made these, but for those that
-    were not taken. One that was refused before is asked about again once, in
-    a call of its own, so that none of them is why another is refused."""
+    are given beside none. One that was refused before is asked about again
+    once, in a call of its own, so that none of them is why another is
+    refused."""
     run = running.run
     new, again = ([each for each in moments
                    if not so_far.is_left(so_far.goes_with(each))]
                   for moments in running.read(lambda unit: due_moments(
-                      unit, so_far.read_to, so_far.not_taken, run.provider,
+                      unit, so_far.read_to, so_far.beside_none, run.provider,
                       run.model, run.number)))
     together = []
     while new:
@@ -117,7 +139,7 @@ def about_moments(running: Running, so_far: Decided
     asked = []
     for moments, attempts in together:
         nearest = [running.read(lambda unit: unit.episodes_before(
-            each.last_message, most=limits.BATCH, without=so_far.not_taken))
+            each.last_message, most=limits.BATCH, without=so_far.beside_none))
             for each in moments]
         around = beside(_in_turn(nearest), people, (), moments, "")
         asked.append((ToDecide(around, Day((), False, 0), ()), attempts))
@@ -133,24 +155,16 @@ def to_join(running: Running, joins: Mapping[int, Mapping[str, Any]]
             ) -> dict[int, tuple[Join, int | None]]:
     """What decide_event is given of each of these joins, by its number, with
     the number of its event, or None for one that is new. One that does not
-    stand as things are is left out: an episode of it may be in another event
-    by now, where one was restored between a run that failed and the run that
-    finishes it."""
-    episodes = running.read(lambda unit: {
-        number: unit.episode(number) for join in joins.values()
-        for number in join["episodes"]})
-    held = {number: each.event for number, each in episodes.items()
-            if each.event is not None}
-    return {join["number"]: (running.read(lambda unit: _join(
-        unit, join["number"], join["event"],
-        [episodes[number] for number in join["episodes"]])), join["event"])
-        for join in joins_that_stand(
-            [{**join, "number": number} for number, join in joins.items()],
-            episodes, held)}
+    stand as things are is left out."""
+    return {number: (running.read(lambda unit: _join(
+        unit, number, join["event"], join["episodes"])), join["event"])
+        for number, join in running.read(
+            lambda unit: as_they_stand(unit, joins)).items()}
 
 
 def _join(unit: Unit, number: int, event: int | None,
-          joining: Sequence[Episode]) -> Join:
+          joining: Sequence[int]) -> Join:
+    joining = [*map(unit.episode, joining)]
     if event is None:
         return Join(number, None, (), tuple(joining))
     held = unit.event(event)

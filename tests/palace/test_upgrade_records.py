@@ -447,11 +447,57 @@ def test_what_was_refused_and_what_was_settled_before_is_so_after(
                 for each in run.model.decided[before:]]
 
     assert asked() == [
-        ([5, 6], []), ([7], []), ([2], []), *[([3, 4], [])] * 3,
-        *[([3], [])] * 3, ([4], []), ([1], ["After a (n)"]),
+        ([5, 6], []), ([7], []), ([2], []), *[([3, 4], [])] * 4,
+        *[([3], [])] * 4, ([4], []), ([1], ["After a (n)"]),
         ([1, 2], ["After c (n)"])]
     assert asked("h") == [([8], [])]
-    assert asked(model="large") == [([3], [])] * 3
+    assert asked(model="large") == [([3], [])] * 4
+    run.stop()
+    database.close()
+
+
+def _joined(id, first, episode, joins, answer):
+    held = json.dumps({"episode": episode, "joins": joins, "answer": answer})
+    return (f"INSERT INTO steps VALUES ({id}, 1, 'decide_event', {first}, "
+            f"{first}, NULL, NULL, '{held}', {id})")
+
+
+def test_a_join_that_was_refused_before_waits_after(tmp_path):
+    """Since nothing had written its event: two of the three of a batch, of
+    which the run that completed had left each. It is asked about once more,
+    and what was answered is not."""
+    joins = [{"event": None, "episodes": [number, number + 3]}
+             for number in (1, 2, 3)]
+    kept = {"joins": joins, "relationships": [], "moments": [], "pending": []}
+    decided = json.dumps({"batch": [*range(1, 7)],
+                          "episodes": [*range(1, 7)], "moments": [],
+                          "answer": kept, "kept": kept})
+    make_older(tmp_path, 5, *((USER, "Ines", text) for text in "abcdef"))
+    connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
+    sqlite._configure(connection)
+    connection.execute("BEGIN")
+    for statement in (
+            REFUSED_5[0], CUT_OFF[1].replace("2, NULL", "6, NULL", 1),
+            *_told_by(1, *range(1, 7)),
+            *(_EXTRACTED.format(id, 1, id) for id in range(1, 7)),
+            f"INSERT INTO steps VALUES (7, 1, 'decide', 1, 6, NULL, NULL, "
+            f"'{decided}', NULL)",
+            _joined(8, 1, 1, [1], None), _joined(9, 1, 1, [2], {
+                "events": [{"join": 2, "one_thing": False}]}),
+            _joined(10, 1, 1, [3], None)):
+        connection.execute(statement)
+    connection.execute("COMMIT")
+    connection.close()
+    database = _opened(tmp_path)
+    assert database._connection.execute(
+        "SELECT * FROM refused_joins").fetchall() == [
+        (7, number, 1, 1, "claude_code", None) for number in (1, 3)]
+    run = Runs(database, tmp_path / "settings.json").start()
+    given = run.ask()
+    assert run.ended(given)["undecided"] == 0
+    assert [each.joins for each in run.model.calls] == [{1: [1, 4],
+                                                         3: [3, 6]}]
+    assert [each.event for each in run.episodes()] == [1, None, 2] * 2
     run.stop()
     database.close()
 

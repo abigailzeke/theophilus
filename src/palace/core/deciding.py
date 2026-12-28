@@ -8,7 +8,7 @@ came before the batch on its day take what these leave, but for the least that
 is kept for the candidates, and the candidates what is then left."""
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Any
 
@@ -183,6 +183,20 @@ class ToDecide:
             answer, self.around.batch, self._earlier,
             {each.number: each.event for each in self.day.given
              if each.event is not None}, self.around.instructions)
+
+    @property
+    def beside(self) -> tuple[Candidate, ...]:
+        """The episodes and the events that stand beside the batch."""
+        return *self.day.given, *self.candidates
+
+    def beside_only(self, first: int, end: int) -> "ToDecide":
+        """The same call with no more beside the batch than these of beside,
+        from the first to the one before the end."""
+        given = len(self.day.given)
+        return replace(
+            self, day=replace(self.day, given=self.day.given[first:end]),
+            candidates=self.candidates[max(first - given, 0):
+                                       max(end - given, 0)])
 
     @property
     def _events(self) -> list[Event]:
