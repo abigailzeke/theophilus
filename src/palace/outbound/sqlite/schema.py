@@ -221,10 +221,17 @@ batch was refused to the end, whichever run it was: batch, the first episode
 of that batch, by which its episodes are together; the run that was last
 refused it, how often it was by now, and the provider and the model that this
 run called then; and not_taken, as set_aside has it. refused_moments has the
-same of each version of a moment that was asked about by itself. A row of
-either is changed as it is refused once more, and deleted once there is an
-answer. Those that the steps of before tell of are taken over, each as one
-that was refused once and was not taken, since no step said more.
+same of each version of a moment that was asked about by itself, and
+refused_joins of each join whose event could not be written, by the step that
+says it and its number among the joins there. A row of any is changed as it is
+refused once more, and deleted once there is an answer. Those that the steps of
+before tell of are taken over, each as one that was refused once and was not
+taken, since no step said more.
+
+episodes_left_out has the episodes for which something else was not taken that
+they stood beside, though they are decided about, and events_left_out the
+versions of events; each with the provider and the model that did not take it
+last. It is left out for these alone.
 
 moments_given has the versions of moments that a run was given to find their
 episodes, and has done so with, whether it found any or not. It is the one
@@ -857,11 +864,13 @@ _VERSION_5 = (
     FROM episodes""",
 )
 
-# By which run something was last refused, how often, and what that called.
-_REFUSED = """run INTEGER NOT NULL REFERENCES runs (id),
-        tries INTEGER NOT NULL CHECK (tries > 0),
-        provider TEXT NOT NULL CHECK (provider <> ''),
+# What a run called that something was refused to; and by which run it was last
+# refused, and how often.
+_CALLED = """provider TEXT NOT NULL CHECK (provider <> ''),
         model TEXT CHECK (model <> '')"""
+_REFUSED = f"""run INTEGER NOT NULL REFERENCES runs (id),
+        tries INTEGER NOT NULL CHECK (tries > 0),
+        {_CALLED}"""
 
 _VERSION_6 = (
     """ALTER TABLE runs ADD COLUMN leaves_aside INTEGER NOT NULL DEFAULT 0
@@ -923,6 +932,36 @@ _VERSION_6 = (
     SELECT DISTINCT given.value ->> 0, given.value ->> 1
     FROM steps, json_each(answer, '$.moments') AS given
     WHERE json_type(answer, '$.answer') <> 'null'""",
+    f"""CREATE TABLE refused_joins (
+        step INTEGER NOT NULL REFERENCES steps (id),
+        number INTEGER NOT NULL CHECK (number > 0),
+        {_REFUSED},
+        PRIMARY KEY (step, number)
+    ) STRICT, WITHOUT ROWID""",
+    # A step that was refused joins names the decision that says them by its
+    # message and by the first of its episodes.
+    """INSERT INTO refused_joins (step, number, run, tries, provider, model)
+    SELECT decided.id, asked.value, runs.id, 1, provider, model
+    FROM steps AS refused JOIN runs ON runs.id = refused.run
+        JOIN json_each(refused.answer, '$.joins') AS asked
+        JOIN steps AS decided
+            ON decided.first_message = refused.first_message
+                AND decided.answer ->> '$.episodes[0]'
+                    = refused.answer ->> '$.episode'
+    WHERE json_type(refused.answer, '$.answer') = 'null'
+        AND json_type(decided.answer, '$.answer') <> 'null'""",
+    f"""CREATE TABLE episodes_left_out (
+        episode INTEGER PRIMARY KEY REFERENCES episodes (id),
+        {_CALLED}
+    ) STRICT""",
+    f"""CREATE TABLE events_left_out (
+        event INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        {_CALLED},
+        PRIMARY KEY (event, version),
+        FOREIGN KEY (event, version)
+            REFERENCES event_versions (event, version)
+    ) STRICT, WITHOUT ROWID""",
     f"""CREATE TABLE refused_moments (
         moment INTEGER NOT NULL,
         version INTEGER NOT NULL,

@@ -140,7 +140,7 @@ class Decision:
 
 def _of(stored: Stored) -> tuple[int, Decision]:
     """A decision, and the number of the run that made it."""
-    by, step = stored
+    by, step, _ = stored
     held = step.answer
     # A step of before said nothing of whether it asked again.
     return by, Decision(
@@ -273,7 +273,7 @@ class Decided:
                 self.add(decision)
             elif decision.batch is not None:
                 self._counted.add(decision.batch)
-        for _, step in events:
+        for _, step, _ in events:
             self.add_events(step)
 
     def add(self, decision: Decision) -> None:

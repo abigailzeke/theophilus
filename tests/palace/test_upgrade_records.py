@@ -216,7 +216,8 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
             } == {**dict.fromkeys((
                 "event_versions", "event_episodes", "moment_episodes",
                 "pending_requests", "moments_given", "refused_episodes",
-                "refused_moments"), []),
+                "refused_moments", "refused_joins", "episodes_left_out",
+                "events_left_out"), []),
                 "functions_answered": [(2, "extract")]}
     for table, rows in before.items():
         # What versions 4 and 5 gave a row says nothing.
@@ -312,6 +313,7 @@ def test_a_memory_of_a_release_before_is_gone_on_with(tmp_path, cut_off,
     connection = database._connection
     assert _rows(connection) == {
         "moments_given": [], "refused_episodes": [], "refused_moments": [],
+        "refused_joins": [], "episodes_left_out": [], "events_left_out": [],
         "functions_answered": [
             *[(2, "decide")] * ("extract" not in calls), (2, "extract")], **{
             table: [_as_it_is_after(table, (
@@ -469,6 +471,7 @@ def test_what_was_refused_and_what_was_settled_before_is_so_after(
                          "UPDATE set_aside SET not_taken ",
                          "INSERT INTO refused_episodes ",
                          "INSERT INTO moments_given ",
+                         "INSERT INTO refused_joins ",
                          "UPDATE episode_mentions SET message ",
                          "CREATE TRIGGER episodes_where_their_mentions_are",
                          "DROP INDEX episode_entities_by_entity",

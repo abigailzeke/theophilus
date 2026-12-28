@@ -344,10 +344,12 @@ class NewStep:
 
 
 class Stored(NamedTuple):
-    """A step as the run of this number has stored it."""
+    """A step as the run of this number has stored it, with its own number, as
+    Covered has it."""
 
     run: int
     step: NewStep
+    number: int
 
 
 class Covered(NamedTuple):
@@ -407,12 +409,34 @@ class RefusedEpisode(NamedTuple):
     """An episode that waits to be decided about since its batch was refused:
     where it stands; the number of the first episode of that batch, by which
     those of one batch are known; whether it was not taken, as Aside has it;
-    and the refusal."""
+    whether an event holds it by now, as one that a later batch was given it
+    beside may; and the refusal."""
 
     place: Place
     batch: int
     not_taken: bool
+    held: bool
     refusal: Refusal
+
+
+class RefusedJoin(NamedTuple):
+    """A join that waits for its event to be written since that was refused:
+    the step that says it; its number among the joins there, from 1; and the
+    refusal."""
+
+    step: Stored
+    number: int
+    refusal: Refusal
+
+
+class BesideNone(NamedTuple):
+    """What is given beside nothing else, by the numbers of the episodes and of
+    the events."""
+
+    episodes: frozenset[int]
+    events: frozenset[int]
+
+
 @dataclass(frozen=True)
 class NewEpisode:
     """An episode to write, of the run of this number. kind is happened, said
@@ -726,9 +750,9 @@ class Unit(Protocol):
         good, and count anew what comes to no answer."""
         ...
 
-    def add_step(self, run: int, step: NewStep) -> None:
+    def add_step(self, run: int, step: NewStep) -> int:
         """Add what a run has stored of a step, which is done from then on,
-        and counted no more."""
+        and counted no more, and return its number."""
         ...
 
     def covered(self, run: int, function: str) -> list[Covered]:
@@ -936,7 +960,8 @@ class Unit(Protocol):
 
     def unfinished_episodes(self) -> list[int]:
         """The numbers of the episodes that a run made which has not
-        completed, and since which none has."""
+        completed, and since which none has, but for those that an event holds
+        by now."""
         ...
 
     def refuse_episodes(self, run: int, batch: int, episodes: Collection[int],
@@ -954,6 +979,36 @@ class Unit(Protocol):
 
     def decided_about(self, episodes: Collection[int]) -> None:
         """Say no more that these episodes wait, those of them that do."""
+        ...
+
+    def refuse_join(self, run: int, step: int, number: int) -> None:
+        """Say that this run was refused the event of a join to the end, by
+        what it calls now, once more where it was before. The join is named as
+        RefusedJoin has it, by the number of its step, and waits for its event
+        to be written."""
+        ...
+
+    def refused_joins(self) -> list[RefusedJoin]:
+        """The joins that wait since they were refused, whichever run it was
+        that they were refused to, in the order in which they were decided
+        on."""
+        ...
+
+    def answer_join(self, step: int, number: int) -> None:
+        """Say no more that a join waits, named as refuse_join has it, where it
+        does."""
+        ...
+
+    def leave_out(self, run: int, episodes: Collection[int],
+                  events: Collection[int]) -> None:
+        """Say that what this run calls now did not take these episodes and
+        these events, as they are, beside something else."""
+        ...
+
+    def left_out(self, provider: str, model: str | None) -> BesideNone:
+        """What this provider and this model did not take beside something
+        else, and are the last that did not. An event is none of these any more
+        once it has another version."""
         ...
 
     def episodes_of_days(self, days: Collection[date],

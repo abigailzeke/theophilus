@@ -111,9 +111,9 @@ def test_what_a_run_has_stored_is_given_with_the_answers(memory, database):
     with database.writing() as unit:
         unit.add_step(3, steps[2])
     assert _asked(database, "stored", 3, "decide") == [
-        Stored(2, steps[1]), Stored(3, steps[2])]
-    assert _asked(database, "stored", 2, "decide") == [Stored(2, steps[1])]
-    assert _asked(database, "stored", 1, "decide") == [Stored(1, steps[0])]
+        Stored(2, steps[1], 2), Stored(3, steps[2], 4)]
+    assert _asked(database, "stored", 2, "decide") == [Stored(2, steps[1], 2)]
+    assert _asked(database, "stored", 1, "decide") == [Stored(1, steps[0], 1)]
     assert _asked(database, "stored", 3, "decide_event") == []
 
 
@@ -508,9 +508,11 @@ def test_a_request_is_left_to_wait_once(memory, database):
 
 def _refused(database):
     """The episodes that wait, each with its message, its batch, whether it
-    was taken, and the refusal."""
+    was not taken, and the refusal. None is in an event."""
+    found = _asked(database, "refused_episodes")
+    assert not any(each.held for each in found)
     return [(*each.place, each.batch, each.not_taken, *astuple(each.refusal))
-            for each in _asked(database, "refused_episodes")]
+            for each in found]
 
 
 def test_what_a_batch_was_refused_waits_until_there_is_an_answer(memory,
@@ -539,6 +541,108 @@ def test_what_a_batch_was_refused_waits_until_there_is_an_answer(memory,
     with pytest.raises(driver.Error, match="FOREIGN KEY"):
         with database.writing() as unit:
             unit.refuse_episodes(2, 1, [9], True)
+
+
+def test_an_episode_that_waits_is_told_from_one_that_an_event_holds(memory,
+                                                                     database):
+    """By now, whether it was refused before the event took it in or since; and
+    one that a run made which has not completed is undecided no more then."""
+    record(memory, "1", "2", "3")
+    ids = [told(database, messages=(number,)) for number in (1, 2, 3)]
+    with database.writing() as unit:
+        unit.refuse_episodes(1, 1, [1, 3], False)
+    assert _asked(database, "unfinished_episodes") == [1, 2, 3]
+    joined(database, *ids[:2])
+    assert [(each.place.episode, each.held) for each in
+            _asked(database, "refused_episodes")] == [(1, True), (3, False)]
+    assert _asked(database, "unfinished_episodes") == [3]
+
+
+def test_a_join_that_was_refused_waits_until_there_is_an_answer(memory,
+                                                                database):
+    """By the step that says it, which is given whole, and by its number there,
+    with what refused it last."""
+    record(memory, "1", "2")
+    steps = [NewStep("decide", number, number, None, None, {"a": number}, None)
+             for number in (1, 2)]
+    with database.writing() as unit:
+        unit.add_run(RUN)
+        first, second = (unit.add_step(1, each) for each in steps)
+        unit.refuse_join(1, second, 1)
+        unit.choose(1, "claude_code", "large")
+        for number in (3, 2):
+            unit.refuse_join(1, first, number)
+
+    def refused():
+        return [(each.step, each.number, each.refusal)
+                for each in _asked(database, "refused_joins")]
+
+    large = Refusal(1, 1, "claude_code", "large")
+    last = (Stored(1, steps[1], second), 1,
+            Refusal(1, 1, "claude_code", RUN.model))
+    assert refused() == [*((Stored(1, steps[0], first), number, large)
+                           for number in (2, 3)), last]
+    _ended(database, through=2)
+    with database.writing() as unit:
+        unit.refuse_join(2, first, 3)
+        unit.answer_join(first, 2)
+        unit.answer_join(second, 9)
+    assert refused() == [(Stored(1, steps[0], first), 3, Refusal(
+        2, 2, "claude_code", RUN.model)), last]
+    with pytest.raises(driver.Error, match="FOREIGN KEY"):
+        with database.writing() as unit:
+            unit.refuse_join(2, 9, 1)
+
+
+def test_what_was_left_out_is_so_for_what_did_not_take_it_and_as_it_was(
+        memory, database):
+    """By the last provider and model that did not take it. An event is that no
+    more once it has another version, and is again once it is left out as
+    that."""
+    record(memory, "1", "2", "3")
+    ids = [told(database, messages=(number,)) for number in (1, 2, 3)]
+    joined(database, *ids[:2])
+
+    def left_out(model=RUN.model):
+        return _asked(database, "left_out", "claude_code", model)
+
+    nothing = set(), set()
+    assert left_out() == nothing
+    with database.writing() as unit:
+        unit.leave_out(1, [1, 3], [1])
+    assert left_out() == ({1, 3}, {1}) and left_out(None) == nothing
+    assert _asked(database, "left_out", "other", RUN.model) == nothing
+    with database.writing() as unit:
+        unit.choose(1, "claude_code", None)
+        unit.leave_out(1, [3], [])
+    assert left_out() == ({1}, {1}) and left_out(None) == ({3}, set())
+    joined(database, ids[2], event="event:1")
+    assert left_out() == ({1}, set()) and left_out(None) == ({3}, set())
+    with database.writing() as unit:
+        unit.leave_out(1, [], [1])
+    assert left_out(None) == ({3}, {1})
+
+
+def test_a_run_has_had_an_answer_of_what_it_calls_now_alone(memory, database):
+    """That of the provider and the model before says nothing of the next. To
+    choose the same again is no change."""
+    record(memory, "a")
+
+    def answered():
+        return _run(database).answered
+
+    with database.writing() as unit:
+        unit.add_run(RUN)
+        for function in ("extract", "decide"):
+            unit.tell_answer(1, function, "small", None)
+        unit.choose(1, RUN.provider, RUN.model)
+    assert answered() == {"extract", "decide"}
+    for provider, model in ((RUN.provider, None), ("other", None),
+                            ("other", "large"), ("other", None)):
+        with database.writing() as unit:
+            unit.tell_answer(1, "extract", None, None)
+            unit.choose(1, provider, model)
+        assert answered() == set()
 
 
 def test_a_moment_that_was_refused_waits_as_it_was_kept(memory, database):

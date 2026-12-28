@@ -42,6 +42,7 @@ from palace.ports.db import (
     Aside,
     At,
     Attachment,
+    BesideNone,
     Covered,
     Database,
     DayStart,
@@ -66,6 +67,7 @@ from palace.ports.db import (
     Place,
     Profile,
     RefusedEpisode,
+    RefusedJoin,
     Refusal,
     Relationship,
     Run,
@@ -116,6 +118,10 @@ _OF_A_RUN = {
                 "WHERE run = runs.id)",
     "done": "(SELECT count(*) FROM steps WHERE run = runs.id)"}
 _RUN = f"SELECT {', '.join(_OF_A_RUN.values())} FROM runs"
+
+# A step, whole, by what _stored makes of it.
+_STEP = ("steps.run, function, first_message, last_message, part, cut_by, "
+         "answer, call, steps.id")
 
 # What is set aside, with the last step that was about it.
 _ASIDE = """SELECT message, part, cut_by, tries, provider, model, late,
@@ -644,13 +650,14 @@ class SqliteUnit(Unit):
         self._execute("UPDATE runs SET leaves_aside = 1, unanswered = 0, "
                       "not_valid = 0 WHERE id = ?", (run,))
 
-    def add_step(self, run: int, step: NewStep) -> None:
-        self._execute(
-            "INSERT INTO steps (run, function, first_message, last_message, "
-            "part, cut_by, answer, call) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (run, step.function, step.first, step.last, step.part,
-             step.cut_by, _json(step.answer), step.call))
+    def add_step(self, run: int, step: NewStep) -> int:
         self._execute("UPDATE runs SET count = 0 WHERE id = ?", (run,))
+        return self._execute(
+            "INSERT INTO steps (run, function, first_message, last_message, "
+            "part, cut_by, answer, call) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "RETURNING id",
+            (run, step.function, step.first, step.last, step.part,
+             step.cut_by, _json(step.answer), step.call)).fetchall()[0][0]
 
     def covered(self, run: int, function: str) -> list[Covered]:
         return [Covered(*held, read != "null", bool(late), number)
@@ -664,12 +671,10 @@ class SqliteUnit(Unit):
                     {"run": run, "function": function})]
 
     def stored(self, run: int, function: str) -> list[Stored]:
-        return [Stored(of, NewStep(function, *held, json.loads(answer), call))
-                for of, *held, answer, call in self._execute(
-                    f"SELECT run, first_message, last_message, part, cut_by, "
-                    f"answer, call FROM steps WHERE {_ITS_RUNS} "
-                    f"AND function = :function ORDER BY id",
-                    {"run": run, "function": function})]
+        return [_stored(row) for row in self._execute(
+            f"SELECT {_STEP} FROM steps WHERE {_ITS_RUNS} "
+            f"AND function = :function ORDER BY id",
+            {"run": run, "function": function})]
 
     def put_aside(self, run: int, aside: Aside) -> None:
         self.take_back(aside.message, aside.part)
@@ -1006,8 +1011,8 @@ class SqliteUnit(Unit):
 
     def unfinished_episodes(self) -> list[int]:
         return [number for number, in self._execute(
-            "SELECT id FROM episodes WHERE run > (SELECT coalesce(max(id), 0) "
-            "FROM runs WHERE state = 'completed')")]
+            f"SELECT id FROM episodes WHERE run > (SELECT coalesce(max(id), "
+            f"0) FROM runs WHERE state = 'completed') AND {_LOOSE}")]
 
     def refuse_episodes(self, run: int, batch: int, episodes: Collection[int],
                         not_taken: bool) -> None:
@@ -1017,17 +1022,55 @@ class SqliteUnit(Unit):
 
     def refused_episodes(self) -> list[RefusedEpisode]:
         return [RefusedEpisode(Place(message, episode), batch,
-                               bool(not_taken), Refusal(*refusal))
-                for message, episode, batch, not_taken, *refusal
+                               bool(not_taken), bool(held), Refusal(*refusal))
+                for message, episode, batch, not_taken, held, *refusal
                 in self._execute(
                     f"SELECT first_message, episode, batch, not_taken, "
-                    f"refused.run, tries, provider, model "
+                    f"NOT {_LOOSE}, refused.run, tries, provider, model "
                     f"FROM refused_episodes AS refused CROSS JOIN episodes "
                     f"ON episodes.id = episode ORDER BY {_IN_THE_LOG}")]
 
     def decided_about(self, episodes: Collection[int]) -> None:
         self._execute(f"DELETE FROM refused_episodes "
                       f"WHERE episode IN {_among(episodes)}")
+
+    def refuse_join(self, run: int, step: int, number: int) -> None:
+        self._refuse("refused_joins", run, {"step": step, "number": number})
+
+    def refused_joins(self) -> list[RefusedJoin]:
+        return [RefusedJoin(_stored(row), number,
+                            Refusal(run, tries, provider, model))
+                for number, run, tries, provider, model, *row
+                in self._execute(
+                    f"SELECT refused.number, refused.run, tries, provider, "
+                    f"model, {_STEP} FROM refused_joins AS refused "
+                    f"CROSS JOIN steps ON steps.id = step "
+                    f"ORDER BY step, number")]
+
+    def answer_join(self, step: int, number: int) -> None:
+        self._execute("DELETE FROM refused_joins WHERE step = ? AND number = "
+                      "?", (step, number))
+
+    def leave_out(self, run: int, episodes: Collection[int],
+                  events: Collection[int]) -> None:
+        self._execute(
+            f"INSERT OR REPLACE INTO episodes_left_out (episode, provider, "
+            f"model) SELECT episodes.id, provider, model FROM runs CROSS JOIN "
+            f"episodes WHERE runs.id = ? AND episodes.id IN "
+            f"{_among(episodes)}", (run,))
+        self._execute(
+            f"INSERT OR REPLACE INTO events_left_out (event, version, "
+            f"provider, model) SELECT events.id, version, provider, model "
+            f"FROM runs CROSS JOIN events WHERE runs.id = ? AND events.id IN "
+            f"{_among(events)}", (run,))
+
+    def left_out(self, provider: str, model: str | None) -> BesideNone:
+        return BesideNone(*(frozenset(number for number, in self._execute(
+            f"SELECT {numbers} WHERE (provider, model) IS (?, ?)",
+            (provider, model))) for numbers in (
+                "episode FROM episodes_left_out",
+                "event FROM events_left_out AS refused CROSS JOIN events "
+                "ON events.id = event AND events.version = refused.version")))
 
     def episodes_of_days(self, days: Collection[date],
                          before: Place) -> list[Episode]:
@@ -1196,6 +1239,11 @@ def _run(row: Sequence[Any]) -> Run:
                 usage["resets_at"])}),
         ended=time("ended"), failure=None if held["failure"] is None else
         RunFailure(held["failure"], held["failure_message"], time("until")))
+
+
+def _stored(row: Sequence[Any]) -> Stored:
+    run, *held, answer, call, number = row
+    return Stored(run, NewStep(*held, json.loads(answer), call), number)
 
 
 def _at(at: At | None
