@@ -50,7 +50,7 @@ import { isPicture, type AttachedFile } from '../lib/files'
 import { momentWords, type Moment } from '../lib/moments'
 import { pressed, readied } from '../lib/open'
 import { fileFrom } from '../lib/outputs'
-import { beginsAs, dayAlone, endsAs, groupOf, isSameDay, isUnderWay, partOf } from '../lib/schedule'
+import { beginsAs, dayAlone, endsAs, groupOf, isSameDay, isUnderWay, itemsOf, partOf } from '../lib/schedule'
 import { W, endsSentence, isolated } from '../lib/words'
 
 const props = withDefaults(defineProps<{ block: Block; now: Date; agent: string; most?: number; count?: number | null; takesReplies?: boolean; quoted?: readonly number[]; old?: boolean; asked?: Date; narrow?: boolean; opens?: boolean }>(), { count: null, quoted: () => [] })
@@ -109,7 +109,7 @@ const rows = computed<Made<Row>>((before) => madeOf(props.block.kind === 'list' 
 
 // A question in words, with the name of the file it is about, and how it
 // stands.
-function asked({ number, asks, question, suggestion, why, fileName, picture, answered }: Question): BlockQuestion {
+function questionRow({ number, asks, question, suggestion, why, fileName, picture, answered }: Question): BlockQuestion {
   const suggested = suggestion === null ? null : { by: W.dashboard.suggests(props.agent), words: suggestion, stop: endsSentence(suggestion) ? '' : '.', why }
   const reason = suggestion === null && why !== null ? { by: W.dashboard.says(props.agent), words: why } : null
   const state = answered ? 'answered' : props.quoted.includes(number) ? 'quoted' : 'asked'
@@ -119,7 +119,7 @@ function asked({ number, asks, question, suggestion, why, fileName, picture, ans
 
 // The questions, those that wait before those answered.
 const inOrder = computed(() => (props.block.kind === 'questions' ? inTurn(props.block.items) : []))
-const questions = computed<Made<BlockQuestion>>((before) => madeOf(inOrder.value.map(asked), before))
+const questions = computed<Made<BlockQuestion>>((before) => madeOf(inOrder.value.map(questionRow), before))
 
 // What a block shown in part is given besides: how many of its rows are
 // shown, and what the row under them says: how many more there are, those
@@ -160,7 +160,7 @@ function dayInRows(block: ScheduleBlock) {
     return { short: true, stacked: narrow, groups: [{ items: shown.map((item) => scheduled(block, item)) }], rest: said.filter(Boolean).join(D.between), onMore: () => emit('more') }
   }
   const groups = block.groups.map(({ title, items }) => ({ title, items: items.map((item) => scheduled(block, item)) }))
-  const notGiven = block.total - groups.reduce((sum, { items }) => sum + items.length, 0)
+  const notGiven = block.total - itemsOf(block).length
   return { title: dayTitle(when(block.day), block.day.date), groups, rest: notGiven ? D.notGiven(notGiven) : '' }
 }
 
