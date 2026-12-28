@@ -153,7 +153,7 @@
 <text x="310" y="1351" text-anchor="start"><tspan font-size="25" fill="#9eaca6">reads and writes files</tspan></text>
 <path d="M590,1302 L590,1367" fill="none" stroke="#6e7d77" stroke-width="3" stroke-dasharray="9 7"/>
 <path d="M590,1382 L582,1367 L598,1367 z" fill="#6e7d77"/>
-<text x="610" y="1351" text-anchor="start"><tspan font-size="25" fill="#9eaca6">uses them</tspan></text>
+<text x="610" y="1351" text-anchor="start"><tspan font-size="25" fill="#9eaca6">calls, if allowed</tspan></text>
 <path d="M2,1510 L43,1510" fill="none" stroke="#a6cdb8" stroke-width="3" stroke-dasharray="9 7"/>
 <path d="M58,1510 L43,1502 L43,1518 z" fill="#a6cdb8"/>
 <text x="70" y="1519" text-anchor="start"><tspan font-size="25" fill="#9eaca6">only when needed</tspan></text>

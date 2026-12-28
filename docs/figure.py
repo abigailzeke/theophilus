@@ -15,7 +15,9 @@ they are written as. What a figure shows is not known here.
 
 Where a part stands is said once, as it is drawn: each is given back as the
 Area it has, and whatever is drawn after it, a box under it or a step from it,
-is placed by that. So a part that is moved takes with it all that hangs on it.
+is placed by that. So a part that grows, or is moved down, takes with it all
+that hangs on it. One that is moved sideways does not take along every arrow
+that ends on it, and is refused where one would then miss it.
 
 A figure is WIDTH units wide and as high as what it holds, and has no ground
 of its own, so that the page's shows. No text is smaller than SMALL: how large
@@ -24,10 +26,13 @@ stands alone. It holds no script and names no font, picture or style outside
 itself, and its text is text, in the typeface of whoever reads it.
 
 That typeface is one of FONT, and not known here, so each text is measured as
-the widest of them, Noto Sans, is wide. A text that is wider or higher than
-the room it has, a label or a number that would stand on something else, and
-an arrow that would miss its part or go through another, raise NoRoom, which
-says which. So words changed for a release are never drawn over anything."""
+the widest of them, Noto Sans, is wide. NoRoom, which says what has not the
+room it needs, is raised by a text that is wider or higher than its room, by a
+number that would stand on a part or on another number, by a label that would
+stand on any of these, on an arrow or on another label, and by an arrow that
+would miss its part or go through another. Nothing else is refused: where one
+part lies on another, the words of the lower one can run on under it, so a
+figure whose words are changed is looked at."""
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field

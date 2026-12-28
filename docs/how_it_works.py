@@ -93,7 +93,7 @@ def message(theme: Theme) -> Figure:
     draw.step(10, scheduler, palace, 46, "wraps up", "the session")
     draw.step(10, scheduler, agent, 170, between=under)
     draw.aside(agent, workspace, 288, "reads and writes files")
-    draw.aside(agent, beyond, 588, "uses them")
+    draw.aside(agent, beyond, 588, "calls, if allowed")
     draw.key(model)
     return draw
 
@@ -123,10 +123,10 @@ def question(theme: Theme) -> Figure:
     dashboard = draw.box("code", 18, api.bottom + 62, 400, 118, *DASHBOARD,
                          kept="dashboard.json")
     turn = draw.box("code", 440, dashboard.y, 342, 118, *CHAT_TURN)
-    status = draw.box("code", 18, dashboard.bottom + 124, 228, 118,
-                      "Agent status", "read model", kept="in each source",
+    others = draw.box("code", 18, dashboard.bottom + 124, 228, 118,
+                      "Other panels", "read model", kept="in each source",
                       aside=True)
-    queue = draw.box("record", 264, status.y, 352, 118, "Work queue",
+    queue = draw.box("record", 264, others.y, 352, 118, "Work queue",
                      "queue of questions", kept="work_queue.json")
     tools = draw.box("server", 264, queue.bottom + 78, 352, 60, *TOOL_SERVER)
     theophilus = draw.frame(*THEOPHILUS, (api, tools), middle=350)
@@ -148,7 +148,7 @@ def question(theme: Theme) -> Figure:
               before=True)
     draw.step(8, agent, tools, 430, "settles it", between=under)
     draw.step(8, tools, queue, 168)
-    draw.aside(dashboard, status, 42, "reads", "the rest")
+    draw.aside(dashboard, others, 42, "reads", "the rest")
     draw.key(agent, needed=False)
     return draw
 

@@ -34,7 +34,7 @@
 <text x="456" y="678" text-anchor="start"><tspan font-size="30" fill="#78350f" font-weight="700">Chat turn</tspan></text>
 <text x="456" y="710" text-anchor="start"><tspan font-size="25" fill="#78350f">function</tspan></text>
 <rect x="18" y="868" width="228" height="118" rx="14" fill="#fef3c7" stroke="#b45309" stroke-width="2" stroke-dasharray="9 7"/>
-<text x="34" y="904" text-anchor="start"><tspan font-size="30" fill="#78350f" font-weight="700">Agent status</tspan></text>
+<text x="34" y="904" text-anchor="start"><tspan font-size="30" fill="#78350f" font-weight="700">Other panels</tspan></text>
 <text x="34" y="936" text-anchor="start"><tspan font-size="25" fill="#78350f">read model</tspan></text>
 <path d="M35,953 v12 a8,4 0 0 0 16,0 v-12 a8,4 0 0 0 -16,0 a8,4 0 0 0 16,0" fill="none" stroke="#78350f" stroke-width="2"/>
 <text x="59" y="968" text-anchor="start"><tspan font-size="25" fill="#78350f">in each source</tspan></text>
