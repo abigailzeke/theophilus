@@ -9,13 +9,16 @@
 // document's bytes, its text or its words as drawn, as Vue holds them in
 // each component's setup state, its refs and its computeds' last values
 // among them, on a device where the control opens a tab and on one where
-// it shares, whose too large a document keeps its bytes while open. jsdom
+// it shares, whose too large a document keeps its bytes while open. And opened
+// from the file of a question quoted in the message box, to which both ways
+// back return, a picture there opening in the viewer. jsdom
 // lays nothing out, so where the card stands again is held in a browser,
 // by e2e/reader.mjs.
 
 import { createApp, isRef, nextTick, type App, type ComponentInternalInstance, type VNode } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AttachedFile } from '../../src/lib/files'
+import type { Quoted } from '../../src/lib/quoted'
 import { MOST_DRAWN } from '../../src/lib/reader'
 import { W } from '../../src/lib/words'
 import { attached } from './attached'
@@ -124,15 +127,14 @@ function keeping(app: App, words: string): string[] {
 }
 
 describe('the reader in the App', () => {
-  it('opens from a card, with the way back in its top, named and worded by the reader’s own words, and where the control opens a tab, the share control at its end at once, named by what it does', async () => {
+  it('opens from a card, with the way back in its top, a circle with no word beside its arrow, named for the conversation, and where the control opens a tab, the share control at its end at once, named by what it does', async () => {
     const { root, mounted } = await app()
     card(root).click()
     await flush()
     const share = root.querySelector('[data-testid=reader-share]')
     const opened = {
       ...shown(root),
-      back: root.querySelector('#back-to-conversation')?.getAttribute('aria-label'),
-      backWords: root.querySelector('#back-to-conversation')?.textContent?.trim(),
+      back: [...['aria-label', 'title', 'data-size'].map((name) => root.querySelector('#back-to-conversation')?.getAttribute(name)), root.querySelector('#back-to-conversation')?.textContent?.trim()],
       read: reads.length,
       share: share ? [share.localName, share.getAttribute('href'), share.getAttribute('target'), share.getAttribute('aria-label')] : null,
       last: share !== null && share === [...root.querySelectorAll('[data-testid=top-row] :is(a, button)')].at(-1),
@@ -141,8 +143,7 @@ describe('the reader in the App', () => {
     expect(opened).toEqual({
       reader: true,
       conversation: false,
-      back: W.reader.back,
-      backWords: W.reader.backShort,
+      back: ['Back to the conversation', 'Back to the conversation', 'round', ''],
       read: 1,
       share: ['a', '/api/files/a1b2c3d4e5f60718', '_blank', W.files.openInTab('plan.md')],
       last: true,
@@ -226,5 +227,76 @@ describe('the reader in the App', () => {
       byEscape: { reader: false, conversation: true, focused: true, reads: 1 },
       inConversation: { reader: false, conversation: true },
     })
+  })
+})
+
+describe('the reader in the App, opened from the file of a question quoted in the message box', () => {
+  const facts = { path: 'trips/day-2.md', name: 'day-2.md', mediaType: 'text/markdown', bytes: 38, changed: null, picture: null }
+  const thing = (number: number, more: Partial<Quoted['file'] & object> = {}): Quoted => ({ panel: 'one', number, revision: 1, words: `Question ${number}?`, file: { ...facts, ...more }, asks: { suggestion: null }, answer: '', accepted: null })
+  const files = (root: Element) => [...root.querySelectorAll<HTMLAnchorElement>('[data-testid=quoted-file]')]
+  afterEach(() => {
+    const { quoted } = held.fake!.store
+    for (const each of [...quoted.state.things]) quoted.remove(each)
+  })
+
+  it('goes back by its control, and by Escape, to the conversation, with the focus on that file, and not on that of another question about the same one, and the answer as it was', async () => {
+    const { root, mounted } = await app()
+    const { quoted } = held.fake!.store
+    for (const each of [thing(1), thing(2)]) quoted.quote(each)
+    quoted.answer(thing(2), 'Yes, but')
+    await flush()
+    const seen = []
+    for (const leave of [
+      () => root.querySelector<HTMLElement>('#back-to-conversation')!.click(),
+      () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+    ]) {
+      ;(document.activeElement as HTMLElement).blur()
+      files(root)[1].click()
+      await flush()
+      seen.push([shown(root), root.querySelector('#back-to-conversation')?.getAttribute('aria-label'), root.querySelector('[data-testid=composer]')!.getAttribute('style')])
+      leave()
+      await flush()
+      seen.push([shown(root), document.activeElement === files(root)[1], root.querySelectorAll<HTMLTextAreaElement>('[data-testid=quoted-answer]')[1].value])
+    }
+    // A card opened after it has its own way back.
+    card(root).click()
+    await flush()
+    root.querySelector<HTMLElement>('#back-to-conversation')!.click()
+    await flush()
+    const after = document.activeElement === card(root)
+    mounted.unmount()
+    const [there, back] = [[{ reader: true, conversation: false }, W.reader.back, 'display: none;'], [{ reader: false, conversation: true }, true, 'Yes, but']]
+    expect([seen, after]).toEqual([[there, back, there, back], true])
+  })
+
+  it('is not opened for a PDF, whose link is its own on a device that shares none, nor for one that is gone, which has no link', async () => {
+    const { root, mounted } = await app()
+    for (const each of [thing(1, { path: 'day-2.pdf', name: 'day-2.pdf', mediaType: 'application/pdf' }), thing(2, { mediaType: null, bytes: null })]) held.fake!.store.quoted.quote(each)
+    await flush()
+    const [link] = files(root)
+    let stopped: boolean | null = null
+    link.addEventListener('click', (event) => {
+      stopped = event.defaultPrevented
+      event.preventDefault()
+    })
+    link.click()
+    await flush()
+    const seen = [shown(root), stopped, link.getAttribute('href'), files(root).length, root.querySelector('[data-testid=quoted-file-named]')?.textContent?.trim()]
+    mounted.unmount()
+    expect(seen).toEqual([{ reader: false, conversation: true }, false, '/api/outputs/day-2.pdf', 1, 'day-2.md'])
+  })
+
+  it('is not opened for a picture, which the viewer shows over the conversation at the address it is drawn from', async () => {
+    const showModal = vi.fn()
+    Object.assign(HTMLDialogElement.prototype, { showModal })
+    const { root, mounted } = await app()
+    const [changed, picture] = ['2026-12-23T01:12:44.123456788+00:00', '/api/outputs/map.png?version=38-1797988364123456788']
+    held.fake!.store.quoted.quote(thing(1, { path: 'map.png', name: 'map.png', mediaType: 'image/png', changed, picture }))
+    await flush()
+    files(root)[0].click()
+    await flush()
+    const seen = [shown(root), showModal.mock.calls.length, root.querySelector('[data-testid=viewer-picture]')?.getAttribute('src'), files(root)[0].querySelector('img')?.getAttribute('src')]
+    mounted.unmount()
+    expect(seen).toEqual([{ reader: false, conversation: true }, 1, picture, picture])
   })
 })

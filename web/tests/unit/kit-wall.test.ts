@@ -146,6 +146,57 @@ describe('how many columns a thing stands across', () => {
   })
 })
 
+// By a finger that rests or trembles, or by a mouse that has only just pulled it.
+describe('a thing that is held still', () => {
+  beforeEach(() => {
+    // Two columns, on rows of 60 with 12 between them.
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ gridAutoRows: '60px', rowGap: '12px', columnGap: '12px', fontSize: '16px', overflowY: 'visible' } as CSSStyleDeclaration)
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(358)
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this.matches('[data-slot=wall]') ? new DOMRect(0, 0, 358, 2000) : new DOMRect()
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
+  const order = (...ids: string[]) => void (shown.things = ids.map((id) => shown.things.find((each) => each.id === id)!))
+
+  it.each([
+    ['a finger', () => lift('b'), 'touch'],
+    ['a mouse', async () => {
+      shown.byMouse = true
+      await nextTick()
+      on('b', 'pointerdown', { pointerType: 'mouse' })
+      on('b', 'pointermove', { pointerType: 'mouse', clientX: 5 })
+    }, 'mouse'],
+  ])('is carried nowhere by %s though the wall is given other orders meanwhile: it stands where each has it, no order is said as it goes, and it is dropped in the very one that was given', async (_by, take, pointerType) => {
+    await take()
+    const seen = []
+    for (const [at, ids] of [['c', 'b', 'a', 'wide'], ['b', 'c', 'a', 'wide'], ['wide', 'a', 'c', 'b']].entries()) {
+      order(...ids)
+      await vi.advanceTimersByTimeAsync(60)
+      on('b', 'pointermove', { pointerType, clientX: 3, clientY: at * 3 })
+      await vi.advanceTimersByTimeAsync(60)
+      seen.push(words())
+    }
+    on('b', 'pointerup', { pointerType })
+    await nextTick()
+    expect(seen).toEqual([['c', 'b, held', 'a', 'wide'], ['b, held', 'c', 'a', 'wide'], ['wide', 'a', 'c', 'b, held']])
+    expect([said, words()]).toEqual([['lift b', 'drop wide,a,c,b'], ['wide', 'a', 'c', 'b']])
+  })
+
+  it('is carried from where the finger has it once that has gone, whatever order the wall was given before, and home again as it comes back', async () => {
+    await lift('b')
+    order('b', 'c', 'a', 'wide')
+    await vi.advanceTimersByTimeAsync(60)
+    on('b', 'pointermove', { clientX: 0, clientY: 300 })
+    await vi.advanceTimersByTimeAsync(60)
+    const gone = words()
+    on('b', 'pointermove', { clientX: 0, clientY: 0 })
+    await vi.advanceTimersByTimeAsync(60)
+    on('b', 'pointerup')
+    expect([gone.indexOf('b, held') > 0, said[1]!.startsWith('carry '), said.at(-1)]).toEqual([true, true, expect.stringMatching(/^drop /)])
+  })
+})
+
 describe('a thing that is carried', () => {
   it('is marked as held, with the place it would take, and is neither once it is dropped', async () => {
     const seen = () => [words(), [...root.querySelectorAll('[data-slot=wall-place]')].map((place) => [place.parentElement!.textContent, place.getAttribute('aria-hidden')])]

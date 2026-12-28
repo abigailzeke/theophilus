@@ -1,15 +1,25 @@
 // A thing lifted from the kit's Wall and let go where it stands (lib/drag.ts
 // and lib/wall.ts, as Wall.vue joins them): over boards drawn at random, at
 // every number of columns there is, for every thing on each, wherever on it
-// the mouse takes it, the order is the one the wall was given, and so it is
-// for one that has more rows than its own, to close a hole. jsdom lays
-// nothing out, so the grid is laid out here: rows of 60 and 12 between them.
+// the mouse takes it, and once that has gone from there and is back, the order is
+// the one the wall was given, and so it is for one that has more rows than its
+// own, to close a hole. Each was carried on the way, as the hand told the wall,
+// which itself says nothing of that before the thing takes another place. jsdom
+// lays nothing out, so the grid is laid out here: rows of 60 and 12 between them.
 
 import { h, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Wall } from '../../src/components/ui/wall'
+import type { Carrying } from '../../src/lib/drag'
 import { anyWall, numbers } from './any-wall'
 import { mount } from './kit-mount'
+
+// How often the wall was told that what is in the hand is carried.
+const told = vi.hoisted(() => ({ carried: 0 }))
+vi.mock('../../src/lib/drag', async (original) => {
+  const drag = await original<typeof import('../../src/lib/drag')>()
+  return { ...drag, useDrag: (given: Carrying) => drag.useDrag({ ...given, carry: (by) => ((told.carried += 1), given.carry(by)) }) }
+})
 
 const [ROW, GAP] = [60, 12]
 // One column, and on up to the six there are at the most, each with how many
@@ -75,7 +85,7 @@ afterEach(() => {
 
 describe('a thing let go where it was lifted', () => {
   it.each(WIDTHS)('leaves the order as it was given, whatever it is, wherever it is held and however far it was stretched, over boards $wide wide', async ({ wide, stretched }) => {
-    const found = { lifts: 0, stretched: 0, moved: [] as string[] }
+    const found = { lifts: 0, stretched: 0, still: [] as string[], moved: [] as string[] }
     // Low enough that a high thing is made smaller in the hand.
     vi.stubGlobal('innerHeight', 480)
     width = wide
@@ -91,15 +101,21 @@ describe('a thing let go where it was lifted', () => {
         const item = [...wall.children].find((each) => idOf(each) === id)!
         const place = item.getBoundingClientRect()
         const [x, y] = [place.left + held[0] * place.width, place.top + held[1] * place.height]
+        told.carried = 0
         const mouse = (type: string, aside: number) => item.querySelector('button')!.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, buttons: 1, clientX: x + aside, clientY: y }))
         mouse('pointerdown', 0)
-        // A mouse lifts a thing by its first points, and is held still there.
+        // A mouse lifts a thing by its first points, and carries it from when it
+        // has gone further than a hand trembles, back to there too.
+        mouse('pointermove', 6)
+        mouse('pointermove', 18)
+        await vi.advanceTimersByTimeAsync(16)
         mouse('pointermove', 6)
         await vi.advanceTimersByTimeAsync(48)
         mouse('pointerup', 6)
         await nextTick()
         found.lifts += 1
         if (place.height > down * (ROW + GAP) - GAP) found.stretched += 1
+        if (!told.carried) found.still.push(`${id} of ${given}, at ${width}`)
         if (dropped.length !== 1 || dropped[0] !== given) found.moved.push(`${id} of ${given}, at ${width}`)
         dropped.length = 0
       }
@@ -108,6 +124,7 @@ describe('a thing let go where it was lifted', () => {
     }
     expect(found.lifts).toBeGreaterThan(350)
     expect(found.stretched).toBeGreaterThanOrEqual(stretched)
+    expect(found.still).toEqual([])
     expect(found.moved).toEqual([])
   }, 20000)
 })

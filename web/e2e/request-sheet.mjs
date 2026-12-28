@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, listen, measure, pressSend, quiet } from './drive.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
@@ -53,7 +53,7 @@ async function fresh() {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 const answers = (stub) => stub.log.filter((entry) => entry.method === 'POST' && entry.path.startsWith('/api/permissions/'))

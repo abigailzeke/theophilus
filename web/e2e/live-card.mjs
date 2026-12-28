@@ -26,7 +26,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { launchChrome } from './chrome.mjs'
-import { QUIET, listen, measure, quiet } from './drive.mjs'
+import { QUIET, goBack, listen, measure, pressSend, quiet } from './drive.mjs'
 import { SERVERS, fileObject, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
 import { FILE_ID } from './stub.mjs'
@@ -202,7 +202,7 @@ async function open(server, { size, viewport, theme }) {
 async function send(app, words) {
   await app.page.$eval('#composer-text', (box) => box.focus())
   await app.page.keyboard.type(words)
-  await app.press('[data-testid=composer-send]')
+  await pressSend(app.page, app.press)
 }
 
 // Runs in the page: his last reply, as drawn: its tiles of words, its
@@ -309,7 +309,7 @@ async function arriving(server, mode, samples) {
     await page.waitForSelector('[data-testid=reader-document]', { timeout: 5000 })
     const read = await page.$eval('[data-testid=reader-document]', (document_) => document_.textContent.includes('The week'))
     record(`${where}: a tap on the Markdown's card of the reply being written opens it in the reader`, read, String(read))
-    await app.press('#back-to-conversation')
+    await goBack(page, app.press)
     await page.waitForSelector(CONVERSATION)
     await sleep(SETTLED)
     await page.evaluate((id) => [...document.querySelectorAll('[data-testid=agent-message]')].at(-1).querySelector(`[data-testid=file-document][href="/api/files/${id}"]`).setAttribute('data-chosen', 'pdf'), pdf.id)

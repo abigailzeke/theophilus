@@ -34,7 +34,7 @@ const awaited = []
 
 // The spans the drive has opened, in each of which every refusal of a kind
 // under a path, by one page, is expected: each as { page, what, under,
-// logged, open }.
+// mayBeNone, logged, open }.
 const spans = []
 
 // What the browser logs for a refusal: what was refused, and where.
@@ -76,9 +76,10 @@ export function refuse(what, path) {
 // of its loads are refused is a matter of timing. A refusal of another
 // kind, of another path, by another page, or logged before the span
 // opened or after it closed is heard; so is a span never closed, and one
-// in which nothing was refused.
-export function openRefusals(page, what, under) {
-  const span = { page, what, under, logged: 0, open: true }
+// in which nothing was refused, unless it is opened with `mayBeNone`, where
+// whether any is refused at all is a matter of timing too.
+export function openRefusals(page, what, under, { mayBeNone = false } = {}) {
+  const span = { page, what, under, mayBeNone, logged: 0, open: true }
   spans.push(span)
   return {
     close: () => {
@@ -92,6 +93,64 @@ export function openRefusals(page, what, under) {
 // way, nor held by aria-disabled, as Allow and Always allow are while the
 // end of a tall thing waits to be seen. A selector, to be joined to one.
 export const FREE = ':not([disabled], [aria-disabled=true])'
+
+// Past the first moments in which what has only just come takes no press, as a
+// dialog of the kit's, the dashboard, the view that a way back leads to, Send as
+// it takes Stop's place, and the dashboard's Edit and Done as each becomes the
+// other, in milliseconds.
+export const TAKES = 500
+const pastFirstMoments = () => new Promise((resolve) => setTimeout(resolve, TAKES))
+
+// Presses Send in the message box, as `press` presses what a selector finds, once
+// it takes a press: once it is there and can be pressed, and past the first
+// moments after it has taken Stop's place, as straight after a reply.
+export async function pressSend(page, press = (send) => page.click(send)) {
+  const send = `[data-testid=composer-send][data-state=send]${FREE}`
+  await page.waitForSelector(send)
+  await pastFirstMoments()
+  await press(send)
+}
+
+// Presses the way back of the view that is shown, the one in the frame's top, as
+// `press` presses what a selector finds, or by whatever else `press` does, as
+// Escape, and waits until the view that it leads to takes a press.
+export async function goBack(page, press = (back) => page.click(back)) {
+  await press('#back-to-conversation')
+  await pastFirstMoments()
+}
+
+// Two taps on what `selector` finds, or the second on what `second` does, `gap` ms
+// apart, as the two of a double tap are; and what the second one fell on, by its
+// ID, its handle or its element. Null where the machine was late with it, so that
+// it began past the first moments of what the first one brought.
+export async function tapTwice(page, selector, { gap = 60, second = selector } = {}) {
+  const middleOf = (where) =>
+    page.$eval(where, (each) => {
+      const box = each.getBoundingClientRect()
+      return [box.left + box.width / 2, box.top + box.height / 2]
+    })
+  await page.evaluate(() => {
+    window.__taps = []
+    if (window.__hearsTaps) return
+    window.__hearsTaps = true
+    for (const type of ['pointerdown', 'click']) {
+      window.addEventListener(type, ({ target, timeStamp }) => {
+        const on = target.closest('button, a, textarea') ?? target
+        window.__taps.push({ type, at: timeStamp, on: on.id || on.dataset.testid || on.localName })
+      }, true)
+    }
+  })
+  const [first, then] = [await middleOf(selector), await middleOf(second)]
+  await page.touchscreen.tap(...first)
+  await new Promise((resolve) => setTimeout(resolve, gap))
+  await page.touchscreen.tap(...then)
+  await pastFirstMoments()
+  return page.evaluate(() => {
+    const click = window.__taps.find(({ type }) => type === 'click')
+    const second = window.__taps.filter(({ type }) => type === 'pointerdown').at(-1)
+    return second.at - click.at < 350 ? second.on : null
+  })
+}
 
 // Opens each section of Settings named by its key, agent, session, you or
 // log, all of which stand closed as Settings opens, and waits until it has
@@ -107,18 +166,49 @@ export async function openSections(page, ...keys) {
   }
 }
 
+// What the tile of the panel of that ID says first, read where the user reads
+// it: on the dashboard, which the message box's button opens and its own way
+// back leaves for the conversation, with the pointer and the focus where they
+// were. The button is pressed once the App has drawn what it opened with, since
+// before that the browser has yet to look for what takes the focus by itself,
+// and says in the console that something has it. It waits until the tile says
+// `words`, or, given none, anything, and then has `look`, where given, read more
+// of it there; and, back in the conversation, until that takes a press.
+export async function tileSays(page, id, words = null, timeout = 10000, look = null) {
+  const had = await page.evaluateHandle(() => document.activeElement)
+  const said = ([where, meant]) => {
+    const first = document.querySelector(where)?.innerText.trim().split('\n')[0].trim()
+    return first && (meant === null || first === meant) ? first : null
+  }
+  const tile = `[data-testid=dashboard-view] [data-panel="${id}"] [data-testid=tile-lead]`
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await page.$eval('#open-dashboard', (button) => button.click())
+  let found
+  try {
+    found = await (await page.waitForFunction(said, { timeout }, [tile, words])).jsonValue()
+  } catch {
+    throw new Error(`within ${timeout} ms the tile of "${id}" said not "${words}" but ${JSON.stringify(await page.evaluate(said, [tile, null]))}`)
+  }
+  await look?.()
+  await page.$eval('[data-testid=dashboard-back]', (button) => button.click())
+  await page.waitForFunction(() => document.activeElement?.id === 'open-dashboard')
+  await had.evaluate((element) => (element === document.body ? document.activeElement.blur() : element.focus({ preventScroll: true })))
+  await pastFirstMoments()
+  return found
+}
+
 // The closing check's name, the same in every drive.
 export const QUIET = 'no page wrote to the console or broke its content security policy, and every refusal declared was logged'
 
 // The closing check: every line heard, every refusal declared that the
 // browser never logged, and every span of refusals never closed or in which
-// none was logged. Empty when the drive's pages kept quiet.
+// none was logged that had to be. Empty when the drive's pages kept quiet.
 export function quiet() {
   return [
     ...heard,
     ...awaited.map(({ what, path }) => `a refusal declared and never logged: ${what} at ${path}`),
     ...spans.filter((span) => span.open).map(({ what, under }) => `refusals declared and never closed: ${what} under ${under}`),
-    ...spans.filter((span) => !span.logged).map(({ what, under }) => `refusals declared and none logged: ${what} under ${under}`),
+    ...spans.filter((span) => !span.logged && !span.mayBeNone).map(({ what, under }) => `refusals declared and none logged: ${what} under ${under}`),
   ]
 }
 
@@ -222,12 +312,25 @@ function measures() {
     return { problems, smallest }
   }
 
-  // A colour as { r, g, b, a }, or null.
+  // A colour as { r, g, b, a }, in whatever words the page computes it, a mixed
+  // one's among them, or null for what is none: read by one pixel, and kept by
+  // those words. It is painted whole for its red, green and blue, and as it is
+  // for its share, since a pixel keeps the less of a colour the less there is.
+  const pixel = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })
+  const known = new Map()
+  function paint(colour) {
+    pixel.clearRect(0, 0, 1, 1)
+    pixel.fillStyle = colour
+    pixel.fillRect(0, 0, 1, 1)
+    return pixel.getImageData(0, 0, 1, 1).data
+  }
   function parse(colour) {
-    const found = colour.match(/rgba?\(([^)]+)\)/)
-    if (!found) return null
-    const parts = found[1].split(/[ ,/]+/).filter(Boolean).map(Number)
-    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
+    if (!known.has(colour)) {
+      const isColour = CSS.supports('color', colour)
+      const [r, g, b] = isColour ? paint(`rgb(from ${colour} r g b / 1)`) : []
+      known.set(colour, isColour ? { r, g, b, a: paint(colour)[3] / 255 } : null)
+    }
+    return known.get(colour)
   }
   function luminance({ r, g, b }) {
     const linear = (v) => {
@@ -401,6 +504,10 @@ function measures() {
   // scroller reaches up beneath the top, so that what lies above this line
   // is under the top, and a part is in view only below it.
   const topEdge = () => document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+  // Where it ends: the foot's upper edge, beneath which the conversation passes
+  // on. In every other view the foot has no height, so that this is the screen's
+  // own end there, as it is where there is no foot.
+  const footEdge = () => document.querySelector('[data-testid=foot]')?.getBoundingClientRect().top ?? window.innerHeight
 
   // The screen as it stands: the page's width, the contrast of its text
   // and of its placeholders, the size of its controls, and what runs past
@@ -416,5 +523,5 @@ function measures() {
     return { problems, lowest: lowest.lowest, lowestWhere: lowest.lowestWhere, smallest: pressed.smallest }
   }
 
-  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, said, texts, stands, contrast, pastTheSide, hairline, themed, colour, mixed, topEdge, audit }) })
+  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, said, texts, stands, contrast, pastTheSide, hairline, parse, themed, colour, mixed, topEdge, footEdge, audit }) })
 }

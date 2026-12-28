@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { cn } from '../../src/lib/utils'
 
-const SPACING = ['target', 'face', 'field', 'icon', 'icon-sm', 'portrait-top', 'portrait-message', 'portrait-opening', 'portrait-names']
+const SPACING = ['target', 'face', 'mark', 'field', 'icon', 'icon-sm', 'portrait-top', 'portrait-message', 'portrait-opening', 'portrait-names']
 
 // Each group cn is told: a class of the group that Tailwind's own scale
 // gives, the prefix of A's, and A's names in it.

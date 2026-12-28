@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, openSections, pressSend, quiet } from './drive.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
@@ -70,7 +70,7 @@ async function fresh(viewport = PHONE, { scheme = 'light', motion = 'no-preferen
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 // A turn whose request comes after a moment, so that the user can be
@@ -511,7 +511,7 @@ try {
     const updates = () => stub.log.filter((entry) => entry.method === 'POST' && entry.path === '/api/new-session').length
     try {
       const at = new Date().toISOString()
-      stub.state.memory = { latest: 'consolidated', updated_at: new Date(Date.now() - 86400000).toISOString(), day_start_hour: 4, next_update_at: null }
+      stub.state.memory = { latest: 'done', updated_at: new Date(Date.now() - 86400000).toISOString(), day_start_hour: 4, next_update_at: null }
       stub.state.session = 'abc123'
       stub.state.messages = [{ id: 'm1', sender: 'user', text: 'Plan Saturday.', time: at }, { id: 'm2', sender: 'agent', text: 'Gladly.', time: at }]
       await page.reload({ waitUntil: 'networkidle0' })

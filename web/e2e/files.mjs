@@ -80,8 +80,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import { bandLook } from './box-look.mjs'
 import { launchChrome } from './chrome.mjs'
-import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, listen, measure, openSections, pressSend, quiet, refuse } from './drive.mjs'
 import { SERVERS, exchanged, exchanges, fileObject, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
 import { FILE_ID } from './stub.mjs'
@@ -436,8 +437,12 @@ const trayHolds = (page) =>
     said: [...document.querySelectorAll('[data-testid=tray-sentences] li')].map((line) => line.textContent.trim()).concat(
       document.querySelector('[data-testid=tray-sentences] li') ? [] : [document.querySelector('[data-testid=tray-sentences]')?.textContent.trim()].filter(Boolean),
     ),
-    held: document.querySelector('[data-testid=composer-send]').disabled,
+    held: document.querySelector('[data-testid=composer-send]').getAttribute('aria-disabled') === 'true',
   }))
+
+// What stands on the page while a message is on its way: that it is being
+// sent, until the server has recorded it, and then its reply, being written.
+const ON_ITS_WAY = '[data-testid=message-status], [data-testid=agent-message] [aria-busy=true]'
 
 // Types words in the box, and sends them with what the tray holds.
 async function send(app, words) {
@@ -445,8 +450,8 @@ async function send(app, words) {
     await app.page.$eval('#composer-text', (box) => box.focus())
     await app.page.keyboard.type(words)
   }
-  await app.press('[data-testid=composer-send]')
-  await app.page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]') && !document.querySelector('[data-testid=message-status]'), { timeout: 15000 })
+  await pressSend(app.page, app.press)
+  await app.page.waitForFunction((standing) => !document.querySelector(standing), { timeout: 15000 }, ON_ITS_WAY)
   await sleep(SETTLED)
 }
 
@@ -465,22 +470,22 @@ async function sentAgain(app, selector) {
   for (const started = Date.now(); app.heard.sent().length === before; await sleep(25)) {
     if (Date.now() - started >= 15000) throw new NotSentAgain('the App did not send the message again within 15000 ms')
   }
-  await app.page.waitForFunction(() => !document.querySelector('[data-testid=message-failure]') && !document.querySelector('[data-testid=agent-message] [aria-busy=true]'), { timeout: 15000 })
+  await app.page.waitForFunction((standing) => !document.querySelector(standing), { timeout: 15000 }, `[data-testid=message-failure], ${ON_ITS_WAY}`)
 }
 
 // Runs in the page: the look of the box's control, from computed style
 // against the theme: in the box's row, before its facts, a round button
-// of the target's size whose face is the kit's round outline, the card
-// under the theme's edge, 36 across.
+// of the target's size on the box's glass, whose face, 36 across, draws
+// nothing at rest, and its mark 20 of the target's 44.
 function attachLook() {
-  const { colour } = window.e2e
   const control = document.querySelector('[data-testid=composer-attach]')
   const problems = []
   const box = control.getBoundingClientRect()
   const face = getComputedStyle(control, '::before')
   if (Math.abs(box.width - 44) > 0.5 || Math.abs(box.height - 44) > 0.5) problems.push(`its target ${box.width} by ${box.height}`)
-  if (face.backgroundColor !== colour('card') || face.borderTopColor !== colour('border')) problems.push(`its face ${face.backgroundColor} under ${face.borderTopColor}`)
+  if (control.dataset.variant !== 'glass' || window.e2e.parse(face.backgroundColor).a || window.e2e.parse(face.borderTopColor).a || face.boxShadow !== 'none') problems.push(`its face ${face.backgroundColor} under ${face.borderTopColor}, with ${face.boxShadow}, of ${control.dataset.variant}`)
   if (Math.abs(parseFloat(face.width) - 36) > 0.5) problems.push(`its face ${face.width} across`)
+  if (Math.abs(control.querySelector('svg').getBoundingClientRect().width - 20) > 0.5) problems.push(`its mark ${control.querySelector('svg').getBoundingClientRect().width} across`)
   const facts = document.querySelector('[data-testid=conversation-facts]')
   if (!(control.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING) || control.parentElement !== facts.parentElement) problems.push('not in the row before its facts')
   const name = control.textContent.trim() || control.getAttribute('aria-label')
@@ -493,9 +498,8 @@ function attachLook() {
 // a document a card of 64 tall at the well's corner on the sunken fill;
 // each card's words inside it, a long name cut on its one line; each
 // remove control a target of 44 whose face is the kit's round outline of
-// 24 on the item's upper right corner; a progress the meter's ring; a
-// failure's mark in red, and the sentences under the tray in red in the
-// small words.
+// 24 on the item's upper right corner; a progress the meter's ring; and a
+// failure's mark in red.
 function trayLook() {
   const { colour, themed } = window.e2e
   const problems = []
@@ -528,9 +532,12 @@ function trayLook() {
     const mark = item.querySelector('[data-testid=tray-mark]')
     if (mark && getComputedStyle(mark).color !== colour('destructive')) problems.push(`${name}: its mark in ${getComputedStyle(mark).color}`)
   }
-  const said = tray.querySelector('[data-testid=tray-sentences]')
-  if (said && (getComputedStyle(said).color !== colour('destructive') || getComputedStyle(said).fontSize !== themed('font-size', '--text-sm'))) problems.push(`its sentences in ${getComputedStyle(said).color} at ${getComputedStyle(said).fontSize}`)
   return problems
+}
+// The same, and that its sentences, where it has any, stand on the red band.
+async function trayLooks(page) {
+  const band = '[data-testid=file-tray] > [data-testid=tray-sentences]'
+  return [...(await page.evaluate(trayLook)), ...((await page.$('[data-testid=tray-sentences]')) ? await page.$eval(band, bandLook) : [])]
 }
 
 // Runs in the page: the look of the files of the `index`th message of the
@@ -674,7 +681,7 @@ async function pickerToViewer(server, mode, samples) {
   try {
     // The box with its control.
     const attach = await page.evaluate(attachLook)
-    record(`${where}: the box's control stands in its row before the facts, named "${WORDS.attach}", a round button of 44 with the kit's round outline as its face, and its input takes several files of any type`,
+    record(`${where}: the box's control stands in its row before the facts, named "${WORDS.attach}", a round button of 44 with the box's glass for its ground and no face of its own at rest, and its input takes several files of any type`,
       attach.problems.length === 0 && attach.name === WORDS.attach && attach.input.type === 'file' && attach.input.multiple && attach.input.accept === '',
       JSON.stringify(attach))
     await audited(app, mode, 'the box with its control')
@@ -702,7 +709,7 @@ async function pickerToViewer(server, mode, samples) {
         { state: 'arrived', face: 'div', named: null, mark: false, remove: WORDS.remove('itinerary.pdf'), progressing: false },
       ]) && arriving.said.length === 0 && arriving.held,
       JSON.stringify(arriving))
-    const look = await page.evaluate(trayLook)
+    const look = await trayLooks(page)
     record(`${where}: the tray's look: in the box's card above the box, a picture's square and a document's card of 64 at the well's corner on the sunken fill, each remove control a target of 44 with a face of 24 on the item's corner, the progress in the meter's colour`,
       look.length === 0, look.join(' | '))
     await audited(app, mode, 'the tray with a picture arriving and a document arrived')
@@ -863,7 +870,7 @@ async function failedUpload(server, mode, samples) {
         { state: 'failed', face: 'button', named: WORDS.retry('itinerary.pdf'), mark: true, remove: WORDS.remove('itinerary.pdf'), progressing: false },
       ]) && JSON.stringify(arriving.said) === JSON.stringify([WORDS.notUploaded('itinerary.pdf')]) && arriving.held,
       JSON.stringify(arriving))
-    const look = await page.evaluate(trayLook)
+    const look = await trayLooks(page)
     record(`${where}: the tray's look: in the box's card above the box, a picture's square and a document's card of 64 at the well's corner on the sunken fill, each remove control a target of 44 with a face of 24 on the item's corner, the progress in the meter's colour, the failure's mark and the sentence in red`,
       look.length === 0, look.join(' | '))
     await audited(app, mode, 'the tray with a picture arriving and a document failed')
@@ -1058,7 +1065,7 @@ async function reloaded(server, mode, samples) {
     const drawn = await page.evaluate(() => ({ title: document.querySelector('[data-testid=reader-title]')?.textContent.trim(), heading: document.querySelector('[data-testid=reader-document] h1')?.textContent.trim(), items: [...document.querySelectorAll('[data-testid=reader-document] li')].map((item) => item.textContent.trim()) }))
     record(`${where}: her Markdown, opened from its card after the reload, is drawn in the reader from the bytes the server keeps`,
       drawn.title === 'plan.md' && drawn.heading === 'The week' && JSON.stringify(drawn.items) === JSON.stringify(['Monday: the Uffizi at 8:15.', 'Tuesday: the train to Pisa.']), JSON.stringify(drawn))
-    await app.press('#back-to-conversation')
+    await goBack(page, app.press)
     await page.waitForSelector(CONVERSATION)
   } catch (error) {
     record(`${where}: sent and reloaded, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
@@ -1123,7 +1130,7 @@ async function presented(server, mode, samples) {
     await app.press('[data-chosen=plan]')
     await page.waitForSelector('[data-testid=reader-document]', { timeout: 5000 })
     const tabs = context.targets().filter((target) => target.url().includes('/api/files/')).length
-    await app.press('#back-to-conversation')
+    await goBack(page, app.press)
     await page.waitForSelector(CONVERSATION)
     refuse(405, `/api/files/${plan.id}`)
     const served = await page.evaluate(async (id) => {
@@ -1212,7 +1219,7 @@ async function refusals(server, mode, samples) {
     const received = await own.served.uploads(heard.posted())
     record(`${where}: of eleven files chosen, ten are taken and uploaded, the server receiving ten, and the eleventh is refused with its sentence, its upload never made`,
       JSON.stringify(eleven.said) === JSON.stringify([WORDS.tooMany]) && eleven.items.length === 10 && received === 10 && ten.length === 10 && !ten.some((upload) => upload.name === 'note-11.txt'), JSON.stringify({ said: eleven.said, received, heard: ten.map((upload) => upload.name) }))
-    const look = await page.evaluate(trayLook)
+    const look = await trayLooks(page)
     record(`${where}: a full tray keeps the tray's look, its row scrolling sideways within the box's card`, look.length === 0 && (await page.$eval('[data-testid=file-tray] ul', (row) => row.scrollWidth > row.clientWidth && getComputedStyle(row).overflowX === 'auto')), look.join(' | '))
     await audited(own, mode, 'a full tray, and the eleventh refused')
   } catch (error) {
@@ -1264,8 +1271,8 @@ async function refusals(server, mode, samples) {
     record(`${where}: each of the server's refusals of a file's bytes, bad_name, unsupported_type, too_large, unreadable and too_many_pixels, takes its file from the tray and leaves its sentence under it; an upload that never reached the server stays, marked, a button that retries it, its sentence there too`,
       JSON.stringify([...refused.said].sort()) === JSON.stringify([...meant].sort()) && JSON.stringify(refused.items.map((item) => [item.face, item.mark, item.named])) === JSON.stringify([['button', true, WORDS.retry('note-4.txt')]]),
       JSON.stringify(refused))
-    const look = await page.evaluate(trayLook)
-    record(`${where}: a failed item keeps the tray's look, its mark and the sentences in red`, look.length === 0, look.join(' | '))
+    const look = await trayLooks(page)
+    record(`${where}: a failed item keeps the tray's look, its mark in red, and the sentences are on the red band`, look.length === 0, look.join(' | '))
     await audited(theirs, mode, 'every refusal of the server\'s')
     page.off('request', lost)
     await page.setRequestInterception(false)
@@ -1318,7 +1325,7 @@ async function expired(server, mode, samples) {
     refuse(400, '/api/messages')
     await page.$eval('#composer-text', (box) => box.focus())
     await page.keyboard.type('The itinerary.')
-    await app.press('[data-testid=composer-send]')
+    await pressSend(page, app.press)
     await page.waitForFunction(() => document.querySelector('#composer-text').value === 'The itinerary.' || document.querySelector('[data-testid=message-failure]'), { timeout: 15000 })
     await traySettled(page)
     const back = await page.evaluate(() => ({
@@ -1342,6 +1349,9 @@ async function expired(server, mode, samples) {
   }
 }
 
+// Whether a request of the page's sends a message.
+const sendsMessage = (request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/messages'
+
 // 4b. A message sent again, and sent as new.
 async function resends(server, mode, samples) {
   const where = whereOf(server, mode)
@@ -1355,15 +1365,29 @@ async function resends(server, mode, samples) {
     await trayIs(page, 'arrived', 'arrived')
     await page.$eval('#composer-text', (box) => box.focus())
     await page.keyboard.type('The hill and the plan.')
-    await app.press('[data-testid=composer-send]')
+    await pressSend(page, app.press)
     await page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), {}, WORDS.sendAgain)
+    // Its request reaches the server a while after it is made, so that the
+    // App says that it is being sent for longer than sentAgain() takes to
+    // look, however fast the machine.
+    const late = async (request) => {
+      if (sendsMessage(request)) await sleep(SETTLED)
+      await request.continue().catch(() => {})
+    }
+    await page.setRequestInterception(true)
+    page.on('request', late)
     await sentAgain(app, '[data-testid=message-failure] button')
+    page.off('request', late)
+    await page.setRequestInterception(false)
     const resent = heard.sent().slice(-2)
-    const kept = (await app.served.read()).messages.filter((message) => message.id === resent[0].id)
+    // Newest first: his answer, and hers right before it.
+    const { messages } = await app.served.read()
+    const kept = messages.filter((message) => message.id === resent[0].id)
+    const answered = messages[0].sender === 'agent' && messages[1].id === resent[0].id
     record(`${where}: "${WORDS.sendAgain}" sends the message again with the same ID, words and files, in their order, and the server keeps it once, with its files, and answers it`,
       resent[0].id === resent[1].id && JSON.stringify(resent[0]) === JSON.stringify(resent[1]) && resent[0].files.length === 2 &&
-        kept.length === 1 && JSON.stringify(kept[0].files.map((file) => file.id)) === JSON.stringify(resent[0].files) && !(await page.$('[data-testid=message-failure]')),
-      JSON.stringify({ resent, kept }))
+        kept.length === 1 && JSON.stringify(kept[0].files.map((file) => file.id)) === JSON.stringify(resent[0].files) && answered && !(await page.$('[data-testid=message-failure]')),
+      JSON.stringify({ resent, kept, answered }))
 
     // Sent as new, its ID taken first by another device, with other words:
     // a new ID, and its files uploaded again.
@@ -1377,7 +1401,7 @@ async function resends(server, mode, samples) {
     failing.catch(() => {})
     const another = async (request) => {
       try {
-        if (taken === null && request.method() === 'POST' && new URL(request.url()).pathname === '/api/messages') {
+        if (taken === null && sendsMessage(request)) {
           taken = JSON.parse(request.postData()).id
           await (await fetch(`${app.served.url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: taken, text: 'Sent from another device.' }) })).text()
         }
@@ -1389,7 +1413,7 @@ async function resends(server, mode, samples) {
     }
     await page.setRequestInterception(true)
     page.on('request', another)
-    await app.press('[data-testid=composer-send]')
+    await pressSend(page, app.press)
     await Promise.race([failing, page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), { timeout: 15000 }, WORDS.sendAsNew)])
     // The conversation read again, as the App reads it on coming back
     // online, and as the real server's notices have it read: the other
@@ -1667,7 +1691,7 @@ async function underTheTop(server, mode, samples) {
         const scroller = document.querySelector(selector)
         if (!focused || !scroller.contains(focused)) return null
         const box = focused.getBoundingClientRect()
-        return { name: focused.dataset.testid ?? focused.localName, below: Math.round((box.top - window.e2e.topEdge()) * 10) / 10, foot: Math.round((scroller.getBoundingClientRect().bottom - box.bottom) * 10) / 10 }
+        return { name: focused.dataset.testid ?? focused.localName, below: Math.round((box.top - window.e2e.topEdge()) * 10) / 10, foot: Math.round((window.e2e.footEdge() - box.bottom) * 10) / 10 }
       }, CONVERSATION)
       if (!stop) {
         if (stops.length) break

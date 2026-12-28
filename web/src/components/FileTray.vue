@@ -2,8 +2,8 @@
 // FileTray: the files chosen for the next message (lib/tray.ts), in the
 // box's card above the box to type in: a row of items that scrolls
 // sideways when it holds more than the card is wide, and under it the
-// tray's sentences, of what was refused and of why each item failed, each
-// wrapping inside the card, however long a name in it.
+// tray's sentences, of what was refused and of why each item failed, on one
+// red band (BoxAlert), each wrapping inside it, however long a name in it.
 //
 // An item is its picture's preview (FilePreview), a square, or its
 // document's card (FileCard), with its remove control, the kit's small
@@ -20,13 +20,13 @@ import { RotateCwIcon, XIcon } from '@lucide/vue'
 import { unrefElement } from '@vueuse/core'
 import { computed, nextTick, type ComponentPublicInstance } from 'vue'
 import { Button } from '@/components/ui/button'
-import { FieldError } from '@/components/ui/field'
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { store } from '../app'
 import { FOCUS } from '../lib/tiles'
 import type { Item } from '../lib/tray'
 import { W } from '../lib/words'
+import BoxAlert from './BoxAlert.vue'
 import FileCard from './FileCard.vue'
 import FilePreview from './FilePreview.vue'
 
@@ -112,6 +112,6 @@ function remove(item: Item, event: MouseEvent) {
         </Button>
       </li>
     </ul>
-    <FieldError v-if="sentences.length" data-testid="tray-sentences" class="px-1 wrap-anywhere" :errors="sentences" />
+    <BoxAlert v-if="sentences.length" data-testid="tray-sentences" :sentences="sentences" />
   </div>
 </template>

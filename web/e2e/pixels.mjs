@@ -8,16 +8,13 @@
 
 // Takes the words and the marks of what `selector` finds off the page, and
 // gives each with its box, its ink and the least contrast it is held to:
-// each line of words, 4.5 to 1, and each icon, 3 to 1. An ink is [red,
+// each line of words, 4.5 to 1, a field's own or its placeholder among them, by
+// all the room that they have in it, and each icon, 3 to 1. An ink is [red,
 // green, blue, its share], as it is drawn. inksBack() puts them back.
 export const inksOff = (page, selector) => page.$eval(selector, (root) => {
-  const g = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })
-  const inkOf = (element) => {
-    g.clearRect(0, 0, 1, 1)
-    g.fillStyle = getComputedStyle(element).color
-    g.fillRect(0, 0, 1, 1)
-    const [r, green, b, a] = g.getImageData(0, 0, 1, 1).data
-    return [r, green, b, a / 255]
+  const inkOf = (element, part = null) => {
+    const { r, g, b, a } = window.e2e.parse(getComputedStyle(element, part).color)
+    return [r, g, b, a]
   }
   const drawn = (element) => element && !window.e2e.unseen(element)
   // A box, less what a part that cuts its words short cuts off.
@@ -39,6 +36,14 @@ export const inksOff = (page, selector) => page.$eval(selector, (root) => {
     range.selectNodeContents(node)
     for (const box of range.getClientRects()) inks.push({ name: `“${node.textContent.trim()}”`, ...seen(box, node.parentElement), ink: inkOf(node.parentElement), held: 4.5 })
   }
+  for (const field of root.querySelectorAll('textarea')) {
+    const says = field.value || field.placeholder
+    if (!says.trim() || !drawn(field)) continue
+    const { paddingLeft, paddingTop, paddingRight, paddingBottom } = getComputedStyle(field)
+    const { left, top, right, bottom } = field.getBoundingClientRect()
+    const room = { left: left + parseFloat(paddingLeft), top: top + parseFloat(paddingTop), right: right - parseFloat(paddingRight), bottom: bottom - parseFloat(paddingBottom) }
+    inks.push({ name: `“${says.trim()}”`, ...seen(room, field), ink: inkOf(field, field.value ? null : '::placeholder'), held: 4.5 })
+  }
   for (const icon of root.querySelectorAll('svg')) {
     if (!drawn(icon.parentElement)) continue
     const control = icon.closest('button, a')
@@ -48,15 +53,35 @@ export const inksOff = (page, selector) => page.$eval(selector, (root) => {
     element.style.transition = 'none'
     element.style.color = 'transparent'
   }
+  // A placeholder has a colour of its own, which no style of its field's reaches.
+  const none = new CSSStyleSheet()
+  none.replaceSync('textarea::placeholder { color: transparent !important }')
+  window.__placeholdersOff = none
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, none]
   return inks.filter((each) => each.width > 0 && each.height > 0)
 })
 export const inksBack = (page, selector) => page.$eval(selector, (root) => {
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== window.__placeholdersOff)
   const elements = [...root.querySelectorAll('*')]
   for (const element of elements) element.style.removeProperty('color')
   // Drawn once in their own colours before a transition could draw them so.
   root.getBoundingClientRect()
   for (const element of elements) element.style.removeProperty('transition')
 })
+
+// A picture of `clip`, a place in the page, in base64: within the window
+// wherever the place is whole in it. For one that goes past the window Chrome
+// lays the page out again, in a window of another size, and takes it as that
+// stands: the pointer is on nothing until it has told the page where it is once
+// more, and on a machine that is slow a part may not be drawn yet, so that what
+// is behind it is read in its place.
+export async function pictureAt(page, clip) {
+  const isInWindow = await page.evaluate(({ x, y, width, height }) => {
+    const past = Math.max(scrollX - x, scrollY - y, x + width - scrollX - innerWidth, y + height - scrollY - innerHeight)
+    return past < 0.01
+  }, clip)
+  return page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: !isInWindow })
+}
 
 // The least contrast each of `inks`, off the page, would have on what is
 // now drawn in its box: each with its `ratio`.
@@ -69,7 +94,7 @@ export async function leastUnder(page, inks) {
     width: Math.ceil(Math.max(...inks.map((each) => each.x + each.width))) - x,
     height: Math.ceil(Math.max(...inks.map((each) => each.y + each.height))) - y,
   }
-  const picture = await page.screenshot({ clip, encoding: 'base64' })
+  const picture = await pictureAt(page, clip)
   const ratios = await page.evaluate(leastIn, picture, clip, inks)
   return inks.map((each, index) => ({ ...each, ratio: ratios[index] }))
 }
@@ -83,6 +108,7 @@ export async function overColour(page, scroller, colour, read, kept = null) {
   const drawn = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await page.$eval(scroller, (view, colour, kept) => {
     view.style.backgroundColor = colour
+    view.style.backgroundImage = 'none'
     for (const child of view.children) if (!kept || !(child.matches(kept) || child.querySelector(kept))) child.style.visibility = 'hidden'
   }, colour, kept)
   await drawn()
@@ -91,6 +117,7 @@ export async function overColour(page, scroller, colour, read, kept = null) {
   } finally {
     await page.$eval(scroller, (view) => {
       view.style.removeProperty('background-color')
+      view.style.removeProperty('background-image')
       for (const child of view.children) child.style.removeProperty('visibility')
     })
     await drawn()
@@ -101,7 +128,7 @@ export async function overColour(page, scroller, colour, read, kept = null) {
 export async function drawnAt(page, points) {
   const found = []
   for (const { x, y } of points) {
-    const picture = await page.screenshot({ clip: { x, y, width: 1, height: 1 }, encoding: 'base64' })
+    const picture = await pictureAt(page, { x, y, width: 1, height: 1 })
     found.push((await page.evaluate(rowsOf, picture))[0].map(Math.round))
   }
   return found
@@ -135,7 +162,7 @@ export async function edgeDrawn(page, selector) {
   const sides = [{ x, y: top - 4, width: 1, height: 9 }, { x, y: bottom - 5, width: 1, height: 9 }, { x: left - 4, y, width: 9, height: 1 }, { x: right - 5, y, width: 9, height: 1 }]
   const read = []
   for (const clip of sides) {
-    const picture = await page.screenshot({ clip, encoding: 'base64' })
+    const picture = await pictureAt(page, clip)
     read.push(await page.evaluate(async (picture, across) => {
       const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
       const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
@@ -161,17 +188,20 @@ export async function edgeDrawn(page, selector) {
 // How well a line round a part is seen: the least contrast that it has with
 // what lies 4 outside it and with what lies 4 inside, read across the middle
 // of the part's upper edge and of its lower one, where the line is the point
-// between the two that stands out most from both.
-export async function lineSeen(page, selector) {
+// between the two that stands out most from both; or with what lies inside
+// alone, for `inside`, where that is what the line is drawn on and anything at
+// all may pass outside it.
+export async function lineSeen(page, selector, { inside = false } = {}) {
   const { x, top, bottom } = await page.$eval(selector, (part) => {
     const box = part.getBoundingClientRect()
     return { x: Math.round((box.left + box.right) / 2 + window.scrollX), top: box.top + window.scrollY, bottom: box.bottom + window.scrollY }
   })
   const seen = []
-  for (const y of [top - 4, bottom - 5]) {
-    const rows = await page.evaluate(rowsOf, await page.screenshot({ clip: { x, y, width: 1, height: 9 }, encoding: 'base64' }))
-    const [first, last] = [rows[0], rows.at(-1)]
-    seen.push(Math.max(...rows.slice(1, -1).map((row) => Math.min(ratioOf(row, first), ratioOf(row, last)))))
+  for (const [y, isUpper] of [[top - 4, true], [bottom - 5, false]]) {
+    const rows = await page.evaluate(rowsOf, await pictureAt(page, { x, y, width: 1, height: 9 }))
+    const beside = inside ? [rows.at(isUpper ? -1 : 0)] : [rows[0], rows.at(-1)]
+    const between = !inside ? rows.slice(1, -1) : isUpper ? rows.slice(Math.ceil((rows.length * 4) / 9), -1) : rows.slice(1, Math.floor((rows.length * 5) / 9))
+    seen.push(Math.max(...between.map((row) => Math.min(...beside.map((each) => ratioOf(row, each))))))
   }
   return Math.round(Math.min(...seen) * 100) / 100
 }
@@ -213,7 +243,7 @@ export async function ringSeen(page) {
 // difference in lightness, of 255, between two points of a row 2 apart, as
 // far as a letter's stroke is from the room beside it.
 export async function sharpest(page, clip) {
-  const picture = await page.screenshot({ clip, encoding: 'base64' })
+  const picture = await pictureAt(page, clip)
   return page.evaluate(async (picture, width) => {
     const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
     const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))

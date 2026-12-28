@@ -4,22 +4,24 @@
 // old state, and old blocks under one that is not; why it could not be read
 // and how old it is, each once and in its place, drawn and heard, and the
 // control that asks for it again; its shapes while it is read for the first
-// time; that it holds nothing; where the focus is once that control has gone;
+// time; that it holds nothing; one that has gone; where the focus is once that control has gone;
 // which of its questions takes a press, by what of it is in the open as it is
-// scrolled and as it is read again; and what it says, once each, as it closes,
-// is asked for again or has a question pressed. That any tool at all is opened so is held by
+// scrolled and as it is read again; what it says, once each, as it closes,
+// is asked for again, or has a question or a file pressed; and the row of a file
+// that it is brought back to. That any tool at all is opened so is held by
 // panel-unheard.ts, and how it looks, with what a browser alone does, by
 // e2e/kit.mjs.
 
 import { h, nextTick, ref, shallowRef } from 'vue'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PanelDialog from '../../src/components/PanelDialog.vue'
-import type { HeldPanel } from '../../src/lib/dashboard'
+import { goneFrom, type HeldPanel } from '../../src/lib/dashboard'
 import { isolated } from '../../src/lib/words'
 import { drawnRuns, heldPanel } from './held-panel'
 import { classes, mount, settle } from './kit-mount'
 import { lineBoxes } from './line-boxes'
 import { NOW, type Given } from './made-up-panels'
+import { desktop, media } from './media'
 import { modalDialogs } from './modal-dialogs'
 
 const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hour, minute).toISOString()
@@ -43,12 +45,14 @@ async function opened(given: Panel, more: { takesReplies?: boolean; quoted?: num
   made?.unmount()
   const panel = shallowRef<HeldPanel>(heldPanel(given))
   const isOpen = ref(true)
+  const retries = ref(true)
   const said: string[] = []
+  const it = ref<InstanceType<typeof PanelDialog> | null>(null)
   const close = () => {
     said.push('close')
     isOpen.value = false
   }
-  made = await mount(() => (isOpen.value ? [h(PanelDialog, { panel: panel.value, now: NOW, agent: 'Lark', ...more, onClose: close, onRetry: () => said.push('retry'), onReply: (number: number) => said.push(`reply ${number}`) })] : []))
+  made = await mount(() => (isOpen.value ? [h(PanelDialog, { ref: it, panel: panel.value, now: NOW, agent: 'Lark', retries: retries.value, ...more, onClose: close, onRetry: () => said.push('retry'), onReply: (number: number) => said.push(`reply ${number}`), onView: (file) => said.push(`view ${file.id}`), onRead: (file, scrolled) => said.push(`read ${file.id}, scrolled ${scrolled}`) })] : []))
   const { root } = made
   const part = (name: string) => root.querySelector<HTMLElement>(`[data-testid=${name}]`)
   const words = (name: string) => part(name) && drawnRuns(part(name)!).join(' ')
@@ -57,6 +61,7 @@ async function opened(given: Panel, more: { takesReplies?: boolean; quoted?: num
     part,
     words,
     said,
+    it: () => it.value!,
     // What is said large and the line under it, or null; and each block by its
     // handle.
     says: () => part('panel-says') && drawnRuns(part('panel-says')!),
@@ -66,6 +71,12 @@ async function opened(given: Panel, more: { takesReplies?: boolean; quoted?: num
     told: () => [drawnRuns(part('panel-head')!).slice(1).join(' '), root.querySelector('[data-testid=panel-says] ~ div [data-testid=panel-age]')?.textContent ?? null, part('panel-refresh') !== null],
     async becomes(next: Panel) {
       panel.value = heldPanel(next)
+      await nextTick()
+    },
+    // It goes, and is as whoever holds it gives it then.
+    async goes() {
+      panel.value = goneFrom(panel.value)
+      retries.value = false
       await nextTick()
     },
   }
@@ -257,6 +268,42 @@ describe('an opened panel that holds nothing', () => {
   })
 })
 
+describe('an opened panel that has gone', () => {
+  const GONE = `${isolated('Notes')} is no longer on the dashboard.`
+
+  it('says so at its head by its own title, once, with how old what it showed last is, and has no control, nor room for one, whatever the panel was: of the server’s own, of a tool in any state, read or not', async () => {
+    const line = { kind: 'text', text: 'A line' }
+    const states = ['connected', 'needs sign-in', 'failed', 'pending', 'disabled', 'not seen'].map((state) => ({ tool: 'connection:notes', kind: 'connection', state, blocks: [LIST] }))
+    for (const given of [{ blocks: [LIST] }, { blocks: [line] }, { blocks: [], failure: 'memory_unavailable' }, { blocks: [LIST], failure: 'conversation_unavailable', reason: 'key_missing' }, ...states]) {
+      const { root, part, told, goes } = await opened({ title: 'Notes', at: EARLIER, ...given })
+      await goes()
+      const [head, over, hasControl] = told()
+      // Under a state that comes first, how old they are stands over the blocks.
+      const isOver = 'state' in given && given.state !== 'connected'
+      expect([given, head, over, hasControl, timesHeard(root, GONE)]).toEqual([given, `${GONE}${isOver || !given.blocks.length ? '' : ' As of today at 07:56'}`, isOver ? 'As of today at 07:56' : null, false, 1])
+      expect(classes(part('panel-head')).filter((each) => each.includes('--beside'))).toEqual(['md:pr-(--beside)'])
+    }
+  })
+
+  it('keeps what it held, a state of its tool as one of before, and is asked for again no more, its spinner gone', async () => {
+    const { part, says, blocks, goes, root } = await opened({ title: 'Notes', tool: 'connection:notes', kind: 'connection', state: 'connected', at: EARLIER, refreshing: true, failure: 'failed', blocks: [LIST, PAIRS] })
+    const before = blocks()
+    await goes()
+    expect([before, blocks(), says(), root.querySelector('[data-slot=spinner]'), part('panel-status')!.textContent]).toEqual([['block-list', 'block-pairs'], ['block-list', 'block-pairs'], null, null, GONE])
+  })
+
+  it('has the focus on its title where the control that asks for it again had it', async () => {
+    const { root, part, goes } = await opened({ title: 'Notes', at: EARLIER, failure: 'failed', blocks: [LIST] })
+    part('panel-refresh')!.focus()
+    await goes()
+    expect(document.activeElement).toBe(root.querySelector('h2'))
+    const other = await opened({ title: 'Notes', at: EARLIER, failure: 'failed', blocks: [LIST] })
+    other.part('panel-close')!.focus()
+    await other.goes()
+    expect(document.activeElement).toBe(other.part('panel-close'))
+  })
+})
+
 describe('the focus in an opened panel', () => {
   const kept = { failure: 'failed', at: EARLIER, blocks: [LIST] }
 
@@ -332,6 +379,63 @@ describe('what an opened panel says', () => {
     expect([said, part('panel-dialog') !== null]).toEqual([['reply 4', 'reply 5'], true])
     expect([...root.querySelectorAll<HTMLElement>('[data-slot=block-question]')].map(({ dataset }) => dataset.state)).toEqual(['asked', 'quoted'])
     expect((await opened(asking)).root.querySelectorAll('ol button').length).toBe(0)
+  })
+
+  const FILE = { bytes: 2048, changed: '2027-04-15T00:10:00.123456789+00:00', time: at(15, 8, 10) }
+  const files = (...paths: [path: string, type: string][]) => ({ blocks: [line('A line over them.'), { kind: 'list', items: paths.map(([path, type]) => ({ title: path, file: path, media_type: type, ...FILE })) }] })
+  const MAP: [string, string] = ['trips/map.png', 'image/png']
+  const PLAN: [string, string] = ['trips/day-2.md', 'text/markdown']
+
+  it('is that a file was pressed, a picture to be viewed, and Markdown and text to be read with how far it was scrolled, and nothing of a PDF, whose link is its own; and it stays open', async () => {
+    media(desktop)
+    const { root, said, part } = await opened(files(MAP, PLAN, ['notes.txt', 'text/plain'], ['fares.pdf', 'application/pdf']))
+    part('panel-body')!.scrollTop = 140
+    const links = [...root.querySelectorAll('a')]
+    links[3].addEventListener('click', (event) => event.preventDefault())
+    for (const link of links) link.click()
+    await settle()
+    expect([said, part('panel-dialog') !== null]).toEqual([['view trips/map.png', 'read trips/day-2.md, scrolled 140', 'read notes.txt, scrolled 140'], true])
+  })
+
+  it('is brought back to the row of a file as it was scrolled, with the focus on it and it in the open, by the file’s path; and to its title where that file is there no more, or opens no more', async () => {
+    const scrollIntoView = vi.fn()
+    Object.assign(Element.prototype, { scrollIntoView })
+    const { root, part, it, becomes } = await opened(files(MAP, PLAN))
+    const back = () => {
+      scrollIntoView.mockClear()
+      root.querySelector<HTMLElement>('h2')!.focus()
+      it().backToRow({ file: PLAN[0], scrolled: 140 })
+      return [part('panel-body')!.scrollTop, document.activeElement === root.querySelector('h2') ? 'title' : document.activeElement!.querySelector('bdi')?.textContent, scrollIntoView.mock.calls, scrollIntoView.mock.contexts[0] === document.activeElement]
+    }
+    expect(back()).toEqual([140, 'trips/day-2.md', [[{ block: 'nearest' }]], true])
+    // One that came above it, and that file written again, are nothing to it.
+    await becomes({ blocks: [{ kind: 'list', items: [{ title: 'new.md', file: 'new.md', media_type: 'text/markdown', ...FILE }, { title: PLAN[0], file: PLAN[0], media_type: PLAN[1], ...FILE, bytes: 1 }] }] })
+    expect(back()[1]).toBe('trips/day-2.md')
+    await becomes({ blocks: [{ kind: 'list', items: [{ title: PLAN[0], file: PLAN[0], refused: 'not_read' }] }] })
+    expect(back()).toEqual([140, 'title', [], false])
+    await becomes(files(MAP))
+    expect(back()).toEqual([140, 'title', [], false])
+  })
+
+  it('is brought back to that row where it stands, as what was over it closes, by the same rule; and neither way is it scrolled by the focus, which a browser brings into its middle unless it is told not to', async () => {
+    Object.assign(Element.prototype, { scrollIntoView: vi.fn() })
+    const { root, part, it, becomes } = await opened(files(MAP, PLAN))
+    const { focus } = HTMLElement.prototype
+    vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
+      focus.call(this, options)
+      if (!options?.preventScroll) part('panel-body')!.scrollTop = 900
+    })
+    const ways = () => [() => it().toRow(PLAN[0]), () => it().backToRow({ file: PLAN[0], scrolled: 140 })].map((back) => {
+      part('panel-body')!.scrollTop = 60
+      ;(document.activeElement as HTMLElement).blur()
+      back()
+      return [part('panel-body')!.scrollTop, document.activeElement === root.querySelector('h2') ? 'title' : document.activeElement!.querySelector('bdi')?.textContent]
+    })
+    const seen = [ways()]
+    await becomes(files(MAP))
+    seen.push(ways())
+    vi.restoreAllMocks()
+    expect(seen).toEqual([[[60, PLAN[0]], [140, PLAN[0]]], [[60, 'title'], [140, 'title']]])
   })
 
   it('is that it has closed, once, by its cross, by the browser and by the page round it alike', async () => {

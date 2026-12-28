@@ -14,7 +14,7 @@ import { computed, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import DashboardPage, { type PanelQuestion } from '@/components/DashboardPage.vue'
 import DashboardTop from '@/components/DashboardTop.vue'
 import { ScrollEdge } from '@/components/ui/scroll-edge'
-import type { DashboardPhase, HeldPanel, NotKept } from '@/lib/dashboard'
+import type { DashboardPhase, HeldPanel, NotKept, PanelSize } from '@/lib/dashboard'
 import { madeUpServer, type MadeUpServer } from './made-up-server'
 import { AGENT, NOW } from './panels'
 
@@ -55,6 +55,11 @@ function choose(id: string, shown: boolean) {
   if (server.value) void server.value.dashboard.choose(id, shown)
   else change(id, { shown })
 }
+function resize(id: string, size: PanelSize) {
+  say('size', id, size)
+  if (server.value) void server.value.dashboard.resize(id, size)
+  else change(id, { size })
+}
 function change(id: string, more: Partial<HeldPanel>) {
   if (stood.takes) stood.panels = stood.panels.map((panel) => (panel.id === id ? { ...panel, ...more } : panel))
 }
@@ -74,7 +79,7 @@ const isPassing = ref(false)
     <header ref="header" class="relative z-top flex-none">
       <ScrollEdge class="[--color-background:var(--color-lit)]" />
       <div class="px-4 pt-[calc(env(safe-area-inset-top)+--spacing(2))] pb-top-foot max-[22rem]:px-2.5 md:px-6">
-        <DashboardTop :arranges="stood.arranges && stood.phase === 'shown'" :arranging="stood.arranging" :saving="server?.dashboard.state.savingOrder" :passing="isPassing" @back="say('back')" @edit="(say('edit'), (stood.arranging = true))" @done="(say('done'), (stood.arranging = false))" />
+        <DashboardTop :arranges="stood.arranges && stood.phase === 'shown'" :arranging="stood.arranging" :saving="server?.dashboard.state.saving" :passing="isPassing" @back="say('back')" @edit="(say('edit'), (stood.arranging = true))" @done="(say('done'), (stood.arranging = false))" />
       </div>
     </header>
     <main data-testid="view" class="relative -mt-[var(--top-height,0px)] min-h-0 flex-1 scroll-pt-[var(--top-height,0px)] overflow-x-hidden overflow-y-auto overscroll-contain pt-[var(--top-height,0px)]" @scroll.passive="isPassing = ($event.target as HTMLElement).scrollTop > 8">
@@ -88,7 +93,7 @@ const isPassing = ref(false)
         @retry="(say('retry'), server?.dashboard.refresh())"
         @edit="(say('edit'), (stood.arranging = true))"
         @arrange="arrange"
-        @size="(id, size) => (say('size', id, size), change(id, { size }))"
+        @size="resize"
         @choose="choose"
         @again="(say('again'), server?.dashboard.again())"
         @noted="(say('noted'), server?.dashboard.noted())"

@@ -1,15 +1,17 @@
 // The App kept live by the stream of notices (lib/live.ts, and the store's
-// use of it): what each notice reads again, and only once; what waits
-// while this device holds a stream of its own; the opening's catch up; and
-// the stream opened again, with a wait that grows.
+// use of it): what each notice reads again, and only once; which notice may
+// wait to be read, and how long; what waits while this device holds a stream
+// of its own; the opening's catch up; and the stream opened again, with a wait
+// that grows.
 
 import { describe, expect, it } from 'vitest'
 import type { Api, NoticeHandlers, NoticesOutcome } from '../../src/lib/api'
 import { buildEntries } from '../../src/lib/conversation'
 import { plain } from '../../src/lib/grants'
 import { sentenceOf } from '../../src/lib/log'
-import { AFTER_OWN, GATHER, LIVED, NOTICE_WAITS, OWN, READS_FOR, createLive, type Read } from '../../src/lib/live'
+import { AFTER_OWN, GATHER, LIVED, MAY_WAIT, OWN, READS_FOR, createLive, type Read } from '../../src/lib/live'
 import { STREAM_SILENCE } from '../../src/lib/store'
+import { WAITS } from '../../src/lib/waits'
 import { device } from './device'
 import { fake, request, settle } from './fake'
 import { named } from './named'
@@ -155,6 +157,188 @@ describe('a notice', () => {
   })
 })
 
+// When the dashboard is read again over the milliseconds given, a hundredth of
+// a second at a time, `at` called at each with the time since the first.
+function readOver(one: Awaited<ReturnType<typeof opened>>, milliseconds: number, at: (time: number) => void): number[] {
+  const times: number[] = []
+  for (let time = 0; time < milliseconds; time += 10) {
+    at(time)
+    const before = one.store.state.dashboardNoticed
+    one.advance(10)
+    if (one.store.state.dashboardNoticed > before) times.push(time + 10)
+  }
+  return times
+}
+
+// The connection lost, `meanwhile` called as it is, until a stream is open again
+// after three seconds: how many times the dashboard is read over those.
+async function lose(one: Awaited<ReturnType<typeof opened>>, meanwhile = () => {}): Promise<number> {
+  const before = one.store.state.dashboardNoticed
+  one.stream().end()
+  meanwhile()
+  await settle()
+  one.advance(3000)
+  await settle()
+  const lost = one.store.state.dashboardNoticed - before
+  one.open()
+  return lost
+}
+
+// A notice of the subagents where the connection is lost 300 ms after it: how
+// many times the dashboard is read while it is lost, and when over the second
+// after a stream is open again, nothing having changed since.
+async function readAsLost(one: Awaited<ReturnType<typeof opened>>, meanwhile = () => {}): Promise<{ lost: number; again: number[] }> {
+  one.announce('subagents')
+  one.advance(300)
+  return { lost: await lose(one, meanwhile), again: readOver(one, 1000, () => {}) }
+}
+
+// This device's own reply, held until the function that this gives is called.
+async function replying(one: Awaited<ReturnType<typeof opened>>): Promise<() => void> {
+  let end = () => {}
+  one.world.steps.push(async (_id, _text, handlers) => {
+    handlers.notice?.(one.server.number)
+    await new Promise<void>((resolve) => (end = resolve))
+    return { kind: 'reply', text: 'Each of them is back.', contextTokens: 1, contextWindow: 2 }
+  })
+  one.store.send('Count the steps, and list the ferries.')
+  await settle()
+  return () => end()
+}
+
+describe('a notice of the subagents, which may wait a second', () => {
+  it('has the dashboard read again within its second, and once', async () => {
+    const one = await opened()
+    const before = { ...one.calls }
+    expect(readOver(one, 4000, (time) => time === 0 && one.announce('subagents'))).toEqual([1000])
+    expect([MAY_WAIT, READS_FOR.subagents, one.calls]).toEqual([{ subagents: 1000 }, ['dashboard'], before])
+  })
+
+  it('is read for no more than once a second, forty of them in ten seconds, and the last of them always', async () => {
+    const one = await opened()
+    const times = readOver(one, 13000, (time) => time < 10000 && time % 250 === 0 && one.announce('subagents'))
+    const gaps = times.slice(1).map((time, at) => time - times[at])
+    // As they come, and not only once they have ended.
+    expect([times.length >= 9, times.length <= 11, Math.min(...gaps) >= 1000, times.at(-1)! > 9750]).toEqual([true, true, true, true])
+  })
+
+  it('is read with one that may not wait, which is read when it would be without it', async () => {
+    const one = await opened()
+    const during = readOver(one, 13000, (time) => {
+      if (time < 10000 && time % 250 === 0) one.announce('subagents')
+      if (time === 4600) one.announce('queue')
+    })
+    expect(during.filter((time) => time > 4600)[0]).toBe(4600 + GATHER)
+    // It takes with it those before it and those heard as it is gathered, and
+    // the next of them has a second of its own.
+    const heard = { 0: 'subagents', 500: 'queue', 520: 'subagents', 700: 'subagents' } as Record<number, string>
+    expect(readOver(one, 4000, (time) => heard[time] && one.announce(heard[time]))).toEqual([500 + GATHER, 1700])
+    expect(readOver(one, 4000, (time) => time < 530 && heard[time] && one.announce(heard[time]))).toEqual([500 + GATHER])
+  })
+
+  it('is not hurried by one that asks for something else', async () => {
+    const one = await opened()
+    const heard = { 0: 'subagents', 100: 'names' } as Record<number, string>
+    expect(readOver(one, 3000, (time) => heard[time] && one.announce(heard[time]))).toEqual([1000])
+  })
+
+  it('leaves what another notice asks for to be gathered as ever', async () => {
+    const one = await opened()
+    const before = one.calls.messages
+    const heard = { 0: 'subagents', 980: 'message', 1010: 'message' } as Record<number, string>
+    expect(readOver(one, 3000, (time) => heard[time] && one.announce(heard[time]))).toEqual([1000])
+    await settle()
+    expect(one.calls.messages).toBe(before + 1)
+  })
+
+  it('has it read while this device holds its own reply, and nothing of the conversation', async () => {
+    const one = await opened()
+    let end = () => {}
+    one.world.steps.push(async (_id, _text, handlers) => {
+      handlers.notice?.(one.server.number)
+      one.announce('message')
+      one.announce('subagents')
+      await new Promise<void>((resolve) => (end = resolve))
+      return { kind: 'reply', text: 'Each of them is back.', contextTokens: 1, contextWindow: 2 }
+    })
+    const read = one.calls.messages
+    one.store.send('Count the steps, and list the ferries.')
+    await settle()
+    const during = [readOver(one, 1000, () => {}), one.calls.messages - read]
+    end()
+    await settle()
+    expect(during).toEqual([[1000], 0])
+  })
+
+  it('that waits as the connection is lost is read once the stream is open again, and not before', async () => {
+    const one = await opened()
+    expect(await readAsLost(one)).toEqual({ lost: 0, again: [GATHER] })
+    // And the next has a second of its own.
+    expect(readOver(one, 3000, (time) => time === 0 && one.announce('subagents'))).toEqual([1000])
+  })
+
+  it('that waits as the connection is lost is read as soon while this device holds its own reply', async () => {
+    const one = await opened()
+    const read = one.calls.messages
+    const end = await replying(one)
+    const during = [await readAsLost(one), one.calls.messages - read]
+    end()
+    await settle()
+    expect(during).toEqual([{ lost: 0, again: [GATHER] }, 0])
+  })
+
+  it('that waits as the connection is lost is read once the stream is open again, whatever was read of it meanwhile', async () => {
+    const one = await opened()
+    const end = await replying(one)
+    // Heard while the reply was held, and read for as that ends.
+    const meanwhile = () => {
+      one.stream().handlers.notice?.((one.server.number += 1), 'memory')
+      end()
+    }
+    expect(await readAsLost(one, meanwhile)).toEqual({ lost: 1, again: [GATHER] })
+  })
+
+  it('that waits is read though the connection is lost again before that, just as a stream has opened', async () => {
+    const one = await opened()
+    one.announce('subagents')
+    one.advance(300)
+    await lose(one)
+    one.advance(20)
+    await lose(one)
+    expect([one.streams.length, readOver(one, 1000, () => {})]).toEqual([3, [GATHER]])
+  })
+
+  it('whose second is over while a stream is asked for and not open yet waits until it is', async () => {
+    const one = await opened()
+    one.announce('subagents')
+    one.advance(300)
+    one.stream().end()
+    await settle()
+    // Asked for at once, as the App wakes.
+    await one.store.wake()
+    await settle()
+    const asked = [one.streams.length, readOver(one, 2000, () => {})]
+    one.open()
+    expect([...asked, readOver(one, 1000, () => {})]).toEqual([2, [], [GATHER]])
+  })
+
+  it('that waits as the server starts again, with lower numbers, hides none that comes after', async () => {
+    const one = await opened()
+    one.server.number = 1000
+    one.announce('subagents')
+    one.server.number = 2
+    one.stream().end()
+    await settle()
+    // Opened again at once, while that notice waits still.
+    await one.store.wake()
+    await settle()
+    expect(one.streams.length).toBe(2)
+    one.open()
+    expect(readOver(one, 1000, () => {})).toEqual([GATHER])
+    expect(readOver(one, 1000, (time) => time === 0 && one.announce('queue'))).toEqual([GATHER])
+  })
+})
+
 describe('a notice of the names', () => {
   it('shows a photo changed on another device, and never puts back an older one over this device’s change', async () => {
     const one = await opened()
@@ -212,7 +396,7 @@ describe('the stream', () => {
     one.server.number += 3
     one.stream().end()
     await settle()
-    one.advance(NOTICE_WAITS[0])
+    one.advance(WAITS[0])
     await settle()
     expect(one.streams.length).toBe(2)
     one.open()
@@ -233,7 +417,7 @@ describe('the stream', () => {
     one.server.number = 2
     one.stream().end()
     await settle()
-    one.advance(NOTICE_WAITS[0])
+    one.advance(WAITS[0])
     await settle()
     one.open()
     one.advance(GATHER)
@@ -243,6 +427,45 @@ describe('the stream', () => {
     one.advance(GATHER)
     await settle()
     expect(one.calls.messages).toBe(read.messages + 2)
+  })
+
+  it('is said to have opened each time it does, once: with the number it had, on a server started again, and while this device holds a stream of its own', async () => {
+    const one = device()
+    await one.store.start()
+    await settle()
+    const seen = [one.store.state.noticesOpened]
+    const open = async () => {
+      one.open()
+      one.advance(GATHER)
+      await settle()
+      seen.push(one.store.state.noticesOpened)
+    }
+    const openAgain = async () => {
+      one.stream().end()
+      await settle()
+      one.advance(WAITS.at(-1)!)
+      await settle()
+      await open()
+    }
+    await open()
+    await openAgain()
+    one.server.number = 1000
+    one.announce('message')
+    one.server.number = 2
+    await openAgain()
+    await new Promise<void>((ends) => {
+      one.world.steps.push(async () => {
+        await openAgain()
+        ends()
+        return { kind: 'reply', text: 'Five days, then.', contextTokens: 1, contextWindow: 2 }
+      })
+      one.store.send('Plan.')
+    })
+    // What waited for it to end is read now, the opening among it.
+    await settle()
+    one.advance(GATHER)
+    await settle()
+    expect([...seen, one.store.state.noticesOpened]).toEqual([0, 1, 2, 3, 4, 4])
   })
 
   it('that ends is opened again after a wait that grows to half a minute, and begins again once one stays open', async () => {
@@ -266,7 +489,7 @@ describe('the stream', () => {
     one.stream().end()
     await settle()
     const count = one.streams.length
-    one.advance(NOTICE_WAITS[0])
+    one.advance(WAITS[0])
     await settle()
     expect(one.streams.length).toBe(count + 1)
   })
@@ -299,7 +522,7 @@ describe('the stream', () => {
     one.store.checkStream()
     await settle()
     expect(one.streams[0].aborted).toBe(true)
-    one.advance(NOTICE_WAITS[0])
+    one.advance(WAITS[0])
     await settle()
     expect(one.streams.length).toBe(2)
   })
@@ -446,6 +669,7 @@ function readsOnItsOwnTurn(kind: string): Read[] {
       asked.push(read)
       return false
     },
+    opened: () => {},
     silence: STREAM_SILENCE,
   })
   for (const read of EVERY) live.ended(read, live.began(read), 'shown', 0)

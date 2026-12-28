@@ -42,6 +42,7 @@ from theophilus.guardrails import Guardrails
 from theophilus.notices import NoticeBoard
 from theophilus.ports.notices import MEMORY
 from theophilus.ports.provider import Reply, Usage
+from theophilus.turn import Turn
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import first_words
 from theophilus.use_cases.naming import naming
@@ -142,7 +143,7 @@ def main():
     go = threading.Event()
     provider = Provider(guardrails, go)
     names = lambda: settings.read().names
-    turn = threading.Lock()
+    turn = Turn()
 
     def chat(*args, **kwargs):
         with guardrails.turn():

@@ -1,19 +1,19 @@
 // The edges of the top in one row and the box to type in as one card: the
 // built App, against the stub, in headless Chrome. Where a thumb lands
 // round Send and Update now, and what a tap on the card outside its text
-// does; a click and a drag in the text, which stay the text's; the focus
-// on the card in each theme and with forced colours, and the edge the top's
-// glasses have then, and where more contrast is asked for; a model's name of
+// does; a click and a drag in the text, which stay the text's; the line that
+// the focus draws inside the box's edge in each theme and with forced colours,
+// and the edge the top's glasses have then, and where more contrast is asked for; a model's name of
 // forty characters with no space, at 320 points with the text raised by
 // half; what the App counts as covered at its foot while the page is
 // pinch-zoomed with no keyboard; and the foot's room for the home
 // indicator, less what is covered. Each check is named, and a check that
 // fails says what it found. Then the card's padding under the row, at the
-// phone sizes where the row is one line; the box, its card and its row of
-// the model and the rings as A draws them, with the week's usage, before it
-// is reported and where it never is; the model's menu above the card, and
+// phone sizes; the box, its pane and its row of the two round controls and
+// the model as they are drawn; the model's menu above the card, and
 // closed by a press outside one frame after it opens; and a model chosen
-// and not saved. Run after `npm run build`: node e2e/top-and-box-edges.mjs.
+// and not saved, which is said on a band over the message's own field, with the
+// row where it was. Run after `npm run build`: node e2e/top-and-box-edges.mjs.
 // APP may name another build to drive.
 
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -21,7 +21,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { bandLook } from './box-look.mjs'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { paneLook } from './kit/glass.mjs'
+import { lineSeen } from './pixels.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 
@@ -33,9 +36,8 @@ const PHONE = { width: 402, height: 874, deviceScaleFactor: 3, isMobile: true, h
 const NARROW = { width: 320, height: 568, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
 const HOUR = 60 * 60 * 1000
+const CARD = '[data-testid=composer-card]'
 const MODEL_40 = 'claude-sonnet-5-5-20261201-experimental1'
-// A week's usage, as the server gives it, a day before its reset.
-const WEEK = { window: 604800, used: 0.37, resets_at: new Date(Date.now() + 24 * HOUR).toISOString().replace(/\.\d+Z$/, 'Z') }
 
 const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-top-and-box-edges-'))
 const browser = await puppeteer.launch({
@@ -55,7 +57,7 @@ function record(name, ok, detail) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // A conversation with something to update, a model and the context known.
-async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, contrast = false, raised = false, reportsUsage = true, usage = null } = {}) {
+async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, contrast = false, raised = false } = {}) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent, user: 'Ines' }
   if (model) stub.state.models.chosen = { conversation: model }
@@ -69,7 +71,6 @@ async function open(viewport, theme, { model = 'opus', context = { tokens: 30000
     time: new Date(t - (10 - i) * 60000).toISOString(),
   }))
   if (context) stub.state.context = context
-  Object.assign(stub.state, { reportsUsage, usage })
   const url = await stub.start()
   const ctx = await browser.createBrowserContext()
   const page = await ctx.newPage()
@@ -164,22 +165,21 @@ try {
       await blur(page)
       const send = await rect(page, '[data-testid=composer-send]')
       const facts = await rect(page, '[data-testid=conversation-facts]')
-      const context = await rect(page, '[data-testid=context-ring]')
+      const model = await rect(page, '[data-testid=model-menu-trigger]')
       const card = await rect(page, '[data-testid=composer-card]')
       const row = await rect(page, '[data-testid=composer-row]')
       const text = await rect(page, '#composer-text')
       // The empty part of the row is taken at its middle: within about ten
       // points of Send, the browser's touch adjustment gives a tap to Send,
       // as it does round any button, the model's pill among them, and so a
-      // tap under the row is taken under the context's ring, where no
-      // control stands within that reach. A tap in the card's padding beside
+      // tap under the row is taken under that part too, where no control
+      // stands within that reach. A tap in the card's padding beside
       // the text is given to the box itself, which places the caret beside
       // it, at the start of the line, as a tap in the text does.
       const spots = [
-        ['the empty part of the row, between the context and Send', (context.right + send.left) / 2, row.top + row.height / 2, 'end'],
-        ['the context\'s ring and its words, in the row', context.left + 8, context.top + context.height / 2, 'end'],
+        ['the empty part of the row, between the model and Send', (model.right + send.left) / 2, row.top + row.height / 2, 'end'],
         ['the card\'s padding, left of the text', card.left + 2, text.top + text.height / 2, 'start'],
-        ['the card\'s padding, under the row, under the context\'s ring', context.left + context.width / 2, card.bottom - 2, 'end'],
+        ['the card\'s padding, under the row, under its empty part', (model.right + send.left) / 2, card.bottom - 2, 'end'],
       ]
       for (const [where, x, y, at] of spots) {
         await page.$eval('#composer-text', (box) => box.setSelectionRange(5, 5))
@@ -196,11 +196,11 @@ try {
       }
 
       // Update now, the gear and the name's column do not lie over each
-      // other, and Send does not lie over the model or the context.
+      // other, and Send does not lie over the model.
       const update = await rect(page, '#update-now')
       const gear = await rect(page, '#open-settings')
       const who = await rect(page, '[data-testid=who-text]')
-      const pairs = [['Update now', update, 'the gear', gear], ['Update now', update, 'the name and the memory\'s line', who], ['Send', send, 'the model and the context', facts]]
+      const pairs = [['Update now', update, 'the gear', gear], ['Update now', update, 'the name and the memory\'s line', who], ['Send', send, 'the model', facts]]
       for (const [a, ra, b, rb] of pairs) {
         const o = overlap(ra, rb)
         record(`${a} does not lie over ${b}`, o.x * o.y === 0, `${o.x.toFixed(1)} by ${o.y.toFixed(1)}`)
@@ -237,46 +237,23 @@ try {
     }
   }
 
-  // 2. The focus on the card, in each theme: its edge stands at 3 to 1
-  // against what is beside it, the card inside and the foot outside, and
-  // turns the secondary text's colour, as direction A draws it; the box
-  // draws no ring of its own. The change
-  // between the resting and the focused colour (WCAG 2.4.13, AAA) is not
-  // what the App holds to, and is not measured. Then with forced colours.
+  // 2. The focus in the box, in each theme: a line stands inside the pane's edge
+  // while its field has the focus, and then alone, at 3 to 1 against the pane
+  // inside it and the page outside, from pixels; and the field draws no ring of its
+  // own. The change between the resting and the focused edge (WCAG 2.4.13, AAA) is
+  // not what the App holds to, and is not measured. Then with forced colours, which
+  // draw no shadow: the edge itself is a line there, and three times as wide.
+  const ring = (page) => page.$eval('#composer-text', (box) => (({ outlineStyle, outlineWidth }) => `${outlineStyle} ${outlineWidth}`)(getComputedStyle(box)))
   for (const theme of ['light', 'dark']) {
     const { page, close } = await open(PHONE, theme)
     try {
-      const read = () => page.evaluate(() => {
-        const card = getComputedStyle(document.querySelector('[data-testid=composer-card]'))
-        const box = getComputedStyle(document.querySelector('#composer-text'))
-        return { edge: card.borderTopColor, width: card.borderTopWidth, shadow: card.boxShadow, inside: card.backgroundColor, outside: getComputedStyle(document.querySelector('[data-testid=foot]')).backgroundColor, outline: `${box.outlineStyle} ${box.outlineWidth} ${box.outlineColor}` }
-      })
       await blur(page)
-      const resting = await read()
+      const resting = await lineSeen(page, CARD)
       await page.focus('#composer-text')
       await sleep(150)
-      const focused = await read()
-      const ratio = (a, b) => page.evaluate((one, two) => {
-        const parse = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number)
-        const lum = (rgb) => {
-          const [r, g, b2] = rgb.map((v) => {
-            v /= 255
-            return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
-          })
-          return 0.2126 * r + 0.7152 * g + 0.0722 * b2
-        }
-        const [h, l] = [lum(parse(one)), lum(parse(two))].sort((x, y) => y - x)
-        return (h + 0.05) / (l + 0.05)
-      }, a, b)
-      const inside = await ratio(focused.edge, focused.inside)
-      const outside = await ratio(focused.edge, focused.outside)
-      const token = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-muted-foreground').trim())
-      const hex = /^#(..)(..)(..)$/.exec(token)
-      const secondary = hex ? `rgb(${parseInt(hex[1], 16)}, ${parseInt(hex[2], 16)}, ${parseInt(hex[3], 16)})` : token
-      const turned = focused.edge !== resting.edge && focused.width === resting.width
-      record(`${theme}: the card's focused edge stands at 3 to 1 against the card and the foot, turns the secondary text's colour, and the box draws no ring`,
-        inside >= 3 && outside >= 3 && turned && focused.outline.startsWith('none') && focused.edge === secondary,
-        `${inside.toFixed(2)} to 1 inside, ${outside.toFixed(2)} outside; resting ${resting.edge} ${resting.width}, focused ${focused.edge} ${focused.width} (the secondary text's colour is ${secondary}); the box's outline ${focused.outline}`)
+      const focused = await lineSeen(page, CARD)
+      record(`${theme}: while its field has the focus, and then alone, a line inside the box's edge stands at 3 to 1 against the box and the page, and the field draws no ring`,
+        resting < 3 && focused >= 3 && (await ring(page)).startsWith('none'), `${focused} to 1 focused, ${resting} at rest; the field's outline ${await ring(page)}`)
     } finally {
       await close()
     }
@@ -286,19 +263,16 @@ try {
     const { page, close } = await open(PHONE, 'dark', { forced: true })
     try {
       const forced = await page.evaluate(() => matchMedia('(forced-colors: active)').matches)
-      const read = () => page.evaluate(() => {
-        const card = getComputedStyle(document.querySelector('[data-testid=composer-card]'))
-        const box = getComputedStyle(document.querySelector('#composer-text'))
-        return `edge ${card.borderTopColor} ${card.borderTopWidth}; shadow ${card.boxShadow}; outline ${box.outlineStyle} ${box.outlineWidth}; box's edge ${box.borderTopColor}`
-      })
+      const line = () => page.$eval(CARD, (card) => (({ outlineStyle, outlineWidth, boxShadow }) => `${outlineStyle} ${outlineWidth}, shadow ${boxShadow}`)(getComputedStyle(card)))
       await blur(page)
-      const resting = await read()
+      const resting = await line()
       await page.screenshot({ path: path.join(SHOTS, 'edges-forced-colours-resting.png') })
       await page.focus('#composer-text')
       await sleep(150)
-      const focused = await read()
+      const focused = await line()
+      const seen = await lineSeen(page, CARD)
       await page.screenshot({ path: path.join(SHOTS, 'edges-forced-colours-focused.png') })
-      record('with forced colours, the card shows that the box has the focus', forced && resting !== focused, `forced colours ${forced ? 'on' : 'not applied'}; resting: ${resting}; focused: ${focused}`)
+      record('with forced colours, the line round the box is 1 wide at rest and 3 while its field has the focus, at 3 to 1', forced && resting === 'solid 1px, shadow none' && focused === 'solid 3px, shadow none' && seen >= 3, `forced colours ${forced ? 'on' : 'not applied'}; resting: ${resting}; focused: ${focused}, ${seen} to 1`)
       // The glasses of the top, over the conversation and over Settings,
       // whose edge is otherwise a shadow, which these colours do not draw.
       await blur(page)
@@ -391,7 +365,7 @@ try {
       await sleep(300)
       const foot = (covered) => page.evaluate((px) => {
         if (px !== null) document.documentElement.style.setProperty('--app-covered', `${px}px`)
-        return parseFloat(getComputedStyle(document.querySelector('[data-testid=foot]')).paddingBottom)
+        return document.querySelector('[data-testid=foot]').getBoundingClientRect().bottom - document.querySelector('[data-testid=composer]').getBoundingClientRect().bottom
       }, covered)
       const seen = {
         given,
@@ -405,8 +379,8 @@ try {
       await close()
     }
   }
-  // 6. The card's padding under the row, at the phone sizes where the row
-  // is one line, under the context's ring, where no control stands within
+  // 6. The card's padding under the row, at the phone sizes, under the row's
+  // empty part, where no control stands within
   // the browser's reach: a tap there is the box's, and puts the caret at
   // the end of its text. Within that reach of the model's pill or Send, a
   // tap is theirs, as round any button.
@@ -417,15 +391,15 @@ try {
       await page.$eval('#composer-text', (box) => box.setSelectionRange(5, 5))
       await blur(page)
       const card = await rect(page, '[data-testid=composer-card]')
-      const context = await rect(page, '[data-testid=context-ring]')
-      const [x, y] = [context.left + context.width / 2, card.bottom - 2]
+      const [model, send] = [await rect(page, '[data-testid=model-menu-trigger]'), await rect(page, '[data-testid=composer-send]')]
+      const [x, y] = [(model.right + send.left) / 2, card.bottom - 2]
       await page.touchscreen.tap(x, y)
       await sleep(400)
       const seen = await page.evaluate(() => {
         const box = document.getElementById('composer-text')
         return { menu: Boolean(document.querySelector('[role=menu]')), focus: document.activeElement?.id || document.activeElement?.localName, caret: [box.selectionStart, box.selectionEnd], end: box.value.length }
       })
-      record(`at ${width} points, a tap on the card's padding under the row, under the context's ring, puts the caret in the box at the end of its text`,
+      record(`at ${width} points, a tap on the card's padding under the row, under its empty part, puts the caret in the box at the end of its text`,
         !seen.menu && seen.focus === 'composer-text' && seen.caret[0] === seen.end && seen.caret[1] === seen.end,
         `tap at ${x.toFixed(0)},${y.toFixed(0)}: menu ${seen.menu ? 'open' : 'shut'}, focus on ${seen.focus}, caret at ${seen.caret.join('-')} of ${seen.end}`)
     } finally {
@@ -433,45 +407,24 @@ try {
     }
   }
 
-  // 7. The box as A draws it, in each theme, with the week's usage, before
-  // it is reported and with a provider that does not report it: the card's
-  // edge, corner and elevation, the room under its row, Send's face, and
-  // the row of the model and the rings, each ring's words 4 from it, the
-  // rings 8 apart, the model's pill holding its own room before them; the
-  // week's ring filled to its share, or its track alone with "Week" beside
-  // it and no number, or no ring of it and nothing in its place.
+  // 7. The box as it is drawn, in each theme: the pane's tint, edge and corner, the
+  // room under its row, Send's face, and in the row the control that attaches
+  // files, the one that opens the dashboard, both bare, and the model, with no
+  // gap between them.
   for (const theme of ['light', 'dark']) {
-    for (const [state, usage, reportsUsage] of [['with the week\'s usage', WEEK, true], ['before the usage is reported', null, true], ['with a provider that reports no usage', null, false]]) {
-      const { page, close } = await open(PHONE, theme, { usage, reportsUsage })
-      try {
-        await blur(page)
-        await sleep(300)
-        const held = await page.evaluate(boxLook, { rings: reportsUsage ? ['context-ring', 'usage-ring'] : ['context-ring'], week: usage && 37 })
-        await typeInto(page, 'Ready to send')
-        await blur(page)
-        await sleep(300)
-        const ready = await page.evaluate(sendFace)
-        const problems = [...held, ...ready]
-        record(`${theme}, ${state}: the card's edge, corner and elevation, the room under its row, its words at a field's size, Send's face held and ready, and the row of the model and the ${reportsUsage ? 'two rings' : 'context\'s ring alone'} as A draws them`,
-          problems.length === 0, problems.join(' | '))
-        if (reportsUsage) {
-          // The week's ring, as Chrome gives it to a screen reader: one
-          // meter, named in full, at its value, and the drawn "Week" and
-          // "37%" not heard again beside it; or no meter, its name in full
-          // and that there is no reading.
-          const meant = usage ? 'meter "Weekly usage" 37' : 'text "Weekly usage", text "No reading yet"'
-          const heard = []
-          const walk = (node) => {
-            if (node.role === 'meter') heard.push(`meter "${node.name}" ${node.value}`)
-            else if (node.role === 'StaticText') heard.push(`text "${node.name}"`)
-            for (const child of node.children ?? []) walk(child)
-          }
-          walk(await page.accessibility.snapshot({ root: await page.$('[data-testid=usage-ring]'), interestingOnly: false }))
-          record(`${theme}, ${state}: the week's ring is heard as ${meant}, while "Week" is drawn`, heard.join(', ') === meant, heard.join(', '))
-        }
-      } finally {
-        await close()
-      }
+    const { page, close } = await open(PHONE, theme)
+    try {
+      await blur(page)
+      await sleep(300)
+      const held = [...(await page.$$eval(CARD, paneLook)), ...(await page.evaluate(boxLook))]
+      await typeInto(page, 'Ready to send')
+      await blur(page)
+      await sleep(300)
+      const problems = [...held, ...await page.evaluate(sendFace)]
+      record(`${theme}: the box's tint, edge and corner, the room under its row, its words at a field's size, Send's face held and ready, and the row's two round controls, bare, and the model after them, with no gap`,
+        problems.length === 0, problems.join(' | '))
+    } finally {
+      await close()
     }
   }
 
@@ -510,9 +463,9 @@ try {
   }
 
   // 9. A model chosen in the menu that could not be saved: the App's
-  // sentence, red with its icon, on a line of its own in the row, as an
-  // alert; the pill names the model the server holds; and the next choice,
-  // saved, takes the sentence away.
+  // sentence, on the red band, right over the message's own field, as an alert,
+  // with the row where it was; the pill names the model the server holds; and the
+  // next choice, saved, takes the band away.
   {
     const { page, close } = await open(PHONE, 'light')
     try {
@@ -529,25 +482,27 @@ try {
         await sleep(600)
       }
       refuse('net::ERR_FAILED', '/api/models')
+      const controls = () => page.$$eval('[data-testid=composer-row] button', (all) => all.map((each) => (({ x, y }) => [x, y])(each.getBoundingClientRect())))
+      const before = await controls()
       await choose('Haiku')
-      const failed = await page.evaluate(() => {
-        const sentence = document.querySelector('[data-testid=conversation-facts] [data-testid=model-sentence]')
-        const red = window.e2e.colour('destructive')
+      const BAND = '[data-testid=composer-above] > [data-testid=model-sentence]'
+      const failed = await page.evaluate((where) => {
+        const [band, field] = [where, '#composer-text'].map((each) => document.querySelector(each).getBoundingClientRect())
         return {
-          says: sentence?.textContent.trim() ?? null,
-          role: sentence?.getAttribute('role') ?? null,
-          red: sentence ? getComputedStyle(sentence).color === red && getComputedStyle(sentence.querySelector('svg')).color === red : false,
-          own: sentence ? sentence.getBoundingClientRect().top >= document.querySelector('[data-testid=context-ring]').getBoundingClientRect().bottom - 1 : false,
+          says: document.querySelector(where).textContent.trim(),
+          over: field.top - band.bottom,
           model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent,
         }
-      })
+      }, BAND)
+      const look = await page.$eval(BAND, bandLook)
+      const after = await controls()
       await page.screenshot({ path: path.join(SHOTS, 'edges-model-not-saved.png') })
       failing = false
       await choose('Haiku')
-      const after = await page.evaluate(() => ({ sentence: Boolean(document.querySelector('[data-testid=model-sentence]')), model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent }))
-      record('a model chosen and not saved: its sentence red with its icon on a line of its own, an alert, the pill naming the model held; the next choice saved takes it away',
-        failed.says === 'Could not change the model.' && failed.role === 'alert' && failed.red && failed.own && failed.model === 'Opus' && !after.sentence && after.model === 'Haiku',
-        `failed ${JSON.stringify(failed)}, after ${JSON.stringify(after)}`)
+      const saved = await page.evaluate(() => ({ sentence: Boolean(document.querySelector('[data-testid=model-sentence]')), model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent }))
+      record('a model chosen and not saved: its sentence on the red band, an alert, right over the message\'s own field, every control of the row where it was, the pill naming the model held; the next choice saved takes it away',
+        failed.says === 'Could not change the model.' && Math.abs(failed.over) < 0.5 && look.length === 0 && JSON.stringify(after) === JSON.stringify(before) && failed.model === 'Opus' && !saved.sentence && saved.model === 'Haiku',
+        `failed ${JSON.stringify(failed)}, ${look.join(' | ')}, the row from ${JSON.stringify(before)} to ${JSON.stringify(after)}, then ${JSON.stringify(saved)}`)
       page.off('request', drop)
       await page.setRequestInterception(false)
     } finally {
@@ -562,22 +517,17 @@ try {
   await rm(profile, { recursive: true, force: true })
 }
 
-// Runs in the page: what is not drawn as A draws the box at rest, its
-// text empty: the card's edge, corner and elevation; the room under its
-// row; Send's face held; and the row of the model and the rings, those
-// `meant.rings` names, the week's filled to `meant.week` percent, or empty.
-function boxLook(meant) {
+// Runs in the page: what is not drawn as the box is at rest, its text empty,
+// its pane apart: its corner; the room under its row; Send's face held; and the
+// row of the two round controls, bare, and the model.
+function boxLook() {
   const { colour, themed: read } = window.e2e
   const spacing = (steps) => steps * parseFloat(read('width', '--spacing'))
   const problems = []
   const want = (label, found, meant) => {
     if (found !== meant) problems.push(`${label}: ${found}, where A gives ${meant}`)
   }
-  const card = getComputedStyle(document.querySelector('[data-testid=composer-card]'))
-  want('the card\'s edge', `${card.borderTopStyle} ${card.borderTopWidth} ${card.borderTopColor}`, `solid 1px ${colour('input')}`)
-  want('the card\'s fill', card.backgroundColor, colour('card'))
-  want('the card\'s corner', card.borderTopLeftRadius, read('border-top-left-radius', '--radius-composer'))
-  if (!card.boxShadow.includes(read('box-shadow', '--elevation-sm'))) problems.push(`the card's elevation: ${card.boxShadow}`)
+  want('the box\'s corner', getComputedStyle(document.querySelector('[data-testid=composer-card]')).borderTopLeftRadius, read('border-top-left-radius', '--radius-composer'))
   want('the room under the row', getComputedStyle(document.querySelector('[data-testid=composer-row]')).paddingBottom, `${spacing(1)}px`)
   // The box's words at a text field's size: 16 points at the least, under
   // which a phone zooms into the box.
@@ -585,29 +535,15 @@ function boxLook(meant) {
   want('the box\'s words', parseFloat(words) >= 16 ? words : `${words}, under 16`, read('font-size', '--text-field'))
   const send = getComputedStyle(document.querySelector('[data-testid=composer-send]'), '::before')
   want('Send\'s face, held', `${send.width} ${send.backgroundColor} ${send.borderTopColor}`, `36px ${colour('muted')} rgba(0, 0, 0, 0)`)
-  // The row: each ring's words 4 from it, the rings 8 apart, and the
-  // model's pill holding its own room before the first.
-  const facts = document.querySelector('[data-testid=conversation-facts]')
-  const trigger = facts.querySelector('[data-testid=model-menu-trigger]').getBoundingClientRect()
-  const rings = [...facts.querySelectorAll('[data-testid$=-ring]')]
-  want('the rings', rings.map((ring) => ring.dataset.testid).join(), meant.rings.join())
-  want('what follows the last ring', facts.lastElementChild === rings.at(-1), true)
-  for (const ring of rings) {
-    const svg = ring.querySelector('svg').getBoundingClientRect()
-    const words = ring.querySelector('[data-testid=meter-ring-label]').getBoundingClientRect()
-    want(`${ring.dataset.testid}'s words from it`, Math.round((words.left - svg.right) * 10) / 10, spacing(1))
-  }
-  want('the context\'s ring after the model\'s pill', Math.round((rings[0].getBoundingClientRect().left - trigger.right) * 10) / 10, 0)
-  const usage = facts.querySelector('[data-testid=usage-ring]')
-  if (usage) {
-    want('the week\'s ring after the context\'s', Math.round((usage.getBoundingClientRect().left - rings[0].getBoundingClientRect().right) * 10) / 10, spacing(2))
-    const drawn = [...usage.querySelectorAll('[data-testid^=meter-ring-]')].filter((part) => !window.e2e.unseen(part)).map((part) => part.textContent.trim()).join(' ')
-    want('the week\'s words drawn', drawn, meant.week === null ? 'Week' : `Week ${meant.week}%`)
-    const [track, arc] = [...usage.querySelectorAll('circle')].map((circle) => getComputedStyle(circle))
-    want('the week\'s track', track.stroke, colour('meter-track'))
-    want('the week\'s arc', arc ? `${parseFloat(arc.strokeDasharray)} ${arc.stroke}` : null, meant.week === null ? null : `${meant.week} ${colour('meter')}`)
-    want('the rings on the model\'s line', Math.abs(usage.getBoundingClientRect().top - rings[0].getBoundingClientRect().top) < 1, true)
-  }
+  // The row: its controls in their order, each right after the one before it, and
+  // the two round ones with no face at rest.
+  const controls = [...document.querySelectorAll('[data-testid=composer-row] button')]
+  want('the row\'s controls', controls.map((control) => control.dataset.testid).join(), 'composer-attach,open-dashboard,model-menu-trigger,composer-send')
+  const [attach, dashboard, model] = controls.map((control) => control.getBoundingClientRect())
+  want('the row\'s gaps', [dashboard.left - attach.right, model.left - dashboard.right].map(Math.round).join(), '0,0')
+  want('the row\'s middles', [attach, dashboard, model].every((box) => Math.abs(box.top + box.height / 2 - attach.top - attach.height / 2) < 1), true)
+  const face = (control) => (({ width, height, backgroundColor, borderTopColor, boxShadow }) => [control.dataset.variant, width, height, backgroundColor, borderTopColor, boxShadow].join(' '))(getComputedStyle(control, '::before'))
+  for (const control of controls.slice(0, 2)) want(`the face of ${control.dataset.testid}`, face(control), 'glass 36px 36px rgba(0, 0, 0, 0) rgba(0, 0, 0, 0) none')
   return problems
 }
 

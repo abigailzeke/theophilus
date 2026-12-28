@@ -5,7 +5,8 @@
 // it, his words or a card, to its end; and one status, on the page
 // throughout, whose words change, and which is there empty before it is
 // given any, in a view mounted in the middle of a reply too; and which says
-// why a reply was ended, on the device that sent its message. A message that
+// that a reply is being stopped, and why one was ended, on the device that sent
+// its message and on the one that pressed Stop. A message that
 // failed, and one a memory update holds, keep their words.
 
 import { createApp, nextTick } from 'vue'
@@ -252,6 +253,62 @@ describe('the status of a message whose reply is ended', () => {
     expect((await drawn()).said).toEqual([''])
     fake.store.state.server = []
     fake.world.messages = { session: 's1', messages: [] }
+  })
+
+  // Each thing that the status says from now on, in turn.
+  function saying(root: HTMLElement) {
+    const status = root.querySelector('[data-testid=conversation-status]')!
+    const said = [status.textContent]
+    new MutationObserver(() => {
+      if (said.at(-1) !== status.textContent) said.push(status.textContent)
+    }).observe(status, { childList: true, characterData: true, subtree: true })
+    return said
+  }
+
+  it.each([
+    ['something was kept', 'The dome', W.ended.kept.stopped],
+    ['nothing was kept', '', W.ended.nothingKept.stopped],
+  ])('says that it is being stopped, and then why, once each, on the device that sent it, where %s', async (_name, text, line) => {
+    const { fake, root, drawn, turn, end } = await sent()
+    const said = saying(root)
+    await drawn(() => void fake.store.stop())
+    await drawn(() => turn().started?.())
+    if (text) await drawn(() => turn().text?.(text))
+    await drawn(() => end(ended(text)))
+    // As the messages are read again, and as nothing changes.
+    await drawn(() => void fake.store.refresh())
+    expect(said).toEqual([W.conversation.sending, 'Stopping…', line])
+  })
+
+  it('says the same on the device that pressed Stop on another’s, and why on no other that only reads', async () => {
+    await import('../../src/app')
+    const fake = held.fake!
+    fake.store.state.names = named()
+    const seen = []
+    for (const presses of [true, false]) {
+      fake.world.messages = { session: 's1', messages: [asked('b1', 'Plan my Friday.')], answering: 'b1' }
+      await fake.store.readMessages()
+      const root = await view()
+      vi.advanceTimersByTime(STOOD)
+      vi.useRealTimers()
+      await nextTick()
+      const said = saying(root)
+      if (presses) await fake.store.stop()
+      await nextTick()
+      fake.world.messages = { session: 's1', messages: [asked('b1', 'Plan my Friday.', 'stopped')] }
+      await fake.store.readMessages()
+      await fake.store.readMessages()
+      await nextTick()
+      seen.push([said, root.querySelector('[data-testid=reply-ended]')?.textContent?.trim()])
+      unmount()
+    }
+    fake.store.state.server = []
+    fake.world.messages = { session: 's1', messages: [] }
+    const why = W.ended.nothingKept.stopped
+    expect(seen).toEqual([
+      [[...REPLYING, 'Stopping…', why], why],
+      [[...REPLYING, ''], why],
+    ])
   })
 
   it('says nothing of one that the server’s messages tell of, as on another device or after a reload', async () => {

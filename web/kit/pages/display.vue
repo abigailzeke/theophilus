@@ -7,12 +7,11 @@ import AgentPortrait from '@/components/AgentPortrait.vue'
 import AppSeal from '@/components/AppSeal.vue'
 import LogText from '@/components/LogText'
 import MeterBar from '@/components/MeterBar.vue'
-import MeterRing from '@/components/MeterRing.vue'
 import Subject from '@/components/Subject'
 import VisibleText from '@/components/VisibleText'
 import WordsText from '@/components/WordsText'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
+import { Badge, CountBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleSection, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -121,6 +120,8 @@ const LONG = 'word '.repeat(801)
         <span data-testid="kit-badge-warning"><Badge variant="warning"><TriangleAlertIcon aria-hidden="true" />Wanting</Badge></span>
         <span data-testid="kit-badge-destructive"><Badge variant="destructive"><CircleAlertIcon aria-hidden="true" />Failed</Badge></span>
         <span data-testid="kit-badge-quiet"><Badge variant="quiet"><ClockIcon aria-hidden="true" />Waiting</Badge></span>
+        <!-- How many things wait, to the most that is read at a glance, and past it. -->
+        <span v-for="count in [3, 99, 128]" :key="count" :data-testid="`kit-count-badge-${count}`"><CountBadge :count="count" /></span>
       </div>
     </section>
 
@@ -307,20 +308,6 @@ const LONG = 'word '.repeat(801)
           <span :data-testid="`kit-portrait-${size}-photo`" class="inline-flex"><AgentPortrait name="Rowan" :size="size" :photo="PHOTO" /></span>
         </template>
         <span data-testid="kit-portrait-failed" class="inline-flex"><AgentPortrait name="Rowan" size="top" :photo="FAILED" /></span>
-      </div>
-    </section>
-
-    <section class="flex flex-col gap-4">
-      <h2 class="text-2xl font-semibold">Meter ring</h2>
-      <div class="flex flex-wrap items-center gap-6">
-        <span v-for="{ state, value } in SHARES" :key="state" :data-testid="`kit-meter-ring-${state}`" class="inline-flex">
-          <MeterRing label="Share" :value="value" :says="`${value}%`" />
-        </span>
-        <span data-testid="kit-meter-ring-warn" class="inline-flex"><MeterRing label="Share" :value="50" says="50%" warn /></span>
-        <span data-testid="kit-meter-ring-none" class="inline-flex"><MeterRing label="Share" :value="null" says="Nothing yet" /></span>
-        <!-- Named, where the label is short for the name. -->
-        <span data-testid="kit-meter-ring-named" class="inline-flex"><MeterRing label="Share" name="A share by name" :value="50" says="50%" /></span>
-        <span data-testid="kit-meter-ring-named-none" class="inline-flex"><MeterRing label="Share" name="A share by name" :value="null" says="Nothing yet" /></span>
       </div>
     </section>
 

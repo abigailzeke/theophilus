@@ -12,7 +12,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
+import { FREE, QUIET, goBack, heard, listen, measure, openSections, pressSend, quiet, tileSays } from './drive.mjs'
 import { startReal } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
 
@@ -61,7 +61,7 @@ async function api(method, route, body) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 try {
@@ -109,7 +109,7 @@ try {
     const partial = await page.$$eval('[data-testid=agent-message] [data-testid=message-text]', (bubbles) => bubbles[bubbles.length - 1].textContent.length)
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'a few more words to end it.')
     await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'))
-    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '18%')
+    await tileSays(page, 'context', '18%')
     return `${partial} characters shown while it streamed`
   })
 
@@ -160,15 +160,15 @@ try {
     const off = (await api('GET', '/api/grants')).body.every_shell_command
     if (on !== true || off !== false) throw new Error(`the server held ${on}, then ${off}`)
     await waitText(page, '[data-testid=shell-risk]', 'A command can read, change or send any data your account can access')
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#composer-text')
   })
 
-  await step('the context\'s ring shows its share after a reload', async () => {
-    const before = await page.$eval('[data-testid=context-ring] [data-testid=meter-ring-says]', (element) => element.textContent.trim())
+  await step('the context\'s tile shows its share after a reload', async () => {
+    const before = await tileSays(page, 'context')
     await page.reload({ waitUntil: 'load' })
     await page.waitForSelector('#composer-text')
-    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', before)
+    await tileSays(page, 'context', before)
     if (!/^\d+%$/.test(before)) throw new Error(`before the reload it said "${before}"`)
     return `"${before}" before and after; the last reply gave 185,000 of 1,000,000`
   })

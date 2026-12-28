@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
-import { FREE, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { FREE, goBack, heard, listen, measure, openSections, pressSend, quiet, refuse } from './drive.mjs'
 import { HOSTILE, ODD_ID, logEntries, serverTime } from './log-entries.mjs'
 import { selectLook } from './kit/controls.mjs'
 import { alertLook } from './kit/display.mjs'
@@ -562,7 +562,7 @@ async function run(variant) {
       await page.waitForSelector('#composer-text')
       await page.click('#composer-text')
       await page.type('#composer-text', 'List the workspace.')
-      await page.click('[data-testid=composer-send]')
+      await pressSend(page)
       await go()
       await page.waitForSelector(`[data-testid=answer-allow]${FREE}`, { timeout: 10000 })
       await page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.getAnimations().length === 0, { polling: 50 })
@@ -796,8 +796,8 @@ async function logReads(page) {
 }
 
 async function toConversation(page) {
-  await page.click('#back-to-conversation')
-  if (await page.$('[data-testid=settings-panel]')) await page.click('#back-to-conversation')
+  await goBack(page)
+  if (await page.$('[data-testid=settings-panel]')) await goBack(page)
   await page.waitForSelector('[data-testid=conversation-top]')
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createFrameReader, takesText } from '../../src/lib/viewport'
+import { createFrameReader, takesText, underEdges, underFoot, underTop } from '../../src/lib/viewport'
 
 const open = { offsetTop: 0, width: 402, height: 874, scale: 1 }
 
@@ -88,5 +88,19 @@ describe('an element an on-screen keyboard comes up for', () => {
     expect(takesText(input('file'))).toBe(false)
     expect(takesText(document.body)).toBe(false)
     expect(takesText(null)).toBe(false)
+  })
+})
+
+describe('how much of a scroller lies under the App', () => {
+  const scroller = (top: string, bottom: string) => {
+    const element = document.createElement('main')
+    if (top) element.style.setProperty('scroll-padding-top', top)
+    if (bottom) element.style.setProperty('scroll-padding-bottom', bottom)
+    return element
+  }
+  const read = (element: Element) => [underTop(element), underFoot(element), underEdges(element)]
+
+  it('is its scroll padding at the top, at the foot, and the two together, and nothing of one that passes under neither', () => {
+    expect([scroller('61.5px', '142px'), scroller('61.5px', ''), scroller('', '142px'), scroller('', '')].map(read)).toEqual([[61.5, 142, 203.5], [61.5, 0, 61.5], [0, 142, 142], [0, 0, 0]])
   })
 })

@@ -17,17 +17,26 @@
 // letters of what passes be seen evenly more from its upper edge, where
 // there is none of them, to its foot, where they are whole; and where it is
 // solid, no letter is seen but in the theme's top-foot at its foot, of
-// whatever size that is. glassLook is exported, and the drives of the App
-// read its glasses by it.
+// whatever size that is; and so with its lower edge, turned over. A pane, which
+// is written on, is the same glass, thicker: the words of its fields, a
+// placeholder and its quiet words hold 4.5 to 1, and its controls' marks 3 to 1,
+// at rest, under the pointer and pressed, where a control that has the pane for
+// its ground takes the wash of a control on a page's ground; and while a field in
+// it has the focus, and then alone, a line inside its edge holds 3 to 1 against
+// the pane, and over the page's own ground against that too, as with forced
+// colours. glassLook and paneLook
+// are exported, and the drives of the App read its glasses by them.
 
 import { edgeDrawn, inksBack, inksOff, leastRound, leastUnder, lineSeen, ringSeen, sharpest } from '../pixels.mjs'
 import { askedOfGlass } from '../unasked.mjs'
 
 const STATES = ['glass-named', 'glass-named-long', 'glass-controls', 'glass-control', 'glass-words', 'glass-spinner']
+const PANE = 'glass-pane'
 const two = (value) => Math.round(value * 100) / 100
 
 export default async function glass(kit) {
   const { page, check, state, tabTo, settle, shoot } = kit
+  const glassOf = (each) => `${state(each)} [data-slot=${each === PANE ? 'glass-pane' : 'glass'}]`
 
   // What `read` gives over black and then over white, laid beneath the
   // glass of a state, in one list.
@@ -44,7 +53,7 @@ export default async function glass(kit) {
   // The words and the marks of a state's glass, less than they are held to
   // over either.
   async function short(each) {
-    const selector = `${state(each)} [data-slot=glass]`
+    const selector = glassOf(each)
     await page.$eval(selector, (element) => element.scrollIntoView({ block: 'center' }))
     const inks = await inksOff(page, selector)
     const least = await overBoth(each, () => leastUnder(page, inks))
@@ -61,6 +70,38 @@ export default async function glass(kit) {
     check(`${each}: over black and over white, its words hold 4.5 to 1 and its marks 3 to 1`, found.read >= 2 && found.short.length === 0, `${found.read} read; ${found.short.join(' | ')}`)
     say(each, '', found.least)
   }
+
+  // The pane: its two fields, its quiet words and the marks of its three controls.
+  const pane = await page.$$eval(glassOf(PANE), paneLook)
+  check(`${PANE}: the theme's tint of a pane, at a pane's strength, over what is beneath it, softened, in the glass's edge, with no border`, pane.length === 0, pane.join(' | '))
+  const written = await short(PANE)
+  check(`${PANE}: over black and over white, the words of a field, a placeholder and quiet words hold 4.5 to 1 and its marks 3 to 1`, written.read === 12 && written.short.length === 0, `${written.read} read; ${written.short.join(' | ')}`)
+  say(PANE, '', written.least)
+  // Its line, over the page's own ground, black and white: seen while a field in
+  // it has the focus, and no line there otherwise.
+  const field = `${glassOf(PANE)} textarea`
+  async function lineOver() {
+    const lines = {}
+    for (const [over, colour] of [['the page', 'var(--color-background)'], ['black', 'black'], ['white', 'white']]) {
+      await page.$eval(`${state(PANE)} [data-testid=under]`, (ground, colour) => ground.style.setProperty('background-color', colour), colour)
+      await page.$eval(glassOf(PANE), (element) => element.scrollIntoView({ block: 'center' }))
+      await page.evaluate(() => document.activeElement.blur())
+      await settle()
+      const seen = () => lineSeen(page, glassOf(PANE), { inside: over !== 'the page' })
+      const rest = await seen()
+      await page.focus(field)
+      await settle()
+      lines[over] = { rest, focused: await seen() }
+    }
+    await page.$eval(`${state(PANE)} [data-testid=under]`, (ground) => ground.style.removeProperty('background-color'))
+    return lines
+  }
+  const drawnLine = () => page.$eval(glassOf(PANE), (glass) => (({ outlineStyle, outlineWidth, outlineOffset }) => `${outlineStyle} ${outlineWidth} at ${outlineOffset}`)(getComputedStyle(glass)))
+  const line = await lineOver()
+  await shoot(state(PANE), `kit-${PANE}-focused`)
+  await page.evaluate(() => document.activeElement.blur())
+  check(`${PANE}: while a field in it has the focus, and then alone, a line stands inside its edge, 3 to 1 against what is on either side over the page's own ground, and against the pane over black and white`, Object.values(line).every(({ rest, focused }) => rest < 3 && focused >= 3), JSON.stringify(line))
+  console.log(`  ${kit.mode.name}: ${PANE}, its line ${Object.entries(line).map(([over, { rest, focused }]) => `${focused} over ${over}, and ${rest} at rest`).join('; ')}`)
 
   // The circle of an initial, against the glass round it.
   const circle = `${state('glass-named')} [data-testid=agent-portrait]`
@@ -99,6 +140,11 @@ export default async function glass(kit) {
     const round = await overBoth('glass-named', async () => [{ ratio: two(await leastRound(page, circle)) }])
     check(`with ${asked.name}: ${asked.value}, the glass is stronger, and over black and over white the words of every state hold 4.5 to 1, and the marks and the circle of an initial 3 to 1`,
       strong > rest && drawn.length === 0 && round.every(({ ratio }) => ratio >= 3), `${rest} to ${strong}; ${drawn.join(' | ')}; ${JSON.stringify(round)}`)
+    const whole = await page.$$eval(glassOf(PANE), (panes, name) => [...panes.map((pane) => getComputedStyle(pane).backgroundColor), window.e2e.colour(name)].map(window.e2e.parse), 'glass-thick')
+    const wrong = await page.$$eval(glassOf(PANE), paneLook)
+    const onIt = await short(PANE)
+    check(`with ${asked.name}: ${asked.value}, a pane is whole, and over black and over white its words hold 4.5 to 1 and its marks 3 to 1`,
+      whole[0].a === 1 && JSON.stringify(whole[0]) === JSON.stringify(whole[1]) && wrong.length === 0 && onIt.read === 12 && onIt.short.length === 0, `${JSON.stringify(whole)}; ${[...wrong, ...onIt.short].join(' | ')}; ${onIt.read} read`)
   }
 
   // Where more contrast is asked for, the glass has the colour of the page's
@@ -117,22 +163,41 @@ export default async function glass(kit) {
   await page.$eval(`${state('glass-words')} [data-testid=under]`, (ground) => ground.style.removeProperty('background-color'))
   check('with prefers-contrast: more, a line in the text\'s colour stands round every glass, just inside its edge, and over the page\'s own ground holds 3 to 1 against it and against the glass', lines.length === STATES.length && lines.every(([drawn, meant]) => drawn === meant) && seen >= 3, JSON.stringify({ lines: lines.filter(([drawn, meant]) => drawn !== meant), seen }))
   console.log(`  ${kit.mode.name}: with more contrast, the line round the glass ${seen} to 1 over the page`)
+
+  // A pane's line then, and with forced colours, which draw no shadow: one of the
+  // pane's edge itself, and three times as wide while a field in it has the focus.
+  for (const asked of [{ name: 'prefers-contrast', value: 'more' }, { name: 'forced-colors', value: 'active' }]) {
+    await page.emulateMediaFeatures([scheme, asked])
+    await settle()
+    const rested = await drawnLine()
+    const seenThen = await lineOver()
+    const focused = await drawnLine()
+    await page.evaluate(() => document.activeElement.blur())
+    check(`${PANE}: with ${asked.name}: ${asked.value}, a line of 1 stands inside its edge, and one of 3 while a field in it has the focus, 3 to 1 against what is on either side over the page's own ground`,
+      rested === 'solid 1px at -1px' && focused === 'solid 3px at -3px' && seenThen['the page'].focused >= 3, JSON.stringify({ rested, focused, seenThen }))
+  }
   await page.emulateMediaFeatures([scheme])
   await settle()
 
+  // The token that a round control's face is washed with, or null for none.
+  const washOf = (control) => control.evaluate((button) => {
+    const drawn = getComputedStyle(button, '::before').backgroundColor
+    return window.e2e.parse(drawn).a ? ['accent', 'pressed'].find((name) => window.e2e.colour(name) === drawn) ?? drawn : null
+  })
   // Each control under the pointer, whose hover is laid over the glass.
   if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
-    for (const each of STATES) {
-      const controls = `${state(each)} [data-slot=glass] > [data-slot=button]`
-      const count = (await page.$$(controls)).length
+    for (const each of [...STATES, PANE]) {
+      const controls = await page.$$(`${glassOf(each)} [data-slot=button]`)
+      const count = controls.length
       const hovered = []
-      for (let at = 1; at <= count; at += 1) {
+      for (const [at, control] of controls.entries()) {
         await page.$eval(state(each), (element) => element.scrollIntoView({ block: 'center' }))
-        await page.hover(`${controls}:nth-child(${at})`)
+        await control.hover()
         await settle()
-        hovered.push(await short(each))
-        if (at === 1) await shoot(state(each), `kit-${each}-hovered`)
+        hovered.push({ ...(await short(each)), washed: await washOf(control) })
+        if (at === 0) await shoot(state(each), `kit-${each}-hovered`)
       }
+      if (each === PANE) check(`${PANE}: under the pointer, a control that has the pane for its ground takes the wash of one on a page's ground, and one that is held takes none`, hovered[0].washed === 'accent' && hovered[1].washed === null, JSON.stringify(hovered.map(({ washed }) => washed)))
       await page.mouse.move(0, 0)
       await settle()
       check(`${each}: with each control under the pointer in turn, over black and over white, its words hold 4.5 to 1 and its marks 3 to 1`, count > 0 && hovered.every((one) => one.read > 0 && one.short.length === 0), hovered.flatMap((one) => one.short).join(' | '))
@@ -161,9 +226,8 @@ export default async function glass(kit) {
   // Each control while it is pressed, and let go of where it presses
   // nothing: what a press draws is laid over the glass too, but on a fill
   // of amber, which stays.
-  for (const each of STATES) {
-    const controls = `${state(each)} [data-slot=glass] > [data-slot=button]`
-    const held = await page.$$(controls)
+  for (const each of [...STATES, PANE]) {
+    const held = await page.$$(`${glassOf(each)} [data-slot=button]`)
     const pressed = []
     for (const control of held) {
       const fill = () => control.evaluate((button) => getComputedStyle(button, '::before').backgroundColor)
@@ -175,13 +239,16 @@ export default async function glass(kit) {
       await page.mouse.down()
       await settle()
       const active = await control.evaluate((button) => button.matches(':active'))
-      pressed.push({ ...(await short(each)), active, kept: !filled || (await fill()) === amber, filled })
+      pressed.push({ ...(await short(each)), active, kept: !filled || (await fill()) === amber, filled, washed: await washOf(control) })
       await page.mouse.move(0, 0)
       await page.mouse.up()
       await settle()
     }
     check(`${each}: with each control pressed in turn, over black and over white, its words hold 4.5 to 1 and its marks 3 to 1, and a fill of amber stays`,
       pressed.length > 0 && pressed.every((one) => one.active && one.read > 0 && one.short.length === 0 && one.kept) && (each !== 'glass-controls' || pressed.some((one) => one.filled)), pressed.flatMap((one) => [...one.short, ...(one.kept ? [] : ['the amber went']), ...(one.active ? [] : ['not pressed'])]).join(' | '))
+    if (each !== PANE) continue
+    check(`${PANE}: pressed, a control that has the pane for its ground takes the shade of every other control's press, and one that is held takes none`, pressed[0].washed === 'pressed' && pressed[1].washed === null, JSON.stringify(pressed.map(({ washed }) => washed)))
+    say(PANE, ' pressed, the least', pressed.flatMap((one) => one.least).sort((one, other) => one.ratio / one.held - other.ratio / other.held).slice(0, 1))
   }
 
   // Words of more letters than their place holds are cut, and the glass is
@@ -213,54 +280,77 @@ export default async function glass(kit) {
   }
   await page.evaluate(() => document.activeElement?.blur())
 
-  // The scroll edge: words moved beneath it, a few points at a time, by a
-  // line's height. A quarter, half and three quarters of the way down it,
-  // their letters are a quarter, half and three quarters as sharp as in the
-  // same places with the edge taken off, to within 0.05; in its first two
-  // points and its last two they are all but gone and all but whole.
-  const edge = await page.$eval(state('scroll-edge'), (holder) => {
-    holder.scrollIntoView({ block: 'center' })
-    const box = holder.querySelector('[data-testid=edge]').getBoundingClientRect()
-    return { x: box.left + 24 + window.scrollX, y: box.top + window.scrollY, width: Math.min(box.width - 48, 280), height: box.height }
-  })
-  const passing = `${state('scroll-edge')} [data-testid=passing]`
-  const ground = `${state('scroll-edge')} [data-slot=scroll-edge]`
-  // How sharp they are at the most in each of the clips, moved so.
-  async function lettersIn(clips) {
-    const most = clips.map(() => 0)
-    for (let up = 0; up < 24; up += 3) {
-      await page.$eval(passing, (words, up) => (words.style.marginTop = `${-up}px`), up)
-      for (const [index, clip] of clips.entries()) most[index] = Math.max(most[index], await sharpest(page, clip))
+  // The scroll edge, its upper one and its lower: words moved beneath it, a few
+  // points at a time, by a line's height. A quarter, half and three quarters of
+  // the way in from the edge, their letters are a quarter, half and three quarters
+  // as sharp as in the same places with the ground taken off, to within 0.05; in
+  // its first two points and its last two they are all but gone and all but whole.
+  for (const [each, isLower, from, to] of [['scroll-edge', false, 'its upper edge', 'its foot'], ['scroll-edge-lower', true, 'its foot', 'its upper side']]) {
+    const edge = await page.$eval(state(each), (holder) => {
+      holder.scrollIntoView({ block: 'center' })
+      const box = holder.querySelector('[data-testid=edge]').getBoundingClientRect()
+      return { x: box.left + 24 + window.scrollX, y: box.top + window.scrollY, width: Math.min(box.width - 48, 280), height: box.height }
+    })
+    // A place in it, or past it, `height` tall and that far in from the edge.
+    const inFrom = (far, height) => ({ ...edge, y: isLower ? edge.y + edge.height - far - height : edge.y + far, height })
+    const passing = `${state(each)} [data-testid=passing]`
+    const ground = `${state(each)} [data-slot=scroll-edge]`
+    // How sharp they are at the most in each of the clips, moved so.
+    const lettersIn = async (clips) => {
+      const most = clips.map(() => 0)
+      for (let up = 0; up < 24; up += 3) {
+        await page.$eval(passing, (words, up) => (words.style.marginTop = `${-up}px`), up)
+        for (const [index, clip] of clips.entries()) most[index] = Math.max(most[index], await sharpest(page, clip))
+      }
+      await page.$eval(passing, (words) => words.style.removeProperty('margin-top'))
+      return most
     }
-    await page.$eval(passing, (words) => words.style.removeProperty('margin-top'))
-    return most
-  }
-  const heights = [[1, 0], [edge.height / 4, 0.25], [edge.height / 2, 0.5], [(edge.height * 3) / 4, 0.75], [edge.height - 2, 1]]
-  const at = heights.map(([down]) => ({ ...edge, y: edge.y + down, height: 1 }))
-  const under = await lettersIn(at)
-  await page.$eval(ground, (drawn) => (drawn.style.visibility = 'hidden'))
-  const whole = await lettersIn(at)
-  await page.$eval(ground, (drawn) => drawn.style.removeProperty('visibility'))
-  const shares = under.map((sharp, index) => two(sharp / whole[index]))
-  check('scroll-edge: the letters of what passes beneath it are seen evenly more from its upper edge to its foot: none of them, a quarter, half, three quarters and all', whole.every((sharp) => sharp > 100) && shares.every((share, index) => Math.abs(share - heights[index][1]) <= 0.05), JSON.stringify({ shares, whole }))
-  console.log(`  ${kit.mode.name}: scroll-edge, of a letter's sharpness ${shares.join(', ')} from its upper edge to its foot`)
+    const heights = [[1, 0], [edge.height / 4, 0.25], [edge.height / 2, 0.5], [(edge.height * 3) / 4, 0.75], [edge.height - 2, 1]]
+    const at = heights.map(([far]) => inFrom(far, 1))
+    const under = await lettersIn(at)
+    await page.$eval(ground, (drawn) => (drawn.style.visibility = 'hidden'))
+    const whole = await lettersIn(at)
+    await page.$eval(ground, (drawn) => drawn.style.removeProperty('visibility'))
+    const shares = under.map((sharp, index) => two(sharp / whole[index]))
+    check(`${each}: the letters of what passes beneath it are seen evenly more from ${from} to ${to}: none of them, a quarter, half, three quarters and all`, whole.every((sharp) => sharp > 100) && shares.every((share, index) => Math.abs(share - heights[index][1]) <= 0.05), JSON.stringify({ shares, whole }))
+    console.log(`  ${kit.mode.name}: ${each}, of a letter's sharpness ${shares.join(', ')} from ${from} to ${to}`)
 
-  // Where it is solid, no letter is a fiftieth as sharp above the theme's
-  // top-foot, its last 9 points, as below its foot, and so where that is
-  // given other sizes.
-  await page.emulateMediaFeatures([scheme, { name: 'prefers-contrast', value: 'more' }])
-  await settle()
-  const themed = await page.evaluate(() => parseFloat(window.e2e.themed('width', '--spacing-top-foot')))
-  const solid = []
-  for (const foot of [themed, 4, 16]) {
-    await page.evaluate((foot) => document.documentElement.style.setProperty('--spacing-top-foot', `${foot}px`), foot)
-    const [above, below] = await lettersIn([{ ...edge, height: edge.height - foot }, { ...edge, y: edge.y + edge.height, height: 48 }])
-    solid.push({ foot, above, below })
+    // Where it is solid, no letter is a fiftieth as sharp nearer the edge than the
+    // theme's top-foot, its last 9 points, as beyond it, and so where that is
+    // given other sizes.
+    await page.emulateMediaFeatures([scheme, { name: 'prefers-contrast', value: 'more' }])
+    await settle()
+    const themed = await page.evaluate(() => parseFloat(window.e2e.themed('width', '--spacing-top-foot')))
+    const solid = []
+    for (const foot of [themed, 4, 16]) {
+      await page.evaluate((foot) => document.documentElement.style.setProperty('--spacing-top-foot', `${foot}px`), foot)
+      const [within, beyond] = await lettersIn([inFrom(0, edge.height - foot), inFrom(edge.height, 48)])
+      solid.push({ foot, within, beyond })
+    }
+    await page.evaluate(() => document.documentElement.style.removeProperty('--spacing-top-foot'))
+    await page.emulateMediaFeatures([scheme])
+    await settle()
+    check(`${each}: where it is solid, no letter is a fiftieth as sharp before its last 9 points as beyond it, nor with a top-foot of 4 or of 16`, themed === 9 && solid.every(({ within, beyond }) => beyond > 100 && within * 50 <= beyond), JSON.stringify(solid))
   }
-  await page.evaluate(() => document.documentElement.style.removeProperty('--spacing-top-foot'))
-  await page.emulateMediaFeatures([scheme])
-  await settle()
-  check('scroll-edge: where it is solid, no letter is a fiftieth as sharp above its last 9 points as below its foot, nor with a top-foot of 4 or of 16 above that', themed === 9 && solid.every(({ above, below }) => below > 100 && above * 50 <= below), JSON.stringify(solid))
+}
+
+// Runs in the page: each of the panes given, against the theme: a pane's tint at
+// its strength, over what passes beneath it, softened; the glass's edge and
+// shadow; and no border. Its corner is its caller's.
+export function paneLook(panes) {
+  const { mixed, themed } = window.e2e
+  const problems = panes.length ? [] : ['there is no pane']
+  for (const pane of panes) {
+    const own = getComputedStyle(pane)
+    const want = (what, found, wanted) => {
+      if (found !== wanted) problems.push(`the pane, ${what}: ${found}, where the theme gives ${wanted}`)
+    }
+    want('its tint', own.backgroundColor, mixed('glass-thick', 'glass-thick'))
+    want('what is beneath it', own.backdropFilter, `blur(${themed('width', '--blur-glass')}) saturate(1.8)`)
+    want('its border', own.borderTopWidth, '0px')
+    if (!own.boxShadow.includes(themed('box-shadow', '--elevation-glass'))) problems.push(`the pane, its edge: ${own.boxShadow}`)
+  }
+  return problems
 }
 
 // Runs in the page: each of the glasses given, against the theme: its tint

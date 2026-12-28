@@ -411,6 +411,11 @@ const panelOf = (f: Facts): Said => {
   const panel = f.text('panel')
   return panel !== null ? [t(' '), s(panel)] : []
 }
+// The size it was given, as the words after the panel.
+const sizeOf = (f: Facts): Said => {
+  const size = f.text('size')
+  return size !== null ? [t(' to '), s(size)] : []
+}
 
 // An item of the work queue, by its number, which is all the log keeps of
 // one; and why a change of the queue, or a read of it, came to nothing, by
@@ -507,6 +512,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
       return [t('Filled the dashboard panel'), ...panelOf(f), ...(dropped ? [t(`, leaving out ${counted(dropped, 'item', 'items')} that did not fit`)] : []), t('.')]
     },
     order_ignored: () => [t('The saved order of the dashboard panels could not be read, so the default order is used.')],
+    size_ignored: () => [t('The saved sizes of the dashboard panels could not be read, so the default sizes are used.')],
     // A panel could not be looked through for what a message with no reply
     // had answered, as a message ends or is heard, or as the server starts.
     answers_unchecked: (f) => [t('Could not check the dashboard panel'), ...panelOf(f), t(' for answers whose message has no reply'), ...(f.outcome !== null ? [t(': '), failure(f.outcome)] : []), t('.')],
@@ -1098,6 +1104,8 @@ const CALLS: Record<string, Call> = {
   'conversation.forget_attachment': plainCall('Removed a file from the conversation', 'Removing a file from the conversation'),
   'conversation.unfinished': plainCall('Read the conversation’s memory updates', 'Reading the conversation’s memory updates'),
   'conversation.unreplied': plainCall('Checked how the agent’s last reply ended', 'Checking how the agent’s last reply ended'),
+  'conversation.latest_updates': plainCall('Read the latest memory updates', 'Reading the latest memory updates'),
+  'conversation.exchange': plainCall('Read a message and its reply', 'Reading a message and its reply'),
   'conversation.save_update': plainCall('Recorded a memory update in the conversation', 'Recording a memory update in the conversation'),
   'conversation.attachment': {
     done: (f) => [t('Looked up a file in the conversation'), ...foundOne(f)],
@@ -1170,12 +1178,17 @@ const CALLS: Record<string, Call> = {
   // Recorded only where the choices kept could not be read, and count as
   // none made.
   'dashboard.read': {
-    done: (f) => [t('Could not read the saved dashboard choices'), ...(f.text('reason') !== null ? [t(' ('), why(f, DASHBOARD_REFUSED), t(')')] : []), t(', so the default panels and order are shown')],
+    done: (f) => [t('Could not read the saved dashboard choices'), ...(f.text('reason') !== null ? [t(' ('), why(f, DASHBOARD_REFUSED), t(')')] : []), t(', so the default panels, order and sizes are used')],
     doing: () => [t('Reading the saved dashboard choices')],
   },
   'dashboard.arrange': {
     ...plainCall('Changed the order of the dashboard panels', 'Changing the order of the dashboard panels'),
     failed: (f) => [t('Could not change the order of the dashboard panels'), ...dashboardRefused(f)],
+  },
+  'dashboard.resize': {
+    done: (f) => [t('Changed the size of the dashboard panel'), ...panelOf(f), ...sizeOf(f)],
+    doing: (f) => [t('Changing the size of the dashboard panel'), ...panelOf(f), ...sizeOf(f)],
+    failed: (f) => [t('Could not change the size of the dashboard panel'), ...panelOf(f), ...dashboardRefused(f)],
   },
   // An item by its number alone. An item added has a reason where the queue
   // before it could not be read and was set aside.
@@ -1405,6 +1418,11 @@ export const W = {
     // "Message <agent>", or "Message" when the agent has no name.
     placeholder: (agent: string) => (agent ? `Message ${agent}` : 'Message'),
     send: 'Send',
+    // The control in Send's place while a reply can be stopped, and why one
+    // was not.
+    stop: 'Stop reply',
+    notStopped: 'Could not stop the reply.',
+    notStoppedUnreachable: 'Could not stop the reply. The server is not responding.',
     // The model menu's line under Fable, and its foot.
     fable: 'May be billed to usage credits, depending on your plan.',
     takesEffect: 'Takes effect from the next reply.',
@@ -1469,9 +1487,8 @@ export const W = {
   // no record of it or no longer its bytes, and when it is too large to
   // draw, with what the share control does in its place.
   reader: {
-    // The way back from the reader: its name, and its words.
+    // The name of the way back from the reader.
     back: 'Back to the conversation',
-    backShort: 'Conversation',
     loading: 'Loading…',
     missing: (name: string) => `${isolated(name)} could not be found on the server.`,
     gone: (name: string) => `${isolated(name)} is no longer on the server.`,
@@ -1486,12 +1503,10 @@ export const W = {
   // connection.
   outputs: {
     title: 'Files',
-    // The way back to the conversation: its name, and its words. And from
-    // a file opened out of the view, the way back to it.
+    // The name of the way back to the conversation, and, from a file opened
+    // out of the view, of the way back to it.
     back: 'Back to the conversation',
-    backShort: 'Conversation',
     backToFiles: 'Back to files',
-    backToFilesShort: 'Files',
     loading: 'Loading…',
     failed: 'Could not load the files.',
     empty: 'Files the agent makes for you appear here.',
@@ -1502,9 +1517,11 @@ export const W = {
     yesterday: 'Yesterday',
     // The folder a file lies in under outputs/.
     folder: (folder: string) => `In ${isolated(folder)}`,
-    // A file's type, its size and the time it was last changed, in a row.
-    facts: (type: string, size: string, time: string) => `${type} · ${size} · ${time}`,
-    // Why a file cannot be opened here, by the server's word for it.
+    // A file's type and its size, as any row says them, and the time it was last
+    // changed, in a row.
+    facts: (typeAndSize: string, time: string) => `${typeAndSize} · ${time}`,
+    // Why a file cannot be opened here, by the server's word for it: one that
+    // is gone since it was listed among them, which a panel's list may have.
     refused: {
       unsupported_type: 'Only JPEG, PNG and WebP images, PDFs and UTF-8 text files can be opened here.',
       too_large: `Too large to open here. The limit is ${sizeWords(MOST_BYTES)}, or ${sizeWords(MOST_PICTURE_BYTES)} for an image.`,
@@ -1512,6 +1529,7 @@ export const W = {
       too_many_pixels: 'This image has more than 4,096 pixels on a side, so it cannot be opened here.',
       bad_name: 'The file name contains an unsupported character, so the file cannot be opened here.',
       not_read: 'The server cannot read this file, so it cannot be opened here.',
+      gone: 'No longer on the server',
     } as Record<string, string>,
     refusedOther: 'This file cannot be opened here.',
     // Deleting a file: its control's name; the question it asks, with
@@ -1532,9 +1550,14 @@ export const W = {
   // server's word for it or the App's own.
   dashboard: {
     title: 'Dashboard',
-    // The way back to the conversation: its name, and its words.
+    // The name of the control that opens it, while things wait there.
+    open: (waiting: number) => `Dashboard, ${figure(waiting)} for you`,
+    // Of a panel that the dashboard no longer has, or no longer shows.
+    gone: (title: string) => `${isolated(title)} is no longer on the dashboard.`,
+    // The name of the way back to the conversation, and, from a file opened
+    // out of a panel, of the way back to it.
     back: 'Back to the conversation',
-    backShort: 'Conversation',
+    backTo: 'Back to the dashboard',
     loading: 'Loading…',
     // One panel, being read for the first time, as a screen reader hears it.
     loadingOf: (title: string) => `${isolated(title)} is loading`,
@@ -1559,10 +1582,11 @@ export const W = {
       queue_unread: 'The work queue cannot be read.',
       settings_unreadable: 'The settings file cannot be read.',
     } as Record<string, string>,
-    // Why a panel shown or hidden was not kept, and why the panels' order
-    // was not, which a panel it names that has gone refuses whole.
+    // Why a panel shown or hidden was not kept, but where it has gone, and why
+    // the panels' order was not, which a panel it names that has gone refuses
+    // whole.
     notSaved: 'Could not save the change.',
-    notSavedFor: { ...NOT_SAVED, unknown_panel: 'This panel is no longer available.' } as Record<string, string>,
+    notSavedFor: NOT_SAVED,
     notArrangedFor: { ...NOT_SAVED, unknown_panel: 'The panels have changed. Try again.' } as Record<string, string>,
     // What closes an opened panel; and where a panel's tool comes from, by
     // its kind.
@@ -1588,15 +1612,21 @@ export const W = {
     // asks for, as a screen reader hears it where a mark is drawn; whose the
     // answer suggested under one is; and whose a reason with no answer is.
     // Then how one is heard as the control that answers it; that it stands
-    // in the message being written; that the user has answered it, which the
-    // agent has yet to read; and how many are answered, after how many more
-    // there are or by itself.
+    // in the message being written; there, what its empty field says, the
+    // control that takes it out, the one that opens the file it is about, and
+    // that there is no room for another; that the user has answered it, which
+    // the agent has yet to read; and how many are answered, after how many
+    // more there are or by itself.
     forYou: (count: number) => `${figure(count)} for you`,
     asks: { answer: 'To answer:', review: 'To review:', comment: 'To comment:' },
     suggests: (agent: string) => (agent ? `${isolated(agent)} suggests:` : 'The agent suggests:'),
     says: (agent: string) => (agent ? `${isolated(agent)} says:` : 'The agent says:'),
     reply: (question: string) => `Reply: ${isolated(question)}`,
     quoted: 'In your message',
+    yourAnswer: 'Your answer',
+    unquote: (words: string) => `Remove ${isolated(words)}`,
+    openFile: (name: string) => `Open ${isolated(name)}`,
+    tooManyQuoted: (most: number) => `A message can quote at most ${figure(most)} items.`,
     answered: 'Answered',
     waitingFor: (agent: string) => (agent ? `Waiting for ${isolated(agent)}` : 'Waiting for the agent'),
     answeredCount: (count: number) => `${figure(count)} answered`,
@@ -1639,13 +1669,16 @@ export const W = {
     hide: 'Hide',
     place: (at: number, of: number) => `${figure(at)} of ${figure(of)}`,
     notShown: 'Not shown',
+    whileHidden: (agent: string) => `While a panel with questions for you is hidden, ${agent ? isolated(agent) : 'the agent'} asks new ones in the conversation.`,
     kinds: { 'account': 'Account connectors', 'connection': 'Connections', 'built-in': 'Built-in tools', 'own': 'Theophilus', 'other': 'Other tools' },
     show: (title: string) => `Show ${isolated(title)}`,
   },
 
-  // Why a reply was ended before it was whole, by the server's word for it:
-  // under what was kept of it, or, where nothing was, under the message.
+  // A reply that is being stopped at the user's word; and why one was ended
+  // before it was whole, by the server's word for it: under what was kept of
+  // it, or, where nothing was, under the message.
   ended: {
+    stopping: 'Stopping…',
     kept: {
       stopped: 'This reply was stopped. Any changes the agent made remain.',
       silent: 'The agent stopped responding, so this reply is incomplete. Any changes it made remain.',
@@ -1822,10 +1855,10 @@ export const W = {
 
   settings: {
     title: 'Settings',
+    // The name of the way back to the conversation, and of the one from the log
+    // to Settings.
     back: 'Back to the conversation',
-    // The back control's visible text. Its accessible name is `back`,
-    // above.
-    backShort: 'Conversation',
+    backTo: 'Back to Settings',
     user: 'Your name',
     agent: 'Agent name',
     grants: 'Saved permissions',
@@ -1863,6 +1896,8 @@ export const W = {
     modelsConversationSays: 'The agent’s replies.',
     modelsMemory: 'Memory updates',
     modelsMemorySays: 'The model that updates memory. A more capable model writes more accurate memories.',
+    modelsSubagents: 'Subagents',
+    modelsSubagentsSays: 'Agents that the agent starts for parts of its work.',
     modelsDefault: 'Default',
     modelsDefaultIs: (model: string) => `Default (${model})`,
     modelsLastUsed: (model: string) => `Last used: ${model}`,
@@ -1891,8 +1926,7 @@ export const W = {
     // The same, where the provider reports the week's usage.
     sessionSaysUsage: 'How full this session’s context is, and your weekly usage.',
     contextResets: 'Updating memory resets the context.',
-    // The week's usage, under the context, where the provider reports it:
-    // under the box, its ring says "Week".
+    // The week's usage, under the context, where the provider reports it.
     usage: 'Weekly usage',
     youHeading: 'You',
     youSays: 'Your name, how the App looks, and what the agent may do without asking.',
@@ -2143,18 +2177,13 @@ export const W = {
     },
   },
 
-  // The model, context and usage labels in ConversationFacts, inside
-  // MessageComposer. Also the memory line under the agent's name in
-  // ConversationTop: when the memory was last updated, when it next is,
-  // and the "Update now" control.
+  // The model's label in ConversationFacts, inside MessageComposer. Also the
+  // memory line under the agent's name in ConversationTop: when the memory was
+  // last updated, when it next is, and the "Update now" control.
   top: {
     model: 'Model',
-    context: 'Context',
-    usage: 'Week',
-    // The week's ring as a screen reader names it: "Week" is drawn.
-    usageName: 'Weekly usage',
-    // Heard in place of its share, and of the share of the week's bar in
-    // Settings, while there is no reading to show.
+    // Heard in place of the share of the week's bar in Settings, while there
+    // is no reading to show.
     usageNone: 'No reading yet',
     // The line under the agent's name, in two halves, each as it is drawn
     // and as a screen reader hears it: "Updated 6h ago · next in 3h".

@@ -1,8 +1,8 @@
 // The tile of a panel (PanelTile, with TileLead), as jsdom sees it: one
 // control, heard by the title and the glance's sentence, that only says it
 // was pressed; what it draws of each kind of thing that leads; its head,
-// with how many things wait and how old it is; its rows, and what a press on
-// one says; one with no more to say than that it is there; a panel being
+// with how many things wait and how old it is; how high it stands, whatever its
+// panel holds; its rows, and what a press on one says; a panel being
 // read for the first time, one that could not be read again and one that
 // could not be loaded; and that the failure's mark is on those two alone.
 // That any tool at all is drawn is held by panel-unheard.ts, and how a tile looks in a browser, by e2e/kit.mjs.
@@ -11,7 +11,6 @@ import { h, nextTick, reactive, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import PanelTile from '../../src/components/PanelTile.vue'
 import { PANEL_SIZES, type HeldPanel, type PanelSize } from '../../src/lib/dashboard'
-import { glanceOf } from '../../src/lib/glance'
 import { acrossOf, heightOf } from '../../src/lib/panel-glance'
 import { isolated } from '../../src/lib/words'
 import { drawnRuns, heldPanel } from './held-panel'
@@ -56,7 +55,7 @@ async function tile(given: Parameters<typeof heldPanel>[0], size?: PanelSize, mo
 const list = (lead: string, ...items: Given[]): Given => ({ lead, blocks: [{ kind: 'list', items }] })
 const EVENTS = [{ title: 'Call with Nina', time: at(15, 18, 30) }, { title: 'Flight to Florence', time: at(19, 7, 10) }, { title: 'Lunch' }]
 const LETTER = { title: 'Casa Lucerna', note: 'Your arrival on Monday', detail: 'Asks what time you arrive.', time: at(15, 7, 52) }
-const MAP = { title: 'map.png', time: at(15, 8, 10), picture: 'trips/map.png' }
+const MAP = { title: 'map.png', time: at(15, 8, 10), picture: 'trips/map.png', bytes: 2048, changed: '2027-04-15T00:10:00.123456789+00:00' }
 const QUESTIONS = [{ number: 7, question: 'Which night?', suggestion: 'Tuesday', why: 'Wednesday is taken.' }, { number: 8, question: 'Is this map ready?', why: 'It is for Thursday.', file_name: 'map.png', picture: 'trips/map.png' }, { number: 9, question: 'Where to?' }]
 
 describe('a tile', () => {
@@ -87,52 +86,50 @@ describe('a tile', () => {
 // What a wall is told of a tile it holds, by the one owner of it, and what
 // the tile then is.
 describe('how high a tile stands', () => {
-  const HELD: Record<string, Given> = {
-    'a list whose rows are asked for': { rows: 2, ...list('time', ...EVENTS) },
-    'a list of fewer rows than are asked for': { rows: 5, ...list('time', ...EVENTS) },
-    'a list alone': list('time', ...EVENTS),
-    'one line': { blocks: [{ kind: 'text', text: 'No files yet.' }] },
-    'a connected tool': { tool: 'a', state: 'connected', blocks: [{ kind: 'text', text: '7 tools' }] },
-    'one of which nothing could be loaded': { tool: 'a', state: 'connected', failure: 'failed', at: null },
-    'one that wants the user, over rows': { tool: 'a', state: 'needs sign-in', rows: 2, ...list('time', ...EVENTS) },
-  }
-  const HEIGHTS: Record<string, Record<PanelSize, number>> = {
-    'a list whose rows are asked for': { small: 2, wide: 3, tall: 4 },
-    'a list of fewer rows than are asked for': { small: 2, wide: 4, tall: 4 },
-    'a list alone': { small: 2, wide: 2, tall: 4 },
-    'one line': { small: 1, wide: 1, tall: 2 },
-    'a connected tool': { small: 1, wide: 1, tall: 2 },
-    'one of which nothing could be loaded': { small: 2, wide: 2, tall: 4 },
-    'one that wants the user, over rows': { small: 2, wide: 2, tall: 4 },
-  }
+  // How many rows each panel asks for, and how high its tile then is.
+  const HEIGHTS: [rows: number | null, Record<PanelSize, number>][] = [[null, { small: 2, wide: 2, tall: 4 }], [1, { small: 2, wide: 2, tall: 4 }], [3, { small: 2, wide: 4, tall: 4 }], [5, { small: 2, wide: 6, tall: 4 }]]
+  const items = (count: number): Given => list('title', ...Array.from({ length: count }, (_, at) => ({ title: `Item ${at}` })))
+  const LINE = { blocks: [{ kind: 'text', text: 'No files yet.' }] }
+  // What each may be as it is read, one read after another, and how many of
+  // its rows a wide tile then has.
+  const READ: [string, (rows: number) => Given, (rows: number) => number | null][] = [
+    ['read for the first time', () => ({ at: null }), () => null],
+    ['filled with none, and its line in place of them', () => LINE, () => null],
+    ['filled with nothing', () => ({}), () => null],
+    ['filled with one', () => items(1), () => 1],
+    ['filled with all of those it asks for', (rows) => items(rows), (rows) => rows],
+    ['filled with more', (rows) => items(rows + 4), (rows) => rows],
+    ['not loaded', () => ({ failure: 'failed', at: null }), () => null],
+    ['not read again', (rows) => ({ failure: 'failed', ...items(rows) }), (rows) => rows],
+    ['of a tool that is only there', () => ({ tool: 'a', state: 'connected', ...LINE }), () => null],
+    ['of a tool that wants the user', (rows) => ({ tool: 'a', state: 'needs sign-in', ...items(rows) }), () => null],
+  ]
 
-  it.each(Object.keys(HELD))('is, of %s, so many rows of the wall, by its size and what kind of thing it shows, and the tile is as high as the wall is told', async (held) => {
-    for (const size of ['small', 'wide', 'tall'] as const) {
-      const height = heightOf(glanceOf(heldPanel(HELD[held]), NOW), size)
-      expect([size, height]).toEqual([size, HEIGHTS[held][size]])
-      const { part } = await tile(HELD[held], size)
-      const { style, dataset } = part('panel-tile')!
-      expect([style.getPropertyValue('--rows'), dataset.brief === '', part('tile-rows')?.querySelectorAll('li').length ?? null]).toEqual([String(height), height === 1, size === 'wide' && height > 2 ? height - 1 : null])
-    }
-  })
-
-  it('is, while a wide one is read for the first time, what it is once the rows that its panel asks for are there, and it draws none of them yet', async () => {
-    const items = Array.from({ length: 4 }, (_, at) => ({ title: `Item ${at}` }))
-    for (const from of [{}, { tool: 'a', state: 'connected' }]) {
-      const seen = []
-      for (const read of [{ at: null }, list('title', ...items)]) {
-        const { part } = await tile({ rows: 3, ...from, ...read }, 'wide')
-        seen.push([part('panel-tile')!.style.getPropertyValue('--rows'), part('tile-loading') !== null, part('tile-rows') !== null])
-      }
-      expect(seen).toEqual([['4', true, false], ['4', false, true]])
-    }
-  })
-
-  it('is the same however long its words are', () => {
-    const long = 'A line of far more words than anyone would write to be read at a glance. '.repeat(3)
+  it.each(HEIGHTS)('is, of a panel that asks for %s rows, one height at each size, whatever a read gives it, and the tile is as high as a wall is told', async (rows, heights) => {
     for (const size of PANEL_SIZES) {
-      const high = (words: string) => [{ rows: 2, ...list('time', { title: words, note: words, detail: words }, { title: words }) }, list('who', { title: words, note: words, detail: words }), { blocks: [{ kind: 'text', text: words }] }].map((given) => heightOf(glanceOf(heldPanel({ title: words, ...given }), NOW), size))
-      expect(high(long)).toEqual(high('A word'))
+      expect([size, heightOf(size, rows)]).toEqual([size, heights[size]])
+      for (const [read, given, drawn] of READ) {
+        const { part } = await tile({ rows, ...given(rows ?? 2) }, size)
+        const wide = size === 'wide' && rows !== null
+        expect([size, read, part('panel-tile')!.style.getPropertyValue('--rows'), part('tile-rows')?.querySelectorAll('li').length ?? null]).toEqual([size, read, String(heights[size]), wide ? drawn(rows) : null])
+      }
+    }
+  })
+
+  it('leaves the rows there are as high as they are among as many as are asked for, from the first, and what there are none for empty', async () => {
+    const shares = []
+    for (const count of [1, 2, 3, 7]) {
+      const { part } = await tile({ rows: 3, ...items(count) }, 'wide')
+      shares.push(['tile-rows', 'tile-lacking'].map((each) => part(each)?.style.flexGrow ?? null))
+    }
+    expect(shares).toEqual([['1', '2'], ['2', '1'], ['3', null], ['3', null]])
+  })
+
+  it('has the one sentence of an empty one under its head, where its first row would stand, and at its foot that it could not be loaded and how its tool stands', async () => {
+    const isUnderItsHead = async (given: Given, size: PanelSize) => !(await tile({ rows: 3, ...given }, size)).part('tile-lead')!.classList.contains('justify-end')
+    for (const size of PANEL_SIZES) {
+      for (const given of [LINE, {}, { ...LINE, failure: 'failed' }]) expect([size, given, await isUnderItsHead(given, size)]).toEqual([size, given, true])
+      for (const given of [{ failure: 'failed', at: null }, { failure: 'failed' }, { tool: 'a', state: 'connected' }, { tool: 'a', state: 'connected', ...LINE }, { tool: 'a', state: 'not seen', ...LINE }]) expect([size, given, await isUnderItsHead(given, size)]).toEqual([size, given, false])
     }
   })
 })
@@ -196,7 +193,7 @@ describe('what leads a tile', () => {
     expect((await tile(list('picture', MAP), 'wide')).lead()).toEqual(['map.png', 'Today 08:10'])
     const { root, becomes } = await tile(list('picture', MAP))
     const drawn = () => [root.querySelector('img')?.getAttribute('src') ?? null, Boolean(root.querySelector('[data-slot=picture-lost]'))]
-    const address = `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(at(15, 8, 10))}`
+    const address = `/api/outputs/trips%2Fmap.png?version=2048-${BigInt(Date.UTC(2027, 3, 15, 0, 10)) * 1_000_000n + 123_456_789n}`
     expect(drawn()).toEqual([address, false])
     root.querySelector('img')!.dispatchEvent(new Event('error'))
     await nextTick()
@@ -416,43 +413,22 @@ describe('a tile’s head', () => {
 
 describe('a tile of a panel with no more to say than that it is there', () => {
   const drive = { title: 'Drive', tool: 'a', state: 'connected', blocks: [{ kind: 'text', text: '7 tools' }] }
-  const isBrief = (part: (name: string) => HTMLElement | null) => part('panel-tile')!.dataset.brief === ''
 
-  it('is brief: its title and its state, and, where it is wide, its line', async () => {
-    const small = await tile(drive)
-    expect([isBrief(small.part), drawnRuns(small.root), small.part('tile-lead')]).toEqual([true, ['Drive', 'Connected'], null])
-    const wide = await tile(drive, 'wide')
-    expect([isBrief(wide.part), drawnRuns(wide.root).join(' ').replace(/\s+/g, ' ')]).toEqual([true, 'Drive Connected · 7 tools'])
-    const none = await tile({ title: 'Files', blocks: [{ kind: 'text', text: 'No files yet.' }] })
-    expect([isBrief(none.part), drawnRuns(none.root)]).toEqual([true, ['Files', 'No files yet.']])
+  it('is one as any other of its size: its state leads it, over its line, or that line by itself', async () => {
+    for (const size of PANEL_SIZES) {
+      expect([size, (await tile(drive, size)).lead()]).toEqual([size, ['Connected', '7 tools']])
+      expect([size, (await tile({ title: 'Files', blocks: [{ kind: 'text', text: 'No files yet.' }] }, size)).lead()]).toEqual([size, ['No files yet.']])
+    }
   })
 
-  it('is whole where it is tall, where its tool wants the user or has failed, and where something in it waits', async () => {
-    const tall = await tile(drive, 'tall')
-    expect([isBrief(tall.part), tall.lead()]).toEqual([false, ['Connected', '7 tools']])
-    for (const more of [{ state: 'needs sign-in' }, { state: 'failed' }, { count: 2 }]) expect(isBrief((await tile({ ...drive, ...more })).part)).toBe(false)
-  })
-
-  it('has the failure’s mark where it could not be read again, and one shape while it is read for the first time', async () => {
+  it('has the failure’s mark in its head where it could not be read again, with how old its own line is, and its shapes while it is read for the first time', async () => {
     const kept = await tile({ ...drive, failure: 'failed' })
-    expect([isBrief(kept.part), Boolean(kept.part('tile-failed')), kept.part('tile-age')]).toEqual([true, true, null])
+    expect([kept.lead(), Boolean(kept.part('tile-failed')), kept.part('tile-age')]).toEqual([['Connected', '7 tools'], true, null])
     expect(kept.part('tile-title')!.getAttribute('aria-label')).toMatch(/Could not refresh\.$/)
-    // At its line's end, after its state, and the spinner there while it is
-    // asked for again.
-    const line = kept.part('tile-line')!
-    expect([drawnRuns(line), line.lastElementChild!.contains(kept.part('tile-failed'))]).toEqual([['Connected'], true])
-    await kept.becomes({ ...drive, failure: 'failed', refreshing: true })
-    expect([kept.part('tile-failed'), line.lastElementChild!.querySelectorAll('[data-slot=spinner]').length]).toEqual([null, 1])
+    const line = await tile({ title: 'Files', blocks: [{ kind: 'text', text: 'No files yet.' }], failure: 'failed', at: new Date(2027, 3, 15, 7, 56) })
+    expect([drawnRuns(line.part('tile-head')!), line.lead()]).toEqual([['Files', '20m ago'], ['No files yet.']])
     const first = await tile({ ...drive, blocks: [], at: null })
-    expect([isBrief(first.part), first.part('tile-line'), first.root.querySelectorAll('[data-slot=skeleton]').length, first.part('tile-failed')]).toEqual([true, null, 1, null])
-  })
-})
-
-describe('a tile half as high whose line is of a time before', () => {
-  it('says how old it is before that line, after the failure’s mark, on its second line and not beside its title', async () => {
-    const { part } = await tile({ title: 'Files', blocks: [{ kind: 'text', text: 'No files yet.' }], failure: 'failed', at: new Date(2027, 3, 15, 7, 56) })
-    expect([part('panel-tile')!.dataset.brief, drawnRuns(part('tile-line')!)]).toEqual(['', ['20m ago', '·', 'No files yet.']])
-    expect([part('tile-line')!.firstElementChild === part('tile-age'), part('tile-age')!.firstElementChild === part('tile-failed'), part('tile-title')!.closest('h2')!.parentElement!.children.length]).toEqual([true, true, 2])
+    expect([first.root.querySelectorAll('[data-slot=skeleton]').length, first.part('tile-failed')]).toEqual([2, null])
   })
 })
 
@@ -518,10 +494,10 @@ describe('a tile that shows rows', () => {
 // How a tile stands: its failure's mark, its age, its words as they are drawn
 // under the title and as they are heard after it.
 describe('a tile’s failure', () => {
-  const stood = ({ root, part }: Awaited<ReturnType<typeof tile>>) => ({
+  const stood = ({ part }: Awaited<ReturnType<typeof tile>>) => ({
     mark: Boolean(part('tile-failed')),
     age: part('tile-age')?.textContent!.trim() ?? null,
-    drawn: drawnRuns(part('tile-line') ?? part('tile-lead') ?? root),
+    drawn: drawnRuns(part('tile-lead')!),
     heard: part('tile-title')!.getAttribute('aria-label')!.replace(/[\u2068\u2069]/g, '').replace(/^One: /, ''),
   })
   const READ = new Date(2027, 3, 15, 7, 56)

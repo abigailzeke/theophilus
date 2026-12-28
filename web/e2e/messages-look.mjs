@@ -315,6 +315,52 @@ export function typedLook() {
   return problems
 }
 
+// A message of hers that answers questions, `ANSWERED`, as the App writes one:
+// - a question is drawn as it was asked, no mark in it read, over its answer;
+// - an answer that begins with > is a quotation of its own, and no more of its
+//   question;
+// - each line has the direction of its own words: a question in Arabic begins
+//   at the right, its last mark at its left end, and the answer in English
+//   under it at the left; and every quotation's bar is at the left.
+export const ANSWERED = [
+  '> Is \\_\\_init\\_\\_.py kept?\nYes, it is.',
+  '> How many are coming?\n\n> 5 people',
+  '> هل نلتقي عند الميناء؟\nYes, at nine.',
+].join('\n\n')
+export function answeredLook() {
+  const problems = []
+  const want = (what, found, wanted) => {
+    if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${what}: ${JSON.stringify(found)}, where the brief gives ${JSON.stringify(wanted)}`)
+  }
+  const messages = [...document.querySelectorAll('[data-testid=user-message]')]
+  if (!messages.length) problems.push('no message of hers')
+  for (const message of messages) {
+    const where = `${message.closest('[data-testid=earlier]') ? 'an earlier' : 'a'} message of hers`
+    const said = message.querySelector('[data-testid=user-text]')
+    const quotations = [...said.querySelectorAll('blockquote')]
+    want(`${where}, its questions, and the answer that is a quotation too`, quotations.map((each) => each.textContent.trim()), ['Is __init__.py kept?', 'How many are coming?', '5 people', 'هل نلتقي عند الميناء؟'])
+    want(`${where}, the marks read in them`, said.querySelectorAll('blockquote :not(p)').length, 0)
+    want(`${where}, the answers under them`, quotations.map((each) => each.nextElementSibling?.textContent.trim()), ['Yes, it is.', '', '', 'Yes, at nine.'])
+    const left = (element) => Math.round(element.getBoundingClientRect().left - said.getBoundingClientRect().left)
+    want(`${where}, where each quotation's bar stands`, quotations.map((each) => [left(each), parseFloat(getComputedStyle(each).borderLeftWidth) > 0]), quotations.map(() => [0, true]))
+    // A letter of a paragraph, by its place in it, as far as it stands from the
+    // paragraph's own left and right.
+    const letter = (paragraph, at) => {
+      const range = document.createRange()
+      range.setStart(paragraph.firstChild, at)
+      range.setEnd(paragraph.firstChild, at + 1)
+      const [{ left, right }, room] = [range.getBoundingClientRect(), paragraph.getBoundingClientRect()]
+      return { left: Math.round(left - room.left), right: Math.round(room.right - right) }
+    }
+    const asked = quotations.at(-1).querySelector('p')
+    const [first, last] = [0, asked.textContent.length - 1].map((at) => letter(asked, at))
+    want(`${where}, how far its question in Arabic begins from the right`, first.right, 0)
+    if (last.left >= first.left) problems.push(`${where}, its question in Arabic: its last mark stands at ${last.left}, and its first letter at ${first.left}`)
+    want(`${where}, how far the answer in English begins from the left`, letter(quotations.at(-1).nextElementSibling, 0).left, 0)
+  }
+  return problems
+}
+
 // How wide her bubbles stand: each against the edge of the column's room on
 // her side, none wider than 82% of that room, and one of a word or a line of
 // code too long for it exactly that wide. The page holds one of each.
@@ -494,7 +540,9 @@ export function faceLook(selector, state) {
     words: style.color,
     corner: style.borderTopLeftRadius,
   }
-  const ring = `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}`
+  // A round button draws its ring on its face.
+  const face = button.matches('[data-size^=round]') ? getComputedStyle(button, '::before') : style
+  const ring = `${face.outlineWidth} ${face.outlineStyle} ${face.outlineColor}`
   const control = colour('input')
   const wanted = {
     rest: { fill: colour('card'), edge: `1px solid ${control}`, words: colour('foreground'), corner: themed('border-top-left-radius', '--radius-control') },
@@ -532,14 +580,66 @@ export function answersLook() {
   return problems
 }
 
-// A message's failure, as A draws it: the App's sentence under her tile,
-// on her side, its right edge on her tile's, in the small words, red with
-// its icon at the small icon's size before it, or in the warning's amber
-// while the message waits; and its button, if any, at the right under it.
+// How a reply was ended, or that it is being stopped, as the designer draws it:
+// one line in the small words, in no tile, in the element of what it is of, and
+// under all else there but Resend: under his reply at its left, no wider than a
+// reply reaches, or under her message at its right, its words 4 in from that
+// one's edge, as a time's are. It begins with a mark at the small icon's size, in
+// the line's own ink: grey, and no heavier than a time, for one that was stopped
+// or is being; the warning's amber at the time limit and as the server was
+// stopped; and a failure's red where the agent left. Under hers, Resend stands 8
+// below it, its right edge on her tile's.
+export function endedLook() {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const lines = [...document.querySelectorAll('[data-testid=reply-ended]')]
+  if (!lines.length) problems.push('no line that says how a reply ended')
+  const LOOKS = { stopping: ['muted-foreground', '400'], stopped: ['muted-foreground', '400'], timed_out: ['warning', '500'], server_stopped: ['warning', '500'], silent: ['destructive', '500'] }
+  const step = parseFloat(themed('width', '--spacing'))
+  for (const line of lines) {
+    const where = `the line "${line.textContent.trim().slice(0, 40)}"`
+    const near = (what, found, wanted) => {
+      if (Math.abs(found - wanted) > 0.5) problems.push(`${where}, ${what}: ${found.toFixed(2)}, where the drawing gives ${wanted.toFixed(2)}`)
+    }
+    const message = line.closest('[data-testid=user-message], [data-testid=agent-message]')
+    const [ink, weight] = LOOKS[line.dataset.state] ?? []
+    const style = getComputedStyle(line)
+    const mark = line.querySelector('svg')
+    const found = [style.color, style.fontWeight, style.fontSize, mark && getComputedStyle(mark).color]
+    const wanted = [colour(ink), weight, themed('font-size', '--text-sm'), colour(ink)]
+    if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${where}: ${JSON.stringify(found)}, where the drawing gives ${JSON.stringify(wanted)}`)
+    if (!message || line.closest('[data-testid=message-text]') || line.hasAttribute('data-place') || line.hasAttribute('role')) problems.push(`${where} stands in no message's own element, in a tile, as a place of its own or with a role`)
+    if (!message || !mark) continue
+    near('its mark', mark.getBoundingClientRect().width, parseFloat(themed('width', '--spacing-icon-sm')))
+    const box = line.getBoundingClientRect()
+    const tile = message.querySelector('[data-testid=message-text]')
+    const of = (tile.querySelector('[data-testid=reply-tile]') ?? tile).getBoundingClientRect()
+    const isHers = message.matches('[data-testid=user-message]')
+    const words = document.createRange()
+    words.selectNodeContents(line)
+    const row = message.parentElement.getBoundingClientRect()
+    if (isHers) near('the right of its words, from her tile', of.right - words.getBoundingClientRect().right, step)
+    else near('the left of its mark, from his tile', mark.getBoundingClientRect().left - of.left, step)
+    if (box.width > (isHers ? 0.82 : 0.9) * row.width + 0.5) problems.push(`${where} is ${box.width.toFixed(1)} wide in ${row.width.toFixed(1)}`)
+    for (const above of message.querySelectorAll('[data-testid=message-row], [data-testid=stamp], [data-testid=message-menu]')) if (above.getBoundingClientRect().bottom > box.top + 0.5) problems.push(`${where} stands over ${above.dataset.testid}`)
+    const button = message.querySelector('[data-testid=message-failure] button')?.getBoundingClientRect()
+    if (button) {
+      near('the room to its button', button.top - box.bottom, 2 * step)
+      near('the right of its button, from her tile', of.right - button.right, 0)
+    }
+  }
+  return problems
+}
+
+// A message's failure that says why, as A draws it: the App's sentence under
+// her tile, on her side, its right edge on her tile's, in the small words, red
+// with its icon at the small icon's size before it, or in the warning's amber
+// while the message waits; and its button, if any, at the right under it. One
+// whose run was ended says how it was in a line of its own (endedLook).
 export function failureLook() {
   const { colour, themed } = window.e2e
   const problems = []
-  const failures = document.querySelectorAll('[data-testid=message-failure]')
+  const failures = document.querySelectorAll('[data-testid=message-failure]:has(p)')
   if (!failures.length) problems.push('no failure')
   for (const failure of failures) {
     const sentence = failure.querySelector('p')

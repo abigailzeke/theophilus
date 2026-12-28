@@ -1,7 +1,7 @@
 // The conversation as the entries the view draws.
 //
-// buildEntries(server, pending, notes, firstWords, answering) merges the
-// server's messages, the messages being sent (Pending), the notes (Note)
+// buildEntries(server, pending, notes, firstWords, answering, stopping) merges
+// the server's messages, the messages being sent (Pending), the notes (Note)
 // and the agent's first words into one list of Entry, oldest first.
 // - Each entry's `about` names the user message whose log its control
 //   opens. A reply belongs to the user message before it in the same
@@ -9,11 +9,13 @@
 // - A message the server reports as being answered (`answering`), with no
 //   reply drawn on this device, is followed by an empty streaming reply.
 // - A reply streaming on this device carries its message's `sure`.
-// - A reply that was ended before it was whole carries the line that says
-//   why, `ended`, which is empty where the App does not know the server's
-//   word for it; and a message of the user's of which nothing was kept has
-//   it as its failure, with nothing to press where another device sent it.
-//   It has none while it is being answered again.
+// - A reply that was ended before it was whole carries how, `ended`, in the
+//   server's word, and so does a message of the user's of which nothing was
+//   kept, whose failure then says nothing itself; but none while it is being
+//   answered again.
+// - The one whose reply is being stopped (`stopping`) is marked so, and what is
+//   to come of it is not: the reply, or, where nothing of that is drawn, the
+//   user's message, with no reply after it.
 // - A message carries its files, in either direction, where it has any:
 //   the server's, or, until the server holds it, those it was sent with,
 //   and for a reply, those presented with it as it was written. A reply
@@ -32,7 +34,6 @@ import type { AttachedFile } from './files'
 import type { About } from './log'
 import { toRaw } from 'vue'
 import type { Failure, FirstWords, Note, Pending } from './store'
-import { endedLine } from './words'
 
 // The message a log was opened from, for the way back to it: its control,
 // by its id, and the message by what outlives the key that id is made of,
@@ -54,8 +55,8 @@ export interface CardStanding {
 }
 
 export type Entry =
-  | { type: 'user'; key: string; text: string; files?: AttachedFile[]; status: Pending['status'] | null; failure: Failure | null; pending: Pending | null; about: About | null }
-  | { type: 'agent'; key: string; text: string; files?: AttachedFile[]; streaming: boolean; empty: boolean; about: About | null; sure?: number; ended?: string }
+  | { type: 'user'; key: string; text: string; files?: AttachedFile[]; status: Pending['status'] | null; failure: Failure | null; pending: Pending | null; about: About | null; ended?: string; stopping?: boolean }
+  | { type: 'agent'; key: string; text: string; files?: AttachedFile[]; streaming: boolean; empty: boolean; about: About | null; sure?: number; ended?: string; stopping?: boolean }
   | { type: 'note'; key: string; note: Note }
 
 // When this device first drew each message being sent, by ID. It is the
@@ -117,8 +118,8 @@ export function earlierRuns(messages: EarlierMessage[]): EarlierRun[] {
     const files = carried(message.files)
     const entry: Entry =
       message.sender === 'user'
-        ? { type: 'user', key, text: message.text, ...files, status: null, failure: unanswered(message.ended), pending: null, about: null }
-        : { type: 'agent', key, text: message.text, ...files, streaming: false, empty: emptyReply(message.text, message.files), about: null, ...why(message.ended) }
+        ? { type: 'user', key, text: message.text, ...files, status: null, failure: null, pending: null, about: null, ...endedAs(message.ended) }
+        : { type: 'agent', key, text: message.text, ...files, streaming: false, empty: emptyReply(message.text, message.files), about: null, ...endedAs(message.ended) }
     times.set(entry, message.time)
     const last = runs[runs.length - 1]
     if (last && last.session === message.session) last.entries.push(entry)
@@ -132,13 +133,8 @@ export function earlierRuns(messages: EarlierMessage[]): EarlierRun[] {
 // Whether a reply has nothing to draw: no words and no file.
 const emptyReply = (text: string, files: readonly AttachedFile[] = []) => text.trim() === '' && !files.length
 
-// Why a reply was ended, where it was; and the same of a message of the
-// user's of which nothing was kept, as its failure, or null.
-const why = (ended: string | null | undefined): { ended?: string } => (ended ? { ended: endedLine(ended, true) ?? '' } : {})
-const unanswered = (ended: string | null | undefined): Failure | null => {
-  const sentence = endedLine(ended, false)
-  return sentence === null ? null : { sentence, action: null }
-}
+// How a run was ended, where it was.
+const endedAs = (ended: string | null | undefined): { ended?: string } => (ended ? { ended } : {})
 
 // An entry's files, where it has any.
 const carried = (files: AttachedFile[] | undefined): { files?: AttachedFile[] } => (files?.length ? { files } : {})
@@ -149,6 +145,7 @@ export function buildEntries(
   notes: Note[],
   firstWords: FirstWords | null = null,
   answering: string | null = null,
+  stopping: string | null = null,
 ): Entry[] {
   const all: Entry[] = []
   // Each message is added with its time.
@@ -176,31 +173,40 @@ export function buildEntries(
   const localReply = (each: Pending, key: string, about: About) => {
     const files = carried(each.presented)
     if (each.status === 'streaming') {
-      entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: true, empty: false, about, sure: each.sure })
+      if (isStoppedUnread(each)) return
+      entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: true, empty: false, about, sure: each.sure, ...(each.id === stopping ? { stopping: true } : {}) })
     } else if (each.status === 'answered') {
-      entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: false, empty: emptyReply(each.reply, each.presented), about, ...why(each.ended) }, each.recordedAt?.agent)
+      entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: false, empty: emptyReply(each.reply, each.presented), about, ...endedAs(each.ended) }, each.recordedAt?.agent)
     }
   }
+  // Whether the reply to a message of this device's is being stopped with
+  // nothing of it drawn.
+  const isStoppedUnread = (each: Pending) => each.id === stopping && emptyReply(each.reply, each.presented)
+  // What a message of this device's says of its own turn, under it.
+  const saidOf = (each: Pending) => (isStoppedUnread(each) ? { failure: null, stopping: true } : { failure: each.failure, ...(each.status === 'failed' ? endedAs(each.ended) : {}) })
 
   // The latest user message seen so far in the server's list.
   let lastUser: About | null = null
   server.forEach((message, index) => {
     const files = carried(message.files)
     if (message.sender === 'agent') {
-      entries.push({ type: 'agent', key: `s${index}`, text: message.text, ...files, streaming: false, empty: emptyReply(message.text, message.files), about: lastUser, ...why(message.ended) }, message.time)
+      entries.push({ type: 'agent', key: `s${index}`, text: message.text, ...files, streaming: false, empty: emptyReply(message.text, message.files), about: lastUser, ...endedAs(message.ended) }, message.time)
       return
     }
     const about = message.id ? { id: message.id, time: message.time, text: message.text } : null
     lastUser = about
     const mine = message.id ? byId.get(message.id) : undefined
     const answered = server[index + 1]?.sender === 'agent'
+    // The server reports this message as being answered.
+    const isAnswering = answering !== null && message.id === answering && !answered
+    const isStopping = isAnswering && message.id === stopping
     entries.push({
       type: 'user',
       key: `s${index}`,
       text: message.text,
       ...files,
       status: mine && !answered ? mine.status : null,
-      failure: mine && !answered ? mine.failure : message.id !== null && message.id === answering ? null : unanswered(message.ended),
+      ...(mine && !answered ? saidOf(mine) : { failure: null, ...(isStopping ? { stopping: true } : isAnswering ? {} : endedAs(message.ended)) }),
       pending: mine && !answered ? mine : null,
       about,
     }, message.time)
@@ -209,10 +215,9 @@ export function buildEntries(
       placed.add(mine.id)
       if (!answered) localReply(mine, `${mine.key}r`, about ?? { id: mine.id, time: sentAt(mine), text: mine.text })
     }
-    // The server reports this message as being answered, and this device
-    // draws no reply for it.
+    // This device draws no reply for one that is being answered.
     const drawn = mine && (mine.status === 'sending' || mine.status === 'streaming' || mine.status === 'answered')
-    if (answering !== null && message.id === answering && !answered && !drawn) {
+    if (isAnswering && !isStopping && !drawn) {
       entries.push({ type: 'agent', key: 'answering', text: '', streaming: true, empty: false, about })
     }
   })
@@ -220,7 +225,7 @@ export function buildEntries(
   for (const each of pending) {
     if (placed.has(each.id)) continue
     const about = { id: each.id, time: sentAt(each), text: each.text }
-    entries.push({ type: 'user', key: each.key, text: each.text, ...carried(each.files?.map((file) => file.file)), status: each.status, failure: each.failure, pending: each, about }, about.time)
+    entries.push({ type: 'user', key: each.key, text: each.text, ...carried(each.files?.map((file) => file.file)), status: each.status, ...saidOf(each), pending: each, about }, about.time)
     for (const note of notesAfter(each.id)) entries.push({ type: 'note', key: note.key, note })
     localReply(each, `${each.key}r`, about)
   }

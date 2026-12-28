@@ -24,7 +24,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
 import { SHOTS } from './shots.mjs'
 
@@ -207,7 +207,7 @@ async function main() {
         found = await page.evaluate(() => window.e2e.audit())
         check(`${width} ${theme}: Settings with a photo measures`, !found.problems.length, found)
         await page.screenshot({ path: path.join(SHOTS, `photo-edges-settings-${width}-${theme}.png`) })
-        await page.click('#back-to-conversation')
+        await goBack(page)
         await page.waitForSelector('#open-agent')
         await openAgent(page)
         found = await page.evaluate(() => window.e2e.audit())
@@ -225,9 +225,6 @@ async function main() {
         await late.page.goto(server.url)
         await late.page.waitForSelector('#composer-text')
         await late.page.waitForSelector('[data-testid=top] [data-testid=portrait-photo]')
-        // The box's row takes a second line at 320 once the week's usage is
-        // read, which is no work of the photo's.
-        await late.page.waitForSelector('[data-testid=usage-ring]')
         const where = () => late.page.evaluate(() => ['[data-testid=top] [data-testid=agent-portrait]', '[data-testid=who-name]', '[data-testid=opening] [data-testid=agent-portrait]', '#composer-text'].map((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return [s, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] }))
         const before = await where()
         const loadedBefore = await late.page.$eval('[data-testid=top] [data-testid=portrait-photo]', (img) => img.complete && img.naturalWidth > 0)

@@ -54,6 +54,20 @@
       }
     },
     {
+      "id": "subagents",
+      "title": "Subagents",
+      "mark": "subagents",
+      "size": "small",
+      "source": "own",
+      "shown": true,
+      "blocks": {
+        "status": ["tone", "text", "note", "time"],
+        "list": ["title", "note", "detail", "time", "tone"],
+        "text": ["text"]
+      },
+      "lead": "title"
+    },
+    {
       "id": "files",
       "title": "Recent files",
       "mark": "files",
@@ -61,7 +75,8 @@
       "source": "own",
       "shown": true,
       "blocks": {
-        "list": ["title", "time", "file", "media_type", "bytes", "picture"],
+        "list": ["title", "time", "file", "media_type", "bytes", "picture",
+                 "changed", "refused"],
         "text": ["text"]
       },
       "lead": "picture"

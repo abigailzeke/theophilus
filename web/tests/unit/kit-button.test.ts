@@ -2,7 +2,7 @@
 // each variant and size carries, held either way, and what a press does
 // to a held one. How it looks is e2e/kit.mjs's to hold.
 
-import { h } from 'vue'
+import { createApp, h, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Button, buttonVariants } from '../../src/components/ui/button'
 import { classes, mount, settle } from './kit-mount'
@@ -52,6 +52,24 @@ describe('the kit’s button', () => {
     expect(round.filter((name) => name === 'border' || name.endsWith('border-dashed') && !name.includes('before:'))).toEqual([])
     const plainRound = buttonVariants({ variant: 'outline', size: 'round' }).split(' ')
     expect(plainRound).toEqual(expect.arrayContaining(['bg-transparent', 'before:bg-card', 'before:border-border', 'before:shadow-control', 'aria-disabled:before:border-dashed', 'disabled:before:border-dashed']))
+  })
+
+  // By tests/unit/setup.ts, which has every press of a test come so late. Without
+  // it nearly none of these is heard.
+  it('is heard at a press that a test makes as soon as it is drawn, as at one that a person makes later', async () => {
+    const pressed = vi.fn()
+    for (const press of [(it: HTMLElement) => it.click(), (it: HTMLElement) => it.dispatchEvent(new MouseEvent('click'))]) {
+      for (let time = 0; time < 20; time += 1) {
+        // Vue reads its clock once for all that it draws in one turn.
+        await nextTick()
+        const root = document.createElement('div')
+        const app = createApp({ render: () => h(Button, { onClick: pressed }) })
+        app.mount(root)
+        press(root.querySelector('button')!)
+        app.unmount()
+      }
+    }
+    expect(pressed).toHaveBeenCalledTimes(40)
   })
 
   it.each(['default', 'outline', 'ghost'])('held, as %s, carries the held classes by disabled and by aria-disabled alike, and no opacity class', async (variant) => {

@@ -13,19 +13,22 @@ takes it. Outputs.open opens one by its path for its bytes to be served,
 as a message's file is. Outputs.newest gives the first of the same order as
 the port lists them, with nothing opened, and Outputs.at the one at a path,
 with nothing read; and Outputs.found says what the bytes of one of either
-are, where it can be opened.
+are, or why it is not opened. changed_at and changed_exactly_at say when one
+was last changed, to the second and to the nanosecond.
 
 Whether a file can be opened is decided by the rules a file presented is
 held to (theophilus.file_types): its name, its size, and what its bytes
-are. One that cannot be is listed with the kind of its refusal, a word of
-those rules, or the port's NOT_READ for one the server cannot read. Only
-the files of a page, and those found is asked about, are read, and only as
-far as their type needs: a PDF to its head, any other file whole. What a
-file's bytes are is then kept in the process, by its path, its size and when
-it was changed, so that one version of a file is read for it once, however
-often it is listed or served, by whatever is given the same Outputs: for at
-most VERDICTS_KEPT files, the one asked for longest ago let go of first.
-Nothing else is kept, and nothing is read but through the port."""
+are. Why one cannot be is one word, whoever asks: the kind of its refusal, a
+word of those rules; or the port's, NOT_READ for one the server cannot read,
+and GONE or NOT_A_FILE for one no longer there as it was listed. A page lists
+each with its word, but for those two, which it leaves out. Only the files of
+a page, and those found is asked about, are read, and only as far as their
+type needs: a PDF to its head, any other file whole. What a file's bytes are
+is then kept in the process, by its path, its size and when it was changed,
+so that one version of a file is read for it once, however often it is
+listed or served, by whatever is given the same Outputs: for at most
+VERDICTS_KEPT files, the one asked for longest ago let go of first. Nothing
+else is kept, and nothing is read but through the port."""
 
 import hashlib
 import re
@@ -152,12 +155,22 @@ class Outputs:
         opened.stream.close()
         return Output(path, opened.bytes, opened.changed)
 
-    def found(self, output: Output) -> Found | None:
-        """Return what the bytes of a file newest or at gave are, as a
-        page's are told, each version read once; or None for one that is no
-        longer there or cannot be opened."""
-        told = self._listed(output)
-        return told if isinstance(told, Found) else None
+    def found(self, output: Output) -> Found | str:
+        """Return what the bytes of a listed file are, one of a page's or
+        one newest or at gave, or why it is not opened, as open gives it.
+        The file is opened only where its version is not known yet."""
+        refused = _refused(output.path, output.bytes)
+        if refused is not None:
+            return refused
+        with self._reading:
+            known = self._known(output.path, (output.bytes, output.changed))
+        if known is not None:
+            return known
+        opened = self._files.open_output(output.path)
+        if isinstance(opened, str):
+            return opened
+        with opened.stream:
+            return self._found(output.path, opened)
 
     def open(self, path: str) -> tuple[Opened, Found, str] | str:
         """Open the file under OUTPUTS at path, relative to the Workspace,
@@ -195,7 +208,7 @@ class Outputs:
         gives it; and refused, None, or the kind of its refusal for a file
         that cannot be opened, whose type and sides are then None."""
         path = PurePosixPath(output.path)
-        told = self._listed(output)
+        told = self.found(output)
         if told in (GONE, NOT_A_FILE):
             return None
         found = told if isinstance(told, Found) else None
@@ -211,23 +224,6 @@ class Outputs:
                 "changed": changed_at(output),
                 "cursor": cursor_of(output),
                 "refused": refused}
-
-    def _listed(self, output: Output) -> Found | str:
-        """What a listed file's bytes are, or why it is not opened, as open
-        gives it: the file is opened only where its version is not known
-        yet."""
-        refused = _refused(output.path, output.bytes)
-        if refused is not None:
-            return refused
-        with self._reading:
-            known = self._known(output.path, (output.bytes, output.changed))
-        if known is not None:
-            return known
-        opened = self._files.open_output(output.path)
-        if isinstance(opened, str):
-            return opened
-        with opened.stream:
-            return self._found(output.path, opened)
 
     def _found(self, path: str, opened: Opened) -> Found | str:
         """What an opened file's bytes are, or the kind they are refused by,

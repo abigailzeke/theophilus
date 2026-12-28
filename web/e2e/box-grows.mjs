@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { QUIET, heard, listen, measure, pressSend, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -97,7 +97,8 @@ async function fresh(viewport) {
 }
 
 // Every drawn frame: how far the conversation is from its end, where it is
-// scrolled to and how tall it is; the box's height, how much of its text
+// scrolled to and how much of it is shown, between the App's top and its foot;
+// the box's height, how much of its text
 // is out of its sight, how far it is scrolled, and whether its last line,
 // where the caret is, is in view; and the top of the element the test
 // marks, if any. The browser scrolls the caret into view and leaves the
@@ -118,7 +119,7 @@ function watch(page) {
       window.__frames.push({
         end: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
         top: scroller.scrollTop,
-        view: scroller.clientHeight,
+        view: window.e2e.footEdge() - window.e2e.topEdge(),
         box: box.getBoundingClientRect().height,
         hidden: box.scrollHeight - box.clientHeight,
         scrolled: box.scrollTop,
@@ -300,14 +301,14 @@ try {
         await page.keyboard.type('Almost the last line')
         await sleep(200)
         await frames(page)
-        const before = await page.$eval('main[data-testid=conversation-view]', (scroller) => ({ top: scroller.scrollTop, view: scroller.clientHeight }))
+        const before = await page.$eval('main[data-testid=conversation-view]', (scroller) => ({ top: scroller.scrollTop, view: window.e2e.footEdge() - window.e2e.topEdge() }))
         await newLine(page, touch)
         await page.keyboard.type('One line more', { delay: 20 })
         await sleep(200)
         const further = await frames(page)
         const heights = new Set(further.map((frame) => round(frame.box)))
         const atMost = { greatest: round(most), ofTheApp: Math.round((most / shell) * 1000) / 1000, box: [...heights], scrolledInside: round(further.at(-1)?.scrolled ?? 0), caret: further.every((frame) => frame.caret),
-          conversation: [...new Set(further.map((frame) => `${round(frame.top)}/${frame.view}`))], before: `${round(before.top)}/${before.view}`, furthestFromEnd: round(worst(further, 'end')) }
+          conversation: [...new Set(further.map((frame) => `${round(frame.top)}/${round(frame.view)}`))], before: `${round(before.top)}/${round(before.view)}`, furthestFromEnd: round(worst(further, 'end')) }
         record(`at ${size}, the box's greatest height is 35% of the App's`, Math.abs(most / shell - 0.35) < 0.002 && Math.abs(height - most) < 1, JSON.stringify(atMost))
         record(`at ${size}, a line past the greatest height scrolls inside the box, the caret in view, and the conversation does not move`,
           heights.size === 1 && Math.abs([...heights][0] - most) < 1 && atMost.scrolledInside > 0 && atMost.caret &&
@@ -328,7 +329,7 @@ try {
           paste.emptiedFromEnd < 1 && paste.furthestFromEnd < 1 && held && paste.caret, JSON.stringify(paste))
 
         const replies = await page.$$eval('[data-testid=agent-message]', (each) => each.length)
-        if (touch) await page.tap('[data-testid=composer-send]')
+        if (touch) await pressSend(page, (send) => page.tap(send))
         else await page.keyboard.press('Enter')
         await page.waitForFunction((n) => document.querySelectorAll('[data-testid=agent-message]').length > n, { timeout: 10000 }, replies)
         await sleep(500)
@@ -404,10 +405,11 @@ try {
       }
       walk(tree)
       // What the keyboard reaches in the box: the box itself, then the
-      // control that attaches files, the model's menu and Send.
+      // control that attaches files, the one that opens the dashboard, the
+      // model's menu and Send.
       const order = await page.evaluate(() => [...document.querySelectorAll('[data-testid=composer] *')].filter((element) => element.tabIndex >= 0 && !element.disabled).map((element) => element.tagName.toLowerCase()))
       record(`at ${size}, the copy of the box's text is neither read nor reached by the keyboard`,
-        said.length === 0 && order.join(',') === 'textarea,button,button,button', JSON.stringify({ readAs: said, keyboard: order }))
+        said.length === 0 && order.join(',') === 'textarea,button,button,button,button', JSON.stringify({ readAs: said, keyboard: order }))
     } catch (error) {
       record(`at ${size}, the box's height for each text, the walk`, false, error.message.split('\n')[0])
     } finally {

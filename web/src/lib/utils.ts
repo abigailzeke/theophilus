@@ -9,7 +9,7 @@ export const cn = createCn({
     theme: {
       text: ['control', 'label', 'field', 'figure', 'lead'],
       tracking: ['label'],
-      spacing: ['target', 'face', 'field', 'icon', 'icon-sm', 'portrait-top', 'portrait-message', 'portrait-opening', 'portrait-names'],
+      spacing: ['target', 'face', 'mark', 'field', 'icon', 'icon-sm', 'portrait-top', 'portrait-message', 'portrait-opening', 'portrait-names'],
       container: ['column', 'column-form', 'dialog', 'panel', 'note'],
       aspect: ['portrait'],
       radius: ['control', 'segments', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait', 'panel'],

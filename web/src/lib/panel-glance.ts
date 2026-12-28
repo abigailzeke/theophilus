@@ -6,8 +6,9 @@
 // How many columns a tile spans is acrossOf()'s to say, by its size alone.
 // How high a tile stands is heightOf()'s to say, to the tile and to whoever
 // stands it among others: in rows of a grid, two of which are a small tile.
-// It is worked out from what kind of thing the tile shows and how many, and
-// never from how long its words are, so that no tile's words move another.
+// It is worked out from the panel's definition alone, its tile's size and how
+// many rows it asks for, and never from what the panel holds, so that no answer
+// makes a tile higher or lower, and none moves another.
 //
 // A panel never read is being read for the first time while no failure is
 // known of it, or while it is asked for again; but not where its tool's
@@ -23,20 +24,18 @@
 
 import { computed, ref, watch } from 'vue'
 import type { HeldPanel, PanelSize } from './dashboard'
-import { glanceOf, type Glance } from './glance'
+import { glanceOf } from './glance'
 import { W, isolated } from './words'
 
 // Two columns for a wide one, and one for any other.
 export const acrossOf = (size: PanelSize): number => (size === 'wide' ? 2 : 1)
 
-// One row for a panel with no more to say than that it is there, two for any
-// other, and twice as many where it is tall; and, where it is wide and shows
-// rows of its own, one for each of those, and one for its head and what
-// counts the rest.
-export function heightOf({ brief, rows }: Glance, size: PanelSize): number {
+// Four rows where it is tall, and two where it is not; but where it is wide
+// and its panel asks for rows of its own, one for each of those, and one for
+// its head and what counts the rest.
+export function heightOf(size: PanelSize, rows: number | null): number {
   if (size === 'wide' && rows !== null) return rows + 1
-  if (size === 'tall') return brief ? 2 : 4
-  return brief ? 1 : 2
+  return size === 'tall' ? 4 : 2
 }
 
 export function usePanelGlance(props: { panel: HeldPanel; now: Date }) {

@@ -64,9 +64,9 @@ def waits_begun(server):
     words that an API server is writing now."""
     writing, begun = server.first.writing(), threading.Semaphore(0)
 
-    def wait(timeout, wait=writing.wait):
+    def wait(*given, wait=writing.wait):
         begun.release()
-        return wait(timeout)
+        return wait(*given)
 
     writing.wait = wait
     return begun

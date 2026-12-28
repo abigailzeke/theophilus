@@ -1,11 +1,12 @@
 // What the drives of the top read of it, over whatever view stands under
-// it: under-the-top.mjs, reader.mjs and files-view.mjs. Each view passes
+// it: under-the-top.mjs, reader.mjs and files-view.mjs; and what is read of the
+// foot in the same manner, by under-the-box.mjs. Each view passes
 // beneath the App's translucent top, and nothing of it is hidden by the top
 // at rest or by the focus. A drive reads each of these over its own view, by
 // the view's selector, and says itself what it found.
 //
 // A page read here has drive.mjs's measure() in it, and counts the scroll
-// positions its scripts set in window.__scrolled, where tabBack() is asked.
+// positions its scripts set in window.__scrolled, where tabThrough() is asked.
 
 import { glassLook } from './kit/glass.mjs'
 import { inksBack, inksOff, leastRound, leastUnder, overColour, rowsOf, sharpest } from './pixels.mjs'
@@ -138,23 +139,27 @@ export function heldOver(page, scroller, over) {
 // read from pixels over the view made the colour it is furthest from, black
 // in light and white in dark. A column at the top's left edge, where it holds
 // nothing, is read a row for each of the device's pixels: the share of the
-// page's ground in each row, and the first row's colour, with the theme-color
+// page's ground in each row, or of the token `drawn` where the ground there is
+// another, and the first row's colour, with that ground's and the theme-color
 // for the scheme.
-export async function groundDrawn(page, scroller, part = TOP) {
-  const given = await page.evaluate((part) => {
+export async function groundDrawn(page, scroller, part = TOP, drawn = 'background') {
+  const given = await page.evaluate((part, drawn) => {
     const top = document.querySelector(part).getBoundingClientRect()
+    const paint = document.createElement('canvas').getContext('2d')
+    paint.fillStyle = window.e2e.colour(drawn)
+    paint.fillRect(0, 0, 1, 1)
     const meta = [...document.querySelectorAll('meta[name=theme-color]')].find((each) => !each.media || matchMedia(each.media).matches)
-    return { dark: matchMedia('(prefers-color-scheme: dark)').matches, y: top.top, height: top.height, ground: window.e2e.colour('background'), themeColour: meta?.content ?? '' }
-  }, part)
+    return { dark: matchMedia('(prefers-color-scheme: dark)').matches, y: top.top, height: top.height, ground: [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3), themeColour: meta?.content ?? '' }
+  }, part, drawn)
   const picture = await overColour(page, scroller, given.dark ? 'white' : 'black', () => page.screenshot({ clip: { x: 1, y: given.y, width: 2, height: given.height }, encoding: 'base64' }))
   const rows = await page.evaluate(rowsOf, picture)
   const mean = (colour) => (colour[0] + colour[1] + colour[2]) / 3
-  const ground = mean(given.ground.match(/\d+/g).map(Number))
+  const ground = mean(given.ground)
   // Over black a row is its share of the ground; over white, it is as far
   // from white as its share of the ground's own distance from it.
   const alpha = rows.map((row) => (given.dark ? (255 - mean(row)) / (255 - ground) : mean(row) / ground))
   const themeColour = given.themeColour.match(/^#(..)(..)(..)$/)?.slice(1).map((each) => parseInt(each, 16)) ?? null
-  return { alpha, edge: rows[0], themeColour }
+  return { alpha, edge: rows[0], ground: given.ground, themeColour }
 }
 
 // The row of `alpha`, the ground's share row by row, that is furthest from
@@ -297,21 +302,23 @@ export async function lettersSeen(page, scroller, items, at) {
 // height's own share of the top, to within 0.05.
 export const evenly = (letters) => letters.every(({ down, whole, share }) => whole > 60 && Math.abs(share - down) <= 0.05)
 
-// Presses Shift+Tab, from `from` where it is given and otherwise from where
-// the focus is, until the focus leaves `selector` past its start, and gives
+// Presses Tab, or Shift+Tab for `isBack`, from `from` where it is given and
+// otherwise from where the focus is, until the focus has been in `selector` and
+// leaves it past its end, or its start, and gives
 // how many stops it made inside it, and those of them not wholly in view,
 // two frames after the press, by the focused control's box from the top's
-// lower edge and from the scroller's foot; the least of the first; how many
+// lower edge and from the foot's upper one; the least of the first; how many
 // scroll positions the App set on the way; and what the focus left it for.
-export async function tabBack(page, selector, from = null) {
+export const tabBack = (page, selector, from = null) => tabThrough(page, selector, from, true)
+export async function tabThrough(page, selector, from = null, isBack = false) {
   if (from) await page.$eval(from, (element) => element.focus())
   await frames(page)
   const before = await scrolled(page)
   const stops = []
   for (let press = 0; press < 600; press += 1) {
-    await page.keyboard.down('Shift')
+    if (isBack) await page.keyboard.down('Shift')
     await page.keyboard.press('Tab')
-    await page.keyboard.up('Shift')
+    if (isBack) await page.keyboard.up('Shift')
     await frames(page)
     const stop = await page.evaluate((selector) => {
       const focused = document.activeElement
@@ -319,7 +326,7 @@ export async function tabBack(page, selector, from = null) {
       if (!focused || !scroller.contains(focused)) return null
       const box = focused.getBoundingClientRect()
       const edge = window.e2e.topEdge()
-      return { name: focused.id || focused.dataset.testid || focused.getAttribute('aria-label') || focused.textContent.trim().slice(0, 24), below: Math.round((box.top - edge) * 10) / 10, foot: Math.round((scroller.getBoundingClientRect().bottom - box.bottom) * 10) / 10 }
+      return { name: focused.id || focused.dataset.testid || focused.getAttribute('aria-label') || focused.textContent.trim().slice(0, 24), below: Math.round((box.top - edge) * 10) / 10, foot: Math.round((window.e2e.footEdge() - box.bottom) * 10) / 10 }
     }, selector)
     if (!stop) {
       if (stops.length) break

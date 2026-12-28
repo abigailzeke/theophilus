@@ -8,19 +8,20 @@
 import { reactive, ref } from 'vue'
 import PanelTile from '@/components/PanelTile.vue'
 import type { HeldPanel, PanelSize } from '@/lib/dashboard'
-import { glanceOf } from '@/lib/glance'
 import { acrossOf, heightOf } from '@/lib/panel-glance'
-import { AGENT, CAUSES, HALVES, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, UNDER, quoting, tenAsked, threeAsked } from '../panels'
+import { AGENT, CAUSES, KINDS, LINES, LONGS, NOW, ROWS, STATES, TOOLS, UNDER, noneAsked, quoting, tenAsked, threeAsked } from '../panels'
 
 const shown = (name: string, panel: HeldPanel, size: PanelSize = 'small', more: { takesReplies?: boolean; quoted?: number[]; told?: boolean } = {}) => ({ name, panel: { ...panel, size }, more })
 // Where a tile stands, of a grid as a wall's is: as many rows and columns as
-// what the panel and its glance say.
-const placeOf = (panel: HeldPanel) => ({ gridArea: `span ${heightOf(glanceOf(panel, NOW), panel.size)} / span ${acrossOf(panel.size)}` })
+// its panel's definition says.
+const placeOf = (panel: HeldPanel) => ({ gridArea: `span ${heightOf(panel.size, panel.rows)} / span ${acrossOf(panel.size)}` })
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
 
 const kinds = (['small', 'wide', 'tall'] as const).map((size) => Object.entries(KINDS).map(([kind, panel]) => shown(`${kind}-${size}`, panel, size)))
-// Those whose rows take a reply, and one of them in a view that takes none.
+// One that asks for rows and has none; and those whose rows take a reply, and
+// one of them in a view that takes none.
 const rows = [
+  shown('none-asked', noneAsked, 'wide'),
   ...Object.entries(ROWS).map(([state, panel]) => shown(kebab(state), panel, 'wide', { takesReplies: true, quoted: state === 'standing' ? [4] : [] })),
   shown('asked-to-read', threeAsked, 'wide'),
 ]
@@ -28,7 +29,7 @@ const states = [
   ...Object.entries(STATES).map(([state, panel]) => shown(kebab(state), panel, state === 'kept' || state === 'again' ? 'wide' : 'small')),
   shown('kept-small', STATES.kept), shown('kept-told', STATES.kept, 'small', { told: true }), shown('lost-wide', STATES.lost, 'wide'), shown('working-tall', STATES.working, 'tall'),
   shown('connected-wide', STATES.connected, 'wide'), shown('empty-wide', STATES.empty, 'wide'), shown('connected-tall', STATES.connected, 'tall'),
-  ...Object.entries(HALVES).map(([state, panel]) => shown(kebab(state), panel)), shown('empty-kept-wide', HALVES.emptyKept, 'wide'), shown('connected-kept-wide', STATES.connectedKept, 'wide'),
+  ...Object.entries(LINES).map(([state, panel]) => shown(kebab(state), panel)), shown('empty-kept-wide', LINES.emptyKept, 'wide'), shown('connected-kept-wide', STATES.connectedKept, 'wide'),
   ...Object.entries(TOOLS).map(([kind, panel]) => shown(`tool-${kind}`, panel)),
 ]
 const longs = [...Object.entries(LONGS).map(([state, panel]) => shown(kebab(state), panel, state === 'many' ? 'tall' : ['longPicture', 'longAsked', 'longOne', 'longOneKept', 'longRows', 'longOneItem'].includes(state) ? 'wide' : 'small', { takesReplies: true })), shown('long-wide', LONGS.long, 'wide'), shown('long-who-wide', LONGS.longWho, 'wide')]

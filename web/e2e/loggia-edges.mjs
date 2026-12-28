@@ -3,7 +3,7 @@
 // dark, and at the browser's text size raised by half, in states the
 // walk of loggia.mjs does not reach; names long and short; a tap that selects
 // a word; View log's ring, by the keyboard; Update now tapped twice and
-// pressed with Enter; the context's ring against its sentence; and the
+// pressed with Enter; the context's bar against its sentence; and the
 // first words when they fail. Each check
 // asserts what the App should do, and a check that fails says what it found.
 // Run after `npm run build`: node e2e/loggia-edges.mjs. Pictures go to
@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { FREE, goBack, heard, listen, measure, openSections, pressSend, quiet, refuse } from './drive.mjs'
 import { SHOTS } from './shots.mjs'
 import { createStub } from './stub.mjs'
 import { logEntries } from './log-entries.mjs'
@@ -86,7 +86,7 @@ async function fresh(viewport, { theme = 'light', names = { confirmed: true, age
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 // Once the request has risen into place: it fades in as it rises, and is
@@ -171,9 +171,9 @@ for (const width of [320, 390, 430]) {
         await page.click('[data-testid=log-parts-button]')
         await sleep(200)
         await look('the log, its parts open')
-        await page.click('#back-to-conversation')
+        await goBack(page)
         await page.waitForSelector('[data-testid=settings-panel]')
-        await page.click('#back-to-conversation')
+        await goBack(page)
         await page.waitForSelector('[data-testid=conversation-top]')
         // A request with marks, the sandbox off, a long command, the
         // agent's words; inert, then live, then out of time.
@@ -245,7 +245,7 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     const profile = await page.$eval('[data-testid=profile-name]', (element) => ({ scroll: element.scrollWidth, client: element.clientWidth }))
     if (profile.scroll > profile.client + 1) seen.push(`the name in Settings is ${profile.scroll} wide in ${profile.client}`)
     await page.screenshot({ path: path.join(SHOTS, `loggia-edges-name-${agent.length}-settings.png`) })
-    await page.click('#back-to-conversation')
+    await goBack(page)
     stub.script(async (turn) => {
       turn.record()
       const request = turn.permission({ tool: 'Bash', input: { command: 'ls', description: 'List' }, grants: [], seconds_left: 570 })
@@ -408,8 +408,8 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
   }
 }
 
-// 5. The context's ring against its sentence, at none, a little, nearly
-// full, full and over.
+// 5. The context's bar in Settings against its sentence, at none, a little,
+// nearly full, full and over.
 {
   const cases = [
     { tokens: null, window: null },
@@ -425,20 +425,20 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
   for (const context of cases) {
     const { page, close } = await fresh(phone(390), { context, messages: [{ id: 'a', sender: 'user', text: 'Hi.', time: new Date().toISOString() }] })
     try {
-      await page.waitForSelector('[data-testid=composer] [data-testid=context-ring]')
-      const seen = await page.evaluate(() => ({
-        ring: Number(document.querySelector('[data-testid=context-ring] circle[stroke-dasharray]')?.getAttribute('stroke-dasharray').split(' ')[0] ?? 0),
-        says: document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuetext'),
-        now: Number(document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow')),
+      await (await page.waitForSelector('#open-settings')).tap()
+      await page.waitForSelector('[data-testid=context-bar]')
+      const seen = await page.$eval('[data-testid=context-bar]', (bar) => ({
+        filled: Number(bar.querySelector('[data-testid=meter-bar-fill]')?.getAttribute('width') ?? 0),
+        says: bar.querySelector('[role=meter]')?.getAttribute('aria-valuetext'),
       }))
       const number = /(\d+)%/.exec(seen.says ?? '')
       const expected = number ? Number(number[1]) : /<1%/.test(seen.says ?? '') ? 1 : 0
-      if (seen.ring !== expected) wrong.push(`${JSON.stringify(context)}: the ring filled ${seen.ring}, sentence “${seen.says}”`)
+      if (seen.filled !== expected) wrong.push(`${JSON.stringify(context)}: the bar filled ${seen.filled}, sentence “${seen.says}”`)
     } finally {
       await close()
     }
   }
-  record('the context’s ring fills as far as its sentence says, from none to over full', wrong.length === 0, wrong.join(' | '))
+  record('the context’s bar in Settings fills as far as its sentence says, from none to over full', wrong.length === 0, wrong.join(' | '))
 }
 
 // 6. The first words, when they fail: the page is the opening and the App's
@@ -463,9 +463,9 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
       opening: Boolean(document.querySelector('[data-testid=opening]')),
       none: document.querySelector('[data-testid=conversation-none]')?.textContent.trim() ?? null,
       bubbles: document.querySelectorAll('[data-testid=message-text]').length,
-      send: document.querySelector('[data-testid=composer-send]')?.disabled,
+      send: document.querySelector('[data-testid=composer-send][data-state=send]')?.getAttribute('aria-disabled') ?? 'ready',
     }))
-    record('after first words that fail, the opening, the App’s line and Send are there', seen.opening && seen.none === 'No messages yet.' && seen.bubbles === 0 && seen.send === false, JSON.stringify(seen))
+    record('after first words that fail, the opening, the App’s line and Send are there', seen.opening && seen.none === 'No messages yet.' && seen.bubbles === 0 && seen.send === 'ready', JSON.stringify(seen))
   } finally {
     await close()
   }

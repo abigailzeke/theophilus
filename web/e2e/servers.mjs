@@ -9,7 +9,7 @@
 //   Code's stand-in, started as real.mjs starts it, by startReal().
 //
 // A server is begun with { messages, earlier, files, takingIn, outputs,
-// paced }: the open session's messages, oldest first, and the earlier
+// paced, updates }: the open session's messages, oldest first, and the earlier
 // sessions' messages, newest first, each session wrapped up by the user and
 // its update done, but, `takingIn`, the newest, wrapped up by the schedule
 // and its update still running, as while the memory takes it in; each
@@ -23,7 +23,9 @@
 // changed, in milliseconds since 1970, and `unreadable` for one the server
 // cannot read, which GET /api/outputs lists; and `paced`, the pause between
 // a reply's messages turned on, as in Settings, which each server begins
-// with off. The names are NAMES, confirmed. Begun, each gives, alike:
+// with off; and `updates`, how the memory's updates stand after those sessions
+// told by the stub too, which else tells of none. The names are NAMES,
+// confirmed. Begun, each gives, alike:
 // - url, the App's address;
 // - later(), a day passing, after which every file no message has named is
 //   forgotten, as the server forgets one after 24 hours, resolving to
@@ -44,7 +46,12 @@
 //   and `thinking`, it says nothing at all until it is let speak. It
 //   resolves to presented(), the file objects of the files presented, once
 //   every one is, as the reply's stream carries them, speak(), the reply
-//   let speak, and land(), the reply let land;
+//   let speak, and land(), the reply let land. A stop ends it wherever it is
+//   held, with what it has said and presented by then;
+// - firstWordsHeld(), the agent's first words, begun once the App reads a
+//   conversation of no message, saying nothing until the release it resolves
+//   to is called. A message sent meanwhile waits for them on the real server,
+//   and is refused as busy by the stub;
 // - uploads(made), how many uploads of a file the server received, every
 //   POST /api/files, refused or not, once it has counted the `made` that the
 //   page was heard to make (exchanges().posted()), and reads(id), how many
@@ -55,12 +62,38 @@
 //   the one at its path where one is, as the agent writes it again;
 // - outputGone(path), the file at that path under outputs/ removed, as the
 //   agent or the user may remove one;
+// - ran({ usage, servers }), what a run of the agent tells the server: the
+//   account's usage, {window, used, resets_at, read_at}, the last when it was
+//   read, or null; and the servers it named, each {name, status, source,
+//   from, tools}, which the dashboard shows the tools of;
+// - memoryLost(lost), the memory unavailable, or back;
+// - queue({ asked, rewritten, answered, settled }), items of the work queue
+//   that the agent asks, each {kind, question, recommendation, why, file}, its
+//   file by its path under outputs/; those it puts in place of what an open one
+//   asks, each such an item with that one's `number`; and those the user has
+//   answered and the agent has settled, by their numbers; it resolves to the
+//   numbers of the open ones;
+// - subagents(given), the subagents of the latest reply that started any, the
+//   whole list at each change, as the provider hands it over, in the order they
+//   started, each {title, step, state, started_at, ended_at}, its step null
+//   before it has told one, its state "working", "done", "failed" or "stopped",
+//   and when it ended null while it works;
+// - quoted(), what the server read of the quotes of the last message that had
+//   any, each {panel, number, revision}, or null before one has;
+// - connected(name) and disconnected(name), a server of that name put in the
+//   user's own list, as another device's Settings puts it there, or taken out;
+// - shows(id, shown), a panel shown or hidden, resizes(id, size), one given
+//   another size, and arranges(order), the panels put in an order, by their
+//   IDs, each as another device's dashboard does it;
 // - asking(), a message sent by another device that asks for a command to
 //   be run, its permission request waiting; it resolves, once the request
 //   is answered in the App, by the function it resolves to;
 // - end().
 // The stub's own handle, `stub`, is the stub's alone: a journey that
-// scripts it runs on the stub alone, and says why (`stubAlone`).
+// scripts it runs on the stub alone, and says why (`stubAlone`). restart(), the
+// server stopped and begun again at its address, is the real server's alone,
+// as is the stream of notices, by which an App hears of a change: a journey that
+// needs either runs there alone, and says why (`realAlone`).
 //
 // Nothing that can stall waits without a deadline: each throws an error
 // named for what did not come in time (AnswerStalled, AnswerBroken,
@@ -90,6 +123,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // The names a server's conversation is begun with, confirmed.
 export const NAMES = { agent: 'Rowan', user: 'Ines' }
+
+// The agent's first words, as the real server's stand-in says them.
+export const FIRST_WORDS = 'Good evening. I keep what you tell me, so each day we begin where we left off.'
 
 // Where a journey is: its server, and the size and the theme of its mode.
 export const whereOf = (server, mode) => `${server.name}, ${mode.size}, ${mode.theme}`
@@ -169,7 +205,13 @@ async function counted(count, made) {
   }
 }
 
-const posted = (url, route, body) => fetch(`${url}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+const asJson = (method) => (url, route, body) => fetch(`${url}${route}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
+const posted = asJson('POST')
+// The same, of what is to be done and not refused.
+const done = (method) => async (...given) => {
+  const answer = await asJson(method)(...given)
+  if (!answer.ok) throw new Error(`${method} ${given[1]}: ${answer.status} ${await answer.text()}`)
+}
 const read = (url) => async () => (await fetch(`${url}/api/messages`)).json()
 
 // The files of a conversation, as begin() takes them, held to its rule:
@@ -248,12 +290,24 @@ export async function startReal() {
   }
 }
 
+// How the memory's updates stand after `earlier`, sessions that were each
+// wrapped up as the server was begun, as the real server tells it: a time to
+// the second, and the next start of a day at the hour given.
+function updatesAfter(earlier, takingIn, hour) {
+  const secondsOf = (date) => date.toISOString().replace(/\.\d{3}Z$/, '+00:00')
+  const next = new Date()
+  next.setHours(hour, 0, 0, 0)
+  if (next <= new Date()) next.setDate(next.getDate() + 1)
+  const done = new Set(earlier.map(({ session }) => session)).size - (takingIn ? 1 : 0)
+  return { latest: takingIn ? 'pending' : earlier.length ? 'done' : null, updated_at: done > 0 ? secondsOf(new Date()) : null, next_update_at: secondsOf(next) }
+}
+
 export const stubServer = {
   name: 'the stub',
   scripted: true,
   // The folder its pictures go to, within a drive's own.
   pictures: '',
-  async begin({ messages = [], earlier = [], files = {}, takingIn = false, outputs = [], paced = false } = {}) {
+  async begin({ messages = [], earlier = [], files = {}, takingIn = false, outputs = [], paced = false, updates = false } = {}) {
     const served = Object.fromEntries(filesOf({ messages, earlier, files }).map(({ file, at }) => [`/api/files/${file.id}`, { type: file.media_type, path: at, direction: file.direction, name: file.name }]))
     const stub = createStub({ root: APP, fixtures: { ...fixtures, files: served } })
     stub.state.names = { confirmed: true, ...NAMES }
@@ -263,7 +317,9 @@ export const stubServer = {
     stub.state.earlierSessions = Object.fromEntries(earlier.map((message) => [message.session, { consolidation: 'done', wrapped_up_at: null, wrapped_up_by: 'user' }]))
     if (takingIn) stub.state.earlierSessions[earlier[0].session] = { consolidation: 'pending', wrapped_up_at: new Date().toISOString(), wrapped_up_by: 'schedule' }
     stub.state.outputs = structuredClone(outputs)
+    if (updates) Object.assign(stub.state.memory, updatesAfter(earlier, takingIn, stub.state.memory.day_start_hour))
     const url = await stub.start()
+    let lastAsked = 0
     return {
       url,
       stub,
@@ -302,7 +358,11 @@ export const stubServer = {
         let presented = null
         stub.script(async (turn) => {
           if (!turn.record()) return
-          await speaking
+          let isStopped = false
+          void turn.stopped.then(() => (isStopped = true))
+          const heldBy = (gate) => gate && Promise.race([gate, turn.stopped])
+          await heldBy(speaking)
+          if (isStopped) return turn.reply('', null, null, 'stopped')
           if (words) turn.piece(words)
           const objects = []
           for (const where of given) {
@@ -310,7 +370,8 @@ export const stubServer = {
             objects.push(await turn.present(where))
           }
           presented = objects
-          await landing
+          await heldBy(landing)
+          if (isStopped) return turn.reply(words, null, null, 'stopped')
           turn.reply(words, 1200, 200000)
         })
         return {
@@ -318,6 +379,15 @@ export const stubServer = {
           speak: async () => speak(),
           land: async () => land(),
         }
+      },
+      firstWordsHeld: async () => {
+        let release
+        const gate = new Promise((resolve) => (release = resolve))
+        stub.firstWords(async (words) => {
+          await gate
+          words.reply(FIRST_WORDS, 120000, 1000000)
+        })
+        return async () => release()
       },
       // Every POST /api/files it was sent, refused by its length or not, from
       // its log, which is written before any route is taken.
@@ -330,6 +400,46 @@ export const stubServer = {
       },
       outputGone: async (where) => {
         stub.state.outputs = stub.state.outputs.filter((each) => each.path !== where)
+      },
+      ran: async ({ usage, servers }) => {
+        stub.state.usage = usage
+        stub.state.mcpServers = { servers, seen_at: new Date().toISOString(), connectors: true }
+      },
+      memoryLost: async (lost) => {
+        stub.state.memoryDown = lost
+      },
+      queue: async ({ asked = [], rewritten = [], answered = [], settled = [] }) => {
+        const { state } = stub
+        const itemOf = ({ kind, question, recommendation = null, why = null, file = null }) => ({ asks: kind, question, suggestion: recommendation, why, file, answered: false })
+        for (const each of asked) {
+          lastAsked += 1
+          state.queue = [...state.queue, { number: lastAsked, revision: 1, ...itemOf(each), time: new Date().toISOString() }]
+        }
+        state.queue = state.queue.map((item) => {
+          const anew = rewritten.find(({ number }) => number === item.number)
+          return anew ? { number: item.number, revision: item.revision + 1, ...itemOf(anew), time: item.time } : item
+        })
+        state.queue = state.queue.filter(({ number }) => !settled.includes(number)).map((item) => (answered.includes(item.number) ? { ...item, answered: true } : item))
+        return state.queue.map(({ number }) => number)
+      },
+      subagents: async (given) => {
+        stub.state.subagents = structuredClone(given)
+      },
+      quoted: async () => stub.state.quoted,
+      connected: async (name) => {
+        stub.state.connections.servers = [...stub.state.connections.servers, { name, command: '/opt/made-up/server', args: [], env: [] }]
+      },
+      disconnected: async (name) => {
+        stub.state.connections.servers = stub.state.connections.servers.filter((server) => server.name !== name)
+      },
+      shows: async (id, shown) => {
+        stub.state.panelsShown[id] = shown
+      },
+      resizes: async (id, size) => {
+        stub.state.panelsSize[id] = size
+      },
+      arranges: async (order) => {
+        stub.state.panelsOrder = [...order]
       },
       asking: async () => {
         stub.script(async (turn) => {
@@ -403,6 +513,10 @@ export const realServer = {
           land: () => server.command({ land: {} }),
         }
       },
+      firstWordsHeld: async () => {
+        await server.command({ first_words: true })
+        return () => server.command({ first_words: false })
+      },
       // From its own log of requests, whose entry is written just after the
       // answer: asked again until it has counted the uploads the page made.
       uploads: (made) => counted(async () => (await server.command({ received: {} })).uploads, made),
@@ -410,6 +524,17 @@ export const realServer = {
       read: read(url),
       outputsWritten: (outputs) => server.command({ outputs }),
       outputGone: (where) => server.command({ output_gone: where }),
+      ran: (given) => server.command({ ran: given }),
+      memoryLost: (lost) => server.command({ memory_lost: lost }),
+      queue: async (given) => (await server.command({ queue: given })).open,
+      subagents: (given) => server.command({ subagents: given }),
+      quoted: async () => (await server.command({ quoted: {} })).quoted,
+      connected: (name) => done('POST')(url, '/api/connections', { name, command: '/opt/made-up/server', args: [], env: {} }),
+      disconnected: (name) => done('DELETE')(url, `/api/connections/${encodeURIComponent(name)}`),
+      shows: (id, shown) => done('PUT')(url, `/api/dashboard/${encodeURIComponent(id)}`, { shown }),
+      resizes: (id, size) => done('PUT')(url, `/api/dashboard/${encodeURIComponent(id)}`, { size }),
+      arranges: (order) => done('PUT')(url, '/api/dashboard', { order }),
+      restart: () => server.command({ restart: {} }),
       end: () => server.stop(),
     }
   },
@@ -423,11 +548,12 @@ export const SERVERS = [stubServer, realServer]
 // `given`, and every other at each of `modes` whose size it takes, every
 // size unless it names its `sizes`, given the server, the mode and
 // `given`. A journey that needs the stub's script says why the real server
-// cannot make it happen (`stubAlone`), and runs on the stub alone: that
-// reason is said once, first. A journey that throws is a failure recorded
+// cannot make it happen (`stubAlone`), and runs on the stub alone, and one that
+// the stub cannot make happen says why so (`realAlone`): each reason is said
+// once, first. A journey that throws is a failure recorded
 // by `record` under its name, and the journeys after it still run.
 export async function runJourneys(journeys, modes, record, ...given) {
-  for (const journey of journeys.filter((each) => each.stubAlone)) console.log(`on the stub alone: ${journey.run.name}, since ${journey.stubAlone}`)
+  for (const { run, stubAlone, realAlone } of journeys) if (stubAlone || realAlone) console.log(`on the ${stubAlone ? 'stub' : 'real server'} alone: ${run.name}, since ${stubAlone ?? realAlone}`)
   const run = async (where, journey, ...args) => {
     try {
       await journey.run(...args)
@@ -436,7 +562,7 @@ export async function runJourneys(journeys, modes, record, ...given) {
     }
   }
   for (const server of SERVERS) {
-    const taken = journeys.filter((journey) => server.scripted || !journey.stubAlone)
+    const taken = journeys.filter((journey) => !(server.scripted ? journey.realAlone : journey.stubAlone))
     for (const journey of taken.filter((each) => each.once)) await run(server.name, journey, server, ...given)
     for (const mode of modes) {
       for (const journey of taken.filter((each) => !each.once && (each.sizes ?? [mode.size]).includes(mode.size))) await run(whereOf(server, mode), journey, server, mode, ...given)

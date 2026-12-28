@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720">
+  <!-- The picture that the agent made in the readme's sample life: a map, as if
+       painted, of a garden that is nowhere, with its pond, its glasshouse, its
+       trees and the walk between them. -->
+  <defs>
+    <filter id="wash" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="4" seed="7" result="grain" />
+      <feDisplacementMap in="SourceGraphic" in2="grain" scale="34" xChannelSelector="R" yChannelSelector="G" result="edge" />
+      <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="3" seed="21" result="pools" />
+      <feColorMatrix in="pools" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -1.1 1.05" result="light" />
+      <feComposite in="light" in2="edge" operator="in" result="pale" />
+      <feMerge><feMergeNode in="edge" /><feMergeNode in="pale" /></feMerge>
+    </filter>
+  </defs>
+  <rect width="1200" height="720" fill="#eef0e0" />
+  <g filter="url(#wash)">
+    <path d="M-60 -60H620C560 90 420 150 260 170S20 260 -60 330Z" fill="#c9dcb8" />
+    <path d="M1280 760H520C600 610 760 590 900 560S1180 470 1280 380Z" fill="#bcd3ab" />
+    <path d="M420 330C520 250 700 270 770 340S760 500 640 520S330 420 420 330Z" fill="#8fc0d2" />
+  </g>
+  <path d="M-20 560C160 600 260 620 360 580S560 600 700 590S900 420 900 330S1000 130 1230 150" fill="none" stroke="#fffdf4" stroke-width="40" stroke-linecap="round" />
+  <path d="M360 580C300 470 250 380 330 260S560 130 700 160S880 230 900 330" fill="none" stroke="#fffdf4" stroke-width="30" stroke-linecap="round" />
+  <path d="M-20 560C160 600 260 620 360 580C300 470 250 380 330 260S560 130 700 160S880 230 900 330" fill="none" stroke="#c4513d" stroke-width="9" stroke-linecap="round" stroke-dasharray="2 24" />
+  <g filter="url(#wash)">
+    <g fill="#5f8f63"><circle cx="120" cy="120" r="66" /><circle cx="236" cy="70" r="50" /><circle cx="1060" cy="600" r="74" /><circle cx="960" cy="660" r="54" /><circle cx="520" cy="60" r="44" /></g>
+    <g fill="#83ab70"><circle cx="180" cy="390" r="52" /><circle cx="90" cy="440" r="40" /><circle cx="1120" cy="470" r="50" /><circle cx="800" cy="650" r="46" /><circle cx="1040" cy="60" r="56" /><circle cx="470" cy="680" r="44" /></g>
+    <g fill="#e0a6a1"><circle cx="560" cy="205" r="16" /><circle cx="606" cy="222" r="13" /><circle cx="520" cy="224" r="12" /><circle cx="1010" cy="300" r="18" /><circle cx="1052" cy="330" r="14" /><circle cx="1000" cy="346" r="13" /></g>
+  </g>
+  <g fill="#fdfbf2" stroke="#4d6b5e" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M760 300V232A62 62 0 0 1 884 232V300Z" transform="translate(-10 -110)" />
+    <path d="M750 146H874M791 74V190M833 74V190" fill="none" />
+  </g>
+  <path d="M900 330m0 34c-34 -40 -46 -60 -46 -82a46 46 0 0 1 92 0c0 22 -12 42 -46 82Z" fill="#c4513d" />
+  <circle cx="900" cy="282" r="17" fill="#fffdf4" />
+</svg>

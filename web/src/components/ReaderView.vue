@@ -55,7 +55,7 @@ function retry() {
     <article
       v-if="file"
       data-testid="reader"
-      class="mx-auto w-full max-w-column min-w-0 pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-8 pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:pt-10 md:pointer-fine:pb-16"
+      class="mx-auto w-full max-w-column min-w-0 pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-[calc(env(safe-area-inset-bottom)+--spacing(8))] pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:pt-10 md:pointer-fine:pb-16"
     >
       <header data-testid="reader-head" class="mb-6 flex flex-col gap-1">
         <h1 :id="TITLE_ID" ref="title" data-testid="reader-title" class="font-heading text-base font-semibold wrap-anywhere" tabindex="-1"><bdi>{{ file.name }}</bdi></h1>

@@ -60,7 +60,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { logEntries } from './log-entries.mjs'
 import { inksBack, inksOff, leastUnder, overColour, pictureOf, ringSeen } from './pixels.mjs'
 import { fileObject } from './servers.mjs'
@@ -371,7 +371,7 @@ async function followsAfterTheWayBack({ size, viewport, theme }) {
     await page.click('[data-testid=message-menu] button')
     await page.waitForSelector('[data-testid=log-screen]')
     await sleep(SETTLED)
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector(CONVERSATION)
     await sleep(SETTLED)
     release()
@@ -516,38 +516,41 @@ async function beneathTheStatusArea({ size, viewport, theme }) {
     record(`${mode}: with the page beneath the phone's status area, the clock and the signs that the phone draws there, in ${colour}, hold 4.5 to 1 over the least favourable that can pass beneath them, a view all ${colour}`, clock >= 4.5, `${clock.toFixed(2)} to 1`)
 
     // Every view, by way of one another, and last the conversation with the
-    // banner under its row.
+    // banner under its row, each with the least that its top holds: the way back
+    // alone is two, a glass and its control; the reader's has its share control
+    // beside it, which is two more; and the conversation's two glasses hold four
+    // controls, the initial, the name and the two halves of the memory's line.
     const held = {}
-    const read = async (view) => {
+    const read = async (view, least) => {
       await sleep(SETTLED)
-      held[view] = await heldClear(page, TOP)
+      held[view] = { least, ...(await heldClear(page, TOP)) }
     }
-    await read('the conversation')
+    await read('the conversation', 10)
     await page.click('#open-files')
     await page.waitForSelector('[data-testid=file-link]')
-    await read('the Files view')
+    await read('the Files view', 2)
     await page.click('[data-testid=file-link]')
     await page.waitForSelector(`${TOP} [data-testid=reader-share]`)
-    await read('the reader')
-    await page.click('#back-to-conversation')
+    await read('the reader', 4)
+    await goBack(page)
     await page.waitForSelector('[data-testid=file-link]')
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#open-settings')
     await page.click('#open-settings')
     await openSections(page, 'log')
-    await read('Settings')
+    await read('Settings', 2)
     await page.click('#open-log')
     await page.waitForSelector(LOG)
-    await read('the log')
-    await page.click('#back-to-conversation')
+    await read('the log', 2)
+    await goBack(page)
     await page.waitForSelector(SETTINGS)
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector(CONVERSATION)
     const answered = await bannerShown(page)
-    await read('the banner')
+    await read('the banner', 3)
     await answered()
     record(`${mode}: with the page beneath the phone's status area, no word, control, glass or band of the top's own stands in that area, over every view and with the banner`,
-      Object.values(held).every(({ parts, above }) => parts >= 3 && above.length === 0), JSON.stringify(held))
+      Object.values(held).every(({ least, parts, above }) => parts >= least && above.length === 0), JSON.stringify(held))
 
     // A picture opened, which fills the room it has, and then zoomed by a
     // trackpad's pinch until it is larger than that on every side.
@@ -734,9 +737,9 @@ try {
       // 4. Back from the log opened from a message far up the
       // conversation: that message is in view again, its start at the top's
       // lower edge, with the focus on its control.
-      await page.click('#back-to-conversation')
+      await goBack(page)
       await page.waitForSelector('[data-testid=settings-panel]')
-      await page.click('#back-to-conversation')
+      await goBack(page)
       await page.waitForSelector('#composer-text')
       await sleep(SETTLED)
       // The message's control, by its id, which outlives the view.
@@ -747,12 +750,15 @@ try {
         tile.dataset.asked = 'yes'
         return tile.closest('[data-place]').querySelector('[data-testid=message-more]').id
       })
+      // In the middle, since the lowest of what is in the window lies beneath
+      // the box.
+      await page.$eval('[data-asked=yes]', (tile) => tile.scrollIntoView({ block: 'center' }))
       await page.click('[data-asked=yes]')
       await page.waitForSelector('[data-testid=message-menu] button')
       await page.click('[data-testid=message-menu] button')
       await page.waitForSelector('[data-testid=log-screen]')
       await sleep(SETTLED)
-      await page.click('#back-to-conversation')
+      await goBack(page)
       await page.waitForSelector(CONVERSATION)
       await sleep(SETTLED)
       const cameBack = await page.evaluate((id) => {
@@ -762,7 +768,7 @@ try {
         return {
           focus: document.activeElement === control,
           tile: tile ? Math.round((tile.getBoundingClientRect().top - edge) * 10) / 10 : null,
-          view: Math.round(document.querySelector('main[data-testid=conversation-view]').getBoundingClientRect().bottom - edge),
+          view: Math.round(window.e2e.footEdge() - edge),
         }
       }, asked)
       record(`${mode}: back from the log opened from a message far up the conversation, that message is in view again, its start at the top's lower edge, with the focus on its control`,

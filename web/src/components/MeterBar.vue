@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// MeterBar: a share as a labelled bar, of MeterRing's design and scale: its
-// label and its percentage on one line, and the bar under them, as Settings
-// draws the context and the week's usage. The bar is a meter named by its
-// label. With no value it is an empty track, and only screen readers hear
-// what it says. `warn` turns the fill amber, as it does the ring.
+// MeterBar: a share as a labelled bar: its label and its percentage on one
+// line, and the bar under them, as Settings draws the context and the week's
+// usage. The bar is a meter named by its label. With no value it is an empty
+// track, and only screen readers hear what it says. `warn` turns the fill
+// amber.
 import { useMeter } from '../lib/meter'
 
 const props = withDefaults(

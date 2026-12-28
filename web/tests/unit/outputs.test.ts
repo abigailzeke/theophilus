@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Result } from '../../src/lib/api'
-import { createOutputs, outputDays, outputOf, outputPath, pageOf, type Output } from '../../src/lib/outputs'
+import { createOutputs, fileFrom, outputDays, outputOf, outputPath, pageOf, type Output } from '../../src/lib/outputs'
 
 // A file as GET /api/outputs gives one, its ID of its name alone, as the
 // server's is of its path, and changed `at` seconds into the morning, and
@@ -112,6 +112,20 @@ describe('a page of files', () => {
     ['a cursor that tells no time', { cursor: 'soon.0123456789abcdef' }],
   ])('passes over a file of %s', (_what, changed) => {
     expect(outputOf({ ...given('plan.md', 1), ...changed })).toBeNull()
+  })
+
+  it('gives a file that is told of elsewhere the object it opens by, its bytes at its path under outputs/, with its version by its size and when it was changed, and with none where that is not told', () => {
+    const facts = { path: 'trips/a plan & one?.md', name: 'a plan & one?.md', mediaType: 'text/markdown', bytes: 120, changed: null }
+    const file = { id: facts.path, name: facts.name, media_type: 'text/markdown', bytes: 120, width: null, height: null, direction: 'presented' }
+    const at = '/api/outputs/trips%2Fa%20plan%20%26%20one%3F.md'
+    expect(fileFrom(facts)).toEqual({ ...file, address: at })
+    expect(fileFrom({ ...facts, changed: '2026-12-23T01:12:44.123456789+00:00' })).toEqual({ ...file, address: `${at}?version=120-1797988364123456789` })
+    expect(fileFrom({ ...facts, bytes: 0, changed: '2026-12-23T01:12:44+00:00' })!.address).toBe(`${at}?version=0-1797988364000000000`)
+  })
+
+  it('gives none for one that is gone or cannot be opened: with no path, no type or no size, or a path that no address can carry', () => {
+    const facts = { path: 'plan.md', name: 'plan.md', mediaType: 'text/markdown', bytes: 120, changed: null }
+    expect([{ path: null }, { mediaType: null }, { bytes: null }, { path: 'caf\uDCE9.md' }].map((less) => fileFrom({ ...facts, ...less }))).toEqual([null, null, null, null])
   })
 
   it('gives each file once, by its ID, in its order, with its cursor; and none for a body that is no page', () => {

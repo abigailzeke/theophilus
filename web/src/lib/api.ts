@@ -186,6 +186,21 @@ export type Result<T> = { ok: true; data: T; notice?: number } | Refusal | Unrea
 
 export type Answer = 'allow' | 'always' | 'deny'
 
+// The answer to a stop, by the message's ID.
+export interface Stopped {
+  id: string
+  stopping: boolean
+}
+
+// A thing of the dashboard's that a message quotes: its panel's ID, its number
+// there, and the revision of it that the user was shown, left out for one that
+// has none.
+export interface Quote {
+  panel: string
+  number: number
+  revision?: number
+}
+
 // How a sent message ended. One that failed or was refused for the
 // conversation also has `reason`, why in the server's word. A reply that was
 // ended before it was whole has `ended`, why in the server's word, and its
@@ -246,8 +261,13 @@ export interface Api {
   // The page of earlier messages that the cursor `before` names.
   earlier(before: string): Promise<Result<EarlierPage>>
   // Sends a message, with the IDs of the files it carries, none or one to
-  // ten, and reads its reply.
-  send(id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome>
+  // ten, and what it quotes, as many, and reads its reply.
+  send(id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal, quotes?: readonly Quote[]): Promise<Outcome>
+  // Asks for the reply to a message to be stopped. `stopping` is whether the
+  // server is answering the message, and so stops it; how the reply ended is
+  // told as every reply's end is. One with no answer within STOP_WAIT is
+  // unreachable.
+  stop(id: string): Promise<Result<Stopped>>
   // Uploads a file's bytes under its name, telling `progress` how many of
   // them have gone, and resolves to the server's object for it.
   upload(file: Blob, name: string, progress: (sent: number, total: number) => void, signal?: AbortSignal): Promise<Result<AttachedFile>>
@@ -293,12 +313,12 @@ export interface Api {
   // Deletes the file at a path under outputs/ for good: its parts joined by
   // "/", sent as one percent-encoded segment.
   deleteOutput(path: string): Promise<Result<unknown>>
-  // The dashboard's panels, shown and hidden, each with what it holds now;
-  // one panel shown or hidden, by its ID; and the panels put in an order, by
-  // their IDs. The last two return them as they then stand. Untrusted JSON,
-  // shaped by lib/dashboard.ts.
+  // The dashboard's panels, shown and hidden, each with what it holds now; one
+  // panel shown or hidden, or given a size, by its ID, one of the two at a time;
+  // and the panels put in an order, by their IDs. The last two return them as
+  // they then stand. Untrusted JSON, shaped by lib/dashboard.ts.
   dashboard(): Promise<Result<unknown>>
-  showPanel(id: string, shown: boolean): Promise<Result<unknown>>
+  changePanel(id: string, change: { shown: boolean } | { size: string }): Promise<Result<unknown>>
   arrangePanels(order: readonly string[]): Promise<Result<unknown>>
   // Holds the notices stream open until it ends or `signal` aborts it.
   notices(handlers: NoticeHandlers, signal?: AbortSignal): Promise<NoticesOutcome>
@@ -316,6 +336,12 @@ export function noticeOf(response: Response): number | null {
 
 type Fetch = typeof fetch
 
+// How long a request to stop a reply waits for its answer, in milliseconds,
+// before it is given up as unreachable, so that the user can ask again. The
+// server answers as it reads one, and waits for nothing: how long the reply then
+// takes to end is no part of it. An answer that comes later is read by nobody.
+export const STOP_WAIT = 15000
+
 // Returned, without sending anything, for a call whose path could not be
 // built: the same refusal the server gives a request it cannot read.
 const UNWRITABLE: Refusal = Object.freeze({ ok: false, kind: 'refused', status: 400, error: 'bad_request', message: '' })
@@ -325,12 +351,15 @@ const UNWRITABLE: Refusal = Object.freeze({ ok: false, kind: 'refused', status: 
 const UNNAMED: Refusal = Object.freeze({ ok: false, kind: 'refused', status: 400, error: 'bad_name', message: '' })
 
 export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => new XMLHttpRequest()): Api {
-  async function call<T>(method: string, path: string | null, body?: unknown): Promise<Result<T>> {
+  // `wait` is how long the answer may take, in milliseconds, or none for as long
+  // as it takes.
+  async function call<T>(method: string, path: string | null, body?: unknown, wait?: number): Promise<Result<T>> {
     if (path === null) return UNWRITABLE
     let response: Response
     try {
       response = await fetcher(path, {
         method,
+        signal: wait === undefined ? undefined : AbortSignal.timeout(wait),
         cache: 'no-store',
         credentials: 'same-origin',
         headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -347,7 +376,8 @@ export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => 
     confirmNames: (user, agent) => call('PUT', '/api/names', { agent, user }),
     messages: () => call('GET', '/api/messages'),
     earlier: (before) => call('GET', pathOf`/api/messages?before=${before}`),
-    send: (messageId, text, files, handlers, signal) => send(fetcher, messageId, text, files, handlers, signal),
+    send: (messageId, text, files, handlers, signal, quotes) => send(fetcher, messageId, text, files, handlers, signal, quotes),
+    stop: (messageId) => call('POST', pathOf`/api/messages/${messageId}/stop`, {}, STOP_WAIT),
     upload: (file, name, progress, signal) => upload(request, file, name, progress, signal),
     firstWords: (handlers, signal) => firstWords(fetcher, handlers, signal),
     newSession: () => call('POST', '/api/new-session', {}),
@@ -372,7 +402,7 @@ export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => 
     outputs: (before) => call('GET', before === undefined ? '/api/outputs' : pathOf`/api/outputs?before=${before}`),
     deleteOutput: (path) => call('DELETE', pathOf`/api/outputs/${path}`),
     dashboard: () => call('GET', '/api/dashboard'),
-    showPanel: (id, shown) => call('PUT', pathOf`/api/dashboard/${id}`, { shown }),
+    changePanel: (id, change) => call('PUT', pathOf`/api/dashboard/${id}`, change),
     arrangePanels: (order) => call('PUT', '/api/dashboard', { order }),
     notices: (handlers, signal) => notices(fetcher, handlers, signal),
   }
@@ -416,8 +446,9 @@ function reasonOf(shaped: { reason?: unknown }): { reason?: string } {
 // Sends a message and reads the reply stream: `recorded` for the message
 // and then for its reply, `text` pieces and permission events, then one
 // `reply` or `error`. A stream that ends before either is `broken`. The body
-// is {id, text}, with `files` only when the message carries any.
-export async function send(fetcher: Fetch, id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome> {
+// is {id, text}, with `files` only when the message carries any, and `quotes`
+// only when it quotes something.
+export async function send(fetcher: Fetch, id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal, quotes: readonly Quote[] = []): Promise<Outcome> {
   const outcome = await streamed(
     fetcher,
     '/api/messages',
@@ -427,7 +458,7 @@ export async function send(fetcher: Fetch, id: string, text: string, files: read
       cache: 'no-store',
       credentials: 'same-origin',
       headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
-      body: JSON.stringify(files.length ? { id, text, files } : { id, text }),
+      body: JSON.stringify({ id, text, ...(files.length ? { files } : {}), ...(quotes.length ? { quotes } : {}) }),
     },
     handlers,
     false,

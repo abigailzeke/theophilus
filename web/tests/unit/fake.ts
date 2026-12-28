@@ -1,7 +1,7 @@
 // A fake API server for the store's tests: each call answers from what the
 // test set, and is counted.
 
-import type { Answer, Api, EarlierPage, Messages, Names, NoticesOutcome, Outcome, PermissionRequest, Result, SessionState, StreamHandlers, UnsavedSession, Answered, WordsOutcome } from '../../src/lib/api'
+import type { Answer, Api, EarlierPage, Messages, Names, NoticesOutcome, Outcome, PermissionRequest, Quote, Result, SessionState, Stopped, StreamHandlers, UnsavedSession, Answered, WordsOutcome } from '../../src/lib/api'
 import type { AttachedFile } from '../../src/lib/files'
 import { createStore } from '../../src/lib/store'
 import { attached } from './attached'
@@ -50,11 +50,14 @@ const CONNECTIONS = { servers: [], connectors: { on: true, chosen: null, deploym
 const NO_RUN = { servers: [], seen_at: null, connectors: null }
 
 export function fake() {
-  const sent: Array<{ id: string; text: string; files: string[] }> = []
+  // Each message sent, with what it quotes where it quotes anything.
+  const sent: Array<{ id: string; text: string; files: string[]; quotes?: Quote[] }> = []
   // Each upload, by its name, in order.
   const uploaded: string[] = []
   let uploads = 0
   const answered: Array<{ id: string; answer: Answer }> = []
+  // Each message asked to stop, by its ID, in order.
+  const stops: string[] = []
   const waits: number[] = []
   // The store's clock, and the calls it has asked for later, which advance
   // runs when their time comes.
@@ -76,6 +79,9 @@ export function fake() {
     // ID of its own.
     uploads: [] as UploadStep[],
     messages: { session: 's1', messages: [] } as GivenMessages,
+    // The answers to the next stops, in order; past them, each is told that
+    // the message is being stopped.
+    stopAnswers: [] as Array<Result<Stopped> | Promise<Result<Stopped>>>,
     permissions: [] as PermissionRequest[],
     unsaved: [] as UnsavedSession[],
     answers: [] as Array<Result<Answered>>,
@@ -121,14 +127,14 @@ export function fake() {
     deletions: [] as Array<Result<unknown>>,
     deleted: [] as string[],
     // The dashboard, as GET /api/dashboard gives it, with no panel by
-    // default; the answers to give the next reads, and the next choices and
-    // orders, in its place, in turn; how many times it was read; and each
-    // choice and each order, in turn.
+    // default; the answers to give the next reads, and the next changes, in its
+    // place, in turn; how many times it was read; and each choice or size of a
+    // panel, and each order, in turn.
     dashboard: { panels: [] } as { panels: Array<Record<string, unknown>> },
     dashboardReads: [] as Array<Result<unknown> | Promise<Result<unknown>>>,
     dashboardWrites: [] as Array<Result<unknown> | Promise<Result<unknown>>>,
     dashboardRead: 0,
-    chosen: [] as Array<{ id: string; shown: boolean }>,
+    chosen: [] as Array<{ id: string; shown?: boolean; size?: string }>,
     arranged: [] as string[][],
   }
   const api: Api = {
@@ -144,12 +150,16 @@ export function fake() {
       if (world.messagesGate) await world.messagesGate
       return { ok: true, data }
     },
-    send: async (id, text, files, handlers) => {
-      sent.push({ id, text, files: [...files] })
+    send: async (id, text, files, handlers, _signal, quotes = []) => {
+      sent.push({ id, text, files: [...files], ...(quotes.length ? { quotes: [...quotes] } : {}) })
       const step = world.steps.shift()
       if (step) return step(id, text, handlers)
       handlers.started?.()
       return { kind: 'reply', text: 'Fine.', contextTokens: 100, contextWindow: 1000 }
+    },
+    stop: async (id) => {
+      stops.push(id)
+      return world.stopAnswers.shift() ?? { ok: true, data: { id, stopping: true } }
     },
     upload: async (file, name, progress, signal) => {
       uploaded.push(name)
@@ -236,11 +246,11 @@ export function fake() {
       world.dashboardRead += 1
       return world.dashboardReads.shift() ?? { ok: true, data: structuredClone(world.dashboard) }
     },
-    showPanel: async (id, shown) => {
-      world.chosen.push({ id, shown })
+    changePanel: async (id, change) => {
+      world.chosen.push({ id, ...change })
       const given = world.dashboardWrites.shift()
       if (given) return given
-      for (const each of world.dashboard.panels) if (each.id === id) each.shown = shown
+      for (const each of world.dashboard.panels) if (each.id === id) Object.assign(each, change)
       return { ok: true, data: structuredClone(world.dashboard) }
     },
     arrangePanels: async (order) => {
@@ -279,7 +289,7 @@ export function fake() {
       }
     },
   })
-  return { api, store, sent, uploaded, answered, waits, calls, world, clock, advance }
+  return { api, store, sent, uploaded, answered, stops, waits, calls, world, clock, advance }
 }
 
 // Lets every promise the store started run to its end.

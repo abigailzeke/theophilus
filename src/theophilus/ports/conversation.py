@@ -54,7 +54,9 @@ opened, so that none is read or written in part. The reads have the names,
 the arguments and the answers of the Memory port's reads, so that whatever
 reads the conversation back reads either; but for open_session, which takes
 no time, since the memory alone is asked whether a session is left open from
-before one."""
+before one. Two more are the record's alone, latest_updates and
+exchange: each asks for just what one panel of the dashboard says,
+which is read at every notice, however long the conversation is."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -245,6 +247,21 @@ class Conversation(ConversationReads, Protocol):
         endings, the oldest first, each of a message that the record holds by
         then, and so with its reply where it has one. All of it is one write.
         An ending whose reply has one already is left as it is."""
+        ...
+
+    def latest_updates(self, limit: int
+                       ) -> tuple[SessionUpdate | None, ...]:
+        """Return the update of each session but the open one, or None for
+        one with none: the session whose message was recorded last first, as
+        far back as the first whose update is done, and at most limit."""
+        ...
+
+    def exchange(self, id: str, limit: int) -> tuple[RecordedMessage, ...]:
+        """Return the message whose conversation ID is id and the one
+        recorded next after it, the newer first, or it alone as the newest:
+        while it is among the limit newest (1 to 1,000), and every one of
+        those that is newer is of its own session. Otherwise nothing, as
+        where no message holds that ID."""
         ...
 
     def unreplied(self) -> Unreplied:

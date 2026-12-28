@@ -47,7 +47,7 @@ gives its request and response.
   DELETE /api/outputs/<path>                deletes one
   GET    /api/dashboard                     the dashboard's panels
   PUT    /api/dashboard                     puts them in an order
-  PUT    /api/dashboard/<id>                shows or hides one
+  PUT    /api/dashboard/<id>                shows, hides or resizes one
   GET    /api/notices                       the stream of notices
   GET    /…                                 the App's own files"""
 
@@ -86,6 +86,7 @@ from theophilus.conversation import (
     memory_update,
     reply_to,
     unsaved,
+    updates_by_messages,
 )
 from theophilus.dashboard import ChoiceRefused, Dashboard
 from theophilus.file_board import FileBoard
@@ -118,6 +119,7 @@ from theophilus.http_guard import (
 )
 from theophilus.notices import NoticeBoard
 from theophilus.outputs import Outputs, UnknownPage
+from theophilus.panel_definitions import SIZES
 from theophilus.ports.log import (
     COMPONENTS,
     LEVELS,
@@ -129,7 +131,10 @@ from theophilus.ports.log import (
     bounded,
     trace_of,
 )
-from theophilus.ports.conversation import ConversationUnavailable
+from theophilus.ports.conversation import (
+    ConversationUnavailable,
+    SessionUpdate,
+)
 from theophilus.ports.files import (
     GONE,
     NOT_A_FILE,
@@ -155,7 +160,6 @@ from theophilus.ports.memory import (
 from theophilus.ports import notices as noticed
 from theophilus.ports.provider import (
     ROLES,
-    SERVER_STOPPED,
     USER_STOPPED,
     CallFailed,
     Ending,
@@ -169,6 +173,7 @@ from theophilus.ports.provider import (
 )
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.quotes import WHAT_THEY_ARE, Quote, Quotes
+from theophilus.turn import Turn
 from theophilus.use_cases.chat_turn import (
     AlreadySent,
     FileNotKept,
@@ -224,6 +229,11 @@ NOTICES = "/api/notices"
 MEMORY = "/api/memory"
 DASHBOARD = "/api/dashboard"
 PANEL = "/api/dashboard/<id>"
+
+# Message for a body that PUT /api/dashboard/<id> does not take.
+TOLD_PANEL_SHAPE = "The body is a JSON object with exactly one of shown, " \
+    "which is true or false, and size, which is " \
+    f"{', '.join(SIZES[:-1])} or {SIZES[-1]}."
 
 # Message for each reason of a ChoiceRefused, whose status is 409.
 TOLD_CHOICE = {
@@ -598,10 +608,15 @@ class ApiServer:
     read_messages: returns at most n of the newest messages. With before,
         only those older than the message with that conversation ID; raises
         KeyError if no message has it.
+    exchange: given a conversation ID and n, returns what the Conversation
+        port's exchange does, or the n newest messages, among which that
+        stands. With None, these.
+    latest_updates: the Conversation port's. With None, they are found by the
+        messages.
     new_session: wraps up the open session ("Update now") and returns its
         ID, or None if none was open. Called with the turn held.
     permissions: Guardrails, whose requests and grants the routes carry.
-    turn: the lock a message's turn holds.
+    turn: the turn, which a message's answer holds.
     wrapping_up: returns whether another caller holds the turn to wrap a
         session up, as the Scheduler does at the start of a day.
     failed_consolidations: returns the sessions whose consolidation
@@ -697,7 +712,7 @@ class ApiServer:
                  read_messages: Callable[[int], tuple[Message, ...]],
                  new_session: Callable[[], str | None],
                  permissions: Guardrails,
-                 turn: threading.Lock,
+                 turn: Turn,
                  wrapping_up: Callable[[], bool],
                  failed_consolidations:
                  Callable[[], tuple[FailedConsolidation, ...]],
@@ -743,6 +758,10 @@ class ApiServer:
                  Callable[[str], Attachment | None] | None = None,
                  remembered:
                  Callable[[int], tuple[Message, ...]] | None = None,
+                 exchange:
+                 Callable[[str, int], tuple[Message, ...]] | None = None,
+                 latest_updates: Callable[
+                     [int], tuple[SessionUpdate | None, ...]] | None = None,
                  behind: Callable[[], str | None] = lambda: None,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone(),
@@ -765,6 +784,10 @@ class ApiServer:
         self.read_messages = read_messages
         self.remembered = remembered if remembered is not None else \
             lambda limit: self.read_messages(limit)
+        self.exchange = exchange if exchange is not None else \
+            lambda id, limit: self.read_messages(limit)
+        self.latest_updates = latest_updates if latest_updates is not None \
+            else partial(updates_by_messages, self)
         self.behind = behind
         self.new_session = new_session
         self.permissions = permissions
@@ -844,31 +867,56 @@ class ApiServer:
 
     def read_open_session(self) -> OpenSession:
         """Read the open session: its ID, its messages, newest first, and
-        the context numbers of its last reply, with that reply's time.
+        the context numbers of its last reply, with that reply's time, as
+        read_context gives them. Raises what the conversation's reads
+        raise."""
+        session = self.open_session()
+        messages = [] if session is None else \
+            _in_a_row(session, self.read_messages(READ_LIMIT))
+        return OpenSession(session, messages,
+                           *self._context(session, lambda answered: messages))
 
-        GET /api/messages and the dashboard's own data both read the
-        numbers by this, so that the App is never given two readings of
+    def read_context(self) -> tuple[tuple[int | None, int | None],
+                                    datetime | None]:
+        """Read the context numbers of the open session's last reply, or
+        (None, None), and that reply's time, or None, with none of its
+        messages but that reply and what it answered: all that the
+        dashboard's own data asks of the session. Raises what the
+        conversation's reads raise."""
+        session = self.open_session()
+        return self._context(session, lambda answered: _in_a_row(
+            session, self.read_messages(READ_LIMIT) if answered is None else
+            self.exchange(answered, READ_LIMIT)))
+
+    def _context(self, session: str | None,
+                 messages_of: Callable[[str | None], list[Message]]
+                 ) -> tuple[tuple[int | None, int | None], datetime | None]:
+        """Return the context numbers of the last reply of session, the open
+        one, and that reply's time.
+
+        GET /api/messages and the dashboard's own data both have the
+        numbers from here, so that the App is never given two readings of
         one session that differ. GET /api/messages documents them. The
         reply is not always the agent's latest message, since one that was
         ended leaves the numbers of the one before: it is the reply to the
-        message that the numbers are held with, among those read here, and
-        so has the time that the App shows it with. Raises what the
-        conversation's reads raise."""
-        session = self.open_session()
-        # The newest in a row. Other sessions lie between them and any more
-        # of its messages where an older memory was put back, or, while the
-        # memory is what is read, the clock was set: those are among the
-        # earlier messages with the rest.
-        messages = [] if session is None else list(itertools.takewhile(
-            lambda message: message.session == session,
-            self.read_messages(READ_LIMIT)))
-        answered, tokens, window = self.last_context.of(
-            {message.conversation_id for message in messages},
-            None if session is None else
-            partial(self.last_reply, session, messages))
-        reply = None if answered is None else reply_to(messages, answered)
-        return OpenSession(session, messages, (tokens, window),
-                           None if reply is None else reply.time)
+        message that the numbers are held with, and so has the time that the
+        App shows it with. messages_of returns, of the session's newest in a
+        row, the message of a conversation ID and its reply at least, or all
+        of them with None, which are asked for only until the numbers have
+        been read back from the log."""
+        if session is None:
+            return (None, None), None
+        held = self.last_context.read(
+            None if self.last_context.known else
+            partial(self.last_reply, session, messages_of(None)))
+        if held is None:
+            return (None, None), None
+        answered, *numbers = held
+        messages = messages_of(answered)
+        if all(message.conversation_id != answered for message in messages):
+            return (None, None), None
+        reply = reply_to(messages, answered)
+        return tuple(numbers), None if reply is None else reply.time
 
     def end_replies(self, cause: str) -> None:
         """Have the run of every message that is being answered ended, or
@@ -878,8 +926,8 @@ class ApiServer:
     def wait_for_turn(self, timeout: float) -> bool:
         """Acquire the turn once every message that is being answered, or
         waits for the first words, has its end, waiting at most timeout
-        seconds in all: one that waits may want the turn itself, so that how
-        it was ended is recorded.
+        seconds in all. How each was ended is recorded by then, since the
+        turn is let go of only once that is done.
 
         Returns whether it was acquired. It is not released here, so from
         then on every message sent is refused as busy."""
@@ -1315,12 +1363,14 @@ class _Handler(BaseHTTPRequestHandler):
         api.announce(noticed.SETTINGS)
         self._json(200, _connections(api))
 
-    def _show_panel(self, api: ApiServer, ident: str) -> None:
-        """PUT /api/dashboard/<id>: show or hide one panel of the dashboard,
-        its ID one segment, percent-encoded as UTF-8.
+    def _change_panel(self, api: ApiServer, ident: str) -> None:
+        """PUT /api/dashboard/<id>: show, hide or resize one panel of the
+        dashboard, its ID one segment, percent-encoded as UTF-8.
 
-        Takes {"shown": true or false}, the user's choice, which is kept
-        until the user makes another. Announces "panels" and returns what
+        Takes exactly one of {"shown": true or false} and {"size": <one of
+        theophilus.panel_definitions's SIZES>}, the user's choice, which is
+        kept until the user makes another. Two choices are two requests, so
+        that neither is half kept. Announces "panels" and returns what
         GET /api/dashboard returns. Refusals keep nothing: 400
         "bad_request" for a body of another shape; 404 "unknown_panel" for
         an ID that no panel of the dashboard has at that moment; and 409
@@ -1329,15 +1379,17 @@ class _Handler(BaseHTTPRequestHandler):
         body = self._body()
         if body is None:
             return
-        if not isinstance(body, dict) or set(body) != {"shown"} or \
-                not isinstance(body["shown"], bool):
-            return self._refuse(400, "bad_request", "The body is a JSON "
-                                "object with exactly shown, which is true or "
-                                "false.")
-        panel = _decoded(ident)
+        if isinstance(body, dict) and set(body) == {"shown"} and \
+                isinstance(body["shown"], bool):
+            change = api.dashboard.show
+        elif isinstance(body, dict) and set(body) == {"size"} and \
+                body["size"] in SIZES:
+            change = api.dashboard.resize
+        else:
+            return self._refuse(400, "bad_request", TOLD_PANEL_SHAPE)
+        panel, [chosen] = _decoded(ident), body.values()
         try:
-            found = panel is not None and api.dashboard.show(panel,
-                                                             body["shown"])
+            found = panel is not None and change(panel, chosen)
         except ChoiceRefused as refused:
             return self._refuse(409, refused.reason,
                                 TOLD_CHOICE[refused.reason])
@@ -1579,8 +1631,8 @@ class _Handler(BaseHTTPRequestHandler):
         null for a log that cannot be read too, which is tried again at the
         next read. The read is answered as usual in each case. The two are
         held and read as one pair, so a reader never mixes the numbers of
-        two replies. The dashboard's panel of them reads them by the same
-        read_open_session."""
+        two replies. The dashboard's panel of them has them from the same
+        place, by read_context."""
         cursors = [value for name, value in parse_qsl(
             urlsplit(self.path).query, keep_blank_values=True)
             if name == "before"]
@@ -1707,10 +1759,11 @@ class _Handler(BaseHTTPRequestHandler):
         agent is told what is quoted, and which of it has changed since;
         one of a thing that is gone is passed over. A question so answered
         waits again where the message ends with no reply. The text holds the
-        words of what is quoted, each line after "> ", for whoever reads the
-        message: the server reads none of them, and GET /api/messages gives
-        no quotes, so a message sent again brings its quotes again, and one
-        that an App sends again after a reload, having kept none, has none.
+        words of what is quoted, each line after "> " and its marks escaped
+        as Markdown escapes them, for whoever reads the message: the server
+        reads none of them, and GET /api/messages gives no quotes, so a
+        message sent again brings its quotes again, and one that an App
+        sends again after a reload, having kept none, has none.
 
         Responds with server-sent events: "recorded", {"sender", "time"},
         once the message is recorded, before the reply begins, so that the
@@ -1724,7 +1777,9 @@ class _Handler(BaseHTTPRequestHandler):
         its time, as GET /api/messages gives them, so that a message has one
         time on every device. A message refused, or sent before and
         answered, has no "recorded", and neither has a reply with no words
-        and no files, which is not recorded. In between:
+        and no files, which is not recorded, nor a message stopped while it
+        waits, which is recorded after its stream unless its recording is
+        refused. In between:
 
           permission          a permission request starts to wait; the
                               request as GET /api/permissions lists it
@@ -1813,7 +1868,10 @@ class _Handler(BaseHTTPRequestHandler):
                         quotes: tuple[Quote, ...], events: "_Events",
                         stop: Stop) -> None:
         """Take the turn for a message, waiting for the first words where
-        they are being written, and answer it; or refuse it."""
+        they are being written, and answer it; or refuse it; or, once it is
+        stopped, end its stream and wait no longer."""
+        answer = partial(self._answer_message, api, body, quotes, events,
+                         stop)
         if not api.turn.acquire(blocking=False):
             writing = api.first.writing()
             if writing is None:
@@ -1825,16 +1883,22 @@ class _Handler(BaseHTTPRequestHandler):
             events.begin()
             if not _waited(api, writing, stop):
                 events.end()
-                if stop.cause == SERVER_STOPPED:
-                    # It never had the turn, so that nothing recorded it:
-                    # the stream alone can say it.
-                    return self._replied(events, Reply("", ended=Ending(
+                if stop.cause is not None:
+                    # Its run will not start, so its end is told now. What
+                    # is left is to have it recorded, with how it was ended,
+                    # as the Chat turn does: in the turn, whoever has it.
+                    self._replied(events, Reply("", ended=Ending(
                         stop.cause, started=False)))
+                    events.close()
+                    return api.turn.leave(answer)
                 self._kind = "busy"
                 events.send("error", {"error": "busy",
                                       "message": TOLD["busy"]})
                 return
-        self._answer_message(api, body, quotes, events, stop)
+        try:
+            answer()
+        finally:
+            api.turn.release()
 
     def _answer_message(self, api: ApiServer, body: dict[str, Any],
                         quotes: tuple[Quote, ...], events: "_Events",
@@ -1842,10 +1906,10 @@ class _Handler(BaseHTTPRequestHandler):
         """Answer a message, whose quotes are quotes and whose run stop
         ends, through the Chat turn; the caller holds the turn.
 
-        Releases the turn once answered. Meanwhile GET /api/messages names
-        the message in "answering", and each permission event of the turn
-        is announced as it comes. Once the Chat turn returns, reply_ended
-        is announced before the stream's last event."""
+        Meanwhile GET /api/messages names the message in "answering", and
+        each permission event of the turn is announced as it comes. Once the
+        Chat turn returns, reply_ended is announced before the stream's last
+        event."""
         if not events.started:
             events.headers[NOTICE_HEADER] = str(api.notices.number())
         api.answering = body["id"]
@@ -1903,8 +1967,6 @@ class _Handler(BaseHTTPRequestHandler):
             events.send("error", _error_told(kind, error))
         else:
             self._replied(events, reply)
-        finally:
-            api.turn.release()
 
     def _replied(self, events: "_Events", reply: Reply) -> None:
         """End a message's stream with its reply, whole or ended."""
@@ -1931,10 +1993,13 @@ class _Handler(BaseHTTPRequestHandler):
         is then a "reply" that "ended" as "stopped", and by the notice
         "reply_ended"; and the turn is held until then. A reply that was
         whole by the time it was stopped is whole. A message that waits is
-        recorded, once the first words have ended and it has the turn, and is
-        not answered. The first words themselves are nobody's to stop: no
-        message asked for them. A body of another shape, or an ID that no
-        message can have, is 400 "bad_request"."""
+        ended at once, and is not answered. Unless its recording is refused,
+        which its stream has ended too soon to say and the log alone says, it
+        is recorded, with how it was ended, as the first words end and before
+        any other message has the turn: from then on GET /api/messages gives
+        it, and the notices are announced. The first words themselves are
+        nobody's to stop: no message asked for them. A body of another shape,
+        or an ID that no message can have, is 400 "bad_request"."""
         body = self._body()
         if body is None:
             return
@@ -1992,8 +2057,7 @@ class _Handler(BaseHTTPRequestHandler):
         of kind "busy" if another message takes the turn in between, or if
         the first words take more than FIRST_WORDS_WAIT seconds in all. One
         that is stopped meanwhile, by the user or by the server's own stop,
-        goes on waiting, for that other message too, so that it is recorded
-        with how it was ended, and then ends with a "reply" of no words,
+        waits no longer, and ends at once with a "reply" of no words,
         "ended" as "stopped" (see _stop_message) or as "server_stopped".
         "Update now" during a run is 409 "busy"."""
         writing = api.first.writing()
@@ -2047,8 +2111,8 @@ class _Handler(BaseHTTPRequestHandler):
           subagents    a subagent of a message's run started, on another
                        step, or ended, as GET /api/subagents returns them
           outputs      a file under outputs/ deleted
-          panels       a panel of the dashboard shown or hidden, or the
-                       panels put in another order
+          panels       a panel of the dashboard shown, hidden or given
+                       another size, or the panels put in another order
           queue        an item of the work queue added, changed or settled
                        by the agent, or answered by the user; or waiting
                        again, as the message that answered it had no reply
@@ -2576,7 +2640,7 @@ HANDLERS: dict[tuple[str, str], Route] = {
     (DASHBOARD, "PUT"): lambda handler, api, ident:
         handler._arrange_panels(api),
     (PANEL, "PUT"): lambda handler, api, ident:
-        handler._show_panel(api, ident),
+        handler._change_panel(api, ident),
     (LOG, "GET"): lambda handler, api, ident:
         handler._read_log(partial(handler._log_page, api)),
     (LOG, "HEAD"): lambda handler, api, ident:
@@ -2622,7 +2686,7 @@ class _LastContext:
     Holds (conversation_id, tokens, window) as one tuple, set and read
     under a lock, so a reader always has both numbers of one reply, and the
     ID of the message it replied to, or its own for the first words. Until
-    a reply is held or clear is called, of may call recall once to read
+    a reply is held or clear is called, read may call recall once to read
     them back from the log. A hold or a clear made while recall runs wins.
     """
 
@@ -2632,6 +2696,11 @@ class _LastContext:
         # True once a reply is held, clear is called, or the log has been
         # read back.
         self._known = False
+
+    @property
+    def known(self) -> bool:
+        """Whether read has no more use for a recall."""
+        return self._known
 
     def hold(self, conversation_id: str, tokens: int | None,
              window: int | None) -> None:
@@ -2644,22 +2713,20 @@ class _LastContext:
             self._held = None
             self._known = True
 
-    def of(self, conversation_ids: set[str | None],
-           recall: Callable[[], tuple[str, int | None, int | None] | None]
-           | None = None) -> tuple[str | None, int | None, int | None]:
-        """Return the tuple held if its message is in conversation_ids.
+    def read(self, recall: Callable[[], tuple[str, int | None, int | None]
+                                    | None] | None = None
+             ) -> tuple[str, int | None, int | None] | None:
+        """Return the tuple held, or None. Whether its message is in the open
+        session is for whoever asks to see.
 
-        Otherwise returns (None, None, None). conversation_ids are the open
-        session's. If nothing is known yet and recall is given, it is
-        called: it returns the tuple as the log keeps it, or None.
-        LogUnavailable from it leaves recall to be tried at the next read;
-        any other exception counts as None."""
+        If nothing is known yet and recall is given, it is called: it
+        returns the tuple as the log keeps it, or None. LogUnavailable from
+        it leaves recall to be tried at the next read; any other exception
+        counts as None."""
         with self._lock:
             held, known = self._held, self._known
         if not known and recall is not None:
             held = self._recalled(recall)
-        if held is None or held[0] not in conversation_ids:
-            return None, None, None
         return held
 
     def _recalled(self, recall: Callable[[], tuple[str, int | None,
@@ -2760,6 +2827,11 @@ class _Events:
         self._done.set()
         if self._thread is not None:
             self._thread.join()
+
+    def close(self) -> None:
+        """Drop every event from now on: the stream has said its last."""
+        with self._lock:
+            self.gone = True
 
     def recorded(self, message: Message) -> None:
         """Send "recorded" for a message of the turn that is recorded: who
@@ -3088,10 +3160,11 @@ def _subagents(api: ApiServer) -> dict[str, Any]:
                   the agent itself did
 
     The title and the step are the Model's own words, to be shown as plain
-    text. An open App reads this again on the "subagents" notice, which
-    tells of each change; how long one has worked it reckons itself. Held in
-    the process only, so a restart loses them. The list of a run that has
-    ended is given until a later run starts a subagent."""
+    text. The "subagents" notice tells of each change. The App of this
+    version reads them on the dashboard's panel of them (GET
+    /api/dashboard), and not here. Held in the process only, so a restart
+    loses them. The list of a run that has ended is given until a later run
+    starts a subagent."""
     session, subagents = api.subagents()
 
     def shown(at: datetime | None) -> str | None:
@@ -3152,7 +3225,7 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
                definition of its own
       lead     what of the first item of its list is drawn large, one of the
                same module's LEADS; null for a panel that never holds one
-      size     how large its tile is until the user chooses otherwise:
+      size     how large its tile is, by the user's choice or by default:
                "small", "wide" or "tall"
       rows     how many rows of its first block a wide tile shows, before it
                only counts the rest, a whole number from 1; null for a panel
@@ -3196,7 +3269,8 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
     No model is called for it, and nothing of a panel is logged but its ID.
     An open App reads it again on the "panels" notice, and on those of what
     the panels show: "queue", "settings", "servers", "session", "memory",
-    "reply_ended" and "outputs"."""
+    "reply_ended" and "outputs". For "subagents", of which there is one at
+    each step of each of them, it reads it once a second at the most."""
     return api.dashboard.read()
 
 
@@ -3323,22 +3397,25 @@ def _waited(api: ApiServer, writing: Writing | None, stop: Stop) -> bool:
 
     Also waits for each run begun again because a name changed, at most
     FIRST_WORDS_WAIT seconds in all. Returns whether the turn is now held:
-    False when the wait ran out, or when another caller took the turn
-    once the words were done. A message that has been stopped meanwhile, by
-    stop, waits for that caller too, for what is left of the time: it wants
-    the turn for no answer, but so that how it was ended is recorded."""
+    False when the wait ran out, when another caller took the turn once the
+    words were done, or as soon as the message is stopped, by stop."""
     ends = api.seconds() + FIRST_WORDS_WAIT
-
-    def left() -> float:
-        return max(0.0, ends - api.seconds())
-
     while writing is not None:
-        if not writing.wait(left()):
+        if not writing.wait(max(0.0, ends - api.seconds()), stop):
             return False
         if api.turn.acquire(blocking=False):
             return True
         writing = api.first.writing()
-    return stop.cause is not None and api.turn.acquire(timeout=left())
+    return False
+
+
+def _in_a_row(session: str, newest: Iterable[Message]) -> list[Message]:
+    """Return the messages of session, the open one, of the newest: the first
+    in a row. Other sessions lie between them and any more of its messages
+    where an older memory was put back, or, while the memory is what is read,
+    the clock was set: those are among the earlier messages with the rest."""
+    return list(itertools.takewhile(
+        lambda message: message.session == session, newest))
 
 
 def _names(api: ApiServer) -> dict[str, Any]:

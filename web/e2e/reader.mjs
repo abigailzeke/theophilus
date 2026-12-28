@@ -55,6 +55,10 @@
 //    to the share sheet on a phone, a new tab on a desktop; and, on the stub
 //    alone, where the picture's bytes could not be read to share it, a band
 //    that says so.
+// 5. By touch, a double tap on the way back in each view that has it, the reader,
+//    Files, Settings and the log: the view that it leads to comes, and nothing in
+//    it is pressed, neither the agent, which stands where the circle was, nor the
+//    circle of the view that comes, where that has one.
 //
 // Each new state is measured by audit(): the contrast of every word
 // against what is behind it, 4.5 to 1 at the least, every control 44 by
@@ -78,7 +82,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
-import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, listen, measure, openSections, quiet, refuse, tapTwice } from './drive.mjs'
 import { SERVERS, fileObject, runJourneys, whereOf } from './servers.mjs'
 import { SHOTS } from './shots.mjs'
 import { atStart, frames, tabBack, topLook, underTheTop } from './top-look.mjs'
@@ -237,14 +241,15 @@ function mixedOf(bytes) {
 }
 
 // The App over a conversation, against a server of its own, begun with its
-// names confirmed, and `files`, by each file's ID, where its bytes lie. The
+// names confirmed, `files`, by each file's ID, where its bytes lie, and
+// `outputs`, the files under outputs/. The
 // browser can share any file, through a sheet of the drive's, which keeps
 // what it was given, in place of headless Chrome's own; the App uses it on
 // a phone's coarse pointer alone. Every scroll position the page's scripts
 // set is counted. Where anything after the server's beginning throws, the
 // server is ended, and the error thrown on.
-async function open(server, mode, { messages, files = {} }) {
-  const served = await server.begin({ messages, files })
+async function open(server, mode, { messages, files = {}, outputs = [] }) {
+  const served = await server.begin({ messages, files, outputs })
   let context
   try {
     context = await chrome.browser.createBrowserContext()
@@ -650,7 +655,7 @@ async function walk(server, mode, samples) {
     }
 
     // Back to the conversation, the card where it stood.
-    await app.press('#back-to-conversation')
+    await goBack(page, app.press)
     await page.waitForSelector(CONVERSATION)
     await sleep(SETTLED)
     const back = await page.evaluate(cardAt, weekAt)
@@ -668,7 +673,7 @@ async function walk(server, mode, samples) {
       await readerIs(page, 'reader-document')
       await sleep(SETTLED)
       const reread = await app.reads(week.id) - reads
-      await page.keyboard.press('Escape')
+      await goBack(page, () => page.keyboard.press('Escape'))
       await page.waitForSelector(CONVERSATION)
       await sleep(SETTLED)
       const escaped = await page.evaluate(cardAt, weekAt)
@@ -690,7 +695,7 @@ async function walk(server, mode, samples) {
       JSON.stringify({ text, facts: textHolds.facts }))
     await audited(app, mode, 'the reader with a text file')
     await shoot(app, mode, 'reader-text')
-    await app.press('#back-to-conversation')
+    await goBack(page, app.press)
     await page.waitForSelector(CONVERSATION)
     await sleep(SETTLED)
     const textBack = await page.evaluate(cardAt, packingAt)
@@ -736,7 +741,7 @@ async function opened(server, mode, samples, hers, his) {
       await app.press('[data-chosen=card]')
     },
     backHome: async () => {
-      await app.press('#back-to-conversation')
+      await goBack(app.page, app.press)
       await app.page.waitForSelector(CONVERSATION)
       await sleep(SETTLED)
     },
@@ -1073,6 +1078,53 @@ async function viewerUnshared(server, mode, samples) {
   }
 }
 
+// 5. A double tap on the way back, in each view that has it.
+async function twiceOnTheWayBack(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const { week, messages, files } = walked(samples)
+  const app = await open(server, mode, { messages, files, outputs: [{ path: 'plan.md', at: samples.at('week.md'), changed: Date.now() - 60000 }] })
+  const { page } = app
+  try {
+    // The views on the page, and whether the agent's dialog is open.
+    const views = () =>
+      page.evaluate(() => {
+        const VIEWS = { conversation: 'main[data-testid=conversation-view]', files: '[data-testid=files-view]', reader: '[data-testid=reader-view]', settings: '[data-testid=settings-panel]', log: '[data-testid=log-screen]' }
+        return [...Object.entries(VIEWS).flatMap(([view, selector]) => (document.querySelector(selector) ? [view] : [])), ...(document.querySelector('[data-testid=agent-dialog][open]') ? ['the agent\'s dialog'] : [])]
+      })
+    const toConversation = async () => {
+      while (await page.$('[data-testid=agent-dialog][open]')) await page.keyboard.press('Escape'), await sleep(SETTLED)
+      while (await page.$('#back-to-conversation')) await goBack(page, app.press)
+    }
+    const toLog = async () => (await app.press('#open-settings'), await openSections(page, 'log'), await page.$eval('#open-log', (control) => control.scrollIntoView({ block: 'center' })), await app.press('#open-log'), await page.waitForSelector('[data-testid=log-screen]'))
+    const card = async () => (await page.evaluate(cardToMiddle, `/api/files/${week.id}`), await sleep(SETTLED), await app.press('[data-chosen=card]'), await readerIs(page, 'reader-document'))
+    const listed = async () => (await app.press('#open-files'), await app.press('[data-testid=files-view] [data-output]'), await readerIs(page, 'reader-document'))
+    const message = async () => (await page.evaluate(() => [...document.querySelectorAll('[data-testid=user-message] [data-testid=message-text]')].at(-1).setAttribute('data-chosen', 'message')), await app.press('[data-chosen=message]'), await app.press('[data-testid=message-menu] button'), await page.waitForSelector('[data-testid=log-screen]'))
+    for (const [from, there, to, under] of [
+      ['Settings', () => app.press('#open-settings'), 'conversation', 'open-agent'],
+      ['Files', () => app.press('#open-files'), 'conversation', 'open-agent'],
+      ['the reader, from a card', card, 'conversation', 'open-agent'],
+      ['the reader, from Files', listed, 'files', 'back-to-conversation'],
+      ['the log, from Settings', toLog, 'settings', 'back-to-conversation'],
+      ['the log, from a message', message, 'conversation', 'open-agent'],
+    ]) {
+      // Tried again where the machine was late with the second tap.
+      let on = null
+      for (let tries = 0; tries < 5 && on === null; tries += 1) {
+        await toConversation()
+        await there()
+        await sleep(SETTLED)
+        on = await tapTwice(page, '#back-to-conversation')
+      }
+      const found = await views()
+      record(`${where}: a double tap on the way back of ${from} brings the view that it leads to alone, though the second falls on ${under === 'open-agent' ? 'the agent' : 'that one\'s own way back'}`, on === under && JSON.stringify(found) === JSON.stringify([to]), JSON.stringify({ on, found }))
+    }
+  } catch (error) {
+    record(`${where}: a double tap on each way back, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
+
 // Each journey, at every size unless it names its own, and, for one the
 // real server cannot make happen, why: it runs on the stub alone.
 const JOURNEYS = [
@@ -1083,6 +1135,7 @@ const JOURNEYS = [
   { run: heldAtHeaders, stubAlone: 'the stub holds a body after its headers for as long as the drive asks, and alone can say whether the App cut it off, where on the real server a rate of the network would set its window' },
   { run: viewer },
   { run: viewerUnshared, sizes: ['phone'], stubAlone: 'a read refused with a 500 is a fault' },
+  { run: twiceOnTheWayBack, sizes: ['phone'] },
 ]
 
 // The run, once every step above is defined.

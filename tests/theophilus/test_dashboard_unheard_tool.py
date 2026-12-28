@@ -5,11 +5,20 @@ size, its rows, where its tool comes from, how many things in it wait for
 the user, the time it is of, and its blocks; and a tool with no definition
 has the generic one. And no part of the dashboard names a panel that ships,
 nor does what reads and hears a message's quotes of their things, nor what
-passes those on, the route of a message and the Chat turn; and the join
-passes on a panel's mark, its lead, its size and its rows and reads none of
-them, so that none is drawn, filled or ordered by a case of its own."""
+passes those on, the route of a message and the Chat turn, with what they call
+in their own module and in those it takes from, as far as called() follows
+that; and the join passes on a panel's mark, its lead and its rows and reads
+none of them, and gives its definition's size where the user has chosen none
+and reads it for nothing else, so that none is drawn, filled or ordered by a
+case of its own.
+
+A panel is found by its ID or its title, as a word in any string of the code,
+and by what is read of a quote. A name put together from pieces of which none
+is a name is not found, nor one given by its letters' codes, nor a panel told
+by its position. Whoever writes one of those means to."""
 
 import ast
+import functools
 import re
 import secrets
 from functools import partial
@@ -47,7 +56,10 @@ BLOCKS = [
         {"title": "Pier 7", "note": "The night ferry", "detail": "Seat 12",
          "time": AT, "until": "2026-12-24", "file": "trips/pier 7.png",
          "media_type": "image/png", "bytes": 0,
-         "picture": "trips/pier 7.png"},
+         "picture": "trips/pier 7.png",
+         "changed": "2026-12-24T01:12:44.123456789+00:00", "tone": "wrong"},
+        {"title": "Pier 8", "file": "trips/pier 8.tiff",
+         "refused": "unsupported_type"},
         {"title": "Pier 9"}]},
     {"kind": "status", "tone": "waiting", "text": "Boarding",
      "note": "Leaves at", "time": AT},
@@ -65,7 +77,8 @@ BLOCKS = [
          "time": AT, "answered": True}]},
     {"kind": "text", "text": "No delay is known of."}]
 TAKEN = {"list": ["title", "note", "detail", "time", "until", "file",
-                  "media_type", "bytes", "picture"],
+                  "media_type", "bytes", "picture", "changed", "refused",
+                  "tone"],
          "status": ["tone", "text", "note", "time"],
          "meter": ["label", "share"], "pairs": ["name", "value", "time"],
          "questions": ["number", "revision", "asks", "question",
@@ -153,6 +166,28 @@ def test_one_with_no_definition_has_the_generic_panel_and_can_be_first(
         "as_of": None, "blocks": [{"kind": "text", "text": line}]}
 
 
+@pytest.mark.parametrize("size", SIZES)
+def test_one_given_another_size_over_the_wire_is_read_with_it(tmp_path,
+                                                              size):
+    id, title = f"connection:{drawn()}", drawn()
+    entry = Entry(id, CONNECTION, title, CONNECTED, (Tool("a", "b"),))
+    world = World([], dashboard=Dashboard(
+        shipped(kind_and_name), registry=lambda: [entry],
+        unseen=lambda id: None, choices=DashboardFile(tmp_path),
+        fill=partial(fill, {"own": lambda definition, tool: Given([]),
+                            "tool": lambda definition, tool: Given([])})))
+    try:
+        before = world.request("GET", "/api/dashboard")[2]["panels"]
+        status, _, body = world.request("PUT", f"/api/dashboard/{id}",
+                                        {"size": size})
+        after = world.request("GET", "/api/dashboard")[2]
+    finally:
+        world.server.stop()
+    assert status == 200 and body == after
+    assert (before[-1]["id"], before[-1]["size"]) == (id, "small")
+    assert after["panels"] == [*before[:-1], {**before[-1], "size": size}]
+
+
 # No panel is named in the code.
 
 
@@ -196,56 +231,107 @@ def test_no_part_names_a_panel_that_ships_but_in_the_table_of_marks(module,
 
 # What is given a message's quotes and passes them on, by its module and the
 # function that they come to first: the route of a message, and the Chat
-# turn; each with the words of its code, and of what it calls there, that are
-# a panel's name too, of which none is of a panel: a message's own files, and
+# turn; each with the words of its code, and of what it calls, that are a
+# panel's name too, of which none is of a panel: a message's own files, and
 # the memory that keeps it.
 GIVEN_QUOTES = {
-    "adapters.inbound.api_server": ("_send_message", ["files"]),
-    "use_cases.chat_turn": ("chat_turn", ["files", "memory"])}
+    "theophilus.adapters.inbound.api_server": ("_send_message", ["files"]),
+    "theophilus.use_cases.chat_turn": ("chat_turn", ["files", "memory"])}
 # What of a quote says which panel it is of, and whether that one's things
 # have a revision.
 OF_A_QUOTE = ("panel", "revision")
 
+# Every module of the package as it stands, by its name; and the one that says
+# what a quote is, which reads whose each is, and is held by itself above.
+SOURCES = {name: path.read_text(encoding="utf-8")
+           for name, path in KNOWN.items()}
+OF_QUOTES = "theophilus.quotes"
 
-def called(source, first):
-    """The source of the function first of a module's source, and of each
-    function and method of the module that it calls, or that one of those
-    does: every one whose name, or whose class's, the code of one holds. So
-    none that is called is left out, whatever holds it, though another of the
-    same name may be taken with it."""
+
+@functools.cache
+def parts_of(source):
+    """What a module holds, by name, from its source: its functions and its
+    methods, a class being what makes one; and what it takes from another,
+    each with the module it is in and the name it has there."""
     tree = ast.parse(source)
     made = {node.name: [each for each in node.body
                         if getattr(each, "name", None) == "__init__"]
             for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+    taken = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef):
             made.setdefault(node.name, []).append(node)
-    found, names = {}, [first]
-    while names:
-        for node in made.pop(names.pop(), []):
-            found[node.lineno] = ast.get_source_segment(source, node)
-            names += [each.id if isinstance(each, ast.Name) else each.attr
-                      for each in ast.walk(node)
-                      if isinstance(each, (ast.Name, ast.Attribute))]
-    return "\n".join(found[line] for line in sorted(found))
+        elif isinstance(node, ast.ImportFrom):
+            taken |= {each.asname or each.name: (node.module, each.name)
+                      for each in node.names}
+    return made, taken
+
+
+def called(sources, module, first):
+    """The source of the function first of a module of sources, and of each
+    function and method that it calls, or that one of those does, in that
+    module or in one that it takes from: every one whose name, or whose
+    class's, the code of one holds. So no method of its own module that is
+    called by its name is left out, whatever holds it, though another of the
+    same name may be taken with it.
+
+    OF_QUOTES is not gone into. Nor is what a function is given, and calls a
+    method of: whose that is, only the composition root says. And these are
+    not followed, each of which could be written by chance: of a class, in
+    its own module too, an __init__ that it inherits, a __call__ and a
+    __post_init__; of another module's class, a method that is called on what
+    is made of it; an async def; a lambda, or a table of functions, that a
+    module gives a name; and what is taken by import *, by a relative import,
+    or by an import that is not from a module."""
+    found, seen, places = {}, set(), [(module, first)]
+    while places:
+        place = at, name = places.pop()
+        if place in seen or at not in sources or at == OF_QUOTES:
+            continue
+        seen.add(place)
+        made, taken = parts_of(sources[at])
+        if name in taken:
+            places.append(taken[name])
+        for node in made.get(name, []):
+            found[at, node.lineno] = ast.get_source_segment(sources[at], node)
+            for each in ast.walk(node):
+                if isinstance(each, ast.Name):
+                    places.append((at, each.id))
+                elif isinstance(each, ast.Attribute):
+                    places.append((at, each.attr))
+                    # Of a module or a class that is taken, what is called.
+                    if (of := taken.get(ast.unparse(each.value))) is not None:
+                        places += [(".".join(of), each.attr),
+                                   (of[0], each.attr)]
+    return "\n".join(found[place] for place in sorted(found))
+
+
+def of_one(source):
+    """The panels that source's code names, and what it reads of a quote by
+    which one is told from another."""
+    return named(source), passed_on(source, OF_A_QUOTE)[1]
+
+
+def handing(module, helper, added):
+    """The source of a module of GIVEN_QUOTES whose function gives the quotes
+    to helper, which added, at its end, makes or takes from another."""
+    whole = SOURCES[module]
+    calling = re.sub(r"quotes is None(?=:)|(?<=replied = )False",
+                     f"{helper}(quotes)", whole, count=1)
+    assert calling != whole
+    return f"{calling}\n\n{added}\n"
 
 
 @pytest.mark.parametrize("module", GIVEN_QUOTES)
 def test_the_route_and_the_chat_turn_pass_quotes_on_and_name_no_panel(module):
     first, others = GIVEN_QUOTES[module]
-    whole = KNOWN[f"theophilus.{module}"].read_text(encoding="utf-8")
-    source = called(whole, first)
-
-    def held(source):
-        return named(source), passed_on(source, OF_A_QUOTE)[1]
-    assert held(source) == (others, [])
+    source = called(SOURCES, module, first)
+    assert of_one(source) == (others, [])
     # What it calls is among it, however far down.
     helper = "def first_helper(given):\n    second_helper(given)\n\n" \
         "def second_helper(given):\n    return given[0].panel\n"
-    calling = re.sub(r"quotes is None(?=:)|(?<=replied = )False",
-                     "first_helper(quotes)", whole, count=1)
-    assert calling != whole
-    assert held(called(f"{calling}\n\n{helper}", first)) == (
+    calling = handing(module, "first_helper", helper)
+    assert of_one(called({**SOURCES, module: calling}, module, first)) == (
         others, ["given[0].panel"])
     # A case of one panel's own would be found, by its name, or, where that
     # is a word of the code's own too, by what it reads of a quote.
@@ -255,11 +341,52 @@ def test_the_route_and_the_chat_turn_pass_quotes_on_and_name_no_panel(module):
                  'if quotes == (("memory", 4, 1),): title = "Work queue"',
                  'first = getattr(quotes[0], "panel")',
                  "match quotes:\n    case [Quote(revision=1)]: pass"):
-        assert held(f"{source}\n{case}\n") != (others, [])
+        assert of_one(f"{source}\n{case}\n") != (others, [])
+
+
+READS = "    return given[0].panel\n"
+
+
+@pytest.mark.parametrize("module", GIVEN_QUOTES)
+@pytest.mark.parametrize("helper, taking, helpers, found", [
+    ("helped", "from theophilus.helper import helped",
+     {"helper": f"def helped(given):\n{READS}"}, ([], ["given[0].panel"])),
+    ("helped", "from theophilus.helper import told as helped",
+     {"helper": 'def told(given):\n    return "queue" in str(given)\n'},
+     (["queue"], [])),
+    ("helper.helped", "from theophilus import helper",
+     {"helper": f"def helped(given):\n{READS}"}, ([], ["given[0].panel"])),
+    ("Helper", "from theophilus.helper import Helper",
+     {"helper": "class Helper:\n    def __init__(self, given):\n"
+                "        self.panel = given[0].panel\n"},
+     ([], ["self.panel", "given[0].panel"])),
+    ("Helper.helped", "from theophilus.helper import Helper",
+     {"helper": "class Helper:\n    @staticmethod\n    def helped(given):\n"
+                f"    {READS}"}, ([], ["given[0].panel"])),
+    ("helped", "from theophilus.helper import helped",
+     {"helper": "from theophilus.further import read_first\n\n"
+                "def helped(given):\n    return read_first(given)\n",
+      "further": f"def read_first(given):\n{READS}"},
+     ([], ["given[0].panel"])),
+    ("helped", "from theophilus.helper import helped",
+     {"helper": "from theophilus.further import helped\n",
+      "further": f"def helped(given):\n{READS}"},
+     ([], ["given[0].panel"]))],
+    ids=["reads it", "names one", "of a module taken whole", "a class",
+         "of a class", "two modules down", "handed on by the first"])
+def test_a_helper_in_another_module_is_read_as_one_beside_them_is(
+        module, helper, taking, helpers, found):
+    first, others = GIVEN_QUOTES[module]
+    sources = {**SOURCES, module: handing(module, helper, taking),
+               **{f"theophilus.{name}": source
+                  for name, source in helpers.items()}}
+    names, read = found
+    assert of_one(called(sources, module, first)) == (
+        sorted([*others, *names]), read)
 
 
 # What the join passes on of a definition.
-PASSED = ["mark", "lead", "size", "rows"]
+PASSED = ["mark", "lead", "rows"]
 
 
 def passed_on(source, words=PASSED):
@@ -294,7 +421,6 @@ def test_the_join_passes_on_how_a_panel_is_drawn_and_reads_none_of_it():
                  "first = [each for each in panels if each[0].lead]",
                  'first = getattr(definition, "lead")',
                  'wide = panel["mark"]',
-                 'if definition.size == "wide": pass',
                  "shown = held.blocks[:definition.rows]",
                  'def least(it): return {"rows": it.rows or 1}',
                  'made = replace(definition, mark="tool")',
@@ -303,6 +429,29 @@ def test_the_join_passes_on_how_a_panel_is_drawn_and_reads_none_of_it():
         assert passed_on(f"{source}\n{case}\n") != (PASSED, [])
 
 
+def of_the_definitions_size(source):
+    """Every place of source's code that reads a size of anything but what
+    the user chose, by its syntax tree."""
+    return [ast.unparse(node) for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Attribute) and node.attr == "size"
+            and ast.unparse(node.value) != "chosen"]
+
+
+def test_the_join_gives_the_definitions_size_where_none_is_chosen_alone():
+    source = KNOWN["theophilus.dashboard"].read_text(encoding="utf-8")
+    assert of_the_definitions_size(source) == ["definition.size"]
+    [given] = [node for node in ast.walk(ast.parse(source))
+               if isinstance(node, ast.IfExp)
+               and "definition.size" in ast.unparse(node)]
+    assert ast.unparse(given) == \
+        "size if size in SIZES else definition.size"
+    # A case by one would be found.
+    for case in ('if definition.size == "wide": pass',
+                 "tall = [each for each in panels if each[0].size]"):
+        assert len(of_the_definitions_size(f"{source}\n{case}\n")) == 2
+
+
 def test_the_table_of_marks_is_the_one_place_that_holds_them():
     source = KNOWN["theophilus.panel_definitions"].read_text(encoding="utf-8")
-    assert named(source) == ["context", "files", "memory", "queue", "usage"]
+    assert named(source) == ["context", "files", "memory", "queue",
+                             "subagents", "usage"]

@@ -14,7 +14,9 @@
 // the dialog's own ground by a plain fade, so that no edge of the panel cuts
 // it: Chrome draws no mask on a blur inside a box that is both rounded and
 // clipped. On the one at the head is the control that asks for the panel
-// again, where it could not be read. What closes it is one control in one
+// again, where it could not be read; or none, with no room kept for it, where
+// there is nothing to ask for, as of a panel that has gone (`retries`). What
+// closes it is one control in one
 // place: on the one at the foot on a phone, at the thumb, however tall the
 // panel is, and on the one at the head from a tablet's width.
 //
@@ -37,12 +39,19 @@
 //
 // Read for the first time, it has the shapes of what it will hold in place of
 // its blocks. Once the control at its head has gone, as the answer that fills
-// the panel takes it away, a focus that was on it is on the title.
+// the panel takes it away, or as the panel itself goes, a focus that was on it
+// is on the title.
 //
 // It is open for as long as it is on the page, and says by `close` that it
-// has closed, by `retry` that it is to be read again, and by `reply` which of
-// its questions was pressed, one event whether that is only asked or is
-// quoted already. It does none of these itself.
+// has closed, by `retry` that it is to be read again, by `reply` which of its
+// questions was pressed, one event whether that is only asked or is quoted
+// already, and which file in it was: by `view` a picture, and by `read` Markdown
+// or text, with how far the panel was scrolled. It does none of these itself, and
+// stays open. toRow() gives the focus back to a file's row, and brings that into
+// the open; or to the title, where the row is there no more or opens no more: as
+// what the file opened in closes over the panel, and by backToRow(), which brings
+// the panel back to where it stood as a file was opened to be read, scrolled as
+// it was. It rises as it opens, so that no place is measured in the window.
 import { RotateCwIcon } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
 import { computed, onUpdated, provide, reactive, shallowRef, useTemplateRef, watch } from 'vue'
@@ -52,15 +61,17 @@ import { Dialog, DialogBody, DialogClose, DialogTitle } from '@/components/ui/di
 import { Glass } from '@/components/ui/glass'
 import { Spinner } from '@/components/ui/spinner'
 import { drawnBlocks, onlyLine, stateFirst, type HeldPanel } from '../lib/dashboard'
+import type { AttachedFile } from '../lib/files'
 import { asOfWords, secondLine } from '../lib/glance'
 import { usePanelGlance } from '../lib/panel-glance'
+import type { PanelStanding } from '../lib/panel-standing'
 import { W, isolated } from '../lib/words'
 import DashboardBlock from './DashboardBlock.vue'
 import PanelSays from './PanelSays.vue'
 import PanelShapes from './PanelShapes.vue'
 
-const props = withDefaults(defineProps<{ panel: HeldPanel; now: Date; agent?: string; takesReplies?: boolean; quoted?: readonly number[] }>(), { agent: '', quoted: () => [] })
-const emit = defineEmits<{ close: []; retry: []; reply: [number: number] }>()
+const props = withDefaults(defineProps<{ panel: HeldPanel; now: Date; agent?: string; takesReplies?: boolean; quoted?: readonly number[]; retries?: boolean }>(), { agent: '', quoted: () => [], retries: true })
+const emit = defineEmits<{ close: []; retry: []; reply: [number: number]; view: [file: AttachedFile]; read: [file: AttachedFile, scrolled: number] }>()
 const D = W.dashboard
 
 const { glance, isFirstRead, status } = usePanelGlance(props)
@@ -93,11 +104,12 @@ const rowAtHead = useTemplateRef<HTMLElement>('rowAtHead')
 const rowAtFoot = useTemplateRef<HTMLElement>('rowAtFoot')
 const openPart = shallowRef<OpenPart | null>(null)
 provide(OPEN_PART, openPart)
+const scroller = () => body.value!.$el as HTMLElement
 function readEdges() {
-  const { scrollTop, scrollHeight, clientHeight } = body.value!.$el as HTMLElement
+  const { scrollTop, scrollHeight, clientHeight } = scroller()
   isPassing.head = scrollTop > STILL
   isPassing.foot = scrollHeight - clientHeight - scrollTop > STILL
-  const { top, bottom } = body.value!.$el.getBoundingClientRect()
+  const { top, bottom } = scroller().getBoundingClientRect()
   openPart.value = {
     top: isPassing.head ? rowAtHead.value!.getBoundingClientRect().bottom : top,
     bottom: isPassing.foot ? rowAtFoot.value!.getBoundingClientRect().top : bottom,
@@ -106,11 +118,26 @@ function readEdges() {
 useResizeObserver([body, content], readEdges)
 onUpdated(readEdges)
 
-// Before the control goes, so that the focus is never on nothing.
+// Whether the panel can be asked for again. Before that control goes the title
+// has its focus, so that it is never on nothing.
+const hasControl = computed(() => glance.value.failure !== null && props.retries)
 const title = useTemplateRef<InstanceType<typeof DialogTitle>>('title')
 const control = useTemplateRef<InstanceType<typeof Button>>('control')
-watch(() => glance.value.failure === null, (isGoing) => {
-  if (isGoing && control.value && document.activeElement === control.value.$el) (title.value!.$el as HTMLElement).focus({ preventScroll: true })
+watch(hasControl, (isThere) => {
+  if (!isThere && control.value && document.activeElement === control.value.$el) (title.value!.$el as HTMLElement).focus({ preventScroll: true })
+})
+
+function toRow(file: string) {
+  const link = [...scroller().querySelectorAll<HTMLElement>('a[data-key]')].find(({ dataset }) => dataset.key === file)
+  ;(link ?? (title.value!.$el as HTMLElement)).focus({ preventScroll: true })
+  link?.scrollIntoView({ block: 'nearest' })
+}
+defineExpose({
+  toRow,
+  backToRow({ file, scrolled }: Pick<PanelStanding, 'file' | 'scrolled'>) {
+    scroller().scrollTop = scrolled
+    toRow(file)
+  },
 })
 
 // The row at either edge; and its fade, which is whole up to --half before the
@@ -130,7 +157,7 @@ const FADE = 'absolute inset-x-0 [--whole:calc(100%-var(--half)*2)] from-popover
   >
     <DialogBody ref="body" data-testid="panel-body" class="scroll-pt-(--head) scroll-pb-(--foot) px-0 pb-0 md:px-2" @scroll.passive="readEdges">
       <div ref="content" class="flex flex-col">
-        <div data-testid="panel-head" :class="['px-4 pt-5 pb-3.5', glance.failure === null ? 'md:pr-(--beside)' : 'pr-(--beside) md:pr-[calc(var(--beside)*2)]']">
+        <div data-testid="panel-head" :class="['px-4 pt-5 pb-3.5', hasControl ? 'pr-(--beside) md:pr-[calc(var(--beside)*2)]' : 'md:pr-(--beside)']">
           <DialogTitle ref="title"><bdi>{{ panel.title }}</bdi></DialogTitle>
           <p data-testid="panel-status" class="sr-only" role="status">{{ status }}</p>
           <p v-if="glance.failure" data-testid="panel-why" class="text-sm text-destructive wrap-anywhere"><span :aria-hidden="isWhySaid || undefined">{{ glance.failure }}</span> <span v-if="age && !isOfATool" class="text-muted-foreground">{{ age }}</span></p>
@@ -140,7 +167,7 @@ const FADE = 'absolute inset-x-0 [--whole:calc(100%-var(--half)*2)] from-popover
              there. From a tablet's width what closes the panel stands on it. -->
         <div ref="rowAtHead" :data-still="isPassing.head ? undefined : ''" :class="[ROW, 'top-0 order-first -mb-[calc(var(--head)-var(--half))] flex h-[calc(var(--head)-var(--half))] items-start justify-end px-4 pt-3.5 md:pr-(--beside)']">
           <div data-testid="panel-head-fade" aria-hidden="true" :class="[FADE, 'top-0 -bottom-(--half) bg-linear-to-b before:top-0']" />
-          <Button v-if="glance.failure" ref="control" data-testid="panel-refresh" class="pointer-events-auto scroll-mt-[calc(var(--head)*-1)] scroll-mb-(--head)" variant="outline" size="round" type="button" :aria-label="D.refresh(panel.title)" :aria-disabled="panel.refreshing ? 'true' : undefined" @click="emit('retry')"><Spinner v-if="panel.refreshing" /><RotateCwIcon v-else aria-hidden="true" /></Button>
+          <Button v-if="hasControl" ref="control" data-testid="panel-refresh" class="pointer-events-auto scroll-mt-[calc(var(--head)*-1)] scroll-mb-(--head)" variant="outline" size="round" type="button" :aria-label="D.refresh(panel.title)" :aria-disabled="panel.refreshing ? 'true' : undefined" @click="emit('retry')"><Spinner v-if="panel.refreshing" /><RotateCwIcon v-else aria-hidden="true" /></Button>
         </div>
 
         <PanelShapes v-if="isFirstRead" :awaits="panel.awaits" :rows="panel.rows ?? undefined" />
@@ -148,7 +175,7 @@ const FADE = 'absolute inset-x-0 [--whole:calc(100%-var(--half)*2)] from-popover
           <PanelSays v-if="says" :mark="glance.mark" :kind="glance.kind" :ground="glance.ground" :text="says.text" :line="says.line" :old="glance.old" />
           <div v-if="blocks.length" :class="says && 'border-t border-border-subtle'">
             <p v-if="age && isOfATool" data-testid="panel-age" class="px-4 pt-3 text-sm text-muted-foreground">{{ age }}</p>
-            <div class="divide-y divide-border-subtle"><DashboardBlock v-for="(block, index) in blocks" :key="index" :block="block" :now="now" :agent="agent" :takes-replies="takesReplies" :quoted="quoted" :old="panel.failure !== null" @reply="(number) => emit('reply', number)" /></div>
+            <div class="divide-y divide-border-subtle"><DashboardBlock v-for="(block, index) in blocks" :key="index" :block="block" :now="now" :agent="agent" :takes-replies="takesReplies" :quoted="quoted" :old="panel.failure !== null" opens @reply="(number) => emit('reply', number)" @view="(file) => emit('view', file)" @read="(file) => emit('read', file, scroller().scrollTop)" /></div>
           </div>
           <p v-else-if="glance.lead.kind === 'nothing' && glance.failure === null" data-testid="panel-nothing" class="px-4 pt-1 text-sm text-muted-foreground">{{ D.nothing }}</p>
         </template>

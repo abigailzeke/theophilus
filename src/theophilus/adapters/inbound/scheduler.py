@@ -58,6 +58,7 @@ from time import monotonic
 from typing import Any
 
 from theophilus.ports.log import Entry, Log
+from theophilus.turn import Turn
 
 # The kinds of rollup, in the order they are requested.
 ROLLUPS = ("day", "week", "month", "year")
@@ -74,7 +75,7 @@ class Stopping(Exception):
     """Whoever waited for the turn was stopped while it did."""
 
 
-def take_turn(turn: threading.Lock, stopping: threading.Event) -> None:
+def take_turn(turn: Turn, stopping: threading.Event) -> None:
     """Take the turn, waiting for as long as it is held, which a message's
     run may do for an hour. Raises Stopping, with the turn not taken, where
     stopping is set while it is held."""
@@ -101,7 +102,7 @@ class Scheduler:
                  request_rollup: Callable[[str], int], *,
                  open_session: Callable[..., str | None],
                  day_start_hour: Callable[[], int],
-                 turn: threading.Lock,
+                 turn: Turn,
                  wake: Callable[[], None] = lambda: None,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone(),

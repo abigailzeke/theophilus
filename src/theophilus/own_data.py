@@ -1,17 +1,18 @@
 """The server's own data for the dashboard: a read model of what the
-server knows by itself, as what its five panels hold, and of a tool, as
+server knows by itself, as what its six panels hold, and of a tool, as
 what the generic one does.
 
   queue    the open items of the work queue, in the order asked, each as a
            question: its number and its revision, what it asks of the user,
            the answer the agent recommends and why; the file it is about,
-           with its name, its type, its size and, where it is one, its
-           picture, with when that was last changed; when it was asked; and
-           whether the user has answered it, which stands while the message
-           that did is being answered and once that has a reply. Each that is
-           not answered waits for the user, so this panel alone says how many
-           things do: none once each is answered, though each is still open,
-           and one of the ten there can be, until the agent settles it
+           with its name, and, where it opens, its type, its size, when it
+           was last changed, to the nanosecond, and, where it is one, its
+           picture; when it was asked; and whether the user has answered it,
+           which stands while the message that did is being answered and once
+           that has a reply. Each that is not answered waits for the user, so
+           this panel alone says how many things do: none once each is
+           answered, though each is still open, and one of the ten there can
+           be, until the agent settles it
   memory   how the memory's latest update stands and when it next is, and
            then when the memory was last updated, as
            conversation.memory_update gives them
@@ -22,9 +23,21 @@ what the generic one does.
            of the time of that reply
   usage    the share of the account's usage window that is spent, as the
            latest run reported it. It is of the time of that report
+  subagents
+           the subagents of the latest message's run that started any: how
+           they stand together, by how many are at work and how many of the
+           others failed, were stopped and finished, every one counted; then
+           as many as a list holds, those at work first, in the order they
+           started, and then those that have ended, the last to end first,
+           each by its title, since when it works or when it ended, one word
+           for how it stands, and, while it works, its latest step; then the
+           last of those counts, where there is one more than a tile has room
+           for; and how many are not listed, where there are more
   files    the newest files under outputs/, each by its name, when it was
-           last changed, its path, its type and its size, and its picture
-           where it is one
+           last changed, to the second, and its path; then, of one that
+           opens, its type, its size, that time to the nanosecond, and its
+           picture where it is one, and of any other why it does not, in one
+           word
 
 What each gives is one record, theophilus.panel_blocks.Given. The first
 block of a panel is the one a glance at it shows, and each gives its blocks
@@ -34,18 +47,19 @@ reading that was made before, and give the time it is of as they are handed
 it, or none where that is not known; the others are of now. Where the server
 has nothing yet, a panel says so: the memory's says that it has not been
 updated, with its next update; each of the others holds one line of text.
-What a file is, is asked of theophilus.outputs. A file whose name leaves
-nothing to read is left out of the files; one that is gone or cannot be
-opened is shown with no type, no size and no picture; and one that is no
-picture, or is larger than a panel's may be, with no picture. A path that no
-block takes is never given: its file is listed by its name and its time, and
-a question about it has its name alone. No model is called. Data that cannot
-be read raises NotFilled for a memory that is unavailable, for a
-conversation that is, with the reason its record gives, and for a queue that
-is unread, and whatever else was raised as it is. An unavailable memory
-fails its own panel alone: the context is the conversation's, which its
-record holds, and only when the memory is next updated is the memory's to
-say."""
+What a file is, and why it does not open, is asked of theophilus.outputs,
+whose word is given as it is. A file whose name leaves nothing to read is
+left out of the files; one that is gone or cannot be opened is listed with
+that word, and a question about it, which is given none, has its path and
+its name alone; and one that is no picture, or is larger than a panel's may
+be, has no picture. A path that no block takes is never given: its file is
+listed by its name and its time, and a question about it has its name alone.
+No model is called. Data that cannot be read raises NotFilled for a memory
+that is unavailable, for a conversation that is, with the reason its record
+gives, and for a queue that is unread, and whatever else was raised as it
+is. An unavailable memory fails its own panel alone: the context is the
+conversation's, which its record holds, and only when the memory is next
+updated is the memory's to say."""
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -59,6 +73,7 @@ from theophilus.panel_blocks import (
     GOOD,
     LIST,
     METER,
+    MOST_ITEMS,
     PAIRS,
     QUESTIONS,
     STATUS,
@@ -76,7 +91,14 @@ from theophilus.plain_text import one_line
 from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.files import OUTPUTS, Output
 from theophilus.ports.memory import MemoryUnavailable
-from theophilus.ports.provider import Usage
+from theophilus.ports.provider import (
+    DONE,
+    FAILED,
+    STOPPED,
+    WORKING,
+    Subagent,
+    Usage,
+)
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.tool_registry import Entry
 from theophilus.work_queue import (
@@ -92,6 +114,7 @@ QUEUE = "queue"
 MEMORY = "memory"
 CONTEXT = "context"
 USAGE = "usage"
+SUBAGENTS = "subagents"
 FILES = "files"
 
 # The most files of the files' panel, and the most characters, its dot
@@ -118,14 +141,25 @@ STANDINGS = {None: (WAITING, "Not updated yet"),
              "done": (GOOD, "Updated"),
              "failed": (WRONG, "Update failed")}
 
+# How a subagent stands, by its state: a tone, and the word a user reads. In
+# the order in which they are counted, the first of these that any is in
+# leading. One that was stopped has no tone: nothing more comes of it, and
+# nothing failed.
+SUBAGENT_STANDINGS = {WORKING: (WAITING, "Working"), FAILED: (WRONG, "Failed"),
+                      STOPPED: (None, "Stopped"), DONE: (GOOD, "Finished")}
+
+# The most counts that stand under the first: a small tile has one line for
+# them, and on a phone no room there for a third.
+COUNTS_UNDER = 2
+
 # What an item of the work queue asks of the user, by its kind, in the words
 # of a block of questions.
 ASKS = {ANSWER: TO_ANSWER, REVIEW: TO_REVIEW, COMMENT: TO_COMMENT}
 
 # The other words a user reads. NO_READING is said of the context and of the
-# usage alike, and the App's ring says the same of the usage, with no stop
-# (web/src/lib/words.ts, usageNone): it is true before the first report and
-# after a reset.
+# usage alike, and the week's bar in the App's Settings says the same, with no
+# stop (web/src/lib/words.ts, usageNone): it is true before the first report
+# and after a reset.
 NO_ITEMS = "Nothing waiting."
 LAST_UPDATE = "Last update"
 NEXT_UPDATE = "Next update"
@@ -138,6 +172,10 @@ UPDATE_RESETS = "Updating memory resets the context."
 NO_READING = "No reading yet."
 WEEK = "Week"
 OTHER_WINDOW = "Current period"
+NO_SUBAGENTS = "No recent subagents."
+UNTITLED = "Subagent"
+ONE_NOT_LISTED = "1 more is not listed."
+NOT_LISTED = "{:,} more are not listed."
 NO_FILES = "No files yet."
 ONE_TOOL = "1 tool"
 TOOLS = "{:,} tools"
@@ -180,13 +218,16 @@ class OwnData:
         itself, as update gives it, or None; asked for apart, since update
         reads the conversation for the rest.
     usage: returns the account's latest Usage, or None.
+    subagents: returns the session of the latest message's run that started
+        any subagent, or None, and those subagents, in the order they
+        started, each title and step one line, as LatestSubagents.read does.
     newest: given how many, returns the newest files under outputs/, the
         newest first.
     file_at: given the path of a file under outputs/, relative to the
         Workspace, returns that file, or None when it is not there or cannot
         be opened.
-    found: given a file of either, returns what its bytes are, or None when
-        it is no longer there or cannot be opened."""
+    found: given a file of either, returns what its bytes are, or the word
+        for why it is not opened, as Outputs.found does."""
 
     def __init__(self, *, queue: Callable[[], Sequence[Item]],
                  update: Callable[[], Mapping[str, Any]],
@@ -194,20 +235,24 @@ class OwnData:
                                              datetime | None]],
                  next_update: Callable[[], str | None],
                  usage: Callable[[], Usage | None],
+                 subagents: Callable[[], tuple[str | None,
+                                               Sequence[Subagent]]],
                  newest: Callable[[int], Sequence[Output]],
                  file_at: Callable[[str], Output | None],
-                 found: Callable[[Output], Found | None]) -> None:
+                 found: Callable[[Output], Found | str]) -> None:
         self._queue = queue
         self._update = update
         self._context = context
         self._next_update = next_update
         self._usage = usage
+        self._subagents = subagents
         self._newest = newest
         self._file_at = file_at
         self._found = found
         self._panels: Mapping[str, Callable[[], Given]] = {
             QUEUE: self._asked, MEMORY: self._memory,
-            CONTEXT: self._session, USAGE: self._used, FILES: self._files}
+            CONTEXT: self._session, USAGE: self._used,
+            SUBAGENTS: self._delegated, FILES: self._files}
 
     def read(self, panel: str) -> Given:
         """Return what the panel whose ID is panel holds, read now."""
@@ -279,6 +324,25 @@ class OwnData:
                            timespec="seconds")}],
                      as_of=_as_of(usage.read_at))
 
+    def _delegated(self) -> Given:
+        _, subagents = self._subagents()
+        if not subagents:
+            return Given([{"kind": TEXT, "text": NO_SUBAGENTS}])
+        working = [each for each in subagents if each.state == WORKING]
+        ended = sorted((each for each in subagents if each.state != WORKING),
+                       key=lambda each: each.ended_at, reverse=True)
+        counts = _counted(subagents)
+        blocks = [_together(subagents, counts), {"kind": LIST, "items": [
+            _subagent_shown(each)
+            for each in [*working, *ended][:MOST_ITEMS]]}]
+        blocks += [{"kind": TEXT, "text": f"{count}."}
+                   for count in list(counts.values())[1 + COUNTS_UNDER:]]
+        more = len(subagents) - MOST_ITEMS
+        if more > 0:
+            blocks.append({"kind": TEXT, "text": ONE_NOT_LISTED if more == 1
+                           else NOT_LISTED.format(more)})
+        return Given(blocks)
+
     def _files(self) -> Given:
         newest = self._newest(FILES_SHOWN)
         if not newest:
@@ -292,8 +356,8 @@ class OwnData:
     def _about(self, path: str | None) -> dict[str, Any]:
         """The file a question is about: its name, where that leaves
         something to read; and, where a block takes its path, that path under
-        outputs/, and what a press opens, with when its picture was last
-        changed. Nothing for a question about none."""
+        outputs/, and what a press opens, but never why it opens nothing.
+        Nothing for a question about none."""
         if path is None:
             return {}
         name, shown = _name_shown(path), _path_shown(path)
@@ -302,23 +366,23 @@ class OwnData:
             return named
         output = self._file_at(path)
         opened = {} if output is None else self._opened(output)
-        return {"file": shown, **named, **opened,
-                **({"changed": changed_exactly_at(output)}
-                   if "picture" in opened else {})}
+        opened.pop("refused", None)
+        return {"file": shown, **named, **opened}
 
     def _opened(self, output: Output) -> dict[str, Any]:
         """What a press on a file opens: its path under outputs/; and, where
-        it can be opened, its type, its size and its picture, that path
-        again, where it is one that a panel shows. Nothing for a file whose
-        path no block takes."""
+        it can be opened, its type, its size, when it was last changed, to
+        the nanosecond, and its picture, that path again, where it is one
+        that a panel shows; or, where it cannot, why, in one word. Nothing
+        for a file whose path no block takes."""
         path = _path_shown(output.path)
         if path is None:
             return {}
         found = self._found(output)
-        if found is None:
-            return {"file": path}
+        if isinstance(found, str):
+            return {"file": path, "refused": found}
         return {"file": path, "media_type": found.media_type,
-                "bytes": found.bytes,
+                "bytes": found.bytes, "changed": changed_exactly_at(output),
                 **({"picture": path} if _is_shown_small(found) else {})}
 
 
@@ -326,6 +390,47 @@ def _as_of(time: datetime | None) -> str | None:
     """The time a reading is of, as a panel is given with it, to the
     millisecond, as a message's is; or None for one that is not known."""
     return None if time is None else time.isoformat(timespec="milliseconds")
+
+
+def _counted(subagents: Sequence[Subagent]) -> dict[str, str]:
+    """How many of the subagents are in each of the states there is any in,
+    in words, by SUBAGENT_STANDINGS and in its order."""
+    return {state: f"{count:,} {word.lower()}"
+            for state, (_, word) in SUBAGENT_STANDINGS.items()
+            if (count := sum(each.state == state for each in subagents))}
+
+
+def _together(subagents: Sequence[Subagent],
+              counts: Mapping[str, str]) -> dict[str, Any]:
+    """How the subagents stand together, as a status, by their counts: how
+    many are in the first of the states, and under it how many are in each of
+    the next COUNTS_UNDER. Where there is no other: when the last of them
+    ended, if each has finished; and the title of one that is alone at
+    work."""
+    first, *others = counts
+    # A status has a tone always: of those that were stopped it is WAITING.
+    status = {"kind": STATUS, "tone": SUBAGENT_STANDINGS[first][0] or WAITING,
+              "text": counts[first]}
+    if others:
+        status["note"] = ", ".join(
+            counts[state] for state in others[:COUNTS_UNDER])
+    elif first == DONE:
+        status["time"] = max(each.ended_at for each in subagents).isoformat(
+            timespec="milliseconds")
+    elif first == WORKING and len(subagents) == 1:
+        status["note"] = subagents[0].title or UNTITLED
+    return status
+
+
+def _subagent_shown(subagent: Subagent) -> dict[str, Any]:
+    """A subagent as an item of a list. Its step is of now, and is given
+    only while it works."""
+    tone, word = SUBAGENT_STANDINGS[subagent.state]
+    note, time = (subagent.step, subagent.started_at) \
+        if subagent.state == WORKING else (None, subagent.ended_at)
+    return {"title": subagent.title or UNTITLED, "note": note,
+            "detail": word, "time": time.isoformat(timespec="milliseconds"),
+            "tone": tone}
 
 
 def _is_shown_small(found: Found) -> bool:

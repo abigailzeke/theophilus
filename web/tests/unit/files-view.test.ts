@@ -121,22 +121,24 @@ describe('the Files view', () => {
     })
     const [plan, hill, docx] = [...root.querySelectorAll('[data-testid=file-row]')]
     const link = plan.querySelector('[data-testid=file-link]')!
+    // The whole of the line, but for which time it is.
+    const factsOf = (row: Element) => said(row, 'file-row-facts')?.replace(/\d\d:\d\d$/, 'its time')
     expect({
       days: [...root.querySelectorAll('[data-testid=files-day-title]')].length,
       link: [link.localName, link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel'), link.getAttribute('data-output'), link.getAttribute('data-slot')],
       name: plan.querySelector('[data-testid=file-row-name] bdi')?.textContent,
       folder: said(plan, 'file-row-folder'),
-      facts: said(plan, 'file-row-facts')?.split(' · ').slice(0, 2),
+      facts: factsOf(plan),
       picture: hill.querySelector('[data-testid=file-link]') !== null,
-      docx: { link: docx.querySelector('a') === null, refused: said(docx, 'file-row-refused'), facts: said(docx, 'file-row-facts')?.split(' · ')[0] },
+      docx: { link: docx.querySelector('a') === null, refused: said(docx, 'file-row-refused'), facts: factsOf(docx) },
     }).toEqual({
       days: 2,
       link: ['a', `/api/outputs/week%2Fdays%2Fplan.md?version=2048-${BigInt(DAY - 60000) * 1000000n}`, '_blank', 'noopener noreferrer', idOf('plan.md'), 'item-link'],
       name: 'plan.md',
       folder: `In ${isolated('week/days')}`,
-      facts: ['Markdown', '2 KB'],
+      facts: 'Markdown · 2 KB · its time',
       picture: true,
-      docx: { link: true, refused: W.outputs.refused.unsupported_type, facts: 'File' },
+      docx: { link: true, refused: W.outputs.refused.unsupported_type, facts: 'File · 2 KB · its time' },
     })
   })
 

@@ -92,6 +92,9 @@ class OnePanel:
     def show(self, panel, shown):
         return panel == "memory"
 
+    def resize(self, panel, size):
+        return panel == "memory"
+
     def arrange(self, order):
         return order == ["memory"]
 

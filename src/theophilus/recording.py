@@ -498,10 +498,10 @@ def _failed_alone(call: Call) -> bool:
 
 # The conversation record, and what keeps it level with the memory. The
 # App's reads of it are described as the memory's of the same names. Any
-# other call of it goes with a call of the memory's, or with a read, that
-# has an entry of its own, so it is recorded only when it fails, but for
-# the fill. Bringing it level is recorded when it did something: created
-# for a record filled, and how many messages it added.
+# other call of it goes with a call of the memory's, with a read, or with a
+# panel filled, that has an entry of its own, so it is recorded only when it
+# fails, but for the fill. Bringing it level is recorded when it did
+# something: created for a record filled, and how many messages it added.
 CONVERSATION = Table(Conversation, "conversation", (), {
     **{name: MEMORY.members[name] for name in (
         "read_messages", "open_session", "attachment", "consolidation_state",
@@ -511,7 +511,8 @@ CONVERSATION = Table(Conversation, "conversation", (), {
     **{name: Member(recorded=_failed_alone) for name in (
         "filled", "add_messages", "holds", "count", "count_at", "waiting",
         "add_waiting", "forget_attachment", "unfinished", "save_update",
-        "unreplied", "close", "behind", "waits_in_both")},
+        "unreplied", "latest_updates", "exchange", "close", "behind",
+        "waits_in_both")},
     "bring_level": Member(
         "info", lambda call: {"created": call.result.filled,
                               "count": call.result.added}
@@ -673,9 +674,10 @@ AGENT_PHOTO = Table(AgentPhoto, "agent_photo", (PhotoRefused,), {
 
 # The dashboard's file records its own entries too. Recorded: a panel shown
 # or hidden, by its ID, which the dashboard has found to be one before it
-# is given here, so that no word taken from a route's ID is kept; the
-# panels put in an order, by how many it names and none of their IDs; and a
-# reading of a file that counts as no choice made, with the word for why.
+# is given here, so that no word taken from a route's ID is kept; one given a
+# size, by its ID and the size; the panels put in an order, by how many it
+# names and none of their IDs; and a reading of a file that counts as no
+# choice made, with the word for why.
 DASHBOARD = Table(DashboardFile, "dashboard", (ChoiceRefused,), {
     "read": Member(
         "warning", lambda call: {"reason": _word(call.result.reason)}
@@ -687,6 +689,9 @@ DASHBOARD = Table(DashboardFile, "dashboard", (ChoiceRefused,), {
                               "on": call.arg(1, "shown")}),
     "arrange": Member(
         "info", lambda call: {"count": len(call.arg(0, "order"))}),
+    "resize": Member(
+        "info", lambda call: {"panel": _panel(call.arg(0, "panel")),
+                              "size": _word(call.arg(1, "size"))}),
 }, own=True)
 
 
@@ -1266,6 +1271,11 @@ class Recorder:
         no failed read, since what is shown is read all the same. Never what
         the order holds."""
         self.record("dashboard", "order_ignored", "warning", stamp="context")
+
+    def size_ignored(self) -> None:
+        """Record the same of the sizes there, as dashboard · size_ignored.
+        Never what they hold."""
+        self.record("dashboard", "size_ignored", "warning", stamp="context")
 
     def filling(self, fill: Callable[..., Any]) -> Callable[..., Any]:
         """Wrap the filling of a panel: record each as dashboard ·

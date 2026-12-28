@@ -35,7 +35,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { waitBehind } from './behind.mjs'
-import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { faceLook } from './messages-look.mjs'
 import { switchLook } from './kit/controls.mjs'
 import { barLook } from './kit/display.mjs'
@@ -120,7 +120,7 @@ try {
     await openSections(page, 'you')
     await page.click('#appearance-dark')
     assert.equal(await theme(page), 'dark', 'Dark is applied at once')
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await openSections(page, 'you')
@@ -194,7 +194,7 @@ try {
     await page.click('#open-log')
     await page.waitForSelector('#back-to-conversation')
     await sleep(200)
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#open-log')
     await sleep(200)
     const seen = await page.evaluate(() => {
@@ -245,7 +245,7 @@ try {
       await page.$eval('#open-log', (button) => button.click())
       await page.waitForSelector('#log-title')
       await sleep(200)
-      await page.$eval('#back-to-conversation', (button) => button.click())
+      await goBack(page, (back) => page.$eval(back, (button) => button.click()))
       await page.waitForSelector('#open-log')
       await sleep(400)
       const seen = await frame(page)
@@ -335,7 +335,7 @@ try {
       await page.screenshot({ path: path.join(SHOTS, `settings-edges-switch-on-${scheme}.png`) })
       await page.click('[data-testid=every-shell-command]')
       await page.waitForFunction(() => document.querySelector('[data-testid=every-shell-command]').getAttribute('aria-checked') === 'false')
-      await page.click('#back-to-conversation')
+      await goBack(page)
       await page.waitForSelector('#composer-text')
       stub.state.settingsUnreadable = true
       refuse(500, '/api/grants')

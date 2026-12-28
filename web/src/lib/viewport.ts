@@ -59,7 +59,10 @@ export function takesText(element: Element | null): boolean {
   return element instanceof HTMLElement && element.isContentEditable === true
 }
 
-// How much of a scroller's height lies under the App's top: its scroll
-// padding at the top, which the frame sets to the top's height for a
-// scroller that passes under the top (App.vue), and 0 for any other.
+// How much of a scroller's height lies under the App's top, and under its
+// foot: its scroll padding at either end, which the frame sets to the height of
+// each that the scroller passes under (App.vue), and 0 for any other. What it
+// shows is its height less the two together.
 export const underTop = (scroller: Element) => parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0
+export const underFoot = (scroller: Element) => parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0
+export const underEdges = (scroller: Element) => underTop(scroller) + underFoot(scroller)

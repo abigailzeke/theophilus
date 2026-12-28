@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import LogEntryRow from '../../src/components/LogEntryRow.vue'
 import { plain } from '../../src/lib/grants'
 import { dayGroups, sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
-import { timeOf } from '../../src/lib/when'
+import { nanosecondOf, timeOf } from '../../src/lib/when'
 import { settle } from './kit-mount'
 
 function entry(id: number, time: string, fields: Record<string, LogValue> = {}, name = 'tool_called'): LogEntry {
@@ -46,6 +46,24 @@ describe('a time read', () => {
       '2026-12-11T24:00:00Z', '2026-12-11T14:60:00Z', '2026-12-11T14:13:61Z', '2026-12-11T14:13:05+24:00', 'Fri Dec 11 2026', '1765433585000', ' 2026-12-11T14:13:05Z', '2026-12-11T14:13:05z']) {
       expect(timeOf(text)).toBeNull()
     }
+  })
+})
+
+describe('the nanosecond of a time', () => {
+  it('is all of it, since 1970, with nine digits after the second, with fewer and with none, by its offset', () => {
+    expect(nanosecondOf('2026-12-11T06:13:05.123456789+00:00')).toBe(1796969585123456789n)
+    expect(nanosecondOf('2026-12-11T14:13:05.123456789+08:00')).toBe(1796969585123456789n)
+    expect(['2026-12-11T06:13:05.1234Z', '2026-12-11T06:13:05.12Z', '2026-12-11T06:13:05Z', '2026-12-11T00:43-05:30'].map(nanosecondOf)).toEqual([1796969585123400000n, 1796969585120000000n, 1796969585000000000n, 1796969580000000000n])
+    // One nanosecond apart, which no number of JavaScript's tells.
+    expect(nanosecondOf('2026-12-11T06:13:05.123456790Z')! - nanosecondOf('2026-12-11T06:13:05.123456789Z')!).toBe(1n)
+  })
+
+  it('counts back from 1970 before it', () => {
+    expect(['1969-12-31T23:59:58.500000001Z', '1970-01-01T00:00:00Z'].map(nanosecondOf)).toEqual([-1499999999n, 0n])
+  })
+
+  it('is none of what is no time of the server’s form', () => {
+    for (const text of ['', 'soon', '2026-12-11', '2026-12-11T14:13:05', '2026-02-30T00:00:00Z', '2026-12-11T14:13:05.1234567891Z', null, undefined]) expect(nanosecondOf(text)).toBeNull()
   })
 })
 

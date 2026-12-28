@@ -4,7 +4,8 @@
 // "Update now", in New session's place, which asks first; the agent's
 // words in a request, in a tile under a label of the App's, and the line
 // that drains with the time; and the box to type in, which asks to be
-// written to the agent by name.
+// written to the agent by name. And the head of a message's log, and the names
+// of its controls, by the message's first line.
 
 import { createApp, h, nextTick, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -26,8 +27,10 @@ import { named } from './named'
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
   const { fake } = await import('./fake')
+  const { createLogStore } = await import('../../src/lib/log')
+  const nothing = async () => ({ ok: true as const, data: { entries: [], complete: true } })
   held.fake = fake()
-  return { store: held.fake.store, api: held.fake.api }
+  return { store: held.fake.store, api: held.fake.api, logStore: createLogStore({ api: { read: nothing, readMessage: nothing } }) }
 })
 
 // The fake is made when the App's module is first asked for.
@@ -263,6 +266,19 @@ describe('a tap on a message', () => {
     expect(names[0]).toMatch(/^Details of your message from .+: Plan my mornings\.$/)
     expect(names[1]).toMatch(/^Details of the reply to your message from .+: Plan my mornings\.$/)
     expect(shown).toBe(true)
+  })
+
+  it('is named, and its log headed, by the question it quotes as that was asked', async () => {
+    const text = '> Is \\_\\_init\\_\\_.py kept?\nYes.'
+    const { root, app } = await conversation([{ id: 'a1', sender: 'user', text, time: at(1) }, { id: null, sender: 'agent', text: 'Kept.', time: at(1.2) }])
+    const names = [...root.querySelectorAll('[data-testid=message-more]')].map((button) => button.getAttribute('aria-label')!.replace(/^.*? from .*?: /, ''))
+    app.unmount()
+    const { default: LogScreen } = await import('../../src/components/LogScreen.vue')
+    const log = mounted(LogScreen, { about: { id: 'a1', time: at(1), text } })
+    await flush()
+    const head = log.root.querySelector('[data-testid=log-quote]')?.textContent
+    log.app.unmount()
+    expect([...names, head]).toEqual(Array(3).fill('> Is __init__.py kept?'))
   })
 
   it('does nothing when it lands on a link in a reply, or on the first words', async () => {
@@ -597,7 +613,6 @@ describe('the box to type in', () => {
 describe('the top of the conversation', () => {
   it('names the gear Settings, whatever the agent is called, and the way back the conversation', () => {
     expect(W.header.openSettings).toBe('Settings')
-    expect(W.settings.backShort).toBe('Conversation')
     expect(W.settings.back).toBe('Back to the conversation')
   })
 })

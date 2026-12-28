@@ -1,5 +1,5 @@
 // The end-to-end test of Settings in four sections, the choice of
-// appearance, Models' two roles, and the words of the memory. The built
+// appearance, Models' three roles, and the words of the memory. The built
 // App, served by the stub, driven in headless Chrome at a phone's size, 390
 // by 844 points at a scale of 2, at 320 points with a long agent's name,
 // and at a laptop's, 1280 by 800, in light and in dark.
@@ -11,7 +11,7 @@
 // holds; that "New session" is nowhere in it, and the account's usage is
 // the week's, under the context, an empty track while there is no reading;
 // "Pause between messages", turned off and on, held while the server is
-// slow to answer, and refused; Models' two roles; Settings' looks against
+// slow to answer, and refused; Models' three roles; Settings' looks against
 // the theme, at rest and each control focused by the keyboard. It chooses
 // Dark on a light system and Light on a dark one, and measures Settings in
 // each. It reloads the App under each choice, with the system in light and
@@ -43,7 +43,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
+import { QUIET, goBack, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { faceLook, focusByKeyboard } from './messages-look.mjs'
 import { selectLook, switchLook } from './kit/controls.mjs'
 import { alertLook, barLook } from './kit/display.mjs'
@@ -356,7 +356,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       }
     })
     assert.deepEqual(holds, {
-      agent: [true, agent, 'Models', ['Conversation', 'Memory updates']],
+      agent: [true, agent, 'Models', ['Conversation', 'Memory updates', 'Subagents']],
       session: ['Context usage', '18%', true],
       you: ['Ines', 'Appearance', 'Permissions', 3, 'Allow all shell commands'],
       log: 'View log',
@@ -365,7 +365,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     // Models' lines, word for word.
     assert.deepEqual(
       await page.$$eval('[data-testid=model-row]', (rows) => rows.map((row) => row.querySelector('[data-testid=settings-says]')?.textContent)),
-      ['The agent’s replies.', 'The model that updates memory. A more capable model writes more accurate memories.'],
+      ['The agent’s replies.', 'The model that updates memory. A more capable model writes more accurate memories.', 'Agents that the agent starts for parts of its work.'],
     )
     assert.equal(await page.$eval('[data-testid=models-takes-effect]', (line) => line.textContent), 'Takes effect from the next reply or memory update.')
     // No New session and no question before it; and of the account's
@@ -487,7 +487,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await screen('08-log', 'the Log of the memory’s calls')
     // Back from the Log: its section open, and it alone, and "View log" in
     // view with the focus on it.
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#open-log')
     await sleep(150)
     assert.deepEqual(
@@ -502,7 +502,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     assert.deepEqual(await opened(page), ['log'], 'back from the Log, the Log alone is open')
     await screen('08b-back-from-log', 'Settings, back from the Log')
     // Settings opened anew, once the user has left it from there.
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#open-settings')
     await page.click('#open-settings')
     await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
@@ -738,7 +738,7 @@ async function unkept(theme) {
     await page.waitForSelector('#appearance-unkept')
     assert.deepEqual(await seen(), { theme: other, checked: other, line: LINE })
     await screen('11-unkept', 'a choice not kept')
-    await page.click('#back-to-conversation')
+    await goBack(page)
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await openSections(page, 'you')

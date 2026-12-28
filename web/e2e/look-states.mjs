@@ -9,7 +9,7 @@
 // request for a moment. Where a drive in e2e reaches a state, its scene
 // reaches it the same way. A new state is one more line in SCENES.
 
-import { FREE, openSections } from './drive.mjs'
+import { FREE, openSections, pressSend } from './drive.mjs'
 import { logEntries, ODD_ID } from './log-entries.mjs'
 
 // Every clock the look tool holds is held here: a Wednesday noon in London.
@@ -1037,7 +1037,7 @@ async function answerWith(page, selector) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('[data-testid=composer-send]')
+  await pressSend(page)
 }
 
 async function waitText(page, selector, text) {

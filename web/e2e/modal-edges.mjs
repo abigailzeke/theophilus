@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, listen, measure, openSections, quiet } from './drive.mjs'
+import { FREE, QUIET, listen, measure, openSections, pressSend, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -85,8 +85,7 @@ async function send(page, text, touch = false) {
   if (touch) await page.tap('#composer-text')
   else await page.click('#composer-text')
   await page.type('#composer-text', text)
-  if (touch) await page.tap('[data-testid=composer-send]')
-  else await page.click('[data-testid=composer-send]')
+  await pressSend(page, (send) => (touch ? page.tap(send) : page.click(send)))
 }
 // Types in the box, and leaves its caret at 9.
 async function typeAndPlace(page, touch = false) {
@@ -196,7 +195,7 @@ try {
   await check('R3', 'the focus after a request that came over Update now', async () => {
     const { stub, page, close } = await fresh(DESKTOP)
     try {
-      stub.state.memory = { latest: 'consolidated', updated_at: new Date(Date.now() - 86400000).toISOString(), day_start_hour: 4, next_update_at: null }
+      stub.state.memory = { latest: 'done', updated_at: new Date(Date.now() - 86400000).toISOString(), day_start_hour: 4, next_update_at: null }
       stub.state.session = 'abc123'
       stub.state.messages = [{ id: 'm1', sender: 'user', text: 'Hello', time: new Date().toISOString() }, { id: 'm2', sender: 'agent', text: 'Hi', time: new Date().toISOString() }]
       await page.reload({ waitUntil: 'networkidle0' })

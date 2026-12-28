@@ -54,7 +54,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
-import { FREE, QUIET, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, goBack, listen, measure, pressSend, quiet } from './drive.mjs'
 import { dotsLook, dotsStill } from './kit/typing-dots.mjs'
 import { repliesLook } from './messages-look.mjs'
 import { SERVERS, runJourneys, whereOf } from './servers.mjs'
@@ -145,9 +145,7 @@ async function open(server, { size, viewport, theme }, { paced = false, reduced 
       send: async (words) => {
         await page.$eval('#composer-text', (box) => box.focus())
         await page.keyboard.type(words)
-        const button = await page.waitForSelector(`[data-testid=composer-send]${FREE}`)
-        if (viewport.hasTouch) await button.tap()
-        else await button.click()
+        await pressSend(page, (send) => (viewport.hasTouch ? page.tap(send) : page.click(send)))
       },
       shoot: async (what) => {
         if (size === 'phone') await page.screenshot({ path: path.join(SHOTS, server.pictures, `timing-${what}-${theme}.png`) })
@@ -645,7 +643,7 @@ async function comeBackTo(server, mode) {
     ]) {
       for (const way of ways) await press(way)
       await page.waitForSelector(`[data-testid=${view}]`)
-      await press('#back-to-conversation')
+      await goBack(page, press)
       await replying(page)
     }
     const BACK = ['', '', 'Rowan is replying']

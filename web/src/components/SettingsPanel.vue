@@ -158,7 +158,7 @@ const agent = computed(() => props.names?.agent ?? '')
 <template>
   <section
     data-testid="settings-panel"
-    class="mx-auto max-w-column pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-8 pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:pt-10 md:pointer-fine:pb-16"
+    class="mx-auto max-w-column pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-[calc(env(safe-area-inset-bottom)+--spacing(8))] pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:pt-10 md:pointer-fine:pb-16"
     aria-labelledby="settings-title"
   >
     <h1 id="settings-title" class="font-heading text-2xl font-semibold wrap-anywhere md:pointer-fine:text-3xl" tabindex="-1">{{ W.settings.title }}</h1>
