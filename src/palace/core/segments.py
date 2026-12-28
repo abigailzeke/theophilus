@@ -30,7 +30,7 @@ class Segment:
     is cut by. attempts is how often its answer is asked for. again is what
     is said of a message that a completed run set aside, for one that is read
     again. late is the number of the last step about it, where the call of
-    that came to its deadline, or 0: so by their late what is not late comes
+    that came to no answer, or 0: so by their late what is not late comes
     first, and then what was tried longest ago."""
 
     first: int
