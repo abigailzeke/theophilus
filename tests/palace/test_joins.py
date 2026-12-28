@@ -90,6 +90,23 @@ def test_all_that_join_are_given_wherever_they_stand_in_the_log():
         "500", *map(str, range(110, 120))]
 
 
+@pytest.mark.parametrize("has", [1, 3, 19, 30])
+def test_a_join_without_the_episodes_of_its_event_is_the_same_join(has):
+    """It says how many they are, and none of them, and what is made of its
+    answer goes by the first of them and by all of their days, as before."""
+    earlier = tuple(episode(number, said=f"2026-12-{number:02} 12:40")
+                    for number in range(1, has + 1))
+    more = _episodes(1_000, 2, said="2026-12-31 12:40")
+    held = _join(earlier, more)
+    alone = held.without_earlier()
+    assert _lines(alone) == [
+        *_lines(held)[:3], f"{has} earlier episode"
+        f"{'s are' if has > 1 else ' is'} left out.",
+        *map(episode_line, more)]
+    assert (alone.first, alone.days) == (held.first, held.days) == (
+        earlier[0], {each.day for each in (*earlier, *more)})
+
+
 # How many joins a call has.
 
 @pytest.mark.parametrize("more, calls", [(0, [[1, 2], [3]]),

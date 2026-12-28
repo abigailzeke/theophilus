@@ -581,6 +581,61 @@ def test_an_event_that_only_the_model_before_took_is_left_out_as_it_is(runs):
     assert "v1" in beside(call)
 
 
+@BOTH
+def test_an_episode_that_only_the_model_before_took_keeps_none_from_its_event(
+        runs, error):
+    """A join with the event is asked about once more with what this states
+    and the new episodes alone, and the event has all of its episodes all the
+    same: each time that something joins it."""
+    run = decided_before(runs, f"The {WORD} is of the boat",
+                         "This is of the boat", "This is of the pier",
+                         "That is of the pier")
+    run.model.decides_otherwise = unless(WORD, error, by_topic)
+    for number in (5, 6):
+        count = len(run.model.decided)
+        run.say("This is of the boat", time=TUESDAY)
+        state = run.run()
+        assert (state["state"], state["undecided"]) == ("completed", 0)
+        *_, beside, alone = [each for each in run.model.decided[count:]
+                             if each.function == "decide_event"]
+        assert beside.joins == {1: [1, 2, *range(5, number + 1)]}
+        assert alone.part("joins")[:-1] == [
+            "Join 1", "The event as it stands: What is known of the boat.",
+            "Its episodes:", f"{number - 3} earlier episodes are left out."]
+        assert alone.joins == {1: [number]}
+    assert events(run) == {1: (3, (1, 2, 5, 6)), 2: (1, (3, 4))}
+    # Of two joins that are not taken together each is asked about alone
+    # first, and so is one of an event that is new.
+    count = len(run.model.decided)
+    run.say("Her pier is of the pier", "His boat is of the boat",
+            time=WEDNESDAY)
+    assert run.run()["undecided"] == 0
+    assert [each.joins for each in run.model.decided[count:]
+            if each.function == "decide_event"][-3:] == [
+        {1: [3, 4, 7]}, {2: [1, 2, 5, 6, 8]}, {2: [8]}]
+
+
+def test_a_join_that_is_not_taken_for_what_its_event_states_waits(runs):
+    """And so does one that is not for its own words: neither is the fault of
+    what the event has already."""
+    def writes(asked):
+        return by_topic(asked) if asked.function == "decide" else known(
+            asked, text=f"The {WORD} is of the boat")
+
+    run = decided_before(runs, "This is of the boat", "That is of the boat",
+                         told=writes)
+    run.model.decides_otherwise = lambda asked: by_topic(asked) \
+        if asked.function == "decide" else unless(WORD, DECLINED, known)(
+            asked)
+    run.say("Hers is of the boat", time=TUESDAY)
+    state = run.run()
+    assert (state["state"], state["undecided"]) == ("completed", 1)
+    assert [each.joins for each in run.model.decided[-4:]] == [
+        {1: [1, 2, 3]}] * 3 + [{1: [3]}]
+    until_nothing_is_due(run)
+    assert events(run) == {1: (1, (1, 2))}
+
+
 def test_more_of_what_stands_beside_than_a_run_looks_for_is_found_by_the_next(
         runs):
     """Three in a run, after which the batch waits, and nothing of it is cut,

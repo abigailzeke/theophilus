@@ -1775,11 +1775,11 @@ def test_a_join_that_waits_is_held_to_what_a_later_batch_joined(runs):
     run.model.decides.extend([
         decision((None, 1, 5), (None, 3, 4, 6)), nothing_joined])
     # The first of the two stands still, with the event that has one of it,
-    # and is refused once more.
+    # and is refused once more, and without what that has too.
     assert run.run()["undecided"] == 1
     assert events(run) == {1: (1, (1, 5)), 2: (1, (3, 4, 6))}
-    assert [each.joins for each in run.model.decided[-3:]] == [
-        {1: [1, 2, 5]}] * 3
+    assert [each.joins for each in run.model.decided[-4:]] == [
+        *[{1: [1, 2, 5]}] * 3, {1: [2]}]
     run.choices.change_settings({"model": "large"})
     run.model.decides_otherwise = nothing_joined
     count = len(run.model.decided)

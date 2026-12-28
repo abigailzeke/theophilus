@@ -24,7 +24,8 @@ beside nothing else that this provider and this model are asked about, and the
 batch is then asked about with all the rest. Where no one of them is why, as
 where two are taken only apart, or where a prompt is too long for the provider,
 the batch waits whole, and is looked through again only for another provider or
-another model.
+another model. And a join is asked about without the episodes that its event has
+already, where it is not taken beside them.
 
 A request that is not valid is an answer that was refused, where the run had
 any answer to a call of these two. Where it had none, nobody can tell whether
@@ -309,10 +310,9 @@ class _Deciding:
                 step = self._decided.next_call(
                     decision, [each.number for each in together])
                 self._begin(step, len(left) + 1)
-                asked = ToJoin(together, names,
-                               self._running.run.day_start.hour)
-                answer, _ = self._answer(EVENTS, asked, DECIDE_EVENT,
-                                         attempts)
+                asked, answer = self._ask_of_joins(ToJoin(
+                    together, names, self._running.run.day_start.hour),
+                    attempts)
                 if answer is None and len(together) > 1:
                     left.extendleft(((each,), 1)
                                     for each in reversed(together))
@@ -324,6 +324,18 @@ class _Deciding:
                         _, event) in joins.items()}), step, waits=again)
                 (self._decided.add_events_again if again else
                  self._decided.add_events)(stored)
+
+    def _ask_of_joins(self, asked: ToJoin, attempts: int
+                      ) -> tuple[ToJoin, Any]:
+        """What a call about joins was given, and the answer about it. Where
+        one join by itself was not taken, an episode that its event has may be
+        why: so it is asked about once more without these, by what the event
+        states and by what is to join it."""
+        answer, not_taken = self._answer(EVENTS, asked, DECIDE_EVENT, attempts)
+        if not_taken and len(asked.joins) == 1 and asked.joins[0].earlier:
+            asked = replace(asked, joins=(asked.joins[0].without_earlier(),))
+            answer, _ = self._answer(EVENTS, asked, DECIDE_EVENT, 1)
+        return asked, answer
 
     def _join(self, unit: Unit, decision: int, asked: ToJoin, answer: Any,
               events: dict[int, int | None]) -> None:
