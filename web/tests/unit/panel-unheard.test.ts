@@ -16,5 +16,5 @@ it('the panels of tools the App has never heard of are drawn whole, each kind of
     const file = path.join(__dirname, `panel-unheard-${kind}.test.ts`)
     return existsSync(file) && readFileSync(file, 'utf8').includes(`\nit(...drawsUnheard('${kind}'))\n`)
   })
-  expect([kinds.length > 6, drawn]).toEqual([true, kinds])
+  expect([kinds.length > 7, drawn]).toEqual([true, kinds])
 })

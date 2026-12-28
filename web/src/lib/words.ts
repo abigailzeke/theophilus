@@ -34,6 +34,7 @@ const raw = (subject: string) => {
 }
 const figure = (value: number) => value.toLocaleString('en-GB')
 const counted = (value: number, one: string, many: string) => (value === 1 ? `1 ${one}` : `${figure(value)} ${many}`)
+const moreItems = (count: number) => counted(count, 'more item', 'more items')
 const when = (text: string): Said => {
   const date = timeOf(text)
   return [t(date ? sessionWhen(date.toISOString()) : W.log.anUnknownTime)]
@@ -1692,6 +1693,18 @@ export const W = {
       queue_unread: 'The work queue cannot be read.',
       settings_unreadable: 'The settings file cannot be read.',
     } as Record<string, string>,
+    // The same of a panel of a service that is installed with the server, by the
+    // server's word for the reason, with that service's title; and what to do,
+    // where asking again does not help, of any reason but that of its own data,
+    // of which the service says that itself.
+    serviceFor: {
+      no_answer: (service: string) => `${isolated(service)} is not responding.`,
+      key_missing: (service: string) => `The key for ${isolated(service)} is missing.`,
+      key_refused: (service: string) => `${isolated(service)} refused the key from Theophilus.`,
+      not_understood: (service: string) => `The response from ${isolated(service)} could not be read.`,
+      store_unavailable: (service: string) => `${isolated(service)} cannot use its data.`,
+    } as Record<string, (service: string) => string>,
+    serviceAdvice: 'If this continues, reinstall Theophilus. Your data is kept.',
     // Why a panel shown or hidden was not kept, but where it has gone, and why
     // the panels' order was not, which a panel it names that has gone refuses
     // whole.
@@ -1744,9 +1757,34 @@ export const W = {
     // How many more there are than the rows a tile shows, by the kind of the
     // block they are of.
     moreOf: {
-      list: (count: number) => counted(count, 'more item', 'more items'),
+      list: moreItems,
+      schedule: moreItems,
       questions: (count: number) => counted(count, 'more question', 'more questions'),
     },
+    // A day in rows: its name over it, before its date; how a thing of it
+    // stands, one that is done being heard and drawn as a mark; how many are
+    // left, and how many are done, after those or by themselves; how many more
+    // there are than an opened panel is given; until when the one that leads a
+    // tile is under way, as that stands under it; and that every one is done,
+    // over how many there are.
+    dayNamed: (day: string, date: string) => `${day}, ${date}`,
+    stands: { done: 'Done', now: 'Now' },
+    leftCount: (count: number) => `${figure(count)} left`,
+    doneCount: (count: number) => `${figure(count)} done`,
+    itemsDone: (count: number) => `${counted(count, 'item', 'items')} done`,
+    notGiven: (count: number) => `${counted(count, 'more item is', 'more items are')} not shown.`,
+    until: (time: string) => `Until ${time}`,
+    allDone: 'All done',
+    itemsCount: (count: number) => counted(count, 'item', 'items'),
+    // What became of a day's things while it is open, for a screen reader: of
+    // one what it is, and of several how many.
+    changes: {
+      added: (what: string) => `Added: ${what}`,
+      changed: (what: string) => `Changed: ${what}`,
+      done: (what: string) => `Done: ${what}`,
+      removed: (what: string) => `Removed: ${what}`,
+    },
+    changesCount: (count: number) => `${counted(count, 'item', 'items')} changed`,
     // The words that join a panel's own in the sentence a screen reader
     // hears of it at a glance (lib/glance.ts). They say nothing of what the
     // panel is about, so that they fit any tool's.
@@ -1758,6 +1796,12 @@ export const W = {
       dated: (name: string, time: string) => `${name}, ${time}`,
       next: (name: string) => `Next: ${name}`,
       more: (count: number) => `${figure(count)} more`,
+      // Of a thing of a day: that it is under way, or its hour; and, in a row
+      // of its own, from when to when, before what it is.
+      nowUntil: (time: string) => `now, until ${time}`,
+      atHour: (time: string) => `at ${time}`,
+      fromTo: (from: string, to: string) => `${from} to ${to}`,
+      before: (when: string) => `${when},`,
     },
     // The page's notice where several panels could not be read: that they
     // could not be refreshed, or, where one of them never was, loaded.

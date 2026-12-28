@@ -1,13 +1,13 @@
 // A panel as the dashboard holds one, for the tests of what draws it: shaped
-// from the server's JSON as the App shapes it, and read at NOW unless told
-// otherwise.
+// from the server's JSON as the App shapes it, and read at NOW, and asked for
+// last as it was read, unless told otherwise.
 
 import { panelsOf, type HeldPanel } from '../../src/lib/dashboard'
 import { NOW, type Given } from './made-up-panels'
 
-export function heldPanel({ at = NOW, unanswered = false, refreshing = false, ...given }: Given & { at?: Date | null; unanswered?: boolean; refreshing?: boolean }): HeldPanel {
+export function heldPanel({ at = NOW, asked = at ?? NOW, unanswered = false, refreshing = false, ...given }: Given & { at?: Date | null; asked?: Date; unanswered?: boolean; refreshing?: boolean }): HeldPanel {
   const [panel] = panelsOf({ panels: [{ id: 'one', title: 'One', tool: null, state: null, shown: true, failure: null, blocks: [], ...given }] })!
-  return { ...panel, at, unanswered, refreshing, saving: false }
+  return { ...panel, at, asked, unanswered, refreshing, saving: false }
 }
 
 // The words an element draws, a run at a time, in the document's order: not

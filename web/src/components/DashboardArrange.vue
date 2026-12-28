@@ -43,7 +43,7 @@ defineExpose({ control })
   <Glass v-if="panel" data-testid="arrange-bar" class="w-full rounded-panel p-1.5">
     <Toolbar class="@container flex-1" :aria-label="panel.title" @keydown.esc.stop.prevent="emit('leave')">
       <div class="flex items-center gap-2 pl-2.5">
-        <PanelMark :mark="panel.mark" :kind="panel.kind" class="@max-[17rem]:hidden" />
+        <PanelMark :mark="panel.mark" :kind="panel.kind" :icon="panel.icon" class="@max-[17rem]:hidden" />
         <p class="min-w-0 flex-1 truncate text-sm font-semibold"><bdi>{{ panel.title }}</bdi></p>
         <ToolbarButton data-testid="arrange-hide" class="gap-1.5 px-3.5 text-sm" :aria-disabled="panel.saving ? 'true' : undefined" @click="emit('hide')"><EyeOffIcon class="@max-[17rem]:hidden" />{{ D.hide }}</ToolbarButton>
       </div>

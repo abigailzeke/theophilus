@@ -7,8 +7,10 @@
 // time; that it holds nothing; one that has gone; where the focus is once that control has gone;
 // which of its questions takes a press, by what of it is in the open as it is
 // scrolled and as it is read again; what it says, once each, as it closes,
-// is asked for again, or has a question or a file pressed; and the row of a file
-// that it is brought back to. That any tool at all is opened so is held by
+// is asked for again, or has a question or a file pressed; the row of a file
+// that it is brought back to; a day in rows, whole, and what is heard of it as it
+// changes; and a panel of a service, with nothing in it and where it could not be
+// read, before and after that was asked for again for nothing. That any tool at all is opened so is held by
 // panel-unheard.ts, and how it looks, with what a browser alone does, by
 // e2e/kit.mjs.
 
@@ -457,5 +459,138 @@ describe('what an opened panel says', () => {
       await settle()
       expect([way, said, part('panel-dialog'), dialogs.closed - before]).toEqual([way, ['close'], null, 1])
     }
+  })
+})
+
+// A day of a tool nobody has heard of, on Thursday 15 April at 08:16.
+const thing = (number: number, title: string, more: Given = {}): Given => ({ number, title, ...more })
+const HIGH = thing(1, 'High tide', { time: at(15, 8), until: at(15, 8, 45) })
+const LOW = thing(2, 'Low tide', { time: at(15, 9, 30) })
+const HULL = thing(4, 'Paint the hull')
+const day = (items: Given[], untimed: Given[] = [], more: Given = {}): Given => ({ blocks: [{ kind: 'schedule', day: '2027-04-15', total: items.length + untimed.length, groups: [...(items.length ? [{ items }] : []), ...(untimed.length ? [{ title: 'No time set', items: untimed }] : [])], ...more }] })
+const none = { service: 'Almanac', empty: ['No tides today.', 'Tell Lark where you sail.'] }
+
+describe('a day in rows, opened', () => {
+  const rowsIn = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-slot=block-scheduled]')].map((row) => [drawnRuns(row).join(' '), row.dataset.stands ?? null])
+
+  it('is whole, under the name of its day, with what is under way by this device’s clock, and how many more there are than it is given', async () => {
+    const { root, says } = await opened(day([thing(9, 'Moor', { time: at(15, 7), until: at(15, 7, 30), done: true }), HIGH, LOW], [HULL], { total: 7 }))
+    expect([...root.querySelectorAll('h3, h4')].map((title) => [title.localName, title.textContent!.trim()])).toEqual([['h3', 'Today, Thursday 15 April'], ['h4', 'No time set']])
+    expect(rowsIn(root)).toEqual([['07:00 07:30 Moor', 'done'], ['08:00 08:45 High tide Now', 'now'], ['09:30 Low tide', null], ['Paint the hull', null]])
+    expect([root.querySelector('[data-slot=block-rest]')!.textContent!.trim(), root.querySelector('[data-slot=block-more]'), says()]).toEqual(['3 more items are not shown.', null, null])
+    expect((await opened(day([HIGH], [], { total: 2 }))).root.querySelector('[data-slot=block-rest]')!.textContent!.trim()).toBe('1 more item is not shown.')
+    expect((await opened(day([HIGH]))).root.querySelector('[data-slot=block-rest]')).toBeNull()
+  })
+
+  it('is, once it could not be read again, as it was, with how old it is and with nothing under way; and once it has ended under its own date', async () => {
+    const old = { ...none, failure: 'service_unavailable', reason: 'no_answer', at: EARLIER }
+    const { root, told } = await opened({ ...day([HIGH, LOW]), ...old })
+    expect([told()[0], rowsIn(root)]).toEqual([`${isolated('Almanac')} is not responding. As of today at 07:56`, [['08:00 08:45 High tide', null], ['09:30 Low tide', null]]])
+    const past = await opened({ ...day([thing(1, 'High tide', { time: at(14, 17) })], [], { day: '2027-04-14' }), ...old, at: new Date(2027, 3, 14, 22, 5) })
+    expect([past.told()[0], past.root.querySelector('h3')!.textContent!.trim(), rowsIn(past.root)]).toEqual([`${isolated('Almanac')} is not responding. As of yesterday at 22:05`, 'Yesterday, Wednesday 14 April', [['17:00 High tide', null]]])
+  })
+})
+
+describe('what is heard of a day while it is open', () => {
+  // What its one status line says as each is read, one after another.
+  async function heard(...readings: Panel[]) {
+    const { root, part, becomes } = await opened(readings[0]!)
+    const said = []
+    for (const next of readings.slice(1)) {
+      await becomes(next)
+      expect(root.querySelectorAll('[role=status]').length).toBe(1)
+      said.push(part('panel-status')!.textContent!.replace(/[\u2068\u2069]/g, ''))
+    }
+    return said
+  }
+  const LATER = { ...HIGH, time: at(15, 9, 15), until: at(15, 10) }
+
+  it('is one thing by its name, with when it is where that is news: added, changed, done and removed', async () => {
+    expect(await heard(day([LOW]), day([HIGH, LOW]), day([LOW, LATER]), day([LOW, { ...LATER, done: true }]), day([LOW]))).toEqual(['Added: High tide, 08:00.', 'Changed: High tide, 09:15.', 'Done: High tide.', 'Removed: High tide.'])
+    expect(await heard(day([LOW]), day([LOW], [HULL]), day([LOW, { ...HULL, time: at(14, 9), until: at(17, 9) }]), day([LOW, thing(4, 'Is it dry?', { time: at(15, 9) })]), day([LOW]))).toEqual(['Added: Paint the hull, No time set.', 'Changed: Paint the hull, 14 April.', 'Changed: Is it dry? 09:00.', 'Removed: Is it dry?'])
+  })
+
+  it('is, of several at once, how many', async () => {
+    expect(await heard(day([HIGH]), day([LATER, LOW]), day([], [HULL]))).toEqual(['2 items changed.', '3 items changed.'])
+  })
+
+  it('is, of the first thing of an empty day, that it was added, and of the last to go that it was removed', async () => {
+    expect(await heard({ ...none }, { ...none, ...day([HIGH]) }, { ...none })).toEqual(['Added: High tide, 08:00.', 'Removed: High tide.'])
+  })
+
+  it('is nothing of a day that says the same, that is read for the first time, that could not be read, or whose dashboard only changed about it; and what was said is said once', async () => {
+    const same = day([HIGH])
+    expect(await heard({ ...same, at: null, blocks: [] }, same, day([HIGH]), { ...same, failure: 'failed' }, same)).toEqual(['', '', '', ''])
+    const { part, becomes } = await opened(day([LOW]))
+    await becomes(day([HIGH, LOW]))
+    const [line] = [part('panel-status')!.firstChild!]
+    const changed = vi.fn()
+    new MutationObserver(changed).observe(line.parentElement!, { characterData: true, childList: true, subtree: true })
+    await becomes(day([HIGH, LOW]))
+    expect(part('panel-status')!.textContent).toBe('')
+    await becomes(day([HIGH, LOW]))
+    expect(changed).toHaveBeenCalledTimes(1)
+  })
+
+  it('is nothing of a new day, with a day in both, or in one alone', async () => {
+    const [before, after] = [{ ...none, at: new Date(2027, 3, 14, 22) }, { ...none, at: new Date(2027, 3, 15, 0, 1) }]
+    const yesterday = day([HIGH], [], { day: '2027-04-14' })
+    expect(await heard({ ...before, ...yesterday }, { ...after, ...day([LOW]) })).toEqual([''])
+    expect(await heard({ ...before, ...yesterday }, after)).toEqual([''])
+    // The new day was asked for at midnight for nothing, and is read a while after.
+    expect(await heard({ ...before }, { ...before, asked: new Date(2027, 3, 15, 0), failure: 'failed' }, { ...after, ...day([LOW]) })).toEqual(['', ''])
+  })
+
+  it('leaves the line to that it is being asked for again, and to why that failed', async () => {
+    const kept = { ...none, ...day([LOW]) }
+    expect(await heard(kept, { ...kept, ...day([HIGH, LOW]) }, { ...kept, ...day([HIGH, LOW]), refreshing: true }, { ...kept, ...day([HIGH, LOW]), failure: 'service_unavailable', reason: 'no_answer' })).toEqual(['Added: High tide, 08:00.', 'Refreshing…', 'Almanac is not responding.'])
+  })
+})
+
+describe('an opened panel of a service', () => {
+  const ICON = 'data:image/svg+xml;base64,PHN2Zy8+'
+
+  it('says while it holds nothing its own two lines, large, under its icon', async () => {
+    const { says, part, blocks } = await opened({ ...none, icon: ICON })
+    expect([says(), part('panel-nothing'), blocks(), part('panel-says')!.querySelector<HTMLElement>('[data-testid=panel-mark]')!.dataset.mark]).toEqual([none.empty, null, [], 'icon'])
+    expect((await opened({ service: 'Almanac' })).words('panel-nothing')).toBe('Nothing to show.')
+  })
+
+  const REINSTALL = 'If this continues, reinstall Theophilus. Your data is kept.'
+  const WHY: [reason: string, says: string, advice: string][] = [
+    ['no_answer', 'Almanac is not responding.', REINSTALL],
+    ['key_missing', 'The key for Almanac is missing.', REINSTALL],
+    ['key_refused', 'Almanac refused the key from Theophilus.', REINSTALL],
+    ['not_understood', 'The response from Almanac could not be read.', REINSTALL],
+    ['store_unavailable', 'Almanac cannot use its data.', 'Its file is locked.'],
+  ]
+  it.each(WHY)('that could not be read for the reason %s says so, and what to do, at once where asking again gets the same or where there is nothing else to show, and else once that was asked for in vain', async (reason, says, advice) => {
+    const failed = { ...none, failure: 'service_unavailable', reason, ...(reason === 'store_unavailable' ? { why: 'Its file is locked.' } : {}) }
+    const plain = (words: string | null) => words?.replace(/[\u2068\u2069]/g, '') ?? null
+    const never = await opened({ ...failed, at: null })
+    expect([plain(never.words('panel-why')), never.words('panel-advice'), never.says(), never.part('panel-nothing')]).toEqual([says, advice, null, null])
+    const kept = { ...failed, ...day([HIGH]), at: EARLIER }
+    const { words, becomes, part } = await opened(kept)
+    const waits = reason === 'no_answer'
+    const seen = [words('panel-advice')]
+    for (const next of [{ refreshing: true }, {}, { refreshing: true }, {}, { at: NOW, failure: null, reason: null }]) {
+      await becomes({ ...kept, ...next })
+      seen.push(words('panel-advice'))
+    }
+    expect(seen).toEqual([waits ? null : advice, waits ? null : advice, advice, advice, advice, null])
+    // Failed again with nobody asking.
+    await becomes(kept)
+    expect([words('panel-advice'), part('panel-status')!.textContent]).toEqual([waits ? null : advice, ''])
+  })
+
+  it('says what to do once more only after another Retry where why it could not be read has changed meanwhile', async () => {
+    const kept = { ...none, failure: 'service_unavailable', reason: 'no_answer', ...day([HIGH]), at: EARLIER }
+    const { words, becomes } = await opened(kept)
+    await becomes({ ...kept, refreshing: true })
+    await becomes(kept)
+    await becomes({ ...kept, failure: 'unreachable', reason: null, unanswered: true })
+    const silent = words('panel-advice')
+    await becomes(kept)
+    expect([silent, words('panel-advice')]).toEqual([null, null])
   })
 })
