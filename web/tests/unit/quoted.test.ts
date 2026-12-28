@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Panel, Question } from '../../src/lib/dashboard'
+import { messageHtml } from '../../src/lib/markdown'
 import { createQuoted, heldAsQuoted, isSameThing, MOST_QUOTED, quotedOf, quotesOf, textOf, type Quoted } from '../../src/lib/quoted'
 import { W } from '../../src/lib/words'
 
@@ -163,6 +164,26 @@ describe('the message as it is sent', () => {
     const asked = { ...thing({ question: 'Is __init__.py kept?' }), answer: 'Yes, __all__ of it.' }
     const spoken = spokenOf({ words: '# of guests' })
     expect(textOf([asked, spoken], '# And *thanks*.')).toBe('> Is \\_\\_init\\_\\_.py kept?\nYes, __all__ of it.\n\n> \\# of guests\n\n# And *thanks*.')
+  })
+
+  // Each answer, and what parts it from its question.
+  it.each([
+    ['> 5 people', '\n\n'],
+    [' \n> 5 people\n', '\n\n'],
+    ['> 5 people\n> or 6', '\n\n'],
+    ['Yes:\n> 5 people', '\n'],
+    ['>5 people', '\n'],
+    ['>', '\n'],
+    ['- 5 people', '\n'],
+    ['# 5', '\n'],
+    ['5 people', '\n'],
+  ])('has an answer that begins as a quotation does parted from its question by an empty line, and no other: %j', (answer, parting) => {
+    const asked = { ...thing(), answer }
+    const text = textOf([asked], '')
+    expect(text).toBe(`> ${asked.words}${parting}${answer.trim()}`)
+    const box = document.createElement('div')
+    box.innerHTML = messageHtml(text)
+    expect(box.querySelector('blockquote')?.textContent).toBe(`\n${asked.words}\n`)
   })
 
   it('is the user’s own words as they are where nothing goes with them', () => {

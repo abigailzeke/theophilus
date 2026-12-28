@@ -35,7 +35,7 @@
 import { reactive } from 'vue'
 import type { Quote } from './api'
 import type { Panel } from './dashboard'
-import { quotationOf } from './markdown'
+import { isQuoted, quotationOf } from './markdown'
 import type { OutputFacts } from './outputs'
 import { W } from './words'
 
@@ -89,9 +89,13 @@ const goes = (thing: Quoted) => thing.asks === null || isAnswered(thing)
 
 // The text of a message: each thing that goes with it as a line that quotes it,
 // over its answer; and the user's own words, which are the whole of one that
-// quotes nothing, as they are.
+// quotes nothing, as they are. An answer that begins as a quotation does has an
+// empty line over it, or its first lines would be read as more of the question.
 export function textOf(things: readonly Quoted[], words: string): string {
-  const said = things.filter(goes).map(({ words: quoted, answer }) => [quotationOf(quoted), answer.trim()].filter(Boolean).join('\n'))
+  const said = things.filter(goes).map((thing) => {
+    const answer = thing.answer.trim()
+    return [quotationOf(thing.words), answer].filter(Boolean).join(isQuoted(answer) ? '\n\n' : '\n')
+  })
   return said.length ? [...said, words.trim()].filter(Boolean).join('\n\n') : words
 }
 
