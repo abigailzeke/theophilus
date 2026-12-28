@@ -271,8 +271,8 @@ def told(database, text="Something happened.", *, messages=(1,), about=(1,),
              **dict.fromkeys(mentions_only, False)}, things=things), start))
 
 
-# What was asked for the names that were mentioned before a message, until an
-# index had them in the order of the log.
+# What was asked for the names that were mentioned before a message, and for
+# the people, until an index had either in the order of the log.
 _NUMBERED = """SELECT name, first_message, id, text, (
         SELECT what FROM episode_mentions AS said
             CROSS JOIN episodes ON episodes.id = said.episode
@@ -285,6 +285,14 @@ _NUMBERED = """SELECT name, first_message, id, text, (
         FROM episode_mentions JOIN episodes ON id = episode
         WHERE first_message < :before) AS latest
     WHERE place = 1"""
+_PEOPLE_NUMBERED = """SELECT id, version, first_message, episode
+    FROM entity_profiles LEFT JOIN (
+        SELECT entity, first_message, episode, row_number() OVER (
+            PARTITION BY entity ORDER BY first_message DESC, episodes.id DESC)
+            AS place
+        FROM episode_entities JOIN episodes ON episodes.id = episode)
+        ON entity = id AND place = 1
+    ORDER BY id"""
 
 
 def assert_mentioned_as_when_all_were_numbered(unit, before):
@@ -293,6 +301,15 @@ def assert_mentioned_as_when_all_were_numbered(unit, before):
     assert [(each.name, *each.last, each.text, each.what)
             for each in unit.mentioned(before)] == unit.connection.execute(
         _NUMBERED, {"before": before}).fetchall()
+
+
+def assert_people_as_when_all_were_numbered(unit):
+    """And what it gives of the people. Returns how many of them an episode
+    names."""
+    given = [(each.entity.number, each.entity.version,
+              *(each.last or (None, None))) for each in unit.people()]
+    assert given == unit.connection.execute(_PEOPLE_NUMBERED).fetchall()
+    return sum(last is not None for *_, last in given)
 
 
 def named(*names):

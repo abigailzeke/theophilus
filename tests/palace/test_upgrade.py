@@ -790,6 +790,22 @@ VERSION_6 = (
         WHERE episode = NEW.id AND message IS NOT NEW.first_message)
     BEGIN SELECT RAISE(ABORT, 'a mention stands where its episode does');
     END""",
+    """ALTER TABLE episode_entities ADD COLUMN message INTEGER
+        REFERENCES messages (id)""",
+    """DROP TRIGGER episode_entities_not_changed""",
+    """UPDATE episode_entities SET message = (
+        SELECT first_message FROM episodes WHERE id = episode)""",
+    """CREATE TRIGGER episode_entities_not_changed
+    BEFORE UPDATE ON episode_entities
+    BEGIN SELECT RAISE(ABORT, 'an episode is never changed'); END""",
+    """CREATE TRIGGER episodes_where_their_entities_are
+    BEFORE INSERT ON episodes WHEN EXISTS (SELECT 1 FROM episode_entities
+        WHERE episode = NEW.id AND message IS NOT NEW.first_message)
+    BEGIN SELECT RAISE(ABORT, 'a name stands where its episode does');
+    END""",
+    """DROP INDEX episode_entities_by_entity""",
+    """CREATE INDEX episode_entities_in_the_log
+    ON episode_entities (entity, message, episode)""",
     """CREATE INDEX episode_mentions_in_the_log
     ON episode_mentions (alike, message, episode)""",
     """DROP INDEX episode_mentions_said_to_be""",

@@ -199,8 +199,8 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
     for table, rows in before.items():
         more = {"runs": (None, 0, 0, 0), "steps": (None,),
                 "episode_mentions": (None,)}.get(table, ())
-        # A mention stands at the first message of its episode, the first.
-        more += (1,) * (table == "episode_mentions")
+        # A name stands at the first message of its episode, the first.
+        more += (1,) * (table in ("episode_mentions", "episode_entities"))
         assert after[table] == [(*row, *more) for row in rows], table
     assert database._connection.execute("PRAGMA foreign_key_check"
                                         ).fetchall() == []
@@ -293,8 +293,10 @@ def test_a_memory_of_a_release_before_is_gone_on_with(tmp_path, cut_off,
     assert _rows(connection) == {"moments_given": [], **{
         table: [(*row, *more.get(table, ())) for row in rows]
         for table, rows in before.items()},
-        # A mention stands at the first message of its episode, which is here
+        # A name stands at the first message of its episode, which is here
         # the one of its number.
+        "episode_entities": [(*row, row[0])
+                             for row in before["episode_entities"]],
         "episode_mentions": [(*row[:5], None, row[0])
                              for row in before["episode_mentions"]]}
 

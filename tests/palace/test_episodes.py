@@ -72,8 +72,9 @@ EPISODE = {"id": 1, "run": 1, "first_message": 1, "day": "'2026-12-07'",
 def _episode(connection, *, messages=(1,), entities=((1, 1),), mentions=(),
              stands=None, **changed):
     """An episode in one transaction, its own row after those beside it. Its
-    mentions stand at its first message, or at another."""
+    names stand at its first message, or at another."""
     row = {**EPISODE, **changed}
+    at = row["first_message"] if stands is None else stands
     connection.execute("BEGIN")
     try:
         for message in messages:
@@ -81,13 +82,13 @@ def _episode(connection, *, messages=(1,), entities=((1, 1),), mentions=(),
                  message=message)
         for entity, subject in entities:
             _row(connection, "episode_entities", episode=row["id"],
-                 entity=entity, subject=subject)
+                 entity=entity, subject=subject, message=at)
         for place, (name, alike, subject, *what) in enumerate(mentions, 1):
             connection.execute(
                 "INSERT INTO episode_mentions (episode, place, name, alike, "
                 "subject, what, message) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (row["id"], place, name, alike, subject, *(what or [None]),
-                 row["first_message"] if stands is None else stands))
+                 None if at == "NULL" else at))
         _row(connection, "episodes", **row)
         connection.execute("COMMIT")
     finally:
@@ -122,8 +123,10 @@ def test_an_episode_that_keeps_every_rule_is_taken(connection):
     ({"mentions": (("A", "a", 1), ("a", "a", 0))}, "UNIQUE"),
     ({"mentions": (("a", "a", 2),)}, "CHECK"),
     ({"mentions": (("a", "", 1),)}, "CHECK"), ({"run": 2}, "FOREIGN KEY"),
-    ({"mentions": (("a", "a", 1),), "messages": (1, 2), "stands": 2},
-     "stands where its episode does"),
+    ({"mentions": (("a", "a", 1),), "entities": (), "messages": (1, 2),
+      "stands": 2}, "a mention stands where its episode does"),
+    ({"messages": (1, 2), "stands": 2},
+     "a name stands where its episode does"),
     ({"run": "NULL"}, "NOT NULL"), ({"id": "NULL"}, "NOT NULL")])
 def test_an_episode_rests_on_what_is_there(connection, changed, why):
     """On a message, the first of which is its place, on a run, and on a

@@ -498,12 +498,13 @@ class SqliteUnit(Unit):
         return [Person(_entity(row), None if last is None else
                        Place(message, last))
                 for *row, message, last in self._execute(
-                    f"""SELECT {_ENTITY}, first_message, episode
-            FROM entity_profiles LEFT JOIN (
-                SELECT entity, first_message, episode, row_number() OVER (
-                    PARTITION BY entity ORDER BY {_LAST_FIRST}) AS place
-                FROM episode_entities JOIN episodes ON episodes.id = episode)
-                ON entity = id AND place = 1
+                    f"""SELECT {_ENTITY}, message, episode
+            FROM entity_profiles LEFT JOIN episode_entities AS latest
+                ON latest.entity = id AND latest.episode = (
+                    SELECT episode FROM episode_entities AS every
+                        INDEXED BY episode_entities_in_the_log
+                    WHERE every.entity = id
+                    ORDER BY every.message DESC, every.episode DESC LIMIT 1)
             ORDER BY id""")]
 
     def add_relationship(self, one: int, other: int, line: str,
@@ -704,11 +705,11 @@ class SqliteUnit(Unit):
         for message in episode.messages:
             self._execute("INSERT INTO episode_messages (episode, message) "
                           "VALUES (?, ?)", (number, message))
+        message = min(episode.messages, default=None)
         for entity, subject in episode.entities.items():
             self._execute("INSERT INTO episode_entities (episode, entity, "
-                          "subject) VALUES (?, ?, ?)",
-                          (number, entity, subject))
-        message = min(episode.messages, default=None)
+                          "subject, message) VALUES (?, ?, ?, ?)",
+                          (number, entity, subject, message))
         for place, (name, subject) in enumerate(episode.mentions.items(), 1):
             self._execute("INSERT INTO episode_mentions (episode, place, "
                           "name, alike, subject, what, message) "

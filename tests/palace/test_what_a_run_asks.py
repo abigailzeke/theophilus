@@ -549,7 +549,7 @@ def test_every_question_of_what_is_loose_or_current_goes_by_an_index(
                 ["boat"], most=9, to_come=to_come), [held_by, current]),
             (lambda unit: unit.by_name([1], ["the petrel"], most=9,
                                        to_come=to_come),
-             [held_by, current, its_own, "episode_entities_by_entity",
+             [held_by, current, its_own, "episode_entities_in_the_log",
               "episode_mentions_by_name"])):
         given, steps = _plan(database, ask)
         assert given
@@ -577,6 +577,24 @@ def test_the_last_to_mention_a_name_is_found_without_the_others(memory,
         assert each in steps, (each, steps)
     assert {step for step in steps if step.startswith(("SCAN", "USE"))} == {
         "SCAN names"}
+
+
+def test_the_last_that_names_a_person_is_found_without_the_others(memory,
+                                                                  database):
+    """For each person from the end of the log, so that nothing is numbered,
+    sorted or passed over, however often one is named."""
+    record(memory, "a")
+    told(database)
+    person(database, "Mara")
+    given, steps = _plan(database, lambda unit: unit.people())
+    assert [each.last for each in given] == [Place(1, 1), None]
+    for each in ("SEARCH every USING COVERING INDEX "
+                 "episode_entities_in_the_log (entity=?)",
+                 "SEARCH latest USING PRIMARY KEY (episode=? AND entity=?) "
+                 "LEFT-JOIN"):
+        assert each in steps, (each, steps)
+    assert [step for step in steps if step.startswith(("SCAN", "USE"))
+            and "entities" in step and "SCAN entities" != step] == []
 
 
 def test_a_moment_is_looked_for_by_itself_and_its_episodes_from_its_message(
