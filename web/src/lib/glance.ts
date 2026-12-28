@@ -58,7 +58,7 @@ import { failsByState, hasGone, inTurn, moreAfter, onlyLine, stateFirst, type Bl
 import { momentParts, momentWords, type Moment, type MomentParts } from './moments'
 import type { Kind, Mark } from './panel-mark'
 import { relativeTime } from './relative'
-import { beginsAs, changesOf, countsOf, endsAs, groupOf, isSameDay, isUnderWay, turnsAt } from './schedule'
+import { beginsAs, changesOf, countsOf, endsAs, groupOf, isSameDay, isUnderWay, itemsOf, turnsAt } from './schedule'
 import { dayKey } from './when'
 import { W, conversationShut, endsSentence, isolated, sentenceFor } from './words'
 
@@ -261,10 +261,20 @@ function whenHeard(block: ScheduleBlock, item: Scheduled): string | null {
   return beginsAs(block, item)?.heard ?? (group && isolated(group))
 }
 
-// How many of a day are left and done, or that all of it is.
-function tallyOf(block: ScheduleBlock): string {
+// What is said of a day of which all that is here is done, in two parts: that all
+// of it is, and how many those are; or, where the day has more, of which nothing is
+// known, how many more, and how many are done. Null for any other.
+function finishedOf(block: ScheduleBlock): { title: string; note: string } | null {
+  if (itemsOf(block).some(({ done }) => !done)) return null
   const { left, done } = countsOf(block)
-  if (!left) return `${W.dashboard.allDone}, ${W.dashboard.itemsCount(block.total)}`
+  return left ? { title: W.dashboard.moreOf.schedule(left), note: W.dashboard.itemsDone(done) } : { title: W.dashboard.allDone, note: W.dashboard.itemsCount(block.total) }
+}
+
+// How many of a day are left and done, or what is said once all that is here is.
+function tallyOf(block: ScheduleBlock): string {
+  const finished = finishedOf(block)
+  if (finished) return `${finished.title}, ${finished.note}`
+  const { left, done } = countsOf(block)
   return [W.dashboard.leftCount(left), done && W.dashboard.doneCount(done)].filter(Boolean).join(', ')
 }
 
@@ -292,11 +302,9 @@ function footOf(block: Block | undefined, now: Date): Following[] {
 // done has no more to say than that, or, where the day has more, how many those
 // are.
 function turnOf(block: ScheduleBlock, now: Date, old: boolean): Lead {
+  const finished = finishedOf(block)
+  if (finished) return { kind: 'turn', when: null, ...finished, heard: tallyOf(block) }
   const [item] = turnsAt(block, now)
-  if (!item) {
-    const { left, done } = countsOf(block)
-    return { kind: 'turn', when: null, heard: tallyOf(block), ...(left ? { title: W.dashboard.moreOf.schedule(left), note: W.dashboard.itemsDone(done) } : { title: W.dashboard.allDone, note: W.dashboard.itemsCount(block.total) }) }
-  }
   const { title } = item
   const name = isolated(title)
   const ends = endsAs(block, item)

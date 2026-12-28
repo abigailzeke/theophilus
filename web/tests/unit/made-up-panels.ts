@@ -140,7 +140,8 @@ const items = (many: number) => `${many} item${many === 1 ? '' : 's'}`
 export function tally(panel: Given): string {
   const [first] = leading(panel)
   if (first?.kind !== 'schedule' || isStated(panel)) return ''
-  const { count, done, left } = thingsOf(first)
+  const { things, count, done, left } = thingsOf(first)
+  if (left && done === things.length) return `${more(left)}, ${items(done)} done.`
   return left ? `${left} left${done ? `, ${done} done` : ''}.` : `All done, ${items(count)}.`
 }
 // Whether the state of its tool comes first; and the blocks that a glance leads

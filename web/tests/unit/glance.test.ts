@@ -399,7 +399,7 @@ describe('a day in rows at a glance', () => {
 
   it('says that all of it is done where no more is left than is there, and else how many more there are', () => {
     expect([led(day([done(HIGH)], [done(HULL)])), says(day([done(HIGH)], [done(HULL)]))]).toEqual([[[null, 'All done', '2 items'], 0, []], 'All done, 2 items.'])
-    expect([led(day([done(HIGH)], [done(HULL)], { total: 5 })), says(day([done(HIGH)], [done(HULL)], { total: 5 }))]).toEqual([[[null, '3 more items', '2 items done'], 0, []], '3 left, 2 done.'])
+    expect([led(day([done(HIGH)], [done(HULL)], { total: 5 })), says(day([done(HIGH)], [done(HULL)], { total: 5 }))]).toEqual([[[null, '3 more items', '2 items done'], 0, []], '3 more items, 2 items done.'])
     expect(says(day([done(HIGH)]))).toBe('All done, 1 item.')
   })
 
@@ -419,6 +419,8 @@ describe('a day in rows at a glance', () => {
   it('is heard, where its rows are, by how many are left and done, or that all are, and as it stands', () => {
     const standing = (given: Given) => plain(glance({ rows: 3, ...given }).standing)
     expect([standing(day([done(HIGH), LOW], [HULL], { total: 12 })), standing(day([HIGH])), standing(day([done(HIGH)], [done(HULL)]))]).toEqual(['11 left, 1 done.', '1 left.', 'All done, 2 items.'])
+    // Of those that are not here nobody knows that they are left.
+    expect([standing(day([done(HIGH)], [done(HULL)], { total: 5 })), standing(day([done(HIGH)], [], { total: 2 }))]).toEqual(['3 more items, 2 items done.', '1 more item, 1 item done.'])
     expect(standing({ ...day([done(HIGH), LOW]), failure: 'failed', at: new Date(2027, 3, 15, 7, 56) })).toBe('1 left, 1 done. Could not refresh. As of 20 minutes ago.')
   })
 
