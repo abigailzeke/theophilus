@@ -54,7 +54,9 @@
 // - lapsed() says whether what is shown is over since it was last asked for,
 //   which no notice tells: a share's window that has started again, or a day that
 //   has ended by this device's clock. So each is asked for once more by a view
-//   that is open, and once alone where that fails.
+//   that is open, and once alone where that fails; and a day that has ended and is
+//   what comes back, as from a server whose clock is a little behind, again until
+//   two minutes past midnight.
 //
 // `waiting` is how many things wait for the user in all the panels together,
 // each by its source's own count: of those shown alone, since a panel that is
@@ -599,11 +601,17 @@ interface Refused {
   failure: string
 }
 
+// How far past midnight a day that has ended is asked for again though it was read
+// since then: a device's clock may be a little ahead of the server's.
+const AHEAD = 2 * 60_000
+
 // Whether what a panel shows is over since it was last asked for. One of a
 // service that holds nothing is of a day too, one with nothing in it.
-function isOver({ shown, service, blocks, asked }: HeldPanel, now: Date): boolean {
+function isOver({ shown, service, blocks, asked, failure }: HeldPanel, now: Date): boolean {
   const isOfADay = blocks.some(({ kind }) => kind === 'schedule') || (shown && service !== null && !blocks.length)
-  return (isOfADay && dayKey(asked) < dayKey(now)) || blocks.some((block) => block.kind === 'meter' && block.resetsAt !== null && block.resetsAt.date > asked && block.resetsAt.date <= now)
+  const hasJustBegun = dayKey(new Date(now.getTime() - AHEAD)) < dayKey(now)
+  const isGivenOld = failure === null && asked < now && hasJustBegun && blocks.some((block) => block.kind === 'schedule' && dayKey(block.day.date) < dayKey(now))
+  return isGivenOld || (isOfADay && dayKey(asked) < dayKey(now)) || blocks.some((block) => block.kind === 'meter' && block.resetsAt !== null && block.resetsAt.date > asked && block.resetsAt.date <= now)
 }
 
 const nothingRead = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null, refreshing: false })

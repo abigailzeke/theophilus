@@ -793,6 +793,10 @@ describe('a day that has ended', () => {
     return {
       ...one,
       had,
+      async read(answer: Result<unknown>) {
+        await one.read(answer)
+        had = dashboard.lapsed(clock.now)
+      },
       turn(to: Date) {
         clock.now = to
         const has = dashboard.lapsed(to)
@@ -818,6 +822,23 @@ describe('a day that has ended', () => {
       expect([one.turn(at(16, 0, 1)), one.turn(at(16, 8)), one.turn(at(16, 23, 59)), one.turn(at(17, 0))]).toEqual([[false, 0], [false, 0], [false, 0], [true, 1]])
       expect(one.state.panels[0].at).toEqual(at(15, 22))
     }
+  })
+
+  it('is asked for again where it is what comes back, as from a server whose clock is a little behind, at each turn of the clock for two minutes from midnight, and no more once the new day is there', async () => {
+    const turned = async (...answers: Result<unknown>[]) => {
+      const one = await openedAt(at(15, 22), FILLED)
+      const turns = []
+      for (const second of [0, 30, 60, 90, 120, 150, 3600]) {
+        turns.push(one.turn(new Date(2027, 3, 16, 0, 0, second)))
+        if (one.asked()) await one.read(answers.length > 1 ? answers.shift()! : answers[0]!)
+      }
+      return turns
+    }
+    const [asks, rests] = [[true, 1], [false, 0]]
+    expect(await turned(ok(FILLED))).toEqual([asks, asks, asks, asks, rests, rests, rests])
+    expect(await turned(ok(FILLED), ok(panel('one', day('2027-04-16'))))).toEqual([asks, asks, rests, rests, rests, rests, rests])
+    // One that fails is the last, as it is where it is the first.
+    expect(await turned(ok(FILLED), UNREACHABLE)).toEqual([asks, asks, rests, rests, rests, rests, rests])
   })
 
   it('is asked for of no panel but one that is shown with a day in it, or that is of a service and holds nothing, and not by a clock that is put back', async () => {
