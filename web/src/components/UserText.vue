@@ -8,8 +8,10 @@
 // the room between what stands on either side of them, and two paragraphs
 // with none between them have no room at all. Each line has the direction of
 // its own words, so that one in Arabic begins at the right and one in English
-// under it at the left, whatever the page's is; a quotation's bar, a list's
-// marks and a block of code keep the page's.
+// under it at the left, whatever the page's is; a quotation's bar and a block
+// of code keep the page's, and so does all that stands in an item of a list,
+// since WebKit draws the item's mark by where its words begin, and would draw
+// that of one in Arabic over them or outside the tile.
 //
 // On her green tile her marks take the tile's own colour, and code a bed of
 // that green sunken, since A's greys and its sunken fill do not read there
@@ -22,7 +24,7 @@ import { PROSE } from '../lib/tiles'
 const props = defineProps<{ text: string; quiet?: boolean }>()
 
 const TYPED =
-  'prose-p:whitespace-pre-wrap prose-p:[unicode-bidi:plaintext] [&_div]:whitespace-pre-wrap [&_div]:[unicode-bidi:plaintext] [&>div]:-my-2 [&>p+p]:-mt-2 prose-blockquote:[&>div]:mt-0 prose-blockquote:[&>div]:-mb-2 prose-blockquote:[&>p+p]:mt-0 prose-li:[&>p+p]:mt-0'
+  'prose-p:whitespace-pre-wrap prose-p:[unicode-bidi:plaintext] [&_div]:whitespace-pre-wrap [&_div]:[unicode-bidi:plaintext] prose-li:[&_p]:[unicode-bidi:normal] prose-li:[&_div]:[unicode-bidi:normal] [&>div]:-my-2 [&>p+p]:-mt-2 prose-blockquote:[&>div]:mt-0 prose-blockquote:[&>div]:-mb-2 prose-blockquote:[&>p+p]:mt-0 prose-li:[&>p+p]:mt-0'
 
 const html = computed(() => messageHtml(props.text))
 </script>
