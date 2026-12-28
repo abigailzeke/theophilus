@@ -128,7 +128,7 @@ function thingsOf({ day, groups, total }: Given) {
     const isPast = begins !== null && (isEnd ? ends <= NOW : all.some((other) => { const next = hour(other.time); return next !== null && next > begins && next <= NOW }))
     const isAway = time !== undefined && dayOf(time) !== dayOf(day)
     const when = isAway ? dayOf(time) : begins && begins.toTimeString().slice(0, 5)
-    return { title: title as string, group: group ?? null, done: done === true, isPast, isNow: done !== true && isEnd && begins <= NOW && NOW < ends, when }
+    return { title: title as string, group: group ?? null, done: done === true, isPast, begins, isNow: done !== true && isEnd && begins <= NOW && NOW < ends, when }
   })
   const [done, count] = [things.filter((each) => each.done).length, Math.max(things.length, (total as number) ?? 0)]
   return { things, count, done, left: count - done, on: dayOf(day) === dayOf(NOW.toISOString()) ? 'Today' : dayOf(day) }
@@ -173,7 +173,8 @@ export function rule(panel: Given): Given {
   if (first.kind === 'schedule') {
     const { things, count, done, left } = thingsOf(first)
     const undone = things.filter((each) => !each.done)
-    const next = undone.find(({ isPast }) => !isPast) ?? undone[0]
+    const latest = Math.max(...undone.map(({ isNow, begins }) => (isNow ? begins!.getTime() : -Infinity)))
+    const next = undone.find(({ isNow, begins }) => isNow && begins!.getTime() === latest) ?? undone.find(({ isPast }) => !isPast) ?? undone[0]
     if (!next) return { kind: 'turn', when: null, title: left ? more(left) : 'All done', note: left ? `${items(done)} done` : items(count) }
     if (next.isNow && !panel.failure) return { kind: 'turn', when: 'Now', title: next.title }
     return { kind: 'turn', when: next.when, title: next.title, note: next.when === null ? next.group : null }

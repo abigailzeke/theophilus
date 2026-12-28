@@ -90,6 +90,18 @@ describe('what leads a day, and what follows it', () => {
   it('is none once all are done', () => {
     expect(turnsAt(block(1, 2, 3, 4, 5), at(7))).toEqual([])
   })
+
+  it('is, of those that are under way together, the one that began last, wherever its source has it, and then the rest in their order', () => {
+    // One of three days, one of the morning and one of half an hour.
+    const three = [from(1, [8, 0, 14], [18, 0, 16]), from(2, [8], [12]), from(3, [9, 30], [10])]
+    const given = day(...three, from(4, [14]), thing(5))
+    expect([at(7), at(8), at(9, 30), at(10), at(12), at(14)].map((moment) => numbers(turnsAt(given, moment)))).toEqual([[1, 2, 3, 4, 5], [2, 1, 3, 4, 5], [3, 1, 2, 4, 5], [2, 1, 4, 5], [1, 4, 5], [1, 4, 5]])
+    expect(numbers(turnsAt(day(...three.toReversed()), at(9, 40)))).toEqual([3, 2, 1])
+    // One that is done is under way no more, and of two that began at once the
+    // first leads.
+    expect(numbers(turnsAt(day(three[0], three[1], { ...three[2], done: true }), at(9, 40)))).toEqual([2, 1])
+    expect(numbers(turnsAt(day(three[0], from(2, [9], [11]), from(3, [9], [10])), at(9, 40)))).toEqual([2, 1, 3])
+  })
 })
 
 describe('how many of a day are left and done', () => {

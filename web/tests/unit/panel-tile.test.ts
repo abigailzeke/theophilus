@@ -699,7 +699,7 @@ describe('a tile of a day', () => {
     expect(said(await tile(twelve, 'tall'))).toEqual([['Now', 'High tide', 'Until 08:45', '·', '9 more', '09:30', 'Low tide', '14 Apr', 'Dry the sails', '12:00', 'Fill the tank', '14:00', 'Meet the pilot', '16:00', 'Cast off', 'No time set', 'Paint the hull'], heard])
     expect(said(await tile(day([{ items: [SAILS] }]), 'tall'))).toEqual([['Now', 'Dry the sails', 'Until 17 Apr'], 'Dry the sails, now, until 17 April.'])
     expect(said(await tile(day([{ items: [LOW] }, untimed(HULL)])))).toEqual([['09:30', 'Low tide', '1 more'], 'Low tide, at 09:30. 1 more.'])
-    expect(said(await tile(day([untimed(HULL, SAILS)])))).toEqual([['Paint the hull', 'No time set', '·', '1 more'], 'Paint the hull, No time set. 1 more.'])
+    expect(said(await tile(day([untimed(HULL, LOW)])))).toEqual([['Paint the hull', 'No time set', '·', '1 more'], 'Paint the hull, No time set. 1 more.'])
     expect(said(await tile(day([{ items: [{ ...HIGH, done: true }] }])))).toEqual([['All done', '1 item'], 'All done, 1 item.'])
   })
 
@@ -710,9 +710,13 @@ describe('a tile of a day', () => {
     const before = rows()
     await with_({ now: new Date(2027, 3, 15, 8, 45) })
     expect([before[0], rows()[0], rows().map(([title]) => title)]).toEqual([['High tide', 'now'], ['High tide', null], before.map(([title]) => title)])
+    // What is under way still leads then, and else what is next.
     const small = await tile(given)
     await small.given({ now: new Date(2027, 3, 15, 8, 45) })
-    expect(small.lead()).toEqual(['09:30', 'Low tide', '6 more'])
+    expect(small.lead()).toEqual(['Now', 'Dry the sails', 'Until 17 Apr', '·', '6 more'])
+    const two = await tile(day([{ items: [HIGH, LOW] }]))
+    await two.given({ now: new Date(2027, 3, 15, 8, 45) })
+    expect(two.lead()).toEqual(['09:30', 'Low tide', '1 more'])
   })
 
   it('keeps the day last read while it could not be read again, with its age, and with nothing under way, and none of it once that day has ended', async () => {

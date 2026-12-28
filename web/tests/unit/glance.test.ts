@@ -369,6 +369,14 @@ describe('a day in rows at a glance', () => {
     expect(says({ ...given, ...clock(9) })).toBe('Low tide, at 09:30. 2 more.')
   })
 
+  it('is led, of those under way together, by the one that began last, and what is left follows it, the longer among it', () => {
+    const KEY = thing(5, 'Collect the spare key', { time: at(15, 9, 30), until: at(15, 10) })
+    const given = { ...day([SAILS, HIGH, KEY], [HULL]), ...clock(9, 40) }
+    expect([led(given), says(given)]).toEqual([[['Now', 'Collect the spare key', 'Until 10:00'], 3, [['14 Apr', 'Dry the sails'], [UNTIMED, 'Paint the hull']]], 'Collect the spare key, now, until 10:00. 3 more.'])
+    // It leads the same, by its hour, where the day could not be read again.
+    expect(led({ ...given, failure: 'failed', at: new Date(2027, 3, 15, 9, 35) })[0]).toEqual(['09:30', 'Collect the spare key', null])
+  })
+
   it('has of a thing of several days that it is under way, until the day it ends on, or else the day it began on, whether it has an hour or a date alone', () => {
     expect([led(day([SAILS]))[0], says(day([SAILS, LOW]))]).toEqual([['Now', 'Dry the sails', 'Until 17 Apr'], 'Dry the sails, now, until 17 April. 1 more.'])
     const open = { ...SAILS, until: undefined }

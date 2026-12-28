@@ -53,11 +53,16 @@ export function isPast(block: ScheduleBlock, item: Scheduled, at: Date): boolean
 
 // What leads a day, and then what follows it, in order: the things that are
 // neither done nor past, or, where each is one or the other, those that are not
-// done; or none, once all are.
+// done; or none, once all are. The first of them leads, but where any is under way:
+// of those the one that began last does, so that a long one hides none that is
+// under way with it.
 export function turnsAt(block: ScheduleBlock, at: Date): Scheduled[] {
   const undone = itemsOf(block).filter(({ done }) => !done)
   const ahead = undone.filter((item) => !isPast(block, item, at))
-  return ahead.length ? ahead : undone
+  const turns = ahead.length ? ahead : undone
+  const begun = (item: Scheduled) => hourOf(item.time)!.getTime()
+  const [last] = turns.filter((item) => isUnderWay(item, at)).sort((one, other) => begun(other) - begun(one))
+  return last ? [last, ...turns.filter((item) => item !== last)] : turns
 }
 
 const doneAmong = (items: readonly Scheduled[]): number => items.filter(({ done }) => done).length
